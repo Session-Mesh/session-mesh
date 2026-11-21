@@ -20,6 +20,7 @@ function fixture() {
     localTerminalHandles: [], retirePageInput() {}, renderComposeStatus() {}, projecting: false,
     setFlow() {},
     inlineDictation: null, renderInlineDictation() {},
+    dictation: null, syncDictationDraft() {},
     startInventory: async () => {}});
   vm.runInContext(source.slice(source.indexOf('function suspendLocalPage()'), source.indexOf('function disposeLocalInputScopes()')), context);
   function pane(id: string, created: number | null) {
