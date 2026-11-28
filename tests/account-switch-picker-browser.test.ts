@@ -9,6 +9,7 @@ import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
 const chrome = process.env.MESH_CHROMIUM || '';
 const skip = chrome ? false : process.env.MESH_REQUIRE_BROWSER ? false : 'MESH_CHROMIUM not set';
 let browser: Browser, mesh: Mesh;
+const piConversation = '11111111-1111-1111-1111-111111111111';
 before(async () => {
   if (skip) return;
   mesh = await startMesh('account-switch-picker-');
@@ -16,13 +17,16 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await mesh?.stop(); });
 
-for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR', 'codex'], [390, 'fr-FR', 'pi']] as const)
+for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR', 'codex'], [390, 'fr-FR', 'pi'],
+  [1440, 'en-US', 'opencode'], [390, 'fr-FR', 'opencode']] as const)
   test(`${backend} click, keyboard, cancellation and stale picker at ${width}px (${locale})`, {skip}, async () => {
     const context = await browser.newContext({viewport: {width, height: 900}, locale,
       isMobile: width === 390, hasTouch: width === 390, serviceWorkers: 'block'});
     try {
       const page = await context.newPage();
       const revision = 'a'.repeat(64), other = 'b'.repeat(64);
+      const profileBackend = backend === 'opencode' ? 'opencode-v2' : backend;
+      const conversation = backend === 'opencode' ? 'ses_exactOpenCode' : piConversation;
       let status = 'idle', account = 'work', requests = 0, created = 123;
       let requestState = 'approved', failStatusOnce = false, reads = 0;
       const listing = () => ({mesh: [{
@@ -32,22 +36,22 @@ for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR',
         account_context_revision: account === 'work' ? revision : other, known_agent: backend,
         switch_qualified: true,
         agent: {type: backend, status, foreground: true, pid: 77, started: 100,
-          session_id: '11111111-1111-1111-1111-111111111111'},
+          session_id: conversation},
       }], external: [], folders: [], moved: {}, opens: {}, home: mesh.home, now: 2000, gen: 1, full: true});
       await page.route('**/api/sessions*', route => route.fulfill({json: listing()}));
       await page.route('**/api/accounts/profiles', route => route.fulfill({json: {
         version: 1, ok: true, http_status: 200, data: {configured: true, registry_revision: revision,
           profiles: [
-            {backend, id: 'work', label: 'Work', enabled: true, context_revision: revision, switch_qualified: true},
-            {backend, id: 'other', label: 'Personal', enabled: true, context_revision: other, switch_qualified: true},
+            {backend: profileBackend, id: 'work', label: 'Work', enabled: true, context_revision: revision, switch_qualified: true},
+            {backend: profileBackend, id: 'other', label: 'Personal', enabled: true, context_revision: other, switch_qualified: true},
             {backend: 'claude', id: 'wrong', label: 'Other backend', enabled: true, context_revision: other, switch_qualified: true},
-            {backend, id: 'managed', label: 'Managed', managed: true, enabled: true, context_revision: other, switch_qualified: false},
+            {backend: profileBackend, id: 'managed', label: 'Managed', managed: true, enabled: true, context_revision: other, switch_qualified: false},
           ]}}}));
       await page.route('**/api/session-actions/operator/switch', async route => {
         requests++;
         const body = route.request().postDataJSON();
         assert.deepEqual(body.source, {id: 'bound-one', created: 123, agent: backend, account: 'work',
-          context_revision: revision, conversation: '11111111-1111-1111-1111-111111111111',
+          context_revision: revision, conversation,
           agent_pid: 77, agent_started: 100});
         assert.deepEqual(body.target, {id: 'other', label: 'Personal', context_revision: other});
         await route.fulfill({status: 202, json: {request: {
@@ -90,7 +94,7 @@ for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR',
           });
           const opened = picker.open(document.querySelector('.p-account')!);
           foreground.showModal();
-          profiles.resolve([{backend: snapshot.agent.type, id: 'other', label: 'Personal',
+          profiles.resolve([{backend: snapshot.agent.type === 'opencode' ? 'opencode-v2' : snapshot.agent.type, id: 'other', label: 'Personal',
             enabled: true, context_revision: 'b'.repeat(64), switch_qualified: true}]);
           await opened;
           return {foreground: foreground.matches(':modal'), picker: copy.open};
@@ -130,10 +134,10 @@ for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR',
       await badge.click();
       await dialog.waitFor({state: 'visible'});
       await dialog.locator('[data-switch-confirm]').dblclick();
+      assert.equal(requests, 1, 'one confirmed operation at most');
       await dialog.waitFor({state: 'visible'});
       await dialog.locator('[data-switch-status]').getByText(
          locale === 'fr-FR' ? /Changement de compte accepté/ : /Account change accepted/).waitFor();
-      assert.equal(requests, 1, 'one confirmed operation at most');
       status = 'busy';
       await page.evaluate(() => refresh());
       assert.equal(await dialog.evaluate(el => (el as HTMLDialogElement).open), true,
@@ -187,7 +191,7 @@ test(`an uncertain Pi submission avoids replay (${mode})`, {skip}, async () => {
         activity: 124, attached: 0, cwd: mesh.home, rank: 0, account: 'work',
         account_label: 'Work', account_context_revision: revision, known_agent: 'pi',
         switch_qualified: true, agent: {type: 'pi', status: 'idle', foreground: true,
-          pid: 77, started: 100, session_id: '11111111-1111-1111-1111-111111111111'}}],
+          pid: 77, started: 100, session_id: piConversation}}],
       external: [], folders: [], moved: {}, opens: {}, home: mesh.home, now: 2000, gen: 1, full: true,
     }}));
     await page.route('**/api/accounts/profiles', route => route.fulfill({json: {
@@ -281,7 +285,7 @@ test('real route rejects bearer, cross-origin and unsupported native profiles be
     const page = await context.newPage();
     await page.goto(`${mesh.base}/login?token=${encodeURIComponent(mesh.token())}`);
     const body = {source: {id: 'missing', created: 123, agent: 'codex', account: 'default',
-      context_revision: 'a'.repeat(64), conversation: '11111111-1111-1111-1111-111111111111',
+      context_revision: 'a'.repeat(64), conversation: piConversation,
       agent_pid: 77, agent_started: 100},
     target: {id: 'other', label: 'Other', context_revision: 'b'.repeat(64)}};
     const route = `${mesh.base}/api/session-actions/operator/switch`;

@@ -59,3 +59,15 @@ test('a bound default session can offer only qualified named profiles', () => {
   assert.ok(current);
   assert.deepEqual(switchTargets(current!, profiles).map(p => p.id), ['work', 'other']);
 });
+
+test("OpenCode switches only between qualified named OpenCode V2 profiles", () => {
+  const opencode = {...source, agent: {...source.agent, type: "opencode", session_id: "ses_exact"}};
+  const current = switchSource(opencode, true);
+  assert.ok(current);
+  assert.equal(switchSource({...opencode, account: "default", default_context_revision: revision}, true), null);
+  assert.equal(switchSource({...opencode, switch_qualified: false}, true), null);
+  assert.deepEqual(switchTargets(current, [...profiles,
+    {...profiles[1]!, backend: "opencode-v2"},
+    {...profiles[1]!, backend: "opencode-v2", id: "unqualified", label: "Unqualified", switch_qualified: false},
+  ]).map(profile => profile.id), ["other"]);
+});

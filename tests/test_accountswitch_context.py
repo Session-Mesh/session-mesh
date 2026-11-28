@@ -950,3 +950,274 @@ async def test_config_reports_inventory_availability_without_hiding_other_config
     body = json.loads(response.body)
     assert response.status == 200 and body["sentinel"] == "present"
     assert body["accounts"] == [] and body["accounts_available"] is available
+
+
+def test_opencode_carry_requires_a_matching_receipt(monkeypatch):
+    request = {"logical_id": "logical", "epoch": 1, "from_account": "one",
+               "to_account": "two", "conversation": "ses_source"}
+    receipt = {"logical_id": "logical", "epoch": 1, "source_profile": "one",
+               "target_profile": "two", "parent_native_id": "ses_source", "native_id": "ses_target"}
+    response = {"lineage": receipt.copy()}
+    error = None
+
+    async def helper(*args, **kwargs):
+        assert args == ("carry-opencode", str(server.ACCOUNTS_FILE))
+        assert kwargs["request"] is request
+        assert kwargs["program"] == "/test/mesh-platform"
+        if error is not None:
+            raise server.AccountsUnavailable("test refusal", error)
+        return response
+
+    monkeypatch.setattr(server, "_accounts_program", helper)
+
+    def run():
+        return asyncio.run(server._carry_opencode_request(request, program="/test/mesh-platform", env={}))
+
+    assert run() == "ses_target"
+    for key, value in (("epoch", True), ("epoch", 2), ("target_profile", "other"),
+                       ("parent_native_id", "ses_other"), ("native_id", "ses_source")):
+        response["lineage"] = {**receipt, key: value}
+        with pytest.raises(server.AccountsUnavailable) as refused:
+            run()
+        assert refused.value.code == "transfer_uncertain"
+
+    for error, expected in (("helper-unavailable", "transfer_uncertain"),
+                            ("profile-context-changed", "profile-context-changed"),
+                            ("transfer_pending", "transfer_pending")):
+        with pytest.raises(server.AccountsUnavailable) as refused:
+            run()
+        assert refused.value.code == expected
+
+
+def test_opencode_lineage_preserves_epochs_and_rejects_stale_receipts(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "CONF_DIR", tmp_path)
+    logical_id, epoch = server._opencode_next_epoch("receipt", "a", "ses_a")
+    request = {"logical_id": logical_id, "epoch": epoch, "from_account": "a",
+               "to_account": "b", "conversation": "ses_a"}
+    assert epoch == 1
+    server._save_opencode_epoch("receipt", request, "ses_b")
+    assert server._opencode_next_epoch("receipt", "b", "ses_b") == (logical_id, 2)
+    with pytest.raises(server.AccountsUnavailable):
+        server._save_opencode_epoch("receipt", request, "ses_other")
+    request.update(epoch=2, from_account="b", to_account="a", conversation="ses_b")
+    server._save_opencode_epoch("receipt", request, "ses_return")
+    assert server._opencode_next_epoch("receipt", "a", "ses_return") == (logical_id, 3)
+    assert server._opencode_next_epoch("other-receipt", "a", "ses_a") != (logical_id, 1)
+    server._opencode_lineage_path("receipt").write_text("{")
+    with pytest.raises(server.AccountsUnavailable) as refused:
+        server._opencode_next_epoch("receipt", "a", "ses_return")
+    assert refused.value.code == "transfer_uncertain"
+
+
+def test_fenced_opencode_carry_uses_distinct_runtime_and_durable_receipts(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "CONF_DIR", tmp_path)
+    origin = {"id": "a", "context_revision": "revision-a", "conversation": "ses_a",
+              "roots": {"data": str(tmp_path / "a")}}
+    target = {"id": "b", "context_revision": "revision-b", "roots": {"data": str(tmp_path / "b")}}
+    monkeypatch.setattr(accountswitch, "opencode_profiles_idle", lambda _: True)
+
+    async def carry(request, *, program, env):
+        assert program == "/bin/mesh-platform"
+        assert request["conversation"] == "ses_a"
+        assert (request["source_revision"], request["target_revision"]) == ("revision-a", "revision-b")
+        assert os.stat(request["receipt_directory"]).st_mode & 0o777 == 0o700
+        assert not os.path.samefile(request["source_runtime"], request["target_runtime"])
+        return "ses_b"
+
+    monkeypatch.setattr(server, "_carry_opencode_request", carry)
+    request, native_id = asyncio.run(server._carry_fenced_opencode(
+        {"cwd": str(tmp_path)}, origin, target, "operation", {"creation_receipt": "pty"},
+        binary="/bin/opencode", program="/bin/mesh-platform", home=str(tmp_path)))
+    assert native_id == "ses_b"
+    assert (request["logical_id"], request["epoch"]) == server._opencode_next_epoch("pty", "a", "ses_a")
+    assert not os.path.exists(request["source_runtime"])
+    assert os.path.isdir(request["receipt_directory"])
+
+
+def test_opencode_writer_observation_detects_shared_store_and_overrides(tmp_path, monkeypatch):
+    proc = tmp_path / "proc"
+    owned = proc / "42"
+    selected, unrelated, alias = tmp_path / "selected", tmp_path / "unrelated", tmp_path / "alias"
+    owned.mkdir(parents=True)
+    selected.mkdir()
+    unrelated.mkdir()
+    alias.symlink_to(selected, target_is_directory=True)
+    (owned / "comm").write_text("opencode\n")
+    values = {"XDG_DATA_HOME": str(unrelated)}
+    monkeypatch.setattr(accountswitch, "process_environment", lambda *_: (values, {}))
+
+    assert accountswitch.opencode_profiles_idle([selected], proc)
+    values["XDG_DATA_HOME"] = str(tmp_path / "removed-store")
+    assert accountswitch.opencode_profiles_idle([selected], proc)
+    values["XDG_DATA_HOME"] = str(alias)
+    assert not accountswitch.opencode_profiles_idle([selected], proc)
+    values.update(XDG_DATA_HOME=str(unrelated), OPENCODE_DB=str(selected / "opencode.db"))
+    assert not accountswitch.opencode_profiles_idle([selected], proc)
+    (owned / "comm").write_text("unrelated\n")
+    assert accountswitch.opencode_profiles_idle([selected], proc)
+
+
+@pytest.mark.asyncio
+async def test_opencode_carry_refuses_replaced_executable_before_transfer(monkeypatch):
+    versions = {"/test/opencode": 1, "/test/mesh-platform": 1}
+    native_version = "2.4.2-next"
+    monkeypatch.setattr(server.agentmcp, "opencode_version", lambda *_: native_version)
+    monkeypatch.setattr(server, "_profile_environ", lambda *_: {})
+    monkeypatch.setattr(server.agentmcp, "opencode_resolved", lambda _: ("/test/opencode", 2))
+    monkeypatch.setattr(server, "work_command", lambda _: "/test/mesh-platform")
+    monkeypatch.setattr(server, "_carry_helper_snapshot", lambda path, **_: (path, versions[path]))
+
+    async def capability(*args, program):
+        assert (args, program) == (("carry-capabilities", "opencode"), "/test/mesh-platform")
+        return {"version": 1, "revision_bound": True, "opencode_versions": ["2.4.2"]}
+
+    async def unexpected(*_args, **_kwargs):
+        pytest.fail("transfer started with a replaced executable")
+
+    monkeypatch.setattr(server, "_accounts_program", capability)
+    monkeypatch.setattr(server, "_carry_fenced_opencode", unexpected)
+    target = {"roots": {"data": "/target/data"}}
+    monkeypatch.setattr(accountswitch, "opencode_profiles_idle", lambda roots: roots != ("/target/data",))
+    with pytest.raises(web.HTTPConflict) as busy:
+        await server._prepare_opencode_carry({}, {}, {}, target)
+    assert "target OpenCode profile" in busy.value.text
+    monkeypatch.setattr(accountswitch, "opencode_profiles_idle", lambda _: True)
+    with pytest.raises(web.HTTPConflict) as unsupported:
+        await server._prepare_opencode_carry({}, {}, {}, target)
+    assert "nothing was stopped" in unsupported.value.text
+    native_version = "2.4.2"
+    carry = await server._prepare_opencode_carry({}, {}, {}, target)
+    versions["/test/opencode"] += 1
+    with pytest.raises(server.AccountsUnavailable) as refused:
+        await carry({"creation_receipt": "pty"})
+    assert refused.value.code == "profile-context-changed"
+
+
+def test_opencode_switch_binding_requires_named_profiles_and_native_session():
+    check = server.sessionrequests.Requests._switch_binding
+    source = {"agent": "opencode"}
+    binding = {"backend": "opencode", "conversation": "ses_native", "agent_pid": 42, "agent_start": "10",
+               "source": {"id": "a", "context_revision": "a" * 64},
+               "target": {"id": "b", "context_revision": "b" * 64}}
+    assert check(binding, source, "a", "b") == binding
+    with pytest.raises(ValueError):
+        check({**binding, "conversation": "not-native"}, source, "a", "b")
+    with pytest.raises(ValueError):
+        check({**binding, "target": {**binding["target"], "id": "default"}}, source, "a", "default")
+
+
+def test_opencode_switch_checks_the_selected_store(monkeypatch):
+    context = {"env": {"XDG_DATA_HOME": "/selected"}, "unset": ["OPENCODE_DB"]}
+    calls = []
+
+    def exists(sid, env):
+        calls.append((sid, env["XDG_DATA_HOME"], "OPENCODE_DB" in env))
+        return True
+
+    monkeypatch.setenv("OPENCODE_DB", "wrong.db")
+    monkeypatch.setattr(server.discover, "opencode_session_exists", exists)
+    assert server._native_switch_has_conversation("opencode", "ses_native", context)
+    assert calls == [("ses_native", "/selected", False)]
+
+
+@pytest.mark.asyncio
+async def test_opencode_switch_target_uses_native_backend_names(monkeypatch):
+    monkeypatch.setitem(server._ACCOUNTS, "file", "ok")
+
+    async def resolve(*args):
+        assert args == ("resolve", str(server.ACCOUNTS_FILE), "opencode-v2", "Work")
+        return {"account": {"id": "work", "label": "Work", "backend": "opencode-v2"}}
+
+    monkeypatch.setattr(server, "_accounts_program", resolve)
+    assert await server._switch_target("Work", "opencode") == {"id": "work", "label": "Work"}
+    with pytest.raises(web.HTTPException):
+        await server._switch_target("default", "opencode")
+
+
+def test_opencode_switch_qualification_requires_linux_bound_named_profile(monkeypatch):
+    monkeypatch.setattr(server, "_native_profile_mode", lambda: True)
+    monkeypatch.setattr(server, "NATIVE_SWITCH_QUALIFIED", True)
+    monkeypatch.setattr(server.sys, "platform", "linux")
+    raw = {"name": "source", "pid": 42, "cwd": "/tmp", "created": 1, "activity": 1, "attached": 0,
+           "meta": {"known_agent": "opencode", "account": "work", "account_context_revision": "a" * 64},
+           "pty_capabilities": ["agent_relaunch_v1", "agent_relaunch_bound_v1"]}
+    profile = {"backend": "opencode-v2", "enabled": True}
+    monkeypatch.setattr(server, "OPENCODE_SWITCH_QUALIFIED", False)
+    assert not server._native_switch_available("opencode", raw)
+    monkeypatch.setattr(server, "OPENCODE_SWITCH_QUALIFIED", True)
+    assert server._native_switch_available("opencode", raw)
+    assert server._qualify_profiles([profile], [raw])[0]["switch_qualified"]
+    assert not server._native_switch_available("opencode", {**raw, "meta": {"account": "default"}})
+    assert not server._native_switch_available("opencode", {**raw, "pty_capabilities": ["agent_relaunch_v1"]})
+    monkeypatch.setattr(server.sys, "platform", "darwin")
+    assert not server._native_switch_available("opencode", raw)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux Unix peer credentials")
+@pytest.mark.parametrize("abstract", [False, True])
+def test_opencode_route_is_bound_to_socket_peer_and_incarnation(tmp_path, abstract):
+    import socket
+    import threading
+
+    address = "@mesh-oc-" + "1" * 24 if abstract else str(tmp_path / "route.sock")
+    _, identity = accountswitch.process_environment(os.getpid(), ())
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind("\0" + address[1:] if abstract else address)
+        listener.listen()
+
+        def read(wire, expected):
+            def reply():
+                with listener.accept()[0] as client:
+                    try:
+                        client.sendall(wire)
+                    except BrokenPipeError:
+                        pass
+
+            peer = threading.Thread(target=reply)
+            peer.start()
+            try:
+                return accountswitch.read_opencode_route(address, expected)
+            finally:
+                peer.join(2)
+                assert not peer.is_alive()
+
+        assert read(b'{"session":"ses_bound","activity":"idle"}\n', identity) == ("ses_bound", "idle")
+        assert read(b'{"session":"ses_bound","activity":"idle"}\n', {**identity, "process_pid": os.getpid() + 1}) is None
+        assert read(b'{"session":"ses_bound","activity":"idle"}\n', {**identity, "process_start": "0"}) is None
+        assert read(b'{"session":null,"activity":null}\n', identity) is None
+        assert read(b"x" * 256, identity) is None
+
+
+def test_opencode_route_replaces_or_clears_older_hook_identity(monkeypatch):
+    monkeypatch.setattr(server, "OPENCODE_SWITCH_QUALIFIED", True)
+    monkeypatch.setattr(server.sys, "platform", "linux")
+    agent = {"type": "opencode", "foreground": True, "pid": 42, "status": "busy",
+             "session_id": "ses_previous", "identity_source": "opencode_hook"}
+    entry = {"switch_qualified": True, "agent": agent}
+    identity = {"process_pid": 42, "process_start": "1"}
+    monkeypatch.setattr(accountswitch, "process_environment",
+                        lambda *_: ({"MESH_OPENCODE_ROUTE_SOCKET": "@mesh-oc-" + "1" * 24}, identity))
+    monkeypatch.setattr(accountswitch, "read_opencode_route", lambda *_: ("ses_current", "idle"))
+    server._apply_opencode_routes([entry])
+    assert (agent["session_id"], agent["identity_source"], agent["status"]) == ("ses_current", "opencode_route", "busy")
+    monkeypatch.setattr(accountswitch, "read_opencode_route", lambda *_: None)
+    server._apply_opencode_routes([entry])
+    assert "session_id" not in agent and "identity_source" not in agent
+    assert agent["status"] == "busy"
+
+
+@pytest.mark.parametrize("status,waiting", [("busy", None), ("idle", "opencode_inbox"), (None, None)])
+@pytest.mark.asyncio
+async def test_bound_opencode_stop_refuses_busy_pending_or_unproven_idle(monkeypatch, status, waiting):
+    raw = {"name": "terminal", "created": 1}
+    described = {"mesh": [{"id": "terminal", "created": 1, "switch_waiting_for": waiting,
+                          "agent": {"type": "opencode", "foreground": True, "status": status}}]}
+    monkeypatch.setattr(server, "_describe_with_hooks", lambda *_: described)
+
+    async def unexpected(*_args):
+        pytest.fail("an unready OpenCode reached profile validation")
+
+    monkeypatch.setattr(server, "_switch_profile_context", unexpected)
+    with pytest.raises(web.HTTPConflict) as refused:
+        await server._validate_native_switch(raw, "opencode", {}, {})
+    assert "nothing was stopped" in refused.value.text

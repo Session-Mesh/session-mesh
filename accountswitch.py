@@ -3,8 +3,17 @@
 
 """Bind a default account to its observed agent environment, without retaining secrets."""
 
+import asyncio
+import contextlib
 import hashlib
+import json
 import os
+import re
+import socket
+import stat
+import struct
+import tempfile
+import time
 from pathlib import Path
 
 
@@ -91,3 +100,154 @@ def process_environment(pid, selected, proc_root=Path("/proc")):
         return values, {"process_pid": pid, "process_start": started.decode("ascii")}
     except (OSError, UnicodeError, IndexError) as exc:
         raise UnboundDefault("Agent environment is unavailable") from exc
+
+
+def opencode_profiles_idle(roots, proc_root=Path("/proc")):
+    """Detect a visible OpenCode writer on a selected store, including outside Mesh.
+
+    This observation does not serialize new process launches.
+    """
+    try:
+        root_stats = [os.stat(root) for root in roots]
+        identities = {(info.st_dev, info.st_ino) for info in root_stats}
+        for process in proc_root.iterdir():
+            if not process.name.isascii() or not process.name.isdecimal():
+                continue
+            try:
+                if process.stat().st_uid != os.geteuid() or (process / "comm").read_bytes().strip() != b"opencode":
+                    continue
+            except FileNotFoundError:
+                continue
+            values, _ = process_environment(int(process.name), {"XDG_DATA_HOME", "HOME", "OPENCODE_DB"}, proc_root)
+            # A database override can name any store.
+            if values.get("OPENCODE_DB"):
+                return False
+            home = values.get("HOME", "")
+            root = values.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+            if not os.path.isabs(root):
+                return False
+            try:
+                info = os.stat(root)
+            except FileNotFoundError:
+                # A removed unrelated store cannot alias either existing selected root.
+                continue
+            if not stat.S_ISDIR(info.st_mode) or (info.st_dev, info.st_ino) in identities:
+                return False
+        return True
+    except (OSError, UnboundDefault):
+        return False
+
+
+def read_opencode_route(address, identity):
+    """Read a bounded live route from the exact Linux process, or refuse."""
+    if not isinstance(address, str):
+        return None
+    if re.fullmatch(r"@mesh-oc-[a-f0-9]{24}", address):
+        address = "\0" + address[1:]
+    elif not os.path.isabs(address):
+        return None
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            deadline = time.monotonic() + 0.5
+            connection.settimeout(0.5)
+            connection.connect(address)
+            credentials = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+            pid, uid, _ = struct.unpack("3i", credentials)
+            if uid != os.geteuid() or pid != identity["process_pid"]:
+                return None
+            wire = bytearray()
+            while len(wire) < 256 and not wire.endswith(b"\n"):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                connection.settimeout(remaining)
+                if not (chunk := connection.recv(256 - len(wire))):
+                    return None
+                wire.extend(chunk)
+        _, observed = process_environment(pid, ())
+        if observed != identity or not wire.endswith(b"\n"):
+            return None
+        report = json.loads(wire)
+        if isinstance(report, dict) and set(report) == {"session", "activity"}:
+            session = report["session"]
+            activity = report["activity"]
+            if (isinstance(session, str) and re.fullmatch(r"ses_[A-Za-z0-9]{1,96}", session)
+                    and activity in (None, "idle", "running", "pending")):
+                return session, activity
+    except (AttributeError, OSError, ValueError, UnboundDefault):
+        pass
+    return None
+
+
+async def read_opencode_resume_report(reader, writer, operation, conversation):
+    """Return the Linux peer incarnation of a matching bounded composer report.
+
+    The caller must compare this identity with the observed foreground agent
+    of the expected PTY and verify its profile before releasing any input.
+    """
+    try:
+        sock = writer.get_extra_info("socket")
+        credentials = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        pid, uid, _gid = struct.unpack("3i", credentials)
+        if uid != os.geteuid() or pid <= 0:
+            return None
+        wire = await asyncio.wait_for(reader.readuntil(b"\n"), 1.5)
+        if len(wire) > 512 or json.loads(wire) != {"operation": operation, "session": conversation}:
+            return None
+        _, identity = await asyncio.to_thread(process_environment, pid, ())
+        return identity
+    except (AttributeError, OSError, ValueError, asyncio.IncompleteReadError,
+            asyncio.LimitOverrunError, asyncio.TimeoutError):
+        return None
+    finally:
+        writer.close()
+
+
+def opencode_resume_peer_matches(identity, observed, shell_pid, profile_environment, unset):
+    """Verify the resume reporter against the native foreground observation and selected profile."""
+    pid = identity["process_pid"]
+    if (observed.get("pid") != pid or observed.get("sid") != shell_pid
+            or observed.get("comm") != "opencode"
+            or type(observed.get("pgrp")) is not int or observed["pgrp"] <= 0
+            or observed["pgrp"] != observed.get("tpgid")
+            or observed.get("incarnation") != identity["process_start"]):
+        return False
+    try:
+        values, current = process_environment(pid, {*profile_environment, *unset})
+    except UnboundDefault:
+        return False
+    return (current == identity
+            and all(values.get(key) == value for key, value in profile_environment.items())
+            and not any(values.get(key) for key in unset))
+
+
+@contextlib.asynccontextmanager
+async def opencode_resume_listener(operation, conversation, verify_peer):
+    """Observe one verified composer report on a fresh private socket."""
+    loop = asyncio.get_running_loop()
+    report = loop.create_future()
+    readers = set()
+
+    async def receive(reader, writer):
+        task = asyncio.current_task()
+        readers.add(task)
+        try:
+            identity = await read_opencode_resume_report(reader, writer, operation, conversation)
+            if identity is not None and not report.done() and await verify_peer(identity) and not report.done():
+                report.set_result(identity)
+        finally:
+            readers.discard(task)
+
+    with tempfile.TemporaryDirectory(prefix="mesh-oc-") as directory:
+        address = str(Path(directory) / "resume.sock")
+        async with await asyncio.start_unix_server(receive, path=address, limit=512) as server:
+            os.chmod(address, 0o600)
+            try:
+                yield address, report
+            finally:
+                server.close()
+                if not report.done():
+                    report.cancel()
+                for task in tuple(readers):
+                    task.cancel()
+                await asyncio.gather(*readers, return_exceptions=True)

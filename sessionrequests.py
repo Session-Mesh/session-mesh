@@ -34,7 +34,7 @@ ACCOUNT_RE = re.compile(r"[a-z0-9-]{1,32}")
 CONTEXT_REVISION_RE = re.compile(r"[0-9a-f]{64}")
 CONVERSATION_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z_-]{7,63}")
 # The agents whose conversation Mesh can carry to another account (mesh-platform accounts carry).
-SWITCHABLE_AGENTS = frozenset(("claude", "codex", "pi"))
+SWITCHABLE_AGENTS = frozenset(("claude", "codex", "pi", "opencode"))
 SETTINGS_AGENTS = frozenset(("claude", "codex"))
 SETTINGS_EFFORTS = frozenset(("low", "medium", "high"))
 # Presets an agent may never request: a session without approvals or sandbox
@@ -365,6 +365,10 @@ class Requests:
             raise ValueError("Invalid switch binding")
         if binding["backend"] != source["agent"] or binding["backend"] not in SWITCHABLE_AGENTS:
             raise ValueError("Invalid switch binding")
+        if binding["backend"] == "opencode" and (
+                "default" in (from_account, account)
+                or not re.fullmatch(r"ses_[A-Za-z0-9]{1,96}", binding["conversation"])):
+            raise ValueError("Invalid OpenCode switch binding")
         for key, expected in (("source", from_account), ("target", account)):
             part = binding[key]
             if (not isinstance(part, dict) or set(part) != {"id", "context_revision"}
@@ -385,6 +389,8 @@ class Requests:
             account, from_account = self._switch(source, body, current_account, resumable)
             if source["agent"] == "pi" and switch_binding is None:
                 raise ValueError("Pi switching requires a native profile binding")
+            if source["agent"] == "opencode" and switch_binding is None:
+                raise ValueError("OpenCode switching requires a native profile binding")
             if switch_binding is not None:
                 switch_binding = self._switch_binding(switch_binding, source, from_account, account)
         elif "account" in body:
