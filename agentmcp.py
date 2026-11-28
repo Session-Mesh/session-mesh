@@ -309,6 +309,21 @@ def opencode_major(environ=os.environ):
     return opencode_resolved(environ)[1]
 
 
+def codex_hook_trust_executable(environ):
+    """Find a stable Codex that applies the hook flag to the startup prompt."""
+    executable = shutil.which("codex", path=environ.get("PATH", os.defpath))
+    if not executable or not os.path.isabs(executable):
+        return None
+    probe_env = {key: environ[key] for key in ("PATH", "HOME") if key in environ}
+    try:
+        result = subprocess.run([executable, "--version"], stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, timeout=3, check=True, cwd="/", env=probe_env)
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return None
+    version = re.fullmatch(r"codex-cli (\d+)\.(\d+)\.(\d+)", result.stdout.strip())
+    return executable if version and tuple(map(int, version.groups())) >= (0, 135, 0) else None
+
+
 def opencode_supported_major(environ=os.environ):
     """1 or 2 when the resolved ``opencode`` reports that major version, else None
     (unreadable, or a major Mesh has not been tested with)."""

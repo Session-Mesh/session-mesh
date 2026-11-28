@@ -31,8 +31,9 @@ type Launch = {codexHome: string; token: string; credentials: string[]; args: st
 // The fake codex: one file per launch, named after the Mesh session, written once complete. Like
 // tests/session-accounts.test.ts, it writes a rollout under its Codex home and keeps it open as a process named
 // codex, so that the listing knows its conversation and a restart request resumes it.
-const fakeCodex = (logs: string, real: string) => [
+const fakeCodex = (logs: string, real: string, version: string) => [
   '#!/bin/sh',
+  `if [ "$1" = --version ]; then printf "codex-cli %s\\n" "${version}"; exit 0; fi`,
   `out='${logs}'/"$MESH_SESSION.$$"`,
   '{ printf "home=%s\\n" "${CODEX_HOME-unset}"; printf "token=%s\\n" "$MESH_SESSION_TOKEN"',
   `  env | cut -d= -f1 | grep -E '^(${CODEX_CREDENTIALS.join('|')})$' | sed 's/^/credential=/'`,
@@ -45,7 +46,7 @@ const fakeCodex = (logs: string, real: string) => [
 
 type Rig = {mesh: Mesh; host: ChildProcess; bin: string; logs: string; root: string; cookie: string};
 
-async function rig(prefix: string, extra: NodeJS.ProcessEnv): Promise<Rig> {
+async function rig(prefix: string, extra: NodeJS.ProcessEnv, version = "0.135.0"): Promise<Rig> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const bin = path.join(root, 'bin');          // MESH_BIN_DIR: stand-ins for work-read and the board bridge
   const fake = path.join(root, 'fake');
@@ -55,7 +56,7 @@ async function rig(prefix: string, extra: NodeJS.ProcessEnv): Promise<Rig> {
   for (const program of ['work-read', 'mesh-board-mcp']) fs.writeFileSync(path.join(bin, program), '#!/bin/sh\nexit 0\n', {mode: 0o755});
   fs.copyFileSync(fs.realpathSync('/bin/sleep'), path.join(real, 'codex'));
   fs.chmodSync(path.join(real, 'codex'), 0o755);
-  fs.writeFileSync(path.join(fake, 'codex'), fakeCodex(logs, real), {mode: 0o755});
+  fs.writeFileSync(path.join(fake, 'codex'), fakeCodex(logs, real, version), {mode: 0o755});
   const PATH = `${fake}:${process.env.PATH}`;
   const mesh = await startMesh(`${prefix}mesh-`, {PATH, MESH_BIN_DIR: bin, MESH_MESH_PLATFORM_CMD: PLATFORM,
     CODEX_HOME: undefined, MESH_PROJECT_HOOKS: undefined, ...extra});
@@ -190,6 +191,7 @@ describe('Codex launches carry the project context hook', () => {
       assert.deepEqual(resumed.args.slice(0, 2), ['resume', sid]);
       assert.equal(resumed.codexHome, alias, 'the resume runs under the alias\'s Codex home');
       assert.deepEqual(resumed.credentials, []);
+      assert.ok(resumed.args.includes('--dangerously-bypass-hook-trust'));
       assert.deepEqual(hookItems(resumed.args), [hookItem(rigged!.bin)], 'exactly one hook item on the resume');
       assertNoSecret(resumed);
     });
@@ -197,13 +199,14 @@ describe('Codex launches carry the project context hook', () => {
 
 describe('MESH_PROJECT_HOOKS=0', () => {
   let rigged: Rig | undefined;
-  before(async () => { rigged = await rig('codex-hooks-off-', {MESH_PROJECT_HOOKS: '0'}); });
+  before(async () => { rigged = await rig('codex-hooks-off-', {MESH_PROJECT_HOOKS: '0'}, '0.134.0'); });
   after(async () => release(rigged));
 
   test('a Codex launch carries no hook override', async () => {
     for (const [preset, name] of [['codex', 'o-fresh'], ['codex-yolo', 'o-yolo']]) {
       const launch = await create(rigged!, {preset, name});
       assert.deepEqual(hookItems(launch.args), [], preset);
+      assert.ok(!launch.args.includes('--dangerously-bypass-hook-trust'), 'older Codex launches without the flag');
       assert.ok(launch.args.includes('tui.raw_output_mode=false'), 'the launch is otherwise the usual one');
     }
   });
