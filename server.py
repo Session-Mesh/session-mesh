@@ -1449,6 +1449,20 @@ async def _operator_switch_idle(source, kind, source_context):
         raise web.HTTPConflict(text="Operator switch: foreground conversation is no longer idle; nothing was stopped")
 
 
+def _assert_opencode_switch_route(context):
+    """Confirm the current conversation at the bound stop, independently of hook history."""
+    route = None
+    try:
+        expected = {key: context[key] for key in ("process_pid", "process_start")}
+        values, actual = accountswitch.process_environment(expected["process_pid"], {"MESH_OPENCODE_ROUTE_SOCKET"})
+        if actual == expected:
+            route = accountswitch.read_opencode_route(values.get("MESH_OPENCODE_ROUTE_SOCKET"), actual)
+    except accountswitch.UnboundDefault:
+        pass
+    if route != (context["conversation"], "idle"):
+        raise web.HTTPConflict(text="OpenCode must be idle with no pending items; nothing was stopped")
+
+
 def _switch_root_identity(context):
     def identity(role):
         info = os.stat(context["roots"][role], follow_symlinks=False)
@@ -2653,6 +2667,8 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
             raise web.HTTPConflict(text="Conflicting restart bindings; nothing was stopped")
         if native_switch and len(switch) > 5 and switch[5] == "operator":
             await _operator_switch_idle(source, known_agent, source_context)
+        if opencode_switch:
+            await asyncio.to_thread(_assert_opencode_switch_route, source_context)
         created = await _stop_agent(source, known_agent, settings_binding=settings_binding,
                                     profile_binding=source_context if native_switch else None, fence_id=fence["fence_id"] if fence else None,
                                     fence_state=fence_state)
