@@ -7305,6 +7305,25 @@ async def api_session_action_recover_fence(request):
     abandon = body == {"action": "abandon_opencode_checkpoint"}
     if not abandon and body != {"action": "release_fence"}:
         raise web.HTTPBadRequest(text="Explicit fence release required")
+    async with request.app["session_action_recovery_lock"]:
+        recovery = asyncio.create_task(_recover_session_action_fence(request, request_id, abandon))
+        try:
+            return await asyncio.shield(recovery)
+        except asyncio.CancelledError:
+            # The caller can disconnect while the native checkpoint writer is still active.
+            while not recovery.done():
+                try:
+                    await asyncio.shield(recovery)
+                except asyncio.CancelledError:
+                    pass
+                except Exception:
+                    break
+            if not recovery.cancelled():
+                recovery.exception()
+            raise
+
+
+async def _recover_session_action_fence(request, request_id, abandon):
     orphan = re.fullmatch(r"sha256-([0-9a-f]{64})", request_id)
     tasks = request.app["session_action_tasks"]
     if orphan:
@@ -9435,6 +9454,7 @@ def make_app(*, session_request_path=None):
     except ValueError as exc:   # a symlinked or shared database: one line, not a restart loop of tracebacks
         raise SystemExit(f"session-mesh: refusing to start: {exc}") from None
     app["session_action_tasks"] = {}
+    app["session_action_recovery_lock"] = asyncio.Lock()
     app.on_startup.append(start_session_actions)
     app.on_cleanup.append(stop_session_actions)
     async def close_session_requests(_app):
