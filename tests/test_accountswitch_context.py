@@ -1047,6 +1047,21 @@ def test_opencode_writer_observation_detects_shared_store_and_overrides(tmp_path
     assert not accountswitch.opencode_profiles_idle([selected], proc)
     (owned / "comm").write_text("unrelated\n")
     assert accountswitch.opencode_profiles_idle([selected], proc)
+    (owned / "comm").write_text("opencode\n")
+
+    def unreadable(*_):
+        raise accountswitch.UnboundDefault("unreadable")
+
+    monkeypatch.setattr(accountswitch, "process_environment", unreadable)
+    assert not accountswitch.opencode_profiles_idle([selected], proc)
+
+    def exited(*_):
+        (owned / "comm").unlink()
+        owned.rmdir()
+        raise accountswitch.UnboundDefault("exited")
+
+    monkeypatch.setattr(accountswitch, "process_environment", exited)
+    assert accountswitch.opencode_profiles_idle([selected], proc)
 
 
 @pytest.mark.asyncio
