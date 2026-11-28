@@ -43,7 +43,9 @@ for (const replacement of [false, true]) test(`native suffix suppresses delayed 
     assert.equal(api.jobs[0]!.outcome, null);
     assert.equal(await page.evaluate(() => (active.inputLease.dirty)), true);
     assert.equal(await page.evaluate(() => (dictation.session("A",1).state)), 'recovery');
+    const frames = () => sockets.get('A')!.map((_, index) => wire(writes, `A:${index}`));
+    const before = frames();
     await page.evaluate(() => (dictation.reconcile(dictation.session("A",1))));
-    assert.equal(wire(writes, 'A:0').at(-1) === '\r', false, 'recovery must not replay input');
+    assert.deepEqual(frames(), before, 'recovery sends nothing on original or replacement A');
   });
 });

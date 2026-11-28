@@ -28,8 +28,9 @@ function fixture() {
         const h = init!.headers as Record<string, string>, name = h['X-Mesh-Session']!;
         const job = {job_id: crypto.randomUUID(), request_id: h['X-Mesh-Request-Id'], session: name,
           created: Number(h['X-Mesh-Created']), state: 'queued', text: null}; jobs.set(name, job);
+        const acknowledgement = {...job};
         if (holdAdmission) await new Promise<void>(resolve => {releaseAdmission = resolve;});
-        return Response.json(job);
+        return Response.json(acknowledgement);
       }
       const job = [...jobs.values()].find(j => path.includes(j.job_id) || path.endsWith(j.request_id));
       assert.ok(job);
@@ -113,10 +114,13 @@ test('a result expiring while cached is checked by its original job ID, never re
 test('an uncertain admission reconciles only the same request and ignores its pre-freeze acknowledgement', async () => {
   const f = fixture(); await f.controller.start(); f.holdAdmission(); const s = await record(f);
   assert.equal(s.state, 'uploading'); assert.equal(s.busy, true); const request = s.requestId;
+  Object.assign(f.jobs.get('A'), {state: 'processing'});
   suspend(f); restore(f); await f.controller.reconcile(s);
   assert.equal(f.requests.at(-1), `/api/transcribe/request/${request}`);
   assert.equal(s.requestId, request); assert.equal(s.channel, null); assert.equal(s.autoAuthorized, false);
+  assert.equal(s.job?.state, 'processing');
   f.releaseAdmission(); await flush(); assert.equal(s.io, 0); assert.equal(s.busy, false);
+  assert.equal(s.job?.state, 'processing', 'the old queued acknowledgement cannot roll back the restored job');
   Object.assign(f.jobs.get('A'), {state: 'ready', text: 'retained'}); await f.controller.reconcile(s);
   assert.equal(s.text, 'retained'); assert.equal(s.state, 'recovery'); assert.equal(f.counts().writes, 0);
   assert.equal(f.requests.filter(path => path === '/api/transcribe').length, 1); f.controller.dispose();

@@ -144,8 +144,12 @@ async function capture(f: ReturnType<typeof recordingFixture>, name = 'A') {
 }
 
 test('release owns upload after detach; queued then processing then editable manual ready never writes', async () => {
-  const f = recordingFixture(); await f.controller.start(); const s = await capture(f);
-  f.controller.detach(s); assert.equal(s.state, 'queued'); assert.equal(f.counts().stopped, 1);
+  const f = recordingFixture(); await f.controller.start(); const s = f.controller.session('A', 1);
+  assert.equal(await f.controller.press(s), true);
+  f.controller.release(s);
+  assert.equal(f.requests.filter(r => r.path === '/api/transcribe').length, 0, 'the recorder callback has not run');
+  f.controller.detach(s); await flush();
+  assert.equal(s.state, 'queued'); assert.equal(f.counts().stopped, 1);
   const request = s.requestId; f.recorder.onstop(); f.recorder.onerror(); await flush();
   assert.equal(s.requestId, request); assert.equal(f.requests.filter(r => r.path === '/api/transcribe').length, 1);
   f.job().state = 'processing'; await f.controller.reconcile(s); assert.equal(s.state, 'processing');

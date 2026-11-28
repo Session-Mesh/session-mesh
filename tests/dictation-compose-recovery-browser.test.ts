@@ -115,6 +115,10 @@ for (const destination of ['cancel', 'replace', 'empty']) test(`recovery transfe
     } else {
       assert.equal(dialogs.length, destination === 'empty' ? 1 : 2);
       assert.equal(await page.locator('#compose-text').inputValue(), 'recover A');
+      assert.deepEqual(await page.evaluate(() => {
+        const session = composeDictationSession();
+        return {name: session.name, created: session.created};
+      }), {name: 'B', created: 2}, 'the recovered draft belongs only to B’s current incarnation');
       assert.equal(await page.evaluate(() => composeRecovery.length), 0);
     }
     assert.deepEqual(wire(writes, 'A:0'), []); assert.deepEqual(wire(writes, 'B:0'), []);
