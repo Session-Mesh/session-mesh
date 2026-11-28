@@ -1444,7 +1444,9 @@ let checkpoint_tracks_independent_conversations () =
     check "existing alias cannot become a different lineage's head"
       (Result.is_error (advance second "source" "ses_second" "target" "ses_first" 2));
     check "same verified commit is idempotent"
-      (advance second "target" "ses_originTwo" "source" "ses_second" 1 = Ok ()))
+      (advance second "target" "ses_originTwo" "source" "ses_second" 1 = Ok ());
+    check "recovery requires the original predecessor"
+      (Result.is_error (advance second "target" "ses_other" "source" "ses_second" 1)))
 
 let checkpoint_serializes_competing_commits () =
   let module C = T.Checkpoint in

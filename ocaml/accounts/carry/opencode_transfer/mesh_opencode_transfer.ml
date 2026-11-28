@@ -763,7 +763,10 @@ module Checkpoint = struct
     then Error mismatch
     else protect (fun () -> with_lock directory terminal (fun () ->
       let legacy, records = read_ledger directory terminal in
-      if List.assoc_opt logical records <> Some entry then (
+      if List.assoc_opt logical records = Some entry then (
+        let previous = { profile = from_profile; native_id = from_native_id; epoch = entry.epoch - 1 } in
+        if not (List.mem (logical, previous) records) then raise (Failure mismatch))
+      else (
         let selected = select records ~legacy ~proposed:logical ~profile:from_profile ~native_id:from_native_id in
         if selected <> (logical, entry.epoch)
            || List.exists (same_alias ~profile:entry.profile ~native_id:entry.native_id) records
