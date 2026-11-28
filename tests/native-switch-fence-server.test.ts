@@ -88,7 +88,7 @@ async def main():
         def status(self, rid): return {'action':'switch_account','source':{'id':'one','created':1.0}}
     class Request:
         match_info = {'request_id':switch[4]}
-        app = {'session_action_tasks':{}, 'session_requests':Store()}
+        app = {'session_action_tasks':{}, 'session_requests':Store(), 'session_action_recovery_lock':asyncio.Lock()}
     async def body(_): return {'action':'release_fence'}
     server.json_object = body
     async def recoverhost(message, **kwargs):
