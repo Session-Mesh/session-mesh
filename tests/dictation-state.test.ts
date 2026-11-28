@@ -180,10 +180,15 @@ test('edits and attachment paths during job preserve their draft, transcript bec
 test('manual submit once, lost settlement ack retries only settle, never input', async () => {
   const f = recordingFixture(); await f.controller.start(); const s = await capture(f);
   f.job().state = 'ready'; f.job().text = 'bonjour'; await f.controller.reconcile(s);
-  f.flags({rejectAck: true}); assert.equal(f.controller.send(s), true); await flush();
+  f.flags({rejectAck: true}); assert.equal(f.controller.send(s), true);
+  // The mocked HTTP body and the first settlement failure both finish before
+  // the next event-loop turn. A fixed number of microtasks can stop mid-read.
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(f.requests.filter(({path}) => path.endsWith('/settle')).length, 1);
   assert.equal(s.state, 'recovery'); assert.equal(f.controller.send(s), false);
   await f.controller.reconcile(s); assert.equal(f.counts().writes, 1);
   f.flags({rejectAck: false}); await f.controller.reconcile(s); assert.equal(s.state, 'idle');
+  assert.equal(f.requests.filter(({path}) => path.endsWith('/settle')).length, 3);
   assert.equal(f.job().outcome, 'submitted'); assert.equal(f.counts().writes, 1);
 });
 
