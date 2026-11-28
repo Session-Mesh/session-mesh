@@ -25,7 +25,7 @@ source = {'id':'one','created':123,'agent':backend,'account':'work',
           'agent_pid':77,'agent_started':100}
 target = {'id':'other','label':'Other','context_revision':target_revision}
 body = {'source':source,'target':target}
-raw = {'name':'one','created':123,'cwd':'/tmp','meta':{'known_agent':backend,'account':'work',
+raw = {'name':'one','created':123,'pid':50,'cwd':'/tmp','meta':{'known_agent':backend,'account':'work',
        'account_context_revision':revision},'pty_capabilities':['agent_relaunch_v1','agent_relaunch_bound_v1']}
 binding = {'backend':backend,'conversation':source['conversation'],'agent_pid':77,'agent_start':'9',
            'source':{'id':'work','context_revision':revision},
@@ -56,7 +56,8 @@ state = {'status':'idle', 'foreground':True, 'drop_foreground_on_bind':False,
 server._describe_with_hooks = lambda listed: {'mesh':[{'id':'one','created':123,
     'agent':{'type':backend,'status':state['status'],'foreground':state['foreground'],'pid':77,
              'started':100,'session_id':source['conversation']}}]}
-async def context(account, backend, revision=None, observed=None):
+async def context(account, backend, revision=None, observed=None, source=None):
+    assert source is raw and source['pid'] == 50 and observed['pid'] == 77
     return {'process_pid':77,'process_start':'9'}
 server._switch_profile_context = context
 server.discover.proc_start = lambda pid: 100

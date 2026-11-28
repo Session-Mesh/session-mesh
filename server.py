@@ -6091,7 +6091,7 @@ async def api_operator_account_switch(request):
             or _switch_conversation(described, source) != expected["conversation"]):
         raise web.HTTPConflict(text="Foreground conversation unavailable or busy")
     initial = await _switch_profile_context(
-        expected["account"], expected["agent"], expected["context_revision"], entry["agent"])
+        expected["account"], expected["agent"], expected["context_revision"], entry["agent"], raw)
     if ((initial.get("process_pid"), discover.proc_start(expected["agent_pid"]))
             != (expected["agent_pid"], expected["agent_started"])):
         raise web.HTTPConflict(text="Foreground process changed")
