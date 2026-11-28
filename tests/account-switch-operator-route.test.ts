@@ -8,8 +8,9 @@ import path from 'node:path';
 import {test} from 'node:test';
 
 const repo = path.resolve(import.meta.dirname, '..');
+for (const platform of ['linux', 'darwin'] as const)
 for (const backend of ['codex', 'pi'] as const)
-test(`${backend} operator switch is cookie-only, same-origin, exact-bound and queued once`, () => {
+test(`${backend} operator switch on ${platform} is cookie-only, same-origin, exact-bound and queued once`, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-operator-switch-'));
   try {
     const script = `
@@ -30,7 +31,8 @@ raw = {'name':'one','created':123,'pid':50,'cwd':'/tmp','meta':{'known_agent':ba
 binding = {'backend':backend,'conversation':source['conversation'],'agent_pid':77,'agent_start':'9',
            'source':{'id':'work','context_revision':revision},
            'target':{'id':'other','context_revision':target_revision}}
-server.NATIVE_SWITCH_QUALIFIED = True
+sys.platform = ${JSON.stringify(platform)}
+server.NATIVE_SWITCH_QUALIFIED = sys.platform == 'linux'
 server._native_profile_mode = lambda: True
 server.LAUNCH_SETTINGS = SimpleNamespace(allows_cwd=lambda cwd:True)
 server.has_owner_cookie = lambda request: request.cookies.get('owner') == 'yes'
