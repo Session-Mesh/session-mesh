@@ -2,12 +2,12 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 //
 // Opt-in, native 2.3.2 development proof (MESH_OC_LINEAGE_BINARY; for the
-// adapter path, also MESH_OC_LINEAGE_DRIVER built by dune). Set MESH_OC_LINEAGE_PTYHOST
+// adapter path, also MESH_OC_LINEAGE_DRIVER built by dune). Set MESH_NATIVE_PTYHOST
 // on Linux to verify the imported conversation in the same real PTY. Every process
 // has fresh private HOME/XDG/runtime and only the scripted loopback provider.
 import assert from 'node:assert/strict';
 import {execFileSync, spawn, spawnSync, type ChildProcessWithoutNullStreams} from 'node:child_process';
-import {randomBytes} from 'node:crypto';
+import {createHash, randomBytes} from 'node:crypto';
 import fs from 'node:fs';
 import {createConnection} from 'node:net';
 import os from 'node:os';
@@ -26,6 +26,7 @@ type Export = {info: Session; messages: {id: string; type: string; text?: string
 const binary = process.env.MESH_OC_LINEAGE_BINARY && path.resolve(process.env.MESH_OC_LINEAGE_BINARY);
 const expectedNativeVersion = process.env.MESH_OC_LINEAGE_NATIVE_VERSION ?? '2.3.2';
 const validBinary = binary && fs.existsSync(binary);
+const nativeHost = process.env.MESH_NATIVE_PTYHOST || process.env.MESH_OC_LINEAGE_PTYHOST;
 const driver = process.env.MESH_OC_LINEAGE_DRIVER && path.resolve(process.env.MESH_OC_LINEAGE_DRIVER);
 const platform = process.env.MESH_MESH_PLATFORM_CMD ||
   path.resolve(import.meta.dirname, '../ocaml/_build/default/platform/cli/mesh_platform_main.exe');
@@ -394,7 +395,7 @@ test('adapter records two durable logical epochs while native IDs change', {
   let provider: Awaited<ReturnType<typeof startFakeProvider>> | undefined;
   let a: Awaited<ReturnType<typeof server>> | undefined;
   let b: Awaited<ReturnType<typeof server>> | undefined;
-  const hostBinary = process.platform === 'linux' && process.env.MESH_OC_LINEAGE_PTYHOST;
+  const hostBinary = process.platform === 'linux' && nativeHost;
   const runtime = path.join(scratch, 'pty-run');
   const socket = path.join(runtime, 'session-mesh', 'ptyhost.sock');
   const name = 'open-code-fork';
@@ -812,15 +813,16 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
   }
 });
 
-for (const scenario of ["round trip", "round trip phone", "agent request", "occupied target", "lost carry reply", "checkpoint write refusal"] as const)
+for (const scenario of ["round trip", "round trip phone", "agent request", "occupied target", "lost carry reply", "checkpoint write refusal", "stale checkpoint"] as const)
 test(`OpenCode account switch reaches the native PTY from the browser (${scenario})`,
   {timeout: 90_000}, async t => {
   const phone = scenario === "round trip phone";
   const occupied = scenario === "occupied target";
   const lostReply = scenario === "lost carry reply";
   const checkpointFailure = scenario === "checkpoint write refusal";
+  const staleCheckpoint = scenario === "stale checkpoint";
   const chrome = process.env.MESH_CHROMIUM;
-  const hostBinary = process.env.MESH_OC_LINEAGE_PTYHOST;
+  const hostBinary = nativeHost;
   const profile = process.env.MESH_MESH_PROFILE_CMD;
   const history = process.env.MESH_MESH_HISTORY_CMD;
   if (process.platform !== "linux" || !validBinary || !["2.3.2", "2.4.2"].includes(expectedNativeVersion)
@@ -931,6 +933,14 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       assert.ok(bound.creation_receipt);
       const [shell] = await ptyRequest(socket, {op: "list"}) as {pid: number}[];
       assert.ok(shell.pid > 0);
+      if (staleCheckpoint) {
+        const directory = path.join(mesh.confDir, "opencode-lineage");
+        const logical = createHash("sha256").update(bound.creation_receipt).digest("hex");
+        fs.mkdirSync(directory, {mode: 0o700});
+        fs.writeFileSync(path.join(directory, logical + ".json"), JSON.stringify({
+          logical_id: logical, epoch: 1, native_id: "ses_previous", profile: "source",
+        }), {mode: 0o600});
+      }
       if (occupied) {
         const contender = await page.request.post(`${mesh.base}/api/new`, {
           headers: {Origin: mesh.base},
@@ -986,18 +996,20 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
             const {request: current} = await response.json();
             assert.notEqual(current.state, "execution_unknown", JSON.stringify(current));
             if (current.state === "failed") {
-              assert.ok(occupied || lostReply || repair, JSON.stringify(current));
+              assert.ok(occupied || lostReply || repair || staleCheckpoint, JSON.stringify(current));
               if (lostReply || repair) {
                 assert.equal(current.result.code, "switch_fence_recovery");
                 assert.equal(current.result.target_copy_uncertain, lostReply);
                 assert.equal(current.result.retryable, false);
+              } else if (staleCheckpoint) {
+                assert.match(current.result.error, /lineage could not be confirmed; nothing was stopped/);
               } else {
                 assert.match(current.result.error, /target OpenCode profile is in use/);
               }
             }
-            return current.state === (occupied || lostReply || repair ? "failed" : "completed");
+            return current.state === (occupied || lostReply || repair || staleCheckpoint ? "failed" : "completed");
           });
-          if (occupied || lostReply) return null;
+          if (occupied || lostReply || staleCheckpoint) return null;
           if (repair) {
             assert.equal(fs.existsSync(path.join(mesh.confDir, "opencode-lineage")), false);
             const fences = path.join(mesh.confDir, "switch-fences");
@@ -1040,7 +1052,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         return checkpoint;
       };
       const onTarget = await switchAccount("target");
-      if (occupied) {
+      if (occupied || staleCheckpoint) {
         assert.equal(onTarget, null);
         const after = await readSession();
         assert.equal(after.created, before.created);
@@ -1053,7 +1065,8 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       if (lostReply) {
         assert.equal(onTarget, null);
         const [after] = await ptyRequest(socket, {op: "list_bound"}) as (typeof bound & {created: number})[];
-        assert.equal(after.pid, bound.pid);
+        const [currentShell] = await ptyRequest(socket, {op: "list"}) as {pid: number}[];
+        assert.equal(currentShell.pid, shell.pid);
         assert.equal(after.creation_receipt, bound.creation_receipt);
         const attachResult = await ptyRequest(socket, {op: "attach_if", name: "oc-switch",
           created: after.created, size: "claim"}) as {ok: boolean; outcome?: string};
