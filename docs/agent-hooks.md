@@ -207,17 +207,14 @@ codex ... -c 'hooks.SessionStart=[{hooks=[{type="command",command="<bin>/work-re
 
 Mesh writes no Codex file: not `config.toml`, not `hooks.json`, nothing under `/etc`.
 
-- **Codex runs it only once you trust it.** A new or changed hook definition is held back until the user
-  answers Codex's "Hooks need review" screen with "Trust all and continue" (or trusts it from "Review
-  hooks"). Codex then records the trust itself in the `config.toml` of that Codex home
-  (`[hooks.state."/<session-flags>/config.toml:session_start:0:0"] trusted_hash = "sha256:..."`) and does
-  not ask again while the definition stays the same. Mesh never answers that screen and never writes that
-  record. Untrusted, the hook does not run: `codex exec` skips it without a word, and "Continue without
-  trusting" starts the session without it. [operations.md](operations.md#codex-hooks-trust-once-per-codex-home)
-  says what the operator does.
+- **Hook review on launch.** Mesh supplies the hook-review bypass on Codex CLI 0.135.0 and later
+  so a new or restored terminal can start unattended. Codex still applies its project trust rules.
+  Review the hooks in a trusted project before starting or restoring a session. Older CLI versions
+  and commands started outside Mesh follow their own hook-review behavior.
 - **A stable definition.** The trust covers the command, so the command holds nothing that changes from one
   launch to the next: no session name, no token, no environment value. It does change with the
-  installation directory (a move from a source install to a release, say), which asks for the trust again.
+  installation directory (a move from a source install to a release, for example). Codex prompts for trust
+  when hook review is enabled.
   A user's own `-c hooks.SessionStart` (or `-c hooks={...}`) in a saved command is kept, and Mesh then adds
   none.
 - **No identity from the environment.** Codex may run hooks from one process shared by every session of a

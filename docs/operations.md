@@ -2112,10 +2112,13 @@ Limits of this version:
 
 ## Codex hooks: trust once per Codex home
 
-Mesh starts every Codex session with one hook, read-only and stopped after 1.5 s, that tells Codex which
-tracked tasks are linked to the session's folder ([Codex](agent-hooks.md#codex)). Codex runs a hook only
-once you have trusted it, and Mesh never trusts it for you. The first Codex session that Mesh starts with a
-given Codex home shows:
+Mesh supplies the hook-review bypass for Codex CLI 0.135.0 and later when starting or restoring a
+session. Codex still applies project trust and can run enabled hooks in trusted projects without
+another prompt. See the [Codex hook trust boundary](../SECURITY.md).
+
+With an older Codex CLI, new or changed hooks still need review. For example, the first session in
+a Codex home may show this prompt for the read-only project context hook
+([Codex](agent-hooks.md#codex)):
 
 ```text
 Hooks need review
