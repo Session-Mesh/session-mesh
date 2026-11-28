@@ -209,8 +209,17 @@ for (const dirty of [false, true]) nativeTest(`ACK-v2 A→B→A retains the ${di
     assert.ok(new URL(originalSocket.url).searchParams.has('input_ack'), 'the real attachment negotiated ACK input');
     assert.ok(originalSocket.received.some(value => typeof value === 'string' &&
       JSON.parse(value).t === 'input_capability' && JSON.parse(value).version === 2));
+    await f.settleInitialAttach(f.name);
     if (dirty) {await typeNative(f, 'own '); await expectBuffer(f, 'own ');}
-    const originalFrameCount = originalSocket.sent.filter(Buffer.isBuffer).length;
+    const frameList = () => originalSocket.sent.filter(Buffer.isBuffer);
+    const prefix = Buffer.from(dirty ? 'own ' : '');
+    // The editor can read a write before the CDP observer has recorded it.
+    // Freeze the baseline only after both independent views agree on its bytes.
+    assert.deepEqual(f.raw(), prefix);
+    await f.wait('original wire observer has captured the entire editable prefix', () =>
+      Buffer.concat(frameList().map(frame => frame.subarray(4))).equals(prefix));
+    await f.page.waitForFunction(() => active.inputAck.state === 'ready' && active.inputAck.pendingBytes === 0);
+    const originalFrameCount = frameList().length;
     await f.page.evaluate(({name, created}) => {
       const entry = active.inputAcks.get(`${name}\0${created}`);
       (window as any).originalAck = {input: entry.input, lease: entry.lease, connection: active.conn};
@@ -241,9 +250,12 @@ for (const dirty of [false, true]) nativeTest(`ACK-v2 A→B→A retains the ${di
     }});
     await expectBuffer(f, dirty ? 'own late' : 'late');
     await waitRetired(f);
-    const originalFrames = originalSocket.sent.filter(Buffer.isBuffer);
+    await f.wait('original wire observer has captured the late paste', () => frameList().length > originalFrameCount);
+    const originalFrames = frameList();
     assert.equal(originalFrames.length, originalFrameCount + 1, 'only the original socket carries the late insertion');
-    const seq = originalFrames[originalFrameCount]!.readUInt32BE(0);
+    const paste = originalFrames[originalFrameCount]!;
+    assert.deepEqual(paste.subarray(4), Buffer.from('\x1b[200~late\x1b[201~'));
+    const seq = paste.readUInt32BE(0);
     const binding = await f.page.evaluate(() => (window as any).originalAck.input.binding);
     assert.ok(binding, 'original actor remains bound for its late receipt');
     await f.wait('late original socket receipt', () => originalSocket.received.some(value =>
