@@ -30,6 +30,7 @@ import shlex
 import shutil
 import signal
 import stat
+import tempfile
 import sys
 import threading
 import time
@@ -884,13 +885,13 @@ def _accounts_signature():
 async def _accounts_program(*args, timeout=10, env=None, program=None, request=None):
     """The JSON answer of `mesh-platform accounts ARGS`; AccountsUnavailable on any refusal."""
     program, proc = program or work_command("mesh-platform"), None
+    payload = json.dumps(request).encode() if request is not None else None
     if not program:
         raise AccountsUnavailable("mesh-platform not found", code="helper-unavailable")
     try:
         proc = await asyncio.create_subprocess_exec(program, "accounts", *args, env=env or work_child_env(),
-                                                    stdin=asyncio.subprocess.PIPE if request is not None else None,
+                                                    stdin=asyncio.subprocess.PIPE if payload is not None else None,
                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-        payload = json.dumps(request).encode() if request is not None else None
         out, _ = await asyncio.wait_for(proc.communicate(payload), timeout)
         answer = json.loads(out)
     except (OSError, asyncio.TimeoutError) as exc:
@@ -907,6 +908,34 @@ async def _accounts_program(*args, timeout=10, env=None, program=None, request=N
                                   code if isinstance(code, str) else None,
                                   candidates if isinstance(candidates, list) else None)
     return answer
+
+
+async def _carry_opencode_request(request, *, program, env):
+    """Return the native ID only when the receipt matches this transfer."""
+    try:
+        answer = await _accounts_program("carry-opencode", str(ACCOUNTS_FILE),
+                                         request=request, program=program, env=env, timeout=CARRY_TIMEOUT)
+    except AccountsUnavailable as exc:
+        if exc.code not in ("transfer_invalid_input", "profile-context-changed", "transfer_pending",
+                            "transfer_busy", "transfer_unsupported_state", "transfer_unsupported_version"):
+            raise AccountsUnavailable("OpenCode transfer could not be confirmed", "transfer_uncertain") from exc
+        raise
+
+    lineage = answer.get("lineage")
+    expected = {
+        "logical_id": request["logical_id"],
+        "epoch": request["epoch"],
+        "source_profile": request["from_account"],
+        "target_profile": request["to_account"],
+        "parent_native_id": request["conversation"],
+    }
+    if (isinstance(lineage, dict) and type(lineage.get("epoch")) is int
+            and all(lineage.get(key) == value for key, value in expected.items())):
+        native_id = lineage.get("native_id")
+        if (isinstance(native_id, str) and re.fullmatch(r"ses_[A-Za-z0-9]{1,96}", native_id)
+                and native_id != request["conversation"]):
+            return native_id
+    raise AccountsUnavailable("Invalid OpenCode transfer receipt", "transfer_uncertain")
 
 
 def _valid_account(value):
@@ -1283,6 +1312,29 @@ async def _switch_profile_context(account, agent, expected_revision=None, observ
     default target is explicitly bound to this server's environment. Neither
     path is permitted to silently fall back when its binding has changed.
     """
+    if agent == "opencode":
+        if account == DEFAULT_ACCOUNT["id"]:
+            raise web.HTTPConflict(text="OpenCode switching requires two named profiles")
+        context = await _profile_launch_context(account, agent, expected_revision)
+        if context is None:
+            raise web.HTTPConflict(text="Account profile context changed; nothing was stopped")
+        if observed_agent is None:
+            return context
+        try:
+            if (observed_agent.get("type") != agent or observed_agent.get("foreground") is not True
+                    or not sys.platform.startswith("linux")):
+                raise accountswitch.UnboundDefault("OpenCode foreground process cannot be verified")
+            expected = context["env"]
+            # The launch strips ambient inline config, then injects Mesh's own plugin config.
+            unset = [key for key in context["unset"] if key != agentmcp.OPENCODE_CONFIG_ENV]
+            values, binding = await asyncio.to_thread(
+                accountswitch.process_environment, observed_agent.get("pid"), {*expected, *unset})
+            if any(values.get(key) != value for key, value in expected.items()) or any(
+                    values.get(key) for key in unset):
+                raise accountswitch.UnboundDefault("OpenCode process uses a different profile environment")
+        except accountswitch.UnboundDefault as exc:
+            raise web.HTTPConflict(text="Account profile context changed; nothing was stopped") from exc
+        return {**context, **binding}
     if agent == "pi":
         if account == DEFAULT_ACCOUNT["id"]:
             raise web.HTTPConflict(text="Pi switching requires two named profiles")
@@ -1373,6 +1425,8 @@ async def _validate_native_switch(source, kind, source_context, target_context):
     observed = (entry or {}).get("agent") or {}
     if observed.get("type") != kind or observed.get("foreground") is not True:
         raise web.HTTPConflict(text="Foreground agent changed; nothing was stopped")
+    if kind == "opencode" and (observed.get("status") != "idle" or entry.get("switch_waiting_for")):
+        raise web.HTTPConflict(text="OpenCode must be idle with no pending items; nothing was stopped")
     identity = {"id": source["name"], "created": source["created"], "agent": kind}
     if _switch_conversation(described, identity) != source_context["conversation"]:
         raise web.HTTPConflict(text="Conversation changed since the request; nothing was stopped")
@@ -1403,8 +1457,11 @@ def _switch_root_identity(context):
         return info.st_dev, info.st_ino
 
     try:
+        backend = context.get("backend")
+        if backend == "opencode-v2":
+            return tuple(identity(role) for role in ("config", "data", "state", "cache"))
         config = identity("config")
-        return (config, identity("history")) if context.get("backend") == "pi" else config
+        return (config, identity("history")) if backend == "pi" else config
     except (KeyError, OSError) as exc:
         raise web.HTTPConflict(text="Account folder unavailable") from exc
 
@@ -1493,7 +1550,7 @@ def _opencode_resumed_id(words):
     return session
 
 
-async def _opencode_command(command, cwd="/", environ=None, *, fresh=False, require_v2=False):
+async def _opencode_command(command, cwd="/", environ=None, *, fresh=False, require_v2=False, profile=None, require_lock=False):
     """The command line of an OpenCode session and the notice it carries (None when supported).
 
     The per-session configuration (board server, Mesh event plugin) travels in the environment, and
@@ -1523,9 +1580,25 @@ async def _opencode_command(command, cwd="/", environ=None, *, fresh=False, requ
         config = agentmcp.opencode_config(reach=_mesh_reach_env())
         return f"env {agentmcp.OPENCODE_CONFIG_ENV}={shlex.quote(config)} {shlex.join(words)}", None
     if major == 2:
-        if fresh:
-            return await _opencode_v2_command(words, cwd, environ, fresh=True), None
-        return await _opencode_v2_command(words, cwd, environ), None
+        options = {"fresh": True} if fresh else {}
+        if profile:
+            if not words or os.path.realpath(words[0]) != os.path.realpath(executable):
+                raise web.HTTPConflict(text="Selected OpenCode profile launcher is unavailable")
+            helper = work_command("mesh-platform")
+            capability = None
+            if helper:
+                try:
+                    capability = await _accounts_program("opencode-launch-capabilities", program=helper)
+                except AccountsUnavailable:
+                    pass
+            if capability == {"profile_lock": True}:
+                options["launcher"] = [helper, "accounts", "exec-opencode-profile", str(ACCOUNTS_FILE),
+                                       profile["id"], profile["context_revision"]]
+                if OPENCODE_SWITCH_QUALIFIED and sys.platform == "linux":
+                    options["route_address"] = "@mesh-oc-" + secrets.token_hex(12)
+            elif require_lock or OPENCODE_SWITCH_QUALIFIED:
+                raise web.HTTPConflict(text="OpenCode profile locking is unavailable")
+        return await _opencode_v2_command(words, cwd, environ, **options), None
     unreadable = major is None
     if any(word.split("=", 1)[0] in _OPENCODE_RESUME_ARGS for word in words):
         raise web.HTTPConflict(text=OPENCODE_UNREADABLE_RESUME_REFUSED if unreadable
@@ -1534,7 +1607,7 @@ async def _opencode_command(command, cwd="/", environ=None, *, fresh=False, requ
     return f"env -u MESH_SESSION_TOKEN {shlex.join(words)}", notice
 
 
-async def _opencode_v2_command(words, cwd, environ=None, *, fresh=False):
+async def _opencode_v2_command(words, cwd, environ=None, *, fresh=False, launcher=(), route_address=None):
     environ = dict(os.environ if environ is None else environ)
     try:
         words = resumeargs.opencode2_command(words, fresh=fresh)
@@ -1546,7 +1619,10 @@ async def _opencode_v2_command(words, cwd, environ=None, *, fresh=False):
     off = await asyncio.to_thread(agentmcp.opencode_user_disabled_servers, cwd, environ)
     config = agentmcp.opencode_config_v2(reach=_mesh_reach_env(),     # unreadable: no server is injected
                                          disabled=agentmcp.MESH_SERVER_NAMES if off is None else off)
-    return f"env {agentmcp.OPENCODE_CONFIG_ENV}={shlex.quote(config)} {shlex.join(words)}"
+    environment = [f"{agentmcp.OPENCODE_CONFIG_ENV}={config}"]
+    if route_address:
+        environment.append(f"MESH_OPENCODE_ROUTE_SOCKET={route_address}")
+    return shlex.join(["env", *environment, *launcher, *words])
 
 
 COPILOT_CONVERSATION_UNKNOWN = ("The conversation of a Copilot running outside the mesh cannot be known (no hook reports it, "
@@ -1781,12 +1857,12 @@ async def new_session(base, cwd, command=None, agent=None, known_agent=None, kee
         command = (_pi_command(command, runtime, context["roots"]["history"]) if context
                    else _pi_command(command, runtime))
     if known_agent == "opencode" and command:
-        if opencode:
+        if opencode and not context:
             command, notice = opencode
         else:
             command, notice = await _opencode_command(
                 command, cwd, _profile_environ(context, "opencode") if context else None,
-                fresh=fresh, require_v2=bool(context))
+                fresh=fresh, require_v2=bool(context), profile=context)
     if known_agent == "gemini" and command:
         command = await _gemini_command(command)
     if known_agent == "copilot" and command:
@@ -1891,7 +1967,7 @@ async def _prepared_launch(known_agent, command, cwd, context=None):
     elif known_agent == "opencode":
         command, notice = await _opencode_command(command, cwd,
                                                    _profile_environ(context, "opencode") if context else None,
-                                                   require_v2=bool(context))
+                                                   require_v2=bool(context), profile=context)
     elif known_agent == "gemini":
         command = await _gemini_command(command)
     elif known_agent == "copilot":
@@ -2365,6 +2441,51 @@ def _forget_native_fence(request_id):
     _native_fence_path(request_id).unlink(missing_ok=True)
 
 
+def _opencode_lineage_path(creation_receipt):
+    key = hashlib.sha256(creation_receipt.encode()).hexdigest()
+    return CONF_DIR / "opencode-lineage" / f"{key}.json"
+
+
+def _opencode_next_epoch(creation_receipt, profile, native_id):
+    """Read the checkpoint for the current conversation under the native PTY fence."""
+    path = _opencode_lineage_path(creation_receipt)
+    try:
+        raw = fsutil.read_bounded(path, 4096)
+    except FileNotFoundError:
+        # Derive a stable ID for the initial conversation even before its first switch.
+        return path.stem, 1
+    except (OSError, UnicodeError) as exc:
+        raise AccountsUnavailable("OpenCode lineage unavailable", "transfer_uncertain") from exc
+    try:
+        entry = json.loads(raw) if raw is not None else None
+    except ValueError:
+        entry = None
+    if (not isinstance(entry, dict) or entry.get("logical_id") != path.stem
+            or entry.get("profile") != profile or entry.get("native_id") != native_id
+            or type(entry.get("epoch")) is not int or not 1 <= entry["epoch"] < 2**30):
+        raise AccountsUnavailable("OpenCode lineage does not match the running conversation", "transfer_uncertain")
+    return path.stem, entry["epoch"] + 1
+
+
+def _save_opencode_epoch(creation_receipt, request, native_id):
+    """Commit the verified target before releasing the native PTY fence."""
+    path = _opencode_lineage_path(creation_receipt)
+    logical_id, epoch = _opencode_next_epoch(creation_receipt, request["from_account"], request["conversation"])
+    if (logical_id, epoch) != (request["logical_id"], request["epoch"]):
+        raise AccountsUnavailable("OpenCode lineage advanced during the transfer", "transfer_uncertain")
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    info = path.parent.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise AccountsUnavailable("OpenCode lineage directory is not private", "transfer_uncertain")
+    fsutil.atomic_write(path, json.dumps({"logical_id": logical_id, "epoch": epoch,
+                                         "profile": request["to_account"], "native_id": native_id}), sync_dir=True)
+    fd = os.open(path.parent.parent, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 class NativeFenceRecoveryRequired(Exception):
     def __init__(self, fence, message):
         super().__init__(message)
@@ -2390,6 +2511,85 @@ async def _release_native_fence(fence):
     raise NativeFenceRecoveryRequired(fence, "Control input did not drain")
 
 
+async def _carry_fenced_opencode(source, origin, target, operation, fence, *, binary, program, home):
+    logical_id, epoch = await asyncio.to_thread(
+        _opencode_next_epoch, fence["creation_receipt"], origin["id"], origin["conversation"])
+    if not await asyncio.to_thread(accountswitch.opencode_profiles_idle,
+                                   (origin["roots"]["data"], target["roots"]["data"])):
+        raise AccountsUnavailable("An OpenCode profile may still be in use", "opencode-profile-busy")
+    receipts = CONF_DIR / "opencode-transfer-receipts"
+    try:
+        receipts.mkdir(mode=0o700, exist_ok=True)
+        info = receipts.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise OSError("invalid receipt directory")
+        fd = os.open(CONF_DIR, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        raise AccountsUnavailable("OpenCode receipt directory unavailable", "transfer_invalid_input") from exc
+    with tempfile.TemporaryDirectory(prefix="mesh-opencode-transfer-") as runtime:
+        source_runtime, target_runtime = Path(runtime) / "source", Path(runtime) / "target"
+        source_runtime.mkdir(mode=0o700)
+        target_runtime.mkdir(mode=0o700)
+        request = {
+            "binary": binary, "home": home, "workspace": source["cwd"],
+            "source_runtime": str(source_runtime), "target_runtime": str(target_runtime),
+            "conversation": origin["conversation"], "from_account": origin["id"], "to_account": target["id"],
+            "source_revision": origin["context_revision"], "target_revision": target["context_revision"],
+            "logical_id": logical_id, "epoch": epoch, "receipt_directory": str(receipts),
+            "operation_id": hashlib.sha256(operation.encode()).hexdigest(),
+        }
+        native_id = await _carry_opencode_request(request, program=program, env=work_child_env())
+        return request, native_id
+
+
+async def _start_verified_opencode_target(source, created, cwd, original_command, conversation,
+                                         context, target_identity, operation, fence):
+    if not isinstance(conversation, str) or not re.fullmatch(r"ses_[A-Za-z0-9]{1,96}", conversation):
+        raise AccountSwitchTargetStartUnconfirmed(source["name"])
+    argv = _resume_argv({"type": "opencode", "session_id": conversation,
+                         "argv": shlex.split(original_command)})
+    command, notice = await _opencode_command(shlex.join(argv), cwd,
+                                               _profile_environ(context, "opencode"), require_v2=True, profile=context, require_lock=True)
+
+    async def verify_peer(identity):
+        try:
+            rows = await host({"op": "list_bound"})
+            if not isinstance(rows, list) or not any(
+                    isinstance(row, dict) and row.get("name") == source["name"]
+                    and row.get("created") == created
+                    and row.get("creation_receipt") == fence["creation_receipt"] for row in rows):
+                return False
+            process = await host({"op": "processes", "pids": [identity["process_pid"]]})
+            observations = process.get("processes") if isinstance(process, dict) else None
+            if (not isinstance(observations, list) or len(observations) != 1
+                    or not isinstance(observations[0], dict) or process.get("version") != 1
+                    or process.get("complete") is not True or process.get("errors") != []):
+                return False
+            return (_switch_root_identity(context) == target_identity
+                    and await asyncio.to_thread(accountswitch.opencode_resume_peer_matches, identity,
+                                                observations[0], source["pid"], context["env"],
+                                                [key for key in context["unset"] if key != agentmcp.OPENCODE_CONFIG_ENV]))
+        except web.HTTPException:
+            return False
+
+    async with accountswitch.opencode_resume_listener(operation, conversation, verify_peer) as (address, report):
+        receipt_environment = {
+            "MESH_OPENCODE_RESUME_SOCKET": address,
+            "MESH_OPENCODE_RESUME_SESSION": conversation,
+            "MESH_OPENCODE_RESUME_OPERATION": operation,
+            "MESH_OPENCODE_ROUTE_SOCKET": "@mesh-oc-" + secrets.token_hex(12),
+        }
+        command = " ".join(["env", *(f"{key}={shlex.quote(value)}" for key, value in receipt_environment.items()), command])
+        await _start_in_place(source, created, cwd, command, "opencode", "opencode", notice, None,
+                              context["id"], context["env"], context=context, expected_identity=target_identity,
+                              validate_default_target=True, fence_id=fence["fence_id"])
+        await asyncio.wait_for(report, timeout=15)
+
+
 async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=None, switch=None, *, settings_guard=None, settings_binding=None, fence=None, fence_state=None):
     """Stop the agent of session ``source`` and start it again in the same session, shell and terminal: the PTY host
     (stop_agent_if) answers once the old agent is gone, so no two processes ever run the conversation, and the
@@ -2404,7 +2604,11 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
     account_env = context["env"] if context else await account_environment(target, known_agent)
     source_env = source_context["env"] if source_context else await account_environment(account, known_agent) if switch else account_env
     pi_switch = native_switch and known_agent == "pi"
-    launch_context = source_context if pi_switch else context
+    opencode_switch = native_switch and known_agent == "opencode"
+    if opencode_switch and fence is None:
+        raise web.HTTPConflict(text="Native switch requires a durable request identity; nothing was stopped")
+    original_command = command
+    launch_context = source_context if pi_switch or opencode_switch else context
     command, notice, vibe = await _prepared_launch(known_agent, command, cwd, launch_context)
     pi_target_runtime = await _pi_runtime(_profile_environ(context, "pi")) if pi_switch else None
     saved = await _arrangement_of(source["name"], source["created"])
@@ -2453,6 +2657,7 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
         raise AccountSwitchUndone(source["name"], exc.code, str(exc),
                                   target_copy_remains=target_copy_remains) from exc
 
+    carry_result = None
     if switch:
         try:
             if native_switch:
@@ -2463,7 +2668,7 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
                     roots_changed = True
                 if roots_changed:
                     raise AccountsUnavailable("Account folder changed", "profile-context-changed")
-            await switch[1]()
+            carry_result = await switch[1](fence) if opencode_switch else await switch[1]()
         except AccountsUnavailable as exc:   # nothing changed under the source account: the conversation goes on there
             print(f"account switch of {source['name']} undone: {exc}", flush=True)
             if _carry_copy_uncertain(exc.code):
@@ -2493,7 +2698,12 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
             await undo_native_switch(AccountsUnavailable("Carried Pi conversation unavailable", "conversation_not_found"),
                                      target_copy_remains=True)
     try:
-        if native_switch:
+        if opencode_switch:
+            transfer_request, conversation = carry_result
+            await _start_verified_opencode_target(source, created, cwd, original_command, conversation,
+                                                  context, target_identity, switch[4], fence)
+            await asyncio.to_thread(_save_opencode_epoch, fence["creation_receipt"], transfer_request, conversation)
+        elif native_switch:
             await _start_in_place(*target_launch, target, account_env, context=context, expected_identity=target_identity,
                                   validate_default_target=True, fence_id=fence["fence_id"] if fence else None)
         else:
@@ -2833,6 +3043,37 @@ def _observe_names(rows, *, listed=True, now=None, project=True):
             row["aliases"] = group
 
 
+def _apply_opencode_routes(entries):
+    """Use a live route for relaunched OpenCode processes that expose a probe."""
+    if not OPENCODE_SWITCH_QUALIFIED or sys.platform != "linux":
+        return
+    for entry in entries:
+        agent = entry.get("agent")
+        if (not entry.get("switch_qualified") or not isinstance(agent, dict)
+                or agent.get("type") != "opencode" or agent.get("foreground") is not True):
+            continue
+        try:
+            values, identity = accountswitch.process_environment(agent.get("pid"), {"MESH_OPENCODE_ROUTE_SOCKET"})
+        except accountswitch.UnboundDefault:
+            continue
+        address = values.get("MESH_OPENCODE_ROUTE_SOCKET")
+        if not address:
+            continue
+        agent.pop("session_id", None)
+        agent.pop("identity_source", None)
+        if observation := accountswitch.read_opencode_route(address, identity):
+            session, activity = observation
+            agent["session_id"], agent["identity_source"] = session, "opencode_route"
+            if activity == "pending":
+                entry["switch_waiting_for"] = "opencode_inbox"
+            if activity == "running" and agent.get("status") != "waiting":
+                agent["status"] = "busy"
+            elif activity in (None, "pending") and agent.get("status") == "idle":
+                agent.pop("status", None)
+            elif activity == "idle" and not agent.get("status"):
+                agent["status"] = "idle"
+
+
 async def _listing(event_state=None, organisation_lock=None, read=None):
     """One full listing, and whether the host listed. ``read``: the host's listing, already read."""
     if event_state is None:
@@ -2849,6 +3090,7 @@ async def _listing(event_state=None, organisation_lock=None, read=None):
         # Before the recovery snapshot below: the conversation an OpenCode plugin reported is
         # what a restart restores.
         _apply_hook_state(event_state, data["mesh"], raw, history_identity=False)
+        await asyncio.to_thread(_apply_opencode_routes, data["mesh"])
         await run_history_identity(_apply_history_identity, data["mesh"])   # reads the index: off the loop, and off HISTORY_READS
     await asyncio.to_thread(_observe_names, data["mesh"], listed=listed, now=observed_at)
     data["restorable"], durable = [], False
@@ -3659,6 +3901,7 @@ def _describe_with_hooks(listed, prune=True):
     described = list_sessions(listed, False)
     if _LIVE_EVENT_STATE is not None:
         _apply_hook_state(_LIVE_EVENT_STATE, described["mesh"], listed, prune=prune)
+    _apply_opencode_routes(described["mesh"])
     return described
 
 
@@ -6068,12 +6311,14 @@ async def api_operator_account_switch(request):
             or not isinstance(target, dict) or set(target) != {"id", "label", "context_revision"}
             or not isinstance(expected["id"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", expected["id"])
             or type(expected["created"]) not in (int, float) or not _finite_number(expected["created"])
-            or expected["created"] <= 0 or expected["agent"] not in ("claude", "codex", "pi")
+            or expected["created"] <= 0 or expected["agent"] not in ("claude", "codex", "pi", "opencode")
             or not isinstance(expected["account"], str)
             or not sessionrequests.ACCOUNT_RE.fullmatch(expected["account"])
             or not _accounts_digest(expected["context_revision"])
             or not isinstance(expected["conversation"], str)
-            or not sessionrequests.CONVERSATION_RE.fullmatch(expected["conversation"])
+            or not (re.fullmatch(r"ses_[A-Za-z0-9]{1,96}", expected["conversation"])
+                    if expected["agent"] == "opencode"
+                    else sessionrequests.CONVERSATION_RE.fullmatch(expected["conversation"]))
             or type(expected["agent_pid"]) is not int or expected["agent_pid"] <= 0
             or type(expected["agent_started"]) not in (int, float)
             or not _finite_number(expected["agent_started"]) or expected["agent_started"] <= 0
@@ -6084,7 +6329,7 @@ async def api_operator_account_switch(request):
         raise web.HTTPBadRequest(text="Invalid switch selection")
     if (not _native_switch_platform_qualified(expected["agent"]) or not _native_profile_mode()
             or target["id"] in ("default", expected["account"])
-            or (expected["agent"] == "pi" and expected["account"] == "default")):
+            or (expected["agent"] in ("pi", "opencode") and expected["account"] == "default")):
         raise web.HTTPConflict(text="Native account switch unavailable")
     listed = await host({"op": "list"})
     raw = next((row for row in listed if isinstance(row, dict) and row.get("name") == expected["id"]
@@ -6114,8 +6359,9 @@ async def api_operator_account_switch(request):
         raise web.HTTPConflict(text="Foreground process changed")
     ran = await _profile_run("operator-switch", "profiles.list", b"{}")
     profiles = _profile_envelope("profiles.list", *ran) if ran is not None else None
+    backend = "opencode-v2" if expected["agent"] == "opencode" else expected["agent"]
     if (not profiles or not profiles["ok"]
-            or not any(p["backend"] == expected["agent"] and p["id"] == target["id"]
+            or not any(p["backend"] == backend and p["id"] == target["id"]
                         and p["label"] == target["label"]
                         and p["context_revision"] == target["context_revision"]
                         and p["enabled"] and not p.get("managed")
@@ -6177,6 +6423,7 @@ async def api_operator_account_switch_status(request):
 CARRY_TIMEOUT = 300
 # Native process environment observation and the bound switch are qualified on Linux.
 NATIVE_SWITCH_QUALIFIED = sys.platform == "linux"
+OPENCODE_SWITCH_QUALIFIED = sys.platform == "linux"
 # The carry's refusal codes (Mesh_accounts_carry): these two may pass when asked again later; these two leave
 # something in the target folder for the operator to look at (named in the service log). Every other code is a
 # refusal that asking again does not change. Each carry runs as its own mesh-platform process: its fcntl lock does
@@ -6225,7 +6472,7 @@ def _resolve_refusal(exc, name, kind, unknown):
                                f"{_shown_accounts(exc.candidates or [])}. Name one by an id that is no other "
                                "account's label, or ask the operator to change a label.")
     if exc.code == "account_no_agent":
-        if kind == "pi":
+        if kind in ("pi", "opencode"):
             return unknown
         declared = next((a for a in accounts_projection() if a["id"] == name), None)
         if declared is not None:
@@ -6245,20 +6492,25 @@ async def _switch_target(name, kind):
     another's label designates neither. Without a usable accounts.json only ``default`` can be named."""
     shown = name if isinstance(name, str) and 0 < len(name) <= 64 and name.isprintable() else None
     offered = [DEFAULT_ACCOUNT, *({**a, "label": account_label(a["id"], kind)} for a in accounts_projection() if a.get(kind))]
-    label = "Pi" if kind == "pi" else ACCOUNT_MEMBER[kind][2]
+    backend = "opencode-v2" if kind == "opencode" else kind
+    if kind == "opencode":
+        offered = offered[1:]
+        label = "OpenCode"
+    else:
+        label = "Pi" if kind == "pi" else ACCOUNT_MEMBER[kind][2]
     unknown = _switch_refusal("account_unknown", f"No {label} account “{shown or '?'}” is "
                               f"declared. Available: {_shown_accounts(offered)}.")
-    if shown is None:
+    if shown is None or (kind == "opencode" and name == DEFAULT_ACCOUNT["id"]):
         raise unknown
     if _ACCOUNTS["file"] != "ok":
         if name == DEFAULT_ACCOUNT["id"]:
             return DEFAULT_ACCOUNT
         raise _switch_refusal("accounts_refused", _ACCOUNTS_REFUSED_TEXT) if _ACCOUNTS["file"] == "refused" else unknown
     try:
-        answer = (await _accounts_program("resolve", str(ACCOUNTS_FILE), kind, name)).get("account")
+        answer = (await _accounts_program("resolve", str(ACCOUNTS_FILE), backend, name)).get("account")
     except AccountsUnavailable as exc:
         raise _resolve_refusal(exc, shown, kind, unknown) from exc
-    if (not isinstance(answer, dict) or answer.get("backend") != kind or not isinstance(answer.get("label"), str)
+    if (not isinstance(answer, dict) or answer.get("backend") != backend or not isinstance(answer.get("label"), str)
             or not (answer.get("id") == DEFAULT_ACCOUNT["id"] or ACCOUNT_ID_RE.fullmatch(str(answer.get("id"))))):
         print(f"accounts resolve answered an unexpected account for a switch: {answer!r}", flush=True)
         raise _switch_refusal("accounts_refused", _ACCOUNTS_REFUSED_TEXT)
@@ -6281,7 +6533,8 @@ async def _switch_request(source, body):
     else a coded refusal. The target folder is prepared (created 0700 when missing) as for a launch."""
     kind = source["agent"]
     native = _native_profile_mode()
-    if kind not in ACCOUNT_MEMBER and not (native and kind == "pi"):
+    if kind not in ACCOUNT_MEMBER and not (native and (kind == "pi"
+            or (kind == "opencode" and OPENCODE_SWITCH_QUALIFIED))):
         raise _switch_refusal("agent_unsupported", "Account switching is unavailable for this agent.")
     if native and not _native_switch_platform_qualified(kind):
         raise _switch_refusal("switch_not_qualified", "Native profile switching is not qualified")
@@ -6332,6 +6585,8 @@ async def _switch_request(source, body):
 def _native_switch_has_conversation(kind, sid, context):
     if kind == "pi":
         return discover.pi_session_path(sid, context["roots"]["history"]) is not None
+    if kind == "opencode":
+        return discover.opencode_session_exists(sid, _profile_environ(context, kind))
     _, _, data, pattern = _conversation_layout(kind, sid)
     return _conversation_found_in_root(context["roots"]["config"], data, pattern)
 
@@ -6346,7 +6601,7 @@ def _carry_env(kind):
     return {**work_child_env(), **({variable: configured} if os.path.isabs(configured) else {})}
 
 
-def _carry_helper_snapshot(path):
+def _carry_helper_snapshot(path, *, max_bytes=128 * 1024 * 1024):
     """Pin an ordinary versioned helper path and detect replacement or in-place edits.
 
     The check is not an atomic executable snapshot: same-user writes between the
@@ -6359,13 +6614,13 @@ def _carry_helper_snapshot(path):
         descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
         with os.fdopen(descriptor, 'rb') as executable:
             before = os.fstat(executable.fileno())
-            if not stat.S_ISREG(before.st_mode) or before.st_size > 128 * 1024 * 1024:
+            if not stat.S_ISREG(before.st_mode) or before.st_size > max_bytes:
                 raise OSError('invalid helper')
             hasher = hashlib.sha256()
             total = 0
             while chunk := executable.read(1024 * 1024):
                 total += len(chunk)
-                if total > 128 * 1024 * 1024:
+                if total > max_bytes:
                     raise OSError('helper too large')
                 hasher.update(chunk)
             digest = hasher.digest()
@@ -6481,6 +6736,39 @@ def _legacy_switch_end(lease, *, completed):
         _LEGACY_SWITCH_MUTEX.release()
 
 
+async def _prepare_opencode_carry(item, raw, source_context, target_context):
+    """Resolve both executables before stopping the source, then recheck before carry."""
+    if not await asyncio.to_thread(accountswitch.opencode_profiles_idle, (target_context["roots"]["data"],)):
+        raise web.HTTPConflict(text="The target OpenCode profile is in use; nothing was stopped")
+    try:
+        environ = _profile_environ(source_context, "opencode")
+        executable, major = await asyncio.to_thread(agentmcp.opencode_resolved, environ)
+        if major != 2 or not executable:
+            raise AccountsUnavailable("OpenCode 2 executable unavailable", "helper-unavailable")
+        binary = await asyncio.to_thread(_carry_helper_snapshot, executable, max_bytes=512 * 1024 * 1024)
+        helper = await asyncio.to_thread(_carry_helper_snapshot, work_command("mesh-platform"))
+        capability = await _accounts_program("carry-capabilities", "opencode", program=helper[0])
+        versions = capability.get("opencode_versions")
+        version = await asyncio.to_thread(agentmcp.opencode_version, binary[0], environ)
+        if (type(capability.get("version")) is not int or capability["version"] != 1
+                or capability.get("revision_bound") is not True or not isinstance(versions, list)
+                or version is None or version not in versions):
+            raise AccountsUnavailable("Unexpected OpenCode transfer capability", "helper-unavailable")
+    except AccountsUnavailable as exc:
+        raise web.HTTPConflict(text="OpenCode transfer capability unavailable; nothing was stopped") from exc
+
+    async def carry(fence):
+        current_binary, current_helper = await asyncio.gather(
+            asyncio.to_thread(_carry_helper_snapshot, binary[0], max_bytes=512 * 1024 * 1024),
+            asyncio.to_thread(_carry_helper_snapshot, helper[0]))
+        if current_binary != binary or current_helper != helper:
+            raise AccountsUnavailable("OpenCode transfer executable changed", "profile-context-changed")
+        return await _carry_fenced_opencode(raw, source_context, target_context, item["id"], fence,
+                                           binary=binary[0], program=helper[0], home=str(Path.home()))
+
+    return carry
+
+
 async def _switch_session(item, raw, conversation, argv, observed_agent=None):
     """Carry out an approved switch: the source stopped, its conversation carried, then resumed under the target
     (a failed carry: under the source again, AccountSwitchUndone)."""
@@ -6495,6 +6783,8 @@ async def _switch_session(item, raw, conversation, argv, observed_agent=None):
         raise web.HTTPConflict(text="Account profile context changed; nothing was stopped")
     if native and not _native_switch_platform_qualified(kind):
         raise web.HTTPConflict(text="Native profile switching is not qualified")
+    if kind == "opencode" and not _native_switch_available(kind, raw):
+        raise web.HTTPConflict(text="OpenCode account switching requires a bound native terminal")
     legacy_helper = None
     pi_helper = None
     if kind == "pi":
@@ -6560,6 +6850,9 @@ async def _switch_session(item, raw, conversation, argv, observed_agent=None):
         if not isinstance(summary, dict) or type(summary.get("replaced")) is not int or summary["replaced"] < 0:
             raise AccountsUnavailable("Invalid carry result", "carry_rollback_incomplete")
         carried.update(summary)
+
+    if kind == "opencode":
+        carry = await _prepare_opencode_carry(item, raw, source_context, target_context)
 
     target = None if item["account"] == DEFAULT_ACCOUNT["id"] else item["account"]
     lease = _legacy_switch_begin(item, raw) if not native else None
@@ -6643,7 +6936,9 @@ def _native_switch_available(kind, raw):
                  and _accounts_digest(meta.get("account_context_revision"))))
     supported = isinstance(kind, str) and (kind in ACCOUNT_MEMBER
         or (kind == "pi" and account not in (None, DEFAULT_ACCOUNT["id"])
-            and isinstance(capabilities, list) and "agent_relaunch_pi_v1" in capabilities))
+            and isinstance(capabilities, list) and "agent_relaunch_pi_v1" in capabilities)
+        or (kind == "opencode" and OPENCODE_SWITCH_QUALIFIED
+            and sys.platform == "linux" and account not in (None, DEFAULT_ACCOUNT["id"])))
     return bool(_native_switch_platform_qualified(kind) and _native_profile_mode()
                 and supported and bound and isinstance(capabilities, list) and "agent_relaunch_v1" in capabilities
                 and "agent_relaunch_bound_v1" in capabilities)
@@ -6654,6 +6949,8 @@ def _qualify_profiles(profiles, sessions):
         sessions = []
     available = {(item.get("meta") or {}).get("known_agent") for item in sessions
                  if _native_switch_available((item.get("meta") or {}).get("known_agent"), item)}
+    if "opencode" in available:
+        available.add("opencode-v2")
     return [{**profile, "switch_qualified": profile["enabled"] and not profile.get("managed")
              and profile["backend"] in available}
             for profile in profiles]

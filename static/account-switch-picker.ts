@@ -6,7 +6,7 @@ type Agent = {type?: unknown; status?: unknown; session_id?: unknown; foreground
 type Session = {kind?: unknown; id?: unknown; created?: unknown; account?: unknown;
   account_context_revision?: unknown; default_context_revision?: unknown; switch_qualified?: unknown;
   agent?: Agent | null};
-type SwitchBackend = 'claude' | 'codex' | 'pi';
+type SwitchBackend = 'claude' | 'codex' | 'pi' | 'opencode';
 export type SwitchSource = {id: string; created: number; agent: SwitchBackend; account: string;
   context_revision: string; conversation: string; agent_pid: number; agent_started: number};
 export type SwitchTarget = {id: string; label: string; context_revision: string | null};
@@ -17,7 +17,7 @@ type Profile = {backend?: unknown; id?: unknown; label?: unknown; context_revisi
 const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const accountId = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9-]{1,32}$/.test(value);
 const switchBackend = (value: unknown): value is SwitchBackend =>
-  value === 'claude' || value === 'codex' || value === 'pi';
+  value === 'claude' || value === 'codex' || value === 'pi' || value === 'opencode';
 
 /** This is a presentation gate, not authority: the server checks the native host again. */
 export function switchSource(session: Session | null | undefined, authoritative: boolean): SwitchSource | null {
@@ -30,10 +30,11 @@ export function switchSource(session: Session | null | undefined, authoritative:
     || typeof session.agent.pid !== 'number' || !Number.isSafeInteger(session.agent.pid) || session.agent.pid <= 0
     || typeof session.agent.started !== 'number' || !Number.isFinite(session.agent.started) || session.agent.started <= 0
     || typeof session.agent.session_id !== 'string'
-    || !/^[0-9A-Za-z][0-9A-Za-z_-]{7,63}$/.test(session.agent.session_id)) return null;
+    || !(session.agent.type === 'opencode' ? /^ses_[A-Za-z0-9]{1,96}$/ : /^[0-9A-Za-z][0-9A-Za-z_-]{7,63}$/)
+      .test(session.agent.session_id)) return null;
   const account = session.account == null || session.account === '' ? 'default' : session.account;
   const revision = account === 'default' ? session.default_context_revision : session.account_context_revision;
-  if (!accountId(account) || !digest(revision) || (session.agent.type === 'pi' && account === 'default')) return null;
+  if (!accountId(account) || !digest(revision) || ((session.agent.type === 'pi' || session.agent.type === 'opencode') && account === 'default')) return null;
   return {id: session.id, created: session.created, agent: session.agent.type, account,
     context_revision: revision, conversation: session.agent.session_id,
     agent_pid: session.agent.pid, agent_started: session.agent.started};
@@ -47,9 +48,10 @@ export function sameSwitchSource(snapshot: SwitchSource, current: Session | null
 }
 
 export function switchTargets(source: SwitchSource, profiles: readonly Profile[]): SwitchTarget[] {
-  return profiles.filter(p => p.backend === source.agent && p.enabled === true && p.switch_qualified === true
+  const backend = source.agent === 'opencode' ? 'opencode-v2' : source.agent;
+  return profiles.filter(p => p.backend === backend && p.enabled === true && p.switch_qualified === true
     && p.managed !== true && accountId(p.id) && p.id !== 'default' && p.id !== source.account
-    && !profiles.some(other => other.backend === source.agent && other.id !== p.id
+    && !profiles.some(other => other.backend === backend && other.id !== p.id
       && typeof other.label === 'string' && other.label.toLowerCase() === p.id)
     && digest(p.context_revision) && typeof p.label === 'string' && p.label.length > 0)
     .map(p => ({id: p.id as string, label: p.label as string, context_revision: p.context_revision as string}));

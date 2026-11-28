@@ -247,10 +247,10 @@ OPENCODE_UNSUPPORTED_NOTICE = "opencode-unsupported"      # a major other than 1
 OPENCODE_UNREADABLE_NOTICE = "opencode-unreadable"        # not found, or its version cannot be read
 OPENCODE_PLUGIN_V2 = Path(__file__).resolve().parent / "opencode-mesh-plugin-v2"
 OPENCODE_SUPPORTED_MAJORS = (1, 2)
-_OPENCODE_VERSION = re.compile(r"(?:opencode\s+)?v?(\d+)\.\d+\.\d+[0-9A-Za-z.+-]*")
+_OPENCODE_VERSION = re.compile(r"(?:opencode\s+)?v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)")
 _OPENCODE_VERSION_TIMEOUT = 5
 _OPENCODE_CONFIG_TIMEOUT = 15
-_opencode_major_cache = {}      # (real path, size, mtime_ns) -> major version, only for readable outputs
+_opencode_version_cache = {}      # (real path, file identity, size, timestamps) -> version, only for readable outputs
 
 
 # Where OpenCode's installers put the binary that the session's shell will find: the PTY host puts
@@ -269,15 +269,15 @@ def _opencode_executable(environ=os.environ):
     return shutil.which("opencode", path=search)
 
 
-def _read_opencode_major(executable, environ):
+def opencode_version(executable, environ):
     try:
         real = os.path.realpath(executable)
         info = os.stat(real)
-        key = (real, info.st_size, info.st_mtime_ns)
+        key = (real, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
     except OSError:
         return None
-    if key in _opencode_major_cache:
-        return _opencode_major_cache[key]
+    if key in _opencode_version_cache:
+        return _opencode_version_cache[key]
     probe_env = {"PATH": environ.get("PATH", "/usr/bin:/bin"), "HOME": environ.get("HOME", str(Path.home())),
                  "OPENCODE_DISABLE_AUTOUPDATE": "1"}
     try:
@@ -288,8 +288,8 @@ def _read_opencode_major(executable, environ):
     match = _OPENCODE_VERSION.fullmatch(result.stdout.strip())
     if not match:
         return None
-    _opencode_major_cache[key] = int(match.group(1))
-    return _opencode_major_cache[key]
+    _opencode_version_cache[key] = match.group(1)
+    return _opencode_version_cache[key]
 
 
 def opencode_resolved(environ=os.environ):
@@ -297,11 +297,12 @@ def opencode_resolved(environ=os.environ):
     ``~/.local/bin`` and the server's PATH, the major None when ``--version`` cannot be read.
 
     Reads ``opencode --version`` with stdin closed, from a neutral folder, under a short timeout and a
-    minimal environment (no Mesh variable, so no credential).  Cached by real path, size and mtime.  The
+    minimal environment (no Mesh variable, so no credential).  Cached by real path, file identity, size and timestamps.  The
     launch line names this very executable (server._opencode_command), so the version read is the one of the
     binary that runs, whatever the PATH of the terminal's shell holds."""
     executable = _opencode_executable(environ)
-    return executable, (_read_opencode_major(executable, environ) if executable else None)
+    version = opencode_version(executable, environ) if executable else None
+    return executable, (int(version.split(".", 1)[0]) if version else None)
 
 
 def opencode_major(environ=os.environ):

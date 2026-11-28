@@ -2632,7 +2632,12 @@ class Pane {
     const authority = !!(mesh && rowAuthoritative(s) && localMeshEffectsAllowed());
     badge.disabled = !MeshPaneActions.switchSource(s, authority)
       && !(authority && accountSwitchPicker.hasReceipt(s));
-    badge.setAttribute("aria-label", t("accountSwitch.open", { account: badge.textContent }));
+    const waitingForOpenCode = badge.disabled && s?.switch_waiting_for === "opencode_inbox";
+    const switchLabel = waitingForOpenCode
+      ? t("accountSwitch.openCodePending", { account: badge.textContent })
+      : t("accountSwitch.open", { account: badge.textContent });
+    badge.setAttribute("aria-label", switchLabel);
+    if (waitingForOpenCode) badge.title = switchLabel;
     // Only a session launched as a messaging agent has a mailbox; a plain shell does not.
     $('[data-act="compose"]', this.el).hidden = !mesh || !localMeshEffectsAllowed() || !MeshPaneActions.hasMailbox(s);
     $('[data-act="compose"]', this.el).disabled = !localMeshEffectsAllowed();

@@ -334,6 +334,13 @@ describe('account switch requests', {skip: SKIP}, () => {
           assert.match(tty, /^(?:pts\/\d+|ttys\w+)$/);
           return tty;
         };
+        const parallel = await fixtureSession('claude', 'native-claude-parallel', 'client');
+        const parallelLaunch = () => launches().findLast(fields => fields[2] === parallel.name)!;
+        const originalParallelLaunch = parallelLaunch();
+        const parallelTty = terminal(originalParallelLaunch[5]!);
+        const parallelTranscript = path.join(roots.client, 'projects', 'test-workspace', parallel.sid + '.jsonl');
+        const originalParallelTranscript = fs.readFileSync(parallelTranscript);
+        assert.equal(originalParallelLaunch[1], roots.client);
         for (const [from, to] of [['default', 'client'], ['client', 'other'], ['other', 'default']] as const) {
           const session = await fixtureSession('claude', `native-claude-${from}`, from === 'default' ? undefined : from);
           const launch = () => launches().findLast(fields => fields[2] === session.name)!;
@@ -355,6 +362,9 @@ describe('account switch requests', {skip: SKIP}, () => {
           assert.deepEqual(resumed.slice(1, 5), [roots[to], session.name, session.sid, session.token]);
           assert.equal(terminal(resumed[5]!), tty);
           assert.ok(fs.readFileSync(transcript(to), 'utf8').includes(marker));
+          assert.deepEqual(parallelLaunch(), originalParallelLaunch, 'the other Claude session retains its PID and profile');
+          assert.equal(terminal(originalParallelLaunch[5]!), parallelTty);
+          assert.deepEqual(fs.readFileSync(parallelTranscript), originalParallelTranscript);
         }
       } finally {fs.rmSync(registry);}
     });

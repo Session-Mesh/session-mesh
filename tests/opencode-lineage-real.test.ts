@@ -2,15 +2,22 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 //
 // Opt-in, native 2.3.2 development proof (MESH_OC_LINEAGE_BINARY; for the
-// adapter path, also MESH_OC_LINEAGE_DRIVER built by dune). Every process
+// adapter path, also MESH_OC_LINEAGE_DRIVER built by dune). Set MESH_OC_LINEAGE_PTYHOST
+// on Linux to verify the imported conversation in the same real PTY. Every process
 // has fresh private HOME/XDG/runtime and only the scripted loopback provider.
 import assert from 'node:assert/strict';
 import {execFileSync, spawn, spawnSync, type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
+import {createConnection} from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
+import {chromium} from 'playwright-core';
+import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+import {runServer, startMesh} from './mesh-server-lib.ts';
+import {startTestPtyhost} from './helpers/managed-test-ptyhost.ts';
+import {attach, request as ptyRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {startFakeProvider} from './helpers/fake-openai-provider.ts';
 
 type Session = {id: string; parentID?: string; fork?: {sessionID: string; boundary: unknown}};
@@ -62,6 +69,11 @@ async function server(binaryPath: string, root: string, work: string, providerPo
     OPENCODE_SERVER_PASSWORD: password, OPENCODE_DISABLE_AUTOUPDATE: '1',
     OPENCODE_DISABLE_CLAUDE_CODE: '1',
   };
+  if (binaryPath === binary) {
+    const version = execFileSync(binaryPath, ['--version'], {cwd: work, env, encoding: 'utf8', timeout: 5_000});
+    assert.equal(version.trim().replace(/^opencode v?/, ''), expectedNativeVersion,
+      'unexpected native OpenCode binary version');
+  }
   const child: ChildProcessWithoutNullStreams = spawn(binaryPath,
     ['serve', '--stdio', '--hostname', '127.0.0.1', '--port', '0'], {cwd: work, env});
   observeSpawn?.(child);
@@ -382,6 +394,82 @@ test('adapter records two durable logical epochs while native IDs change', {
   let provider: Awaited<ReturnType<typeof startFakeProvider>> | undefined;
   let a: Awaited<ReturnType<typeof server>> | undefined;
   let b: Awaited<ReturnType<typeof server>> | undefined;
+  const hostBinary = process.platform === 'linux' && process.env.MESH_OC_LINEAGE_PTYHOST;
+  const runtime = path.join(scratch, 'pty-run');
+  const socket = path.join(runtime, 'session-mesh', 'ptyhost.sock');
+  const name = 'open-code-fork';
+  const meta = {agent: 'opencode', known_agent: 'opencode'};
+  let host: ReturnType<typeof startTestPtyhost> | undefined;
+  let terminal: Awaited<ReturnType<typeof attach>> | undefined;
+  const control = (fields: object) => ptyRequest(socket, {name, ...fields});
+  type BoundSession = {created: number; pid: number; creation_receipt: string};
+  const current = async (): Promise<BoundSession> => {
+    const [identity] = await ptyRequest(socket, {op: 'list_bound'}) as Omit<BoundSession, 'pid'>[];
+    const [session] = await ptyRequest(socket, {op: 'list'}) as Pick<BoundSession, 'pid' | 'created'>[];
+    assert.equal(identity.created, session.created);
+    return {...identity, pid: session.pid};
+  };
+  const fenceID = 'opencode-test-switch-fence';
+  const fence = (op: string, created: number, creation_receipt: string) =>
+    control({op, created, creation_receipt, fence_id: fenceID});
+  const expectFenced = async (created: number) => {
+    const reply = await control({op: 'attach_if', created, size: 'claim'}) as {ok: boolean; outcome?: string};
+    assert.equal(reply.ok, false);
+    assert.equal(reply.outcome, 'switch_input_fenced');
+  };
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  const addresses = new Map<string, string>();
+  const operation = (profile: string) => `opencode-test-${profile}-receipt`;
+  const receivers: ChildProcessWithoutNullStreams[] = [];
+  const receive = async (profile: string, conversation: string) => {
+    const code = `
+import asyncio, json, sys
+from accountswitch import opencode_resume_listener
+async def main():
+    operation, session = sys.argv[1:]
+    async def verify_peer(identity):
+        return identity["process_pid"] > 0
+    async with opencode_resume_listener(operation, session, verify_peer) as (address, report):
+        print(json.dumps(address), flush=True)
+        print(json.dumps(await report), flush=True)
+        await asyncio.Event().wait()
+asyncio.run(main())
+`;
+    const receiver = spawn(process.env.MESH_PYTHON || 'python3',
+      ['-u', '-c', code, operation(profile), conversation],
+      {env: {...process.env, PYTHONPATH: path.resolve('.'), TMPDIR: scratch}, stdio: ['pipe', 'pipe', 'pipe']});
+    receivers.push(receiver);
+    let output = '';
+    receiver.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
+    await waitFor('private resume socket listening', 5_000, () => {
+      assert.equal(receiver.exitCode, null, 'resume receiver exited before listening');
+      return output.includes('\n');
+    });
+    addresses.set(profile, JSON.parse(output.split('\n')[0]!));
+    return async () => {
+      await waitFor('composer report with peer identity', 15_000, () => output.split('\n').length >= 3);
+      return JSON.parse(output.split('\n')[1]!) as {process_pid: number; process_start: string};
+    };
+  };
+  const registry = path.join(scratch, 'accounts.json');
+  const revision = (account: string): string => JSON.parse(execFileSync(platform,
+    ['accounts', 'launch-context', registry, 'opencode-v2', account],
+    {cwd: work, timeout: 5000, encoding: 'utf8'})).context.context_revision;
+  const launch = (profile: string, id: string) => {
+    const root = path.join(scratch, profile);
+    const config = {plugins: [{package: path.resolve('opencode-mesh-plugin-v2')}]};
+    const vars = {
+      HOME: path.join(root, 'home'), XDG_CONFIG_HOME: path.join(root, 'config'),
+      XDG_DATA_HOME: path.join(root, 'data'), XDG_STATE_HOME: path.join(root, 'state'),
+      XDG_CACHE_HOME: path.join(root, 'cache'), XDG_RUNTIME_DIR: path.join(root, 'runtime'),
+      OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1',
+      OPENCODE_CONFIG_CONTENT: JSON.stringify(config), MESH_OPENCODE_RESUME_SESSION: id,
+      MESH_OPENCODE_RESUME_SOCKET: addresses.get(profile)!, MESH_OPENCODE_RESUME_OPERATION: operation(profile),
+    };
+    return ['env', ...Object.entries(vars).map(([key, value]) => `${key}=${quote(value)}`),
+      ...[platform, 'accounts', 'exec-opencode-profile', registry, profile, revision(profile),
+        binary!, '--standalone', '--session', id].map(quote)].join(' ');
+  };
   const api = async (host: typeof a, method: 'GET' | 'POST', route: string, body?: unknown) => {
     const result = await host!.api(method, route, body);
     assert.equal(result.status, 200, `${route}: ${JSON.stringify(result.value)}`);
@@ -397,11 +485,7 @@ test('adapter records two durable logical epochs while native IDs change', {
     }
     throw new Error('fixture did not become idle');
   };
-  const registry = path.join(scratch, 'accounts.json');
-  const revision = (account: string): string => JSON.parse(execFileSync(platform,
-    ['accounts', 'launch-context', registry, 'opencode-v2', account],
-    {cwd: work, timeout: 5000, encoding: 'utf8'})).context.context_revision;
-  const runAdapter = (source: string, target: string, parentID: string, epoch: number) => {
+  const runAdapter = (source: string, target: string, parentID: string, epoch: number, expectBusy = false) => {
     const env = {PATH: '/usr/bin:/bin', HOME: path.join(scratch, source, 'home'), TMPDIR: scratch};
     const request = {
       binary, conversation: parentID, epoch, from_account: source, home: env.HOME,
@@ -415,6 +499,13 @@ test('adapter records two durable logical epochs while native IDs change', {
         cwd: work, env, timeout: 25_000, encoding: 'utf8',
         input: JSON.stringify({...request, source_revision: sourceRevision}),
       });
+    if (expectBusy) {
+      const busy = run();
+      assert.equal(busy.status, 1, busy.stderr);
+      assert.equal(JSON.parse(busy.stdout).code, 'carry_in_progress');
+      assert.deepEqual(fs.readdirSync(receipts), []);
+      return parentID;
+    }
     if (epoch === 1) {
       const stale = run('0'.repeat(64));
       assert.equal(stale.status, 1, stale.stderr);
@@ -455,12 +546,85 @@ test('adapter records two durable logical epochs while native IDs change', {
     assert.ok(initial.messages.some(message => JSON.stringify(message.content ?? null).includes('"status":"completed"')));
     await a.close(); a = undefined;
     await b.close(); b = undefined;
+    let original: BoundSession | undefined;
+    let stopped: {ok: boolean; created: number} | undefined;
+    if (hostBinary) {
+      fs.mkdirSync(runtime, {mode: 0o700});
+      const sourceReport = await receive('a', initialID);
+      host = startTestPtyhost([hostBinary], {cwd: work, stdio: 'ignore', env: {
+        PATH: '/usr/bin:/bin', HOME: path.join(scratch, 'a', 'home'), SHELL: '/bin/bash',
+        TERM: 'xterm-256color', XDG_RUNTIME_DIR: runtime,
+      }}, socket);
+      await host.ready;
+      assert.deepEqual(await control({op: 'new', cwd: work, command: launch('a', initialID), meta}), {ok: true, name});
+      terminal = await attach(socket, name);
+      const sourceIdentity = await sourceReport();
+      assert.ok(sourceIdentity.process_pid > 0);
+      assert.match(sourceIdentity.process_start, /^\d+$/);
+      runAdapter('a', 'b', initialID, 1, true);
+      terminal.close(); terminal = undefined;
+      await waitFor('legacy readback attachment retired', 5_000, async () => {
+        const [session] = await ptyRequest(socket, {op: 'list'}) as {attached: number}[];
+        return session.attached === 0;
+      });
+      original = await current();
+      const acquired = await fence('switch_input_acquire', original.created, original.creation_receipt) as {ok: boolean};
+      assert.equal(acquired.ok, true, JSON.stringify(acquired));
+      await expectFenced(original.created);
+      stopped = await control({op: 'stop_agent_if', agent: 'opencode', created: original.created,
+        fence_id: fenceID}) as typeof stopped;
+      assert.equal(stopped?.ok, true, JSON.stringify(stopped));
+      assert.notEqual(stopped!.created, original.created);
+      await expectFenced(stopped!.created);
+    }
     const onB = runAdapter('a', 'b', initialID, 1);
     assert.notEqual(onB, initialID);
-    if (process.platform === 'linux' && expectedNativeVersion === '2.4.2') {
-      const beforeTerminal = provider.requests.length;
-      await assertImportedTerminalRoute(path.join(scratch, 'b'), work, onB);
-      assert.equal(provider.requests.length, beforeTerminal, 'terminal resume sends no model input');
+    if (host && original && stopped) {
+      const providerRequests = provider.requests.length;
+      const targetReport = await receive('b', onB);
+      await new Promise<void>((resolve, reject) => {
+        const client = createConnection({path: addresses.get('b')!});
+        client.once('error', reject);
+        client.once('close', () => resolve());
+        client.once('connect', () => client.end(JSON.stringify({
+          operation: operation('a'), session: onB,
+        }) + '\n'));
+      });
+      assert.deepEqual(await control({op: 'start_if', created: stopped.created,
+        command: launch('b', onB), meta, fence_id: fenceID}), {ok: true});
+      const targetIdentity = await targetReport();
+      const resumed = await current();
+      assert.ok(targetIdentity.process_pid > 0 && targetIdentity.process_pid !== resumed.pid);
+      assert.notEqual(targetIdentity.process_pid, process.pid, 'a stale operation cannot attest the target');
+      assert.match(targetIdentity.process_start, /^\d+$/);
+      const observed = await ptyRequest(socket, {op: 'processes', pids: [targetIdentity.process_pid]}) as {
+        complete: boolean; errors: unknown[]; processes: unknown[];
+      };
+      assert.equal(observed.complete, true);
+      assert.deepEqual(observed.errors, []);
+      assert.equal(observed.processes.length, 1);
+      const targetEnvironment = Object.fromEntries(['config', 'data', 'state', 'cache'].map(role =>
+        [`XDG_${role.toUpperCase()}_HOME`, path.join(scratch, 'b', role)]));
+      const proof = execFileSync(process.env.MESH_PYTHON || 'python3', ['-c', `
+import json, sys
+from accountswitch import opencode_resume_peer_matches
+identity, observed, shell, environment = json.load(sys.stdin)
+assert opencode_resume_peer_matches(identity, observed, shell, environment, ("OPENCODE_DB",))
+assert not opencode_resume_peer_matches(identity, observed, shell, {**environment, "XDG_DATA_HOME": "/wrong"}, ())
+assert not opencode_resume_peer_matches(identity, {**observed, "sid": shell + 1}, shell, environment, ())
+print("bound")
+`], {input: JSON.stringify([targetIdentity, observed.processes[0], resumed.pid, targetEnvironment]),
+        encoding: 'utf8', timeout: 5_000});
+      assert.equal(proof.trim(), 'bound');
+      assert.equal(resumed.pid, original.pid);
+      assert.equal(resumed.creation_receipt, original.creation_receipt);
+      await expectFenced(resumed.created);
+      assert.equal(provider.requests.length, providerRequests, 'the target opens before any new prompt');
+      assert.equal((await fence('switch_input_release', resumed.created, resumed.creation_receipt) as {ok: boolean}).ok, true);
+      const attached = await control({op: 'attach_if', created: resumed.created, size: 'claim'}) as {ok: boolean};
+      assert.equal(attached.ok, true, 'the target can be attached after composer confirmation and release');
+      terminal?.close(); terminal = undefined;
+      await host.stop(); host = undefined;
     }
     b = await server(binary!, path.join(scratch, 'b'), work, provider.port);
     const beforeB = provider.requests.length;
@@ -499,8 +663,8 @@ test('adapter records two durable logical epochs while native IDs change', {
       .messages?.some(message => message.role === 'tool' && JSON.stringify(message.content).includes('CANARY_ROOT_TOOL'))));
     assert.ok(provider.requests.slice(beforeA).some(request => JSON.stringify(request).includes('<fork-notice>')),
       'fork notices and earlier turns reach the return model input');
-    assert.equal((await api(a, 'GET', `/api/experimental/session/${initialID}/export`) as Export).messages.length,
-      initial.messages.length, 'original native session remains intact');
+    assert.deepEqual((await api(a, 'GET', `/api/experimental/session/${initialID}/export`) as Export).messages,
+      initial.messages, 'original native transcript remains intact');
     const files = fs.readdirSync(receipts);
     assert.equal(files.length, 8, 'two create-only four-phase operation receipts');
     const imported = files.filter(file => file.endsWith('-imported')).map(file =>
@@ -520,6 +684,15 @@ test('adapter records two durable logical epochs while native IDs change', {
       initial.messages.length, bTurn.messages.length, aTurn.messages.length], receipts: files.length,
     providerRequests: provider.requests.length}));
   } finally {
+    terminal?.close();
+    await host?.stop();
+    await Promise.all(receivers.map(receiver => {
+      if (receiver.exitCode !== null || receiver.signalCode !== null) return;
+      return new Promise<void>(resolve => {
+        receiver.once('close', () => resolve());
+        receiver.kill('SIGTERM');
+      });
+    }));
     await b?.close();
     await a?.close();
     await provider?.close();
@@ -629,5 +802,260 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
     await source?.close();
     await provider?.close();
     fs.rmSync(scratch, {recursive: true, force: true});
+  }
+});
+
+for (const scenario of ["round trip", "round trip phone", "agent request", "occupied target", "lost carry reply"] as const)
+test(`OpenCode account switch reaches the native PTY from the browser (${scenario})`,
+  {timeout: 90_000}, async t => {
+  const phone = scenario === "round trip phone";
+  const occupied = scenario === "occupied target";
+  const lostReply = scenario === "lost carry reply";
+  const chrome = process.env.MESH_CHROMIUM;
+  const hostBinary = process.env.MESH_OC_LINEAGE_PTYHOST;
+  const profile = process.env.MESH_MESH_PROFILE_CMD;
+  const history = process.env.MESH_MESH_HISTORY_CMD;
+  if (process.platform !== "linux" || !validBinary || !["2.3.2", "2.4.2"].includes(expectedNativeVersion)
+      || !chrome || !hostBinary || !profile || !history || !fs.existsSync(platform)) {
+    t.skip("requires Chrome, supported OpenCode and native history, profile, platform and PTY helpers");
+    return;
+  }
+  const version = execFileSync(binary!, ["--version"], {encoding: "utf8", timeout: 5000});
+  assert.equal(version.trim().replace(/^opencode v?/, ""), expectedNativeVersion);
+  const provider = await startFakeProvider();
+  let ptyhost: ReturnType<typeof startTestPtyhost> | undefined;
+  let terminal: Awaited<ReturnType<typeof attach>> | undefined;
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    const mesh = await startMesh("mesh-opencode-switch-", {
+      MESH_MESH_PLATFORM_CMD: platform, MESH_MESH_PROFILE_CMD: profile, MESH_MESH_HISTORY_CMD: history,
+    }, where => {
+      const bin = path.join(where.home, "bin");
+      fs.mkdirSync(bin, {mode: 0o700});
+      fs.symlinkSync(binary!, path.join(bin, "opencode"));
+      const shell = path.join(bin, "fixture-shell");
+      fs.writeFileSync(shell, "#!/bin/sh\nexec /bin/bash --noprofile --norc \"$@\"\n", {mode: 0o700});
+      where.env.SHELL = shell;
+      where.env.PATH = bin + ":/usr/bin:/bin";
+      const profiles = ["source", "target"].map(id => {
+        const roots = Object.fromEntries(["config", "data", "state", "cache"].map(role => {
+          const directory = path.join(where.home, id, role);
+          fs.mkdirSync(directory, {recursive: true, mode: 0o700});
+          return [role, directory];
+        }));
+        const config = path.join(roots.config, "opencode");
+        fs.mkdirSync(config, {mode: 0o700});
+        fs.writeFileSync(path.join(config, "opencode.json"), JSON.stringify({
+          providers: {fixture: {name: "Fixture", package: "@opencode/ai/providers/openai-compatible",
+            settings: {baseURL: `http://127.0.0.1:${provider.port}/v1`, apiKey: "fixture"},
+            models: {scripted: {name: "Scripted fixture"}}}},
+          model: "fixture/scripted",
+        }), {mode: 0o600});
+        return {backend: "opencode-v2", id, label: id, roots, enabled: true};
+      });
+      fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+      fs.writeFileSync(path.join(where.confDir, "backend-profiles.json"),
+        JSON.stringify({version: 1, profiles}), {mode: 0o600});
+    }, {runServer: (where, source, owns) => runServer(where, source, owns, ["-c",
+      "import server\n" +
+      (lostReply ? [
+        "original = server._accounts_program",
+        "async def lose_carry_reply(*args, **kwargs):",
+        "    answer = await original(*args, **kwargs)",
+        "    if args[0] == 'carry-opencode':",
+        "        raise server.AccountsUnavailable('fixture lost reply', 'helper-unavailable')",
+        "    return answer",
+        "server._accounts_program = lose_carry_reply",
+        "",
+      ].join("\n") : "") +
+      "server.web.run_app(server.make_app(), host=server.HOST, port=server.PORT, print=None)"])});
+    try {
+      const runtime = path.join(mesh.home, "run");
+      const socket = path.join(runtime, "session-mesh", "ptyhost.sock");
+      const bin = path.join(mesh.home, "bin");
+      ptyhost = startTestPtyhost([hostBinary], {cwd: mesh.home, stdio: "ignore", env: {
+        HOME: mesh.home, PATH: bin + ":/usr/bin:/bin", SHELL: path.join(bin, "fixture-shell"),
+        XDG_RUNTIME_DIR: runtime, TERM: "xterm-256color", LANG: "C.UTF-8",
+      }}, socket);
+      await ptyhost.ready;
+      browser = await chromium.launch(chromiumLaunchOptions(chrome, ["--no-sandbox"]));
+      const page = await browser.newPage({locale: "en-US", viewport: {width: phone ? 390 : 1440, height: 900},
+        isMobile: phone, hasTouch: phone, serviceWorkers: "block"});
+      await page.goto(`${mesh.base}/login?token=${encodeURIComponent(mesh.token())}`);
+      const launched = await page.request.post(`${mesh.base}/api/new`, {
+        headers: {Origin: mesh.base}, data: {preset: "opencode", cwd: mesh.home, name: "oc-switch", account: "source"},
+      });
+      assert.equal(launched.status(), 200, await launched.text());
+      terminal = await attach(socket, "oc-switch");
+      const readSession = async () => (await (await page.request.get(`${mesh.base}/api/sessions`)).json())
+        .mesh.find((session: {id: string}) => session.id === "oc-switch");
+      await waitFor("OpenCode startup", 15_000, () => terminal!.output().includes("Scripted fixture"));
+      terminal.send("D", Buffer.from("CANARY_OPENCode_BROWSER"));
+      await waitFor("source prompt appears in the composer", 5000,
+        () => terminal!.output().includes("CANARY_OPENCode_BROWSER"));
+      terminal.send("D", Buffer.from("\r"));
+      await waitFor("source turn reaches provider", 15_000,
+        () => provider.requests.some(request => JSON.stringify(request).includes("CANARY_OPENCode_BROWSER")));
+      await waitFor("OpenCode is ready for a switch", 15_000, async () => {
+        const session = await readSession();
+        return session?.switch_qualified && session.agent?.status === "idle" && session.agent.session_id;
+      });
+      const before = await readSession();
+      assert.equal(before.agent.identity_source, "opencode_route",
+        "a named launch exposes the live composer route before its first switch");
+      terminal.close(); terminal = undefined;
+      await waitFor("fixture attachment closes", 5000, async () =>
+        (await ptyRequest(socket, {op: "list"}) as {attached: number}[])[0]?.attached === 0);
+      const [bound] = await ptyRequest(socket, {op: "list_bound"}) as {pid: number; creation_receipt: string}[];
+      if (occupied) {
+        const contender = await page.request.post(`${mesh.base}/api/new`, {
+          headers: {Origin: mesh.base},
+          data: {preset: "opencode", cwd: mesh.home, name: "oc-contender", account: "target"},
+        });
+        assert.equal(contender.status(), 200, await contender.text());
+        await waitFor("target OpenCode occupies its profile", 15_000, async () => {
+          const {mesh: inventory} = await (await page.request.get(`${mesh.base}/api/sessions`)).json();
+          return inventory.some((session: {id: string; agent?: {foreground?: boolean}}) =>
+            session.id === "oc-contender" && session.agent?.foreground === true);
+        });
+      }
+      if (phone) await page.locator("#btn-menu").click();
+      await page.locator("#list .item[draggable][data-id=oc-switch]").click();
+      const switchAccount = async (account: string) => {
+        const dialog = page.locator("#dlg-account-switch");
+        const requestedByAgent = scenario === "agent request" && account === "target";
+        if (requestedByAgent) {
+          const environment = fs.readFileSync(`/proc/${before.agent.pid}/environ`, "utf8").split("\0");
+          const prefix = "MESH_SESSION_TOKEN=";
+          const token = environment.find(value => value.startsWith(prefix))?.slice(prefix.length);
+          assert.ok(token, "the isolated OpenCode process has a session token");
+          const actions = `${mesh.base}/api/session-actions`;
+          const asked = await fetch(`${actions}/@self/request`, {
+            method: "POST", headers: {Authorization: `MeshSession ${token}`, "Content-Type": "application/json"},
+            body: JSON.stringify({action: "switch_account", account}),
+          });
+          assert.equal(asked.status, 202, await asked.clone().text());
+          const {request: pending} = await asked.json();
+          const claim = await page.request.post(`${actions}/${pending.id}/claim`, {
+            headers: {Origin: mesh.base}, data: {tab_nonce: "a".repeat(32)},
+          });
+          assert.equal(claim.status(), 200, await claim.text());
+          const {claim_nonce} = await claim.json();
+          const approved = await page.request.post(`${actions}/${pending.id}/decision`, {
+            headers: {Origin: mesh.base}, data: {approve: true, claim_nonce},
+          });
+          assert.equal(approved.status(), 200, await approved.text());
+          const {request: confirmed} = await approved.json();
+          assert.equal(confirmed.state, "completed", JSON.stringify(confirmed));
+        } else {
+          await page.locator("#panes .pane.active .p-account").click();
+          await dialog.locator("[data-switch-to]").selectOption(account);
+          const response = page.waitForResponse(value => value.url().endsWith("/api/session-actions/operator/switch"));
+          await dialog.locator("[data-switch-confirm]").click();
+          const accepted = await response;
+          assert.equal(accepted.status(), 202, await accepted.text());
+          const {request: receipt} = await accepted.json();
+          await waitFor("operator transfer completed", 20_000, async () => {
+            const response = await page.request.get(`${mesh.base}/api/session-actions/operator/switch/${receipt.id}`);
+            assert.equal(response.status(), 200, await response.text());
+            const {request: current} = await response.json();
+            assert.notEqual(current.state, "execution_unknown", JSON.stringify(current));
+            if (current.state === "failed") {
+              assert.ok(occupied || lostReply, JSON.stringify(current));
+              if (lostReply) {
+                assert.equal(current.result.code, "switch_fence_recovery");
+                assert.equal(current.result.target_copy_uncertain, true);
+                assert.equal(current.result.retryable, false);
+              } else {
+                assert.match(current.result.error, /target OpenCode profile is in use/);
+              }
+            }
+            return current.state === (occupied || lostReply ? "failed" : "completed");
+          });
+          if (occupied || lostReply) return null;
+          await dialog.locator("[data-switch-status]").getByText(/Account change completed/i).waitFor();
+          await dialog.locator("[data-switch-cancel]").click();
+          await dialog.waitFor({state: "hidden"});
+        }
+        const after = await readSession();
+        assert.equal(after.account, account);
+        const [rebound] = await ptyRequest(socket, {op: "list_bound"}) as typeof bound[];
+        assert.equal(rebound.pid, bound.pid);
+        assert.equal(rebound.creation_receipt, bound.creation_receipt);
+        const [file] = fs.readdirSync(path.join(mesh.confDir, "opencode-lineage"));
+        const checkpoint = JSON.parse(fs.readFileSync(path.join(mesh.confDir, "opencode-lineage", file!), "utf8")) as
+          {epoch: number; native_id: string; profile: string; logical_id: string};
+        const current = execFileSync(process.env.MESH_PYTHON || "python3", ["-c",
+          "import accountswitch, sys; env, identity = accountswitch.process_environment(int(sys.argv[1]), {'MESH_OPENCODE_ROUTE_SOCKET'}); " +
+          "import json; result = accountswitch.read_opencode_route(env.get('MESH_OPENCODE_ROUTE_SOCKET'), identity); print(json.dumps(result))",
+          String(after.agent.pid)], {encoding: "utf8", timeout: 2000});
+        assert.deepEqual(JSON.parse(current), [checkpoint.native_id, 'pending']);
+        await page.evaluate(() => refresh());
+        await page.waitForFunction(() => {
+          const badge = document.querySelector<HTMLButtonElement>("#panes .pane.active .p-account");
+          return badge?.disabled && badge.getAttribute("aria-label")?.includes("after OpenCode processes its pending message");
+        });
+        return checkpoint;
+      };
+      const onTarget = await switchAccount("target");
+      if (occupied) {
+        assert.equal(onTarget, null);
+        const after = await readSession();
+        assert.equal(after.created, before.created);
+        assert.equal(after.agent.pid, before.agent.pid);
+        assert.equal(after.agent.session_id, before.agent.session_id);
+        assert.equal(after.account, "source");
+        assert.equal(fs.existsSync(path.join(mesh.confDir, "opencode-transfer-receipts")), false);
+        return;
+      }
+      if (lostReply) {
+        assert.equal(onTarget, null);
+        const [after] = await ptyRequest(socket, {op: "list_bound"}) as (typeof bound & {created: number})[];
+        assert.equal(after.pid, bound.pid);
+        assert.equal(after.creation_receipt, bound.creation_receipt);
+        const attachResult = await ptyRequest(socket, {op: "attach_if", name: "oc-switch",
+          created: after.created, size: "claim"}) as {ok: boolean; outcome?: string};
+        assert.deepEqual([attachResult.ok, attachResult.outcome], [false, "switch_input_fenced"]);
+        const receipts = fs.readdirSync(path.join(mesh.confDir, "opencode-transfer-receipts"));
+        assert.equal(receipts.filter(file => file.endsWith("-imported")).length, 1);
+        assert.equal(fs.existsSync(path.join(mesh.confDir, "opencode-lineage")), false);
+        return;
+      }
+      assert.ok(onTarget);
+      assert.equal(onTarget.epoch, 1);
+      assert.notEqual(onTarget.native_id, before.agent.session_id);
+      terminal = await attach(socket, "oc-switch");
+      terminal.send("D", Buffer.from("CANARY_TARGET_BROWSER"));
+      await waitFor("target prompt appears in composer", 5000,
+        () => terminal!.output().includes("CANARY_TARGET_BROWSER"));
+      terminal.send("D", Buffer.from("\r"));
+      await waitFor("target model receives the inherited conversation", 15_000,
+        () => provider.requests.some(request => {
+          const serialized = JSON.stringify(request);
+          return serialized.includes("CANARY_TARGET_BROWSER") && serialized.includes("CANARY_OPENCode_BROWSER");
+        }));
+      await waitFor("target conversation becomes idle", 15_000, async () => {
+        const session = await readSession();
+        return session?.account === "target" && session.agent?.status === "idle"
+          && session.agent.session_id === onTarget.native_id;
+      });
+      terminal.close(); terminal = undefined;
+      const returned = await switchAccount("source");
+      assert.ok(returned);
+      assert.notEqual(returned.native_id, onTarget.native_id);
+      assert.notEqual(returned.native_id, before.agent.session_id);
+      assert.equal(returned.epoch, 2);
+      assert.equal(returned.profile, "source");
+      assert.equal(returned.logical_id, onTarget.logical_id);
+    } catch (error) {
+      throw new Error(`OpenCode integration failed (${String(error)}): ${mesh.output().slice(-3500)}\n${terminal?.output().slice(-1500) ?? ""}`, {cause: error});
+    } finally {
+      terminal?.close();
+      await browser?.close();
+      await ptyhost?.stop();
+      await mesh.stop();
+    }
+  } finally {
+    await provider.close();
   }
 });

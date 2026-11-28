@@ -316,6 +316,34 @@
     "key": "server.piSwitchNeedsTerminal"
   },
   {
+    "pattern": "^OpenCode must be idle with no pending items; nothing was stopped$",
+    "key": "server.opencodeNotIdle"
+  },
+  {
+    "pattern": "^OpenCode switching requires two named profiles$",
+    "key": "server.opencodeNamedProfiles"
+  },
+  {
+    "pattern": "^Selected OpenCode profile launcher is unavailable$",
+    "key": "server.opencodeLauncherUnavailable"
+  },
+  {
+    "pattern": "^OpenCode profile locking is unavailable$",
+    "key": "server.opencodeLockUnavailable"
+  },
+  {
+    "pattern": "^OpenCode transfer capability unavailable; nothing was stopped$",
+    "key": "server.opencodeTransferUnavailable"
+  },
+  {
+    "pattern": "^OpenCode account switching requires a bound native terminal$",
+    "key": "server.opencodeNativeTerminalRequired"
+  },
+  {
+    "pattern": "^The target OpenCode profile is in use; nothing was stopped$",
+    "key": "server.opencodeTargetBusy"
+  },
+  {
     "pattern": "^Pi transfer capability unavailable; nothing was stopped$",
     "key": "server.piTransferUnavailable"
   },

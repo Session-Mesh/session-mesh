@@ -10,10 +10,18 @@
 //   - the plugin reports working, permission waits, question waits and the end of a turn, with the root conversation;
 //   - a resumed conversation is checked in the real store, and the real binary recalls it.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
+import {once} from 'node:events';
 import fs from 'node:fs';
+import {createConnection} from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
+import {serveOpenCodeRoute} from '../opencode-mesh-plugin-v2/tui.ts';
+import {observeSessionComposer} from '../opencode-mesh-plugin-v2/composer.ts';
+import {providerConfig} from './helpers/fake-openai-provider.ts';
+import {startTestPtyhost} from './helpers/managed-test-ptyhost.ts';
+import {attach, request, waitFor} from './ptyhost-wire-lib.ts';
 import {REPO, RealOpencode, skipReal, startListener} from './helpers/opencode-v2-real.ts';
 
 const oc = new RealOpencode();
@@ -21,6 +29,63 @@ let listener: Awaited<ReturnType<typeof startListener>>;
 let stubDir: string;
 let stubLog: string;
 const PEERS = '[[execute: const peers = await tools["mesh-board"]["mail"]({action: "peers"}); console.log(JSON.stringify(peers));]]';
+
+test('OpenCode route probe observes navigation without waiting for a model turn', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-oc-route-'));
+  const socket = path.join(directory, 'route.sock');
+  let route: {type: string; sessionID?: string} = {type: 'session', sessionID: 'ses_original'};
+  let childRunning = false, pending = false;
+  const server = serveOpenCodeRoute(socket, {
+    ui: {router: {current: () => route}, slot() {}},
+    client: {session: {inbox: {list: async () => pending ? [{}] : []}}},
+    data: {session: {get: () => ({}), family: () => ['ses_child'],
+      status: id => id === 'ses_child' && childRunning ? 'running' : 'idle'}},
+  });
+  assert.ok(server);
+  try {
+    await once(server, 'listening');
+    const current = async () => {
+      const client = createConnection(socket);
+      client.setTimeout(1000, () => client.destroy(new Error('route probe timed out')));
+      const chunks: Buffer[] = [];
+      for await (const chunk of client) chunks.push(chunk);
+      return JSON.parse(Buffer.concat(chunks).toString());
+    };
+    assert.deepEqual(await current(), {session: 'ses_original', activity: 'idle'});
+    route = {type: 'home'};
+    assert.deepEqual(await current(), {session: null, activity: null});
+    route = {type: 'session', sessionID: 'ses_replacement'};
+    childRunning = true;
+    assert.deepEqual(await current(), {session: 'ses_replacement', activity: 'running'});
+    childRunning = false;
+    pending = true;
+    assert.deepEqual(await current(), {session: 'ses_replacement', activity: 'pending'});
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    fs.rmSync(directory, {recursive: true, force: true});
+  }
+});
+
+test('composer reports readiness once, and only for the expected route and slot', () => {
+  let route = {type: 'home', sessionID: 'ses_expected'};
+  let render!: (input: {sessionID?: string}) => null;
+  const observed: string[] = [];
+  observeSessionComposer({ui: {
+    router: {current: () => route},
+    slot: (slot) => { render = slot.render; },
+  }}, 'ses_expected', id => observed.push(id));
+
+  render({sessionID: 'ses_expected'});
+  route = {type: 'session', sessionID: 'ses_other'};
+  render({sessionID: 'ses_expected'});
+  route = {type: 'session', sessionID: 'ses_expected'};
+  render({sessionID: 'ses_other'});
+  assert.deepEqual(observed, []);
+
+  render({sessionID: 'ses_expected'});
+  render({sessionID: 'ses_expected'});
+  assert.deepEqual(observed, ['ses_expected']);
+});
 
 before(async () => {
   if (skipReal) return;
@@ -205,6 +270,130 @@ describe('the state the plugin reports from the real events', {skip: skipReal}, 
 });
 
 describe('resume on the real store', {skip: skipReal}, () => {
+
+  test('history is visible before the first input', {skip: process.platform !== 'linux'}, async () => {
+    reset();
+    oc.writeUserConfig(null);
+    const marker = 'mesh-resume-witness-7fca';
+    const first = await oc.run(marker, injected(), mesh('tok-idle-seed'));
+    assert.equal(first.code, 0, first.stderr);
+    const id = first.sessionID ?? '';
+    assert.match(id, /^ses_[a-zA-Z0-9]+$/);
+    const other = await oc.run('another conversation', injected(), mesh('tok-idle-other'));
+    assert.equal(other.code, 0, other.stderr);
+    assert.ok(other.sessionID);
+    assert.notEqual(other.sessionID, id);
+    const requests = oc.provider.requests.length;
+    // The real terminal still runs on older OpenCode 2 releases. Enable the
+    // TUI route assertion explicitly for a binary with the current plugin API.
+    const verifyTuiRoute = process.env.MESH_OPENCODE_VERIFY_TUI_ROUTE === '1';
+    const witness = path.join(oc.scratch, 'tui-route.json');
+    const plugin = path.join(oc.scratch, 'mesh-route-witness');
+    if (verifyTuiRoute) {
+      fs.mkdirSync(plugin, {recursive: true});
+      fs.writeFileSync(path.join(plugin, 'index.ts'), 'export default {id: "mesh.route-probe-server", setup() {}};');
+      fs.writeFileSync(path.join(plugin, 'tui.ts'), [
+        'import { writeFileSync } from "node:fs";',
+        'import { observeSessionComposer } from ' + JSON.stringify(path.join(REPO, 'opencode-mesh-plugin-v2/composer.ts')) + ';',
+        'export default {id: "mesh.route-witness", setup(context) {',
+        '  observeSessionComposer(context, ' + JSON.stringify(id) + ', sessionID => {',
+        '    const isolated = process.env.MESH_SESSION_TOKEN === "tok-idle-resume" && process.env.MESH_PORT === ' + JSON.stringify(String(listener.port)) + ';',
+        '    writeFileSync(' + JSON.stringify(witness) + ', JSON.stringify({sessionID, isolated}));',
+        '  });',
+        '}};',
+      ].join('\n'));
+    }
+    const config = {...injected(), ...providerConfig(oc.provider.port)};
+    if (verifyTuiRoute) config.plugins = [...config.plugins, {package: plugin}];
+    const terminal = spawn('script', ['-qefc', 'stty rows 30 cols 120; exec opencode --standalone --session ' + id, '/dev/null'], {
+      cwd: oc.work,
+      env: oc.env({TERM: 'xterm-256color', OPENCODE_CONFIG_CONTENT: JSON.stringify(config), ...mesh('tok-idle-resume')}),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let output = '';
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('OpenCode history did not appear')), 15_000);
+        terminal.once('error', error => { clearTimeout(timer); reject(error); });
+        terminal.once('close', code => { clearTimeout(timer); reject(new Error('OpenCode PTY closed: ' + code)); });
+        terminal.stdout.on('data', chunk => {
+          output = (output + chunk).slice(-65_536);
+          if (output.includes(marker)) {
+            clearTimeout(timer);
+            resolve();
+          }
+        });
+      });
+      if (verifyTuiRoute) {
+        const deadline = Date.now() + 3000;
+        while (!fs.existsSync(witness) && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        const report = JSON.parse(fs.readFileSync(witness, 'utf8'));
+        assert.equal(report.sessionID, id);
+        assert.equal(report.isolated, true, 'TUI plugin inherited the resumed terminal credentials');
+      }
+      assert.equal(oc.provider.requests.length, requests, 'no prompt was sent to the model');
+    } finally {
+      if (terminal.exitCode === null && terminal.signalCode === null && terminal.pid) {
+        const closed = new Promise(resolve => terminal.once('close', resolve));
+        terminal.kill('SIGTERM');
+        await closed;
+      }
+    }
+  });
+
+  test('the native PTY relaunches OpenCode on a different explicit conversation without replacing the shell', {
+    skip: process.platform !== 'linux' || !process.env.MESH_PTYHOST_CMD,
+    timeout: 45_000,
+  }, async () => {
+    reset();
+    oc.writeUserConfig(null);
+    const firstMarker = 'mesh-native-relaunch-source';
+    const targetMarker = 'mesh-native-relaunch-target';
+    const [first, target] = [await oc.run(firstMarker, injected()), await oc.run(targetMarker, injected())];
+    assert.equal(first.code, 0, first.stderr);
+    assert.equal(target.code, 0, target.stderr);
+    assert.ok(first.sessionID && target.sessionID);
+    assert.notEqual(first.sessionID, target.sessionID);
+    const runtime = path.join(oc.scratch, 'mesh-native-run');
+    fs.mkdirSync(runtime, {mode: 0o700});
+    const socket = path.join(runtime, 'session-mesh', 'ptyhost.sock');
+    const host = startTestPtyhost([process.env.MESH_PTYHOST_CMD!], {
+      cwd: oc.work, env: oc.env({SHELL: '/bin/bash', TERM: 'xterm-256color', XDG_RUNTIME_DIR: runtime}), stdio: 'ignore',
+    }, socket);
+    const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+    const command = (id: string) => `env XDG_RUNTIME_DIR=${quote(path.join(oc.scratch, 'run'))} `
+      + `OPENCODE_CONFIG_CONTENT=${quote(JSON.stringify({...injected(), ...providerConfig(oc.provider.port)}))} `
+      + `opencode --standalone --session ${quote(id)}`;
+    const name = 'opencode-relaunch';
+    const meta = {agent: 'opencode', known_agent: 'opencode'};
+    const list = async () => (await request(socket, {op: 'list'}) as {pid: number; created: number}[])[0]!;
+    let terminal: Awaited<ReturnType<typeof attach>> | undefined;
+    try {
+      await host.ready;
+      assert.deepEqual(await request(socket, {op: 'new', name, cwd: oc.work, command: command(first.sessionID), meta}),
+        {ok: true, name});
+      terminal = await attach(socket, name);
+      await waitFor('source conversation visible', 15_000, () => terminal!.output().includes(firstMarker));
+      const before = await list();
+      const stopped = await request(socket, {op: 'stop_agent_if', name, created: before.created, agent: 'opencode'}) as {
+        ok: boolean; created?: number;
+      };
+      assert.equal(stopped.ok, true, JSON.stringify(stopped));
+      assert.notEqual(stopped.created, before.created);
+      const beforeResume = oc.provider.requests.length;
+      assert.deepEqual(await request(socket, {op: 'start_if', name, created: stopped.created,
+        command: command(target.sessionID), meta}), {ok: true});
+      await waitFor('target conversation visible', 15_000, () => terminal!.output().includes(targetMarker));
+      assert.equal((await list()).pid, before.pid);
+      assert.equal(oc.provider.requests.length, beforeResume, 'relaunch did not send a model prompt');
+    } finally {
+      await terminal?.close();
+      await host.stop();
+    }
+  });
+
   test('a conversation of the real store is verified and resumed with its history; an unknown id is refused', async () => {
     reset();
     oc.writeUserConfig(null);
