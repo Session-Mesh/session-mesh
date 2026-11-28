@@ -152,6 +152,11 @@ install.
   tracker server the mesh adds beside the board (`mesh-work`, the `work-mcp` program) never reads
   the token and empties it in its own process at start, so the `git` it runs does not inherit it;
   Codex, Gemini CLI and Vibe do not pass it to that server at all ([docs/work-mcp.md](docs/work-mcp.md#registration)).
+- **Codex hook review for Mesh launches.** Mesh starts and restores supported Codex CLI versions
+  with the Codex hook-review bypass. Codex still applies its project trust rules. Within a trusted
+  project, an enabled new or changed hook can run as the session user on launch without a separate
+  hook approval. Mesh does not validate project hook definitions. Trust the hooks in a project
+  before launching or restoring a Codex session there.
 - **Documents written by agents.** HTML, Markdown and source files shown in the interface are served
   from an opaque-origin sandbox with a restrictive Content Security Policy. A document cannot read
   the login cookie, drive the terminals or call the mesh's API. Its script cannot use `fetch`, XHR,
