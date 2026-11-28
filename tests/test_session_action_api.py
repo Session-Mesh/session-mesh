@@ -1115,7 +1115,7 @@ async def test_native_uncertain_carry_never_attempts_source_or_target_start(monk
     monkeypatch.setattr(server, '_save_native_fence', lambda *_args: None)
     monkeypatch.setattr(server, '_switch_root_identity', lambda context: context['id'])
     source = {'name':'alpha', 'created':1, 'pty_capabilities':['agent_relaunch_bound_v1']}
-    origin, target = {'id':'default','env':{}}, {'id':'work','env':{}}
+    origin, target = {'id':'default','env':{},'conversation':'ses_source'}, {'id':'work','env':{}}
     with pytest.raises(server.NativeFenceRecoveryRequired) as exc:
         await server.relaunch_in_place(source, '/tmp', agent, agent, agent,
                                        switch=('work', carry, origin, target, 'request'))
@@ -1125,12 +1125,12 @@ async def test_native_uncertain_carry_never_attempts_source_or_target_start(monk
                                         'target_copy_remains':True, 'target_copy_uncertain':True}
 
 
-@pytest.mark.parametrize("checkpoint_fails", [False, True])
-async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, checkpoint_fails):
+@pytest.mark.parametrize("failure", [None, "checkpoint", "lineage"])
+async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
     operations = []
     request = {"logical_id": "logical", "epoch": 1}
     source = {"name": "alpha", "created": 1, "pty_capabilities": ["agent_relaunch_bound_v1"]}
-    origin, target = {"id": "source", "env": {}}, {"id": "work", "env": {}, "context_revision": "target-revision"}
+    origin, target = {"id": "source", "env": {}, "conversation": "ses_source"}, {"id": "work", "env": {}, "context_revision": "target-revision"}
 
     async def host(req):
         operations.append(req["op"])
@@ -1157,14 +1157,20 @@ async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, checkpoin
         assert (created, conversation) == (2, "ses_target")
         operations.append("ready")
 
+    def preflight(receipt, profile, conversation):
+        assert (receipt, profile, conversation) == ("receipt", "source", "ses_source")
+        operations.append("preflight")
+        if failure == "lineage":
+            raise server.AccountsUnavailable("lineage mismatch", "transfer_uncertain")
+
     def checkpoint(receipt, transfer_request, conversation):
         assert (receipt, transfer_request, conversation) == ("receipt", request, "ses_target")
         operations.append("checkpoint")
-        if checkpoint_fails:
+        if failure == "checkpoint":
             raise OSError("disk write failed")
 
     for name, value in (("host", host), ("_stop_agent", stop), ("_arrangement_of", noop),
-                        ("_validate_native_switch", noop), ("_carry_arrangement", noop),
+                        ("_validate_native_switch", noop), ("_carry_arrangement", noop), ("_opencode_next_epoch", preflight),
                         ("_prepared_launch", prepared), ("_switch_profile_context", noop),
                         ("_start_verified_opencode_target", ready), ("_save_opencode_epoch", checkpoint),
                         ("_save_native_fence", lambda *_: None), ("_forget_native_fence", lambda *_: None),
@@ -1172,8 +1178,13 @@ async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, checkpoin
         monkeypatch.setattr(server, name, value)
     switch = server.relaunch_in_place(source, "/tmp", "opencode", "opencode", "opencode",
                                       switch=("work", carry, origin, target, "request"))
-    expected = ["list_bound", "switch_input_acquire", "stop", "transfer", "ready", "checkpoint"]
-    if checkpoint_fails:
+    expected = ["list_bound", "switch_input_acquire", "preflight", "stop", "transfer", "ready", "checkpoint"]
+    if failure == "lineage":
+        with pytest.raises(server.web.HTTPConflict) as refusal:
+            await switch
+        assert "nothing was stopped" in refusal.value.text
+        assert operations == ["list_bound", "switch_input_acquire", "preflight", "switch_input_release"]
+    elif failure == "checkpoint":
         with pytest.raises(server.NativeFenceRecoveryRequired):
             await switch
         assert operations == expected
