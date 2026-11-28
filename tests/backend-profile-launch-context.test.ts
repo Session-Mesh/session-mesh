@@ -21,7 +21,9 @@ test('selected native profiles reach executed argv without ambient providers', {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-four-launch-'));
   try {
     const bin = path.join(root, 'bin'), conf = path.join(root, 'conf'), cwd = path.join(root, 'project');
+    const runtime = path.join(root, 'run');
     for (const directory of [bin, conf, cwd]) fs.mkdirSync(directory, {mode: 0o700});
+    fs.mkdirSync(path.join(runtime, 'session-mesh'), {recursive: true, mode: 0o700});
     fs.symlinkSync(native, path.join(bin, 'mesh-platform'));
     const profiles = ['claude', 'codex', 'opencode-v2', 'pi'].map((backend, index) => {
       const names = backend === 'opencode-v2' ? ['config', 'data', 'state', 'cache']
@@ -84,6 +86,7 @@ asyncio.run(main())
 `;
     const metas = JSON.parse(execFileSync(python, ['-I', '-c', script], {cwd, encoding: 'utf8', timeout: 30000,
       env: {...process.env, HOME: root, MESH_CONF_DIR: conf, MESH_BIN_DIR: bin, MESH_RECORD: record,
+        MESH_RUNTIME_DIR: runtime, XDG_RUNTIME_DIR: runtime,
         PATH: `${bin}:/usr/bin:/bin`, OPENAI_API_KEY: 'ambient', ANTHROPIC_API_KEY: 'ambient',
         OPENCODE_DB: path.join(root, 'ambient.db'), OPENCODE_CONFIG: path.join(root, 'ambient.json'),
         OPENCODE_CONFIG_CONTENT: '{"ambient":true}',
