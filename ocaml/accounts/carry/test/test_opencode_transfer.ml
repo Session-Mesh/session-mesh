@@ -1488,13 +1488,38 @@ let checkpoint_serializes_competing_commits () =
     | child ->
         Unix.close writer;
         let ready = Unix.read reader (Bytes.create 1) 0 1 in
-        let readable, _, _ = Unix.select [ reader ] [] [] 0.20 in
+        let waiting =
+          if Sys.file_exists "/proc/locks" then (
+            let pid = string_of_int child in
+            let queued () =
+              In_channel.with_open_text "/proc/locks" (fun input ->
+                  In_channel.fold_lines
+                    (fun found line ->
+                      found
+                      || (match String.split_on_char ' ' line |> List.filter ((<>) "") with
+                          | _ :: "->" :: "POSIX" :: _ :: "WRITE" :: waiter :: _ ->
+                              waiter = pid
+                          | _ -> false))
+                    false input)
+            in
+            let deadline = Unix.gettimeofday () +. 2.0 in
+            let rec await_lock () =
+              if queued () then true
+              else
+                let readable, _, _ = Unix.select [ reader ] [] [] 0.01 in
+                readable = [] && Unix.gettimeofday () < deadline && await_lock ()
+            in
+            await_lock ())
+          else
+            let readable, _, _ = Unix.select [ reader ] [] [] 0.20 in
+            readable = []
+        in
         let preferred = commit "ses_preferred" in
         Unix.close lock;
         Unix.close reader;
         let _, status = Unix.waitpid [] child in
         Alcotest.(check int) "competing writer started" 1 ready;
-        Alcotest.(check bool) "competing writer is waiting" true (readable = []);
+        Alcotest.(check bool) "competing writer is waiting" true waiting;
         Alcotest.(check bool) "first writer commits" true (preferred = Ok ());
         Alcotest.(check bool) "competing epoch is rejected" true (status = Unix.WEXITED 0);
         Alcotest.(check bool) "first writer remains current" true

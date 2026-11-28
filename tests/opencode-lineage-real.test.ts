@@ -618,14 +618,21 @@ asyncio.run(main())
     if (host && original && stopped) {
       const providerRequests = provider.requests.length;
       const targetReport = await receive('b', onB);
-      await new Promise<void>((resolve, reject) => {
-        const client = createConnection({path: addresses.get('b')!});
-        client.once('error', reject);
-        client.once('close', () => resolve());
-        client.once('connect', () => client.end(JSON.stringify({
-          operation: operation('a'), session: onB,
-        }) + '\n'));
-      });
+      // Send twice so an erroneous verification cannot hide behind the
+      // listener fixture's deliberate rejection of its first verified peer.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const reply = await new Promise<string>((resolve, reject) => {
+          const client = createConnection({path: addresses.get('b')!});
+          let response = '';
+          client.setEncoding('utf8').on('data', chunk => { response += chunk; });
+          client.once('error', reject);
+          client.once('close', () => resolve(response));
+          client.once('connect', () => client.end(JSON.stringify({
+            operation: operation('a'), session: onB,
+          }) + '\n'));
+        });
+        assert.equal(reply, '', 'a stale operation must never receive an acknowledgement');
+      }
       assert.deepEqual(await control({op: 'start_if', created: stopped.created,
         command: launch('b', onB), meta, fence_id: fenceID}), {ok: true});
       const targetIdentity = await targetReport();
