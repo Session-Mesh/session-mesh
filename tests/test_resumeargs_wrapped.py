@@ -235,7 +235,6 @@ def test_agent_plugin_and_directory_options_are_restrictive(kind, restriction):
     ("codex", ["--remote", "ws://h:1"], ["--remote", "ws://h:1"]),
     ("codex", ["--remote-auth-token-env", "TOKEN"], ["--remote-auth-token-env", "TOKEN"]),
     ("codex", ["--worktree"], []),
-    ("codex", ["--dangerously-bypass-hook-trust"], ["--dangerously-bypass-hook-trust"]),
 ])
 def test_newly_listed_options_no_longer_refuse_a_restricted_resume(kind, options, kept):
     restriction = ["--permission-mode", "plan"] if kind == "claude" else ["--sandbox", "read-only"]

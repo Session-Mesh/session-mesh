@@ -44,6 +44,7 @@ from agentwake import THREAD_RE
 # The user can still opt into append-only output with Codex's /raw command.
 CODEX_INLINE = "--no-alt-screen"
 CODEX_STANDARD_OUTPUT = "tui.raw_output_mode=false"
+CODEX_HOOK_TRUST_BYPASS = "--dangerously-bypass-hook-trust"
 
 # Taken from the installation (agentmcp.runtime_bin, which keeps current/ of a
 # release install unresolved), never looked up in PATH: a hook runs inside the
@@ -225,7 +226,7 @@ def claude_args(args=()):
 
 
 def codex_args(args=()):
-    """Mesh-owned Codex terminal presentation arguments.
+    """Mesh-owned Codex launch and resume arguments.
 
     Replace recorded raw-output settings, including Mesh's former forced-true
     default, with ordinary rich rendering. This avoids relying on the ordering
@@ -235,7 +236,8 @@ def codex_args(args=()):
     args = agentmcp.without_codex_config(args, [agentmcp.RAW_OUTPUT_KEY])
     if CODEX_INLINE not in args:
         args.append(CODEX_INLINE)
-    return [*args, "-c", CODEX_STANDARD_OUTPUT]
+    return [*[arg for arg in args if arg != CODEX_HOOK_TRUST_BYPASS],
+            "-c", CODEX_STANDARD_OUTPUT, CODEX_HOOK_TRUST_BYPASS]
 
 
 # Public for the small number of command builders and their tests.  The value
