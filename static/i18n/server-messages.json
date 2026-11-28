@@ -1220,6 +1220,18 @@
     "key": "server.switchCarryCapability"
   },
   {
+    "pattern": "^Private OpenCode route socket is unavailable$",
+    "key": "server.opencodePrivateRouteUnavailable"
+  },
+  {
+    "pattern": "^OpenCode conversation lineage could not be confirmed; nothing was stopped$",
+    "key": "server.opencodeLineageUnconfirmed"
+  },
+  {
+    "pattern": "^OpenCode target checkpoint could not be repaired; fence was not released$",
+    "key": "server.opencodeCheckpointRepairFailed"
+  },
+  {
     "pattern": "^Account migration or switch is busy; nothing was stopped$",
     "key": "server.switchMigrationBusy"
   },
