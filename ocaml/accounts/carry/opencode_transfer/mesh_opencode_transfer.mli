@@ -136,3 +136,11 @@ val run_fork :
 (** Native-server transport for [fork_transfer]. No shared service or provider
     is started by this function; an already configured offline source session
     is required. The caller must fence the independent receipt directory. *)
+
+(** Durable checkpoint for a conversation, serialized by its native PTY fence. *)
+module Checkpoint : sig
+  type entry = { profile : string; native_id : string; epoch : int }
+  val next : string -> string -> profile:string -> native_id:string -> (int, string) result
+  val commit : string -> string -> from_profile:string -> from_native_id:string ->
+    entry -> (unit, string) result
+end
