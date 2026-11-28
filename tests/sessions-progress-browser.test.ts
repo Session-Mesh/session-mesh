@@ -50,6 +50,7 @@ describe('progressive session list', {skip}, () => {
     const said = await statusText(page);
     assert.match(said, /^(Server unreachable\.|Server unreachable\. Trying again…|The server restarted: loading the session list…)$/, said);
     assert.doesNotMatch(said, /\d:\d/, 'no clock time in the announced message');
+    assert.equal(await page.locator('#sessions-status button').count(), 0, 'the poller reconnects automatically');
     assert.equal((await page.locator('#list').boundingBox())!.y, listTop, 'the line has reserved height: the list did not move');
     assert.equal((await page.locator('#sessions-status').boundingBox())!.height, box!.height);
     await restart;
@@ -58,6 +59,25 @@ describe('progressive session list', {skip}, () => {
     await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 30_000});
     console.log(`status line shown ${shownAfter} ms after the restart began`);
     await page.context().close();
+  });
+
+  test('a failed mobile refresh recovers without a retry button', async () => {
+    const page = await mesh.signIn({width: 390, height: 844}, undefined, watchErrors, {phone: true});
+    try {
+      await page.locator('#btn-menu').click();
+      let requests = 0;
+      await page.route('**/api/sessions*', async route => {
+        requests += 1;
+        if (requests === 1) await route.fulfill({status: 503});
+        else await route.continue();
+      });
+      await page.waitForFunction(() => document.querySelector('#sessions-status')?.getAttribute('data-tone') === 'bad');
+      assert.equal(await page.locator('#sessions-status button').count(), 0);
+      await page.waitForFunction(() => document.querySelector('#sessions-status')?.classList.contains('idle'));
+      assert.ok(requests >= 2, 'refresh retried automatically');
+    } finally {
+      await page.context().close();
+    }
   });
 
   test('with a slow listing, terminals attach and known rows show before the list arrives', async () => {

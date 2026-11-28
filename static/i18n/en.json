@@ -2324,7 +2324,6 @@
   "sessions.status.readyCount": "{ready} / {total} ready",
   "sessions.status.slow": "The server is slow to answer.",
   "sessions.status.elapsed": "{seconds} s",
-  "sessions.status.retryNow": "Retry now",
   "sessions.phase.focus": "open and pinned sessions first",
   "sessions.phase.recent": "recently active sessions",
   "sessions.phase.rest": "the other sessions",

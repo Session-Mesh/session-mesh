@@ -13,17 +13,15 @@ type Translate = (key: string, params?: Record<string, string | number>) => stri
 export type StatusViewOptions = {
   box: HTMLElement;
   translate: Translate;
-  onRetry: () => void;
   read: (now: number) => { line: StatusLine | null; ticking: boolean };   // the line to show now
   now: () => number;
   timers: { setInterval(run: () => void, ms: number): unknown; clearInterval(handle: unknown): void };
-  classPrefix?: string;   // "sessions-status": its -text, -detail, -retry children
-  keys?: { elapsed: string; retry: string };
+  classPrefix?: string;   // "sessions-status": its -text and -detail children
+  keys?: { elapsed: string };
 };
 
 export type StatusView = { render(): void; dispose(): void };
 
-const DEFAULT_KEYS = { elapsed: "sessions.status.elapsed", retry: "sessions.status.retryNow" };
 
 function translated(text: StatusText, translate: Translate): string {
   const value = (param: StatusParam) => (typeof param === "object" ? translate(param.key) : param);
@@ -42,26 +40,19 @@ function child(box: HTMLElement, className: string, tag: string, setup: (el: HTM
 
 const setText = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
 
-/** Draw `line` into the box: message (announced), detail and elapsed seconds (visual), retry button. */
+/** Draw `line` into the box: message (announced), detail and elapsed seconds (visual). */
 function draw(options: StatusViewOptions, line: StatusLine | null, now: number): void {
   const { box, translate } = options;
   const prefix = options.classPrefix ?? "sessions-status";
-  const keys = options.keys ?? DEFAULT_KEYS;
   const message = child(box, `${prefix}-text`, "span", (el) => { el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite"); });
   const detail = child(box, `${prefix}-detail`, "span", (el) => el.setAttribute("aria-hidden", "true"));
-  const retry = child(box, `${prefix}-retry`, "button", (el) => {
-    (el as HTMLButtonElement).type = "button";
-    el.addEventListener("click", () => options.onRetry());
-  });
   setText(message, line ? translated(line, translate) : "");
   const seconds = line?.since != null ? Math.max(0, Math.floor((now - line.since) / 1000)) : null;
   const parts = [line?.detail ? translated(line.detail, translate) : "",
-    seconds !== null && seconds >= 1 ? translate(keys.elapsed, { seconds }) : ""].filter(Boolean);
+    seconds !== null && seconds >= 1 ? translate(options.keys?.elapsed ?? "sessions.status.elapsed", { seconds }) : ""].filter(Boolean);
   setText(detail, parts.join(" · "));
   box.dataset.tone = line?.tone ?? "";
   box.classList.toggle("idle", !line);
-  retry.hidden = !line?.retry;
-  setText(retry, translate(keys.retry));
 }
 
 /** A status line kept current: `render` after each change; it ticks once a second while it must. */
