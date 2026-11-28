@@ -3096,7 +3096,9 @@ class Pane {
       }, version === 2 ? {
         version: 2, mode: knownBinding ? "resume" : "new", created: c.created,
         slot: knownBinding?.slot, generation: knownBinding?.generation, actorNonce: knownBinding?.actorNonce,
-        current: () => c.v2AwaitingCapability ? null : socketInput?.binding,
+        current: () => c.v2AwaitingCapability ||
+          (this.inputAck !== socketInput && socketInput?.retainedConnection !== c)
+          ? null : socketInput?.binding,
       } : this.inputAck ? this.inputAcks.get(`${name}\0${c.created}`) && {
         version: 1, id: this.inputAcks.get(`${name}\0${c.created}`).id, created: c.created,
       } : null);
@@ -8363,30 +8365,55 @@ function retainDictationChannel(session) {
   const originalBound = () => connection?.terminal === terminal && terminal?.isBound(session.name, session.created);
   if (!owner || owner.target.name !== session.name || owner.target.created !== session.created
       || !socket || !terminal?.isOpen() || !originalBound() || !lease || lease.inputDirty) return null;
+  const inputAck = pane.inputAck;
+  if (inputAck && (pane.inputAcks.get(`${session.name}\0${session.created}`)?.input !== inputAck ||
+      inputAck.retainedConnection)) return null;
   const releaseTerminal = terminal.retain();
   if (!releaseTerminal) return null;
-  let released = false;
-  const release = () => {if (!released) {released = true; releaseTerminal();}};
+  let released = false, releaseInput = null;
+  const release = () => {
+    if (released) return;
+    released = true;
+    try {releaseInput?.();} finally {releaseTerminal();}
+  };
+  const ackBound = () => originalBound() && inputAck?.retainedConnection === connection
+    && !connection.v2AwaitingCapability;
   let sendRevision = null;
-  try {return MeshPaneActions.createDictationChannel({
-    target: owner.target, socket, lease, release,
-    encoder: createDictationEncoder,
-    mode: terminal.dictationMode,
-    transport: {control: (id, dirty) => terminal.lease(id, dirty), data: (bytes) => terminal.queueInput(bytes)},
-    valid: () => {
-      const identity = paneTargets.identity(owner.target.sessionId);
-      if (!localMeshEffectsAllowed() || !dictationInventoryReady || !terminal.isOpen() || !originalBound()
-          || !rowAuthoritative(find(owner.target.sessionId))
-          || connection.ended || connection.ws !== socket || identity?.created !== session.created
-          || identity?.name !== session.name || session.discard
-          || session.sent && session.state !== "delivering") return false;
-      if (session.state === "delivering") {
-        sendRevision ??= session.revision;
-        if (session.revision !== sendRevision) return false;
-      } else if (lease.inputDirty) return false;
-      return true;
-    },
-  });} catch (error) {release(); throw error;}
+  try {
+    if (inputAck) {
+      inputAck.retainedConnection = connection;
+      releaseInput = () => {
+        if (inputAck.retainedConnection !== connection || connection.forgetRetainedInput !== releaseInput) return;
+        inputAck.retainedConnection = null;
+        connection.forgetRetainedInput = null;
+        if (connection.closed) inputAck.disconnect();
+      };
+      connection.forgetRetainedInput = releaseInput;
+    }
+    return MeshPaneActions.createDictationChannel({
+      canWriteAcknowledged: inputAck ? bytes => ackBound() && inputAck.canWriteTracked(bytes) : undefined,
+      writeAcknowledged: inputAck ? (bytes, complete, settled) => ackBound() &&
+        inputAck.writeTracked(bytes, complete, accepted => queueMicrotask(() => settled(accepted)),
+          frame => terminal.acknowledgedInput(frame)) : undefined,
+      target: owner.target, socket, lease, release,
+      encoder: createDictationEncoder,
+      mode: terminal.dictationMode,
+      transport: {control: (id, dirty) => terminal.lease(id, dirty), data: (bytes) => terminal.queueInput(bytes)},
+      valid: () => {
+        const identity = paneTargets.identity(owner.target.sessionId);
+        if (!localMeshEffectsAllowed() || !dictationInventoryReady || !terminal.isOpen() || !originalBound()
+            || !rowAuthoritative(find(owner.target.sessionId))
+            || connection.ended || connection.ws !== socket || identity?.created !== session.created
+            || identity?.name !== session.name || session.discard
+            || session.sent && session.state !== "delivering") return false;
+        if (session.state === "delivering") {
+          sendRevision ??= session.revision;
+          if (session.revision !== sendRevision) return false;
+        } else if (lease.inputDirty) return false;
+        return true;
+      },
+    });
+  } catch (error) {release(); throw error;}
 }
 function startDictation() {
   const preferenceKey = `${meshContext.storagePrefix}.dictation-auto-send`;

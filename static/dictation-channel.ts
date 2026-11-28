@@ -65,6 +65,31 @@ export function createDictationChannel(p: OriginalChannelPorts): DictationChanne
     return p.insertionOnly ? createNativeInsertionChannel(p, resources) : createComposeChannel(p, resources);
   } catch (error) {release(); throw error;}
 }
+function sendComposerAcknowledged(p: OriginalChannelPorts, native: HumanInputAttempt, bytes: Uint8Array,
+  complete: boolean, settled: (accepted: boolean) => void, guard: () => boolean): boolean {
+  if (p.canWriteAcknowledged && !p.canWriteAcknowledged(bytes)) return false;
+  const revision = p.lease.revision, wasDirty = p.lease.dirty;
+  let attempted = false, queued = false, delivered = false;
+  try {
+    delivered = native.write(bytes, false, {
+      control: (id, dirty) => p.transport.control(id, dirty),
+      data: payload => {
+        // H can reenter; check the original authority again at the D boundary.
+        if (!guard() || !p.lease.canInsert() || p.lease.revision !== revision + 1 ||
+            (p.canWriteAcknowledged && !p.canWriteAcknowledged(payload))) throw Error('composer guard revoked');
+        attempted = true;
+        queued = p.writeAcknowledged!(payload, complete, settled);
+        if (!queued) attempted = false;
+      },
+    });
+  } catch { /* A thrown send may already have queued D. Never retry it. */ }
+  // Release only our own unsent clean H, using the captured original port.
+  // Enter follows a real paste: wasDirty is then true and must stay true.
+  if (!attempted && !wasDirty && p.lease.dirty &&
+      p.lease.revision === revision + 1 && p.lease.canInsert()) p.lease.release(p.transport);
+  if (attempted && (!queued || !delivered)) throw Error('composer send uncertain');
+  return delivered && queued;
+}
 function createComposeChannel(p: OriginalChannelPorts, resources: ChannelResources): DictationChannel {
   let released = false, generation = 0;
   let native: HumanInputAttempt | null = null;
@@ -73,11 +98,14 @@ function createComposeChannel(p: OriginalChannelPorts, resources: ChannelResourc
   const encoder = resources.encoder, identity = {}, connection = {ws: p.socket, closed: false, initializing: false};
   let attemptValid = (): boolean => true;
   let preparedMode: boolean | null = null;
-  const valid = (): boolean => !released && mode.valid && p.valid() && (native ? native.valid() : !p.lease.inputDirty) && attemptValid();
+  const live = (): boolean => !released && mode.valid && p.valid();
+  const valid = (): boolean => live() && (native ? native.valid() : !p.lease.inputDirty) && attemptValid();
   const delivery = createPasteDelivery({
     valid: () => valid(), connection: () => connection, open: () => valid(),
     paste: (_pane, text) => encoder.paste(text), encode: text => new TextEncoder().encode(text),
     send: (_pane, _socket, bytes, complete) => valid() && !!native?.write(bytes, complete, p.transport),
+    ...(p.writeAcknowledged ? {sendTracked: (bytes: Uint8Array, complete: boolean, settled: (accepted: boolean) => void) =>
+      valid() && !!native && sendComposerAcknowledged(p, native, bytes, complete, settled, () => live() && attemptValid())} : {}),
     schedule: callback => {setTimeout(callback, 60);},
   });
   resources.listen(frame => delivery.onData(identity, frame, () => {}));

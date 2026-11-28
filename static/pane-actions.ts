@@ -1058,6 +1058,7 @@ export interface PastePorts {
   readonly paste: (pane: object, text: string) => void;
   readonly encode: (text: string) => Uint8Array;
   readonly send?: (pane: object, socket: PasteSocket, bytes: Uint8Array, complete: boolean) => boolean;
+  readonly sendTracked?: (bytes: Uint8Array, complete: boolean, settled: (accepted: boolean) => void) => boolean;
   readonly defer?: (binding: PasteBinding, text: string, resume: () => void, cancel: () => void) => {start(): void; settle(): void};
   readonly schedule: (callback: () => void) => void;
 }
@@ -1079,12 +1080,16 @@ export function createPasteDelivery(ports: PastePorts): PasteDelivery {
     && ports.open(binding.socket);
   const result = (attempt: Attempt, requestedBytes: number, kind: PasteResultKind): PasteResult => ({
     kind, requestedBytes, frames: attempt.frames, wireBytes: attempt.wireBytes,
-    unknownAttempt: attempt.unknown, reason: attempt.reason,
+    unknownAttempt: kind === "uncertain" && attempt.unknown, reason: attempt.reason,
   });
   const send = (attempt: Attempt, frame: string): void => {
     if (attempt.stopped) return;
     if (!valid(attempt.binding)) { attempt.stopped = true; attempt.reason = "guard"; return; }
     const bytes = ports.encode(frame);
+    if (ports.sendTracked) {
+      attempt.frames++; attempt.wireBytes += bytes.byteLength; attempt.joined += frame;
+      return;
+    }
     try {
       const accepted = ports.send
         ? ports.send(attempt.binding.pane, attempt.binding.socket, bytes, frame === "\r")
@@ -1119,6 +1124,24 @@ export function createPasteDelivery(ports: PastePorts): PasteDelivery {
         try {settle(result(attempt, requestedBytes, kind));}
         finally {deferred?.settle();}
       };
+      const sendTracked = (bytes: Uint8Array, complete: boolean, next: () => void): void => {
+        if (settled) return;
+        if (!valid(binding)) {
+          attempt.reason = "guard"; finish(attempt.unknown ? "uncertain" : "refused"); return;
+        }
+        try {
+          if (ports.sendTracked!(bytes, complete, accepted => {
+            if (settled) return;
+            if (accepted) next();
+            else {attempt.reason = "send"; finish("uncertain");}
+          })) {
+            attempt.unknown = true;
+            return;
+          }
+        } catch {attempt.unknown = true;}
+        attempt.reason = "send";
+        finish(attempt.unknown ? "uncertain" : "refused");
+      };
       const operation = { cancel: (): void => {
         if (settled) return;
         attempt.stopped = true; attempt.reason = "cancel";
@@ -1131,6 +1154,7 @@ export function createPasteDelivery(ports: PastePorts): PasteDelivery {
         if (!valid(binding)) { attempt.reason = "guard"; finish("refused"); return; }
         if (!text) {
           if (!enter) { attempt.reason = "incomplete"; finish("refused"); return; }
+          if (ports.sendTracked) {sendTracked(ports.encode("\r"), true, () => finish("submitted")); return;}
           send(attempt, "\r");
           finish(attempt.stopped ? (attempt.unknown ? "uncertain" : "refused") : "submitted");
           return;
@@ -1148,6 +1172,13 @@ export function createPasteDelivery(ports: PastePorts): PasteDelivery {
         }
         if (attempt.stopped) {
           finish(attempt.frames || attempt.unknown ? "uncertain" : "refused");
+          return;
+        }
+        if (ports.sendTracked) {
+          sendTracked(ports.encode(attempt.joined), false, () => {
+            if (!enter) {finish("paste"); return;}
+            sendTracked(ports.encode("\r"), true, () => finish("submitted"));
+          });
           return;
         }
         if (!enter) { finish("paste"); return; }

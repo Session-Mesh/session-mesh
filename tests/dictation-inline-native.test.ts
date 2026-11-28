@@ -12,10 +12,14 @@ import {
   expectDirtyWithoutClean, pasteSocket, manualKey, typeNative, waitRetired, waitMode,
 } from '../checks/dictation-inline-native-fixture.ts';
 declare const active: {term: {rows: number; cols: number}; inputLease: {dirty: boolean};
-  inputAck: {state: string; pendingBytes: number}}, inlineDictation: any;
+  inputAck: {state: string; pendingBytes: number}};
 declare const inlineContexts: WeakMap<object, object>;
 declare function inlineContext(pane: object): object;
 declare function retainInlineChannel(session: object): any;
+declare function openCompose(): void;
+declare const inlineDictation: any;
+declare const dictation: any;
+declare function composeDictationSession(): any;
 
 async function componentChecks(file: string, pattern: string, expected: number): Promise<void> {
   const env = {...process.env};
@@ -556,6 +560,139 @@ nativeTest('AC-11: native deletion and fresh dictation without Discard', async (
     const wire = Buffer.concat(f.binary()).toString();
     assert.equal(wire.split('\x1b[200~').length - 1, 3);
     assert.equal(wire.split('\x1b[201~').length - 1, 3);
+  });
+});
+
+nativeTest('ACK-v2 composer paste and Enter after A→B→A use the resumed actor and its receipts', async () => {
+  await withNativeEditor(async f => {
+    const b = await f.addEditor('native-B');
+    await typeNative(f, 'own '); await expectBuffer(f, 'own ');
+    const original = f.sockets.find(s => new URL(s.url).pathname === `/ws/${f.name}`)!;
+    const oldFrames = original.sent.filter(Buffer.isBuffer).length;
+    await f.select(b.name);
+    await f.select(f.name);
+    const current = f.sockets.filter(s => new URL(s.url).pathname === `/ws/${f.name}`).at(-1)!;
+    assert.notEqual(current, original);
+    assert.ok(new URL(current.url).searchParams.has('input_ack'), 'the reopened socket negotiates native ACK');
+    const capability = current.received.filter(v => typeof v === 'string')
+      .map(v => JSON.parse(v as string)).find(v => v.t === 'input_capability');
+    assert.equal(capability?.version, 2);
+    await f.page.evaluate(() => openCompose());
+    await f.page.locator('#compose-text').fill('compose');
+    await f.page.locator('#compose-send').click();
+    await f.wait('native composer submission after two ACKs', () => f.submissions().length === 1);
+    assert.deepEqual(f.submissions().map(s => s.text), ['own compose']);
+    await f.wait('two native ACK receipts', () => current.received.filter(v =>
+      typeof v === 'string' && JSON.parse(v).t === 'input_ack').length === 2);
+    const ack = current.received.filter(v => typeof v === 'string')
+      .map(v => JSON.parse(v as string)).filter(v => v.t === 'input_ack');
+    assert.ok(ack.every(v => v.version === 2 && v.input_ack === true &&
+      v.slot === capability.slot && v.generation === capability.generation));
+    assert.deepEqual(current.sent.filter(Buffer.isBuffer).map(v => v.subarray(4).toString()),
+      ['\x1b[200~compose\x1b[201~', '\r']);
+    assert.equal(original.sent.filter(Buffer.isBuffer).length, oldFrames,
+      'composer cannot redirect the new recording onto the old socket');
+  });
+});
+
+nativeTest('ACK-v2 auto-send composer result survives A→B→A on its original actor', async () => {
+  await withNativeEditor(async f => {
+    const b = await f.addEditor('native-B');
+    const original = f.sockets.find(s => new URL(s.url).pathname === `/ws/${f.name}`)!;
+    assert.ok(new URL(original.url).searchParams.has('input_ack'));
+    await f.page.evaluate(() => openCompose());
+    const optIn = f.page.locator('#dictation-auto-send');
+    await optIn.uncheck();
+    await optIn.check();
+    assert.equal(await f.page.evaluate(() => dictation.autoSend), true, 'explicit opt-in precedes recording');
+    await f.page.evaluate(({name, created}) => {
+      (window as any).composerOriginal = {input: active.inputAcks.get(`${name}\0${created}`).input,
+        lease: active.inputLease, connection: active.conn};
+    }, {name: f.name, created: f.created});
+    const mic = f.page.locator('#compose-mic');
+    await mic.focus(); await f.page.keyboard.down('Space');
+    await f.page.waitForFunction(() => composeDictationSession()?.state === 'recording');
+    await f.page.waitForTimeout(350);
+    await f.page.keyboard.up('Space');
+    await f.wait('held synthetic composer upload', () => f.upstream.calls === 1 && f.upstream.pending.length === 1);
+    assert.equal(f.uploads[0]?.session, f.name);
+    assert.equal(f.uploads[0]?.created, f.created);
+    await f.select(b.name);
+    await f.select(f.name);
+    const replacement = f.sockets.filter(s => new URL(s.url).pathname === `/ws/${f.name}`).at(-1)!;
+    assert.notEqual(replacement, original, 'A acquired a new live socket');
+    assert.deepEqual(await f.page.evaluate(({name, created}) => {
+      const old = (window as any).composerOriginal;
+      const retained = [...active.inputAcks].find(([key, entry]) =>
+        key.startsWith(`${name}\0${created}\0`) && entry.input === old.input)?.[1];
+      return {actor: retained?.input === old.input, lease: retained?.lease === old.lease,
+        socket: old.input.retainedConnection === old.connection && old.connection.terminal.isOpen(),
+        newActor: active.inputAck !== old.input};
+    }, {name: f.name, created: f.created}), {actor: true, lease: true, socket: true, newActor: true},
+    'original A actor and lease remain on its live socket, separate from reopened A');
+    const response = f.upstream.pending.shift()!;
+    response.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify({text: 'auto line'}));
+    await f.wait('one submitted line from the held composer recording', () => f.submissions().length === 1);
+    assert.deepEqual(f.submissions().map(s => s.text), ['auto line']);
+    await f.wait('two original native ACK receipts', () => original.received.filter(value =>
+      typeof value === 'string' && JSON.parse(value).t === 'input_ack').length === 2);
+    const capability = original.received.filter(value => typeof value === 'string')
+      .map(value => JSON.parse(value as string)).find(value => value.t === 'input_capability');
+    const receipts = original.received.filter(value => typeof value === 'string')
+      .map(value => JSON.parse(value as string)).filter(value => value.t === 'input_ack');
+    assert.equal(capability?.version, 2);
+    assert.ok(receipts.every(value => value.version === 2 && value.input_ack === true &&
+      value.slot === capability.slot && value.generation === capability.generation));
+    const frames = original.sent.filter(Buffer.isBuffer);
+    assert.deepEqual(frames.map(frame => frame.subarray(4).toString()),
+      ['\x1b[200~auto line\x1b[201~', '\r'], 'only the original A socket carries the paste and Enter');
+    assert.equal(frames[1]!.readUInt32BE(0), frames[0]!.readUInt32BE(0) + 1);
+    assert.equal(replacement.sent.filter(Buffer.isBuffer).length, 0, 'new A actor receives no replay or redirect');
+    assert.equal(f.sockets.filter(s => new URL(s.url).pathname === `/ws/${b.name}`)
+      .flatMap(s => s.sent.filter(Buffer.isBuffer)).length, 0, 'B actor receives no composer input');
+    await f.wait('one server settlement', () => f.settlements.length === 1);
+    assert.deepEqual(f.settlements.map(value => value.outcome), ['submitted']);
+    await f.wait('original A socket retired after the composer result', () => original.isClosed());
+    assert.equal(await f.page.evaluate(() => (window as any).composerOriginal.input.retainedConnection), null);
+  });
+});
+
+nativeTest('ACK-v2 held composer result does not auto-send after a human draft edit', async () => {
+  await withNativeEditor(async f => {
+    const b = await f.addEditor('native-B');
+    const original = f.sockets.find(s => new URL(s.url).pathname === `/ws/${f.name}`)!;
+    await f.page.evaluate(() => { (window as any).composerEditedActor = active.inputAck; });
+    await f.page.evaluate(() => openCompose());
+    const optIn = f.page.locator('#dictation-auto-send');
+    await optIn.uncheck(); await optIn.check();
+    const mic = f.page.locator('#compose-mic');
+    await mic.focus(); await f.page.keyboard.down('Space');
+    await f.page.waitForFunction(() => composeDictationSession()?.state === 'recording');
+    await f.page.waitForTimeout(350);
+    await f.page.keyboard.up('Space');
+    await f.wait('held composer result before human edit', () => f.upstream.pending.length === 1);
+    await f.select(b.name); await f.select(f.name);
+    await f.page.locator('#compose-text').fill('human edit');
+    f.upstream.pending.shift()!.writeHead(200, {'Content-Type': 'application/json'})
+      .end(JSON.stringify({text: 'must not submit'}));
+    await f.page.waitForFunction(() => {
+      const s = composeDictationSession();
+      return s?.state === 'recovery' && s.message === 'draftChanged';
+    });
+    assert.equal(await f.page.locator('#compose-text').inputValue(), 'human edit');
+    assert.deepEqual(await f.page.evaluate(() => {
+      const s = composeDictationSession();
+      return {text: s.text, result: s.transcript, released: s.channel === null &&
+        (window as any).composerEditedActor.retainedConnection === null};
+    }), {text: 'human edit', result: 'must not submit', released: true},
+    'draft recovery keeps both texts but releases its original ACK route');
+    await f.wait('edited draft releases the original socket', () => original.isClosed());
+    assert.deepEqual(f.submissions(), []);
+    assert.equal(original.sent.filter(Buffer.isBuffer).length, 0);
+    assert.equal(f.sockets.filter(s => new URL(s.url).pathname === `/ws/${f.name}` && s !== original)
+      .flatMap(s => s.sent.filter(Buffer.isBuffer)).length, 0);
+    assert.equal(f.sockets.filter(s => new URL(s.url).pathname === `/ws/${b.name}`)
+      .flatMap(s => s.sent.filter(Buffer.isBuffer)).length, 0);
   });
 });
 
