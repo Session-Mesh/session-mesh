@@ -30,11 +30,18 @@ function freePort(): Promise<number> {
   });
 }
 
-function accepts(host: string, port: number): Promise<boolean> {
-  return new Promise(resolve => {
-    const socket = net.connect({host, port}, () => { socket.destroy(); resolve(true); });
-    socket.on('error', () => resolve(false));
-  });
+async function accepts(host: string, port: number, token: string): Promise<boolean> {
+  try {
+    const authority = host.includes(':') ? `[${host}]` : host;
+    const response = await fetch(`http://${authority}:${port}/`, {
+      headers: {Authorization: `Bearer ${token}`},
+      redirect: 'manual', signal: AbortSignal.timeout(500),
+    });
+    await response.body?.cancel();
+    return response.ok && response.headers.get("content-type")?.startsWith("text/html") === true;
+  } catch {
+    return false;
+  }
 }
 
 function environment(home: string, host: string | undefined, port: number, extra: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -56,8 +63,18 @@ const IPV6 = await new Promise<boolean>(resolve => {
 // Both loopbacks: a server bound to `::` alone (no IPv4) still answers quickly on ::1.
 const PROBES = IPV6 ? ['127.0.0.1', '::1'] : ['127.0.0.1'];
 
-async function acceptsAny(hosts: string[], port: number): Promise<boolean> {
-  return (await Promise.all(hosts.map(host => accepts(host, port)))).some(Boolean);
+async function acceptsOwnServer(home: string, port: number): Promise<boolean> {
+  // Another fixture can reuse the released probe port. Only this child's
+  // configuration token can authenticate its protected readiness request.
+  const tokenPath = path.join(home, '.config', 'session-mesh', 'token');
+  let secret: string;
+  try {
+    secret = fs.readFileSync(tokenPath, 'utf8').trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+  return Boolean(secret && (await Promise.all(PROBES.map(host => accepts(host, port, secret)))).some(Boolean));
 }
 
 // Everything under `home` except the runtime dir the test made itself.
@@ -78,7 +95,7 @@ async function start(host: string | undefined, extra: NodeJS.ProcessEnv = {}): P
   const closed = new Promise<void>(resolve => child.on('close', status => { code = status; exited = true; resolve(); }));
   let listened = false;
   for (let attempt = 0; attempt < 200 && !exited && !listened; attempt += 1) {
-    listened = await acceptsAny(PROBES, port);
+    listened = await acceptsOwnServer(home, port);
     if (!listened) await new Promise(resolve => setTimeout(resolve, 50));
   }
   if (!exited) child.kill('SIGTERM');
