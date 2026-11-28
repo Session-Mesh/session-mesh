@@ -457,6 +457,31 @@ for (const operation of ['getItem', 'setItem']) {
   });
 }
 
+test('a failed saved opt-out disarms this page and warns the preference can return on reload', async () => {
+  await harness(async page => {
+    await autoPreference(page, true);
+    const key = await page.evaluate(() => `${meshContext.storagePrefix}.dictation-auto-send`);
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), key), 'true');
+    await page.evaluate(key => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(name, value) {
+        if (name === key && value === 'false') throw Error('blocked');
+        return set.call(this, name, value);
+      };
+    }, key);
+    await autoPreference(page, false);
+    const checkbox = page.getByRole('checkbox', {name: /envoi automatique/i});
+    assert.equal(await checkbox.isChecked(), false);
+    assert.equal(await page.evaluate(() => dictation.autoSend), false);
+    assert.match(await page.locator('#dictation-preference-status').innerText(), /ancien réglage.*rechargement/i);
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), key), 'true');
+    await page.reload();
+    await page.waitForFunction(() => active?.conn?.terminal?.isOpen() && dictationInventoryReady);
+    await open(page);
+    assert.equal(await checkbox.isChecked(), true, 'reload reads the old, still-saved opt-in');
+  });
+});
+
 test('pending/disposed Mesh controllers cause no preference storage reads or writes', async () => {
   await harness(async page => {
     await page.evaluate(() => {window.preferenceEffects=[];

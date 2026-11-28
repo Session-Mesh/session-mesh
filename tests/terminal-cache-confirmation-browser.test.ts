@@ -6,6 +6,7 @@ import {test, harness} from '../checks/dictation-browser-fixture.ts';
 import type {WebSocketRoute} from 'playwright-core';
 
 declare const active: any;
+declare const dictationInventoryReady: boolean;
 declare function refresh(): Promise<unknown>;
 
 for (const transition of ['listing', 'close', 'bound-close']) test(`a cached restore remains detached after ${transition} changes its unconfirmed incarnation`, async () => {
@@ -61,6 +62,27 @@ test('a confirmed cache restoration resumes ordinary live replacement following'
     await page.evaluate(() => refresh());
     await page.waitForFunction(() => active.conn?.terminal?.isBound('A', 2));
     assert.equal(await page.evaluate(() => active.conn.created), 2);
+  }, false, 'en');
+});
+
+test('a move in the first resumed listing opens no replacement socket', async () => {
+  await harness(async (page, api) => {
+    const attempts: string[] = [];
+    await page.routeWebSocket('**/ws/*', ws => {
+      attempts.push(new URL(ws.url()).pathname);
+      ws.onMessage(() => {});
+    });
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true})));
+    api.inventory.mesh.splice(0, 1);
+    (api.inventory as any).moved = {A: 'B'};
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
+    await page.waitForFunction(() => dictationInventoryReady);
+    assert.equal(await page.evaluate(() => active.id === 'A' && active.conn === null), true);
+    await page.evaluate(() => refresh());
+    assert.deepEqual(attempts, [], 'neither listing selects a replacement for the cached pane');
+    await page.locator('#list .item[data-id="B"]').click();
+    await page.waitForFunction(() => active.conn?.name === 'B' && active.conn.terminal?.isOpen());
+    assert.deepEqual(attempts, ['/ws/B'], 'only explicit selection opens the replacement');
   }, false, 'en');
 });
 
