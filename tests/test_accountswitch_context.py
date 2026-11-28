@@ -1055,8 +1055,17 @@ def test_opencode_writer_observation_detects_shared_store_and_overrides(tmp_path
     monkeypatch.setattr(accountswitch, "process_environment", unreadable)
     assert not accountswitch.opencode_profiles_idle([selected], proc)
 
+    proc_stat = owned / "stat"
+    proc_stat.write_text("42 (opencode) Z 1")
+    assert accountswitch.opencode_profiles_idle([selected], proc)
+    monkeypatch.setattr(accountswitch, "process_environment", lambda *_: ({}, {}))
+    assert accountswitch.opencode_profiles_idle([selected], proc)
+    proc_stat.write_text("42 (opencode) S 1")
+    assert not accountswitch.opencode_profiles_idle([selected], proc)
+
     def exited(*_):
         (owned / "comm").unlink()
+        proc_stat.unlink()
         owned.rmdir()
         raise accountswitch.UnboundDefault("exited")
 
