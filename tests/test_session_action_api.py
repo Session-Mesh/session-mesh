@@ -809,6 +809,29 @@ async def test_opencode_target_waits_for_bound_composer(monkeypatch, tmp_path):
     await server._recover_opencode_checkpoint(checkpoint_path, fence, terminal)
     assert commits == [("receipt", transfer, "ses_imported")]
 
+    write_started, release_write = threading.Event(), threading.Event()
+    original_write = server.fsutil.atomic_write
+
+    def delayed_write(*args, **kwargs):
+        write_started.set()
+        assert release_write.wait(timeout=2)
+        original_write(*args, **kwargs)
+
+    checkpoint_path.unlink()
+    monkeypatch.setattr(server.fsutil, "atomic_write", delayed_write)
+    verification = asyncio.create_task(verify(identity))
+    try:
+        assert await asyncio.to_thread(write_started.wait, 1)
+        verification.cancel()
+        await asyncio.sleep(0)
+        assert not verification.done()
+        assert not checkpoint_path.exists()
+    finally:
+        release_write.set()
+        (result,) = await asyncio.gather(verification, return_exceptions=True)
+    assert isinstance(result, asyncio.CancelledError)
+    assert checkpoint_path.exists()
+
 
 @pytest.mark.parametrize("changed", [None, "XDG_DATA_HOME", "OPENCODE_DB"])
 async def test_opencode_switch_binds_foreground_profile(monkeypatch, changed):

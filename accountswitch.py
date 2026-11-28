@@ -226,15 +226,19 @@ async def opencode_resume_listener(operation, conversation, verify_peer):
     loop = asyncio.get_running_loop()
     report = loop.create_future()
     readers = set()
+    checking = asyncio.Lock()
 
     async def receive(reader, writer):
         task = asyncio.current_task()
         readers.add(task)
         try:
             identity = await read_opencode_resume_report(reader, writer, operation, conversation)
-            if identity is not None and not report.done() and await verify_peer(identity) and not report.done():
-                writer.write(b"ok\n")
-                report.set_result(identity)
+            if identity is None:
+                return
+            async with checking:
+                if not report.done() and await verify_peer(identity) and not report.done():
+                    writer.write(b"ok\n")
+                    report.set_result(identity)
         finally:
             writer.close()
             readers.discard(task)
