@@ -442,6 +442,10 @@ asyncio.run(main())
     const receiver = spawn(process.env.MESH_PYTHON || 'python3',
       ['-u', '-c', code, operation(profile), conversation],
       {env: {...process.env, PYTHONPATH: path.resolve('.'), TMPDIR: scratch}, stdio: ['pipe', 'pipe', 'pipe']});
+    await new Promise<void>((resolve, reject) => {
+      receiver.once('spawn', resolve);
+      receiver.once('error', reject);
+    });
     receivers.push(receiver);
     let output = '';
     receiver.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
