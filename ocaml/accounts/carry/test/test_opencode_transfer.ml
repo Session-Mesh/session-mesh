@@ -1421,6 +1421,42 @@ let checkpoint_roundtrip () =
     check "reject another target for same epoch"
       (Result.is_error (commit { target with native_id = "ses_different" })))
 
+let checkpoint_serializes_competing_commits () =
+  let module C = T.Checkpoint in
+  let directory = Filename.temp_dir ~perms:0o700 "mesh-checkpoint-race-" "" in
+  Fun.protect ~finally:(fun () -> remove_tree directory) (fun () ->
+    let key = String.make 64 'b' in
+    let commit native_id =
+      C.commit directory key ~from_profile:"source" ~from_native_id:id
+        { C.profile = "target"; native_id; epoch = 1 }
+    in
+    let lock = Unix.openfile (Filename.concat directory (key ^ ".lock"))
+      [ Unix.O_CREAT; Unix.O_RDWR ] 0o600 in
+    Unix.lockf lock Unix.F_LOCK 0;
+    let reader, writer = Unix.pipe () in
+    match Unix.fork () with
+    | 0 ->
+        Unix.close reader;
+        Unix.close lock;
+        ignore (Unix.write_substring writer "1" 0 1);
+        let result = commit "ses_competing" in
+        Unix.close writer;
+        Unix._exit (if Result.is_error result then 0 else 1)
+    | child ->
+        Unix.close writer;
+        let ready = Unix.read reader (Bytes.create 1) 0 1 in
+        let readable, _, _ = Unix.select [ reader ] [] [] 0.20 in
+        let preferred = commit "ses_preferred" in
+        Unix.close lock;
+        Unix.close reader;
+        let _, status = Unix.waitpid [] child in
+        Alcotest.(check int) "competing writer started" 1 ready;
+        Alcotest.(check bool) "competing writer is waiting" true (readable = []);
+        Alcotest.(check bool) "first writer commits" true (preferred = Ok ());
+        Alcotest.(check bool) "competing epoch is rejected" true (status = Unix.WEXITED 0);
+        Alcotest.(check bool) "first writer remains current" true
+          (C.next directory key ~profile:"target" ~native_id:"ses_preferred" = Ok 2))
+
 let () =
   Alcotest.run "opencode native transfer"
     [
@@ -1428,6 +1464,7 @@ let () =
         [
           Alcotest.test_case "complete transcript and context" `Quick success;
           Alcotest.test_case "durable checkpoint roundtrip" `Quick checkpoint_roundtrip;
+          Alcotest.test_case "serialized checkpoint commits" `Quick checkpoint_serializes_competing_commits;
           Alcotest.test_case "completed busy timestamp is idle" `Quick
             settled_busy_timestamp;
           Alcotest.test_case "native viewed import normalization" `Quick

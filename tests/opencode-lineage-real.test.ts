@@ -1036,7 +1036,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         const [currentShell] = await ptyRequest(socket, {op: "list"}) as {pid: number}[];
         assert.equal(currentShell.pid, shell.pid);
         assert.equal(rebound.creation_receipt, bound.creation_receipt);
-        const [file] = fs.readdirSync(path.join(mesh.confDir, "opencode-lineage"));
+        const [file] = fs.readdirSync(path.join(mesh.confDir, "opencode-lineage")).filter(name => name.endsWith(".json"));
         const checkpoint = JSON.parse(fs.readFileSync(path.join(mesh.confDir, "opencode-lineage", file!), "utf8")) as
           {epoch: number; native_id: string; profile: string; logical_id: string};
         const current = execFileSync(process.env.MESH_PYTHON || "python3", ["-c",
