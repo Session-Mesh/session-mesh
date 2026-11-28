@@ -2050,7 +2050,7 @@ _CARRY_CLEAN_REFUSALS = frozenset((
     "conversation_unknown", "conversation_not_found", "conversation_ambiguous", "conversation_diverged",
     "conversation_too_large", "unsafe_entry", "account_same", "account_folder_refused", "account_unknown",
     "account_no_agent", "accounts_refused", "target_no_space", "carry_in_progress", "carry_failed",
-    "agent_unsupported", "profile-context-changed", "opencode-profile-busy",
+    "agent_unsupported", "profile-context-changed", "opencode-profile-busy", "opencode-transfer-preflight",
 ))
 
 
@@ -2514,22 +2514,23 @@ async def _carry_fenced_opencode(source, origin, target, operation, fence, *, bi
                                    (origin["roots"]["data"], target["roots"]["data"])):
         raise AccountsUnavailable("An OpenCode profile may still be in use", "opencode-profile-busy")
     receipts = CONF_DIR / "opencode-transfer-receipts"
-    try:
-        receipts.mkdir(mode=0o700, exist_ok=True)
-        info = receipts.lstat()
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-            raise OSError("invalid receipt directory")
-        fd = os.open(CONF_DIR, os.O_RDONLY)
+    with contextlib.ExitStack() as scratch:
         try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-    except OSError as exc:
-        raise AccountsUnavailable("OpenCode receipt directory unavailable", "transfer_invalid_input") from exc
-    with tempfile.TemporaryDirectory(prefix="mesh-opencode-transfer-") as runtime:
-        source_runtime, target_runtime = Path(runtime) / "source", Path(runtime) / "target"
-        source_runtime.mkdir(mode=0o700)
-        target_runtime.mkdir(mode=0o700)
+            receipts.mkdir(mode=0o700, exist_ok=True)
+            info = receipts.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                raise OSError("invalid receipt directory")
+            fd = os.open(CONF_DIR, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            runtime = Path(scratch.enter_context(tempfile.TemporaryDirectory(prefix="mesh-opencode-transfer-")))
+            source_runtime, target_runtime = runtime / "source", runtime / "target"
+            source_runtime.mkdir(mode=0o700)
+            target_runtime.mkdir(mode=0o700)
+        except OSError as exc:
+            raise AccountsUnavailable("OpenCode transfer storage unavailable", "opencode-transfer-preflight") from exc
         request = {
             "binary": binary, "home": home, "workspace": source["cwd"],
             "source_runtime": str(source_runtime), "target_runtime": str(target_runtime),
@@ -6771,9 +6772,12 @@ async def _prepare_opencode_carry(item, raw, source_context, target_context):
         raise web.HTTPConflict(text="OpenCode transfer capability unavailable; nothing was stopped") from exc
 
     async def carry(fence):
-        current_binary, current_helper = await asyncio.gather(
-            asyncio.to_thread(_carry_helper_snapshot, binary[0], max_bytes=512 * 1024 * 1024),
-            asyncio.to_thread(_carry_helper_snapshot, helper[0]))
+        try:
+            current_binary, current_helper = await asyncio.gather(
+                asyncio.to_thread(_carry_helper_snapshot, binary[0], max_bytes=512 * 1024 * 1024),
+                asyncio.to_thread(_carry_helper_snapshot, helper[0]))
+        except AccountsUnavailable as exc:
+            raise AccountsUnavailable("OpenCode transfer executable unavailable", "profile-context-changed") from exc
         if current_binary != binary or current_helper != helper:
             raise AccountsUnavailable("OpenCode transfer executable changed", "profile-context-changed")
         return await _carry_fenced_opencode(raw, source_context, target_context, item["id"], fence,
