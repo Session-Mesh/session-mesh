@@ -725,8 +725,11 @@ module Checkpoint = struct
   let read_ledger directory terminal =
     match read_json directory terminal ledger_limit with
     | None -> false, []
-    | Some (`Assoc [ "version", `Int 2; "entries", `List records ]) ->
-        false, List.map (parse_entry ~allow_origin:true) records
+    | Some (`Assoc [ "version", `Int 2; "entries", `List (_ :: _ as records) ]) ->
+        let entries = List.map (parse_entry ~allow_origin:true) records in
+        (* A legacy checkpoint has no origin alias. Conversion cannot recover
+           the missing history, so unknown aliases remain ambiguous. *)
+        not (List.exists (fun (_, entry) -> entry.epoch = 0) entries), entries
     | Some old ->
         let logical, entry = parse_entry old in
         if logical <> terminal then raise (Failure mismatch);

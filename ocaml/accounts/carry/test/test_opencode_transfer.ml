@@ -1448,6 +1448,22 @@ let checkpoint_tracks_independent_conversations () =
     check "recovery requires the original predecessor"
       (Result.is_error (advance second "target" "ses_other" "source" "ses_second" 1)))
 
+let checkpoint_preserves_legacy_origin_restriction () =
+  let module C = T.Checkpoint in
+  let directory = Filename.temp_dir ~perms:0o700 "mesh-legacy-lineage-" "" in
+  Fun.protect ~finally:(fun () -> remove_tree directory) (fun () ->
+    let terminal = String.make 64 'a' and proposed = String.make 64 'b' in
+    let legacy = { C.profile = "target"; native_id = "ses_legacy"; epoch = 1 } in
+    let next = { C.profile = "source"; native_id = "ses_current"; epoch = 2 } in
+    let resolve profile native_id = C.resolve directory terminal ~proposed ~profile ~native_id in
+    let check name value = Alcotest.(check bool) name true value in
+    check "legacy head saved"
+      (C.commit directory terminal ~from_profile:"source" ~from_native_id:id legacy = Ok ());
+    check "legacy head can advance"
+      (C.advance directory terminal ~logical:terminal ~from_profile:"target" ~from_native_id:"ses_legacy" next = Ok ());
+    check "converted head continues its lineage" (resolve "source" "ses_current" = Ok (terminal, 3));
+    check "unknown alias still refused after conversion" (Result.is_error (resolve "source" id)))
+
 let checkpoint_serializes_competing_commits () =
   let module C = T.Checkpoint in
   let directory = Filename.temp_dir ~perms:0o700 "mesh-checkpoint-race-" "" in
@@ -1492,6 +1508,7 @@ let () =
           Alcotest.test_case "complete transcript and context" `Quick success;
           Alcotest.test_case "durable checkpoint roundtrip" `Quick checkpoint_roundtrip;
           Alcotest.test_case "per-conversation checkpoint history" `Quick checkpoint_tracks_independent_conversations;
+          Alcotest.test_case "legacy checkpoint keeps its origin restriction" `Quick checkpoint_preserves_legacy_origin_restriction;
           Alcotest.test_case "serialized checkpoint commits" `Quick checkpoint_serializes_competing_commits;
           Alcotest.test_case "completed busy timestamp is idle" `Quick
             settled_busy_timestamp;
