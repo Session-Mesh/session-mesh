@@ -101,6 +101,7 @@ function recordingFixture() {
   const requests: {path: string; init: RequestInit | undefined}[] = [], timers = new Map<number, () => void>();
   let serial = 0, stopped = 0, releases = 0, writes = 0, live = true;
   let lost = false, missing = false, rejectAck = false, tooLarge = false, denied = false;
+  let failStatus = false, holdStatus = false, releaseStatus = () => {}, clock = 0;
   let job: any = null;
   const recorder: any = {state: 'inactive', mimeType: 'audio/webm', start() {this.state = 'recording';},
     stop() {this.state = 'inactive'; queueMicrotask(() => {
@@ -121,6 +122,10 @@ function recordingFixture() {
           created: Number(headers['X-Mesh-Created']), state: 'queued', text: null, error: null, outcome: null};
         if (lost) throw Error('lost acknowledgement');
       }
+      if (path.startsWith('/api/transcribe/') && !path.endsWith('/cancel') && !path.endsWith('/settle')) {
+        if (holdStatus) {holdStatus = false; await new Promise<void>(resolve => {releaseStatus = resolve;});}
+        if (failStatus) return Response.json({error: {code: 'unavailable'}}, {status: 503});
+      }
       if (missing) return Response.json({error: {code: 'not_found'}}, {status: 404});
       if (path.endsWith('/cancel') || path.endsWith('/settle')) {
         if (rejectAck) throw Error('lost acknowledgement');
@@ -130,11 +135,14 @@ function recordingFixture() {
       return Response.json(job);
     },
     schedule: callback => {timers.set(++serial, callback); return serial;},
-    unschedule: id => {timers.delete(id);}, now: () => 0});
+    unschedule: id => {timers.delete(id);}, now: () => clock});
   return {controller, recorder, requests, timers, job: () => job,
-    flags: (flags: {lost?: boolean; missing?: boolean; rejectAck?: boolean; tooLarge?: boolean; denied?: boolean}) => {
+    tick: (ms: number) => {clock += ms;}, releaseStatus: () => releaseStatus(),
+    flags: (flags: {lost?: boolean; missing?: boolean; rejectAck?: boolean; tooLarge?: boolean;
+      denied?: boolean; failStatus?: boolean; holdStatus?: boolean}) => {
       lost = flags.lost ?? lost; missing = flags.missing ?? missing; rejectAck = flags.rejectAck ?? rejectAck;
       tooLarge = flags.tooLarge ?? tooLarge; denied = flags.denied ?? denied;
+      failStatus = flags.failStatus ?? failStatus; holdStatus = flags.holdStatus ?? holdStatus;
     }, counts: () => ({stopped, releases, writes}), dead: () => {live = false;}};
 }
 const flush = async () => {for (let i = 0; i < 12; i++) await Promise.resolve();};
@@ -170,6 +178,87 @@ test('lost ack + request 404 retains identity without retaining audio; cancel la
   assert.equal(f.requests.filter(r => r.path === '/api/transcribe').length, 1);
   assert.ok(f.requests.some(r => r.path.endsWith(`/request/${id}`)));
   assert.equal(f.counts().writes, 0);
+});
+
+test('invalid recovered transcript retains only validated job identity for cancellation', async () => {
+  const f = recordingFixture(); f.flags({lost: true}); await f.controller.start(); const s = await capture(f);
+  const id = s.requestId, jobId = f.job().job_id;
+  Object.assign(f.job(), {state: 'ready', text: 'unsafe\u0000text'});
+  await f.controller.reconcile(s);
+  assert.equal(s.job?.job_id, jobId); assert.equal(s.job?.text, null);
+  assert.equal(s.transcript, ''); assert.equal(s.text, '');
+  assert.equal(f.controller.send(s), false);
+  f.controller.discard(s); await flush();
+  assert.ok(f.requests.some(r => r.path === `/api/transcribe/${jobId}/cancel`));
+  assert.equal(s.state, 'idle'); assert.equal(s.requestId, null);
+  assert.equal(f.counts().writes, 0); assert.equal(f.requests.filter(r => r.path === '/api/transcribe').length, 1);
+});
+
+test('a scheduled status poll cannot revoke active Send while its preflight waits', async () => {
+  const f = recordingFixture(); await f.controller.start(); const s = await capture(f);
+  Object.assign(f.job(), {state: 'ready', text: 'spoken'}); await f.controller.reconcile(s);
+  const timer = s.timer, poll = timer === null ? null : f.timers.get(timer);
+  assert.ok(poll, 'the job went ready before its queued poll fired');
+  f.flags({holdStatus: true});
+  assert.equal(f.controller.send(s), true);
+  await flush(); assert.equal(s.state, 'delivering');
+  const before = f.requests.length;
+  f.timers.delete(timer!); poll();
+  await flush();
+  assert.equal(f.requests.length, before, 'the delivery preflight alone owns the status read');
+  assert.equal(s.state, 'delivering'); assert.equal(f.counts().releases, 0);
+  f.releaseStatus(); await flush();
+  assert.equal(f.counts().writes, 1); assert.equal(s.outcome, 'submitted');
+});
+
+test('explicit discard still cancels while Send preflight owns the channel', async () => {
+  const f = recordingFixture(); await f.controller.start(); const s = await capture(f);
+  Object.assign(f.job(), {state: 'ready', text: 'spoken'}); await f.controller.reconcile(s);
+  f.flags({holdStatus: true}); assert.equal(f.controller.send(s), true); await flush();
+  const id = s.job!.job_id;
+  f.controller.discard(s); await flush();
+  assert.ok(f.requests.some(r => r.path === `/api/transcribe/${id}/cancel`));
+  assert.equal(s.state, 'idle'); assert.equal(f.counts().writes, 0);
+  f.releaseStatus(); await flush(); assert.equal(f.counts().writes, 0);
+});
+
+test('confirmed status failures have a finite retry bound and retain job identity', async () => {
+  const f = recordingFixture(); await f.controller.start(); const s = await capture(f);
+  const id = s.job!.job_id;
+  f.flags({failStatus: true}); await f.controller.reconcile(s);
+  assert.equal(s.message, 'statusUnavailable'); assert.equal(s.recoveryDeadline, 30000);
+  await f.controller.reconcile(s); assert.equal(s.recoveryDeadline, 30000, 'failures do not extend the bound');
+  f.tick(30000);
+  for (const timer of [...f.timers.values()]) timer();
+  await flush();
+  const reads = f.requests.length;
+  await f.controller.reconcile(s); assert.equal(f.requests.length, reads);
+  assert.equal(s.job?.job_id, id); assert.equal(s.state, 'recovery');
+  assert.equal(f.requests.filter(r => r.path === '/api/transcribe').length, 1);
+  f.controller.dispose();
+});
+
+test('a valid status clears confirmed-job failure recovery without losing its identity', async () => {
+  const f = recordingFixture(); await f.controller.start(); const s = await capture(f);
+  const id = s.job!.job_id;
+  f.flags({failStatus: true}); await f.controller.reconcile(s);
+  f.flags({failStatus: false}); await f.controller.reconcile(s);
+  assert.equal(s.recoveryDeadline, 0); assert.equal(s.job?.job_id, id);
+  assert.equal(s.state, 'queued'); f.controller.dispose();
+});
+
+test('a status reply for a different job cannot replace a confirmed cancellation identity', async () => {
+  const f = recordingFixture(); await f.controller.start(); const s = await capture(f);
+  const id = s.job!.job_id;
+  Object.assign(f.job(), {job_id: 'different-job', state: 'ready', text: 'not this job'});
+  await f.controller.reconcile(s);
+  assert.equal(s.job?.job_id, id); assert.equal(s.text, '');
+  assert.equal(s.message, 'statusUnavailable');
+  Object.assign(f.job(), {job_id: id, state: 'queued', text: null});
+  f.controller.discard(s); await flush();
+  assert.deepEqual(f.requests.filter(r => r.path.endsWith('/cancel')).map(r => r.path),
+    [`/api/transcribe/${id}/cancel`]);
+  assert.equal(s.state, 'idle'); assert.equal(f.counts().writes, 0);
 });
 
 test('edits and attachment paths during job preserve their draft, transcript becomes per-session recovery', async () => {

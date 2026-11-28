@@ -1132,7 +1132,7 @@ export function createPasteDelivery(ports: PastePorts): PasteDelivery {
         try {
           if (ports.sendTracked!(bytes, complete, accepted => {
             if (settled) return;
-            if (accepted) next();
+            if (accepted) {attempt.unknown = true; next();}
             else {attempt.reason = "send"; finish("uncertain");}
           })) {
             attempt.unknown = true;
