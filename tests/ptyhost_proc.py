@@ -104,7 +104,7 @@ class Daemon:
         self.writers = []
         self.session_pids = set()
         env = {**(os.environ if parent_env is None else parent_env), "XDG_RUNTIME_DIR": str(runtime),
-               PARENT_ONLY_CANARY: "leak"}
+               PARENT_ONLY_CANARY: "leak", "MESH_TEST_INSTANCE": "1"}
         if parent_env is None:
             # It takes precedence over XDG_RUNTIME_DIR; this caller's would name a real socket.
             env.pop("MESH_RUNTIME_DIR", None)

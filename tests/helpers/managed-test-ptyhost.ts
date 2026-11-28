@@ -4,7 +4,9 @@ import {spawn, type ChildProcess, type SpawnOptions} from 'node:child_process';
 import {request, waitFor} from '../ptyhost-wire-lib.ts';
 
 export function startTestPtyhost(argv: string[], options: SpawnOptions, socket: string) {
-  const child: ChildProcess = spawn(argv[0]!, argv.slice(1), options);
+  const child: ChildProcess = spawn(argv[0]!, argv.slice(1), {
+    ...options, env: {...(options.env ?? process.env), MESH_TEST_INSTANCE: '1'},
+  });
   // Observe both events immediately, even if spawn fails before socket polling.
   let failure: Error | undefined;
   let ended = false;

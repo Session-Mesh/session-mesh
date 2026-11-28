@@ -24,4 +24,5 @@ mesh_prepare_test_tmpdir() {
   fi
   TMPDIR="$(mktemp -d "$parent/sm.XXXXXX")" || return 1
   export TMPDIR
+  export MESH_TEST_INSTANCE=1
 }
