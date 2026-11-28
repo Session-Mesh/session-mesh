@@ -943,7 +943,16 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       terminal = await attach(socket, "oc-switch");
       const readSession = async () => (await (await page.request.get(`${mesh.base}/api/sessions`)).json())
         .mesh.find((session: {id: string}) => session.id === "oc-switch");
-      await waitFor("OpenCode startup", 15_000, () => terminal!.output().includes("Scripted fixture"));
+      await waitFor("OpenCode TUI router starts", 20_000, async () => {
+        const pid = (await readSession())?.agent?.pid;
+        if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+        try {
+          const route = await readNativeRoute(pid);
+          return route !== null && typeof route === "object" && "session" in route && "activity" in route;
+        } catch {
+          return false;
+        }
+      });
       terminal.send("D", Buffer.from("CANARY_OPENCode_BROWSER"));
       await waitFor("source prompt appears in the composer", 5000,
         () => terminal!.output().includes("CANARY_OPENCode_BROWSER"));
