@@ -2524,8 +2524,11 @@ async def _release_native_fence(fence):
 
 
 async def _carry_fenced_opencode(source, origin, target, operation, fence, *, binary, program, home):
-    logical_id, epoch = await _opencode_next_epoch(
-        fence["creation_receipt"], origin["id"], origin["conversation"], program=program)
+    try:
+        logical_id, epoch = await _opencode_next_epoch(
+            fence["creation_receipt"], origin["id"], origin["conversation"], program=program)
+    except AccountsUnavailable as exc:
+        raise AccountsUnavailable("OpenCode transfer lineage unavailable", "opencode-transfer-preflight") from exc
     if not await asyncio.to_thread(accountswitch.opencode_profiles_idle,
                                    (origin["roots"]["data"], target["roots"]["data"])):
         raise AccountsUnavailable("An OpenCode profile may still be in use", "opencode-profile-busy")

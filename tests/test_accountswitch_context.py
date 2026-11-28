@@ -1025,6 +1025,16 @@ def test_fenced_opencode_carry_uses_distinct_runtime_and_durable_receipts(tmp_pa
     assert refused.value.code == "opencode-transfer-preflight"
     assert not server._carry_copy_uncertain(refused.value.code)
 
+    async def unavailable_checkpoint(*_args, **_kwargs):
+        raise server.AccountsUnavailable("lineage unavailable", "transfer_uncertain")
+
+    monkeypatch.setattr(server, "_opencode_next_epoch", unavailable_checkpoint)
+    with pytest.raises(server.AccountsUnavailable) as lookup:
+        asyncio.run(server._carry_fenced_opencode(
+            {"cwd": str(tmp_path)}, origin, target, "operation", {"creation_receipt": "pty"},
+            binary="/bin/opencode", program="/bin/mesh-platform", home=str(tmp_path)))
+    assert lookup.value.code == "opencode-transfer-preflight"
+    assert not server._carry_copy_uncertain(lookup.value.code)
 
 def test_opencode_writer_observation_detects_shared_store_and_overrides(tmp_path, monkeypatch):
     proc = tmp_path / "proc"
