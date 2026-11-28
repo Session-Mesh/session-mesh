@@ -1171,6 +1171,7 @@ async def test_native_uncertain_carry_never_attempts_source_or_target_start(monk
         monkeypatch.setattr(server, name, value)
     monkeypatch.setattr(server, '_save_native_fence', lambda *_args: None)
     monkeypatch.setattr(server, '_switch_root_identity', lambda context: context['id'])
+    monkeypatch.setattr(server, '_assert_opencode_switch_route', lambda _context: None)
     source = {'name':'alpha', 'created':1, 'pty_capabilities':['agent_relaunch_bound_v1']}
     origin, target = {'id':'default','env':{},'conversation':'ses_source'}, {'id':'work','env':{}}
     with pytest.raises(server.NativeFenceRecoveryRequired) as exc:
@@ -1182,12 +1183,18 @@ async def test_native_uncertain_carry_never_attempts_source_or_target_start(monk
                                         'target_copy_remains':True, 'target_copy_uncertain':True}
 
 
-@pytest.mark.parametrize("failure", [None, "checkpoint", "lineage", "busy"])
+@pytest.mark.parametrize("failure", [None, "checkpoint", "lineage", "busy", "missing route", "changed route"])
 async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
     operations = []
     request = {"logical_id": "logical", "epoch": 1}
     source = {"name": "alpha", "created": 1, "pty_capabilities": ["agent_relaunch_bound_v1"]}
     origin, target = {"id": "source", "env": {}, "conversation": "ses_source", "context_revision": "source-revision"}, {"id": "work", "env": {}, "context_revision": "target-revision"}
+    process = {"process_pid": 42, "process_start": "123"}
+    origin.update(process)
+    monkeypatch.setattr(server.accountswitch, "process_environment",
+                        lambda *_: ({"MESH_OPENCODE_ROUTE_SOCKET": "/test/route.sock"}, process))
+    route = {"missing route": None, "changed route": ("ses_other", "idle")}.get(failure, ("ses_source", "idle"))
+    monkeypatch.setattr(server.accountswitch, "read_opencode_route", lambda *_: route)
 
     async def host(req):
         operations.append(req["op"])
@@ -1244,7 +1251,7 @@ async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
     switch = server.relaunch_in_place(source, "/tmp", "opencode", "opencode", "opencode",
                                       account="source", switch=("work", carry, origin, target, "request"))
     expected = ["list_bound", "switch_input_acquire", "preflight", "stop", "transfer", "ready", "checkpoint"]
-    if failure == "lineage":
+    if failure in ("lineage", "missing route", "changed route"):
         with pytest.raises(server.web.HTTPConflict) as refusal:
             await switch
         assert "nothing was stopped" in refusal.value.text
