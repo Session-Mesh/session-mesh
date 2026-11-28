@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright-core';
 import {test, harness, open, record, closeCompose, select, dataFrames, ready, typeNative, holdEnter, runEnter, wire, observeOutput} from '../../checks/dictation-browser-fixture.ts';
+import {waitFor} from '../ptyhost-wire-lib.ts';
 
 // Application script-scope bindings, resolved inside browser callbacks.
 declare const active: any, dictation: any, dictationInventoryReady: boolean;
@@ -75,6 +76,29 @@ test('manual Send uses ORIGINAL retained socket, shared H identity and real xter
     assert.equal(new Set(controls.map(v => v.client_id)).size, 1);
     assert.deepEqual(controls.map(v => v.dirty), [false, true, false]);
     assert.equal(api.jobs[0]!.outcome, 'submitted');
+  });
+});
+
+test('composer refuses a retained terminal after its binding is no longer current', async () => {
+  await harness(async (page, api, _sockets, writes) => {
+    await record(page); await ready(page, api);
+    api.holdRead();
+    await page.locator('#compose-send').click();
+    await waitFor('composer send preflight is held', 7000, () => api.readHeld);
+    const input = () => (writes.get('A:0') ?? []).filter(frame =>
+      typeof frame !== 'string' || JSON.parse(frame).t === 'h');
+    const before = input();
+    assert.equal(await page.evaluate(() => {
+      const terminal = active.conn.terminal;
+      const bound = terminal.isOpen() && terminal.isBound('A', 1);
+      terminal.isBound = () => false;
+      return bound && terminal.isOpen();
+    }), true, 'the original socket remains open when its binding is no longer current');
+    api.releaseRead();
+    await page.waitForFunction(() => !dictation.session('A', 1).busy);
+    assert.equal(api.jobs[0]!.outcome, null);
+    assert.equal(await page.locator('#compose-text').inputValue(), 'alpha\nbeta');
+    assert.deepEqual(input(), before, 'no lease or terminal writes after the binding ends');
   });
 });
 

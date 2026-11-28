@@ -8360,8 +8360,9 @@ function dictationCaptureEligible(session) {
 function retainDictationChannel(session) {
   const owner = composeOwner, pane = owner?.target.pane, connection = pane?.conn;
   const terminal = connection?.terminal, socket = connection?.ws, lease = pane?.inputLease;
+  const originalBound = () => connection?.terminal === terminal && terminal?.isBound(session.name, session.created);
   if (!owner || owner.target.name !== session.name || owner.target.created !== session.created
-      || !socket || !terminal?.isOpen() || !lease || lease.inputDirty) return null;
+      || !socket || !terminal?.isOpen() || !originalBound() || !lease || lease.inputDirty) return null;
   const releaseTerminal = terminal.retain();
   if (!releaseTerminal) return null;
   let released = false;
@@ -8374,7 +8375,7 @@ function retainDictationChannel(session) {
     transport: {control: (id, dirty) => terminal.lease(id, dirty), data: (bytes) => terminal.queueInput(bytes)},
     valid: () => {
       const identity = paneTargets.identity(owner.target.sessionId);
-      if (!localMeshEffectsAllowed() || !dictationInventoryReady || !terminal.isOpen()
+      if (!localMeshEffectsAllowed() || !dictationInventoryReady || !terminal.isOpen() || !originalBound()
           || !rowAuthoritative(find(owner.target.sessionId))
           || connection.ended || connection.ws !== socket || identity?.created !== session.created
           || identity?.name !== session.name || session.discard
