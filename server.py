@@ -2580,7 +2580,14 @@ async def _start_verified_opencode_target(source, created, cwd, original_command
                                       "target_revision")}}
             # Persist verified target proof before acknowledging the composer.
             path = _native_fence_path(operation).with_suffix(".checkpoint")
-            await asyncio.to_thread(fsutil.atomic_write, path, json.dumps(evidence), sync_dir=True)
+            write = asyncio.create_task(asyncio.to_thread(
+                fsutil.atomic_write, path, json.dumps(evidence), sync_dir=True))
+            try:
+                await asyncio.shield(write)
+            except asyncio.CancelledError:
+                # The listener must not finish while this proof can still appear.
+                await asyncio.gather(write, return_exceptions=True)
+                raise
             return True
         except (web.HTTPException, OSError):
             return False
