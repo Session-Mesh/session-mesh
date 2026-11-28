@@ -350,7 +350,7 @@ export class DictationController {
         s.edit(j.text!); s.insertionRevision = s.revision; s.state = 'ready'; s.message = '';
         if (!s.channel) {s.state = 'recovery'; s.message = 'channelUnavailable';}
       }
-      else {s.state = 'recovery'; s.message = 'draftChanged';}
+      else {s.release(); s.state = 'recovery'; s.message = 'draftChanged';}
     } else {s.state = j.state; s.message = j.error?.code || '';}
   }
   private later(s: DictationSession): void {

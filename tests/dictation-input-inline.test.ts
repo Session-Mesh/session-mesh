@@ -188,6 +188,124 @@ test('a synchronous tracked-send failure is uncertain, never retried as plain in
   assert.deepEqual(results,['uncertain']);
   assert.deepEqual(f.frames,[]);
 });
+test('composer sends an ACK-tracked paste before an ACK-tracked Enter, without raw fallback', () => {
+  const frames: {text: string; complete: boolean; ack: (ok: boolean) => void}[] = [];
+  const f = channelFixture({insertionOnly: false, writeAcknowledged: (bytes, complete, ack) => {
+    frames.push({text: new TextDecoder().decode(bytes), complete, ack}); return true;
+  }});
+  const channel = f.make(), results: string[] = [];
+  assert.equal(channel.claim(), true);
+  channel.deliver('hello', result => results.push(result.kind), () => true);
+  assert.deepEqual(f.frames, [], 'raw input must never bypass the native ACK actor');
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0]!.text, '\x1b[200~hello\x1b[201~');
+  assert.deepEqual(results, []);
+  frames[0]!.ack(true);
+  assert.deepEqual(frames.slice(1).map(frame => [frame.text, frame.complete]), [['\r', true]]);
+  assert.deepEqual(results, []);
+  frames[1]!.ack(true);
+  assert.deepEqual(results, ['submitted']);
+});
+test('composer does not submit after an uncertain paste ACK', () => {
+  const frames: {ack: (ok: boolean) => void}[] = [];
+  const f = channelFixture({insertionOnly: false, writeAcknowledged: (_bytes, _complete, ack) => {
+    frames.push({ack}); return true;
+  }});
+  const channel = f.make(), results: string[] = [];
+  channel.claim(); channel.deliver('hello', result => results.push(result.kind), () => true);
+  frames[0]!.ack(false);
+  assert.equal(frames.length, 1);
+  assert.deepEqual(results, ['uncertain']);
+  assert.deepEqual(f.frames, []);
+});
+
+test('composer refuses an occupied report ACK before touching its clean lease', () => {
+  for (const version of [1, 2] as const) {
+    const frames: Uint8Array[] = [], outcomes: string[] = [];
+    const actor = createAcknowledgedInput({version, created: 1, attachmentId: 'actor',
+      send: frame => frames.push(frame), state: () => {}});
+    if (version === 1) actor.connect(1, 'actor', true);
+    else actor.connectV2(1, 1, 1, 'a'.repeat(32), true);
+    assert.equal(actor.write(encode('\x1b[1;1R')), true);
+    const f = channelFixture({insertionOnly: false, canWriteAcknowledged: bytes => actor.canWriteTracked(bytes),
+      writeAcknowledged: (bytes, complete, settled) => actor.writeTracked(bytes, complete, settled)});
+    const channel = f.make();
+    assert.equal(channel.claim(), true);
+    channel.deliver('draft', result => outcomes.push(result.kind), () => true);
+    assert.deepEqual(outcomes, ['refused']);
+    assert.deepEqual(f.controls, [], 'a nonhuman pending report cannot create speculative H');
+    assert.equal(f.lease.dirty, false); assert.deepEqual(f.frames, []);
+    assert.equal(frames.length, 1, 'only the pending report reached the actor');
+    if (version === 1) actor.ack(1, 'actor', 1, true);
+    else actor.ackV2(1, 1, 1, 1, true);
+    assert.equal(actor.state, 'ready');
+    channel.release();
+  }
+});
+
+test('composer rolls back only an unsent H on its captured transport when a report races in', () => {
+  const actor = createAcknowledgedInput({version: 2, created: 1, send: () => {}, state: () => {}});
+  actor.connectV2(1, 1, 1, 'a'.repeat(32), true);
+  const f = channelFixture({insertionOnly: false, canWriteAcknowledged: bytes => actor.canWriteTracked(bytes),
+    writeAcknowledged: (bytes, complete, settled) => actor.writeTracked(bytes, complete, settled)});
+  const channel = f.make(), results: string[] = [], control = f.transport.control;
+  f.transport.control = (id, dirty) => {
+    control(id, dirty);
+    if (dirty) actor.write(encode('\x1b[1;1R'));
+  };
+  assert.equal(channel.claim(), true);
+  channel.deliver('draft', result => results.push(result.kind), () => true);
+  assert.deepEqual(results, ['refused']);
+  assert.deepEqual(f.controls, [true, false]); assert.equal(f.lease.dirty, false);
+  assert.deepEqual(f.frames, []);
+  actor.ackV2(1, 1, 1, 1, true);
+  assert.equal(actor.state, 'ready'); channel.release();
+});
+
+test('composer never rolls an unsent H back through the replacement transport', () => {
+  const f = channelFixture({insertionOnly: false, canWriteAcknowledged: () => true,
+    writeAcknowledged: () => false});
+  const replacement = input(), outcomes: string[] = [], control = f.transport.control;
+  f.transport.control = (id, dirty) => {
+    control(id, dirty);
+    if (dirty) f.lease.bind(replacement.transport);
+  };
+  const channel = f.make();
+  assert.equal(channel.claim(), true);
+  channel.deliver('draft', result => outcomes.push(result.kind), () => true);
+  assert.deepEqual(outcomes, ['refused']);
+  assert.deepEqual(f.controls, [true, false]);
+  assert.deepEqual(replacement.controls, []);
+  assert.equal(f.lease.dirty, false);
+  assert.deepEqual(f.frames, []); assert.deepEqual(replacement.frames, []);
+  channel.release();
+});
+
+test('composer retains dirty H after a real paste ACK when Enter finds a pending report', () => {
+  const frames: string[] = [], outcomes: string[] = [];
+  let pasteReceipt: (() => void) | undefined;
+  const actor = createAcknowledgedInput({version: 2, created: 1, send: payload =>
+    frames.push(new TextDecoder().decode(payload.subarray(4))), state: () => {}});
+  actor.connectV2(1, 1, 1, 'a'.repeat(32), true);
+  const f = channelFixture({insertionOnly: false, canWriteAcknowledged: bytes => actor.canWriteTracked(bytes),
+    writeAcknowledged: (bytes, complete, settled) => actor.writeTracked(bytes, complete, accepted => {
+      if (complete) settled(accepted);
+      else pasteReceipt = () => settled(accepted);
+    })});
+  const channel = f.make();
+  assert.equal(channel.claim(), true);
+  channel.deliver('real paste', result => outcomes.push(result.kind), () => true);
+  assert.deepEqual(frames, ['\x1b[200~real paste\x1b[201~']);
+  actor.ackV2(1, 1, 1, 1, true);
+  assert.equal(actor.write(encode('\x1b[1;1R')), true);
+  assert.equal(actor.state, 'sending');
+  assert.ok(pasteReceipt); pasteReceipt();
+  assert.deepEqual(outcomes, ['uncertain'], 'Enter is refused; the accepted paste is not submitted');
+  assert.deepEqual(frames, ['\x1b[200~real paste\x1b[201~', '\x1b[1;1R'], 'no Enter D');
+  channel.release();
+  assert.equal(f.lease.dirty, true);
+  assert.deepEqual(f.controls, [true]);
+});
 
 test('an original positive ACK is not negated by a later negative receipt or failed queue return', () => {
   const f = channelFixture({writeAcknowledged: (_bytes, _complete, settled) => {

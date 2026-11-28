@@ -357,7 +357,7 @@ function channelSetupFixture(touch: boolean, failure: string) {
     if (failure === 'lease') throw Error('lease retain failed');
     return () => {counts.lease++;};
   }};
-  const terminal = {isOpen: () => true, retain() {
+  const terminal = {isOpen: () => true, isBound: (name: string, created: number) => name === 'A' && created === 1, retain() {
     if (failure === 'retain') throw Error('terminal retain failed');
     return () => {counts.terminal++;};
   }, get dictationMode() {
