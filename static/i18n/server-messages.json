@@ -1232,6 +1232,10 @@
     "key": "server.opencodeCheckpointRepairFailed"
   },
   {
+    "pattern": "^OpenCode target exit could not be confirmed; fence was not released$",
+    "key": "server.opencodeTargetExitUnconfirmed"
+  },
+  {
     "pattern": "^Account migration or switch is busy; nothing was stopped$",
     "key": "server.switchMigrationBusy"
   },
