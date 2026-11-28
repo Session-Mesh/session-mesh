@@ -66,10 +66,27 @@ export default {
         || !operation?.match(/^[A-Za-z0-9_-]{16,96}$/)) return;
 
     observeSessionComposer(context, expected, session => {
-      const socket = createConnection({path: address});
-      socket.on('error', () => socket.destroy());
-      socket.setTimeout(1_500, () => socket.destroy());
-      socket.once('connect', () => socket.end(JSON.stringify({operation, session}) + '\n'));
+      const deadline = performance.now() + 15_000;
+      const frame = JSON.stringify({operation, session}) + '\n';
+      const send = () => {
+        const route = context.ui.router.current();
+        const remaining = deadline - performance.now();
+        if (remaining <= 0 || route.type !== 'session' || route.sessionID !== session) return;
+        const socket = createConnection({path: address});
+        let answer = '';
+        socket.setEncoding('utf8');
+        socket.on('error', () => socket.destroy());
+        socket.setTimeout(Math.min(1_500, remaining), () => socket.destroy());
+        socket.once('connect', () => socket.write(frame));
+        socket.on('data', chunk => {
+          answer += chunk;
+          if (answer.length >= 3) socket.destroy();
+        });
+        socket.once('close', () => {
+          if (answer !== 'ok\n' && performance.now() < deadline) setTimeout(send, 150).unref();
+        });
+      };
+      send();
     });
   },
 };

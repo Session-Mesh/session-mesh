@@ -427,8 +427,11 @@ import asyncio, json, sys
 from accountswitch import opencode_resume_listener
 async def main():
     operation, session = sys.argv[1:]
+    attempts = 0
     async def verify_peer(identity):
-        return identity["process_pid"] > 0
+        nonlocal attempts
+        attempts += 1
+        return attempts > 1 and identity["process_pid"] > 0
     async with opencode_resume_listener(operation, session, verify_peer) as (address, report):
         print(json.dumps(address), flush=True)
         print(json.dumps(await report), flush=True)

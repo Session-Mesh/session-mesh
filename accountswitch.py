@@ -200,8 +200,6 @@ async def read_opencode_resume_report(reader, writer, operation, conversation):
     except (AttributeError, OSError, ValueError, asyncio.IncompleteReadError,
             asyncio.LimitOverrunError, asyncio.TimeoutError):
         return None
-    finally:
-        writer.close()
 
 
 def opencode_resume_peer_matches(identity, observed, shell_pid, profile_environment, unset):
@@ -235,8 +233,10 @@ async def opencode_resume_listener(operation, conversation, verify_peer):
         try:
             identity = await read_opencode_resume_report(reader, writer, operation, conversation)
             if identity is not None and not report.done() and await verify_peer(identity) and not report.done():
+                writer.write(b"ok\n")
                 report.set_result(identity)
         finally:
+            writer.close()
             readers.discard(task)
 
     with tempfile.TemporaryDirectory(prefix="mesh-oc-") as directory:
