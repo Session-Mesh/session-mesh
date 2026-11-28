@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {test} from 'node:test';
-import {createHumanInputLease, createPasteDelivery, humanInputClientId} from '../static/pane-actions.ts';
+import {createHumanInputLease, createPasteDelivery, humanInputClientId,
+  type CapturedTarget, type PasteResult} from '../static/pane-actions.ts';
 import {sendsSize} from '../static/terminal-size-owner.ts';
 
 test('wire lease ids isolate adjacent IEEE-754 incarnations without losing tab entropy or reconnect stability', () => {
@@ -27,6 +28,37 @@ test('wire lease ids isolate adjacent IEEE-754 incarnations without losing tab e
 });
 
 const app = fs.readFileSync('static/app.js', 'utf8');
+for (const synchronous of [true, false]) test(`positive ${synchronous ? 'synchronous' : 'deferred'} paste ACK followed by a refused Enter is uncertain`, () => {
+  const pane = {}, socket = {}, connection = {ws: socket, closed: false, initializing: false};
+  const attempts: [string, boolean][] = [], results: PasteResult[] = [];
+  let acknowledge: (() => void) | undefined;
+  const delivery = createPasteDelivery({
+    valid: () => true, connection: () => connection, open: () => true,
+    paste: (_pane, text) => delivery.onData(pane, text, () => assert.fail('unexpected ordinary input')),
+    encode: text => new TextEncoder().encode(text),
+    sendTracked(bytes, complete, settled) {
+      attempts.push([new TextDecoder().decode(bytes), complete]);
+      if (complete) return false;
+      if (synchronous) settled(true);
+      else acknowledge = () => settled(true);
+      return true;
+    },
+    schedule: () => assert.fail('tracked Enter must not use a timer'),
+  });
+  const binding = delivery.capture(pane, {} as CapturedTarget);
+  assert.ok(binding);
+  delivery.deliver(binding, 'draft', true, result => results.push(result));
+  if (!synchronous) {
+    assert.deepEqual(attempts, [['draft', false]]);
+    assert.deepEqual(results, []);
+    assert.ok(acknowledge);
+    acknowledge();
+  }
+  assert.deepEqual(attempts, [['draft', false], ['\r', true]]);
+  assert.deepEqual(results, [{kind: 'uncertain', requestedBytes: 5, frames: 1, wireBytes: 5,
+    unknownAttempt: true, reason: 'send'}]);
+});
+
 test('two reserved pastes keep their FIFO and original lease after pane.inputLease is replaced', () => {
   const callbacks: (() => void)[] = [], original: string[] = [], replacement: string[] = [];
   const controls: boolean[] = [], outcomes: string[] = [];

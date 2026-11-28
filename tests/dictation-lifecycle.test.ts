@@ -8,7 +8,7 @@ import {createDictationController, type DictationSession} from '../static/dictat
 const flush = async () => {for (let i = 0; i < 20; i++) await Promise.resolve();};
 function fixture() {
   const jobs = new Map<string, any>(), requests: string[] = [], timers = new Map<number, () => void>();
-  let serial = 0, releases = 0, writes = 0, stopped = 0, preferenceWrites = 0;
+  let serial = 0, releases = 0, writes = 0, stopped = 0, preferenceWrites = 0, clock = 0;
   let pause = false, missing = false, resume = () => {}, permission: (() => Promise<any>) | null = null;
   let holdAdmission = false, releaseAdmission = () => {};
   let deliver: (() => void) | null = null;
@@ -38,10 +38,10 @@ function fixture() {
       if (missing) return Response.json({error: {code: 'not_found'}}, {status: 404});
       if (path.endsWith('/cancel')) job.state = 'cancelled';
       return Response.json(job);
-    }, schedule: fn => {timers.set(++serial, fn); return serial;}, unschedule: id => {timers.delete(id);}, now: () => 0});
+    }, schedule: fn => {timers.set(++serial, fn); return serial;}, unschedule: id => {timers.delete(id);}, now: () => clock});
   return {controller, jobs, requests, timers, recorder, counts: () => ({releases, writes, stopped, preferenceWrites}),
     pauseRead: () => {pause = true;}, releaseRead: () => resume(), deliver: () => deliver!(),
-    expire: () => {missing = true;},
+    expire: () => {missing = true;}, tick: (ms: number) => {clock += ms;},
     holdAdmission: () => {holdAdmission = true;}, releaseAdmission: () => releaseAdmission(),
     permission: (fn: () => Promise<any>) => {permission = fn;}};
 }
@@ -124,6 +124,32 @@ test('an uncertain admission reconciles only the same request and ignores its pr
   Object.assign(f.jobs.get('A'), {state: 'ready', text: 'retained'}); await f.controller.reconcile(s);
   assert.equal(s.text, 'retained'); assert.equal(s.state, 'recovery'); assert.equal(f.counts().writes, 0);
   assert.equal(f.requests.filter(path => path === '/api/transcribe').length, 1); f.controller.dispose();
+});
+
+test('cache freeze during upload bounds lost-admission lookups without replay or forgetting the request', async () => {
+  const f = fixture(); await f.controller.start(); f.holdAdmission(); const s = await record(f);
+  const id = s.requestId; assert.equal(s.uploadStarted, true); assert.equal(s.job, null);
+  suspend(f); f.expire(); restore(f);
+  assert.equal(s.recoveryDeadline, 30000);
+  await f.controller.reconcile(s); await f.controller.reconcile(s);
+  assert.equal(s.recoveryDeadline, 30000, 'repeated 404 must not extend the bound');
+  f.tick(30000);
+  for (const timer of [...f.timers.values()]) timer();
+  await flush();
+  const reads = f.requests.length;
+  await f.controller.reconcile(s);
+  assert.equal(f.requests.length, reads); assert.equal(s.requestId, id);
+  assert.equal(s.job, null); assert.equal(s.channel, null);
+  assert.equal(f.requests.filter(path => path === '/api/transcribe').length, 1);
+  f.releaseAdmission(); await flush(); f.controller.dispose();
+});
+
+test('cache restoration preserves an existing recovery deadline for a started upload', async () => {
+  const f = fixture(); await f.controller.start(); f.holdAdmission(); const s = await record(f);
+  s.recoveryDeadline = 5000;
+  suspend(f); f.tick(1000); restore(f);
+  assert.equal(s.recoveryDeadline, 5000);
+  f.releaseAdmission(); await flush(); f.controller.dispose();
 });
 
 test('released but not uploaded capture cannot become a delayed new admission after cache return', async () => {

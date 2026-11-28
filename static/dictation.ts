@@ -328,13 +328,18 @@ export class DictationController {
   private accept(s: DictationSession, value: unknown): void {
     const j = value as Job;
     if (!j || typeof j.job_id !== 'string' || j.request_id !== s.requestId
+      || (s.job !== null && j.job_id !== s.job.job_id)
       || j.session !== s.name || j.created !== s.created
       || !['queued', 'processing', 'ready', 'error', 'cancelled', 'settled'].includes(j.state)) {
       throw Error('invalid job');
     }
     if (j.state === 'ready'
       && (typeof j.text !== 'string' || !j.text.trim() || hasDictationControls(j.text))) {
-      throw Error('invalid text');
+      // The identity is validated even though the transcript is not. Retain only
+      // the former so a later explicit discard can cancel this exact job.
+      s.job = {...j, text: null}; s.transcript = '';
+      this.boundRecovery(s); s.state = 'recovery'; s.message = 'statusUnavailable';
+      return;
     }
     const firstResult = !['ready', 'error'].includes(s.job?.state || '');
     if (!s.job && ['queued', 'processing'].includes(j.state)) this.boundChannel(s);
@@ -363,6 +368,8 @@ export class DictationController {
   }
   async reconcile(s: DictationSession): Promise<void> {
     if (!this.allowed() || s.missing || s.reconciling || !s.requestId) return;
+    const sending = (): boolean => s.state === 'delivering' && !s.discard && !s.outcome;
+    if (sending()) return;
     if (s.recoveryDeadline && this.p.now() >= s.recoveryDeadline) {if (s.discard || s.outcome) this.finish(s); return;}
     const op = this.beginIo(s), knownId = s.job?.job_id ?? null; s.reconciling = true;
     const obsolete = (): boolean => !this.current(s, op)
@@ -371,11 +378,13 @@ export class DictationController {
       if (s.job && (s.discard || s.outcome)) {await this.acknowledge(s, op); return;}
       const path = knownId !== null ? `/api/transcribe/${knownId}` : `/api/transcribe/request/${op.requestId}`;
       const {response: r, value} = await this.read(path, {headers: this.headers(), cache: 'no-store'}, s);
-      if (obsolete()) return;
+      if (obsolete() || sending()) return;
       if (r.status === 404 && knownId !== null) {this.absent(s); return;}
       if (!r.ok) throw Error('unavailable'); // 404 after a lost ack does not prove non-admission.
       if (!obsolete()) this.accept(s, value);
-    } catch {if (!obsolete()) {s.state = 'recovery'; s.message = 'statusUnavailable';}}
+    } catch {if (!obsolete() && !sending()) {
+      this.boundRecovery(s); s.state = 'recovery'; s.message = 'statusUnavailable';
+    }}
     finally {if (this.current(s, op)) s.reconciling = false; this.endIo(s, op);}
   }
   private async acknowledge(s: DictationSession, op: Operation): Promise<void> {
@@ -418,7 +427,7 @@ export class DictationController {
       // background retries and revoke the original input authority at the bound.
       s.release(); this.abortSession(s);
       if (s.timer !== null) this.p.unschedule(s.timer); s.timer = null;
-      s.state = 'recovery'; s.message = 'admissionUnconfirmed'; this.notify();
+      s.state = 'recovery'; s.message = s.job ? 'statusUnavailable' : 'admissionUnconfirmed'; this.notify();
     }, Math.max(0, s.recoveryDeadline - this.p.now()));
   }
   private clearTimers(s: DictationSession): void {
@@ -512,7 +521,10 @@ export class DictationController {
     if (this.disposed || !this.suspended || !this.p.allowed()) return;
     this.abort = new AbortController(); this.suspended = false;
     // Only status reads may resume. No old job gets a new channel or admission.
-    for (const s of this.sessions.values()) {if (s.recoveryDeadline) this.boundRecovery(s); this.later(s);}
+    for (const s of this.sessions.values()) {
+      if (s.recoveryDeadline || (s.uploadStarted && s.requestId && !s.job)) this.boundRecovery(s);
+      this.later(s);
+    }
     if (!this.config) void this.configure();
     this.notify();
   }
