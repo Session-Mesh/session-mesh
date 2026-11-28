@@ -932,8 +932,10 @@ async def test_new_session_passes_fresh_context_to_opencode_preflight(monkeypatc
 
 
 async def test_new_profiled_opencode_keeps_profile_and_fresh_preflight(monkeypatch):
+    selected = {"env": {"HOME": "/profile"}}
+
     async def context(*_args):
-        return {"env": {"HOME": "/profile"}}
+        return selected
 
     async def unique(*_args):
         return "created"
@@ -941,6 +943,7 @@ async def test_new_profiled_opencode_keeps_profile_and_fresh_preflight(monkeypat
     seen = []
 
     async def preflight(_command, _cwd, environ=None, *, fresh=False, require_v2=False, profile=None):
+        assert profile is selected
         seen.append((environ, fresh, require_v2))
         raise server.web.HTTPConflict(text="preflight stopped")
 
