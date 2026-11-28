@@ -183,6 +183,8 @@ for (const newer of [false, true]) test(`discarding compose recovery ${newer ? '
     if (tag === 'button') buttons.push(node); return node;
   }}, t: (key: string) => key, composeRecovery: [record], dictation: {peekSession: () => draft}, composeStatus: {append() {}}, renderComposeStatus() {}});
   vm.runInContext(source.slice(source.indexOf('function renderComposeRecovery('), source.indexOf('function renderComposeUpload(')), context);
+  vm.runInContext(source.slice(source.indexOf("function releaseDiscardedEditorDraft("),
+    source.indexOf("function retireComposeOwner(")), context);
   context.renderComposeRecovery(record);
   buttons.find(button => button.textContent === 'compose.discardResult').click();
   assert.equal(draft.text, newer ? 'newer draft' : ''); assert.equal(context.composeRecovery.length, 0);

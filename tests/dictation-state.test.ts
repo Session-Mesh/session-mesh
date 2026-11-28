@@ -33,7 +33,7 @@ test('production reload predicate sees hidden session drafts and permission owne
   });
   const f = fixture(); await f.controller.start();
   const context: Record<string, any> = {
-    dictation: f.controller, inlineDictation: null, fieldHoldsText: () => false, t: (key: string) => key,
+    panes: [], dictation: f.controller, inlineDictation: null, fieldHoldsText: () => false, t: (key: string) => key,
     document: {visibilityState: 'hidden', querySelector: () => null}, performance: {now: () => 1000},
     uploadHolds: new Set(), listBusy: false, ctxMenu: null, paneMenuHolds: new Set(), paneStopHolds: new Set(),
     linePending: null, lineRecovery: null, composeOwner: null, capActive: null,
