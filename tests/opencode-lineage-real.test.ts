@@ -1115,9 +1115,9 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         await browser?.close();
       } finally {
         try {
-          await mesh.stop();
-        } finally {
           await ptyhost?.stop();
+        } finally {
+          await mesh.stop();
         }
       }
     }
