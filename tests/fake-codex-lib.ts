@@ -19,6 +19,7 @@ const sleeper = process.platform === 'darwin'
 // file .stubborn, it ignores SIGHUP (only SIGKILL ends it), as an agent that does not exit on a hang-up would.
 export const fakeCodex = (logFile: string, real: string) => [
   '#!/bin/sh',
+  'if [ "$1" = --version ]; then echo "codex-cli 0.135.0"; exit 0; fi',
   'umask 077',   // the fake writes credentials-adjacent rollouts under a private Codex home
   'if [ -e ./.stubborn ]; then trap "" HUP; fi',
   `pids='${logFile}.'"$MESH_SESSION"; overlap=no`,
