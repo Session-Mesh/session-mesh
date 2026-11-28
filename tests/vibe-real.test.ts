@@ -5,6 +5,7 @@
 // (tests/fixtures/fake-openai-model.ts, declared in Vibe's configuration as a generic OpenAI-style provider).
 // Own HOME (so Vibe's ~/.vibe, its session store and its trusted folders are the test's), own mesh, own PTY host.
 // Needs MESH_VIBE_BIN (the `vibe` executable), MESH_BOARD_BIN (the built mesh-board-mcp) and MESH_CHROMIUM; skipped otherwise.
+// MESH_NATIVE_PTYHOST suite: the required browser shards do not provision Vibe or mesh-board-mcp.
 // Covered: the mesh-board tools are visible to the model and answer, a permission and its state, the mailbox with the
 // user's consent, the wake notice typed at the idle prompt, the conversation restored after a PTY host restart,
 // the session token absent from every command line and file, and no process left behind.
