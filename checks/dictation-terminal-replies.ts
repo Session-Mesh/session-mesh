@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import {test, harness, open, closeCompose, select, record, ready, typeNative, wire, observeOutput} from './dictation-browser-fixture.ts';
+import {waitFor} from '../tests/ptyhost-wire-lib.ts';
 
 declare const active: any, dictation: any;
 
@@ -93,7 +94,8 @@ test('protocol replies preserve an existing human dirty bit and input revision',
   await harness(async (page, _api, sockets, writes) => {
     await typeNative(page, 'human prefix'); const revision = await page.evaluate(() => (active.inputLease.revision));
     sockets.get('A')![0]!.send(Buffer.from('\x1b[6n'));
-    for (let i = 0; !wire(writes, 'A:0').some(v => v.endsWith('R')) && i < 200; i++) await page.waitForTimeout(10);
+    await waitFor('cursor-position reply on the dirty input connection', 5000,
+      () => wire(writes, 'A:0').includes('\x1b[1;1R'));
     assert.equal(await page.evaluate(() => (active.inputLease.dirty)), true);
     assert.equal(await page.evaluate(() => (active.inputLease.revision)), revision);
   });
