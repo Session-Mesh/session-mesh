@@ -628,6 +628,10 @@ print("bound")
       assert.equal(attached.ok, true, 'the target can be attached after composer confirmation and release');
       terminal?.close(); terminal = undefined;
       await host.stop(); host = undefined;
+    } else if (process.platform === 'linux' && expectedNativeVersion === '2.4.2') {
+      const beforeTerminal = provider.requests.length;
+      await assertImportedTerminalRoute(path.join(scratch, 'b'), work, onB);
+      assert.equal(provider.requests.length, beforeTerminal, 'first terminal resume sends no model input');
     }
     b = await server(binary!, path.join(scratch, 'b'), work, provider.port);
     const beforeB = provider.requests.length;
@@ -904,6 +908,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         return session?.switch_qualified && session.agent?.status === "idle" && session.agent.session_id;
       });
       const before = await readSession();
+      assert.equal(before.account, "source", "the fixture starts on the selected source profile");
       assert.equal(before.agent.identity_source, "opencode_route",
         "a named launch exposes the live composer route before its first switch");
       terminal.close(); terminal = undefined;
@@ -1027,6 +1032,9 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       assert.ok(onTarget);
       assert.equal(onTarget.epoch, 1);
       assert.notEqual(onTarget.native_id, before.agent.session_id);
+      const attachmentCount = async () => (await ptyRequest(socket, {op: "list"}) as
+        {name: string; attached: number}[]).find(session => session.name === "oc-switch")?.attached;
+      const beforeFixture = await attachmentCount();
       terminal = await attach(socket, "oc-switch");
       terminal.send("D", Buffer.from("CANARY_TARGET_BROWSER"));
       await waitFor("target prompt appears in composer", 5000,
@@ -1043,6 +1051,8 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           && session.agent.session_id === onTarget.native_id;
       });
       terminal.close(); terminal = undefined;
+      await waitFor("target fixture attachment closes", 5000, async () =>
+        await attachmentCount() === beforeFixture);
       const returned = await switchAccount("source");
       assert.ok(returned);
       assert.notEqual(returned.native_id, onTarget.native_id);
@@ -1054,9 +1064,15 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       throw new Error(`OpenCode integration failed (${String(error)}): ${mesh.output().slice(-3500)}\n${terminal?.output().slice(-1500) ?? ""}`, {cause: error});
     } finally {
       terminal?.close();
-      await browser?.close();
-      await ptyhost?.stop();
-      await mesh.stop();
+      try {
+        await browser?.close();
+      } finally {
+        try {
+          await mesh.stop();
+        } finally {
+          await ptyhost?.stop();
+        }
+      }
     }
   } finally {
     await provider.close();
