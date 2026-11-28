@@ -186,8 +186,10 @@ for (const stall of ['headers', 'body'] as const) test(`inline resumes interrupt
 for (const operation of ['config', 'status', 'cancel', 'settle', 'preflight'] as const) for (const stall of ['headers', 'body'] as const) {
   test(`compose bounds ${operation} ${stall} even when the transport ignores abort`, async () => {
     const f = fixture(false), late = deferred<any>(); let stallNow = operation === 'config';
-    f.setRequest(async path => {
+    const stalled: {path: string; init: RequestInit}[] = [];
+    f.setRequest(async (path, init) => {
       if (stallNow) {
+        if (operation === 'cancel' || operation === 'settle') stalled.push({path, init});
         if (stall === 'headers') return late.promise;
         const r = Response.json({}); r.json = () => late.promise; return r;
       }
@@ -208,7 +210,15 @@ for (const operation of ['config', 'status', 'cancel', 'settle', 'preflight'] as
         f.ports.request = (path, init) => {if (path.endsWith('/settle')) stallNow = true; return request(path, init);};
         assert.equal(f.controller.send(f.session), true); await flush();
       }
+      if (operation === 'cancel' || operation === 'settle') {
+        await flush();
+        assert.ok(f.session.job?.job_id);
+        assert.deepEqual(stalled.map(({path, init}) => [path, init.method]),
+          [[`/api/transcribe/${f.session.job.job_id}/${operation}`, 'POST']]);
+        assert.equal(stalled[0]?.init.signal?.aborted, false);
+      }
       await f.advance(30000); await pending;
+      if (operation === 'cancel' || operation === 'settle') assert.equal(stalled[0]?.init.signal?.aborted, true);
       assert.equal(f.session.busy, false); assert.equal(f.session.io, 0);
       assert.notEqual(f.session.state, 'delivering');
     }
@@ -231,8 +241,11 @@ for (const inline of [false, true]) test(`${inline ? 'inline' : 'compose'} local
   if (inline) assert.equal(f.controller.discard(f.session), true);
   assert.equal(signal?.aborted, true); assert.equal(f.session.requestId, null);
   const count = f.calls.length; await f.advance(60000); assert.equal(f.calls.length, count);
-  f.setRequest(async () => Response.json({}, {status: 404}));
-  await f.record(); const fresh = f.session.requestId; assert.notEqual(fresh, old);
+  f.setRequest(async path => path === '/api/transcribe'
+    ? Response.json(f.job(undefined, 'queued')) : Response.json({}, {status: 404}));
+  await f.record(); const fresh = f.session.requestId;
+  assert.ok(fresh, 'the successor has an admitted request identity');
+  assert.notEqual(fresh, old); assert.equal(f.session.state, 'queued');
   late.resolve(Response.json(f.job(old))); await flush();
   assert.equal(f.session.requestId, fresh); assert.equal(f.counts().delivered, 0); f.controller.dispose();
 });

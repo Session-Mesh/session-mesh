@@ -8,6 +8,7 @@ declare const active: any, dictation: any, inlineDictation: any;
 declare function openCompose(): void;
 declare function refresh(): Promise<unknown>;
 declare const meshPageCache: any, dictationInventoryReady: boolean;
+declare let meshContext: any;
 declare function addPane(name: string): any;
 declare function closePane(pane: any): void;
 declare const data: any;
@@ -211,10 +212,20 @@ for (const held of ['headers', 'body']) test(`cache return bounds held inventory
     await page.evaluate(held => {
       const w = window as any, fetch = window.fetch.bind(window), obsolete = structuredClone(data);
       obsolete.mesh[0].created = 99;
+      const inventory = meshContext.inventory;
+      let heldSignal: AbortSignal | null | undefined;
+      meshContext = {...meshContext, inventory: (signal: AbortSignal, attempt: unknown) => {
+        const outcome = inventory(signal, attempt);
+        if (signal === heldSignal) void outcome.then(
+          (result: {kind: string}) => {w.oldInventoryOutcome = result.kind;},
+          () => {w.oldInventoryOutcome = 'rejected';});
+        return outcome;
+      }};
       let first = true;
       window.fetch = (input, init) => {
         if (String(input) !== '/api/sessions' || !first) return fetch(input, init);
         first = false;
+        heldSignal = init?.signal;
         // Deliberately ignore AbortSignal: both headers and body must be raced.
         return held === 'headers' ? new Promise(resolve => {w.releaseOldInventory = () => resolve(new Response(JSON.stringify(obsolete)));})
           : Promise.resolve({ok: true, status: 200,
@@ -232,7 +243,10 @@ for (const held of ['headers', 'body']) test(`cache return bounds held inventory
     await page.waitForFunction(() => active.conn?.created === 1 && active.conn.terminal?.isOpen()
       && !active.conn.replayPending && !active.conn.replaying && !active.conn.draining, null, {timeout: 10000});
     assert.equal(sockets.get('A')!.length, 2, 'only validated exact-target polling reconnects');
-    await page.evaluate(async () => {(window as any).releaseOldInventory(); await Promise.resolve(); await Promise.resolve();});
+    await page.evaluate(() => (window as any).releaseOldInventory());
+    await page.waitForFunction(() => (window as any).oldInventoryOutcome !== undefined, null, {timeout: 5000});
+    assert.equal(await page.evaluate(() => (window as any).oldInventoryOutcome), 'failed',
+      'the exact obsolete inventory attempt did not load');
     assert.equal(await page.evaluate(() => data.mesh[0].created), 1);
     assert.equal(await page.evaluate(() => active.conn.created), 1);
     assert.deepEqual(wire(writes, 'A:0'), []); assert.deepEqual(wire(writes, 'A:1'), []);
