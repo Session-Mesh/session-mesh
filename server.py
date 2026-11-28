@@ -7266,12 +7266,17 @@ def _read_opencode_recovery_checkpoint(path, fence, terminal):
 def _assert_opencode_recovery_target_gone(evidence):
     if sys.platform != "linux" or evidence is None:
         raise ValueError("No verified OpenCode target")
-    pid = evidence["peer"]["process_pid"]
-    if type(pid) is not int or pid <= 0:
-        raise ValueError("Invalid OpenCode target PID")
+    peer = evidence["peer"]
+    pid, started = peer["process_pid"], peer["process_start"]
+    if type(pid) is not int or pid <= 0 or not isinstance(started, str) or not re.fullmatch(r"[0-9]+", started):
+        raise ValueError("Invalid OpenCode target incarnation")
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
+        fields = discover.read_proc_text(f"/proc/{pid}/stat").rsplit(")", 1)[1].split()
+    except (FileNotFoundError, ProcessLookupError):
+        return
+    except IndexError as exc:
+        raise ValueError("Invalid OpenCode process observation") from exc
+    if len(fields) > 19 and re.fullmatch(r"[0-9]+", fields[19]) and fields[19] != started:
         return
     raise ValueError("OpenCode target may still be live")
 
