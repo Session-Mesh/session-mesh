@@ -671,21 +671,42 @@ module Checkpoint = struct
       close_out output;
       Unix.rename tmp (path directory key))
 
-  (* Callers hold the native switch fence. An exact repeat also syncs the
-     directory, including when rename succeeded before fsync failed. *)
+  let with_lock directory key f =
+    (try Unix.mkdir directory 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+    if not (private_directory directory) then raise (Failure unavailable);
+    let filename = Filename.concat directory (key ^ ".lock") in
+    let owned st =
+      st.Unix.st_kind = Unix.S_REG && st.Unix.st_uid = Unix.geteuid ()
+      && st.Unix.st_perm land 0o077 = 0 && st.Unix.st_nlink = 1
+    in
+    (match Unix.lstat filename with
+    | st when not (owned st) -> raise (Failure unavailable)
+    | _ | exception Unix.Unix_error (Unix.ENOENT, _, _) -> ());
+    let fd = Unix.openfile filename [ Unix.O_RDWR; Unix.O_CREAT; Unix.O_CLOEXEC; Unix.O_NONBLOCK ] 0o600 in
+    Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
+      let opened = Unix.fstat fd in
+      if not (owned opened) then raise (Failure unavailable);
+      Unix.lockf fd Unix.F_LOCK 0;
+      let named = Unix.lstat filename in
+      if not (owned named) || named.Unix.st_dev <> opened.Unix.st_dev
+         || named.Unix.st_ino <> opened.Unix.st_ino
+      then raise (Failure unavailable);
+      f ())
+
+  (* Commit and recovery can overlap while the same native PTY fence is held.
+     An exact repeat also syncs the directory after a partial commit. *)
   let commit directory key ~from_profile ~from_native_id entry =
     if not (valid_key key && valid entry) then Error mismatch
-    else protect (fun () ->
+    else protect (fun () -> with_lock directory key (fun () ->
       if read directory key <> Some entry then (
         (match next directory key ~profile:from_profile ~native_id:from_native_id with
         | Ok epoch when epoch = entry.epoch -> ()
         | _ -> raise (Failure mismatch));
-        (try Unix.mkdir directory 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
-        if not (private_directory directory) then raise (Failure unavailable);
         write directory key entry);
       sync directory;
       sync (Filename.dirname directory);
-      Ok ())
+      Ok ()))
+
 end
 
 let receipt_path directory operation_id phase =
