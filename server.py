@@ -1550,6 +1550,19 @@ def _opencode_resumed_id(words):
     return session
 
 
+def _opencode_route_address():
+    directory = ptyhost.SOCK.parent
+    try:
+        info = directory.lstat()
+        path = directory / ("oc-" + secrets.token_hex(8) + ".sock")
+        if (not path.is_absolute() or len(os.fsencode(path)) >= 108 or not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != os.geteuid() or info.st_mode & 0o077):
+            raise OSError("invalid route socket directory")
+    except OSError as exc:
+        raise web.HTTPConflict(text="Private OpenCode route socket is unavailable") from exc
+    return str(path)
+
+
 async def _opencode_command(command, cwd="/", environ=None, *, fresh=False, require_v2=False, profile=None, require_lock=False):
     """The command line of an OpenCode session and the notice it carries (None when supported).
 
@@ -1595,7 +1608,7 @@ async def _opencode_command(command, cwd="/", environ=None, *, fresh=False, requ
                 options["launcher"] = [helper, "accounts", "exec-opencode-profile", str(ACCOUNTS_FILE),
                                        profile["id"], profile["context_revision"]]
                 if OPENCODE_SWITCH_QUALIFIED and sys.platform == "linux":
-                    options["route_address"] = "@mesh-oc-" + secrets.token_hex(12)
+                    options["route_address"] = _opencode_route_address()
             elif require_lock or OPENCODE_SWITCH_QUALIFIED:
                 raise web.HTTPConflict(text="OpenCode profile locking is unavailable")
         return await _opencode_v2_command(words, cwd, environ, **options), None
