@@ -9,7 +9,11 @@ helper both support revision-bound Pi operations. Pi launches and restores use t
 configuration and history roots. A restore with an unbound or missing conversation leaves its
 recovery offer available. On Linux, OpenCode 2.3.2 and 2.4.2 can switch between named native profiles
 when the launcher holds the native profile lock and Mesh can observe the foreground composer. A
-pending message in that composer temporarily prevents the switch.
+pending message in that composer temporarily prevents the switch. Close any standalone OpenCode
+processes using either profile before switching. Mesh holds both profile locks and checks for visible
+external OpenCode processes before opening the stores and before each transfer write. A process
+started outside Mesh does not take those locks, so keep both profiles closed outside Mesh until
+the switch finishes.
 
 The terminal-header operator picker supports eligible Claude Code, Codex, Pi and OpenCode sessions.
 Pi requires two named native profiles and a process-bound activity report from the Mesh Pi extension.
