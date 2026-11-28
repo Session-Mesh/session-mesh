@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {createConnection, createServer} from 'node:net';
-import {isAbsolute} from 'node:path';
+import {lstatSync} from 'node:fs';
+import {dirname, isAbsolute} from 'node:path';
 import {observeSessionComposer} from './composer.ts';
 
 type RouteContext = Parameters<typeof observeSessionComposer>[0] & {
@@ -15,8 +16,11 @@ type RouteContext = Parameters<typeof observeSessionComposer>[0] & {
 };
 
 export function serveOpenCodeRoute(address: string, context: RouteContext) {
-  const endpoint = /^@mesh-oc-[a-f0-9]{24}$/.test(address) ? '\0' + address.slice(1) : address;
-  if (!endpoint.startsWith('\0') && !isAbsolute(endpoint)) return null;
+  if (!isAbsolute(address)) return null;
+  try {
+    const directory = lstatSync(dirname(address));
+    if (!directory.isDirectory() || directory.uid !== process.geteuid?.() || (directory.mode & 0o077)) return null;
+  } catch { return null; }
   const server = createServer(async socket => {
     socket.on('error', () => socket.destroy());
     socket.setTimeout(500, () => socket.destroy());
@@ -46,7 +50,7 @@ export function serveOpenCodeRoute(address: string, context: RouteContext) {
   });
   server.maxConnections = 8;
   server.on('error', () => server.close());
-  server.listen(endpoint).unref();
+  server.listen(address).unref();
   return server;
 }
 

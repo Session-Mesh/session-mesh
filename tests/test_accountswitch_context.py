@@ -1154,15 +1154,14 @@ def test_opencode_switch_qualification_requires_linux_bound_named_profile(monkey
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux Unix peer credentials")
-@pytest.mark.parametrize("abstract", [False, True])
-def test_opencode_route_is_bound_to_socket_peer_and_incarnation(tmp_path, abstract):
+def test_opencode_route_is_bound_to_private_socket_peer_and_incarnation(tmp_path):
     import socket
     import threading
 
-    address = "@mesh-oc-" + "1" * 24 if abstract else str(tmp_path / "route.sock")
+    address = str(tmp_path / "route.sock")
     _, identity = accountswitch.process_environment(os.getpid(), ())
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
-        listener.bind("\0" + address[1:] if abstract else address)
+        listener.bind(address)
         listener.listen()
 
         def read(wire, expected):
@@ -1186,6 +1185,9 @@ def test_opencode_route_is_bound_to_socket_peer_and_incarnation(tmp_path, abstra
         assert read(b'{"session":"ses_bound","activity":"idle"}\n', {**identity, "process_start": "0"}) is None
         assert read(b'{"session":null,"activity":null}\n', identity) is None
         assert read(b"x" * 256, identity) is None
+        tmp_path.chmod(0o755)
+        assert accountswitch.read_opencode_route(address, identity) is None
+        assert accountswitch.read_opencode_route("@mesh-oc-" + "1" * 24, identity) is None
 
 
 def test_opencode_route_replaces_or_clears_older_hook_identity(monkeypatch):

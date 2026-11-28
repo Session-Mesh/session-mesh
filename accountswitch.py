@@ -140,13 +140,14 @@ def opencode_profiles_idle(roots, proc_root=Path("/proc")):
 
 def read_opencode_route(address, identity):
     """Read a bounded live route from the exact Linux process, or refuse."""
-    if not isinstance(address, str):
-        return None
-    if re.fullmatch(r"@mesh-oc-[a-f0-9]{24}", address):
-        address = "\0" + address[1:]
-    elif not os.path.isabs(address):
+    if not isinstance(address, str) or not os.path.isabs(address):
         return None
     try:
+        directory = os.lstat(os.path.dirname(address))
+        endpoint = os.lstat(address)
+        if (not stat.S_ISDIR(directory.st_mode) or directory.st_uid != os.geteuid() or directory.st_mode & 0o077
+                or not stat.S_ISSOCK(endpoint.st_mode) or endpoint.st_uid != os.geteuid()):
+            return None
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             deadline = time.monotonic() + 0.5
             connection.settimeout(0.5)

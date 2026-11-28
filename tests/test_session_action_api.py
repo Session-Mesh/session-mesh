@@ -1284,9 +1284,10 @@ async def test_legacy_recovery_rechecks_mode_inside_session_launch(monkeypatch):
 
 @pytest.mark.parametrize("qualified", [False, True])
 @pytest.mark.parametrize("switching", [False, True])
-async def test_opencode_profile_launcher_checks_native_capability(monkeypatch, qualified, switching):
+async def test_opencode_profile_launcher_checks_native_capability(monkeypatch, tmp_path, qualified, switching):
     profile = {"id": "work", "context_revision": "revision"}
     monkeypatch.setattr(server, "OPENCODE_SWITCH_QUALIFIED", switching)
+    monkeypatch.setattr(server.ptyhost, "SOCK", tmp_path / "ptyhost.sock")
     monkeypatch.setattr(server.sys, "platform", "linux")
     monkeypatch.setattr(server.agentmcp, "opencode_resolved", lambda _: ("/bin/opencode", 2))
     monkeypatch.setattr(server, "work_command", lambda _: "/bin/mesh-platform")
@@ -1304,7 +1305,8 @@ async def test_opencode_profile_launcher_checks_native_capability(monkeypatch, q
         else:
             assert not launcher
         if switching:
-            assert route_address and route_address.startswith("@mesh-oc-")
+            assert route_address and Path(route_address).parent == tmp_path
+            assert Path(route_address).name.startswith("oc-")
         else:
             assert route_address is None
         return "launch"
