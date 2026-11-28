@@ -18,11 +18,10 @@
   previous one. Becoming visible, or the browser's `online` event, asks for the list at once; the
   `offline` event shows "offline" in the status line.
 - **Failures are visible, and told apart.** After a failure, the next attempt follows a bounded
-  backoff (2, 4, 8, then 15 s). The status line says what happened and offers "Retry now"; the time
-  of the next attempt is shown beside the message. A network error or a 502, 503 or 504 is "server
-  unreachable". A request that gets no answer within 180 s is aborted and shown as a slow server, not
-  as a restart. An error in the page's own handling of an answer is shown as a page error; it does
-  not change what the line says about the server.
+  backoff (2, 4, 8, then 15 s). The status line can show what happened and when the next automatic
+  attempt starts. A network error or a 502, 503 or 504 is "server unreachable". An unanswered
+  request is aborted at its deadline and retried in the background. An error in the page's own
+  handling of an answer is shown as a page error.
 - **ACK-capable terminals need not wait for the list.** The page restores saved panes at once. A
   positive cached ACK hint paired with a valid `created` identity opens only an ACK-bound
   `/ws/{name}` socket; it cannot choose raw input or replay uncertain bytes. Missing, malformed or
@@ -186,7 +185,7 @@ order of precedence:
 11. a request has been pending for 8 s: "the server is slow to answer", with the time of the list shown;
 12. otherwise the line is empty.
 
-Every line about a failure offers "Retry now".
+The list retries automatically. A retry button on a specific row still requests that row immediately.
 
 ## Tests
 

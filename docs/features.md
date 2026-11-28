@@ -217,7 +217,7 @@ origin (SSH, tmux, terminal emulators). "Filter…" narrows the list.
 The page does not wait for the list. While the server prepares it, for example after a restart, the
 terminals of the saved layout attach at once. The sidebar shows the sessions this browser knew at its
 last visit, marked "loading". A line above the list says where things stand: the list is loading,
-the server is unreachable and when the next attempt is (with "Retry now"), the server restarted, or
+the server is unreachable and when it will retry automatically, the server restarted, or
 the terminal host is not answering. That line is empty when the list is complete. Each tab asks for
 the list one request at a time, and after a slow answer it waits at least as long as that answer took, so open tabs
 do not pile requests onto a slow server. Long lists render only the rows near the visible part. See
