@@ -2619,6 +2619,12 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
         if "agent_relaunch_bound_v1" not in (source.get("pty_capabilities") or []):
             raise web.HTTPConflict(text="This PTY host cannot bind the agent identity; nothing was stopped")
         await _validate_native_switch(source, known_agent, source_context, context)
+        if opencode_switch:
+            try:
+                await asyncio.to_thread(_opencode_next_epoch, fence["creation_receipt"],
+                                        source_context["id"], source_context["conversation"])
+            except AccountsUnavailable as exc:
+                raise web.HTTPConflict(text="OpenCode conversation lineage could not be confirmed; nothing was stopped") from exc
         source_identity = _switch_root_identity(source_context)
         target_identity = _switch_root_identity(context)
     elif context:
