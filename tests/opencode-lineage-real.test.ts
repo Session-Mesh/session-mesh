@@ -844,7 +844,7 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
   }
 });
 
-for (const scenario of ["round trip", "round trip phone", "agent request", "occupied target", "lost carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint"] as const)
+for (const scenario of ["round trip", "round trip phone", "agent request", "occupied target", "lost carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", "independent conversations"] as const)
 test(`OpenCode account switch reaches the native PTY from the browser (${scenario})`,
   {timeout: 90_000}, async t => {
   const phone = scenario === "round trip phone";
@@ -1165,6 +1165,38 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       assert.equal(returned.epoch, 2);
       assert.equal(returned.profile, "source");
       assert.equal(returned.logical_id, onTarget.logical_id);
+      if (scenario === "independent conversations") {
+        const beforeNew = await attachmentCount();
+        terminal = await attach(socket, "oc-switch");
+        terminal.send("D", Buffer.from("/new"));
+        await waitFor("OpenCode shows the new session command", 5000, () => terminal!.output().includes("/new"));
+        terminal.send("D", Buffer.from("\r"));
+        await waitFor("OpenCode leaves the previous conversation", 5000, async () => {
+          const current = (await readSession())?.agent;
+          return current && current.session_id !== returned.native_id;
+        });
+        terminal.send("D", Buffer.from("CANARY_INDEPENDENT_OPENCode"));
+        await waitFor("independent prompt appears in composer", 5000,
+          () => terminal!.output().includes("CANARY_INDEPENDENT_OPENCode"));
+        terminal.send("D", Buffer.from("\r"));
+        await waitFor("independent conversation reaches the provider", 15_000, () =>
+          provider.requests.some(request => JSON.stringify(request).includes("CANARY_INDEPENDENT_OPENCode")));
+        await waitFor("independent conversation is idle", 15_000, async () => {
+          const current = (await readSession())?.agent;
+          return current?.identity_source === "opencode_route" && current.status === "idle"
+            && current.session_id && current.session_id !== returned.native_id;
+        });
+        terminal.close(); terminal = undefined;
+        await waitFor("independent fixture attachment closes", 5000, async () => await attachmentCount() === beforeNew);
+        const independent = await switchAccount("target");
+        assert.ok(independent);
+        assert.equal(independent.epoch, 1);
+        assert.notEqual(independent.logical_id, returned.logical_id);
+        const directory = path.join(mesh.confDir, "opencode-lineage");
+        const [filename] = fs.readdirSync(directory).filter(file => file.endsWith(".json"));
+        const {entries} = JSON.parse(fs.readFileSync(path.join(directory, filename!), "utf8"));
+        assert.deepEqual(entries.find((entry: typeof returned) => entry.logical_id === returned.logical_id), returned);
+      }
     } catch (error) {
       throw new Error(`OpenCode integration failed (${String(error)}): ${mesh.output().slice(-3500)}\n${terminal?.output().slice(-1500) ?? ""}`, {cause: error});
     } finally {
