@@ -184,29 +184,34 @@ describe('real Vibe', {skip: absent}, () => {
     await until('idle again', async () => (await agentOf('vb-a'))?.status === 'idle' || undefined);
   });
 
-  test('a message to an idle Vibe types a one-line notice, and its text is read only after the user agrees', async () => {
+  test('approval wakes an idle Vibe and enables reading the message', async () => {
     const created = (await listing()).mesh.find(item => item.id === 'vb-a')!.created;
     await say(b, `CALL mail {"action":"send","arguments":{"target":"vb-a","target_created":${created},"kind":"message","text":"ping-xyz-123"}}`);
     await approve(b);
+    const pending = await until('a consent request', async () => {
+      const consent = await (await owner('/api/agent-mail/consent')).json() as {
+        requests?: {id: string; message_id: string}[];
+      };
+      return consent.requests?.[0];
+    });
+    inboxId = pending.message_id;
+    assert.ok(inboxId);
+    const before = await screen(a);
+    assert.ok(!before.includes('# Mesh: new message'), 'no typed wake while approval is pending');
+    assert.ok(!before.includes('ping-xyz-123'), 'no message text while approval is pending');
+
+    const decision = await owner(`/api/agent-mail/consent/${pending.id}/decision`, {
+      method: 'POST', body: JSON.stringify({decision: 'yes'}),
+    });
+    assert.equal(decision.status, 200, await decision.clone().text());
     await until('the notice typed into vb-a', async () => {
       const output = await screen(a);
       return output.includes('# Mesh: new message') && output.includes('mail.inbox') || undefined;
     });
     await approve(a);
-    const inbox = await until('the inbox result', async () => lines().find(line => line.role === 'tool' && line.text.includes('"messages"')
-      && line.text.includes('"id"')));
-    inboxId = /"id":"([^"]+)"/.exec(inbox.text)![1];
+    const inbox = await until('the inbox result', async () => lines().find(line => line.role === 'tool'
+      && line.text.includes('"messages"') && line.text.includes(inboxId)));
     assert.ok(!inbox.text.includes('ping-xyz-123'), 'the inbox lists no message text');
-    assert.ok(!(await screen(a)).includes('ping-xyz-123'), 'the message text never reached the terminal');
-    await untilIdle(a, 'vb-a');
-    await say(a, `CALL mail {"action":"read","arguments":{"message_id":"${inboxId}"}}`);
-    await approve(a);
-    const pending = await until('a consent request', async () => {
-      const consent = await (await owner('/api/agent-mail/consent')).json() as {requests?: {id: string}[]};
-      return consent.requests?.[0];
-    });
-    const decision = await owner(`/api/agent-mail/consent/${pending.id}/decision`, {method: 'POST', body: JSON.stringify({decision: 'yes'})});
-    assert.equal(decision.status, 200, await decision.clone().text());
     await untilIdle(a, 'vb-a');
     await say(a, `CALL mail {"action":"read","arguments":{"message_id":"${inboxId}"}}`);
     await approve(a);
