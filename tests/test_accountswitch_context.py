@@ -1017,6 +1017,13 @@ def test_fenced_opencode_carry_uses_distinct_runtime_and_durable_receipts(tmp_pa
     assert (request["logical_id"], request["epoch"]) == ("test-logical-id", 1)
     assert not os.path.exists(request["source_runtime"])
     assert os.path.isdir(request["receipt_directory"])
+    os.chmod(request["receipt_directory"], 0o755)
+    with pytest.raises(server.AccountsUnavailable) as refused:
+        asyncio.run(server._carry_fenced_opencode(
+            {"cwd": str(tmp_path)}, origin, target, "operation", {"creation_receipt": "pty"},
+            binary="/bin/opencode", program="/bin/mesh-platform", home=str(tmp_path)))
+    assert refused.value.code == "opencode-transfer-preflight"
+    assert not server._carry_copy_uncertain(refused.value.code)
 
 
 def test_opencode_writer_observation_detects_shared_store_and_overrides(tmp_path, monkeypatch):
@@ -1076,6 +1083,15 @@ async def test_opencode_carry_refuses_replaced_executable_before_transfer(monkey
     with pytest.raises(server.AccountsUnavailable) as refused:
         await carry({"creation_receipt": "pty"})
     assert refused.value.code == "profile-context-changed"
+
+    def missing(*_args, **_kwargs):
+        raise server.AccountsUnavailable("fixture helper removed", "helper-unavailable")
+
+    monkeypatch.setattr(server, "_carry_helper_snapshot", missing)
+    with pytest.raises(server.AccountsUnavailable) as refused:
+        await carry({"creation_receipt": "pty"})
+    assert refused.value.code == "profile-context-changed"
+    assert not server._carry_copy_uncertain(refused.value.code)
 
 
 def test_opencode_switch_binding_requires_named_profiles_and_native_session():
