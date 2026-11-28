@@ -2516,6 +2516,7 @@
   "server.opencodePrivateRouteUnavailable": "Le canal local privé d’OpenCode est indisponible.",
   "server.opencodeLineageUnconfirmed": "La continuité de la conversation OpenCode n’a pas pu être vérifiée. La session est toujours active.",
   "server.opencodeCheckpointRepairFailed": "Le point de reprise OpenCode n’a pas pu être réparé. Le verrou de saisie reste actif.",
+  "server.opencodeTargetExitUnconfirmed": "Impossible de confirmer l’arrêt du processus OpenCode cible. La saisie du terminal reste verrouillée.",
   "server.switchMigrationBusy": "Une migration ou une bascule de compte est en cours ; rien n’a été arrêté.",
   "server.switchMigrationChanged": "Le contexte de migration ou de bascule a changé ; inspectez la session.",
   "server.boundRestoreUnavailable": "La conversation du compte lié est indisponible ; restauration refusée.",

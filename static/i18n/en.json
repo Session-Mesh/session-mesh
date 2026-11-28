@@ -2501,6 +2501,7 @@
   "server.opencodePrivateRouteUnavailable": "Private OpenCode route socket is unavailable",
   "server.opencodeLineageUnconfirmed": "OpenCode conversation lineage could not be confirmed; nothing was stopped",
   "server.opencodeCheckpointRepairFailed": "OpenCode target checkpoint could not be repaired; fence was not released",
+  "server.opencodeTargetExitUnconfirmed": "The target OpenCode process could not be confirmed to have exited. Terminal input remains locked.",
   "server.switchMigrationBusy": "Account migration or switch is busy; nothing was stopped",
   "server.switchMigrationChanged": "Account migration or switch context changed; inspect the session",
   "server.boundRestoreUnavailable": "Bound account conversation unavailable; restore refused",
