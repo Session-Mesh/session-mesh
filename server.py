@@ -2594,7 +2594,6 @@ async def _start_verified_opencode_target(source, created, cwd, original_command
             "MESH_OPENCODE_RESUME_SOCKET": address,
             "MESH_OPENCODE_RESUME_SESSION": conversation,
             "MESH_OPENCODE_RESUME_OPERATION": operation,
-            "MESH_OPENCODE_ROUTE_SOCKET": "@mesh-oc-" + secrets.token_hex(12),
         }
         command = " ".join(["env", *(f"{key}={shlex.quote(value)}" for key, value in receipt_environment.items()), command])
         await _start_in_place(source, created, cwd, command, "opencode", "opencode", notice, None,
