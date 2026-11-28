@@ -1402,12 +1402,32 @@ let real_roundtrip () =
   | None, None, None, None -> Alcotest.skip ()
   | _ -> Alcotest.fail "real native fixture requires all four opt-in variables"
 
+let checkpoint_roundtrip () =
+  let module C = T.Checkpoint in
+  let root = Filename.temp_dir ~perms:0o700 "mesh-checkpoint-" "" in
+  Fun.protect ~finally:(fun () -> remove_tree root) (fun () ->
+    let directory = Filename.concat root "lineage" in
+    let key = String.make 64 'a' in
+    let target = { C.profile = "target"; native_id = "ses_target"; epoch = 1 } in
+    let next ~profile ~native_id = C.next directory key ~profile ~native_id in
+    let commit entry = C.commit directory key ~from_profile:"source" ~from_native_id:id entry in
+    let check name value = Alcotest.(check bool) name true value in
+    check "initial epoch" (next ~profile:"source" ~native_id:id = Ok 1);
+    check "reject skipped epoch" (Result.is_error (commit { target with epoch = 2 }));
+    check "commit verified target" (commit target = Ok ());
+    check "repeat exact commit" (commit target = Ok ());
+    check "stale source rejected" (Result.is_error (next ~profile:"source" ~native_id:id));
+    check "checkpoint advances from target" (next ~profile:"target" ~native_id:"ses_target" = Ok 2);
+    check "reject another target for same epoch"
+      (Result.is_error (commit { target with native_id = "ses_different" })))
+
 let () =
   Alcotest.run "opencode native transfer"
     [
       ( "adapter",
         [
           Alcotest.test_case "complete transcript and context" `Quick success;
+          Alcotest.test_case "durable checkpoint roundtrip" `Quick checkpoint_roundtrip;
           Alcotest.test_case "completed busy timestamp is idle" `Quick
             settled_busy_timestamp;
           Alcotest.test_case "native viewed import normalization" `Quick

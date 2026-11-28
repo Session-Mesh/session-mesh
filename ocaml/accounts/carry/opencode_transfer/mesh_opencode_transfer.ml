@@ -596,6 +596,98 @@ let receipt_id_valid value =
        (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '-' -> true | _ -> false)
        value
 
+module Checkpoint = struct
+  type entry = { profile : string; native_id : string; epoch : int }
+
+  let valid_key value =
+    String.length value = 64
+    && String.for_all (function '0' .. '9' | 'a' .. 'f' -> true | _ -> false) value
+
+  let max_epoch = 1 lsl 30
+
+  let valid entry =
+    Mesh_accounts.valid_id entry.profile && id_valid entry.native_id
+    && entry.epoch > 0 && entry.epoch < max_epoch
+
+  let unavailable = "OpenCode lineage unavailable"
+  let mismatch = "OpenCode lineage does not match the running conversation"
+  let path directory key = Filename.concat directory (key ^ ".json")
+
+  let read directory key =
+    match Unix.lstat directory with
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> None
+    | _ when not (private_directory directory) -> raise (Failure unavailable)
+    | _ ->
+        let filename = path directory key in
+        match Unix.lstat filename with
+        | exception Unix.Unix_error (Unix.ENOENT, _, _) -> None
+        | st when st.Unix.st_kind = Unix.S_REG && st.Unix.st_uid = Unix.geteuid ()
+                  && st.Unix.st_perm land 0o077 = 0 && st.Unix.st_size <= 4096 ->
+            let json = In_channel.with_open_bin filename (fun input ->
+              let opened = Unix.fstat (Unix.descr_of_in_channel input) in
+              if opened.Unix.st_dev <> st.Unix.st_dev || opened.Unix.st_ino <> st.Unix.st_ino
+              then raise (Failure unavailable);
+              Yojson.Safe.from_string (really_input_string input st.Unix.st_size))
+            in
+            (match json with
+            | `Assoc fields ->
+                (match List.sort (fun (a, _) (b, _) -> String.compare a b) fields with
+                | [ "epoch", `Int epoch; "logical_id", `String logical_id;
+                    "native_id", `String native_id; "profile", `String profile ]
+                  when logical_id = key && valid { profile; native_id; epoch } ->
+                    Some { profile; native_id; epoch }
+                | _ -> raise (Failure mismatch))
+            | _ -> raise (Failure mismatch))
+        | _ -> raise (Failure unavailable)
+
+  let protect f =
+    try f () with
+    | Failure message -> Error message
+    | Unix.Unix_error _ | Sys_error _ | Yojson.Json_error _ | End_of_file -> Error unavailable
+
+  let next directory key ~profile ~native_id =
+    if not (valid_key key && valid { profile; native_id; epoch = 1 }) then Error mismatch
+    else protect (fun () ->
+      match read directory key with
+      | None -> Ok 1
+      | Some current when current.profile = profile && current.native_id = native_id
+                          && current.epoch + 1 < max_epoch -> Ok (current.epoch + 1)
+      | Some _ -> Error mismatch)
+
+  let sync directory =
+    let fd = Unix.openfile directory [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
+    Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> Unix.fsync fd)
+
+  let write directory key entry =
+    let tmp, output = Filename.open_temp_file ~temp_dir:directory ~perms:0o600 ".lineage-" ".tmp" in
+    Fun.protect ~finally:(fun () ->
+      close_out_noerr output;
+      try Unix.unlink tmp with Unix.Unix_error (Unix.ENOENT, _, _) -> ()) (fun () ->
+      let json = `Assoc [ "logical_id", `String key; "epoch", `Int entry.epoch;
+                          "profile", `String entry.profile; "native_id", `String entry.native_id ] in
+      output_string output (Yojson.Safe.to_string json);
+      flush output;
+      Unix.fsync (Unix.descr_of_out_channel output);
+      close_out output;
+      Unix.rename tmp (path directory key))
+
+  (* Callers hold the native switch fence. An exact repeat also syncs the
+     directory, including when rename succeeded before fsync failed. *)
+  let commit directory key ~from_profile ~from_native_id entry =
+    if not (valid_key key && valid entry) then Error mismatch
+    else protect (fun () ->
+      if read directory key <> Some entry then (
+        (match next directory key ~profile:from_profile ~native_id:from_native_id with
+        | Ok epoch when epoch = entry.epoch -> ()
+        | _ -> raise (Failure mismatch));
+        (try Unix.mkdir directory 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+        if not (private_directory directory) then raise (Failure unavailable);
+        write directory key entry);
+      sync directory;
+      sync (Filename.dirname directory);
+      Ok ())
+end
+
 let receipt_path directory operation_id phase =
   Filename.concat directory
     (".opencode-lineage-" ^ operation_id ^ "-" ^ phase)
