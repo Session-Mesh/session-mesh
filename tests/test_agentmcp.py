@@ -254,7 +254,7 @@ def test_a_codex_snapshot_from_another_installation_restores_with_the_current_br
                 "-c", user, "-c", other_codex_output_option()]
     first = restore("codex", snapshot)
     assert first == ["codex", "resume", "S", "--yolo", "-m", "gpt-x", "--no-alt-screen",
-                     "-c", user, "-c", codex_output_option(), *codex_board()]
+                     "-c", user, "-c", codex_output_option(), "--dangerously-bypass-hook-trust", *codex_board()]
     assert not any(old in " ".join(first) for old in LEGACY_WORDS)
     assert restore("codex", first) == first
 
