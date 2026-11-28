@@ -263,7 +263,11 @@ test('actual HTTP adapter denies session/document/Origin, discards forged privat
     assert.equal(repeat.body.job_id,job);
     assert.equal(f.upstreamCalls,1);
     assert.equal((await f.call(`/api/transcribe/${job}`,'GET',{...headers,'X-Mesh-Dictation-Client':randomUUID()})).status,404);
-    assert.equal((await f.call('/api/transcribe','POST',{...f.auth,...identityHeaders()},'x')).body.error.code,'session_busy');
+    // The worker refuses this slot before consuming audio; an in-flight upload
+    // can instead race the early refusal at the HTTP transport boundary.
+    const busy=await f.call('/api/transcribe','POST',{...f.auth,...identityHeaders()},'');
+    assert.equal(busy.status,409,JSON.stringify(busy.body));
+    assert.equal(busy.body.error.code,'session_busy');
     assert.equal((await f.call(`/internal/commit/${job}`,'POST',headers,'{}')).status,404);
     assert.equal((await f.call(`/api/transcribe/${job}/settle`,'POST',{...headers,'Content-Type':'application/json'},'{"outcome":"submitted"}')).body.state,'settled');
     assert.equal((await f.call('/api/logout-all','POST',f.auth,'{}')).status,200);

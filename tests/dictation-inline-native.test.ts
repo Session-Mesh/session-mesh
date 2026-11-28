@@ -11,8 +11,31 @@ import {
   nativeTest, withNativeEditor, record, expectBuffer, expectNoSubmission, expectPaste,
   expectDirtyWithoutClean, pasteSocket, manualKey, typeNative, waitRetired, waitMode,
 } from '../checks/dictation-inline-native-fixture.ts';
-declare const active: {term: {rows: number; cols: number}; inputLease: {dirty: boolean};
-  inputAck: {state: string; pendingBytes: number}};
+type TestConnection = {
+  ws: WebSocket;
+  terminal: {isBound(name: string, created: number): boolean; isOpen(): boolean; dispose(): void};
+  v2AwaitingCapability: boolean;
+  replayPending: boolean;
+  replaying: boolean;
+  draining: boolean;
+  queuedHumanInput?: unknown[];
+};
+type TestActor = ReturnType<typeof import('../static/pane-actions.ts').createAcknowledgedInput> & {
+  retainedConnection?: TestConnection | null;
+};
+type TestPane = {
+  term: {rows: number; cols: number};
+  conn: TestConnection;
+  inputLease: {dirty: boolean};
+  inputAck: TestActor;
+  inputAcks: Map<string, {input: TestActor; lease: TestPane['inputLease']}>;
+  attach(name: string): void;
+  show(id: string): void;
+  sendRaw(bytes: Uint8Array, complete: boolean): boolean;
+  flushReplayInput(connection: TestConnection): void;
+};
+declare const active: TestPane;
+declare function setActive(pane: TestPane): void;
 declare const inlineContexts: WeakMap<object, object>;
 declare function inlineContext(pane: object): object;
 declare function retainInlineChannel(session: object): any;
@@ -222,6 +245,7 @@ for (const dirty of [false, true]) nativeTest(`ACK-v2 A→B→A retains the ${di
     const originalFrameCount = frameList().length;
     await f.page.evaluate(({name, created}) => {
       const entry = active.inputAcks.get(`${name}\0${created}`);
+      if (!entry) throw Error('missing original actor');
       (window as any).originalAck = {input: entry.input, lease: entry.lease, connection: active.conn};
     }, {name: f.name, created: f.created});
     await record(f, 'late', {beforeResult: async () => {
@@ -506,8 +530,9 @@ nativeTest('ACK-v2 intentional retirement of retained A rejects the late line wi
       await f.page.evaluate(({name, created}) => {
         const retained = [...active.inputAcks].find(([key, entry]) =>
           key.startsWith(`${name}\0${created}\0`) && entry.input.retainedConnection)?.[1];
-        if (!retained) throw Error('missing retained actor');
-        retained.input.retainedConnection.terminal.dispose();
+        const connection = retained?.input.retainedConnection;
+        if (!connection) throw Error('missing retained actor');
+        connection.terminal.dispose();
       }, {name: f.name, created: f.created});
       await f.wait('intentional socket retirement', () => original.isClosed());
     }});
@@ -526,7 +551,9 @@ nativeTest('ACK-v2 same-A reattachment keeps its retained original socket indepe
   await withNativeEditor(async f => {
     const original = f.sockets.find(s => new URL(s.url).pathname === `/ws/${f.name}`)!;
     await f.page.evaluate(({name, created}) => {
-      (window as any).originalActor = active.inputAcks.get(`${name}\0${created}`).input;
+      const entry = active.inputAcks.get(`${name}\0${created}`);
+      if (!entry) throw Error('missing original actor');
+      (window as any).originalActor = entry.input;
     }, {name: f.name, created: f.created});
     await record(f, 'late', {beforeResult: async () => {
       await f.page.evaluate(name => active.attach(name), f.name);
@@ -618,7 +645,9 @@ nativeTest('ACK-v2 auto-send composer result survives A→B→A on its original 
     await optIn.check();
     assert.equal(await f.page.evaluate(() => dictation.autoSend), true, 'explicit opt-in precedes recording');
     await f.page.evaluate(({name, created}) => {
-      (window as any).composerOriginal = {input: active.inputAcks.get(`${name}\0${created}`).input,
+      const entry = active.inputAcks.get(`${name}\0${created}`);
+      if (!entry) throw Error('missing original actor');
+      (window as any).composerOriginal = {input: entry.input,
         lease: active.inputLease, connection: active.conn};
     }, {name: f.name, created: f.created});
     const mic = f.page.locator('#compose-mic');
