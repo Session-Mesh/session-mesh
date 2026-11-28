@@ -115,6 +115,38 @@ describe('phone direct writing: how it ends', {skip}, () => {
     assert.equal(await page.evaluate(() => lineRecovery?.target.displayName), 'recover-a');
   });
 
+  test('a Direct paste held by replay moves to recovery, not to the next pane', async () => {
+    const page = await phone('held-paste-a', 'claude');
+    await mesh.newShell('held-paste-b');
+    await page.evaluate(() => refresh());
+    await page.evaluate(() => addPane('held-paste-b'));
+    await page.waitForFunction(() => panes.find(p => p.id === 'held-paste-b')?.conn?.terminal?.isOpen());
+    await page.evaluate(() => setActive(panes.find(p => p.id === 'held-paste-a')!));
+    await page.locator('#line-text').focus();
+    await page.keyboard.type('/a');
+    await waitForShellLine(page, '/a');
+    assert.equal(await direct(page), true);
+    await forget(page);
+    const result = await page.evaluate(() => {
+      const connection = (active as any).conn;
+      const field = document.querySelector<HTMLTextAreaElement>('#line-text')!;
+      connection.replayPending = true;
+      try {
+        field.value = 'held\nclipboard';
+        field.dispatchEvent(new InputEvent('input', {inputType: 'insertFromPaste', bubbles: true}));
+        const waiting = {text: field.value, recovery: !!lineRecovery, direct: !!lineDirect};
+        setActive(panes.find(p => p.id === 'held-paste-b')!);
+        return {waiting, pane: active.id, text: lineRecovery?.text, target: lineRecovery?.target.displayName};
+      } finally {connection.replayPending = false;}
+    });
+    assert.deepEqual(result, {waiting: {text: 'held\nclipboard', recovery: false, direct: true},
+      pane: 'held-paste-b', text: 'held\nclipboard', target: 'held-paste-a'});
+    assert.equal(await field(page), '');
+    await page.locator('#line-text').press('Enter');
+    assert.deepEqual(await frames(page), [], 'no paste or Enter reaches either pane');
+    assert.equal(await page.evaluate(() => lineRecovery?.text), 'held\nclipboard');
+  });
+
   test('another pane becoming active drops the mode at once, before any inventory refresh', async () => {
     const page = await phone('pane-a', 'claude');
     await mesh.newShell('pane-b');
