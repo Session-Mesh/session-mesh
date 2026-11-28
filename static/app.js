@@ -4421,25 +4421,21 @@ function setCtrl(on) { ctrlArmed = on; $('#keys [data-k="ctrl"]').classList.togg
 // editable takes it otherwise. A tap's mousedown comes only after the finger
 // lifted without panning, so this leaves the strip's horizontal scroll alone.
 // ✎ and 📎 open a dialog, which takes the focus and gives it back on close: they
-// keep the browser's own handling. A word the keyboard is still composing ends
-// only when the line loses the focus: that tap lets the button take it, so the
-// word goes before the key, and the line gets it back right after.
+// keep the browser's normal handling. Commit a live composition on the tap
+// itself so the key can follow the word on browsers that leave buttons unfocused.
 const KEYS_OWN_FOCUS = new Set(["compose", "file"]);
-let keyTapRefocus = false;
-function keepFocusOnKeyTap(e) {
+$("#keys").addEventListener("mousedown", (e) => {
   const k = e.target.closest("button")?.dataset.k;
-  keyTapRefocus = false;
-  if (!k || KEYS_OWN_FOCUS.has(k)) return;
-  if (document.activeElement === line && lineComposing) keyTapRefocus = true;
-  else e.preventDefault();
-}
-$("#keys").addEventListener("mousedown", keepFocusOnKeyTap);
-// Let the browser distinguish a tap from a horizontal pan.  Activating on
-// pointerdown made every swipe across this overflow strip send the key that
-// happened to be under the finger when the gesture started.
+  if (k && !KEYS_OWN_FOCUS.has(k)) e.preventDefault();
+});
+// Let the browser distinguish a tap from a horizontal pan.
 $("#keys").addEventListener("click", (e) => {
   const k = e.target.closest("button")?.dataset.k;
-  if (keyTapRefocus) { keyTapRefocus = false; line.focus(); }
+  if (e.isTrusted && k && !KEYS_OWN_FOCUS.has(k) &&
+      document.activeElement === line && lineDirect && lineComposing) {
+    line.blur();
+    line.focus({ preventScroll: true });
+  }
   if (!k || !active) return;
   e.preventDefault();
   if (k === "ctrl") { if (ctrlArmed || !lineDirect || directKeyAllowed()) setCtrl(!ctrlArmed); }   // arming it: the held text goes first, as typed
@@ -8232,6 +8228,10 @@ line.addEventListener("keydown", (e) => {
   if (e.isComposing) return;
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enterLine(); }
   else if (e.key === "Backspace" && lineDirect && line.value === "") { e.preventDefault(); directBackspace(); }
+  else if (lineDirect && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+    e.preventDefault();
+    sendKeyToAgent(KEYS[e.key.slice(5).toLowerCase()]);
+  }
 });
 line.addEventListener("beforeinput", (e) => {   // Enter and Backspace from keyboards that send no usable keydown
   if (!e.isComposing) lineWasEmpty = line.value === "";

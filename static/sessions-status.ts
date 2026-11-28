@@ -53,9 +53,8 @@ function serverLine({ poller, formatTime, offline }: StatusInput): StatusLine | 
   }
   // A retry under way after a failure: "restarted" if the server went away, else what the listing says.
   if (poller.inFlightSince !== null) return restarted();
-  if (poller.lastFailureKind === "timeout") {
-    return line("sessions.status.timeout", "warn", { detail: nextAttempt(poller, formatTime), retry: true });
-  }
+  // The poller already schedules another attempt after a timeout.
+  if (poller.lastFailureKind === "timeout") return null;
   const detail = nextAttempt(poller, formatTime);
   return line(detail ? "sessions.status.serverDown" : "sessions.status.serverDownNow", "bad", { detail, retry: true });
 }

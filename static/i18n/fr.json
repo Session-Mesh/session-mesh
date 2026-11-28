@@ -2327,7 +2327,6 @@
   "sessions.status.restarted": "Le serveur a redémarré : chargement de la liste des sessions…",
   "sessions.status.serverDown": "Serveur injoignable.",
   "sessions.status.serverDownNow": "Serveur injoignable. Nouvel essai en cours…",
-  "sessions.status.timeout": "Le serveur a mis trop longtemps à envoyer la liste des sessions : il est lent, pas arrêté.",
   "sessions.status.offline": "Cet appareil est hors ligne : la liste des sessions se recharge au retour du réseau.",
   "sessions.status.clientError": "Cette page n'a pas pu afficher la dernière liste des sessions (une erreur dans la page).",
   "sessions.status.nextAttempt": "Prochain essai à {time}",

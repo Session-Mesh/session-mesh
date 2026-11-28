@@ -128,6 +128,18 @@ describe('phone key bar: a tap never changes the soft keyboard state', {skip}, (
     assert.equal(await direct(page), true);
   });
 
+  test('hardware arrows navigate the agent menu when direct writing owns the input', async () => {
+    const page = await phone('hardware-arrows', 'codex');
+    await page.keyboard.type('/rev');
+    await waitForShellLine(page, '/rev');
+    await forget(page);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowUp');
+    await page.waitForFunction(() => window.__input.length === 2);
+    assert.deepEqual(await frames(page), [ARROWS.down, ARROWS.up]);
+    assert.equal(await keyboardOpen(page), true);
+  });
+
   test('keyboard open with a word still composing: the word goes first, then the key, and the line keeps the keyboard', async () => {
     const page = await phone('composing-key', 'claude');
     const cdp = await page.context().newCDPSession(page);

@@ -2312,7 +2312,6 @@
   "sessions.status.restarted": "The server restarted: loading the session list…",
   "sessions.status.serverDown": "Server unreachable.",
   "sessions.status.serverDownNow": "Server unreachable. Trying again…",
-  "sessions.status.timeout": "The server took too long to send the session list: it is slow, not gone.",
   "sessions.status.offline": "This device is offline: the session list reloads when the network is back.",
   "sessions.status.clientError": "This page could not show the latest session list (an error in the page).",
   "sessions.status.nextAttempt": "Next attempt at {time}",
