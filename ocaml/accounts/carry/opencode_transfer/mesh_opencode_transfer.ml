@@ -613,7 +613,7 @@ module Checkpoint = struct
   let mismatch = "OpenCode lineage does not match the running conversation"
   let path directory key = Filename.concat directory (key ^ ".json")
 
-  let read directory key =
+  let read_json directory key limit =
     match Unix.lstat directory with
     | exception Unix.Unix_error (Unix.ENOENT, _, _) -> None
     | _ when not (private_directory directory) -> raise (Failure unavailable)
@@ -622,23 +622,32 @@ module Checkpoint = struct
         match Unix.lstat filename with
         | exception Unix.Unix_error (Unix.ENOENT, _, _) -> None
         | st when st.Unix.st_kind = Unix.S_REG && st.Unix.st_uid = Unix.geteuid ()
-                  && st.Unix.st_perm land 0o077 = 0 && st.Unix.st_size <= 4096 ->
+                  && st.Unix.st_perm land 0o077 = 0 && st.Unix.st_size <= limit ->
             let json = In_channel.with_open_bin filename (fun input ->
               let opened = Unix.fstat (Unix.descr_of_in_channel input) in
               if opened.Unix.st_dev <> st.Unix.st_dev || opened.Unix.st_ino <> st.Unix.st_ino
               then raise (Failure unavailable);
               Yojson.Safe.from_string (really_input_string input st.Unix.st_size))
             in
-            (match json with
-            | `Assoc fields ->
-                (match List.sort (fun (a, _) (b, _) -> String.compare a b) fields with
-                | [ "epoch", `Int epoch; "logical_id", `String logical_id;
-                    "native_id", `String native_id; "profile", `String profile ]
-                  when logical_id = key && valid { profile; native_id; epoch } ->
-                    Some { profile; native_id; epoch }
-                | _ -> raise (Failure mismatch))
-            | _ -> raise (Failure mismatch))
+            Some json
         | _ -> raise (Failure unavailable)
+
+  let parse_entry ?(allow_origin = false) = function
+    | `Assoc fields ->
+        (match List.sort (fun (a, _) (b, _) -> String.compare a b) fields with
+        | [ "epoch", `Int epoch; "logical_id", `String logical_id;
+            "native_id", `String native_id; "profile", `String profile ]
+          when valid_key logical_id
+               && valid { profile; native_id; epoch = if allow_origin && epoch = 0 then 1 else epoch } ->
+            logical_id, { profile; native_id; epoch }
+        | _ -> raise (Failure mismatch))
+    | _ -> raise (Failure mismatch)
+
+  let read directory key =
+    Option.map (fun json ->
+      let logical_id, entry = parse_entry json in
+      if logical_id <> key then raise (Failure mismatch);
+      entry) (read_json directory key 4096)
 
   let protect f =
     try f () with
@@ -658,13 +667,15 @@ module Checkpoint = struct
     let fd = Unix.openfile directory [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
     Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> Unix.fsync fd)
 
-  let write directory key entry =
+  let entry_json key entry =
+    `Assoc [ "logical_id", `String key; "epoch", `Int entry.epoch;
+             "profile", `String entry.profile; "native_id", `String entry.native_id ]
+
+  let write_json directory key json =
     let tmp, output = Filename.open_temp_file ~temp_dir:directory ~perms:0o600 ".lineage-" ".tmp" in
     Fun.protect ~finally:(fun () ->
       close_out_noerr output;
       try Unix.unlink tmp with Unix.Unix_error (Unix.ENOENT, _, _) -> ()) (fun () ->
-      let json = `Assoc [ "logical_id", `String key; "epoch", `Int entry.epoch;
-                          "profile", `String entry.profile; "native_id", `String entry.native_id ] in
       output_string output (Yojson.Safe.to_string json);
       flush output;
       Unix.fsync (Unix.descr_of_out_channel output);
@@ -702,7 +713,68 @@ module Checkpoint = struct
         (match next directory key ~profile:from_profile ~native_id:from_native_id with
         | Ok epoch when epoch = entry.epoch -> ()
         | _ -> raise (Failure mismatch));
-        write directory key entry);
+        write_json directory key (entry_json key entry));
+      sync directory;
+      sync (Filename.dirname directory);
+      Ok ()))
+
+  (* A record starts with the original alias at epoch zero and ends at its
+     active head. Old aliases keep their lineage but cannot start a new one. *)
+  let ledger_limit = 65536
+
+  let read_ledger directory terminal =
+    match read_json directory terminal ledger_limit with
+    | None -> false, []
+    | Some (`Assoc [ "version", `Int 2; "entries", `List records ]) ->
+        false, List.map (parse_entry ~allow_origin:true) records
+    | Some old ->
+        let logical, entry = parse_entry old in
+        if logical <> terminal then raise (Failure mismatch);
+        true, [logical, entry]
+
+  let same_alias ~profile ~native_id (_, entry) =
+    entry.profile = profile && entry.native_id = native_id
+
+  let ledger_json records =
+    `Assoc [ "version", `Int 2; "entries", `List (List.map (fun (key, e) -> entry_json key e) records) ]
+
+  let select records ~legacy ~proposed ~profile ~native_id =
+    match List.filter (same_alias ~profile ~native_id) records with
+    | [] when not legacy && not (List.mem_assoc proposed records) -> proposed, 1
+    | [logical, matching] ->
+        let head = List.assoc logical records in
+        if head <> matching || head.epoch + 1 >= max_epoch then raise (Failure mismatch);
+        logical, head.epoch + 1
+    | _ -> raise (Failure mismatch)
+
+  let resolve directory terminal ~proposed ~profile ~native_id =
+    if not (valid_key terminal && valid_key proposed && valid { profile; native_id; epoch = 1 })
+    then Error mismatch
+    else protect (fun () ->
+      let legacy, records = read_ledger directory terminal in
+      (* Reserve room for both an original alias and a new head before transfer. *)
+      if String.length (Yojson.Safe.to_string (ledger_json records)) > ledger_limit - 1024
+      then raise (Failure unavailable);
+      Ok (select records ~legacy ~proposed ~profile ~native_id))
+
+  let advance directory terminal ~logical ~from_profile ~from_native_id entry =
+    if not (valid_key terminal && valid_key logical && valid entry
+            && valid { profile = from_profile; native_id = from_native_id; epoch = 1 })
+    then Error mismatch
+    else protect (fun () -> with_lock directory terminal (fun () ->
+      let legacy, records = read_ledger directory terminal in
+      if List.assoc_opt logical records <> Some entry then (
+        let selected = select records ~legacy ~proposed:logical ~profile:from_profile ~native_id:from_native_id in
+        if selected <> (logical, entry.epoch)
+           || List.exists (same_alias ~profile:entry.profile ~native_id:entry.native_id) records
+           || (entry.profile = from_profile && entry.native_id = from_native_id)
+        then raise (Failure mismatch);
+        let records = if List.mem_assoc logical records then records
+          else (logical, { profile = from_profile; native_id = from_native_id; epoch = 0 }) :: records in
+        let records = (logical, entry) :: records in
+        let json = ledger_json records in
+        if String.length (Yojson.Safe.to_string json) > ledger_limit then raise (Failure unavailable);
+        write_json directory terminal json);
       sync directory;
       sync (Filename.dirname directory);
       Ok ()))

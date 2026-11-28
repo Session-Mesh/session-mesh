@@ -1154,7 +1154,7 @@ async def test_native_uncertain_carry_never_attempts_source_or_target_start(monk
         return 2
     async def helper(command, *_args, **_kwargs):
         if command == 'opencode-checkpoint':
-            return {'epoch': 1}
+            return {'epoch': 1, 'logical_id': 'a' * 64}
         if code is not None:
             raise server.AccountsUnavailable('missing helper reply', code)
         return {'lineage': {}}

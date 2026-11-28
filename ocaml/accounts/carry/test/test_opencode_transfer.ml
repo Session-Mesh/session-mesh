@@ -1421,6 +1421,31 @@ let checkpoint_roundtrip () =
     check "reject another target for same epoch"
       (Result.is_error (commit { target with native_id = "ses_different" })))
 
+let checkpoint_tracks_independent_conversations () =
+  let module C = T.Checkpoint in
+  let directory = Filename.temp_dir ~perms:0o700 "mesh-lineages-" "" in
+  Fun.protect ~finally:(fun () -> remove_tree directory) (fun () ->
+    let terminal = String.make 64 'a'
+    and first = String.make 64 'b'
+    and second = String.make 64 'c' in
+    let resolve proposed profile native_id = C.resolve directory terminal ~proposed ~profile ~native_id in
+    let advance logical from_profile from_native_id profile native_id epoch =
+      C.advance directory terminal ~logical ~from_profile ~from_native_id { profile; native_id; epoch }
+    in
+    let check name value = Alcotest.(check bool) name true value in
+    check "first conversation begins" (resolve first "source" "ses_originOne" = Ok (first, 1));
+    check "first head saved" (advance first "source" "ses_originOne" "target" "ses_first" 1 = Ok ());
+    check "independent conversation begins" (resolve second "target" "ses_originTwo" = Ok (second, 1));
+    check "independent head saved" (advance second "target" "ses_originTwo" "source" "ses_second" 1 = Ok ());
+    check "first head resumes its own epoch" (resolve second "target" "ses_first" = Ok (first, 2));
+    check "second head resumes its own epoch" (resolve first "source" "ses_second" = Ok (second, 2));
+    check "archived native ID cannot start a new lineage"
+      (Result.is_error (resolve second "source" "ses_originOne"));
+    check "existing alias cannot become a different lineage's head"
+      (Result.is_error (advance second "source" "ses_second" "target" "ses_first" 2));
+    check "same verified commit is idempotent"
+      (advance second "target" "ses_originTwo" "source" "ses_second" 1 = Ok ()))
+
 let checkpoint_serializes_competing_commits () =
   let module C = T.Checkpoint in
   let directory = Filename.temp_dir ~perms:0o700 "mesh-checkpoint-race-" "" in
@@ -1464,6 +1489,7 @@ let () =
         [
           Alcotest.test_case "complete transcript and context" `Quick success;
           Alcotest.test_case "durable checkpoint roundtrip" `Quick checkpoint_roundtrip;
+          Alcotest.test_case "per-conversation checkpoint history" `Quick checkpoint_tracks_independent_conversations;
           Alcotest.test_case "serialized checkpoint commits" `Quick checkpoint_serializes_competing_commits;
           Alcotest.test_case "completed busy timestamp is idle" `Quick
             settled_busy_timestamp;

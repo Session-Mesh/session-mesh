@@ -143,4 +143,8 @@ module Checkpoint : sig
   val next : string -> string -> profile:string -> native_id:string -> (int, string) result
   val commit : string -> string -> from_profile:string -> from_native_id:string ->
     entry -> (unit, string) result
+  val resolve : string -> string -> proposed:string -> profile:string -> native_id:string ->
+    (string * int, string) result
+  val advance : string -> string -> logical:string -> from_profile:string -> from_native_id:string ->
+    entry -> (unit, string) result
 end
