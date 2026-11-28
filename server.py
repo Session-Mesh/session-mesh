@@ -2454,49 +2454,30 @@ def _forget_native_fence(request_id):
     _native_fence_path(request_id).unlink(missing_ok=True)
 
 
-def _opencode_lineage_path(creation_receipt):
-    key = hashlib.sha256(creation_receipt.encode()).hexdigest()
-    return CONF_DIR / "opencode-lineage" / f"{key}.json"
-
-
-def _opencode_next_epoch(creation_receipt, profile, native_id):
-    """Read the checkpoint for the current conversation under the native PTY fence."""
-    path = _opencode_lineage_path(creation_receipt)
+async def _opencode_checkpoint(request, *, program=None):
     try:
-        raw = fsutil.read_bounded(path, 4096)
-    except FileNotFoundError:
-        # Derive a stable ID for the initial conversation even before its first switch.
-        return path.stem, 1
-    except (OSError, UnicodeError) as exc:
+        return await _accounts_program("opencode-checkpoint", str(CONF_DIR / "opencode-lineage"),
+                                       request=request, program=program)
+    except AccountsUnavailable as exc:
         raise AccountsUnavailable("OpenCode lineage unavailable", "transfer_uncertain") from exc
-    try:
-        entry = json.loads(raw) if raw is not None else None
-    except ValueError:
-        entry = None
-    if (not isinstance(entry, dict) or entry.get("logical_id") != path.stem
-            or entry.get("profile") != profile or entry.get("native_id") != native_id
-            or type(entry.get("epoch")) is not int or not 1 <= entry["epoch"] < 2**30):
-        raise AccountsUnavailable("OpenCode lineage does not match the running conversation", "transfer_uncertain")
-    return path.stem, entry["epoch"] + 1
 
 
-def _save_opencode_epoch(creation_receipt, request, native_id):
-    """Commit the verified target before releasing the native PTY fence."""
-    path = _opencode_lineage_path(creation_receipt)
-    logical_id, epoch = _opencode_next_epoch(creation_receipt, request["from_account"], request["conversation"])
-    if (logical_id, epoch) != (request["logical_id"], request["epoch"]):
-        raise AccountsUnavailable("OpenCode lineage advanced during the transfer", "transfer_uncertain")
-    path.parent.mkdir(mode=0o700, exist_ok=True)
-    info = path.parent.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-        raise AccountsUnavailable("OpenCode lineage directory is not private", "transfer_uncertain")
-    fsutil.atomic_write(path, json.dumps({"logical_id": logical_id, "epoch": epoch,
-                                         "profile": request["to_account"], "native_id": native_id}), sync_dir=True)
-    fd = os.open(path.parent.parent, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+async def _opencode_next_epoch(creation_receipt, profile, native_id, *, program=None):
+    logical_id = hashlib.sha256(creation_receipt.encode()).hexdigest()
+    reply = await _opencode_checkpoint({"logical_id": logical_id, "profile": profile, "native_id": native_id},
+                                       program=program)
+    epoch = reply.get("epoch")
+    if type(epoch) is not int or not 1 <= epoch < 2**30:
+        raise AccountsUnavailable("Invalid OpenCode lineage epoch", "transfer_uncertain")
+    return logical_id, epoch
+
+
+async def _save_opencode_epoch(creation_receipt, request, native_id):
+    if hashlib.sha256(creation_receipt.encode()).hexdigest() != request["logical_id"]:
+        raise AccountsUnavailable("OpenCode lineage changed", "transfer_uncertain")
+    await _opencode_checkpoint({"logical_id": request["logical_id"], "epoch": request["epoch"],
+                                "from_profile": request["from_account"], "from_native_id": request["conversation"],
+                                "profile": request["to_account"], "native_id": native_id})
 
 
 class NativeFenceRecoveryRequired(Exception):
@@ -2525,8 +2506,8 @@ async def _release_native_fence(fence):
 
 
 async def _carry_fenced_opencode(source, origin, target, operation, fence, *, binary, program, home):
-    logical_id, epoch = await asyncio.to_thread(
-        _opencode_next_epoch, fence["creation_receipt"], origin["id"], origin["conversation"])
+    logical_id, epoch = await _opencode_next_epoch(
+        fence["creation_receipt"], origin["id"], origin["conversation"], program=program)
     if not await asyncio.to_thread(accountswitch.opencode_profiles_idle,
                                    (origin["roots"]["data"], target["roots"]["data"])):
         raise AccountsUnavailable("An OpenCode profile may still be in use", "opencode-profile-busy")
@@ -2633,8 +2614,8 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
         await _validate_native_switch(source, known_agent, source_context, context)
         if opencode_switch:
             try:
-                await asyncio.to_thread(_opencode_next_epoch, fence["creation_receipt"],
-                                        source_context["id"], source_context["conversation"])
+                await _opencode_next_epoch(fence["creation_receipt"], source_context["id"],
+                                           source_context["conversation"])
             except AccountsUnavailable as exc:
                 raise web.HTTPConflict(text="OpenCode conversation lineage could not be confirmed; nothing was stopped") from exc
         source_identity = _switch_root_identity(source_context)
@@ -2720,7 +2701,7 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
             transfer_request, conversation = carry_result
             await _start_verified_opencode_target(source, created, cwd, original_command, conversation,
                                                   context, target_identity, switch[4], fence)
-            await asyncio.to_thread(_save_opencode_epoch, fence["creation_receipt"], transfer_request, conversation)
+            await _save_opencode_epoch(fence["creation_receipt"], transfer_request, conversation)
         elif native_switch:
             await _start_in_place(*target_launch, target, account_env, context=context, expected_identity=target_identity,
                                   validate_default_target=True, fence_id=fence["fence_id"] if fence else None)

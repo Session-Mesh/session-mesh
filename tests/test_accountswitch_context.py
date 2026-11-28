@@ -989,26 +989,6 @@ def test_opencode_carry_requires_a_matching_receipt(monkeypatch):
         assert refused.value.code == expected
 
 
-def test_opencode_lineage_preserves_epochs_and_rejects_stale_receipts(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "CONF_DIR", tmp_path)
-    logical_id, epoch = server._opencode_next_epoch("receipt", "a", "ses_a")
-    request = {"logical_id": logical_id, "epoch": epoch, "from_account": "a",
-               "to_account": "b", "conversation": "ses_a"}
-    assert epoch == 1
-    server._save_opencode_epoch("receipt", request, "ses_b")
-    assert server._opencode_next_epoch("receipt", "b", "ses_b") == (logical_id, 2)
-    with pytest.raises(server.AccountsUnavailable):
-        server._save_opencode_epoch("receipt", request, "ses_other")
-    request.update(epoch=2, from_account="b", to_account="a", conversation="ses_b")
-    server._save_opencode_epoch("receipt", request, "ses_return")
-    assert server._opencode_next_epoch("receipt", "a", "ses_return") == (logical_id, 3)
-    assert server._opencode_next_epoch("other-receipt", "a", "ses_a") != (logical_id, 1)
-    server._opencode_lineage_path("receipt").write_text("{")
-    with pytest.raises(server.AccountsUnavailable) as refused:
-        server._opencode_next_epoch("receipt", "a", "ses_return")
-    assert refused.value.code == "transfer_uncertain"
-
-
 def test_fenced_opencode_carry_uses_distinct_runtime_and_durable_receipts(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "CONF_DIR", tmp_path)
     origin = {"id": "a", "context_revision": "revision-a", "conversation": "ses_a",
@@ -1024,12 +1004,17 @@ def test_fenced_opencode_carry_uses_distinct_runtime_and_durable_receipts(tmp_pa
         assert not os.path.samefile(request["source_runtime"], request["target_runtime"])
         return "ses_b"
 
+    async def checkpoint(receipt, profile, native_id, *, program):
+        assert (receipt, profile, native_id, program) == ("pty", "a", "ses_a", "/bin/mesh-platform")
+        return "test-logical-id", 1
+
+    monkeypatch.setattr(server, "_opencode_next_epoch", checkpoint)
     monkeypatch.setattr(server, "_carry_opencode_request", carry)
     request, native_id = asyncio.run(server._carry_fenced_opencode(
         {"cwd": str(tmp_path)}, origin, target, "operation", {"creation_receipt": "pty"},
         binary="/bin/opencode", program="/bin/mesh-platform", home=str(tmp_path)))
     assert native_id == "ses_b"
-    assert (request["logical_id"], request["epoch"]) == server._opencode_next_epoch("pty", "a", "ses_a")
+    assert (request["logical_id"], request["epoch"]) == ("test-logical-id", 1)
     assert not os.path.exists(request["source_runtime"])
     assert os.path.isdir(request["receipt_directory"])
 
