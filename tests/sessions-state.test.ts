@@ -39,7 +39,7 @@ function earlierSnapshot(file: string, sessions: FakeSession[], count: number): 
 }
 
 async function start(prefix: string, sessions: (where: Scratch) => FakeSession[], hostMode: object, seed: number,
-  wait = ''): Promise<Mesh> {
+  wait = '', bindAttempts = 3): Promise<Mesh> {
   const where = await scratchHome(prefix, {MESH_SESSIONS_WAIT: wait, MESH_TEST_SESSIONS_COMPLETE: ''});   // '': the server's default wait
   const snapshot = path.join(where.confDir, 'sessions-snapshot.json');
   const listed = sessions(where);
@@ -57,6 +57,8 @@ async function start(prefix: string, sessions: (where: Scratch) => FakeSession[]
   if (!result.listened) {   // the suite's teardown gets no Mesh: stop the fake host here
     await host.stop();
     removeScratch(where.scratch);
+    if (bindAttempts > 1 && /OSError:.*address already in use/i.test(result.output))
+      return start(prefix, sessions, hostMode, seed, wait, bindAttempts - 1);
     assert.fail(result.output);
   }
   const base = `http://127.0.0.1:${where.port}`;
