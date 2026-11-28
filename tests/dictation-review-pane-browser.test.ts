@@ -147,7 +147,7 @@ for (const absent of [false, true]) test(`explicit selection reopens a cache-dis
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
     await page.waitForFunction(() => dictationInventoryReady && meshPageCache === null);
     assert.equal(await page.evaluate(() => active.conn), null, 'automatic restoration never changes incarnation');
-    api.jobs[0]!.state = 'ready'; api.jobs[0]!.text = 'old voice must not transfer'; api.ack('A');
+    api.ack('A');
     if (absent) {
       await page.evaluate(() => openSession('A'));
       assert.equal(await page.evaluate(() => active.conn), null);
@@ -157,6 +157,16 @@ for (const absent of [false, true]) test(`explicit selection reopens a cache-dis
     await page.locator('#list .item[data-id="A"]').click();
     await page.waitForFunction(() => active.conn?.created === 11 && active.conn.terminal?.isOpen()
       && !active.conn.replaying && !active.conn.replayPending && !active.conn.draining);
+    await open(page);
+    await page.locator('#compose-text').fill('new incarnation draft');
+    const oldRequest = api.jobs[0]!.request_id;
+    api.jobs[0]!.state = 'ready'; api.jobs[0]!.text = 'old voice must not transfer';
+    await page.evaluate(() => dictation.reconcile(dictation.session('A', 1)));
+    await page.waitForFunction(id => {
+      const job = dictation.session('A', 1).job;
+      return job?.request_id === id && job.state === 'ready';
+    }, oldRequest);
+    assert.equal(await page.locator('#compose-text').inputValue(), 'new incarnation draft');
     assert.equal(sockets.get('A')!.length, 2);
     assert.deepEqual(wire(writes, 'A:0'), []); assert.deepEqual(wire(writes, 'A:1'), []);
     assert.equal(await page.evaluate(() => dictation.session('A', 1).channel), null);
