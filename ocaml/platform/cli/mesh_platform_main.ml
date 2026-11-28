@@ -610,6 +610,15 @@ let accounts_opencode_checkpoint directory =
     match json_request 4096 with
     | Some (`Assoc members) -> (
         match List.sort (fun (a, _) (b, _) -> String.compare a b) members with
+        | [ "logical_id", `String proposed; "native_id", `String native_id;
+            "profile", `String profile; "terminal", `String terminal ] ->
+            Result.map (fun (key, epoch) -> [ "logical_id", `String key; "epoch", `Int epoch ])
+              (C.resolve directory terminal ~proposed ~profile ~native_id)
+        | [ "epoch", `Int epoch; "from_native_id", `String from_native_id;
+            "from_profile", `String from_profile; "logical_id", `String logical;
+            "native_id", `String native_id; "profile", `String profile; "terminal", `String terminal ] ->
+            Result.map (fun () -> [])
+              (C.advance directory terminal ~logical ~from_profile ~from_native_id { profile; native_id; epoch })
         | [ "logical_id", `String key; "native_id", `String native_id;
             "profile", `String profile ] ->
             Result.map (fun epoch -> [ "epoch", `Int epoch ])

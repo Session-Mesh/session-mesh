@@ -2479,19 +2479,21 @@ async def _opencode_checkpoint(request, *, program=None):
 
 
 async def _opencode_next_epoch(creation_receipt, profile, native_id, *, program=None):
-    logical_id = hashlib.sha256(creation_receipt.encode()).hexdigest()
-    reply = await _opencode_checkpoint({"logical_id": logical_id, "profile": profile, "native_id": native_id},
+    terminal = hashlib.sha256(creation_receipt.encode()).hexdigest()
+    proposed = hashlib.sha256(json.dumps([terminal, profile, native_id]).encode()).hexdigest()
+    reply = await _opencode_checkpoint({"terminal": terminal, "logical_id": proposed,
+                                        "profile": profile, "native_id": native_id},
                                        program=program)
-    epoch = reply.get("epoch")
-    if type(epoch) is not int or not 1 <= epoch < 2**30:
+    logical_id, epoch = reply.get("logical_id"), reply.get("epoch")
+    if (not isinstance(logical_id, str) or not re.fullmatch(r"[0-9a-f]{64}", logical_id)
+            or type(epoch) is not int or not 1 <= epoch < 2**30):
         raise AccountsUnavailable("Invalid OpenCode lineage epoch", "transfer_uncertain")
     return logical_id, epoch
 
 
 async def _save_opencode_epoch(creation_receipt, request, native_id):
-    if hashlib.sha256(creation_receipt.encode()).hexdigest() != request["logical_id"]:
-        raise AccountsUnavailable("OpenCode lineage changed", "transfer_uncertain")
-    await _opencode_checkpoint({"logical_id": request["logical_id"], "epoch": request["epoch"],
+    terminal = hashlib.sha256(creation_receipt.encode()).hexdigest()
+    await _opencode_checkpoint({"terminal": terminal, "logical_id": request["logical_id"], "epoch": request["epoch"],
                                 "from_profile": request["from_account"], "from_native_id": request["conversation"],
                                 "profile": request["to_account"], "native_id": native_id})
 
