@@ -1166,7 +1166,6 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       assert.equal(returned.profile, "source");
       assert.equal(returned.logical_id, onTarget.logical_id);
       if (scenario === "independent conversations") {
-        const beforeNew = await attachmentCount();
         terminal = await attach(socket, "oc-switch");
         terminal.send("D", Buffer.from("/new"));
         await waitFor("OpenCode shows the new session command", 5000, () => terminal!.output().includes("/new"));
@@ -1187,7 +1186,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
             && current.session_id && current.session_id !== returned.native_id;
         });
         terminal.close(); terminal = undefined;
-        await waitFor("independent fixture attachment closes", 5000, async () => await attachmentCount() === beforeNew);
+        await waitFor("only the browser can remain attached", 5000, async () => (await attachmentCount() ?? 2) <= 1);
         const independent = await switchAccount("target");
         assert.ok(independent);
         assert.equal(independent.epoch, 1);
