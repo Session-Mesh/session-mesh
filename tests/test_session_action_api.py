@@ -1125,12 +1125,12 @@ async def test_native_uncertain_carry_never_attempts_source_or_target_start(monk
                                         'target_copy_remains':True, 'target_copy_uncertain':True}
 
 
-@pytest.mark.parametrize("failure", [None, "checkpoint", "lineage"])
+@pytest.mark.parametrize("failure", [None, "checkpoint", "lineage", "busy"])
 async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
     operations = []
     request = {"logical_id": "logical", "epoch": 1}
     source = {"name": "alpha", "created": 1, "pty_capabilities": ["agent_relaunch_bound_v1"]}
-    origin, target = {"id": "source", "env": {}, "conversation": "ses_source"}, {"id": "work", "env": {}, "context_revision": "target-revision"}
+    origin, target = {"id": "source", "env": {}, "conversation": "ses_source", "context_revision": "source-revision"}, {"id": "work", "env": {}, "context_revision": "target-revision"}
 
     async def host(req):
         operations.append(req["op"])
@@ -1151,7 +1151,14 @@ async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
 
     async def carry(*_args):
         operations.append("transfer")
+        if failure == "busy":
+            raise server.AccountsUnavailable("profile busy", "opencode-profile-busy")
         return request, "ses_target"
+
+    async def recover(*args, context, fence_id, **_kwargs):
+        assert args[-2] == "source"
+        assert context is origin and fence_id
+        operations.append("recover-source")
 
     async def ready(_source, created, _cwd, _command, conversation, *_args):
         assert (created, conversation) == (2, "ses_target")
@@ -1172,18 +1179,25 @@ async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
     for name, value in (("host", host), ("_stop_agent", stop), ("_arrangement_of", noop),
                         ("_validate_native_switch", noop), ("_carry_arrangement", noop), ("_opencode_next_epoch", preflight),
                         ("_prepared_launch", prepared), ("_switch_profile_context", noop),
+                        ("_profile_launch_context", noop), ("_start_in_place", recover),
                         ("_start_verified_opencode_target", ready), ("_save_opencode_epoch", checkpoint),
                         ("_save_native_fence", lambda *_: None), ("_forget_native_fence", lambda *_: None),
                         ("_switch_root_identity", lambda context: context["id"])):
         monkeypatch.setattr(server, name, value)
     switch = server.relaunch_in_place(source, "/tmp", "opencode", "opencode", "opencode",
-                                      switch=("work", carry, origin, target, "request"))
+                                      account="source", switch=("work", carry, origin, target, "request"))
     expected = ["list_bound", "switch_input_acquire", "preflight", "stop", "transfer", "ready", "checkpoint"]
     if failure == "lineage":
         with pytest.raises(server.web.HTTPConflict) as refusal:
             await switch
         assert "nothing was stopped" in refusal.value.text
         assert operations == ["list_bound", "switch_input_acquire", "preflight", "switch_input_release"]
+    elif failure == "busy":
+        with pytest.raises(server.AccountSwitchUndone) as undone:
+            await switch
+        assert undone.value.code == "opencode-profile-busy"
+        assert not undone.value.target_copy_remains
+        assert operations == [*expected[:5], "recover-source", "switch_input_release"]
     elif failure == "checkpoint":
         with pytest.raises(server.NativeFenceRecoveryRequired):
             await switch
