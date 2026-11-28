@@ -421,7 +421,8 @@ def test_a_failed_snapshot_keeps_the_listing_in_progress(darwin, fake_host):
     assert discover.tty_of(200) == "/dev/pts/3"
 
 
-def test_external_listing_excludes_only_ptyhosts_in_marked_test_runs(monkeypatch):
+@pytest.mark.parametrize("host_comm", ["mesh-ptyhost", "mesh_ptyhost_ma"])
+def test_external_listing_excludes_only_ptyhosts_in_marked_test_runs(monkeypatch, host_comm):
     monkeypatch.setattr(discover.sys, "platform", "linux")
     monkeypatch.setattr(discover, "tty_of", lambda pid: f"/dev/pts/{pid}")
     monkeypatch.setattr(discover, "describe", lambda _procs, _pid: {})
@@ -429,9 +430,9 @@ def test_external_listing_excludes_only_ptyhosts_in_marked_test_runs(monkeypatch
         {"MESH_TEST_INSTANCE": "1"} if pid == 100 else {}, {}))
     procs = {
         100: ("node", "S", 1, 100, 1),
-        110: ("mesh-ptyhost", "S", 100, 110, 1),
+        110: (host_comm, "S", 100, 110, 1),
         120: ("bash", "S", 110, 120, 120),
-        210: ("mesh-ptyhost", "S", 1, 210, 1),
+        210: (host_comm, "S", 1, 210, 1),
         220: ("bash", "S", 210, 220, 220),
         310: ("sshd", "S", 100, 310, 1),
         320: ("bash", "S", 310, 320, 320),

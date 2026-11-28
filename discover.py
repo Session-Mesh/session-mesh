@@ -1454,7 +1454,9 @@ def external_sessions(procs, exclude_parents=()):
             continue
         parent = procs.get(st[2])
         pcomm = parent[0] if parent else "?"
-        if sys.platform == "linux" and pcomm == "mesh-ptyhost" and _test_terminal_parent(st[2], procs, marked):
+        # Linux comm truncates mesh_ptyhost_main.exe to 15 bytes.
+        if (sys.platform == "linux" and pcomm in ("mesh-ptyhost", "mesh_ptyhost_ma")
+                and _test_terminal_parent(st[2], procs, marked)):
             continue
         host = HOSTS.get(pcomm)
         if not host:
