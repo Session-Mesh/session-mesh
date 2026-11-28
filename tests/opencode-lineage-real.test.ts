@@ -32,6 +32,33 @@ const platform = process.env.MESH_MESH_PLATFORM_CMD ||
   path.resolve(import.meta.dirname, '../ocaml/_build/default/platform/cli/mesh_platform_main.exe');
 const ocamlTest = process.env.MESH_OC_LINEAGE_OCAML_TEST && path.resolve(process.env.MESH_OC_LINEAGE_OCAML_TEST);
 
+async function readNativeRoute(pid: number): Promise<unknown> {
+  const prefix = 'MESH_OPENCODE_ROUTE_SOCKET=';
+  const variables = fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');
+  const routes = variables.filter(value => value.startsWith(prefix));
+  assert.equal(routes.length, 1, 'the foreground agent has exactly one route socket');
+  const address = routes[0]!.slice(prefix.length);
+  assert.ok(path.isAbsolute(address));
+  return new Promise((resolve, reject) => {
+    const client = createConnection({path: address});
+    let wire = '';
+    client.setEncoding('utf8').setTimeout(2000, () => client.destroy(new Error('Route probe timed out')));
+    client.once('error', reject);
+    client.on('data', chunk => {
+      wire += chunk;
+      if (Buffer.byteLength(wire) > 256) client.destroy(new Error('Invalid route report length'));
+    });
+    client.once('end', () => {
+      try {
+        assert.match(wire, /\n$/);
+        resolve(JSON.parse(wire));
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+}
+
 function writeLineageProfiles(scratch: string): void {
   fs.writeFileSync(path.join(scratch, 'backend-profiles.json'), JSON.stringify({
     version: 1, profiles: ['a', 'b'].map(id => ({
@@ -1061,11 +1088,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         const [file] = fs.readdirSync(path.join(mesh.confDir, "opencode-lineage")).filter(name => name.endsWith(".json"));
         const checkpoint = JSON.parse(fs.readFileSync(path.join(mesh.confDir, "opencode-lineage", file!), "utf8")) as
           {epoch: number; native_id: string; profile: string; logical_id: string};
-        const current = execFileSync(process.env.MESH_PYTHON || "python3", ["-c",
-          "import accountswitch, sys; env, identity = accountswitch.process_environment(int(sys.argv[1]), {'MESH_OPENCODE_ROUTE_SOCKET'}); " +
-          "import json; result = accountswitch.read_opencode_route(env.get('MESH_OPENCODE_ROUTE_SOCKET'), identity); print(json.dumps(result))",
-          String(after.agent.pid)], {encoding: "utf8", timeout: 2000});
-        assert.deepEqual(JSON.parse(current), [checkpoint.native_id, 'pending']);
+        assert.deepEqual(await readNativeRoute(after.agent.pid), {session: checkpoint.native_id, activity: 'pending'});
         await page.evaluate(() => refresh());
         await page.waitForFunction(() => {
           const badge = document.querySelector<HTMLButtonElement>("#panes .pane.active .p-account");
