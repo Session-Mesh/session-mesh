@@ -22,7 +22,7 @@ before(async () => {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-codex-'));
   argvLog = path.join(bin, 'argv.log');
   fs.writeFileSync(path.join(bin, 'codex'),
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${argvLog}'\nexec sleep 20\n`, {mode: 0o755});
+    `#!/bin/sh\nif [ "$1" = --version ]; then echo 'codex-cli 0.135.0'; exit 0; fi\nprintf '%s\\n' "$*" >> '${argvLog}'\nexec sleep 20\n`, {mode: 0o755});
   const path_ = `${bin}:${process.env.PATH}`;
   mesh = await startMesh('codex-presets-', {PATH: path_});
   // the server needs a PTY host in the same home; it runs the sessions the fake Codex records
