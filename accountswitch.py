@@ -118,7 +118,16 @@ def opencode_profiles_idle(roots, proc_root=Path("/proc")):
                     continue
             except FileNotFoundError:
                 continue
-            values, _ = process_environment(int(process.name), {"XDG_DATA_HOME", "HOME", "OPENCODE_DB"}, proc_root)
+            try:
+                values, _ = process_environment(int(process.name), {"XDG_DATA_HOME", "HOME", "OPENCODE_DB"}, proc_root)
+            except UnboundDefault:
+                # A process can exit between reading its name and environment.
+                # Unreadable live processes still make the observation inconclusive.
+                try:
+                    process.stat()
+                except FileNotFoundError:
+                    continue
+                raise
             # A database override can name any store.
             if values.get("OPENCODE_DB"):
                 return False
