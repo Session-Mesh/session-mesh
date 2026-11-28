@@ -6065,7 +6065,7 @@ async def api_operator_account_switch(request):
             or not isinstance(target["label"], str) or not 0 < len(target["label"]) <= 64
             or not _accounts_digest(target["context_revision"])):
         raise web.HTTPBadRequest(text="Invalid switch selection")
-    if (not NATIVE_SWITCH_QUALIFIED or not _native_profile_mode()
+    if (not _native_switch_platform_qualified(expected["agent"]) or not _native_profile_mode()
             or target["id"] in ("default", expected["account"])
             or (expected["agent"] == "pi" and expected["account"] == "default")):
         raise web.HTTPConflict(text="Native account switch unavailable")
