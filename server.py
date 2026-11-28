@@ -1619,10 +1619,10 @@ async def _opencode_v2_command(words, cwd, environ=None, *, fresh=False, launche
     off = await asyncio.to_thread(agentmcp.opencode_user_disabled_servers, cwd, environ)
     config = agentmcp.opencode_config_v2(reach=_mesh_reach_env(),     # unreadable: no server is injected
                                          disabled=agentmcp.MESH_SERVER_NAMES if off is None else off)
-    environment = [f"{agentmcp.OPENCODE_CONFIG_ENV}={config}"]
+    environment = [f"{agentmcp.OPENCODE_CONFIG_ENV}={shlex.quote(config)}"]
     if route_address:
-        environment.append(f"MESH_OPENCODE_ROUTE_SOCKET={route_address}")
-    return shlex.join(["env", *environment, *launcher, *words])
+        environment.append(f"MESH_OPENCODE_ROUTE_SOCKET={shlex.quote(route_address)}")
+    return " ".join(["env", *environment, shlex.join([*launcher, *words])])
 
 
 COPILOT_CONVERSATION_UNKNOWN = ("The conversation of a Copilot running outside the mesh cannot be known (no hook reports it, "
