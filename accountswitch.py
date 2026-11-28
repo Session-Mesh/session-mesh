@@ -102,6 +102,18 @@ def process_environment(pid, selected, proc_root=Path("/proc")):
         raise UnboundDefault("Agent environment is unavailable") from exc
 
 
+def _opencode_process_exited(process):
+    try:
+        state = (process / "stat").read_bytes().rsplit(b")", 1)[-1].split()[:1]
+        return state in ([b"Z"], [b"X"])
+    except FileNotFoundError:
+        try:
+            process.stat()
+        except FileNotFoundError:
+            return True
+        return False
+
+
 def opencode_profiles_idle(roots, proc_root=Path("/proc")):
     """Detect a visible OpenCode writer on a selected store, including outside Mesh.
 
@@ -123,9 +135,7 @@ def opencode_profiles_idle(roots, proc_root=Path("/proc")):
             except UnboundDefault:
                 # A process can exit between reading its name and environment.
                 # Unreadable live processes still make the observation inconclusive.
-                try:
-                    process.stat()
-                except FileNotFoundError:
+                if _opencode_process_exited(process):
                     continue
                 raise
             # A database override can name any store.
@@ -134,6 +144,8 @@ def opencode_profiles_idle(roots, proc_root=Path("/proc")):
             home = values.get("HOME", "")
             root = values.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
             if not os.path.isabs(root):
+                if _opencode_process_exited(process):
+                    continue
                 return False
             try:
                 info = os.stat(root)
