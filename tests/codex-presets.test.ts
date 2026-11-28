@@ -69,7 +69,8 @@ async function knownAgent(name: string): Promise<string | null> {
 describe('Codex presets', () => {
   test('the default Codex preset keeps Codex approvals: no --yolo', async () => {
     const argv = await launch('codex', 'safe');
-    assert.doesNotMatch(argv, /--yolo|dangerously-bypass/);
+    assert.doesNotMatch(argv, /--yolo|--dangerously-bypass-approvals-and-sandbox/);
+    assert.match(argv, /(?:^|\s)--dangerously-bypass-hook-trust(?:\s|$)/);
     assert.equal(await knownAgent('safe'), 'codex');
   });
 
