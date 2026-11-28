@@ -2037,7 +2037,7 @@ _CARRY_CLEAN_REFUSALS = frozenset((
     "conversation_unknown", "conversation_not_found", "conversation_ambiguous", "conversation_diverged",
     "conversation_too_large", "unsafe_entry", "account_same", "account_folder_refused", "account_unknown",
     "account_no_agent", "accounts_refused", "target_no_space", "carry_in_progress", "carry_failed",
-    "agent_unsupported", "profile-context-changed",
+    "agent_unsupported", "profile-context-changed", "opencode-profile-busy",
 ))
 
 
