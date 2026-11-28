@@ -719,7 +719,7 @@ def test_opencode2_fresh_prompt_can_contain_model_option_text():
         "opencode", "--standalone", "--prompt", "--model"]
 
 
-async def test_opencode_target_waits_for_bound_composer(monkeypatch):
+async def test_opencode_target_waits_for_bound_composer(monkeypatch, tmp_path):
     context = {"id": "work", "env": {"XDG_DATA_HOME": "/profile/data"}, "unset": ["OPENCODE_DB"]}
     source = {"name": "alpha", "pid": 45}
     fence = {"creation_receipt": "receipt", "fence_id": "fence"}
@@ -762,23 +762,52 @@ async def test_opencode_target_waits_for_bound_composer(monkeypatch):
     monkeypatch.setattr(server, "_opencode_command", command)
     monkeypatch.setattr(server, "_start_in_place", start)
     monkeypatch.setattr(server, "host", host)
-    monkeypatch.setattr(server, "_switch_root_identity", lambda _context: "roots")
+    roots = ((1, 2),)
+    monkeypatch.setattr(server, "_switch_root_identity", lambda _context: roots)
     monkeypatch.setattr(server.accountswitch, "opencode_resume_listener", listener)
     monkeypatch.setattr(server.accountswitch, "opencode_resume_peer_matches", peer)
+    monkeypatch.setattr(server, "_native_fence_path", lambda _: tmp_path / "fence.json")
+    transfer = {"logical_id": "logical", "epoch": 1, "from_account": "source",
+                "to_account": "work", "conversation": "ses_source", "target_revision": "revision"}
     task = asyncio.create_task(server._start_verified_opencode_target(
         source, 2, "/workspace", "opencode --session ses_source", "ses_imported", context,
-        "roots", "operation", fence))
+        roots, "operation", fence, transfer))
     await asyncio.wait_for(started.wait(), 1)
     try:
         assert not task.done()
         assert not await verify({**identity, "process_start": "999"})
+        assert not (tmp_path / "fence.checkpoint").exists()
         assert await verify(identity)
+        assert server.json.loads((tmp_path / "fence.checkpoint").read_text())["peer"] == identity
         report.set_result(identity)
         await asyncio.wait_for(task, 1)
     finally:
         if not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+    async def profile(alias, agent, revision):
+        assert (alias, agent, revision) == ("work", "opencode", "revision")
+        return context
+
+    commits = []
+
+    async def commit(*args):
+        commits.append(args)
+
+    monkeypatch.setattr(server, "_switch_profile_context", profile)
+    monkeypatch.setattr(server, "_save_opencode_epoch", commit)
+    monkeypatch.setattr(server.accountswitch, "process_environment",
+                        lambda *_: ({"MESH_OPENCODE_ROUTE_SOCKET": "/private/route.sock"}, identity))
+    checkpoint_path = tmp_path / "fence.checkpoint"
+    terminal = {"created": 2}
+    monkeypatch.setattr(server.accountswitch, "read_opencode_route", lambda *_: ("ses_other", "idle"))
+    with pytest.raises(ValueError, match="Target conversation changed"):
+        await server._recover_opencode_checkpoint(checkpoint_path, fence, terminal)
+    assert commits == []
+    monkeypatch.setattr(server.accountswitch, "read_opencode_route", lambda *_: ("ses_imported", "idle"))
+    await server._recover_opencode_checkpoint(checkpoint_path, fence, terminal)
+    assert commits == [("receipt", transfer, "ses_imported")]
 
 
 @pytest.mark.parametrize("changed", [None, "XDG_DATA_HOME", "OPENCODE_DB"])

@@ -2451,7 +2451,9 @@ def _save_native_fence(request_id, fence):
 
 
 def _forget_native_fence(request_id):
-    _native_fence_path(request_id).unlink(missing_ok=True)
+    path = _native_fence_path(request_id)
+    path.with_suffix(".checkpoint").unlink(missing_ok=True)
+    path.unlink(missing_ok=True)
 
 
 async def _opencode_checkpoint(request, *, program=None):
@@ -2540,8 +2542,19 @@ async def _carry_fenced_opencode(source, origin, target, operation, fence, *, bi
         return request, native_id
 
 
+async def _opencode_checkpoint_peer(identity, shell_pid, context, target_identity):
+    process = await host({"op": "processes", "pids": [identity["process_pid"]]})
+    observed = process.get("processes") if isinstance(process, dict) else None
+    return (isinstance(observed, list) and len(observed) == 1 and isinstance(observed[0], dict)
+            and process.get("version") == 1 and process.get("complete") is True and process.get("errors") == []
+            and _switch_root_identity(context) == target_identity
+            and await asyncio.to_thread(accountswitch.opencode_resume_peer_matches, identity, observed[0],
+                                        shell_pid, context["env"],
+                                        [key for key in context["unset"] if key != agentmcp.OPENCODE_CONFIG_ENV]))
+
+
 async def _start_verified_opencode_target(source, created, cwd, original_command, conversation,
-                                         context, target_identity, operation, fence):
+                                         context, target_identity, operation, fence, transfer_request):
     if not isinstance(conversation, str) or not re.fullmatch(r"ses_[A-Za-z0-9]{1,96}", conversation):
         raise AccountSwitchTargetStartUnconfirmed(source["name"])
     argv = _resume_argv({"type": "opencode", "session_id": conversation,
@@ -2557,17 +2570,18 @@ async def _start_verified_opencode_target(source, created, cwd, original_command
                     and row.get("created") == created
                     and row.get("creation_receipt") == fence["creation_receipt"] for row in rows):
                 return False
-            process = await host({"op": "processes", "pids": [identity["process_pid"]]})
-            observations = process.get("processes") if isinstance(process, dict) else None
-            if (not isinstance(observations, list) or len(observations) != 1
-                    or not isinstance(observations[0], dict) or process.get("version") != 1
-                    or process.get("complete") is not True or process.get("errors") != []):
+            if not await _opencode_checkpoint_peer(identity, source["pid"], context, target_identity):
                 return False
-            return (_switch_root_identity(context) == target_identity
-                    and await asyncio.to_thread(accountswitch.opencode_resume_peer_matches, identity,
-                                                observations[0], source["pid"], context["env"],
-                                                [key for key in context["unset"] if key != agentmcp.OPENCODE_CONFIG_ENV]))
-        except web.HTTPException:
+            evidence = {"fence_id": fence["fence_id"], "created": created, "peer": identity,
+                        "roots": target_identity, "native_id": conversation, "shell_pid": source["pid"],
+                        "transfer": {key: transfer_request[key] for key in
+                                     ("logical_id", "epoch", "from_account", "to_account", "conversation",
+                                      "target_revision")}}
+            # Persist verified target proof before acknowledging the composer.
+            path = _native_fence_path(operation).with_suffix(".checkpoint")
+            await asyncio.to_thread(fsutil.atomic_write, path, json.dumps(evidence), sync_dir=True)
+            return True
+        except (web.HTTPException, OSError):
             return False
 
     async with accountswitch.opencode_resume_listener(operation, conversation, verify_peer) as (address, report):
@@ -2700,7 +2714,7 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
         if opencode_switch:
             transfer_request, conversation = carry_result
             await _start_verified_opencode_target(source, created, cwd, original_command, conversation,
-                                                  context, target_identity, switch[4], fence)
+                                                  context, target_identity, switch[4], fence, transfer_request)
             await _save_opencode_epoch(fence["creation_receipt"], transfer_request, conversation)
         elif native_switch:
             await _start_in_place(*target_launch, target, account_env, context=context, expected_identity=target_identity,
@@ -7206,6 +7220,29 @@ async def api_session_action_decision(request):
     return web.json_response({"request": _session_action_reply(finished)})
 
 
+async def _recover_opencode_checkpoint(path, fence, terminal):
+    try:
+        raw = fsutil.read_bounded(path, 4096)
+    except FileNotFoundError:
+        return
+    evidence = json.loads(raw)
+    if evidence["fence_id"] != fence["fence_id"] or evidence["created"] != terminal["created"]:
+        raise ValueError("Checkpoint belongs to another terminal incarnation")
+    transfer = evidence["transfer"]
+    context = await _switch_profile_context(transfer["to_account"], "opencode", transfer["target_revision"])
+    roots = tuple(map(tuple, evidence["roots"]))
+    peer = evidence["peer"]
+    if not await _opencode_checkpoint_peer(peer, evidence["shell_pid"], context, roots):
+        raise ValueError("Target foreground process changed")
+    values, identity = await asyncio.to_thread(accountswitch.process_environment, peer["process_pid"],
+                                                {"MESH_OPENCODE_ROUTE_SOCKET"})
+    route = await asyncio.to_thread(accountswitch.read_opencode_route,
+                                     values.get("MESH_OPENCODE_ROUTE_SOCKET"), identity)
+    if identity != peer or route is None or route[0] != evidence["native_id"]:
+        raise ValueError("Target conversation changed")
+    await _save_opencode_epoch(fence["creation_receipt"], transfer, evidence["native_id"])
+
+
 async def api_session_action_recover_fence(request):
     """Owner explicitly releases a previously inspected, exact PTY fence.
 
@@ -7244,6 +7281,12 @@ async def api_session_action_recover_fence(request):
                and row.get("creation_receipt") == saved["creation_receipt"]] if isinstance(rows, list) else []
     if len(matches) != 1 or not _finite_number(matches[0].get("created")):
         raise web.HTTPConflict(text="Original terminal not found; fence was not released")
+    checkpoint = path.with_suffix(".checkpoint")
+    try:
+        await _recover_opencode_checkpoint(checkpoint, saved, matches[0])
+    except (OSError, KeyError, ValueError, TypeError, AccountsUnavailable,
+            accountswitch.UnboundDefault, web.HTTPException):
+        raise web.HTTPConflict(text="OpenCode target checkpoint could not be repaired; fence was not released") from None
     saved["created"] = matches[0]["created"]
     try:
         await _release_native_fence(saved)
@@ -7251,6 +7294,7 @@ async def api_session_action_recover_fence(request):
         if str(exc) == "Fence may already be released or held by another owner":
             raise web.HTTPConflict(text="Fence may already be released or held by another owner; inspect before another action") from None
         raise web.HTTPServiceUnavailable(text="Fence release could not be confirmed; inspect before another action") from None
+    checkpoint.unlink(missing_ok=True)
     path.unlink(missing_ok=True)
     return web.json_response({"ok": True}, headers={"Cache-Control": "no-store"})
 
