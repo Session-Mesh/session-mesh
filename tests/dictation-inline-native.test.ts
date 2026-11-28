@@ -9,7 +9,7 @@ import {promisify} from 'node:util';
 import {NativeEditorBuffer} from '../checks/dictation-native-editor.ts';
 import {
   nativeTest, withNativeEditor, record, expectBuffer, expectNoSubmission, expectPaste,
-  expectDirtyWithoutClean, pasteSocket, manualKey, typeNative, waitRetired, waitMode,
+  expectDirtyWithoutClean, pasteSocket, manualKey, typeNative, waitRetired, waitMode, type NativeFixture,
 } from '../checks/dictation-inline-native-fixture.ts';
 type TestConnection = {
   ws: WebSocket;
@@ -43,6 +43,18 @@ declare function openCompose(): void;
 declare const inlineDictation: any;
 declare const dictation: any;
 declare function composeDictationSession(): any;
+
+async function observedInputBaseline(f: NativeFixture, socket: NativeFixture['sockets'][number], text: string): Promise<number> {
+  // The editor can read a write before the CDP observer has recorded it.
+  // Freeze the baseline only after both independent views agree on its bytes.
+  const prefix = Buffer.from(text);
+  assert.deepEqual(f.raw(), prefix);
+  const frames = () => socket.sent.filter(Buffer.isBuffer);
+  await f.wait('original wire observer has captured the entire editable prefix', () =>
+    Buffer.concat(frames().map(frame => frame.subarray(4))).equals(prefix));
+  await f.page.waitForFunction(() => active.inputAck.state === 'ready' && active.inputAck.pendingBytes === 0);
+  return frames().length;
+}
 
 async function componentChecks(file: string, pattern: string, expected: number): Promise<void> {
   const env = {...process.env};
@@ -235,14 +247,7 @@ for (const dirty of [false, true]) nativeTest(`ACK-v2 A→B→A retains the ${di
     await f.settleInitialAttach(f.name);
     if (dirty) {await typeNative(f, 'own '); await expectBuffer(f, 'own ');}
     const frameList = () => originalSocket.sent.filter(Buffer.isBuffer);
-    const prefix = Buffer.from(dirty ? 'own ' : '');
-    // The editor can read a write before the CDP observer has recorded it.
-    // Freeze the baseline only after both independent views agree on its bytes.
-    assert.deepEqual(f.raw(), prefix);
-    await f.wait('original wire observer has captured the entire editable prefix', () =>
-      Buffer.concat(frameList().map(frame => frame.subarray(4))).equals(prefix));
-    await f.page.waitForFunction(() => active.inputAck.state === 'ready' && active.inputAck.pendingBytes === 0);
-    const originalFrameCount = frameList().length;
+    const originalFrameCount = await observedInputBaseline(f, originalSocket, dirty ? 'own ' : '');
     await f.page.evaluate(({name, created}) => {
       const entry = active.inputAcks.get(`${name}\0${created}`);
       if (!entry) throw Error('missing original actor');
@@ -411,6 +416,7 @@ nativeTest('ACK-v2 reconnects the retained dirty actor in place without replayin
     const original = f.sockets.find(s => new URL(s.url).pathname === `/ws/${f.name}`)!;
     const originalFrames = original.sent.filter(Buffer.isBuffer).length;
     const actor = await f.page.evaluate(() => active.inputAck.binding);
+    assert.ok(actor, 'the original socket has a native ACK binding');
     await record(f, 'late', {beforeResult: async () => {
       await f.select(b.name);
       await f.select(f.name);
@@ -605,9 +611,10 @@ nativeTest('AC-11: native deletion and fresh dictation without Discard', async (
 nativeTest('ACK-v2 composer paste and Enter after A→B→A use the resumed actor and its receipts', async () => {
   await withNativeEditor(async f => {
     const b = await f.addEditor('native-B');
+    await f.settleInitialAttach(f.name);
     await typeNative(f, 'own '); await expectBuffer(f, 'own ');
     const original = f.sockets.find(s => new URL(s.url).pathname === `/ws/${f.name}`)!;
-    const oldFrames = original.sent.filter(Buffer.isBuffer).length;
+    const oldFrames = await observedInputBaseline(f, original, 'own ');
     await f.select(b.name);
     await f.select(f.name);
     const current = f.sockets.filter(s => new URL(s.url).pathname === `/ws/${f.name}`).at(-1)!;

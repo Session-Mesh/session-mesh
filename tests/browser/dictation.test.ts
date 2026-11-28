@@ -25,6 +25,8 @@ test('A released before ack, SAME Pane B then C: queue/process/manual drafts, no
     await record(page); await closeCompose(page); await select(page, 'C');
     await page.locator('.pane.active .xterm-helper-textarea').evaluate(e => (e as HTMLElement).focus());
     await page.waitForFunction(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
+    await waitFor('A and B uploads admitted', 7000,
+      () => api.jobs.some(j => j.session === 'A') && api.jobs.some(j => j.session === 'B'));
     assert.equal(api.jobs.length, 2); api.ack('A'); api.ack('B');
     await page.waitForFunction(() => dictation.session('A', 1).state === 'queued');
     api.jobs[0]!.state = 'processing';
@@ -64,8 +66,14 @@ test('lost upload ack reconciles same request, cancel latches; no second audio P
 
 test('manual Send uses ORIGINAL retained socket, shared H identity and real xterm bracketed newline framing', async () => {
   await harness(async (page, api, sockets, writes) => {
-    await record(page); await closeCompose(page); await select(page, 'B');
+    await record(page); await observeOutput(page, 'originalModeMessages', 'stopOriginalModeMessages');
+    await page.evaluate(() => {(window as any).originalDictationMode = active.conn.terminal.dictationMode;});
+    await closeCompose(page); await select(page, 'B');
     sockets.get('A')![0]!.send(Buffer.from('\x1b[?2004h'));
+    await page.waitForFunction(() => (window as any).originalModeMessages === 1);
+    await page.waitForFunction(() => (window as any).originalDictationMode.valid
+      && (window as any).originalDictationMode.value === true);
+    await page.evaluate(() => (window as any).stopOriginalModeMessages());
     await ready(page, api); assert.equal(dataFrames(writes).length, 0);
     await select(page, 'A'); await open(page); await page.locator('#compose-send').click();
     await page.waitForFunction(() => dictation.session('A', 1).state === 'idle');
@@ -174,13 +182,29 @@ test('real pointer hold/release outside and Enter hold admit only at release; pa
     await open(page); const box = (await page.locator('#compose-mic').boundingBox())!;
     await page.mouse.move(box.x + 4, box.y + 4); await page.mouse.down();
     await page.waitForFunction(() => composeDictationSession().state === 'recording');
-    assert.equal(api.uploads.length, 0); await page.waitForTimeout(350);
+    await page.waitForTimeout(350); assert.equal(api.uploads.length, 0);
     await page.mouse.move(5, 5); await page.mouse.up();
     await page.waitForFunction(() => composeDictationSession().state === 'uploading');
     await closeCompose(page); await ready(page, api);
     const client = String(api.uploads[0]!.headers['x-mesh-dictation-client']);
     assert.equal(await page.evaluate(value => JSON.stringify({...localStorage,...sessionStorage}).includes(value), client), false);
-    assert.equal(await page.evaluate(() => (JSON.stringify({...localStorage,...sessionStorage}).includes("alpha\nbeta"))), false);
+    assert.deepEqual(await page.evaluate(() => {
+      const transcript = 'alpha\nbeta';
+      const records = [...Object.values(localStorage), ...Object.values(sessionStorage)];
+      const containsTranscript = (value: unknown): boolean => {
+        if (typeof value === 'string') {
+          if (value.includes(transcript)) return true;
+          try {return containsTranscript(JSON.parse(value));} catch {return false;}
+        }
+        if (Array.isArray(value)) return value.some(containsTranscript);
+        return value !== null && typeof value === 'object'
+          && Object.values(value).some(containsTranscript);
+      };
+      return {
+        raw: records.some(value => value.includes(transcript)),
+        parsed: records.some(containsTranscript),
+      };
+    }), {raw: false, parsed: false});
     await select(page, 'B'); await open(page); await page.locator('#compose-mic').focus();
     await page.keyboard.down('Enter'); await page.waitForFunction(() => composeDictationSession().state === 'recording');
     await page.waitForTimeout(350); assert.equal(api.uploads.length, 1); await page.keyboard.up('Enter');
@@ -322,13 +346,16 @@ async function autoPreference(page: Page, enabled: boolean): Promise<void> {
   if (await checkbox.count() && await checkbox.isChecked() !== enabled) await checkbox.click();
 }
 async function autoReady(page: Page, api: Parameters<Parameters<typeof harness>[0]>[1], name = 'A', text = 'alpha\nbeta'): Promise<void> {
-  for (let i = 0; !api.jobs.some(j => j.session === name) && i < 500; i++) await page.waitForTimeout(10);
+  await waitFor(`${name} upload admitted`, 7000, () => api.jobs.some(j => j.session === name));
   const job = api.jobs.find(j => j.session === name); assert.ok(job);
   job.state = 'ready'; job.text = text; api.ack(name);
   const created = name === 'A' ? 1 : 2;
-  await page.waitForFunction(({name, created}) => dictation.session(name, created).state !== 'uploading', {name, created});
-  await page.evaluate(([argument0, argument1]) => (dictation.reconcile(dictation.session(argument0,argument1))), [name, created]);
-  await page.waitForTimeout(180);
+  await page.waitForFunction(({name, created}) => {
+    const session = dictation.session(name, created);
+    return !session.reconciling && (session.job !== null || session.state === 'recovery');
+  }, {name, created});
+  await page.evaluate(([sessionName, sessionCreated]) =>
+    dictation.reconcile(dictation.session(sessionName, sessionCreated)), [name, created]);
 }
 
 for (const autoSend of [false, true]) {
@@ -370,6 +397,8 @@ test('remember only the preference boolean across close, sends and reload, not j
   await harness(async (page, api, _sockets, writes) => {
     await autoPreference(page, true); await closeCompose(page); await record(page);
     await autoReady(page, api);
+    await page.waitForFunction(() => dictation.session('A', 1).state === 'idle');
+    await waitFor('automatic paste and Enter on A', 7000, () => wire(writes, 'A:0').length === 2);
     assert.deepEqual(wire(writes, 'A:0'), ['alpha\rbeta', '\r']);
     await closeCompose(page); await open(page);
     assert.equal(await page.getByRole('checkbox', {name: /envoi automatique/i}).isChecked(), true);
@@ -394,6 +423,10 @@ test('opted-in A/B delayed admissions send once on retained originals while C st
     assert.equal(await page.evaluate(() => (active.inputLeaseSlot)), pane);
     const size = await page.evaluate(() => ([active.term.cols,active.term.rows]));
     await autoReady(page, api, 'A'); await autoReady(page, api, 'B', 'bonjour B');
+    await page.waitForFunction(() => dictation.session('A', 1).state === 'idle'
+      && dictation.session('B', 2).state === 'idle');
+    await waitFor('both automatic sends on original sockets', 7000,
+      () => wire(writes, 'A:0').length === 2 && wire(writes, 'B:0').length === 2);
     assert.deepEqual(wire(writes, 'A:0'), ['alpha\rbeta', '\r']);
     assert.deepEqual(wire(writes, 'B:0'), ['bonjour B', '\r']); assert.deepEqual(wire(writes, 'C:0'), []);
     assert.equal(await page.evaluate(() => (active.id)), 'C');
@@ -411,9 +444,15 @@ for (const mode of ['on-late', 'off-on-before-ready', 'off-on-after-ready']) {
       if (mode !== 'on-late') {await autoPreference(page, true); await closeCompose(page);}
       await record(page);
       if (mode !== 'on-late') await autoPreference(page, false);
-      if (mode === 'off-on-after-ready') await autoReady(page, api);
+      if (mode === 'off-on-after-ready') {
+        await autoReady(page, api);
+        await page.waitForFunction(() => dictation.session('A', 1).state === 'ready');
+      }
       await autoPreference(page, true);
-      if (mode !== 'off-on-after-ready') await autoReady(page, api);
+      if (mode !== 'off-on-after-ready') {
+        await autoReady(page, api);
+        await page.waitForFunction(() => dictation.session('A', 1).state === 'ready');
+      }
       await page.evaluate(() => (dictation.reconcile(dictation.session("A",1))));
       assert.deepEqual(dataFrames(writes), []);
       assert.equal(await page.locator('#compose-text').inputValue(), 'alpha\nbeta');
@@ -454,7 +493,8 @@ for (const phase of ['preflight', 'encoder', 'enter']) {
       if (phase === 'preflight') api.releaseRead();
       if (phase === 'encoder') await page.evaluate(() => {window.encoderDone(); createDictationEncoder=window.realEncoder});
       if (phase === 'enter') await runEnter(page);
-      await page.waitForTimeout(180);
+      await page.waitForFunction(() => dictation.session('A', 1).state === 'recovery'
+        && !dictation.session('A', 1).busy);
       assert.deepEqual(wire(writes, 'A:0'), phase === 'enter' ? ['alpha\rbeta'] : []);
       assert.equal(api.jobs[0]!.outcome, null);
       assert.equal(await page.locator('#compose-text').inputValue(), 'alpha\nbeta');
@@ -532,6 +572,7 @@ for (const edit of ['human edit', '', '/uploaded/attachment ']) {
       await autoPreference(page, true); await closeCompose(page); await record(page);
       await page.locator('#compose-text').fill('intervening'); await page.locator('#compose-text').fill(edit);
       await autoReady(page, api);
+      await page.waitForFunction(() => dictation.session('A', 1).state === 'recovery');
       assert.deepEqual(dataFrames(writes), []); assert.equal(await page.locator('#compose-text').inputValue(), edit);
       assert.equal(await page.evaluate(() => (dictation.session("A",1).transcript)), 'alpha\nbeta');
       assert.equal(await page.evaluate(() => (dictation.session("A",1).state)), 'recovery');
@@ -547,6 +588,7 @@ for (const clean of [false, true]) {
       await typeNative(page, 'human');
       if (clean) {await page.keyboard.press('Enter'); await page.waitForFunction(() => !active.inputLease.dirty);}
       const before = wire(writes, 'A:0'); await autoReady(page, api);
+      await page.waitForFunction(() => dictation.session('A', 1).state === 'recovery');
       assert.deepEqual(wire(writes, 'A:0'), before);
       assert.equal(await page.evaluate(() => (dictation.session("A",1).text)), 'alpha\nbeta');
       assert.equal(await page.evaluate(() => (dictation.session("A",1).state)), 'recovery');
@@ -560,6 +602,8 @@ test('returning to A creates A:1 but automatic delivery still uses only original
     await autoPreference(page, true); await closeCompose(page); await record(page); await closeCompose(page);
     await select(page, 'B'); await select(page, 'A'); assert.equal(sockets.get('A')!.length, 2);
     await autoReady(page, api);
+    await page.waitForFunction(() => dictation.session('A', 1).state === 'idle');
+    await waitFor('automatic send on retained A', 7000, () => wire(writes, 'A:0').length === 2);
     assert.deepEqual(wire(writes, 'A:0'), ['alpha\rbeta', '\r']); assert.deepEqual(wire(writes, 'A:1'), []);
     assert.deepEqual(wire(writes, 'B:0'), []); assert.equal(api.jobs[0]!.outcome, 'submitted');
   });
@@ -574,6 +618,10 @@ for (const failure of ['disconnect', 'reincarnation', 'inventory', 'logout']) {
       if (failure === 'inventory') {api.inventory.management.state = 'unavailable'; await page.evaluate(() => (refresh()));}
       if (failure === 'logout') await page.route('**/api/transcribe/*', route => route.fulfill({status: 401, body: 'unauthorized'}));
       await autoReady(page, api);
+      if (failure === 'logout') await page.waitForFunction(() => !dictation.autoSend
+        && !dictation.session('A', 1).busy);
+      else await page.waitForFunction(() => dictation.session('A', 1).state === 'recovery'
+        && !dictation.session('A', 1).busy);
       assert.deepEqual(dataFrames(writes), []); assert.equal(api.jobs[0]!.outcome, null); assert.equal(api.uploads.length, 1);
       assert.equal(sockets.get('A')!.length, 1);
       if (failure !== 'logout') assert.equal(await page.evaluate(() => (dictation.session("A",1).text)), 'alpha\nbeta');
@@ -628,6 +676,7 @@ test('turning on during capture cannot arm it; revoked ready text remains manual
     // A test-owned dispatched UI change does not move the held key's focus.
     await page.evaluate(() => (document.querySelector("#dictation-auto-send").click()));
     await page.waitForTimeout(350); await page.keyboard.up('Space'); await autoReady(page, api);
+    await page.waitForFunction(() => dictation.session('A', 1).state === 'ready');
     assert.deepEqual(dataFrames(writes), []); assert.equal(api.jobs[0]!.state, 'ready');
     await autoPreference(page, false); await page.locator('#compose-send').click();
     await page.waitForFunction(() => dictation.session('A', 1).state === 'idle');
@@ -735,6 +784,8 @@ test('a draft entered during held settlement acknowledgement survives; duplicate
       retainDictationChannel=s=>{const ch=window.realRetain(s),deliver=ch.deliver;
         ch.deliver=(text,done,guard)=>deliver(text,r=>{done(r);done(r)},guard);return ch}});
     await autoPreference(page, true); await closeCompose(page); await record(page); await autoReady(page, api);
+    await page.waitForFunction(() => dictation.session('A', 1).outcome === 'submitted');
+    await waitFor('original paste and Enter before held settlement', 7000, () => wire(writes, 'A:0').length === 2);
     for (let i = 0; !release && i < 500; i++) await page.waitForTimeout(10);
     assert.ok(release); assert.equal(await page.evaluate(() => (dictation.session("A",1).outcome)), 'submitted');
     await page.locator('#compose-text').fill('new draft during ACK');

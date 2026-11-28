@@ -138,6 +138,8 @@ test('nonpersisted pagehide stays final; a later synthetic pageshow cannot reviv
 for (const final of ['dispose', 'logout']) {
   test(`${final} during synthetic cache suspension cannot resurrect sockets or dictation`, async () => {
     await harness(async (page, _api, sockets) => {
+      await page.evaluate(() => dictation.setAutoSend(true));
+      assert.equal(await page.evaluate(() => dictation.autoSend), true);
       await page.evaluate(async final => {
         window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
         if (final === 'dispose') (await localMesh).dispose();
