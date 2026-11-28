@@ -916,8 +916,9 @@ async def _carry_opencode_request(request, *, program, env):
         answer = await _accounts_program("carry-opencode", str(ACCOUNTS_FILE),
                                          request=request, program=program, env=env, timeout=CARRY_TIMEOUT)
     except AccountsUnavailable as exc:
-        if exc.code not in ("transfer_invalid_input", "profile-context-changed", "transfer_pending",
-                            "transfer_busy", "transfer_unsupported_state", "transfer_unsupported_version"):
+        if exc.code not in ("transfer_invalid_input", "profile-context-changed", "opencode-profile-busy",
+                            "transfer_pending", "transfer_busy", "transfer_unsupported_state",
+                            "transfer_unsupported_version"):
             raise AccountsUnavailable("OpenCode transfer could not be confirmed", "transfer_uncertain") from exc
         raise
 

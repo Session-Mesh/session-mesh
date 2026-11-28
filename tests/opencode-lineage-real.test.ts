@@ -521,7 +521,8 @@ asyncio.run(main())
     }
     throw new Error('fixture did not become idle');
   };
-  const runAdapter = (source: string, target: string, parentID: string, epoch: number, expectBusy = false) => {
+  const runAdapter = (source: string, target: string, parentID: string, epoch: number,
+    refusalCode?: 'carry_in_progress' | 'opencode-profile-busy') => {
     const env = {PATH: '/usr/bin:/bin', HOME: path.join(scratch, source, 'home'), TMPDIR: scratch};
     const request = {
       binary, conversation: parentID, epoch, from_account: source, home: env.HOME,
@@ -535,10 +536,10 @@ asyncio.run(main())
         cwd: work, env, timeout: 25_000, encoding: 'utf8',
         input: JSON.stringify({...request, source_revision: sourceRevision}),
       });
-    if (expectBusy) {
+    if (refusalCode) {
       const busy = run();
       assert.equal(busy.status, 1, busy.stderr);
-      assert.equal(JSON.parse(busy.stdout).code, 'carry_in_progress');
+      assert.equal(JSON.parse(busy.stdout).code, refusalCode);
       assert.deepEqual(fs.readdirSync(receipts), []);
       return parentID;
     }
@@ -573,14 +574,19 @@ asyncio.run(main())
     writeLineageProfiles(scratch);
     provider = await startFakeProvider();
     a = await server(binary!, path.join(scratch, 'a'), work, provider.port);
-    b = await server(binary!, path.join(scratch, 'b'), work, provider.port);
     const root = await api(a, 'POST', '/api/session', {location: {directory: work}});
     const initialID = root.id as string;
     await api(a, 'POST', `/api/session/${initialID}/prompt`,
       {text: 'CANARY_ROOT_USER [[execute: console.log("CANARY_ROOT_TOOL")]]'});
     const initial = await idle(a, initialID);
     assert.ok(initial.messages.some(message => JSON.stringify(message.content ?? null).includes('"status":"completed"')));
+    for (const role of ['config', 'data', 'state', 'cache', 'runtime']) {
+      fs.mkdirSync(path.join(scratch, 'b', role), {recursive: true, mode: 0o700});
+    }
+    runAdapter('a', 'b', initialID, 1, 'opencode-profile-busy');
     await a.close(); a = undefined;
+    b = await server(binary!, path.join(scratch, 'b'), work, provider.port);
+    runAdapter('a', 'b', initialID, 1, 'opencode-profile-busy');
     await b.close(); b = undefined;
     let original: BoundSession | undefined;
     let stopped: {ok: boolean; created: number} | undefined;
@@ -597,7 +603,7 @@ asyncio.run(main())
       const sourceIdentity = await sourceReport();
       assert.ok(sourceIdentity.process_pid > 0);
       assert.match(sourceIdentity.process_start, /^\d+$/);
-      runAdapter('a', 'b', initialID, 1, true);
+      runAdapter('a', 'b', initialID, 1, 'carry_in_progress');
       terminal.close(); terminal = undefined;
       await waitFor('legacy readback attachment retired', 5_000, async () => {
         const [session] = await ptyRequest(socket, {op: 'list'}) as {attached: number}[];

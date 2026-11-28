@@ -925,6 +925,7 @@ let fork_transfer ~request ~source ~target ~parent_native_id ~logical_id
       | Ok (200, response) ->
           Result.map_error (fun _ -> "transfer_uncertain")
             (required "data" response)
+      | Error "opencode-profile-busy" as refusal -> refusal
       | _ -> Error "transfer_uncertain"
     in
     let* native_id =
@@ -1254,7 +1255,7 @@ let with_server binary context f =
                   List.iter close [ input; error; writer ];
                   let* line = read_line output in
                   let* port = port_of_line line in
-                  f port password))))
+                  f pid port password))))
 
 let with_temp directory f =
   let path = Filename.temp_file ~temp_dir:directory "mesh-opencode-" ".tmp" in
@@ -1409,7 +1410,60 @@ let http context ~port ~password verb route body =
                                   with Yojson.Json_error _ ->
                                     Error "transfer_unavailable")))))))
 
-let with_native ~binary ~source ~target operation =
+let external_profiles_idle source target ignored =
+  let module P = Mesh_platform in
+  let identity path =
+    let info = Unix.stat path in
+    (info.Unix.st_dev, info.Unix.st_ino)
+  in
+  let roots = [ identity source.data; identity target.data ] in
+  let idle (process : P.process) =
+    let pid = process.pid in
+    if process.comm <> "opencode" || process.state = 'Z' || List.mem pid ignored
+    then true
+    else
+      match P.process_owner pid with
+      | Error P.Not_found -> true
+      | Error _ -> false
+      | Ok owner when owner <> Unix.geteuid () -> true
+      | Ok _ ->
+          try
+            let entries =
+              In_channel.with_open_bin (Printf.sprintf "/proc/%d/environ" pid)
+                In_channel.input_all
+              |> String.split_on_char '\000'
+            in
+            let value key =
+              let prefix = key ^ "=" in
+              List.find_map
+                (fun entry ->
+                  if String.starts_with ~prefix entry then
+                    Some (String.sub entry (String.length prefix)
+                            (String.length entry - String.length prefix))
+                  else None) entries
+            in
+            let root =
+              match value "XDG_DATA_HOME" with
+              | Some path when path <> "" -> path
+              | _ -> Filename.concat (Option.value ~default:"" (value "HOME")) ".local/share"
+            in
+            (match P.process pid with
+             | Error P.Not_found -> true
+             | Ok current when current.incarnation = process.incarnation ->
+                 entries <> [ "" ]
+                 && Option.value ~default:"" (value "OPENCODE_DB") = ""
+                 && not (Filename.is_relative root)
+                 && (try not (List.mem (identity root) roots)
+                     with Unix.Unix_error (Unix.ENOENT, _, _) -> true)
+             | _ -> false)
+          with Sys_error _ | Unix.Unix_error _ ->
+            P.process pid = Error P.Not_found
+  in
+  match P.scan () with
+  | Ok scan -> List.for_all idle scan.processes
+  | Error _ -> false
+
+let with_native ?(guard_profiles = false) ~binary ~source ~target operation =
   let attempted = ref false in
   try
     let executable = Unix.lstat binary in
@@ -1422,12 +1476,18 @@ let with_native ~binary ~source ~target operation =
       || not (disjoint source target)
       || source.location <> target.location
     then Error "transfer_invalid_input"
+    else if guard_profiles && not (external_profiles_idle source target []) then
+      Error "opencode-profile-busy"
     else
-      with_server binary source (fun source_port source_password ->
-          with_server binary target (fun target_port target_password ->
+      with_server binary source (fun source_pid source_port source_password ->
+          with_server binary target (fun target_pid target_port target_password ->
               let request context verb route body =
-                if verb = `Post then attempted := true;
-                try
+                if guard_profiles && verb = `Post
+                   && not (external_profiles_idle source target [ source_pid; target_pid ])
+                then Error (if !attempted then "transfer_uncertain" else "opencode-profile-busy")
+                else (
+                  if verb = `Post then attempted := true;
+                  try
                   if context == source then
                     http source ~port:source_port ~password:source_password
                       verb route body
@@ -1437,7 +1497,7 @@ let with_native ~binary ~source ~target operation =
                   else Error "transfer_invalid_input"
                 with
                 | Out_of_memory as exn -> raise exn
-                | _ -> Error "transfer_unavailable"
+                | _ -> Error "transfer_unavailable")
               in
                operation request))
   with
@@ -1453,6 +1513,6 @@ let run ~binary ~source ~target ~session_id =
 
 let run_fork ~binary ~source ~target ~parent_native_id ~logical_id ~epoch
     ~source_profile ~target_profile ~receipt_directory ~operation_id =
-  with_native ~binary ~source ~target (fun request ->
+  with_native ~guard_profiles:true ~binary ~source ~target (fun request ->
       fork_transfer ~request ~source ~target ~parent_native_id ~logical_id
         ~epoch ~source_profile ~target_profile ~receipt_directory ~operation_id)
