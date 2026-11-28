@@ -10,7 +10,7 @@ import {test as nodeTest} from 'node:test';
 import {chromium, type Browser, type BrowserContext, type CDPSession, type Page} from 'playwright-core';
 import {scratchHome, runServer, stopServer, removeScratch, REPO, type Mesh} from '../tests/mesh-server-lib.ts';
 import {request, waitFor} from '../tests/ptyhost-wire-lib.ts';
-import {chromiumLaunchOptions} from '../tests/helpers/browser-launch.ts';
+import {chromiumLaunchOptions, enableTouch} from '../tests/helpers/browser-launch.ts';
 import type {EditorObservation, EditorSnapshot, Submission} from './dictation-native-editor.ts';
 
 declare const active: any, inlineDictation: any, dictationInventoryReady: boolean, meshContext: any;
@@ -180,6 +180,7 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
       }
       if (url.pathname.endsWith('/settle')) settlements.push(req.postDataJSON());
     });
+    if (options.touch) await enableTouch(page);
     await page.goto(base + '/login'); await page.locator('input[name="token"]').fill(token());
     await Promise.all([page.waitForURL(base + '/'), page.getByRole('button').click()]);
     const preferenceKey = await page.evaluate(() => `${meshContext.storagePrefix}.dictation-auto-send`);

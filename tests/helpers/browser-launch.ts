@@ -11,7 +11,7 @@
 // takes precedence. On Linux it is the fixed environment (browserEnv) that sets the language: the
 // --lang switch alone does not change navigator.languages in a headless Chromium there (measured
 // under LANG=fr_FR); the switch is kept for the platforms where Chromium honours it.
-import type {LaunchOptions} from 'playwright-core';
+import type {LaunchOptions, Page} from 'playwright-core';
 
 /** The one budget for "the page is loaded and its first state arrived", shared by the browser tests. */
 export const READY_TIMEOUT_MS = 30_000;
@@ -30,4 +30,12 @@ export function browserEnv(base: NodeJS.ProcessEnv = process.env): Record<string
 export function chromiumLaunchOptions(executablePath: string, args: string[] = [],
   options: Pick<LaunchOptions, 'headless' | 'chromiumSandbox'> = {}): LaunchOptions {
   return {...options, executablePath, args: [...args, `--lang=${BROWSER_LOCALE}`], env: browserEnv()};
+}
+
+/** Apply touch to the final Chromium target before the application reads its input media. */
+export async function enableTouch(page: Page): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 1});
+  await page.waitForFunction(() => navigator.maxTouchPoints > 0
+    && matchMedia('(hover: none) and (pointer: coarse)').matches);
 }
