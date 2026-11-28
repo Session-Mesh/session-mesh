@@ -391,6 +391,12 @@ await fetch('/api/session-actions/HANDLE/recover-fence', {
 The server refuses a running switch or a replaced terminal. A refused or uncertain
 release needs further inspection; it is not permission to replay the switch.
 
+If a verified OpenCode target exited before its checkpoint could be repaired,
+inspect both account stores and use `{action: 'abandon_opencode_checkpoint'}`
+at the same endpoint. The server requires the original terminal and confirms
+that the recorded target process has exited. The fence is released and the
+checkpoint evidence is retained for inspection.
+
 ### Inspecting an interrupted legacy account switch
 
 An interrupted legacy switch leaves `.backend-profiles.legacy-switch` in the

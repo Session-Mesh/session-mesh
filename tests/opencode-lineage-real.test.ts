@@ -817,13 +817,14 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
   }
 });
 
-for (const scenario of ["round trip", "round trip phone", "agent request", "occupied target", "lost carry reply", "checkpoint write refusal", "stale checkpoint"] as const)
+for (const scenario of ["round trip", "round trip phone", "agent request", "occupied target", "lost carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint"] as const)
 test(`OpenCode account switch reaches the native PTY from the browser (${scenario})`,
   {timeout: 90_000}, async t => {
   const phone = scenario === "round trip phone";
   const occupied = scenario === "occupied target";
   const lostReply = scenario === "lost carry reply";
-  const checkpointFailure = scenario === "checkpoint write refusal";
+  const checkpointTargetExited = scenario === "checkpoint target exited";
+  const checkpointFailure = scenario === "checkpoint write refusal" || checkpointTargetExited;
   const staleCheckpoint = scenario === "stale checkpoint";
   const chrome = process.env.MESH_CHROMIUM;
   const hostBinary = nativeHost;
@@ -1020,7 +1021,24 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
             const [fenceFile] = fs.readdirSync(fences).filter(file => file.endsWith(".json"));
             assert.ok(fenceFile);
             const key = path.parse(fenceFile).name;
-            assert.ok(fs.existsSync(path.join(fences, key + ".checkpoint")));
+            const checkpointPath = path.join(fences, key + ".checkpoint");
+            assert.ok(fs.existsSync(checkpointPath));
+            if (checkpointTargetExited) {
+              const endpoint = `${mesh.base}/api/session-actions/sha256-${key}/recover-fence`;
+              const abandon = () => page.request.post(endpoint, {
+                headers: {Origin: mesh.base}, data: {action: "abandon_opencode_checkpoint"},
+              });
+              assert.equal((await abandon()).status(), 409, "a live target cannot be abandoned");
+              const checkpoint = JSON.parse(fs.readFileSync(checkpointPath, "utf8"));
+              const {agent} = await readSession();
+              assert.equal(checkpoint.peer.process_pid, agent.pid);
+              process.kill(agent.pid, "SIGTERM");
+              await waitFor("verified target process exits", 10_000, () => !fs.existsSync(`/proc/${agent.pid}`));
+              assert.equal((await abandon()).status(), 200, "owner can release after the verified process exits");
+              assert.deepEqual(fs.readdirSync(fences), [key + ".checkpoint"]);
+              assert.equal(fs.existsSync(path.join(mesh.confDir, "opencode-lineage")), false);
+              return null;
+            }
             const released = await page.request.post(`${mesh.base}/api/session-actions/sha256-${key}/recover-fence`, {
               headers: {Origin: mesh.base}, data: {action: "release_fence"},
             });
@@ -1056,6 +1074,10 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         return checkpoint;
       };
       const onTarget = await switchAccount("target");
+      if (checkpointTargetExited) {
+        assert.equal(onTarget, null);
+        return;
+      }
       if (occupied || staleCheckpoint) {
         assert.equal(onTarget, null);
         const after = await readSession();
