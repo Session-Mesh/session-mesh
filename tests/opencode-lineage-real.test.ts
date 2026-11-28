@@ -13,6 +13,7 @@ import {createConnection} from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
+import {stripVTControlCharacters} from 'node:util';
 import {chromium} from 'playwright-core';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
 import {runServer, startMesh} from './mesh-server-lib.ts';
@@ -943,7 +944,8 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       terminal = await attach(socket, "oc-switch");
       const readSession = async () => (await (await page.request.get(`${mesh.base}/api/sessions`)).json())
         .mesh.find((session: {id: string}) => session.id === "oc-switch");
-      await waitFor("OpenCode TUI router starts", 20_000, async () => {
+      await waitFor("OpenCode TUI router and selected model are ready", 30_000, async () => {
+        if (!stripVTControlCharacters(terminal!.output()).includes("Scripted fixture")) return false;
         const pid = (await readSession())?.agent?.pid;
         if (!Number.isSafeInteger(pid) || pid <= 0) return false;
         try {
