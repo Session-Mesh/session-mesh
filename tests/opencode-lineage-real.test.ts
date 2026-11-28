@@ -1110,6 +1110,14 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       const onTarget = await switchAccount("target");
       if (checkpointTargetExited) {
         assert.equal(onTarget, null);
+        const [rebound] = await ptyRequest(socket, {op: "list_bound"}) as typeof bound[];
+        const [currentShell] = await ptyRequest(socket, {op: "list"}) as {pid: number}[];
+        assert.equal(rebound.creation_receipt, bound.creation_receipt);
+        assert.equal(currentShell.pid, shell.pid);
+        terminal = await attach(socket, "oc-switch");
+        terminal.send("D", Buffer.from("printf 'RECOVERY_%s\\n' INPUT_OK\r"));
+        await waitFor("original PTY executes input after abandonment", 5000,
+          () => terminal!.output().includes("RECOVERY_INPUT_OK"));
         return;
       }
       if (occupied || staleCheckpoint) {
