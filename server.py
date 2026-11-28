@@ -1711,6 +1711,19 @@ async def _send_new(request):
         raise CreationUncertain(text=REPLY_NOT_UNDERSTOOD) from exc
 
 
+async def _prepare_codex_hook_trust(command):
+    flag = resumeargs.CODEX_HOOK_TRUST_BYPASS
+    if not command or flag not in command:
+        return command
+    words = shlex.split(command)
+    if not words or words[0] != "codex" or flag not in words:
+        return command
+    executable = await asyncio.to_thread(agentmcp.codex_hook_trust_executable, ptyhost.clean_env())
+    if executable:
+        return shlex.join([executable, *words[1:]])
+    return shlex.join([word for word in words if word != flag])
+
+
 async def new_session(base, cwd, command=None, agent=None, known_agent=None, keep=32, pi_runtime=None,
                       notice=None, vibe=None, opencode=None, exact=False, nonce=None, conversation=None,
                       account=None, account_env=None, account_revision=None, default_context_revision=None, fresh=False,
@@ -1760,6 +1773,8 @@ async def new_session(base, cwd, command=None, agent=None, known_agent=None, kee
         name = base
     else:
         name = await unique_name(base, keep)
+    if known_agent == "codex" and command:
+        command = await _prepare_codex_hook_trust(command)
     if known_agent == "pi" and command:
         runtime = pi_runtime or (await _pi_runtime(_profile_environ(context, "pi")) if context
                                  else await _pi_runtime())
@@ -1868,7 +1883,9 @@ async def _prepared_launch(known_agent, command, cwd, context=None):
     """(command, notice, vibe) of an agent launch prepared while the source still runs: everything that can
     fail is done here, before anything is stopped."""
     notice = vibe = None
-    if known_agent == "pi":
+    if known_agent == "codex":
+        command = await _prepare_codex_hook_trust(command)
+    elif known_agent == "pi":
         command = _pi_command(command, await _pi_runtime(_profile_environ(context, "pi") if context else None),
                               context["roots"]["history"] if context else None)
     elif known_agent == "opencode":
