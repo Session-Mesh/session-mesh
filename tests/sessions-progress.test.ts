@@ -125,7 +125,8 @@ describe('single-flight poller', () => {
     await clock.advance(1000);
     const state = poller.state();
     assert.deepEqual([state.failures, state.lastFailureKind, state.restartSuspected, state.inFlightSince], [1, 'timeout', false, null]);
-    assert.equal(statusLine({...input, poller: state})?.key, 'sessions.status.timeout');
+    assert.equal(statusLine({...input, poller: state}), null);
+    assert.notEqual(state.nextAttemptAt, null, 'retry remains automatic');
   });
 
   test('a short first recovery deadline does not truncate the next slow listing', async () => {
