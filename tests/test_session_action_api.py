@@ -801,12 +801,13 @@ async def test_opencode_target_waits_for_bound_composer(monkeypatch, tmp_path):
                         lambda *_: ({"MESH_OPENCODE_ROUTE_SOCKET": "/private/route.sock"}, identity))
     checkpoint_path = tmp_path / "fence.checkpoint"
     terminal = {"created": 2}
+    evidence = server._read_opencode_recovery_checkpoint(checkpoint_path, fence, terminal)
     monkeypatch.setattr(server.accountswitch, "read_opencode_route", lambda *_: ("ses_other", "idle"))
     with pytest.raises(ValueError, match="Target conversation changed"):
-        await server._recover_opencode_checkpoint(checkpoint_path, fence, terminal)
+        await server._recover_opencode_checkpoint(evidence, fence)
     assert commits == []
     monkeypatch.setattr(server.accountswitch, "read_opencode_route", lambda *_: ("ses_imported", "idle"))
-    await server._recover_opencode_checkpoint(checkpoint_path, fence, terminal)
+    await server._recover_opencode_checkpoint(evidence, fence)
     assert commits == [("receipt", transfer, "ses_imported")]
 
     write_started, release_write = threading.Event(), threading.Event()

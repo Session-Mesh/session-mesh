@@ -7247,14 +7247,33 @@ async def api_session_action_decision(request):
     return web.json_response({"request": _session_action_reply(finished)})
 
 
-async def _recover_opencode_checkpoint(path, fence, terminal):
+def _read_opencode_recovery_checkpoint(path, fence, terminal):
     try:
         raw = fsutil.read_bounded(path, 4096)
     except FileNotFoundError:
-        return
+        return None
     evidence = json.loads(raw)
     if evidence["fence_id"] != fence["fence_id"] or evidence["created"] != terminal["created"]:
         raise ValueError("Checkpoint belongs to another terminal incarnation")
+    return evidence
+
+
+def _assert_opencode_recovery_target_gone(evidence):
+    if sys.platform != "linux" or evidence is None:
+        raise ValueError("No verified OpenCode target")
+    pid = evidence["peer"]["process_pid"]
+    if type(pid) is not int or pid <= 0:
+        raise ValueError("Invalid OpenCode target PID")
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return
+    raise ValueError("OpenCode target may still be live")
+
+
+async def _recover_opencode_checkpoint(evidence, fence):
+    if evidence is None:
+        return
     transfer = evidence["transfer"]
     context = await _switch_profile_context(transfer["to_account"], "opencode", transfer["target_revision"])
     roots = tuple(map(tuple, evidence["roots"]))
@@ -7278,7 +7297,8 @@ async def api_session_action_recover_fence(request):
     """
     request_id = request.match_info["request_id"]
     body = await json_object(request)
-    if body != {"action": "release_fence"}:
+    abandon = body == {"action": "abandon_opencode_checkpoint"}
+    if not abandon and body != {"action": "release_fence"}:
         raise web.HTTPBadRequest(text="Explicit fence release required")
     orphan = re.fullmatch(r"sha256-([0-9a-f]{64})", request_id)
     tasks = request.app["session_action_tasks"]
@@ -7310,9 +7330,15 @@ async def api_session_action_recover_fence(request):
         raise web.HTTPConflict(text="Original terminal not found; fence was not released")
     checkpoint = path.with_suffix(".checkpoint")
     try:
-        await _recover_opencode_checkpoint(checkpoint, saved, matches[0])
+        evidence = _read_opencode_recovery_checkpoint(checkpoint, saved, matches[0])
+        if abandon:
+            _assert_opencode_recovery_target_gone(evidence)
+        else:
+            await _recover_opencode_checkpoint(evidence, saved)
     except (OSError, KeyError, ValueError, TypeError, AccountsUnavailable,
             accountswitch.UnboundDefault, web.HTTPException):
+        if abandon:
+            raise web.HTTPConflict(text="OpenCode target exit could not be confirmed; fence was not released") from None
         raise web.HTTPConflict(text="OpenCode target checkpoint could not be repaired; fence was not released") from None
     saved["created"] = matches[0]["created"]
     try:
@@ -7321,7 +7347,8 @@ async def api_session_action_recover_fence(request):
         if str(exc) == "Fence may already be released or held by another owner":
             raise web.HTTPConflict(text="Fence may already be released or held by another owner; inspect before another action") from None
         raise web.HTTPServiceUnavailable(text="Fence release could not be confirmed; inspect before another action") from None
-    checkpoint.unlink(missing_ok=True)
+    if not abandon:
+        checkpoint.unlink(missing_ok=True)
     path.unlink(missing_ok=True)
     return web.json_response({"ok": True}, headers={"Cache-Control": "no-store"})
 
