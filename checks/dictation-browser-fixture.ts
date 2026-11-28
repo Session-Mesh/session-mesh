@@ -9,7 +9,7 @@ import {readFile, realpath} from 'node:fs/promises';
 import {isAbsolute, relative, resolve} from 'node:path';
 import {test as nodeTest} from 'node:test';
 import {chromium, type Browser, type Page, type WebSocketRoute} from 'playwright-core';
-import {chromiumLaunchOptions} from '../tests/helpers/browser-launch.ts';
+import {chromiumLaunchOptions, enableTouch} from '../tests/helpers/browser-launch.ts';
 
 // Application script-scope bindings, resolved in the page (not Node).
 declare const active: any, dictation: any, dictationInventoryReady: boolean;
@@ -197,6 +197,7 @@ export async function harness(run: (page: Page, api: FakeDictationApi, sockets: 
         }
         sendReplay(ws, url.searchParams.get('replay_geometry') === '1' ? geometry : null);
       });
+      if (browserContext.hasTouch) await enableTouch(page);
       await setupMedia(page);
       await page.goto(`${base}/#A`);
       await page.evaluate(() => (MeshI18n.ready));
