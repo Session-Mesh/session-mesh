@@ -68,7 +68,8 @@ export class TerminalMesh {
       XDG_RUNTIME_DIR: this.runtime, XDG_CONFIG_HOME: path.join(this.home, '.config'),
       XDG_CACHE_HOME: path.join(this.home, '.cache'), MESH_CONF_DIR: this.confDir,
       MESH_CACHE_DIR: path.join(this.home, '.cache', 'session-mesh'), MESH_PORT: String(port),
-      MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD, ...this.extraEnv};
+      MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD, ...this.extraEnv,
+      MESH_TEST_INSTANCE: '1'};
     this.hostEnv = env;
     this.spawn(nativePtyhost(), env);
     await this.waitUntil('the PTY host', () => accepts({path: this.socketPath}));

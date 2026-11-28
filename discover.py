@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 
+import accountswitch
 import fsutil
 import meshpaths
 import resumeargs
@@ -1422,10 +1423,29 @@ HOSTS = {"terminator": "Terminator", "sshd-session": "SSH", "sshd": "SSH", "kitt
          "xterm": "xterm", "code": "VS Code", "zellij": "zellij"}
 
 
+def _test_terminal_parent(pid, procs, marked):
+    """Check the fixture host's ancestors when a harness uses a scrubbed environment."""
+    chain = set()
+    while pid > 1 and pid in procs and pid not in chain and pid not in marked:
+        chain.add(pid)
+        try:
+            env, _ = accountswitch.process_environment(pid, {"MESH_TEST_INSTANCE"})
+        except accountswitch.UnboundDefault:
+            env = {}
+        if env.get("MESH_TEST_INSTANCE") == "1":
+            marked[pid] = True
+            break
+        pid = procs[pid][2]
+    result = marked.get(pid, False)
+    marked.update(dict.fromkeys(chain, result))
+    return result
+
+
 def external_sessions(procs, exclude_parents=()):
     """Every terminal session on a /dev/pts tty that the mesh does not own:
     Terminator tabs, SSH logins, other emulators. One entry per session leader."""
     out = []
+    marked = {}
     for pid, st in procs.items():
         if st[4] != pid or st[2] in exclude_parents:
             continue
@@ -1434,6 +1454,8 @@ def external_sessions(procs, exclude_parents=()):
             continue
         parent = procs.get(st[2])
         pcomm = parent[0] if parent else "?"
+        if sys.platform == "linux" and pcomm == "mesh-ptyhost" and _test_terminal_parent(st[2], procs, marked):
+            continue
         host = HOSTS.get(pcomm)
         if not host:
             if st[0] in ("bash", "zsh", "fish", "sh") or session_agent(procs, pid):

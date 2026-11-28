@@ -421,6 +421,24 @@ def test_a_failed_snapshot_keeps_the_listing_in_progress(darwin, fake_host):
     assert discover.tty_of(200) == "/dev/pts/3"
 
 
+def test_external_listing_excludes_only_ptyhosts_in_marked_test_runs(monkeypatch):
+    monkeypatch.setattr(discover.sys, "platform", "linux")
+    monkeypatch.setattr(discover, "tty_of", lambda pid: f"/dev/pts/{pid}")
+    monkeypatch.setattr(discover, "describe", lambda _procs, _pid: {})
+    monkeypatch.setattr(discover.accountswitch, "process_environment", lambda pid, _keys: (
+        {"MESH_TEST_INSTANCE": "1"} if pid == 100 else {}, {}))
+    procs = {
+        100: ("node", "S", 1, 100, 1),
+        110: ("mesh-ptyhost", "S", 100, 110, 1),
+        120: ("bash", "S", 110, 120, 120),
+        210: ("mesh-ptyhost", "S", 1, 210, 1),
+        220: ("bash", "S", 210, 220, 220),
+        310: ("sshd", "S", 100, 310, 1),
+        320: ("bash", "S", 310, 320, 320),
+    }
+    assert [session["pid"] for session in discover.external_sessions(procs)] == [220, 320]
+
+
 def test_a_truncated_snapshot_adds_without_erasing(darwin, fake_host):
     moved = row(210, 200, 200, "vim", tpgid=210, argv=["vim"], cwd="/elsewhere")
     fake_host(in_turn({"complete": True, "processes": FACTS},
@@ -664,6 +682,16 @@ async def test_host_identity_is_none_without_a_host(darwin, fake_host):
 
 
 # ---------------------------------------------------------------- the real host
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux process environment discovery")
+async def test_real_fixture_host_is_hidden_from_external_discovery(daemon):
+    await daemon.new("fixture", command="sleep 600")
+    shell = next(session["pid"] for session in await daemon.request({"op": "list"}))
+    processes = discover.snapshot()
+    assert processes[shell][2] == daemon.pid
+    assert discover.tty_of(shell)
+    assert shell not in {session["pid"] for session in discover.external_sessions(processes)}
+
 
 async def test_the_real_host_agrees_with_proc(daemon, monkeypatch):
     """The non-Linux path, run on Linux against the built host, sees a session as /proc does."""
