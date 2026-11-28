@@ -249,12 +249,14 @@ async def test_restoring_a_claude_session_sends_exactly_the_resume_command(clien
     assert sessiontoken.verify(req["env"]["MESH_SESSION_TOKEN"], [{"name": "a", "meta": req["meta"]}]) == "a"
 
 
-async def test_restoring_a_codex_session_resumes_without_duplicating_the_subcommand(client, auth_cookie, fake_host, tmp_path):
+async def test_restoring_a_codex_session_resumes_without_duplicating_the_subcommand(client, auth_cookie, fake_host, tmp_path, monkeypatch):
+    executable = "/opt/codex/bin/codex"
+    monkeypatch.setattr(agentmcp, "codex_hook_trust_executable", lambda _env: executable)
     lose(tmp_path, mesh_item("c", tmp_path, 1.0, codex(argv=["codex", "resume", "oldid-1234", "--yolo", "-m", "gpt"])))
     status, body = await restore(client, auth_cookie, "c")
     assert status == 200 and body["results"]["c"]["ok"]
     [req] = fake_host.new_requests
-    assert shlex.split(req["command"]) == agentmcp.inject("codex", ["codex", "resume", SID2, *resumeargs.codex_args(["--yolo", "-m", "gpt"])])
+    assert shlex.split(req["command"]) == agentmcp.inject("codex", [executable, "resume", SID2, *resumeargs.codex_args(["--yolo", "-m", "gpt"])])
     assert shlex.split(req["command"]).count("resume") == 1 and req["meta"]["agent"] == "codex"
 
 
@@ -506,12 +508,14 @@ async def test_restoring_behind_an_unknown_wrapper_falls_back_to_the_bare_resume
     assert "claude-work" not in req["command"] and "pwned" not in req["command"]
 
 
-async def test_restoring_a_wrapped_codex_keeps_yolo(client, auth_cookie, fake_host, tmp_path):
+async def test_restoring_a_wrapped_codex_keeps_yolo(client, auth_cookie, fake_host, tmp_path, monkeypatch):
+    executable = "/opt/codex/bin/codex"
+    monkeypatch.setattr(agentmcp, "codex_hook_trust_executable", lambda _env: executable)
     argv = ["node", "/usr/lib/node_modules/@openai/codex/bin/codex.js", "--yolo", "resume", "oldid-1234"]
     lose(tmp_path, mesh_item("c", tmp_path, 1.0, codex(argv=argv)))
     await restore(client, auth_cookie, "c")
     [req] = fake_host.new_requests
-    assert shlex.split(req["command"]) == agentmcp.inject("codex", ["codex", "resume", SID2, *resumeargs.codex_args(["--yolo"])])
+    assert shlex.split(req["command"]) == agentmcp.inject("codex", [executable, "resume", SID2, *resumeargs.codex_args(["--yolo"])])
 
 
 def test_resume_in_the_mesh_reads_a_wrapped_external_agent():
