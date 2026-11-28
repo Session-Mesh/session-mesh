@@ -1,0 +1,9 @@
+(library
+ (name mesh_connector_registry)
+ (modules mesh_connector_registry)
+ (libraries yojson))
+
+(test
+ (name test_connector_registry)
+ (modules test_connector_registry)
+ (libraries mesh_connector_registry alcotest yojson))
