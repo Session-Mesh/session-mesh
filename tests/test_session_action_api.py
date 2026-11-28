@@ -1096,7 +1096,9 @@ async def test_native_uncertain_carry_never_attempts_source_or_target_start(monk
     async def stop(*_args, fence_state=None, **_kwargs):
         fence_state['stop_started'] = True
         return 2
-    async def helper(*_args, **_kwargs):
+    async def helper(command, *_args, **_kwargs):
+        if command == 'opencode-checkpoint':
+            return {'epoch': 1}
         if code is not None:
             raise server.AccountsUnavailable('missing helper reply', code)
         return {'lineage': {}}
@@ -1164,13 +1166,13 @@ async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
         assert (created, conversation) == (2, "ses_target")
         operations.append("ready")
 
-    def preflight(receipt, profile, conversation):
+    async def preflight(receipt, profile, conversation):
         assert (receipt, profile, conversation) == ("receipt", "source", "ses_source")
         operations.append("preflight")
         if failure == "lineage":
             raise server.AccountsUnavailable("lineage mismatch", "transfer_uncertain")
 
-    def checkpoint(receipt, transfer_request, conversation):
+    async def checkpoint(receipt, transfer_request, conversation):
         assert (receipt, transfer_request, conversation) == ("receipt", request, "ses_target")
         operations.append("checkpoint")
         if failure == "checkpoint":
