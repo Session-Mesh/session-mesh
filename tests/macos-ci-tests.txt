@@ -60,6 +60,7 @@ tests/direct-line.test.ts
 tests/direct-line-pending-paste.test.ts
 tests/dictation-check-chain.test.ts
 tests/dictation-inline-view.test.ts
+tests/dictation-lifecycle.test.ts
 tests/dictation-native-editor.test.ts
 tests/dictation-owner-signals.test.ts
 tests/dictation-python-compat.test.ts
