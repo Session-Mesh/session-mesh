@@ -812,12 +812,13 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
   }
 });
 
-for (const scenario of ["round trip", "round trip phone", "agent request", "occupied target", "lost carry reply"] as const)
+for (const scenario of ["round trip", "round trip phone", "agent request", "occupied target", "lost carry reply", "checkpoint write refusal"] as const)
 test(`OpenCode account switch reaches the native PTY from the browser (${scenario})`,
   {timeout: 90_000}, async t => {
   const phone = scenario === "round trip phone";
   const occupied = scenario === "occupied target";
   const lostReply = scenario === "lost carry reply";
+  const checkpointFailure = scenario === "checkpoint write refusal";
   const chrome = process.env.MESH_CHROMIUM;
   const hostBinary = process.env.MESH_OC_LINEAGE_PTYHOST;
   const profile = process.env.MESH_MESH_PROFILE_CMD;
@@ -875,6 +876,18 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         "server._accounts_program = lose_carry_reply",
         "",
       ].join("\n") : "") +
+      (checkpointFailure ? [
+        "original_save = server._save_opencode_epoch",
+        "failed = False",
+        "async def fail_first_checkpoint(*args):",
+        "    global failed",
+        "    if not failed:",
+        "        failed = True",
+        "        raise OSError('fixture checkpoint write refusal')",
+        "    await original_save(*args)",
+        "server._save_opencode_epoch = fail_first_checkpoint",
+        "",
+      ].join("\n") : "") +
       "server.web.run_app(server.make_app(), host=server.HOST, port=server.PORT, print=None)"])});
     try {
       const runtime = path.join(mesh.home, "run");
@@ -914,7 +927,10 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       terminal.close(); terminal = undefined;
       await waitFor("fixture attachment closes", 5000, async () =>
         (await ptyRequest(socket, {op: "list"}) as {attached: number}[])[0]?.attached === 0);
-      const [bound] = await ptyRequest(socket, {op: "list_bound"}) as {pid: number; creation_receipt: string}[];
+      const [bound] = await ptyRequest(socket, {op: "list_bound"}) as {creation_receipt: string}[];
+      assert.ok(bound.creation_receipt);
+      const [shell] = await ptyRequest(socket, {op: "list"}) as {pid: number}[];
+      assert.ok(shell.pid > 0);
       if (occupied) {
         const contender = await page.request.post(`${mesh.base}/api/new`, {
           headers: {Origin: mesh.base},
@@ -963,32 +979,50 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           const accepted = await response;
           assert.equal(accepted.status(), 202, await accepted.text());
           const {request: receipt} = await accepted.json();
+          const repair = checkpointFailure && account === "target";
           await waitFor("operator transfer completed", 20_000, async () => {
             const response = await page.request.get(`${mesh.base}/api/session-actions/operator/switch/${receipt.id}`);
             assert.equal(response.status(), 200, await response.text());
             const {request: current} = await response.json();
             assert.notEqual(current.state, "execution_unknown", JSON.stringify(current));
             if (current.state === "failed") {
-              assert.ok(occupied || lostReply, JSON.stringify(current));
-              if (lostReply) {
+              assert.ok(occupied || lostReply || repair, JSON.stringify(current));
+              if (lostReply || repair) {
                 assert.equal(current.result.code, "switch_fence_recovery");
-                assert.equal(current.result.target_copy_uncertain, true);
+                assert.equal(current.result.target_copy_uncertain, lostReply);
                 assert.equal(current.result.retryable, false);
               } else {
                 assert.match(current.result.error, /target OpenCode profile is in use/);
               }
             }
-            return current.state === (occupied || lostReply ? "failed" : "completed");
+            return current.state === (occupied || lostReply || repair ? "failed" : "completed");
           });
           if (occupied || lostReply) return null;
-          await dialog.locator("[data-switch-status]").getByText(/Account change completed/i).waitFor();
+          if (repair) {
+            assert.equal(fs.existsSync(path.join(mesh.confDir, "opencode-lineage")), false);
+            const fences = path.join(mesh.confDir, "switch-fences");
+            const [fenceFile] = fs.readdirSync(fences).filter(file => file.endsWith(".json"));
+            assert.ok(fenceFile);
+            const key = path.parse(fenceFile).name;
+            assert.ok(fs.existsSync(path.join(fences, key + ".checkpoint")));
+            const released = await page.request.post(`${mesh.base}/api/session-actions/sha256-${key}/recover-fence`, {
+              headers: {Origin: mesh.base}, data: {action: "release_fence"},
+            });
+            assert.equal(released.status(), 200, await released.text());
+            assert.deepEqual(fs.readdirSync(fences), []);
+            const receipts = fs.readdirSync(path.join(mesh.confDir, "opencode-transfer-receipts"));
+            assert.equal(receipts.filter(file => file.endsWith("-imported")).length, 1);
+          } else {
+            await dialog.locator("[data-switch-status]").getByText(/Account change completed/i).waitFor();
+          }
           await dialog.locator("[data-switch-cancel]").click();
           await dialog.waitFor({state: "hidden"});
         }
         const after = await readSession();
         assert.equal(after.account, account);
         const [rebound] = await ptyRequest(socket, {op: "list_bound"}) as typeof bound[];
-        assert.equal(rebound.pid, bound.pid);
+        const [currentShell] = await ptyRequest(socket, {op: "list"}) as {pid: number}[];
+        assert.equal(currentShell.pid, shell.pid);
         assert.equal(rebound.creation_receipt, bound.creation_receipt);
         const [file] = fs.readdirSync(path.join(mesh.confDir, "opencode-lineage"));
         const checkpoint = JSON.parse(fs.readFileSync(path.join(mesh.confDir, "opencode-lineage", file!), "utf8")) as
