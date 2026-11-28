@@ -6122,7 +6122,7 @@ function startInventory(context, cacheResume = false) {
 
 // "Where are we": the status line above the list (static/sessions-status.ts, status-line-view.ts).
 const statusTime = (at) => new Date(at).toLocaleTimeString(MeshI18n.locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const sessionsStatus = Progress.createStatusView({ box: $("#sessions-status"), translate: t, onRetry: () => void refresh(),
+const sessionsStatus = Progress.createStatusView({ box: $("#sessions-status"), translate: t,
   now: () => Date.now(), timers: window, read: (now) => {
     if (!inventoryPoller) return { line: null, ticking: false };
     const poller = inventoryPoller.state();

@@ -1491,8 +1491,6 @@ body.projecting #btn-new { background: #c5b1f4; border-color: #c5b1f4; color: #1
 .sessions-status-detail { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .sessions-status[data-tone="warn"] .sessions-status-text { color: var(--wait); }
 .sessions-status[data-tone="bad"] .sessions-status-text { color: var(--danger); font-weight: 600; }
-.sessions-status-retry { flex: none; margin-left: auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--fg); font: inherit; cursor: pointer; }
-.sessions-status-retry[hidden] { display: none; }
 .dot.pending { background: none; border: 1.5px dotted var(--mute); box-sizing: border-box; animation: pulse 1.4s infinite; }
 .row-state { font-size: 10.5px; padding: 0 4px; margin-right: 4px; border-radius: 4px; border: 1px solid var(--line); }
 .row-state.error, .row-state.unreachable { border-color: var(--wait); color: var(--wait); }
