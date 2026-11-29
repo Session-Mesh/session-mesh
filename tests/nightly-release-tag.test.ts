@@ -48,6 +48,19 @@ describe('the tag job of release.yml, run with a recording gh', () => {
       assert.equal(name({GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF_NAME: 'v0.2.0-nightly.2026111'}).outputs, dry);
       assert.equal(name({GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF_NAME: NIGHTLY, GITHUB_REF_TYPE: 'branch'}).outputs, dry);
     });
+
+    test('publishes a manual run on a forced, numbered nightly tag, and only of the exact form', () => {
+      for (const tag of [`${NIGHTLY}.2`, `${NIGHTLY}.10`, `${NIGHTLY}.99`]) {
+        assert.equal(name({GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF_NAME: tag}).outputs, `tag=${tag}\npublish=true\n`, tag);
+      }
+      const dry = `tag=v0.0.0-dryrun.${SHA.slice(0, 12)}\npublish=false\n`;
+      for (const tag of [`${NIGHTLY}.1`, `${NIGHTLY}.02`, `${NIGHTLY}.100`, `${NIGHTLY}.2.3`, `${NIGHTLY}.`, `${NIGHTLY}.x`]) {
+        assert.equal(name({GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF_NAME: tag}).outputs, dry, tag);
+      }
+      const pushed = name({GITHUB_EVENT_NAME: 'push', GITHUB_REF_NAME: `${NIGHTLY}.2`});
+      assert.equal(pushed.status, 1);
+      assert.match(pushed.output, /contains -nightly: nightly pre-releases are published by nightly\.yml, never from a push/);
+    });
   });
 
   describe('the notes of a nightly', () => {
@@ -86,7 +99,7 @@ describe('the tag job of release.yml, run with a recording gh', () => {
       git(work, 'checkout', 'main');
       git(work, 'commit', '--allow-empty', '-m', 'c2');
       commits.c2 = git(work, 'rev-parse', 'HEAD');
-      for (const [tag, commit] of [['v0.2.0-nightly.20261101', 'c1'], ['v0.2.0-nightly.20261102', 'c2'], ['v0.2.0-nightly.20261103', 'r1'], ['v0.2.1', 'r1'], ['v0.3.0', 'c1']]) {
+      for (const [tag, commit] of [['v0.2.0-nightly.20261101', 'c1'], ['v0.2.0-nightly.20261102', 'c2'], ['v0.2.0-nightly.20261103', 'r1'], ['v0.2.0-nightly.20261102.2', 'c2'], ['v0.2.0-nightly.20261103.2', 'r1'], ['v0.2.1', 'r1'], ['v0.3.0', 'c1']]) {
         git(work, 'tag', '-a', tag, commits[commit], '-m', tag);
       }
       git(work, 'push', 'origin', 'main', 'release/latest', '--tags');
@@ -101,12 +114,15 @@ describe('the tag job of release.yml, run with a recording gh', () => {
     test('accepts a nightly on main\'s head or on an ancestor of main', () => {
       assert.equal(check('v0.2.0-nightly.20261102', 'c2').status, 0);
       assert.equal(check('v0.2.0-nightly.20261101', 'c1').status, 0);
+      assert.equal(check('v0.2.0-nightly.20261102.2', 'c2').status, 0);
     });
 
     test('refuses a nightly on a commit that is only on release/latest', () => {
-      const result = check('v0.2.0-nightly.20261103', 'r1');
-      assert.equal(result.status, 1);
-      assert.match(result.output, /is not on main: a nightly is a build of main/);
+      for (const tag of ['v0.2.0-nightly.20261103', 'v0.2.0-nightly.20261103.2']) {
+        const result = check(tag, 'r1');
+        assert.equal(result.status, 1, tag);
+        assert.match(result.output, /is not on main: a nightly is a build of main/, tag);
+      }
     });
 
     test('still accepts a stable tag on release/latest or on main, and refuses a tag that names another commit', () => {

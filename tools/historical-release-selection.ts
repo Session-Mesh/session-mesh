@@ -28,10 +28,12 @@ export function selectHistoricalReleases(releases: readonly Release[]): {stable:
   }).filter(row => row.version.every(Number.isSafeInteger));
   stable.sort((a, b) => (b.version[0]! - a.version[0]!) || (b.version[1]! - a.version[1]!) || (b.version[2]! - a.version[2]!));
   const nightlies = releases.flatMap(release => {
-    const m = /^v(\d+)\.(\d+)\.(\d+)-nightly\.(\d{8})$/.exec(release.tag_name);
-    return !release.draft && release.prerelease && m ? [{release, version: m.slice(1).map(Number)}] : [];
+    // A forced second, third, ... nightly of a date carries its number N after the date (2 to 99);
+    // the bare tag is number 1 of its date.
+    const m = /^v(\d+)\.(\d+)\.(\d+)-nightly\.(\d{8})(?:\.([2-9]|[1-9]\d))?$/.exec(release.tag_name);
+    return !release.draft && release.prerelease && m ? [{release, version: [...m.slice(1, 5), m[5] ?? '1'].map(Number)}] : [];
   }).filter(row => row.version.every(Number.isSafeInteger));
-  nightlies.sort((a, b) => (b.version[3]! - a.version[3]!) || (b.version[0]! - a.version[0]!) ||
+  nightlies.sort((a, b) => (b.version[3]! - a.version[3]!) || (b.version[4]! - a.version[4]!) || (b.version[0]! - a.version[0]!) ||
     (b.version[1]! - a.version[1]!) || (b.version[2]! - a.version[2]!));
   if (!stable[0] || !nightlies[0]) throw new Error('both a stable release and a nightly are required');
   return {stable: selected(stable[0].release), nightly: selected(nightlies[0].release)};
