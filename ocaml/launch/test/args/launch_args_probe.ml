@@ -41,7 +41,7 @@ let run install fs case =
           sid
       with
       | Ok argv -> J.Object [ ("ok", words (Launch_argv.render argv)) ]
-      | Error (Launch_resume.Refused _ as e) ->
+      | Error ((Launch_resume.Refused _ | Strict_json _) as e) ->
           J.Object [ ("refused", J.String (Launch_resume.message e)) ]
       | Error (Launch_resume.Home_unknown as e) ->
           J.Object
@@ -50,7 +50,9 @@ let run install fs case =
   | "claude_args" -> (
       match Launch_resume.claude_args install fs (strs (field "args" case)) with
       | Ok a -> words (Launch_argv.render a)
-      | Error e ->
+      | Error (Launch_resume.Strict_json _ as e) ->
+          J.Object [ ("refused", J.String (Launch_resume.message e)) ]
+      | Error ((Launch_resume.Refused _ | Home_unknown) as e) ->
           J.Object
             [ ("error", J.String ("RuntimeError: " ^ Launch_resume.message e)) ]
       )

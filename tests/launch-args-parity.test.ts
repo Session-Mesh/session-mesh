@@ -17,8 +17,9 @@
 // probe ocaml/launch/test/args/launch_args_probe.exe (built by `dune build`); the test is skipped without it.
 //
 // Known divergences are asserted, not ignored:
-// - strict JSON: a Claude settings value Python's json.loads accepts and the OCaml decoder refuses (duplicate
-//   key, integer beyond 63 bits, 1e400, NaN, lone surrogate) is left untouched by OCaml, with no Mesh hook;
+// - strict JSON: a Claude settings value or a Copilot board configuration that Python's json.loads accepts and
+//   the OCaml decoder refuses (duplicate key, integer beyond 63 bits, 1e400, NaN, Infinity, lone surrogate) is
+//   refused by OCaml, where Python merges or removes it: never kept untouched;
 // - a profile argument holding U+007F: Mesh_resume_profile refuses it (its fingerprint escapes DEL);
 // - limit cases (an integer beyond 63 bits or deep nesting in a Codex -c value): OCaml may refuse where Python
 //   resumes, never the reverse.
@@ -422,7 +423,10 @@ function makeGen(seed: number, tables: Tables, extra: string[][]) {
       '--permission-mode', '-c', '--config', '--session-id', '--continue', '--resume', '-r', '--fork-session', '--session',
       '--session-dir', '--fork', '--session-file', '--conversation', '--connect', '--model', '-m', '--zz'];
     const values = ['never', 'danger-full-access', 'bypassPermissions', 'approval_policy=never', ' "approval_policy" = "never" ',
-      "sandbox_mode='danger-full-access'", 'sandbox=read-only', 'ask_for_approval=never', 'model=o3', 'x', '', '-x',
+      "sandbox_mode='danger-full-access'", 'sandbox=read-only', 'sandbox=danger-full-access', ' "sandbox" = "danger-full-access" ',
+      "sandbox='danger-full-access'", 'sandbox_mode=danger-full-access', 'sandbox_mode=read-only', 'sandbox=workspace-write',
+      'approval_policy="on-request"', "ask_for_approval='never'", 'sandbox=danger-full-access ',
+      'ask_for_approval=never', 'model=o3', 'x', '', '-x',
       'resume', 'exec', 'session', 'export', 'on-request', 'é'];
     const out: string[] = [];
     for (let n = Math.floor(r() * 6); n > 0; n--) {
@@ -570,9 +574,17 @@ function cases(tables: Tables, extra: string[][], named: Record<string, string[]
     add({op: 'profile', kind: 'claude', savedArgv: ['claude', '--model', word], conversationId: SID}, 'del');
     add({op: 'profile', kind: 'codex', savedArgv: ['codex', '-m', word], conversationId: SID}, 'del');
   }
-  // Values Python's json.loads accepts and the strict decoder refuses: no Mesh hook, the words untouched.
-  for (const value of ['{"a":1,"a":2}', '{"n":12345678901234567890}', '{"n":1e400}', '{"n":NaN}', '{"s":"\\ud800"}']) {
+  // Values Python's json.loads accepts and the strict decoder refuses: OCaml refuses the command.
+  for (const value of ['{"a":1,"a":2}', '{"n":12345678901234567890}', '{"n":1e400}', '{"n":NaN}', ' {"n":-Infinity}',
+    '{"s":"\\ud800"}', '{"n":4611686018427387904}']) {
     add({op: 'claude_args', args: ['--model', 'opus', '--settings', value]}, 'strict');
+    add({op: 'resume', kind: 'claude', argv: ['claude', '--settings', value], sid: SID}, 'strict');
+  }
+  for (const value of ['{"mcpServers":{"mesh-board":{"command":"/a/bin/mesh-board-mcp"},"mesh-board":{"command":"/other/bin/mesh-board-mcp","env":{"MESH_PORT":"9999"}}}}',
+    '{"mcpServers":{"mesh-work":{"command":"/a/bin/work-mcp","n":4611686018427387904}}}', ' {"mcpServers":{"mesh-board":{"t":NaN}}}',
+    '{"mcpServers":{"mesh-board":{"t":Infinity}}}', '{"mcpServers":{"mesh-board":{"s":"\\ud800"}}}', '{"mcpServers":{"mesh-board":{"n":1e400}}}']) {
+    add({op: 'resume', kind: 'copilot', argv: ['copilot', '--additional-mcp-config', value], sid: SID}, 'strict');
+    add({op: 'resume', kind: 'copilot', argv: ['copilot', `--additional-mcp-config=${value}`, '--deny-tool', 'shell'], sid: SID}, 'strict');
   }
   return {cases: out, tags};
 }
@@ -605,7 +617,8 @@ test('resumeargs and launchplan: the OCaml port answers byte for byte as Python'
       const p = JSON.parse(py[i]);
       const m = JSON.parse(ml[i]);
       if (tags[i] === 'strict') {
-        assert.deepEqual(m, [...(c as {args: string[]}).args], `strict JSON must leave the words untouched: ${ml[i]}`);
+        assert.ok(m && typeof m === 'object' && !Array.isArray(m) && typeof m.refused === 'string',
+          `strict JSON must refuse: ${ml[i]}`);
         counts.strict_divergence = (counts.strict_divergence || 0) + 1;
         return;
       }
