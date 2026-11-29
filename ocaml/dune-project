@@ -27,7 +27,11 @@
   (mcp-kit
    (> 0.2.0))
   cohttp
-  ; The web-server design spike (web_spike/) only, not a runtime dependency.
+  ; The front server (web/, mesh-web), the websocket libraries and the design
+  ; spike. Still :with-test: mesh-web, opt-in and started by nothing, is built
+  ; and installed only where cohttp-eio is (scripts/bootstrap.sh installs the
+  ; test dependencies, so a development switch has it). It becomes a runtime
+  ; dependency when an install starts mesh-web.
   (cohttp-eio
    (and
     :with-test

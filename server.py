@@ -9717,11 +9717,15 @@ def make_app(*, session_request_path=None):
 
 def front_socket():
     """The listening Unix socket for the front: <runtime dir>/session-mesh/web-<port>.sock, mode 0600 from
-    its creation, in a directory owned by this user and closed to others. A socket a live server
-    answers on is never replaced."""
+    its creation, in a directory owned by this user and closed to others. An exclusive lock on
+    web-<port>.lock, held while the server runs, makes the check, the removal of a stale socket and
+    the bind one step: a second server for the same port stops before touching the live socket."""
     import socket
     directory = ptyhost.SOCK.parent
     path = directory / f"web-{PORT}.sock"
+    limit = 103 if sys.platform == "darwin" else 107     # sun_path, its NUL excluded
+    if len(os.fsencode(path)) > limit:
+        raise SystemExit(f"session-mesh: the socket path {path} is over {limit} bytes; set a shorter MESH_RUNTIME_DIR")
     try:
         os.mkdir(directory, 0o700)
     except FileExistsError:
@@ -9729,6 +9733,12 @@ def front_socket():
     info = os.lstat(directory)
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
         raise SystemExit(f"session-mesh: {directory} must be a directory of this user closed to others")
+    global FRONT_LOCK
+    FRONT_LOCK = os.open(directory / f"web-{PORT}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(FRONT_LOCK, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise SystemExit(f"session-mesh: another server holds {directory}/web-{PORT}.lock") from None
     try:
         existing = os.lstat(path)
     except FileNotFoundError:
@@ -9736,13 +9746,7 @@ def front_socket():
     if existing is not None:
         if not stat.S_ISSOCK(existing.st_mode):
             raise SystemExit(f"session-mesh: {path} exists and is not a socket")
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
-            try:
-                probe.connect(str(path))
-            except OSError:
-                os.unlink(path)
-            else:
-                raise SystemExit(f"session-mesh: a server already listens on {path}")
+        os.unlink(path)     # under the lock: no live server of this port owns it
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     mask = os.umask(0o177)
     try:

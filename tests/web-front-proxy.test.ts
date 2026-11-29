@@ -104,8 +104,21 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       const head = b.connections[0]!.data.toString('latin1');
       assert.equal(head.split('\r\n')[0], 'GET /api/se%73sions?a=1&b=%20 HTTP/1.1');
       assert.deepEqual(headFields(head.slice(0, head.indexOf('\r\n\r\n'))), [
-        ['Authorization', `Bearer ${TOKEN}`], ['Host', 'mesh.test'], ['X-One', '1'], ['X-Forwarded-Proto', 'https'], ['X-Forwarded-Host', 'mesh.test'],
+        // a name listed in Connection still reaches server.py: it decides on the same fields as the front
+        ['Authorization', `Bearer ${TOKEN}`], ['Host', 'mesh.test'], ['X-One', '1'], ['X-Drop', 'secret'],
+        ['X-Forwarded-Proto', 'https'], ['X-Forwarded-Host', 'mesh.test'],
         ['Cookie', 'a=1'], ['Cookie', 'b=2'], ['X-Two', '2'], ['Connection', 'close']]);
+    });
+
+    await t.test('security fields named in Connection are never removed', {timeout: 10_000}, async () => {
+      fresh();
+      b.script = socket => socket.end(reply('ok'));
+      const request = auth('POST /api/stat HTTP/1.1\r\nHost: mesh.test\r\nConnection: origin, sec-fetch-site, cookie, host, authorization\r\n'
+        + 'Origin: http://mesh.test\r\nSec-Fetch-Site: same-origin\r\nCookie: c=1\r\nContent-Length: 0\r\n\r\n');
+      await exchange(port, request, {quiet: 500});
+      const head = b.connections[0]!.data.toString('latin1');
+      const names = headFields(head.slice(0, head.indexOf('\r\n\r\n'))).map(([n]) => n.toLowerCase());
+      for (const name of ['origin', 'sec-fetch-site', 'cookie', 'host', 'authorization']) assert.ok(names.includes(name), `${name} in ${head}`);
     });
 
     await t.test('request bodies: length kept, chunked re-chunked, bytes identical', async () => {
@@ -123,6 +136,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       await exchange(port, auth('POST /api/stat HTTP/1.1\r\nHost: h\r\nContent-Length: 11\r\n\r\nhello world'), {quiet: 500});
       const fixed = b.connections[0]!.data.toString('latin1');
       assert.match(fixed, /\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhello world$/);
+      assert.equal(fixed.match(/content-length:/gi)?.length, 1, 'one Content-Length');
       fresh();
       await exchange(port, auth('POST /api/stat HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\nX-Trailer: t\r\n\r\n'), {quiet: 500});
       const chunked = b.connections[0]!.data.toString('latin1');
@@ -141,6 +155,35 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       const sent = b.connections[0]!.data.toString('latin1');
       assert.ok(!sent.includes('\r\n0\r\n\r\n'), sent);
       assert.equal(b.connections[0]!.closed, true, 'the backend connection is ended');
+    });
+
+    await t.test('a malformed chunked body: 400, and the backend never sees its end', {timeout: 10_000}, async () => {
+      fresh();
+      b.script = () => {};
+      const {data, closed} = await exchange(port, auth('POST /api/stat HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nhello\r\n0\r\n\r\n'), {quiet: 1000});
+      assert.equal(parseResponse(data).status, 400);
+      assert.equal(closed, true);
+      await sleep(200);
+      assert.ok(!b.connections[0]!.data.toString('latin1').includes('\r\n0\r\n\r\n'));
+    });
+
+    await t.test('Expect: 100-continue is answered before the body is read', {timeout: 10_000}, async () => {
+      fresh();
+      b.script = (socket, head, received) => {
+        const wait = setInterval(() => {
+          if (received().length >= received().indexOf('\r\n\r\n') + 4 + 2) { clearInterval(wait); socket.end('HTTP/1.1 100 Continue\r\n\r\n' + reply('done')); }
+        }, 10);
+      };
+      const seen = await new Promise<string>((resolve, reject) => {
+        const s = net.connect({host: '127.0.0.1', port}, () =>
+          s.write(auth('POST /api/stat HTTP/1.1\r\nHost: h\r\nExpect: 100-continue\r\nContent-Length: 2\r\nConnection: close\r\n\r\n')));
+        let got = '';
+        s.on('data', c => { got += c; if (got === 'HTTP/1.1 100 Continue\r\n\r\n') s.write('{}'); });
+        s.on('end', () => resolve(got));
+        s.on('error', reject);
+      });
+      assert.ok(seen.startsWith('HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n'), seen);
+      assert.equal(seen.split('100 Continue').length, 2, 'one interim response');
     });
 
     await t.test('desync attempts are refused before the backend', async () => {
@@ -198,6 +241,11 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       const chunked = await exchange(port, auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n'), {quiet: 1500});
       assert.equal(chunked.closed, true);
       assert.throws(() => parseResponse(chunked.data), /truncated chunked body/);
+      // a chunk not followed by its CRLF is a broken body, never relayed as complete
+      b.script = socket => socket.end('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7\r\npartialXX\r\n0\r\n\r\n');
+      const unframed = await exchange(port, auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n'), {quiet: 1500});
+      assert.equal(unframed.closed, true);
+      assert.throws(() => parseResponse(unframed.data), /truncated chunked body/);
     });
 
     await t.test('interim responses are skipped; HEAD and 304 have no body; HTTP/1.0 gets a close-delimited body', async () => {
@@ -242,8 +290,9 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       assert.match(result, /^HTTP\/1\.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n/);
       assert.ok(result.endsWith('\r\n\r\nearlylate'));
       const head = b.connections[0]!.data.toString('latin1');
-      assert.match(head, /\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n/);
-      assert.doesNotMatch(head, /Connection: close/);
+      assert.match(head, /\r\nUpgrade: websocket\r\n/);
+      assert.match(head, /\r\nConnection: upgrade, close\r\n\r\n/);
+      assert.equal(head.match(/\r\nconnection:/gi)?.length, 1, 'one Connection field');
     });
 
     await t.test('a client that leaves ends the backend connection', async () => {
@@ -291,21 +340,29 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       if (linux) assert.ok(peak - before < 16 * 1024 * 1024, `the front grew by ${peak - before} bytes while the reader paused`);
     });
 
-    await t.test('many idle connections: the front keeps serving after they go', async () => {
+    await t.test('idle connections do not starve a new request', {timeout: 30_000}, async () => {
       fresh();
       b.script = socket => socket.end(reply('ok'));
       const idle: net.Socket[] = [];
-      for (let i = 0; i < 300; i += 1) {
-        const s = net.connect({host: '127.0.0.1', port});
+      const open = (first?: string): net.Socket => {
+        const s = net.connect({host: '127.0.0.1', port}, () => { if (first) s.write(first); });
         s.on('error', () => {});
+        s.on('data', () => {});
         idle.push(s);
-      }
-      await sleep(500);
+        return s;
+      };
+      // 300 bare connections, and 300 that sent one request and then stayed idle on keep-alive
+      for (let i = 0; i < 300; i += 1) open();
+      for (let i = 0; i < 300; i += 1) open(auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n'));
+      await sleep(1000);
+      const started = Date.now();
+      const {data} = await exchange(port, auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n'), {quiet: 10_000});
+      const waited = Date.now() - started;
+      assert.equal(parseResponse(data).status, 200);
+      assert.ok(waited < 2000, `a new request waited ${waited} ms behind 600 idle connections`);
       for (const s of idle) s.destroy();
       await sleep(300);
       assert.equal(await accepts(port), true);
-      const {data} = await exchange(port, auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n'), {quiet: 500});
-      assert.equal(parseResponse(data).status, 200);
       assert.equal(front!.child.exitCode, null);
     });
   } finally {

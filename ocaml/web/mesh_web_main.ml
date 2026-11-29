@@ -92,6 +92,22 @@ let () =
             | Front_auth.Static path ->
                 Static_files.serve ~fs ~root:static request ~path)
       in
+      (* Before admission nobody is known: an unauthenticated peer must not
+         hold the connections. Each connection may hold three descriptors
+         (client, backend or PTY host, a file), so the cap follows the
+         descriptor limit, raised to its hard bound; the head is due within
+         10 s and an idle keep-alive connection ends after 15 s (aiohttp: no
+         head bound, 75 s). Shared by every listening address. *)
+      let nofile = File_stat.raise_nofile () in
+      let limits =
+        {
+          Ws_http.default_limits with
+          max_connections =
+            max 64 ((nofile - 64) / (3 * List.length sockets));
+          head_timeout = 10.;
+          keep_alive_timeout = 15.;
+        }
+      in
       (* SIGTERM: close every terminal socket with 1012, as close_sockets does,
          then stop. *)
       let stopping = Eio.Condition.create () in
@@ -106,7 +122,7 @@ let () =
         (fun () ->
           Eio.Fiber.List.iter
             (fun socket ->
-              Ws_http.run ~clock
+              Ws_http.run ~clock ~limits
                 ~on_error:(fun exn ->
                   prerr_endline ("mesh-web: " ^ Printexc.to_string exn))
                 socket handler)

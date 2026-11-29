@@ -58,6 +58,7 @@ function variants(token: string): Variant[] {
     {name: 'live session token on a write the token may not call', headers: `Authorization: MeshSession ${live}\r\n`,
       when: r => writes(r) && (r.auth === 'owner' || r.auth === 'owner_browser')},
     {name: 'bearer, foreign origin', headers: `Authorization: Bearer ${token}\r\nOrigin: http://evil.test\r\n`, when: r => writes(r) && r.auth !== 'public'},
+    {name: 'bearer, foreign origin named in Connection', headers: `Authorization: Bearer ${token}\r\nOrigin: http://evil.test\r\nConnection: origin\r\n`, when: r => writes(r) && r.auth !== 'public'},
     {name: 'bearer, https origin without the proxy fields', headers: `Authorization: Bearer ${token}\r\nOrigin: https://mesh.test\r\n`, when: r => writes(r) && r.auth !== 'public'},
     {name: 'bearer on a browser-only read', headers: `Authorization: Bearer ${token}\r\n`, when: r => !writes(r) && r.auth === 'owner_browser'},
     {name: 'bearer, a method the path does not take', headers: `Authorization: Bearer ${token}\r\n`, method: 'PATCH', when: () => true},

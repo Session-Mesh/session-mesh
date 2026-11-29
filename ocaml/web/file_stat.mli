@@ -28,3 +28,7 @@ val mtime_ns : t -> int
 
 val mtime_after : t -> int -> bool
 (** [st_mtime > seconds], the float comparison aiohttp makes, exactly. *)
+
+val raise_nofile : unit -> int
+(** Raise the soft limit on open descriptors to the hard one (at most 65536);
+    the soft limit now in force. *)
