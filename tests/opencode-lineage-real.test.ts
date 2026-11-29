@@ -894,7 +894,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           `  ${native} "$@" >/dev/null || exit "$?"`,
           ...(malformedCarryReply
             ? ['  printf \'%s\\n\' \'{"lineage":{}}\'', '  exit 0']
-            : ['  printf \'%s\\n\' \'{"code":"helper-unavailable","error":"fixture lost reply"}\'', '  exit 1']),
+            : ['  exit 1']),
         ] : replacedTargetStore ? [
           `  ${native} "$@" || exit "$?"`,
           `  mv ${targetRoot} ${targetRoot}.original && mkdir -m 700 ${targetRoot}`,
@@ -1149,6 +1149,13 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
                 assert.equal(current.result.target_copy_remains, false);
               } else {
                 assert.match(current.result.error, /target OpenCode profile is in use/);
+              }
+              if (uncertainCarry || unverifiedResume) {
+                const key = createHash("sha256").update(receipt.id).digest("hex");
+                const pathToFence = path.join(mesh.confDir, "switch-fences", key + ".json");
+                const fence = JSON.parse(fs.readFileSync(pathToFence, "utf8"));
+                assert.equal(fence.name, "oc-switch");
+                assert.equal(fence.creation_receipt, bound.creation_receipt);
               }
             }
             return current.state === (expectsFailure ? "failed" : "completed");
