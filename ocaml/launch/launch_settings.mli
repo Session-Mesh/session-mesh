@@ -9,9 +9,11 @@
     and the integrated agent presets Mesh may launch, the per-preset launch
     options the owner stores, and the runner's recent folders.
 
-    Every result, message and written byte is the one [launchsettings.py] gives
-    for the same input (tests/launch-settings-parity.test.ts compares them),
-    except where noted:
+    {b Python version.} The port follows Python 3.12, the interpreter Mesh is
+    released and tested with: its [os.path.realpath] and [Path.resolve], and its
+    Unicode tables (15.0.0). Every result, message and written byte is the one
+    [launchsettings.py] gives under Python 3.12 for the same input
+    (tests/launch-settings-parity.test.ts compares them), except where noted:
 
     - JSON is decoded once by {!Launch_json.decode}, which refuses duplicated
       keys, escaped lone surrogates, integers beyond 63 bits, numbers that
@@ -23,18 +25,52 @@
       name that is not UTF-8) is refused as [workspace root is unavailable];
       Python accepts it (surrogate-escaped). Refuses more.
     - A path holding a NUL byte: Python raises [ValueError] from a few places
-      ([allows_cwd], reading [MESH_LAUNCH_SETTINGS]); here it is a refusal
-      ([false], [... is unavailable]).
+      ([allows_cwd], reading [MESH_LAUNCH_SETTINGS], a protected place); here it
+      is a refusal ([false], [... is unavailable], {!Os_error}).
     - Errors of the file system that Python lets through as [OSError] (a home
       directory that does not resolve, a failed write) are {!Os_error}: their
       text is the system's, not Python's.
-    - Unicode categories are Python 3.14's (Unicode 16.0): Uucp has 17.0, and a
-      code point it dates after 16.0 counts as unassigned ([Cn]), as Python sees
-      it. A code point whose category itself changed in 17.0 may differ.
+    - Unicode categories are Python 3.12's (Unicode 15.0.0): Uucp has 17.0, and
+      a code point it dates after 15.0 (15.1 included) counts as unassigned
+      ([Cn]), as Python 3.12 sees it; U+1171E keeps its 15.0 category ([Mn]).
+
+    {b Python 3.12 exceptions the module does not catch.} Python 3.12's
+    [Path.resolve] raises [RuntimeError("Symlink loop from ...")] for a symbolic
+    link loop, strict or not, and [launchsettings.py] catches only [OSError] and
+    [ValueError]. Each such case is an error here, {!Symlink_loop} with the same
+    message, never an acceptance:
+    - the home directory loops ([parse], [defaults], [load_with_revision],
+      [validate_update], [write_update]);
+    - a workspace root loops: the error is not a {!root_error} and carries no
+      [root[:80]] prefix ([parse], [load_with_revision], [validate_update],
+      [write_update]);
+    - a directory given to {!allows_cwd} loops (a configured [t]);
+    - a protected place of [deny] loops, once a root has resolved
+      ({!deny_places}, [validate_update], [write_update]).
+
+    Python 3.12's [realpath] also recurses once per nested symbolic link, and a
+    chain of about 1000 raises [RecursionError] (a [RuntimeError]) at a depth
+    that depends on the caller's stack: from 900 nested links, every place above
+    refuses with {!Symlinks_too_deep}.
+
+    {b Other Python versions.} Python 3.13 and later differ, and this port
+    mostly refuses more than they do: a loop there is an [OSError] (a refused
+    root, a [false] from [allows_cwd], a protected place resolved without
+    error), where this port refuses with {!Symlink_loop}; and code points
+    assigned in Unicode 15.1 and 16.0 are hidden here ([plain_folder] refuses
+    them, [python_repr] escapes them). Two cases go the other way, where this
+    port, as Python 3.12, accepts more:
+    - a path with a component after a file that is not a directory, then [..]
+      ([home/file.txt/..]), resolves lexically, and such a root is accepted;
+      Python 3.13 and later refuse it ([NotADirectoryError]);
+    - a protected place with a loop, then [..] ([home/loop/../alias]), keeps
+      what follows the loop unresolved ([home/alias], a symbolic link to
+      [home/a]), so it protects less than Python 3.13 and later, which resolve
+      it ([home/a]).
 
     {b Not ported}: the operator name ([_runner_text], [read_runner_settings],
     [write_runner_settings]). It needs Unicode NFC normalisation, which no
-    dependency of this project provides (uunf is not one), and Python's 16.0
+    dependency of this project provides (uunf is not one), and Python's 15.0
     tables. The web server keeps the Python functions until that is ported.
 
     The caller serialises the writes, as in Python. Nothing here reads the
@@ -88,6 +124,12 @@ type error =
       (** [OtherRunnerVersion] (an [InvalidLaunchSettings]): the file name. *)
   | Conflict of conflict  (** [ConflictError]. *)
   | Os_error of string  (** An [OSError] Python does not catch. *)
+  | Symlink_loop of string
+      (** The [RuntimeError] of Python 3.12's [Path.resolve] on a symbolic link
+          loop: the path it names. *)
+  | Symlinks_too_deep
+      (** The [RecursionError] of Python 3.12's [realpath]: 900 symbolic links
+          or more, each naming the next. *)
 
 val message : error -> string
 (** [str(exc)] of the Python exception, byte for byte (but {!Os_error}). *)
@@ -110,9 +152,11 @@ val abspath : string -> string
 (** [os.path.abspath]. *)
 
 val realpath : strict:bool -> string -> (string, string) result
-(** [os.path.realpath] of Python 3.14, with its [strict] rules (a missing
-    component, a loop, a non-directory before the last component). The error is
-    the system's message. *)
+(** [os.path.realpath] of Python 3.12: strict, a component that cannot be
+    [lstat]ed or a loop is an error (the system's message); not strict, the path
+    after a loop is kept unresolved. A file followed by [..] is not an error
+    (Python 3.13 and later check that a component before the last is a
+    directory). *)
 
 val python_repr : string -> string
 (** [repr(str)] of a UTF-8 string, with Python's printable test. *)
@@ -172,9 +216,10 @@ val load_with_revision :
 val load_from_env :
   env:(string -> string option) -> home:string -> (t, error) result
 
-val allows_cwd : t -> string -> bool
-(** Unconfigured: true. Else the directory must resolve and lie inside a root; a
-    path that does not resolve is refused. *)
+val allows_cwd : t -> string -> (bool, error) result
+(** Unconfigured: [Ok true]. Else the directory must resolve and lie inside a
+    root; a path that does not resolve is [Ok false], a symbolic link loop is
+    {!Symlink_loop}. *)
 
 val doctor : t -> string
 (** The line [python3 launchsettings.py] prints (without its newline). *)
@@ -184,7 +229,9 @@ val doctor : t -> string
 type places
 (** Each protected entry as typed ([abspath]) and resolved (non-strict). *)
 
-val deny_places : string list -> places
+val deny_places : string list -> (places, error) result
+(** {!Symlink_loop} when an entry loops (the non-strict [Path.resolve] of Python
+    3.12 raises it too). *)
 
 val protected : string -> string -> places -> bool
 (** [protected root resolved places]: the folder as typed or resolved is one of

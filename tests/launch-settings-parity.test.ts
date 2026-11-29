@@ -5,7 +5,21 @@
 // byte for byte: results, messages, revisions and the bytes and modes of the files they write. Both run in a
 // scratch directory outside the repository, on a fictional home with directories, symbolic links (inside,
 // outside, looping, dangling) and non-ASCII names. The OCaml side is the probe
-// ocaml/launch/test/settings/launch_settings_probe.exe (built by `dune build`); the test is skipped without it.
+// ocaml/launch/test/settings/launch_settings_probe.exe (built by `dune build`); the test is skipped without it
+// (MESH_REQUIRE_LAUNCH_PROBES=1 makes that a failure).
+//
+// The port follows Python 3.12, the interpreter Mesh is released and tested with (MESH_PYTHON picks the one run
+// here, python3 by default). Under 3.12 every case is compared byte for byte. Under a later Python, four classes
+// of case are version-dependent, tagged from their inputs, and only the safety property is asserted for them:
+// - a symbolic link loop: 3.12 raises RuntimeError, which the module lets through, and the port refuses alike
+//   (type "runtime"); 3.13+ refuses with OSError, or resolves a protected place without error. The port must
+//   give the runtime refusal, or exactly Python's result, never anything else;
+// - a protected place with a loop then .. (home/loop/../alias): 3.12 keeps what follows the loop unresolved
+//   (home/alias), 3.13+ resolves it (home/a); the port does as 3.12, so it may accept a folder 3.13+ protects;
+// - a non-directory followed by .. (home/file.txt/..): 3.12 resolves it lexically, 3.13+ refuses it; the port
+//   accepts it as 3.12 does, so Python must have refused it as an unavailable root (or answered false);
+// - code points assigned in Unicode 15.1 and 16.0: unassigned (hidden, escaped) for 3.12 and the port; the port
+//   must then refuse a folder Python accepts, never the reverse, and escape what Python prints.
 //
 // A case marked `strict` holds JSON that Python's json.loads accepts and the OCaml decoder refuses (a duplicated
 // key, NaN, a lone surrogate, an integer beyond 63 bits, an overflowing float): the OCaml side must refuse it,
@@ -22,7 +36,17 @@ const REPO = path.resolve(import.meta.dirname, '..');
 const PROBE = process.env.MESH_LAUNCH_SETTINGS_PROBE
   || path.join(REPO, 'ocaml/_build/default/launch/test/settings/launch_settings_probe.exe');
 const PYTHON = process.env.MESH_PYTHON || 'python3';
-const skip = fs.existsSync(PROBE) ? false : `the OCaml probe is not built (${PROBE})`;
+const skip = fs.existsSync(PROBE) || process.env.MESH_REQUIRE_LAUNCH_PROBES
+  ? false : `the OCaml probe is not built (${PROBE})`;
+
+// [major, minor, Unicode version] of the Python under test.
+function pythonVersion(): [number, number, string] {
+  const result = spawnSync(PYTHON, ['-I', '-c',
+    'import sys, json, unicodedata; print(json.dumps([*sys.version_info[:2], unicodedata.unidata_version]))'],
+  {encoding: 'utf8'});
+  assert.equal(result.status, 0, `${PYTHON}: ${result.error ?? result.stderr}`);
+  return JSON.parse(result.stdout) as [number, number, string];
+}
 
 const DRIVER = `
 import sys, json, hashlib
@@ -95,6 +119,9 @@ def run(case):
     if op == "hidden_all":
         return [c for c in range(0x110000)
                 if not 0xD800 <= c <= 0xDFFF and not L.plain_folder("/" + chr(c))]
+    if op == "unprintable_all":
+        return [c for c in range(0x110000)
+                if not 0xD800 <= c <= 0xDFFF and repr(chr(c)) != "'" + chr(c) + "'"]
     raise SystemExit("unknown op " + op)
 
 for line in sys.stdin:
@@ -111,6 +138,8 @@ for line in sys.stdin:
         out = {"error": {"type": "os"}}
     except ValueError as exc:
         out = {"error": {"type": "value", "message": str(exc)}}
+    except RuntimeError as exc:   # Python 3.12: a symbolic link loop in Path.resolve
+        out = {"error": {"type": "runtime", "message": str(exc)}}
     print(json.dumps(out, sort_keys=True, separators=(",", ":"), ensure_ascii=True), flush=False)
 `;
 
@@ -155,6 +184,7 @@ const ROOTS: unknown[] = [H, `${H}/a`, `${H}/a/b`, `${H}/a/`, `${H}//a`, `${H}/.
   `${H}/out`, `${H}/loop`, `${H}/dangling`, `${H}/file.txt`, `${H}/file.txt/..`, `${H}/missing`, `${H}/é dir`, `${H}/sp ace`,
   `${H}/secret`, `${H}/secret/inner`, `${H}/secret-link`, `${H}/x​y`, `${H}/abs-in`, `${H}/chain`, `${H}/up`, `${H}/a/back`,
   `${T}/home-link/a`, `${T}/outside`, '/', 'a', '', 'relative/x', `${H}/a\u0000`, `${H}/a\nb`,
+  `${H}/loop/x`, `${H}/loop/..`, `${H}/a/../loop`, `${H}/file.txt/../a`, `${H}/file.txt/x/..`,
   `${H}/${'é'.repeat(1023 - H.length)}`, `${H}/${'é'.repeat(1024 - H.length)}`, `${H}/${'a'.repeat(1024 - H.length)}`,
   1, null, true, ['x'], {a: 1}];
 const AGENTS: unknown[] = ['claude', 'codex', 'codex-yolo', 'opencode', 'agy', 'copilot', 'gemini', 'pi', 'vibe', 'Claude', '',
@@ -171,7 +201,8 @@ function distinct<T>(items: readonly T[], max: number): T[] {
 const rootsValue = (): unknown => (random() < 0.6 ? distinct(GOOD_ROOTS, 3) : int(10) ? some(ROOTS, 4) : pick(ROOTS));
 const agentsValue = (): unknown => (random() < 0.6 ? distinct(PRESET_NAMES, 5) : int(10) ? some(AGENTS, 4) : pick(AGENTS));
 const VS = ['1', '1.0', 'true', '2', '"1"', '0', 'null', '1e0', '10e-1', 'false', '1.5'];
-const DENY = [[], [`${H}/secret`], [`${H}/secret-link`], [`${H}/a/b`], ['home/secret'], [`${H}/missing/deeper`], [`${H}/loop`]];
+const DENY = [[], [`${H}/secret`], [`${H}/secret-link`], [`${H}/a/b`], ['home/secret'], [`${H}/missing/deeper`], [`${H}/loop`],
+  [`${H}/loop/x`], [`${H}/loop/../alias`], [`${H}/loop/../secret`], [`${H}/a`, `${H}/loop`]];
 
 // A JSON text for a settings object: usually exact, sometimes a field missing or extra, sometimes a value Python
 // accepts and the strict decoder does not (then the case is marked strict).
@@ -194,7 +225,7 @@ function settingsText(): {text: string; strict: boolean} {
 const cases: Case[] = [];
 let serial = 0;
 const caseDir = (): string => { const dir = path.join(T, 'cases', String(serial++)); return dir; };
-const home = (): string => (int(10) ? H : pick([`${T}/home-link`, `${H}/`, `${T}/nohome`]));
+const home = (): string => (int(10) ? H : pick([`${T}/home-link`, `${H}/`, `${T}/nohome`, `${H}/loop`]));
 
 for (let i = 0; i < 1500; i++) {
   const {text, strict} = settingsText();
@@ -249,7 +280,15 @@ function folder(): Buffer {
   if (kind === 3) return Buffer.from(`/${'\u0001'.repeat(170 + int(3))}`);
   return Buffer.from(`/${Array.from({length: int(6)}, () => pick(FOLDER_PARTS)).join('')}`);
 }
-for (let i = 0; i < 3000; i++) cases.push({op: 'plain_folder', hex: folder().toString('hex')});
+// Assigned in Unicode 15.1 (U+2FFC, U+31EF) or 16.0 (U+1C89, U+10D40, U+1FBCB), and U+1171E (Mn in 15.0, Mc
+// in 16.0): only the plain_folder and repr cases get them.
+const NEW_CODE_POINTS = ['\u2ffc', '\u31ef', '\u1c89', '\u{10d40}', '\u{1fbcb}'];
+const newerUnicode = (text: string): boolean => NEW_CODE_POINTS.some(c => text.includes(c));
+for (let i = 0; i < 3000; i++) {
+  const value = int(5) ? folder() : Buffer.from(`/${Array.from({length: 1 + int(4)}, () => pick([...FOLDER_PARTS,
+    ...NEW_CODE_POINTS, '\u{1171e}'])).join('')}`);
+  cases.push({op: 'plain_folder', hex: value.toString('hex'), unicode: newerUnicode(value.toString())});
+}
 
 const RUNNER_FILES = ['', '{}', '{"v": 1}', '{"v": 1.0, "recent_folders": ["/a", "/b", "/a", "rel", 3]}', '{"v": 2}', '{"v": "1"}',
   '{"v": true}', '[]', '"x"', 'not json', '{"v": 1, "v": 2}', '{"v": NaN}',
@@ -296,12 +335,19 @@ for (let i = 0; i < 900; i++) {
 for (let i = 0; i < 300; i++) cases.push({op: 'revision', hex: Buffer.from(Array.from({length: int(64)}, () => int(256))).toString('hex')});
 for (let i = 0; i < 600; i++) {
   const chars = ["'", '"', '\\', '\t', '\n', '\r', '\u0000', '\u007f', '\u0085', ' ', 'é', '​', '⃁', '͸', '😀',
-    '\u{e0001}', '\u{10ffff}', '', ' ', 'a', '　', ' ', '́'];
-  cases.push({op: 'repr', hex: hex(Array.from({length: int(8)}, () => pick(chars)).join(''))});
+    '\u{e0001}', '\u{10ffff}', '', ' ', 'a', '　', ' ', '́', ...NEW_CODE_POINTS, '\u{1171e}'];
+  const text = Array.from({length: int(8)}, () => pick(chars)).join('');
+  cases.push({op: 'repr', hex: hex(text), unicode: newerUnicode(text)});
 }
 for (let i = 0; i < 300; i++) cases.push({op: 'str', text: JSON.stringify(pick(AGENTS))});
 cases.push({op: 'defaults', home: H}, {op: 'defaults', home: `${T}/home-link`}, {op: 'defaults', home: `${T}/nohome`},
-  {op: 'hidden_all'});
+  {op: 'defaults', home: `${H}/loop`}, {op: 'unprintable_all'}, {op: 'hidden_all'});
+// The version-dependent cases, from their inputs (see the head of this file).
+for (const c of cases) {
+  const text = JSON.stringify(c) + (c.setup ?? []).map(f => Buffer.from(f.hex ?? '', 'hex').toString()).join('');
+  if (text.includes('/loop')) c.loop = true;
+  if (text.includes('file.txt/..') || text.includes('file.txt/x/..')) c.notDir = true;
+}
 
 function setup(): void {
   fs.rmSync(path.join(T, 'cases'), {recursive: true, force: true});
@@ -328,26 +374,83 @@ function run(command: string, args: string[]): {out: string[]; files: string[]} 
   setup();
   const result = spawnSync(command, args, {cwd: CWD, input: cases.map(c => JSON.stringify(c)).join('\n') + '\n',
     encoding: 'utf8', maxBuffer: 1 << 28, env: {PATH: process.env.PATH, HOME: path.join(T, 'fakehome'), LANG: 'C.UTF-8'}});
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.status, 0, `${command}: ${result.error ?? result.stderr}`);
   const out = result.stdout.split('\n');
   out.pop();
   assert.equal(out.length, cases.length, 'one result per case');
   return {out, files: state()};
 }
 
+type Outcome = {ok?: unknown; error?: {type: string; message?: string}};
+
+// Under a Python other than 3.12, why a tagged case may differ, or null when the difference is not allowed.
+function versionDependent(c: Case, python: Outcome, ocaml: Outcome, untouched: boolean): string | null {
+  // A loop: the port refuses as 3.12 does, writing nothing, whatever the later Python did.
+  if (c.loop && ocaml.error?.type === 'runtime' && /^Symlink loop from '/.test(ocaml.error.message ?? '') && untouched)
+    return 'loop';
+  // A protected place past a loop then .. (home/loop/../alias): 3.12 leaves it unresolved (home/alias), the later
+  // Python resolves it (home/a) and protects more: the port goes on, to an acceptance or another refusal.
+  if (c.loop && (c.deny as string[] | undefined)?.some(d => d.includes('/loop/..'))
+      && /cannot be a work folder$/.test(python.error?.message ?? '')
+      && (ocaml.ok !== undefined || ocaml.error?.type === 'invalid'))
+    return 'loopThenUp';
+  // file.txt/..: accepted by the port as by 3.12, refused by the later Python.
+  if (c.notDir && ((/workspace root is unavailable$/.test(python.error?.message ?? '')
+        && (ocaml.ok !== undefined || ocaml.error?.type === 'invalid'))
+      || (c.op === 'allows' && Array.isArray(python.ok) && Array.isArray(ocaml.ok)
+        && python.ok.length === ocaml.ok.length && python.ok.every((v, k) => v === ocaml.ok[k] || v === false))))
+    return 'notDir';
+  // Unicode 15.1/16.0: the port refuses the folder Python accepts, and escapes what Python prints.
+  if (c.unicode && c.op === 'plain_folder' && python.ok === true && ocaml.ok === false) return 'unicode';
+  if (c.unicode && c.op === 'repr' && typeof ocaml.ok === 'string'
+      && NEW_CODE_POINTS.some(u => (ocaml.ok as string).includes(escape(u)))) return 'unicode';
+  return null;
+}
+const escape = (u: string): string => {
+  const n = u.codePointAt(0) ?? 0;
+  return n > 0xffff ? `\\U${n.toString(16).padStart(8, '0')}` : `\\u${n.toString(16).padStart(4, '0')}`;
+};
+
 test('launchsettings.py and its OCaml port agree on every generated case', {skip}, t => {
+  assert.ok(fs.existsSync(PROBE), `the OCaml probe is not built (${PROBE}) and MESH_REQUIRE_LAUNCH_PROBES is set`);
+  const [major, minor, unicode] = pythonVersion();
+  assert.ok(major === 3 && minor >= 12, `Python 3.12 or later is required, not ${major}.${minor}`);
+  const exact = minor === 12 && unicode === '15.0.0';
+  setup();
+  const initial = state();
   const python = run(PYTHON, ['-I', '-c', DRIVER]);
   const ocaml = run(PROBE, []);
   let compared = 0;
   let strict = 0;
+  const relaxed: Record<string, number> = {loop: 0, loopThenUp: 0, notDir: 0, unicode: 0};
   const notJson = /is not JSON$|: not valid JSON$/;
+  const last = cases.length - 1;
   for (const [i, c] of cases.entries()) {
     const where = `case ${i}: ${JSON.stringify(c).slice(0, 400)}`;
     if (c.strict) {
       strict++;
       const refused = ocaml.out[i] === '{"strict_refused":true}'
-        || notJson.test((JSON.parse(ocaml.out[i]) as {error?: {message?: string}}).error?.message ?? '');
+        || notJson.test((JSON.parse(ocaml.out[i]) as Outcome).error?.message ?? '');
       assert.ok(refused || ocaml.out[i] === python.out[i], `${where}\nOCaml did not refuse: ${ocaml.out[i]}`);
+      continue;
+    }
+    if (c.op === 'hidden_all' || c.op === 'unprintable_all') {
+      if (exact) assert.equal(ocaml.out[i], python.out[i], c.op);
+      else {
+        // The later Python assigned more code points: the port hides (escapes) a superset.
+        const py = JSON.parse(python.out[i]).ok as number[];
+        const oc = new Set(JSON.parse(ocaml.out[i]).ok as number[]);
+        assert.ok(py.every(cp => oc.has(cp)), `${c.op}: the port must hide every code point Python hides`);
+        assert.ok(oc.has(0x2ffc) && oc.has(0x1c89), `${c.op}: Unicode 15.1 and 16.0 code points are hidden`);
+      }
+      compared++;
+      continue;
+    }
+    if (!exact && ocaml.out[i] !== python.out[i] && (c.loop || c.notDir || c.unicode)) {
+      const why = versionDependent(c, JSON.parse(python.out[i]) as Outcome, JSON.parse(ocaml.out[i]) as Outcome,
+        ocaml.files[i] === initial[i]);
+      assert.ok(why, `${where}\nnot an allowed version difference:\nPython ${python.out[i]}\nOCaml  ${ocaml.out[i]}`);
+      relaxed[why]++;
       continue;
     }
     assert.equal(ocaml.out[i], python.out[i], where);
@@ -358,14 +461,22 @@ test('launchsettings.py and its OCaml port agree on every generated case', {skip
     const rows = cases.flatMap((c, i) => (c.op === op && !c.strict ? [python.out[i]] : []));
     return `${op}: ${rows.length} (${rows.filter(r => r.startsWith('{"error"')).length} refused)`;
   });
-  t.diagnostic(`${compared} compared, ${strict} strict; ${summary.join(', ')}`);
-  assert.ok(compared > 9000 && strict > 50, `${compared} compared, ${strict} strict`);
-  const hidden = JSON.parse(python.out[cases.length - 1]).ok as number[];
+  t.diagnostic(`Python ${major}.${minor} (Unicode ${unicode}), ${exact ? 'byte for byte' : 'version-dependent cases relaxed'}: `
+    + `${compared} compared, ${strict} strict, relaxed ${JSON.stringify(relaxed)}; ${summary.join(', ')}`);
+  const relaxedTotal = Object.values(relaxed).reduce((a, b) => a + b, 0);
+  assert.ok(compared > 8000 && compared + relaxedTotal > 9000 && strict > 50,
+    `${compared} compared, ${relaxedTotal} relaxed, ${strict} strict`);
+  // The relaxed classes are not vacuous: under 3.12 the loops are refused as RuntimeError, elsewhere each class
+  // was met.
+  const runtime = cases.filter((c, i) => !c.strict && python.out[i].includes('"type":"runtime"')).length;
+  if (exact) assert.ok(runtime > 100, `${runtime} loops refused as RuntimeError`);
+  else assert.ok(relaxed.loop > 100 && relaxed.loopThenUp > 0 && relaxed.notDir > 0 && relaxed.unicode > 50, JSON.stringify(relaxed));
+  const hidden = JSON.parse(python.out[last]).ok as number[];
   assert.ok(hidden.length > 800_000 && hidden.includes(0x20c1) && !hidden.includes(0xe9), 'the exhaustive category table ran');
   const ops = new Set(cases.map(c => c.op));
   for (const op of ops) {
     const outcomes = new Set(cases.flatMap((c, i) => (c.op === op && !c.strict ? [python.out[i].startsWith('{"ok":') ? 'ok' : python.out[i].startsWith('{"error":') ? 'error' : 'other'] : [])));
-    if (!['plain_folder', 'revision', 'repr', 'str', 'defaults', 'hidden_all'].includes(op))
+    if (!['plain_folder', 'revision', 'repr', 'str', 'defaults', 'hidden_all', 'unprintable_all'].includes(op))
       assert.ok(outcomes.has('ok') && outcomes.has('error'), `${op} has both outcomes: ${[...outcomes]}`);
   }
 });

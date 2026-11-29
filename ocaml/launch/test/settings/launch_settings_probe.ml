@@ -43,6 +43,7 @@ let error e =
     | S.Other_runner_version _ -> "other_version"
     | S.Conflict c -> "conflict:" ^ S.conflict_code c
     | S.Os_error _ -> "os"
+    | S.Symlink_loop _ | S.Symlinks_too_deep -> "runtime"
   in
   J.Object
     [
@@ -140,14 +141,19 @@ let run case =
             (S.write_update ~env:(env_of case) ~home:(home ())
                ~deny:(strings "deny" case) ~agents ~roots ~expected ~applied))
   | "allows" ->
+      (* Python builds the list in order and stops at the first exception *)
       result (fun () ->
-          Result.map
+          Result.bind
+            (S.load_from_env ~env:(env_of case) ~home:(home ()))
             (fun t ->
-              J.List
-                (List.map
-                   (fun c -> J.Bool (S.allows_cwd t c))
-                   (strings "cwds" case)))
-            (S.load_from_env ~env:(env_of case) ~home:(home ())))
+              Result.map
+                (fun l -> J.List (List.map (fun b -> J.Bool b) l))
+                (List.fold_left
+                   (fun acc c ->
+                     Result.bind acc (fun l ->
+                         Result.map (fun b -> b :: l) (S.allows_cwd t c)))
+                   (Ok []) (strings "cwds" case)
+                |> Result.map List.rev)))
   | "plain_folder" -> ok (J.Bool (S.plain_folder (unhex (str "hex" case))))
   | "add_recent" ->
       let folders = List.map unhex (strings "folders" case) in
@@ -198,6 +204,18 @@ let run case =
             hidden := J.Int c :: !hidden)
       done;
       ok (J.List !hidden)
+  | "unprintable_all" ->
+      (* the code points repr(chr(c)) escapes *)
+      let escaped = ref [] in
+      for c = 0x10FFFF downto 0 do
+        if c < 0xD800 || c > 0xDFFF then (
+          let b = Buffer.create 4 in
+          Buffer.add_utf_8_uchar b (Uchar.of_int c);
+          let s = Buffer.contents b in
+          if S.python_repr s <> "'" ^ s ^ "'" then
+            escaped := J.Int c :: !escaped)
+      done;
+      ok (J.List !escaped)
   | op -> failwith ("unknown op " ^ op)
 
 let () =
