@@ -542,6 +542,33 @@ describe('the public CI as committed', () => {
         assert.ok(body('frontend_parts').includes(needle), `${needle} missing from the frontend job`);
       }
     });
+
+    // The native test probes of tests/native-probes.txt (docs/development.md, "Native test probes"): the
+    // native job builds the list with scripts/native-probes.sh, caches the probes with the other programs
+    // under a key that covers the list and the script, checks them and uploads them with the copy of the
+    // list; the frontend job downloads them and sets every listed variable, failing on a missing probe.
+    test(`${name} builds the native test probes and hands them to the frontend job, failing rather than skipping`, () => {
+      const jobs = jobBlocks(parseLines(text));
+      const body = (job: string) => jobs.find(item => item.name === job)!.block.map(line => line.raw).join('\n');
+      const native = body('native');
+      const build = 'bash scripts/native-probes.sh build native-host/probes opam exec -- dune';
+      const check = 'bash scripts/native-probes.sh env "$PWD/native-host/probes" > "$RUNNER_TEMP/native-probes.env"';
+      for (const needle of [build, check, 'ldd "$probe"']) {
+        assert.ok(native.includes(needle), `${needle} missing from the native job`);
+      }
+      assert.ok(native.indexOf(build) < native.indexOf('name: Save the built host'), 'probes built before the cache is saved');
+      assert.match(native, /name: mesh-native-probes-linux-x86_64\s+path: native-host\/probes\/\s+if-no-files-found: error/);
+      const block = jobs.find(job => job.name === 'native')!.block;
+      const restore = blockOf(block, block.findIndex(line => line.key === 'name' && line.value === 'Restore the built host'));
+      const key = restore.find(line => line.key === 'key')?.value ?? '';
+      assert.ok(key.includes("'scripts/native-probes.sh', 'tests/native-probes.txt'"), `cache key ignores the probe list: ${key}`);
+      const frontend = body('frontend_parts');
+      assert.match(frontend, /name: mesh-native-probes-linux-x86_64\s+path: \$\{\{ runner\.temp \}\}\/native-probes/);
+      const exported = 'bash scripts/native-probes.sh env "$RUNNER_TEMP/native-probes" > "$RUNNER_TEMP/native-probes.env"';
+      assert.ok(frontend.includes(exported), 'the frontend job does not export the probes');
+      assert.ok(frontend.includes('cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"'));
+      assert.ok(frontend.indexOf(exported) < frontend.indexOf('name: Node tests'), 'probes exported before the Node tests');
+    });
   }
 });
 
