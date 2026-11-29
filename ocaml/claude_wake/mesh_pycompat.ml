@@ -135,6 +135,10 @@ let realpath path =
       end
       else begin
         let newpath = join !base name in
+        (* Python's lstat raises ValueError on a NUL; only an OSError means
+           "not a link". *)
+        if String.contains newpath '\000' then
+          invalid_arg "lstat: embedded null character in path";
         let is_link =
           try (Unix.lstat newpath).Unix.st_kind = Unix.S_LNK
           with Unix.Unix_error _ -> false
