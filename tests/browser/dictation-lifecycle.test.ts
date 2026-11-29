@@ -4,6 +4,7 @@
 // Synthetic PageTransitionEvents exercise production hooks, not real BFCache eligibility.
 import assert from 'node:assert/strict';
 import {test, harness, open, record, closeCompose, select, typeNative, holdEnter, runEnter, wire} from '../../checks/dictation-browser-fixture.ts';
+import {waitFor} from '../ptyhost-wire-lib.ts';
 declare const active: any, dictation: any, dictationInventoryReady: boolean, composeOwner: any, linePending: any, localMesh: any;
 declare function sendLine(): void;
 declare function requestLocal(path: string, init?: RequestInit): Promise<Response>;
@@ -37,10 +38,7 @@ test('synthetic cache return reconnects ordinary keyboard with Whisper disabled'
       old.onmessage({data: new TextEncoder().encode('\x1b[6n').buffer}); old.onclose({});
     });
     await typeNative(page, 'after'); await page.keyboard.press('Enter');
-    const deadline = performance.now() + 5000;
-    while (!wire(writes, key).join('').includes('after\r') && performance.now() < deadline)
-      await page.waitForTimeout(10);
-    assert.ok(wire(writes, key).join('').includes('after\r'), 'the fixture received typing on the restored socket');
+    await waitFor('typing arrives on the restored socket', 5000, () => wire(writes, key).join('').includes('after\r'));
     assert.doesNotMatch(wire(writes, 'A:0').join(''), /\x1b\[\d+;\d+R/);
     assert.doesNotMatch(wire(writes, key).join(''), /\x1b\[\d+;\d+R/);
     assert.equal(await page.evaluate(() => active.inputLease.dirty), false);
@@ -192,7 +190,8 @@ for (const failure of ['503', 'rejected', 'malformed']) {
       assert.equal(sockets.get('A')!.length, originalCount + 1); assert.deepEqual(wire(writes, originalKey), oldFrames);
       assert.equal(await page.evaluate(() => dictation.session('A', 1).text), 'paused draft');
       await typeNative(page, 'after'); await page.keyboard.press('Enter');
-      assert.ok(wire(writes, `A:${originalCount}`).join('').includes('after\r'));
+      await waitFor('typing arrives on the restored socket', 5000,
+        () => wire(writes, `A:${originalCount}`).join('').includes('after\r'));
       assert.equal(await page.evaluate(() => active.inputLease.dirty), false);
       assert.equal(api.uploads.length, 0); assert.equal(api.seen.some(path => path.endsWith('/settle')), false);
       assert.equal(await page.evaluate(() => (window as any).micCalls), 0);
