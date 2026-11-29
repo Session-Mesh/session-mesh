@@ -118,6 +118,7 @@ const NOT_SHOWN: Record<string, string> = {
   'names: exactly [expected.name]': 'protocol error of the guarded restore: only a tool sends `expected`, the page never does',
   'invalid': 'machine code of the configuration route, sent with the validation detail in its own field; not a text for a screen',
   'settings-unreadable': 'machine code of POST /api/dirs/recent, a background request of the page that keeps its copy for a later try (static/app.js moveRecentFoldersToRunner); never shown',
+  'Invalid whiteboard identity': 'board store transfer/remove refusal: only the restore and stop paths send those, with identities the server read itself; restore_one lets the error end in a 500 without this text, _forget_board only logs it',
   'registry_unreadable': 'private mesh-history subprocess response code, consumed by fsutil and never returned to an interface',
 };
 
@@ -191,13 +192,31 @@ export function hostMessages(source: string): Literal[] {
   return [...source.matchAll(reply)].map(m => ({text: ocamlText(m[1]!), formatted: false}));
 }
 
+// The whiteboard store is the native board store: board.py relays its "value" and "storage" error
+// messages verbatim (as ValueError and BoardStorageError texts), and the routes answer them to the page.
+// Its message table (kind_and_message) is thus both literals a row may match and server messages.
+const BOARD_SOURCE = path.join(ROOT, 'ocaml', 'board_store', 'board_protocol.ml');
+
+export function boardMessages(source: string): Literal[] {
+  const reply = new RegExp('\\("(?:value|storage)",\\s*' + OCAML_STRING + '\\)', 'g');
+  return [...source.matchAll(reply)].map(m => ({text: ocamlText(m[1]!), formatted: false}));
+}
+
 describe('server message table', () => {
   const rows = JSON.parse(fs.readFileSync(TABLE, 'utf8')) as Row[];
   const sources = serverFiles().map(file => fs.readFileSync(file, 'utf8'));
   const hostReplies = hostMessages(fs.readFileSync(HOST_SOURCE, 'utf8'));
-  const texts = [...sources.flatMap(source => literals(source).flatMap(samples)), ...hostReplies.flatMap(samples)];
+  const boardReplies = boardMessages(fs.readFileSync(BOARD_SOURCE, 'utf8'));
+  const texts = [...sources.flatMap(source => literals(source).flatMap(samples)), ...hostReplies.flatMap(samples),
+    ...boardReplies.flatMap(samples)];
   const constants = stringConstants(sources);
-  const messages = [...sources.flatMap(source => serverMessages(source, constants)), ...hostReplies];
+  const messages = [...sources.flatMap(source => serverMessages(source, constants)), ...hostReplies, ...boardReplies];
+
+  test('the board store messages were read', () => {
+    assert.ok(boardReplies.length >= 10, `only ${boardReplies.length} board store messages read`);
+    assert.deepEqual(boardMessages('| X -> ("value", "A \\"b\\"")\n| Y -> ("not_live", "")\n| Z -> ("storage",\n "C")'),
+      [{text: 'A "b"', formatted: false}, {text: 'C', formatted: false}]);
+  });
 
   test('the literal reader joins adjacent literals and fills f-string fields', () => {
     const found = literals('x = f"a {b} " \\\n  "c"  # "comment"\ny = rb\'d\\\'e\'');
