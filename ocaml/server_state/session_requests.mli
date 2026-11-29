@@ -117,6 +117,9 @@ type error =
   | Switch_already_pending
   | Too_many_active
   | Too_many_for_source
+  | Duplicate_id
+      (** the fresh id is already taken: Python raises [sqlite3.IntegrityError]
+          (not a [ValueError]) and keeps the stored row *)
   | Invalid_tab_identity
 
 val error_message : error -> string

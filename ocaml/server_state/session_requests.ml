@@ -157,6 +157,7 @@ type error =
   | Switch_already_pending
   | Too_many_active
   | Too_many_for_source
+  | Duplicate_id
   | Invalid_tab_identity
 
 let error_message = function
@@ -195,6 +196,7 @@ let error_message = function
       "An account switch is already pending for this session"
   | Too_many_active -> "Too many active session requests"
   | Too_many_for_source -> "Too many active requests for this session"
+  | Duplicate_id -> "UNIQUE constraint failed: session_requests.id"
   | Invalid_tab_identity -> "Invalid tab identity"
 
 (* ------------------------------------------------------------- validation *)
@@ -679,7 +681,86 @@ let by_age rows =
 let rows_where t p =
   Ids.fold (fun _ r acc -> if p r then r :: acc else acc) t.rows [] |> by_age
 
-let canonical_equal a b = Yojson.Safe.equal a b
+(* Python compares a source in two different ways, and the port keeps both.
+
+   [same_text]: the per-source quota is SQL equality of the stored text
+   [json.dumps(source, sort_keys=True)]. Two texts are equal when the values
+   have the same JSON kinds and the same values: an int is never equal to a
+   float ("2" against "2.0"), every NaN prints "NaN" (so NaN matches NaN), and
+   -0.0 prints "-0.0" (so it differs from 0.0): floats compare by bits, NaNs
+   all alike.
+
+   [python_equal]: [own] and the pending-switch rule use Python [==] on the
+   decoded values: numbers by exact value across int, float and bool
+   ([2 == 2.0], [True == 1]), NaN equal to nothing (the two sides are distinct
+   float objects, so the identity shortcut of container comparison never
+   applies), objects as key sets. *)
+let rec same_text (a : Yojson.Safe.t) (b : Yojson.Safe.t) =
+  match (a, b) with
+  | `Float x, `Float y ->
+      (Float.is_nan x && Float.is_nan y)
+      || Int64.equal (Int64.bits_of_float x) (Int64.bits_of_float y)
+  | `Int x, `Int y -> x = y
+  | `Intlit x, `Intlit y | `String x, `String y -> String.equal x y
+  | `Bool x, `Bool y -> x = y
+  | `Null, `Null -> true
+  | `List x, `List y ->
+      List.length x = List.length y && List.for_all2 same_text x y
+  | `Assoc _, `Assoc _ -> (
+      match (canonical a, canonical b) with
+      | `Assoc x, `Assoc y ->
+          List.length x = List.length y
+          && List.for_all2
+               (fun (k, v) (l, w) -> String.equal k l && same_text v w)
+               x y
+      | _ -> false)
+  | ( ( `Float _ | `Int _ | `Intlit _ | `String _ | `Bool _ | `Null | `List _
+      | `Assoc _ ),
+      _ ) ->
+      false
+
+type number = Exact of int | Approx of float | Big of string
+
+let number_of : Yojson.Safe.t -> number option = function
+  | `Int n -> Some (Exact n)
+  | `Bool b -> Some (Exact (Bool.to_int b))
+  | `Float f -> Some (Approx f)
+  | `Intlit s -> Some (Big s)
+  | `String _ | `Null | `List _ | `Assoc _ -> None
+
+(* exact comparison of an int and a float, as Python does (no rounding) *)
+let int_is_float n f =
+  Float.is_integer f && f >= -0x1p62 && f < 0x1p62 && Float.to_int f = n
+
+let big_is_float s f =
+  Float.is_integer f && String.equal (Printf.sprintf "%.0f" f) s
+
+let rec python_equal (a : Yojson.Safe.t) (b : Yojson.Safe.t) =
+  match (number_of a, number_of b) with
+  | Some x, Some y -> (
+      match (x, y) with
+      | Exact x, Exact y -> x = y
+      | Approx x, Approx y -> x = y (* NaN is unequal to itself *)
+      | Exact n, Approx f | Approx f, Exact n -> int_is_float n f
+      | Big x, Big y -> String.equal x y
+      | Big s, Approx f | Approx f, Big s -> big_is_float s f
+      | Big _, Exact _ | Exact _, Big _ -> false)
+  | Some _, None | None, Some _ -> false
+  | None, None -> (
+      match (a, b) with
+      | `String x, `String y -> String.equal x y
+      | `Null, `Null -> true
+      | `List x, `List y ->
+          List.length x = List.length y && List.for_all2 python_equal x y
+      | `Assoc x, `Assoc y ->
+          List.length x = List.length y
+          && List.for_all
+               (fun (k, v) ->
+                 match List.assoc_opt k y with
+                 | Some w -> python_equal v w
+                 | None -> false)
+               x
+      | _ -> false)
 
 let create t ~now ~id ~source ~body ~enabled_agents ~resumable ?current_account
     ?conversation ?switch_binding ?(unique_active_switch = false) () =
@@ -692,27 +773,24 @@ let create t ~now ~id ~source ~body ~enabled_agents ~resumable ?current_account
   let pruned = prune t ~now in
   let active = rows_where pruned is_active in
   let same_source (r : row) =
-    canonical_equal (Source.to_yojson r.source) (Source.to_yojson source)
+    same_text (Source.to_yojson r.source) (Source.to_yojson source)
   in
   let* () =
     if unique_active_switch then begin
       let same_incarnation (r : row) =
         match r.request with
         | Switch _ ->
-            let a = r.source and b = source in
             let get s k =
               match Source.to_yojson s with
               | `Assoc l -> List.assoc_opt k l
               | _ -> None
             in
+            (* [stored.get(key) == source[key]] *)
             List.for_all
               (fun k ->
-                match (get a k, get b k) with
-                | Some (`Int x), Some (`Float y)
-                | Some (`Float y), Some (`Int x) ->
-                    float_of_int x = y
-                | Some x, Some y -> Yojson.Safe.equal x y
-                | _ -> false)
+                match (get r.source k, get source k) with
+                | Some x, Some y -> python_equal x y
+                | None, _ | _, None -> false)
               [ "id"; "created"; "agent" ]
         | Create _ | Restart _ | Settings _ -> false
       in
@@ -727,6 +805,11 @@ let create t ~now ~id ~source ~body ~enabled_agents ~resumable ?current_account
   let* () =
     if List.length (List.filter same_source active) >= max_active_per_source
     then Error Too_many_for_source
+    else Ok ()
+  in
+  (* the PRIMARY KEY: Python's INSERT raises IntegrityError and the row stays *)
+  let* () =
+    if Ids.mem (Request_id.to_string id) pruned.rows then Error Duplicate_id
     else Ok ()
   in
   let row =
@@ -751,8 +834,7 @@ let own t ~now ~id ~source =
   ( t,
     match find t id with
     | Some r
-      when canonical_equal (Source.to_yojson r.source) (Source.to_yojson source)
-      ->
+      when python_equal (Source.to_yojson r.source) (Source.to_yojson source) ->
         Some (view_of r)
     | _ -> None )
 

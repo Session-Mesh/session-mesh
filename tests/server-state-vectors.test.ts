@@ -71,6 +71,17 @@ function check(name: string, vector: unknown) {
 
 // ------------------------------------------------------------------- notify
 
+const NOTIFY_PROBE = `
+import notify
+res = {"cases": [], "clip": [], "wires": []}
+for case in INPUT["cases"]:
+    watcher = notify.Watcher()
+    res["cases"].append([watcher.changes(special(step["data"]), now=step["now"]) for step in case["steps"]])
+res["clip"] = [notify._clip(c["text"], c["n"]) for c in INPUT["clip"]]
+res["wires"] = [{"minimal": notify.minimal(e), "detailed": notify.detailed(e)} for e in INPUT["events"]]
+print(json.dumps(res))
+`;
+
 function notifyVector() {
   const r = rng(11);
   const ids = ['a', 'b', 'c', 'd'];
@@ -120,16 +131,7 @@ function notifyVector() {
     }
   }
   const input = {cases, clip, events};
-  const out = python(`
-import notify
-res = {"cases": [], "clip": [], "wires": []}
-for case in INPUT["cases"]:
-    watcher = notify.Watcher()
-    res["cases"].append([watcher.changes(step["data"], now=step["now"]) for step in case["steps"]])
-res["clip"] = [notify._clip(c["text"], c["n"]) for c in INPUT["clip"]]
-res["wires"] = [{"minimal": notify.minimal(e), "detailed": notify.detailed(e)} for e in INPUT["events"]]
-print(json.dumps(res))
-`, input);
+  const out = python(NOTIFY_PROBE, input);
   return {input, expected: out};
 }
 
@@ -317,6 +319,97 @@ const PAD = (prefix: string, n: number, width: number) => prefix + String(n).pad
 const reqId = (k: number) => PAD('r', k, 24);
 const secretFor = (k: number) => PAD('l', k, 32);
 
+const REQUESTS_PROBE = `
+import json, math, os, sqlite3, tempfile
+import sessionrequests
+
+def plain(x):
+    # JSON has no NaN or infinity: carry them as the "$float" marker of the inputs
+    if isinstance(x, float) and not math.isfinite(x):
+        return {"$float": repr(x)}
+    if isinstance(x, dict):
+        return {k: plain(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [plain(v) for v in x]
+    return x
+
+CURRENT = [0]
+def token_urlsafe(n):
+    prefix, width = ("r", 24) if n == 18 else ("l", 32)
+    return prefix + str(CURRENT[0]).zfill(width - 1)
+sessionrequests.secrets.token_urlsafe = token_urlsafe
+
+def target(op):
+    return ("r" + str(op["ref"]).zfill(23)) if "ref" in op else op["id"]
+
+def nonce(spec):
+    if isinstance(spec, dict):
+        return "l" + str(spec["ref"]).zfill(31)
+    return spec
+
+res = {"cases": []}
+for case in INPUT["cases"]:
+    sessionrequests.MAX_TERMINAL_REQUESTS = case["maxTerminal"]
+    directory = tempfile.mkdtemp(dir=SCRATCH)
+    path = os.path.join(directory, "requests.sqlite3")
+    now = [10.0]
+    protected = set()
+    def open_store():
+        return sessionrequests.Requests(path, clock=lambda: now[0], retain_terminal=lambda request_id: request_id in protected)
+    requests = open_store()
+    log = []
+    for index, op in enumerate(case["ops"]):
+        CURRENT[0] = op.get("idRef", index)
+        kind = op["op"]
+        result = None
+        try:
+            if kind == "create":
+                source = special(op["source"])
+                result = requests.create(source, op["body"], enabled_agents=set(op["enabled"]), resumable=set(op["resumable"]),
+                                         current_account=op.get("current"), conversation=op.get("conversation"),
+                                         switch_binding=op.get("binding"), unique_active_switch=op["unique"])
+            elif kind == "claim":
+                result = requests.claim(target(op), op["tab"], nonce(op["claimNonce"]) if op["claimNonce"] is not None else None)
+            elif kind == "decide":
+                result = requests.decide(target(op), op["approve"], nonce(op["nonce"]), approved_options=op["options"], options_revision=op["revision"])
+            elif kind == "existing_decision":
+                result = requests.existing_decision(target(op), op["approve"], nonce(op["nonce"]))
+            elif kind == "begin":
+                result = requests.begin_execution(target(op))
+            elif kind == "finish":
+                result = requests.finish(target(op), result=op["result"], error=op["error"], detail=op["detail"])
+            elif kind == "pending":
+                result = requests.pending()
+            elif kind == "approved":
+                result = requests.approved()
+            elif kind == "status":
+                result = requests.status(target(op))
+            elif kind == "own":
+                result = requests.own(target(op), special(op["source"]))
+            elif kind == "advance":
+                now[0] += op["dt"]
+            elif kind == "reopen":
+                requests.close()
+                requests = open_store()
+            elif kind == "protect":
+                protected.add(target(op))
+            elif kind == "unprotect":
+                protected.discard(target(op))
+        except sqlite3.IntegrityError as exc:
+            result = {"integrity": str(exc)}
+        except ValueError as exc:
+            result = {"error": str(exc)}
+        except KeyError as exc:
+            result = {"keyerror": True}
+        except TypeError as exc:
+            result = {"typeerror": True}
+        rows = [list(row) for row in requests._db.execute("SELECT id, state FROM session_requests ORDER BY id")]
+        log.append({"result": plain(result), "rows": rows})
+    requests.close()
+    res["cases"].append(log)
+print(json.dumps(res))
+`;
+
 function requestsVector() {
   const r = rng(44);
   const sources = [
@@ -444,85 +537,163 @@ function requestsVector() {
     cases.push({maxTerminal, ops});
   }
   const input = {cases};
-  const out = python(`
-import json, os, tempfile
-import sessionrequests
-
-CURRENT = [0]
-def token_urlsafe(n):
-    prefix, width = ("r", 24) if n == 18 else ("l", 32)
-    return prefix + str(CURRENT[0]).zfill(width - 1)
-sessionrequests.secrets.token_urlsafe = token_urlsafe
-
-def target(op):
-    return ("r" + str(op["ref"]).zfill(23)) if "ref" in op else op["id"]
-
-def nonce(spec):
-    if isinstance(spec, dict):
-        return "l" + str(spec["ref"]).zfill(31)
-    return spec
-
-res = {"cases": []}
-for case in INPUT["cases"]:
-    sessionrequests.MAX_TERMINAL_REQUESTS = case["maxTerminal"]
-    directory = tempfile.mkdtemp(dir=SCRATCH)
-    path = os.path.join(directory, "requests.sqlite3")
-    now = [10.0]
-    protected = set()
-    def open_store():
-        return sessionrequests.Requests(path, clock=lambda: now[0], retain_terminal=lambda request_id: request_id in protected)
-    requests = open_store()
-    log = []
-    for index, op in enumerate(case["ops"]):
-        CURRENT[0] = index
-        kind = op["op"]
-        result = None
-        try:
-            if kind == "create":
-                source = op["source"]
-                result = requests.create(source, op["body"], enabled_agents=set(op["enabled"]), resumable=set(op["resumable"]),
-                                         current_account=op.get("current"), conversation=op.get("conversation"),
-                                         switch_binding=op.get("binding"), unique_active_switch=op["unique"])
-            elif kind == "claim":
-                result = requests.claim(target(op), op["tab"], nonce(op["claimNonce"]) if op["claimNonce"] is not None else None)
-            elif kind == "decide":
-                result = requests.decide(target(op), op["approve"], nonce(op["nonce"]), approved_options=op["options"], options_revision=op["revision"])
-            elif kind == "existing_decision":
-                result = requests.existing_decision(target(op), op["approve"], nonce(op["nonce"]))
-            elif kind == "begin":
-                result = requests.begin_execution(target(op))
-            elif kind == "finish":
-                result = requests.finish(target(op), result=op["result"], error=op["error"], detail=op["detail"])
-            elif kind == "pending":
-                result = requests.pending()
-            elif kind == "approved":
-                result = requests.approved()
-            elif kind == "status":
-                result = requests.status(target(op))
-            elif kind == "own":
-                result = requests.own(target(op), op["source"])
-            elif kind == "advance":
-                now[0] += op["dt"]
-            elif kind == "reopen":
-                requests.close()
-                requests = open_store()
-            elif kind == "protect":
-                protected.add(target(op))
-            elif kind == "unprotect":
-                protected.discard(target(op))
-        except ValueError as exc:
-            result = {"error": str(exc)}
-        except KeyError as exc:
-            result = {"keyerror": True}
-        except TypeError as exc:
-            result = {"typeerror": True}
-        rows = [list(row) for row in requests._db.execute("SELECT id, state FROM session_requests ORDER BY id")]
-        log.append({"result": result, "rows": rows})
-    requests.close()
-    res["cases"].append(log)
-print(json.dumps(res))
-`, input);
+  const out = python(REQUESTS_PROBE, input);
   return {input, expected: out};
+}
+
+// ------------------------------------------------------- targeted scenarios
+// Hand-written sequences at the exact boundaries of the authority and timing rules (lease renewal, expiry
+// comparisons, quotas, terminal eviction order, duplicate ids, source equality, settle and spacing delays),
+// so a change of one comparison or constant in the OCaml port is caught. Same probes as above.
+
+function notifyTimingVector() {
+  type Step = {now: number; data: unknown};
+  const one = (id: string, agent: unknown, extra: Record<string, unknown> = {}) => ({mesh: [{id, agent, ...extra}]});
+  const cases: {steps: Step[]}[] = [];
+  // "finished" only after the settle delay of the agent type, counted from the busy -> idle edge
+  for (const [type, settle] of [['claude', 5], ['codex', 60], ['other', 30], [null, 30]] as const) {
+    const agent = (status: string) => ({status, ...(type === null ? {} : {type}), said: 'all done'});
+    cases.push({steps: [
+      {now: 100, data: one('a', agent('busy'))},
+      {now: 101, data: one('a', agent('busy'))},
+      {now: 102, data: one('a', agent('idle'))},
+      {now: 102 + settle - 1, data: one('a', agent('idle'))},
+      {now: 102 + settle - 0.5, data: one('a', agent('shell'))},
+      {now: 102 + settle, data: one('a', agent('idle'))},
+      {now: 102 + settle + 1, data: one('a', agent('idle'))},
+    ]});
+    cases.push({steps: [
+      {now: 100, data: one('a', agent('busy'))},
+      {now: 102, data: one('a', agent('idle'))},
+      {now: 102 + settle + 1, data: one('a', agent('idle'))},
+    ]});
+  }
+  // the spacing of each kind: 30 s between two "waiting", and between two "finished", of one session
+  const waiting = (said: string) => ({status: 'waiting', type: 'claude', said});
+  cases.push({steps: [
+    {now: 100, data: one('w', {status: 'busy', type: 'claude'})},
+    {now: 101, data: one('w', waiting('q1'))},
+    {now: 102, data: one('w', {status: 'busy', type: 'claude'})},
+    {now: 103, data: one('w', waiting('q2'))},
+    {now: 130, data: one('w', waiting('q2'))},
+    {now: 130.5, data: one('w', waiting('q2'))},
+    {now: 131, data: one('w', waiting('q2'))},
+    {now: 132, data: one('w', waiting('q2'))},
+  ]});
+  const claude = (status: string) => ({status, type: 'claude', said: 'ok'});
+  cases.push({steps: [
+    {now: 100, data: one('d', claude('busy'))},
+    {now: 101, data: one('d', claude('idle'))},
+    {now: 106, data: one('d', claude('idle'))},
+    {now: 107, data: one('d', claude('busy'))},
+    {now: 108, data: one('d', claude('idle'))},
+    {now: 135, data: one('d', claude('idle'))},
+    {now: 135.5, data: one('d', claude('idle'))},
+    {now: 136, data: one('d', claude('idle'))},
+  ]});
+  // a "finished" whose said is "" keeps that "" as its detail; a falsy agent (0.0, false, "", [], {}) is skipped
+  const said = (status: string) => ({status, type: 'claude', said: ''});
+  const falsy = [{id: 'z1', agent: {$float: '0.0'}}, {id: 'z2', agent: {$float: '-0.0'}}, {id: 'z3', agent: 0},
+    {id: 'z4', agent: false}, {id: 'z5', agent: ''}, {id: 'z6', agent: []}, {id: 'z7', agent: {}}, {id: 'z8', agent: null}];
+  cases.push({steps: [
+    {now: 100, data: {mesh: [{id: 'e', agent: said('busy')}, ...falsy]}},
+    {now: 101, data: {mesh: [{id: 'e', agent: said('idle')}, ...falsy]}},
+    {now: 110, data: {mesh: [...falsy, {id: 'e', agent: said('idle')}]}},
+  ]});
+  const events = [];
+  for (const kind of ['waiting', 'question', 'finished']) {
+    for (const detail of ['', null, 'text']) events.push({id: 'sid', kind, label: 'L', full_label: 'Full', type: 'claude', detail});
+  }
+  const input = {cases, clip: [], events};
+  return {input, expected: python(NOTIFY_PROBE, input)};
+}
+
+function signalDetailVector() {
+  const envelope = (id: string, at: unknown) => ({v: 0, type: 'board.updated', source: id, object: {kind: 'board', id, version: 1}, at});
+  const input = {ops: [
+    {publish: envelope('c', 5)}, {publish: envelope('a', {$float: '5.0'})}, {publish: envelope('b', 2.5)},
+    {publish: envelope('d', -3)}, {publish: envelope('e', {$float: '-0.0'})}, {publish: envelope('f', 0)},
+    {discard_if: ['a']}, {publish: envelope('c', {$float: '7.0'})}, {discard_if: ['zz']}, {discard_if: ['b', 'c']},
+  ]};
+  const expected = python(`
+import signalbus
+registry = signalbus.Registry(256)
+log = []
+def view():
+    return [[r["object"]["id"], type(r["at"]).__name__, r["at"]] for r in registry.snapshot()]
+for op in INPUT["ops"]:
+    if "publish" in op:
+        registry.publish(special(op["publish"]), identity=None)
+        log.append({"snapshot": view()})
+    else:
+        called = []
+        def predicate(reference, identity, doomed=op["discard_if"]):
+            called.append(reference["object"]["id"])
+            return reference["object"]["id"] in doomed
+        count = registry.discard_if(predicate)
+        log.append({"called": called, "count": count, "snapshot": view()})
+print(json.dumps(log))
+`, input);
+  return {input, expected};
+}
+
+function requestsAuthorityVector() {
+  const enabled = ['codex', 'claude'], resumable = ['claude', 'codex', 'pi', 'opencode'];
+  const src = (id: string, created: unknown = 1, agent = 'codex') => ({id, created, agent});
+  const restart = (source: unknown, extra: Record<string, unknown> = {}) =>
+    ({op: 'create', source, body: {action: 'restart'}, enabled, resumable, unique: false, ...extra});
+  const switchTo = (source: unknown) => ({op: 'create', source, body: {action: 'switch_account', account: 'work'}, enabled, resumable,
+    unique: true, current: 'default'});
+  const claim = (ref: number, tab: string, claimNonce: unknown = null) => ({op: 'claim', ref, tab, claimNonce});
+  const decide = (ref: number, approve: boolean, nonce: unknown) => ({op: 'decide', ref, approve, nonce, options: ['--x'], revision: 'rev'});
+  const A = 'a'.repeat(32), B = 'b'.repeat(32);
+  const repeat = (n: number, f: (i: number) => unknown) => Array.from({length: n}, (_, i) => f(i));
+  const cases = [
+    // renewal needs the same tab AND the lease secret; a lease is never extended
+    {maxTerminal: 256, ops: [restart(src('s0')), claim(0, A), {op: 'advance', dt: 10}, claim(0, A, {ref: 1}), claim(0, B, {ref: 1}),
+      claim(0, A, {ref: 4}), claim(0, A, 'wrong'), claim(0, A, ''), claim(0, A), claim(0, B), decide(0, true, {ref: 4}),
+      decide(0, true, 'wrong'), decide(0, true, {ref: 1}), claim(0, A, {ref: 1}), {op: 'existing_decision', ref: 0, approve: true, nonce: {ref: 1}},
+      {op: 'existing_decision', ref: 0, approve: false, nonce: {ref: 1}}, {op: 'existing_decision', ref: 0, approve: true, nonce: {ref: 4}}]},
+    // a lease ends when its expiry is reached (<=): back to the queue, claimable by another tab, the old secret useless
+    {maxTerminal: 256, ops: [restart(src('s0')), claim(0, A), {op: 'advance', dt: 44}, claim(0, B), decide(0, true, 'wrong'),
+      {op: 'advance', dt: 1}, {op: 'status', ref: 0}, claim(0, B), decide(0, true, {ref: 1}), decide(0, true, {ref: 7})]},
+    {maxTerminal: 256, ops: [restart(src('s0')), claim(0, A), {op: 'advance', dt: 45}, decide(0, true, {ref: 1}), {op: 'pending'}]},
+    {maxTerminal: 256, ops: [restart(src('s0')), claim(0, A), {op: 'advance', dt: 45}, claim(0, A, {ref: 1})]},
+    // an approval not started expires when created_at + TTL is reached (<=)
+    {maxTerminal: 256, ops: [restart(src('s0')), claim(0, A), decide(0, true, {ref: 1}), {op: 'advance', dt: 899}, {op: 'approved'},
+      {op: 'advance', dt: 1}, {op: 'approved'}, {op: 'status', ref: 0}, {op: 'begin', ref: 0}]},
+    {maxTerminal: 256, ops: [restart(src('s0')), {op: 'advance', dt: 880}, claim(0, A), decide(0, true, {ref: 2}), {op: 'advance', dt: 20},
+      {op: 'begin', ref: 0}]},
+    // per-source quota (16) and global quota (128): the 17th and the 129th are refused, the global one first
+    {maxTerminal: 256, ops: [...repeat(17, () => restart(src('q', 2))), restart(src('q', {$float: '2.0'})),
+      {op: 'own', ref: 0, source: src('q', {$float: '2.0'})}, {op: 'own', ref: 0, source: src('q', 2)},
+      {op: 'own', ref: 17, source: src('q', 2)}, {op: 'own', ref: 0, source: src('q', 3)}]},
+    {maxTerminal: 256, ops: [...repeat(16, () => restart(src('o', {$float: '0.0'}))), restart(src('o', {$float: '-0.0'})),
+      restart(src('o', {$float: '0.0'})), restart(src('o', 0)), ...repeat(16, () => restart(src('o', {$float: '-0.0'})))]},
+    {maxTerminal: 256, ops: [...repeat(20, () => restart(src('n', {$float: 'nan'}))), {op: 'own', ref: 0, source: src('n', {$float: 'nan'})},
+      ...repeat(2, () => restart(src('i', {$float: 'inf'}))), {op: 'own', ref: 21, source: src('i', {$float: 'inf'})}]},
+    {maxTerminal: 256, ops: [...repeat(128, (i) => restart(src('m' + (i % 8)))), restart(src('m8')), restart(src('m0')),
+      claim(0, A), decide(0, false, {ref: 130}), restart(src('m8')), restart(src('m0'))]},
+    // one pending switch per incarnation: == on id, created and agent (2 == 2.0, NaN != NaN)
+    {maxTerminal: 256, ops: [switchTo(src('w', 2)), switchTo(src('w', {$float: '2.0'})), switchTo(src('w', 3)),
+      switchTo(src('v', {$float: 'nan'})), switchTo(src('v', {$float: 'nan'}))]},
+    // terminal history keeps the newest: terminal_at DESC, then id DESC
+    {maxTerminal: 1, ops: [restart(src('s0')), restart(src('s1')), claim(1, A), claim(0, A), decide(1, false, {ref: 2}),
+      decide(0, false, {ref: 3}), {op: 'status', ref: 0}, {op: 'status', ref: 1}]},
+    {maxTerminal: 2, ops: [restart(src('s0')), restart(src('s1')), restart(src('s2')), claim(2, A), claim(0, A), claim(1, A),
+      decide(2, false, {ref: 3}), decide(0, false, {ref: 4}), decide(1, false, {ref: 5})]},
+    // a duplicate id is refused (sqlite3.IntegrityError) and the stored row is kept, pruning included
+    {maxTerminal: 256, ops: [restart(src('s0')), claim(0, A), decide(0, true, {ref: 1}), restart(src('s1'), {idRef: 0}),
+      {op: 'begin', ref: 0}, restart(src('s1'), {idRef: 0}), {op: 'finish', ref: 0, error: null, detail: null, result: {ok: 1}},
+      restart(src('s1'), {idRef: 0}), {op: 'advance', dt: 900}, restart(src('s1'), {idRef: 0}), {op: 'status', ref: 0}]},
+    {maxTerminal: 256, ops: [restart(src('s0')), claim(0, A), {op: 'advance', dt: 45}, restart(src('s1'), {idRef: 0}),
+      {op: 'status', ref: 0}, restart(src('s1'))]},
+    {maxTerminal: 256, ops: [restart(src('s0')), {op: 'advance', dt: 900}, restart(src('s1'), {idRef: 0}), {op: 'status', ref: 0}]},
+    {maxTerminal: 256, ops: [...repeat(16, () => restart(src('s2'))), restart(src('s2'), {idRef: 3}), restart(src('s3'), {idRef: 3}),
+      switchTo(src('s4')), switchTo(src('s4', 1))]},
+  ];
+  const input = {cases};
+  return {input, expected: python(REQUESTS_PROBE, input)};
 }
 
 describe('OCaml mesh_server_state vectors, through the Python modules', () => {
@@ -530,4 +701,7 @@ describe('OCaml mesh_server_state vectors, through the Python modules', () => {
   test('signalbus.py: Registry', () => check('signalbus.json', signalVector()));
   test('wakestate.py: LineStore load, doubt and directory watch', () => check('wakestate.json', wakeVector()));
   test('sessionrequests.py: Requests', () => check('sessionrequests.json', requestsVector()));
+  test('notify.py: settle and spacing boundaries', () => check('notify-timing.json', notifyTimingVector()));
+  test('signalbus.py: number kinds and discard_if order', () => check('signalbus-detail.json', signalDetailVector()));
+  test('sessionrequests.py: authority and quota boundaries', () => check('sessionrequests-authority.json', requestsAuthorityVector()));
 });

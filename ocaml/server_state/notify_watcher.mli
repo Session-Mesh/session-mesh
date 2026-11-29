@@ -23,6 +23,10 @@
 
 module Session_id : sig
   type t
+  (** A session id as the listing gives it. [notify.py] has no id rule (any
+      value usable as a dict key, the empty string included), so this type
+      validates nothing: it only keeps ids apart from other strings. Only
+      runtime-checked: that the id is a JSON string. *)
 
   val of_string : string -> t
   val to_string : t -> string
@@ -42,12 +46,13 @@ type agent_type = Claude | Codex | Other_type of string | Untyped
 type agent = {
   status : status option;
       (** [None]: the state file was unreadable this time *)
-  said : string option;  (** [None] also stands for the empty string *)
+  said : string option;
   waiting_for : string option;
-      (** unlike [said], the empty string is kept distinct from [None]: Python
-          computes the question as [said or waiting_for], which is [""] when
+      (** In both, the empty string is kept distinct from [None], as Python
+          reads them: the question is [said or waiting_for] (so [""] when
           [waiting_for] is [""] and [said] is empty, and [""] differs from
-          [None] when the question changes *)
+          [None] when the question changes), and the detail of a "finished" is
+          [said] itself, [""] included. *)
   title : string option;
   name : string option;
   kind : agent_type;
@@ -64,11 +69,19 @@ type decode_error =
   | Not_an_object
   | Missing_id
   | Bad_field of string
-      (** a field present with a type the Python code never meets *)
+      (** a field present with a type the server never writes *)
 
 val session_of_yojson : Yojson.Safe.t -> (session option, decode_error) result
-(** [Ok None] for a session without agent or with an empty agent object (Python
-    skips both). *)
+(** [Ok None] for a session whose agent Python skips: absent or falsy ([null],
+    [{}], [[]], [""], [0], [0.0], [false]).
+
+    Stricter than Python, which reads the listing without a schema: a field of
+    an unexpected type (a non-string id, label or status, a truthy agent that is
+    not an object) is an error, and {!listing_of_yojson} then refuses the whole
+    listing. Python raises for the whole listing too on some of these (a missing
+    id, an agent that is a non-empty string) but takes a numeric label or status
+    as it comes. The listing is the server's own output, so such a difference
+    means a server bug. *)
 
 val listing_of_yojson : Yojson.Safe.t -> (session list, decode_error) result
 (** [{"mesh": [...], "external": [...]}], mesh sessions first, as [changes]
@@ -83,6 +96,8 @@ type event = {
   full_label : string;
   type_name : string;
   detail : string option;
+      (** [Some ""] is kept (a "finished" whose [said] is empty); the wire forms
+          treat it as no detail, as Python does. *)
 }
 
 type t
