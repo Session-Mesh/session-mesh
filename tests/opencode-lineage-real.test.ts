@@ -860,7 +860,7 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
 
 const replacedTargetRoots = new Map(["config", "data", "state", "cache"].map(role =>
   [`replaced target ${role}`, role]));
-for (const scenario of ["round trip", "round trip phone", "foreign resume reporter", "wrong resume profile", "wrong source profile", "agent request", "missing profile lock", "occupied target", "busy during transfer", "lost carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", "lost source route", ...replacedTargetRoots.keys(), "independent conversations"])
+for (const scenario of ["round trip", "round trip phone", "foreign resume reporter", "wrong resume profile", "wrong source profile", "source database override", "agent request", "missing profile lock", "occupied target", "busy during transfer", "lost carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", "lost source route", ...replacedTargetRoots.keys(), "independent conversations"])
 test(`OpenCode account switch reaches the native PTY from the browser (${scenario})`,
   {timeout: 90_000}, async t => {
   const phone = scenario === "round trip phone";
@@ -874,7 +874,8 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
   const busyDuringTransfer = scenario === "busy during transfer";
   const foreignReporter = scenario === "foreign resume reporter";
   const wrongResumeProfile = scenario === "wrong resume profile";
-  const wrongSourceProfile = scenario === "wrong source profile";
+  const sourceDatabaseOverride = scenario === "source database override";
+  const wrongSourceProfile = scenario === "wrong source profile" || sourceDatabaseOverride;
   const replacedTargetStore = replacedTargetRoots.get(scenario);
   const chrome = process.env.MESH_CHROMIUM;
   const hostBinary = nativeHost;
@@ -940,7 +941,9 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           `  ${shellQuote(process.execPath)} ${shellQuote(probe)} >> ${shellQuote(path.join(where.home, "resume-peer-probe.log"))} || exit "$?"`,
         ] : wrongResumeProfile || wrongSourceProfile ? [
           `if [ "$1" = accounts ] && [ "$2" = exec-opencode-profile ] && [ "$4" = ${wrongSourceProfile ? "source" : "target"} ]; then`,
-          `  export XDG_CACHE_HOME=${shellQuote(path.join(where.home, "foreign-cache"))}`,
+          sourceDatabaseOverride
+            ? `  export OPENCODE_DB=${shellQuote(path.join(where.home, "foreign-opencode.db"))}`
+            : `  export XDG_CACHE_HOME=${shellQuote(path.join(where.home, "foreign-cache"))}`,
         ] : missingProfileLock ? [
           'if [ "$1" = accounts ] && [ "$2" = opencode-launch-capabilities ]; then',
           '  printf \'%s\\n\' \'{"error":"unknown command"}\'',
