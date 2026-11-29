@@ -80,6 +80,68 @@ let test_peer () =
   Alcotest.(check bool) "a Unix peer is not loopback" true
     (Front_peer.of_sockaddr (`Unix "/x") = Front_peer.Remote)
 
+(* CONTENT_TYPES.guess_file_type and parse_http_date of aiohttp 3.14 on
+   Python 3.14 (python3 -I). *)
+let test_content_type () =
+  List.iter
+    (fun (path, expected) ->
+      Alcotest.(check string) path expected (Static_files.content_type path))
+    [
+      ("/s/a.js", "text/javascript");
+      ("/s/A.JS", "text/javascript");
+      ("/s/.js", "application/octet-stream");
+      ("/s/x.tar.gz", "application/gzip");
+      ("/s/x.svgz", "application/gzip");
+      ("/s/x.tgz", "application/gzip");
+      ("/s/LICENSE", "application/octet-stream");
+      ("/s/a.b.css", "text/css");
+      ("/s/..js", "application/octet-stream");
+      ("/s/a.", "application/octet-stream");
+      ("/s/x.webmanifest", "application/manifest+json");
+      ("/s/d.ts", "application/octet-stream");
+    ]
+
+let test_dates () =
+  List.iter
+    (fun (text, expected) ->
+      Alcotest.(check (option int)) text expected (Static_files.parse_http_date text))
+    [
+      ("Sun, 06 Nov 1994 08:49:37 GMT", Some 784111777);
+      ("Sunday, 06-Nov-94 08:49:37 GMT", Some 784111777);
+      ("Sun Nov  6 08:49:37 1994", Some 784111777);
+      ("06 Nov 1994 08:49:37 GMT", Some 784111777);
+      ("Sun, 31 Feb 1994 08:49:37 GMT", None);
+      ("Thu, 01 Jan 70 00:00:00 GMT", Some 0);
+    ]
+
+let test_ranges () =
+  let open Static_files in
+  let show = function
+    | Whole -> "whole"
+    | From (s, None) -> Printf.sprintf "%d-" s
+    | From (s, Some e) -> Printf.sprintf "%d-%d" s e
+    | Tail n -> Printf.sprintf "-%d" n
+    | Unsatisfiable -> "unsatisfiable"
+  in
+  List.iter
+    (fun (header, expected) ->
+      Alcotest.(check string)
+        (Option.value header ~default:"(none)")
+        expected
+        (show (parse_range header)))
+    [
+      (None, "whole");
+      (Some "bytes=0-3", "0-4");
+      (Some "bytes=5-", "5-");
+      (Some "bytes=-10", "-10");
+      (Some "bytes=-0", "0-");
+      (Some "bytes=3-1", "unsatisfiable");
+      (Some "bytes=-", "unsatisfiable");
+      (Some "bytes=0-1,3-4", "unsatisfiable");
+      (Some "items=0-3", "unsatisfiable");
+      (Some "bytes= 0-3", "unsatisfiable");
+    ]
+
 let () =
   Alcotest.run "front_env"
     [
@@ -88,5 +150,11 @@ let () =
           Alcotest.test_case "listen host" `Quick test_listen_host;
           Alcotest.test_case "port" `Quick test_port;
           Alcotest.test_case "peer" `Quick test_peer;
+        ] );
+      ( "static",
+        [
+          Alcotest.test_case "content type" `Quick test_content_type;
+          Alcotest.test_case "dates" `Quick test_dates;
+          Alcotest.test_case "ranges" `Quick test_ranges;
         ] );
     ]

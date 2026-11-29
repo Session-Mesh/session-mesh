@@ -41,6 +41,7 @@ let () =
       Eio_main.run @@ fun env ->
       Eio.Switch.run @@ fun sw ->
       let net = Eio.Stdenv.net env in
+      let fs = Eio.Stdenv.fs env in
       let clock = Eio.Stdenv.clock env in
       let addresses =
         Eio.Net.getaddrinfo_stream ~service:(string_of_int port) net host
@@ -87,7 +88,9 @@ let () =
                     if status >= 200 && status < 300 then
                       Front_terminal.revoke_all terminals Term_session.Logout)
             | Front_auth.Terminal owner ->
-                Front_terminal.handle terminals ~sw connection request owner)
+                Front_terminal.handle terminals ~sw connection request owner
+            | Front_auth.Static path ->
+                Static_files.serve ~fs ~root:static request ~path)
       in
       (* SIGTERM: close every terminal socket with 1012, as close_sockets does,
          then stop. *)

@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+// /static served by mesh-web itself against server.py's add_static and FileResponse: every file
+// under static/, then conditional requests, ranges and odd names on a few of them. Status, fields
+// (Content-Security-Policy included) and body must be the same. mesh-web runs with no server.py
+// behind it, so nothing here can be the backend's answer.
+import assert from 'node:assert/strict';
+import {type ChildProcess} from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {MESH_WEB, exchange, parseResponse, startFront, type Front} from './web-front-lib.ts';
+
+const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
+
+async function observe(where: Scratch, request: string, head: boolean): Promise<unknown> {
+  const {data} = await exchange(where.port, request, {quiet: 3000});
+  try {
+    const r = parseResponse(data, head);
+    const headers = r.headers.filter(([n]) => !VOLATILE.has(n)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return {status: r.status, headers, body: r.body.toString('latin1')};
+  } catch (error) {
+    return `unparsed (${(error as Error).message}): ${JSON.stringify(data.toString('latin1').slice(0, 160))}`;
+  }
+}
+
+function files(dir: string, prefix = ''): string[] {
+  return fs.readdirSync(dir, {withFileTypes: true}).flatMap(entry =>
+    entry.isDirectory() ? files(path.join(dir, entry.name), `${prefix}${entry.name}/`)
+      : entry.isFile() ? [`${prefix}${entry.name}`] : []);
+}
+
+test('mesh-web serves /static as server.py does', {timeout: 600_000}, async t => {
+  if (!fs.existsSync(MESH_WEB)) {
+    t.skip(`${MESH_WEB} is not built (dune build ./web/mesh_web_main.exe in ocaml/)`);
+    return;
+  }
+  const direct = await scratchHome('front-static-direct-');
+  let python: ChildProcess | undefined;
+  let front: Front | undefined;
+  const frontWhere = {...direct};
+  try {
+    const started = await runServer(direct);
+    python = started.child;
+    assert.equal(started.result.listened, true, started.result.output);
+    const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
+    // the same config dir (token, cookie generation) and static files; its own port, no backend
+    const port = (await import('./mesh-server-lib.ts')).freePort;
+    frontWhere.port = await port();
+    front = await startFront({...direct.env, MESH_PORT: String(frontWhere.port)}, frontWhere.port);
+
+    const bearer = `Authorization: Bearer ${token}\r\n`;
+    const get = (target: string, extra = '', method = 'GET', version = '1.1'): string =>
+      `${method} ${target} HTTP/${version}\r\nHost: mesh.test\r\n${extra}Connection: close\r\n\r\n`;
+    const app = await observe(direct, get('/static/app.js', bearer), false) as {headers: [string, string][]};
+    const etag = app.headers.find(([n]) => n === 'etag')![1];
+    const modified = app.headers.find(([n]) => n === 'last-modified')![1];
+
+    const cases: [string, string, boolean][] = files(path.join(REPO, 'static'))
+      .map(name => [`GET ${name}`, get(`/static/${name}`, bearer), false] as [string, string, boolean]);
+    const conditional: [string, string][] = [
+      ['If-None-Match, same', `If-None-Match: ${etag}\r\n`],
+      ['If-None-Match, weak', `If-None-Match: W/${etag}\r\n`],
+      ['If-None-Match, list', `If-None-Match: "x", ${etag}\r\n`],
+      ['If-None-Match, garbage first', `If-None-Match: x, ${etag}\r\n`],
+      ['If-None-Match, any', 'If-None-Match: *\r\n'],
+      ['If-None-Match, other', 'If-None-Match: "other"\r\n'],
+      ['If-Match, same', `If-Match: ${etag}\r\n`],
+      ['If-Match, weak', `If-Match: W/${etag}\r\n`],
+      ['If-Match, other', 'If-Match: "other"\r\n'],
+      ['If-Match, garbage', 'If-Match: garbage\r\n'],
+      ['If-Modified-Since, same', `If-Modified-Since: ${modified}\r\n`],
+      ['If-Modified-Since, old', 'If-Modified-Since: Sun, 06 Nov 1994 08:49:37 GMT\r\n'],
+      ['If-Modified-Since, RFC 850', 'If-Modified-Since: Sunday, 06-Nov-94 08:49:37 GMT\r\n'],
+      ['If-Modified-Since, asctime future', 'If-Modified-Since: Sun Nov  6 08:49:37 2094\r\n'],
+      ['If-Modified-Since, unreadable', 'If-Modified-Since: yesterday\r\n'],
+      ['If-Unmodified-Since, old', 'If-Unmodified-Since: Sun, 06 Nov 1994 08:49:37 GMT\r\n'],
+      ['If-Unmodified-Since, future', 'If-Unmodified-Since: Sun, 06 Nov 2094 08:49:37 GMT\r\n'],
+      ['range 0-3', 'Range: bytes=0-3\r\n'],
+      ['range 5-', 'Range: bytes=5-\r\n'],
+      ['range -10', 'Range: bytes=-10\r\n'],
+      ['range -0', 'Range: bytes=-0\r\n'],
+      ['range beyond', 'Range: bytes=999999999-\r\n'],
+      ['range end beyond', 'Range: bytes=10-999999999999999999999\r\n'],
+      ['range reversed', 'Range: bytes=3-1\r\n'],
+      ['range empty', 'Range: bytes=-\r\n'],
+      ['range two', 'Range: bytes=0-1,3-4\r\n'],
+      ['range other unit', 'Range: items=0-3\r\n'],
+      ['range with If-Range past', 'Range: bytes=0-3\r\nIf-Range: Sun, 06 Nov 1994 08:49:37 GMT\r\n'],
+      ['range with If-Range future', 'Range: bytes=0-3\r\nIf-Range: Sun, 06 Nov 2094 08:49:37 GMT\r\n'],
+      ['range with If-Range etag', `Range: bytes=0-3\r\nIf-Range: ${etag}\r\n`],
+      ['accept gzip, no sibling', 'Accept-Encoding: gzip, br\r\n'],
+    ];
+    for (const [label, extra] of conditional) {
+      cases.push([`${label}`, get('/static/app.js', bearer + extra), false]);
+      cases.push([`${label}, HEAD`, get('/static/app.js', bearer + extra, 'HEAD'), true]);
+    }
+    for (const target of ['/static', '/static/', '/static/i18n', '/static/i18n/', '/static/nope.js', '/static/app.js/x',
+      '/static//etc/passwd', '/static/app.js/', '/static/%61pp.js', '/static/APP.JS', '/static/board.html',
+      '/static/index.html', '/static/login.html', '/static/i18n//en.json', '/static/icons/', '/static/a%2Fb'])
+      cases.push([`name ${target}`, get(target, bearer), false]);
+    for (const target of ['/static/login.js', '/static/login.css', '/static/icons/icon-192.png', '/static/app.js', '/static/nope'])
+      cases.push([`no credential ${target}`, get(target), false]);
+    cases.push(['HTTP/1.0, missing file', get('/static/nope.js', bearer, 'GET', '1.0'), false]);
+    cases.push(['HTTP/1.0, file', get('/static/login.css', bearer, 'GET', '1.0'), false]);
+    cases.push(['HEAD, missing file', get('/static/nope.js', bearer, 'HEAD'), true]);
+
+    const failures: string[] = [];
+    for (let i = 0; i < cases.length; i += 8) {
+      await Promise.all(cases.slice(i, i + 8).map(async ([label, request, head]) => {
+        const [expected, actual] = await Promise.all([observe(direct, request, head), observe(frontWhere, request, head)]);
+        try { assert.deepEqual(actual, expected); }
+        catch { failures.push(`${label}:\n  python ${JSON.stringify(expected).slice(0, 700)}\n  front  ${JSON.stringify(actual).slice(0, 700)}`); }
+      }));
+    }
+    t.diagnostic(`${cases.length} requests compared`);
+    assert.deepEqual(failures, [], failures.join('\n'));
+  } finally {
+    await front?.stop();
+    if (python) await stopServer(python);
+    removeScratch(direct.scratch);
+  }
+});

@@ -20,6 +20,7 @@ and action =
   | Forward
   | Forward_then_revoke_sockets
   | Terminal of Auth.owner Auth.request
+  | Static of string
 
 type pass = { peer : Front_peer.t; action : action }
 
@@ -106,20 +107,35 @@ let create ~net ~clock ~static (env : Front_env.t) =
       ~warn:(fun m -> prerr_endline ("mesh-web: " ^ m))
       (Filename.concat env.conf_dir Mesh_generation.file_name)
   in
+  let static_path r = Static (Request_view.path (Auth.view r)) in
+  let public_static =
+    Route_registry.
+      [
+        get_static_login_js;
+        get_static_login_css;
+        get_static_icons_icon_192_png;
+        get_static_icons_icon_512_png;
+        get_static_icons_maskable_512_png;
+      ]
+  in
   let own =
     [
-      Route.id Route_registry.get_ws_name;
-      Route.id Route_registry.post_api_logout_all;
+      Dispatch.Bind (Route_registry.get_ws_name, fun r -> Terminal r);
+      Dispatch.Bind
+        (Route_registry.post_api_logout_all, fun _ -> Forward_then_revoke_sockets);
+      Dispatch.Bind (Route_registry.static_static, static_path);
     ]
+    @ List.map (fun route -> Dispatch.Bind (route, static_path)) public_static
+  in
+  let own_ids =
+    List.map (fun (Dispatch.Bind (route, _)) -> Route.id route) own
   in
   let* table =
     Dispatch.table
-      (Dispatch.Bind (Route_registry.get_ws_name, fun r -> Terminal r)
-      :: Dispatch.Bind
-           (Route_registry.post_api_logout_all, fun _ -> Forward_then_revoke_sockets)
-      :: List.filter_map
+      (own
+      @ List.filter_map
            (fun (Route.Route route) ->
-             if List.mem (Route.id route) own then None
+             if List.mem (Route.id route) own_ids then None
              else Some (Dispatch.Bind (route, fun _ -> Forward)))
            Route_registry.all)
     |> Result.map_error (fun _ -> "the route table does not bind every route")

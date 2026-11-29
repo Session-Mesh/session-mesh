@@ -6,7 +6,19 @@
  (name mesh_web_front)
  (optional)
  (wrapped false)
- (modules front_env front_peer static_policy front_auth front_terminal reverse_proxy)
+ (modules
+  front_env
+  front_peer
+  static_policy
+  mime_table
+  file_stat
+  static_files
+  front_auth
+  front_terminal
+  reverse_proxy)
+ (foreign_stubs
+  (language c)
+  (names mesh_web_stat))
  (flags
   (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a -open Mesh_server_auth))
  (libraries
@@ -20,6 +32,8 @@
   cohttp-eio
   http
   eio
+  eio.unix
+  optint
   cstruct
   unix))
 
