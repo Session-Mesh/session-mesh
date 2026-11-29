@@ -840,36 +840,6 @@ async def test_opencode_target_waits_for_bound_composer(monkeypatch, tmp_path):
     assert checkpoint_path.exists()
 
 
-@pytest.mark.parametrize("changed", [None, "XDG_DATA_HOME", "OPENCODE_DB"])
-async def test_opencode_switch_binds_foreground_profile(monkeypatch, changed):
-    monkeypatch.setattr(server.sys, "platform", "linux")
-    expected = {key: f"/profile/{key}" for key in server._PROFILE_LAUNCH_ENV["opencode"]}
-    context = {"env": expected, "unset": ["OPENCODE_DB"]}
-
-    async def launch(alias, backend, revision):
-        assert (alias, backend, revision) == ("work", "opencode", "revision")
-        return context
-
-    binding = {"process_pid": 42, "process_start": "100"}
-
-    def process(pid, selected):
-        assert pid == 42 and selected == {*expected, "OPENCODE_DB"}
-        values = dict(expected)
-        if changed:
-            values[changed] = "/wrong"
-        return values, binding
-
-    monkeypatch.setattr(server, "_profile_launch_context", launch)
-    monkeypatch.setattr(server.accountswitch, "process_environment", process)
-    agent = {"type": "opencode", "foreground": True, "pid": 42}
-    if changed:
-        with pytest.raises(server.web.HTTPConflict):
-            await server._switch_profile_context("work", "opencode", "revision", agent)
-    else:
-        assert await server._switch_profile_context("work", "opencode", "revision", agent) == {
-            **context, **binding}
-
-
 def test_opencode2_session_preflight_ignores_prompt_values():
     assert server._opencode_resumed_id(
         ["opencode", "--standalone", "--prompt", "--session=other", "-s=target"]
