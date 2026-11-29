@@ -92,7 +92,13 @@ let serve ~sw ~net ~clock ~endings ?max_connections apps =
     | `Unix _ -> assert false
   in
   Eio.Fiber.fork_daemon ~sw (fun () ->
-      Ws_http.run socket ?max_connections
+      Ws_http.run ~clock
+        ~limits:
+          (match max_connections with
+          | None -> Ws_http.default_limits
+          | Some max_connections ->
+              { Ws_http.default_limits with max_connections })
+        socket
         ~on_error:(fun e ->
           Printf.eprintf "server: %s\n%!" (Printexc.to_string e))
         (fun connection _ request _ ->
@@ -107,10 +113,7 @@ let serve ~sw ~net ~clock ~endings ?max_connections apps =
           | Some (config, f), Ok key ->
               Ws_http.websocket ~clock config connection key f ~on_end:(fun e ->
                   Eio.Stream.add endings (path, e))
-          | _ ->
-              `Response
-                (Cohttp_eio.Server.respond_string ~status:`Bad_request
-                   ~body:"WebSocket expected" ())));
+          | _ -> Ws_http.respond ~status:`Bad_request "WebSocket expected"));
   port
 
 let launch ~sw ~stdenv =

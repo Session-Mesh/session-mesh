@@ -95,11 +95,14 @@ let declared_length h =
       if n < 126 then raise (Refuse Protocol_error);
       n
   | 127 ->
-      if Char.code (Buffer.nth h 2) land 0x80 <> 0 then
-        raise (Refuse Protocol_error);
+      (* An unsigned 64-bit length. OCaml's int has 63 bits, so a length of
+         2^62 or more (one of the two top bits set) would wrap: it is larger
+         than any message bound, so 1009, as aiohttp answers (it does not
+         refuse the top bit). Below 2^62 the value is exact. *)
+      if Char.code (Buffer.nth h 2) land 0xc0 <> 0 then
+        raise (Refuse Message_too_big);
       let n = ref 0 in
       for i = 2 to 9 do
-        (* 63 bits: the top bit is zero, so this is exact in OCaml's int *)
         n := (!n lsl 8) lor Char.code (Buffer.nth h i)
       done;
       if !n < 0x10000 then raise (Refuse Protocol_error);

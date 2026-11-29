@@ -66,7 +66,8 @@ let as_owner token generation r =
     Ok (Owner (http r))
   else Error `No_owner_credential
 
-let still_owner token generation r = owner_credential token generation r
+let recheck_owner token generation r =
+  if owner_credential token generation r then Ok r else Error `Revoked
 
 let as_agent token r =
   match Option.bind (authorization r) (fun v -> scheme v "MeshSession ") with

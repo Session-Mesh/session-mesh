@@ -46,3 +46,9 @@
  (name term_protocol_test)
  (modules term_protocol_test)
  (libraries mesh_terminal_ws mesh_wire alcotest yojson))
+
+(test
+ (name ws_http_test)
+ (modules ws_http_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_websocket_http alcotest cohttp-eio http eio eio_main))

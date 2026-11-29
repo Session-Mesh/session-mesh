@@ -147,12 +147,14 @@ module Make (Pty : PTY) = struct
   let release (Attached { host; _ }) = close_host host
   let upgrade (Attached { host; binding }) ws = Replaying { host; binding; ws }
 
-  let admit ~still_authenticated ~register (Replaying { host; binding; ws }) =
-    if not still_authenticated then
-      Error (Closing { host; code = Policy_logout })
-    else
-      let revoked, unregister = register () in
-      Ok (Live { host; binding; ws; revoked; unregister })
+  (* the re-check and the registration follow each other with nothing between
+     them that yields *)
+  let admit ~recheck ~register (Replaying { host; binding; ws }) =
+    match recheck () with
+    | Error `Revoked -> Error (Closing { host; code = Policy_logout })
+    | Ok proof ->
+        let revoked, unregister = register proof in
+        Ok (Live { host; binding; ws; revoked; unregister })
 
   let send_text ws text =
     match Ws_frame.Out.text text with
@@ -224,4 +226,9 @@ module Make (Pty : PTY) = struct
   let finish (Closing { host; code }) =
     close_host host;
     code
+
+  let app attached run ws =
+    Fun.protect
+      ~finally:(fun () -> release attached)
+      (fun () -> finish (run (upgrade attached ws)))
 end

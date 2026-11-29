@@ -42,7 +42,7 @@ let () =
       (`Tcp (Eio.Net.Ipaddr.V4.loopback, port))
   in
   Printf.printf "listening on %d\n%!" port;
-  Ws_http.run socket
+  Ws_http.run ~clock socket
     ~on_error:(fun e -> Printf.eprintf "ws_echo: %s\n%!" (Printexc.to_string e))
     (fun connection _conn request _body ->
       match
@@ -52,7 +52,4 @@ let () =
           (Http.Request.headers request)
       with
       | Ok key -> Ws_http.websocket ~clock config connection key echo
-      | Error _ ->
-          `Response
-            (Cohttp_eio.Server.respond_string ~status:`Bad_request
-               ~body:"WebSocket expected" ()))
+      | Error _ -> Ws_http.respond ~status:`Bad_request "WebSocket expected")

@@ -11,8 +11,7 @@
    the server's (not under test). The order of the other checks is ws_term's.
    Usage: term_relay_server.exe PORT TOKEN_FILE PTY_SOCKET *)
 
-let respond status body =
-  `Response (Cohttp_eio.Server.respond_string ~status ~body ())
+let respond status body = Ws_http.respond ~status body
 
 let status_body status =
   let code = Http.Status.to_int status in
@@ -41,7 +40,7 @@ let () =
       (`Tcp (Eio.Net.Ipaddr.V4.loopback, port))
   in
   Printf.printf "listening on %d\n%!" port;
-  Ws_http.run socket
+  Ws_http.run ~clock socket
     ~on_error:(fun e ->
       Printf.eprintf "term_relay_server: %s\n%!" (Printexc.to_string e))
     (fun connection ((sw, _), _) request _body ->
@@ -97,20 +96,15 @@ let () =
                     | Error _ -> respond `Not_found (status_body `Not_found)
                     | Ok attached ->
                         Ws_http.websocket ~clock Ws_conn.default_config
-                          connection key (fun ws ->
-                            Fun.protect
-                              ~finally:(fun () -> Session.release attached)
-                              (fun () ->
-                                let replaying = Session.upgrade attached ws in
-                                let closing =
-                                  match
-                                    Session.admit ~still_authenticated:true
-                                      ~register:(fun () ->
-                                        (fst (Eio.Promise.create ()), ignore))
-                                      replaying
-                                  with
-                                  | Ok live -> Session.relay ~wake:ignore live
-                                  | Error closing -> closing
-                                in
-                                Session.finish closing)))))
+                          connection key
+                          (Session.app attached (fun replaying ->
+                               match
+                                 Session.admit
+                                   ~recheck:(fun () -> Ok ())
+                                   ~register:(fun () ->
+                                     (fst (Eio.Promise.create ()), ignore))
+                                   replaying
+                               with
+                               | Ok live -> Session.relay ~wake:ignore live
+                               | Error closing -> closing)))))
         | _ -> respond `Not_found (status_body `Not_found))

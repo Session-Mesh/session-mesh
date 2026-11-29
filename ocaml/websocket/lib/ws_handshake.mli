@@ -7,18 +7,17 @@
 
 (** The opening handshake of RFC 6455 (section 4.2), server side.
 
-    {!check} returns a {!Client_key.t} only for a request that is a valid
-    upgrade; the 101 response is built from that key, so a response cannot be
-    written for a request that was not checked. No extension and no subprotocol
-    is ever accepted: the response names neither, so a client that offered
-    [permessage-deflate] does not get it (section 9.1). *)
+    {!check} is the only constructor of a {!Client_key.t}: it returns one only
+    for a request that is a valid upgrade; the 101 response is built from that
+    key, so a response cannot be written for a request that was not checked. No
+    extension and no subprotocol is ever accepted: the response names neither,
+    so a client that offered [permessage-deflate] does not get it (section 9.1).
+*)
 
 module Client_key : sig
   type t
   (** A [Sec-WebSocket-Key]: 24 characters of padded standard base64 whose
       decoding is exactly 16 bytes. *)
-
-  val of_header : string -> (t, [> `Invalid_key ]) result
 
   val accept : t -> string
   (** The [Sec-WebSocket-Accept] value: base64 of the SHA-1 of the key and the

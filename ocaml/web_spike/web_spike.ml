@@ -25,11 +25,8 @@ let status_of_error = function
   | Route_not_found ->
       `Not_found
 
-let respond ?(headers = []) status body : Cohttp_eio.Server.response_action =
-  `Response
-    (Cohttp_eio.Server.respond_string
-       ~headers:(Http.Header.of_list headers)
-       ~status ~body ())
+let respond ?(headers = []) status body : Ws_http.response_action =
+  Ws_http.respond ~headers:(Http.Header.of_list headers) ~status body
 
 (* The one place a refusal becomes a response; bodies as aiohttp's. *)
 let error_response error =
@@ -65,7 +62,7 @@ let classify meth path =
   | `GET, [ ""; "ws"; name ] -> Some (Terminal name)
   | _ -> None
 
-type reply = (Cohttp_eio.Server.response_action, http_error) result
+type reply = (Ws_http.response_action, http_error) result
 
 type handler =
   | Public of (Web_auth.unauthenticated Web_auth.request -> reply)
@@ -163,25 +160,19 @@ module Make (Pty : Term_session.PTY) = struct
       |> Result.map_error (fun e -> Terminal_unavailable e)
     in
     Ok
-      (Ws_http.websocket ~clock:t.clock t.ws_config connection key (fun ws ->
-           (* the attachment is released whatever ends the socket, including
-              the cancellation of this function by the connection *)
-           Fun.protect
-             ~finally:(fun () -> Session.release attached)
-             (fun () ->
-               let replaying = Session.upgrade attached ws in
-               let still_authenticated =
-                 Web_auth.still_owner t.token t.generation req
-               in
-               let closing =
-                 match
-                   Session.admit ~still_authenticated ~register:(register t)
-                     replaying
-                 with
-                 | Ok live -> Session.relay ~wake:ignore live
-                 | Error closing -> closing
-               in
-               Session.finish closing)))
+      (Ws_http.websocket ~clock:t.clock t.ws_config connection key
+         (Session.app attached (fun replaying ->
+              (* the generation is read when admit calls the re-check *)
+              match
+                Session.admit
+                  ~recheck:(fun () ->
+                    Web_auth.recheck_owner t.token t.generation req)
+                  ~register:(fun (_ : Web_auth.owner Web_auth.request) ->
+                    register t ())
+                  replaying
+              with
+              | Ok live -> Session.relay ~wake:ignore live
+              | Error closing -> closing)))
 
   let handler t ~sw connection : route -> handler = function
     | Login -> Public (fun _ -> Ok (respond `OK "login page"))
@@ -252,7 +243,7 @@ module Make (Pty : Term_session.PTY) = struct
   (* Ws_http.run: cohttp-eio's loop with a handle on each connection, so the
      terminal socket ends its own connection (no exception needed). *)
   let serve t socket =
-    Ws_http.run socket
+    Ws_http.run ~clock:t.clock socket
       ~on_error:(fun e ->
         Printf.eprintf "web-spike: %s\n%!" (Printexc.to_string e))
       (fun connection ((sw, _peer), _id) req _body ->

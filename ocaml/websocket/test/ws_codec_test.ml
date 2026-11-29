@@ -222,9 +222,6 @@ let refusals : (string * string * Ws_close.t) list =
     ( "binary inside a fragmented message",
       frame ~fin:false ~opcode:2 "a" ^ frame ~opcode:2 "b",
       Protocol_error );
-    ( "64-bit length with the top bit",
-      raw_header ~opcode:2 ~len64:Int64.min_int (),
-      Protocol_error );
     ( "125 in 16 bits",
       client_frame ~mask:m ~opcode:2 ~force:`Len16 (String.make 125 'x'),
       Protocol_error );
@@ -283,6 +280,27 @@ let test_refused_from_header () =
   match Ws_frame.feed d header ~off:0 ~len:(String.length header) with
   | [ Failed Message_too_big ] -> ()
   | _ -> Alcotest.fail "70001 bytes declared against a bound of 70000"
+
+(* A 64-bit length is unsigned (RFC 6455, section 5.2): 2^62 and more do not
+   fit in OCaml's int, and aiohttp answers 1009 for all of them, whatever the
+   top bit. *)
+let test_lengths_beyond_int () =
+  List.iter
+    (fun (label, len64) ->
+      List.iter
+        (fun opcode ->
+          let d = Ws_frame.decoder ~max_message:(4 * 1024 * 1024) in
+          let header = raw_header ~opcode ~len64 () in
+          match Ws_frame.feed d header ~off:0 ~len:(String.length header) with
+          | [ Failed c ] -> check Alcotest.int label 1009 (Ws_close.to_int c)
+          | _ -> Alcotest.failf "%s: not refused" label)
+        [ 1; 2 ])
+    [
+      ("2^62", Int64.shift_left 1L 62);
+      ("2^63 - 1", Int64.max_int);
+      ("2^63", Int64.min_int);
+      ("2^64 - 1", -1L);
+    ]
 
 (* Invalid text is refused at the first bad byte, before the frame ends. *)
 let test_text_fails_fast () =
@@ -450,9 +468,9 @@ let test_handshake () =
       ("connection", "Upgrade");
       ("sec-websocket-accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
     ]
-    (match Ws_handshake.Client_key.of_header sample_key with
+    (match Ws_handshake.check ~meth:`GET ~version:`HTTP_1_1 (headers good) with
     | Ok k -> Ws_handshake.response_headers k
-    | Error `Invalid_key -> [])
+    | Error _ -> [])
 
 let () =
   Alcotest.run "websocket codec"
@@ -464,6 +482,8 @@ let () =
           Alcotest.test_case "every refusal" `Quick test_refusals;
           Alcotest.test_case "length refused from the header" `Quick
             test_refused_from_header;
+          Alcotest.test_case "lengths beyond OCaml's int" `Quick
+            test_lengths_beyond_int;
           Alcotest.test_case "text fails fast" `Quick test_text_fails_fast;
           Alcotest.test_case "close codes" `Quick test_close_codes;
         ] );
