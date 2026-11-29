@@ -702,6 +702,20 @@ let program_protocol () =
       (* strict JSON: what Python's json.loads refuses, or never sends (NaN) *)
       Alcotest.(check int) "unquoted key" 64 (validate {|{"elements":[],"appState":{zoom:1},"files":{},"version":0}|});
       Alcotest.(check int) "NaN" 64 (validate {|{"elements":[],"appState":{"z":NaN},"files":{},"version":0}|});
+      (* a lone surrogate cannot be encoded as UTF-8: Python refused it, never stored U+FFFD for it *)
+      let text s = validate (Printf.sprintf {|{"elements":[{"text":"%s"}],"appState":{},"files":{},"version":0}|} s) in
+      Alcotest.(check int) "lone high surrogate" 64 (text {|\ud800|});
+      Alcotest.(check int) "lone low surrogate" 64 (text {|\udc00|});
+      Alcotest.(check int) "reversed pair" 64 (text {|\udc00\ud800|});
+      Alcotest.(check int) "high surrogate before a non-surrogate escape" 64 (text {|\ud800A|});
+      Alcotest.(check int) "high surrogate at the end of the text" 64 (text {|a\uD800|});
+      Alcotest.(check int) "lone surrogate in a key" 64
+        (validate {|{"elements":[{"\ud800":1}],"appState":{},"files":{},"version":0}|});
+      Alcotest.(check int) "lone surrogate in a name" 64
+        (dup {|{"version":1,"op":"get","name":"\ud800","sessions":[{"name":"\ud800","created":1}]}|});
+      Alcotest.(check int) "valid pair" 0 (text {|😀|});
+      Alcotest.(check int) "escaped backslash then u" 0 (text {|\\ud800|});
+      Alcotest.(check int) "replacement character itself" 0 (text {|�|});
       (* a configuration directory named with [..] is resolved by the kernel, as before *)
       let dotted = Filename.concat (Filename.concat conf "..") (Filename.basename conf) in
       let env = [| "PATH=/usr/bin:/bin"; "MESH_CONF_DIR=" ^ dotted |] in

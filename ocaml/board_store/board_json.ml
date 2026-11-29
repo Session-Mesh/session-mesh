@@ -6,13 +6,14 @@
 (******************************************************************************)
 
 type duplicates = Refuse | Last_wins
+type surrogates = Refuse_lone | Replace_lone
 
 exception Not_strict
 
 (* A recogniser of the RFC 8259 grammar that counts object members. The text
    has passed the shared decoder, so its nesting (and this recursion) is
    bounded, and it is valid UTF-8. *)
-let strict_members text =
+let strict_members surrogates text =
   let n = String.length text in
   let members = ref 0 in
   let at i = if i < n then text.[i] else '\000' in
@@ -34,17 +35,27 @@ let strict_members text =
         digits (match at i with '+' | '-' -> i + 1 | _ -> i)
     | _ -> i
   in
+  (* The code unit of the [\\uXXXX] escape at [i], if there is one. *)
+  let unit i =
+    if at i = '\\' && at (i + 1) = 'u' && is_hex (at (i + 2)) && is_hex (at (i + 3)) && is_hex (at (i + 4))
+       && is_hex (at (i + 5))
+    then Some (int_of_string ("0x" ^ String.sub text (i + 2) 4))
+    else None
+  in
+  let high u = u >= 0xD800 && u <= 0xDBFF and low u = u >= 0xDC00 && u <= 0xDFFF in
   let rec string i =
     if i >= n then raise Not_strict
     else
       match text.[i] with
       | '"' -> i + 1
       | '\\' -> (
-          match at (i + 1) with
-          | '"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't' -> string (i + 2)
-          | 'u' when is_hex (at (i + 2)) && is_hex (at (i + 3)) && is_hex (at (i + 4)) && is_hex (at (i + 5)) ->
-              string (i + 6)
-          | _ -> raise Not_strict)
+          match at (i + 1), unit i with
+          | ('"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't'), _ -> string (i + 2)
+          | 'u', Some u when not (high u || low u) -> string (i + 6)
+          | 'u', Some _ when surrogates = Replace_lone -> string (i + 6)
+          | 'u', Some u when high u -> (
+              match unit (i + 6) with Some l when low l -> string (i + 12) | Some _ | None -> raise Not_strict)
+          | _, (Some _ | None) -> raise Not_strict)
       | '\000' .. '\031' -> raise Not_strict
       | _ -> string (i + 1)
   in
@@ -89,11 +100,11 @@ let rec members = function
 
 (* The shared decoder collapses duplicated keys; fewer members in its tree
    than in the text means the text had some. *)
-let decode limits duplicates text =
+let decode limits duplicates surrogates text =
   match Mesh_jsonl_value.decode limits text with
   | Error _ as error -> error
   | Ok json -> (
-      match strict_members text, duplicates with
+      match strict_members surrogates text, duplicates with
       | None, (Refuse | Last_wins) -> Error (Mesh_jsonl_value.Invalid "not RFC 8259 JSON")
       | Some count, Refuse when count <> members json -> Error (Mesh_jsonl_value.Invalid "a duplicated key")
       | Some _, (Refuse | Last_wins) -> Ok json)
