@@ -282,6 +282,38 @@ let test_duplicate_key_keeps_last () =
       user w (Printf.sprintf "{\"%s\":\"refuse\",\"%s\":\"accept\"}" key key);
       t "last wins" true (delivers w [ "--dangerously-skip-permissions" ]))
 
+(* Settings Python's json.loads (and Claude) cannot read: an identifier as a key
+   is not JSON, whatever Yojson's lexer accepts. *)
+let test_non_json_settings () =
+  with_world (fun w ->
+      t "command line" false
+        (delivers ~settings:"{crossSessionInbound:\"accept\"}" w
+           [ "--permission-mode"; "bypassPermissions" ]);
+      user w "{crossSessionInbound: \"accept\"}";
+      t "user file" false (delivers w []);
+      user w "{}";
+      project_file w "{a: 1}";
+      t "project file" false (delivers w []);
+      project_file w "{}";
+      List.iter
+        (fun bad ->
+          user w bad;
+          t bad false (delivers w []))
+        [
+          "{\"a\":NaN}";
+          "{\"a\":Infinity}";
+          "{\"a\":-Infinity}";
+          "{\"a\":1,}";
+          "{'a':1}";
+          "{\"a\":01}";
+          "{\"a\":<\"A\">}";
+          "{\"a\":(1,2)}";
+          "{\"a\":1}//c";
+          "{\"a\":\"\t\"}";
+        ];
+      user w "{\"a\":-0.5e+3,\"b\":[true,false,null],\"c\":\"\\u00e9\\ud800\"}";
+      t "strict JSON still read" true (delivers w []))
+
 let test_unopenable () =
   with_world (fun w ->
       user w accept;
@@ -549,6 +581,7 @@ let () =
       ( "failing closed",
         [
           Alcotest.test_case "malformed" `Quick test_malformed;
+          Alcotest.test_case "non-JSON settings" `Quick test_non_json_settings;
           Alcotest.test_case "unopenable" `Quick test_unopenable;
           Alcotest.test_case "special files" `Quick test_special_files;
           Alcotest.test_case "symlink followed" `Quick test_symlink_followed;

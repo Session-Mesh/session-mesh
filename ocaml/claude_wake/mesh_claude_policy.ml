@@ -63,8 +63,9 @@ let read_all fd limit =
 let object_of_text text origin : settings =
   if String.length text >= 3 && String.sub text 0 3 = "\xef\xbb\xbf" then
     raise (Unreadable origin);
-  let limits = { Mesh_jsonl_value.default_limits with max_bytes = max_int } in
-  match Mesh_jsonl_value.decode limits text with
+  match
+    Mesh_strict_json.decode ~duplicates:Keep_last ~max_bytes:max_int text
+  with
   | Ok (`Assoc fields) -> fields
   | Ok _ | Error _ -> raise (Unreadable origin)
 

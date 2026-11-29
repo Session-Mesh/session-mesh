@@ -40,7 +40,9 @@ let field fields name =
   match List.filter (fun (k, _) -> k = name) fields with
   | [ (_, v) ] -> Ok v
   | [] -> Error ("missing field " ^ name)
-  | _ -> Error ("duplicated field " ^ name)
+  | _ :: _ :: _ ->
+      (* Unreachable: Mesh_strict_json.decode refuses duplicated keys. *)
+      Error ("duplicated field " ^ name)
 
 let str fields name =
   let* v = field fields name in
@@ -96,11 +98,12 @@ let only fields allowed =
   | None -> Ok ()
 
 let decode text =
-  let limits =
-    { Mesh_jsonl_value.default_limits with max_bytes = 4 * 1024 * 1024 }
-  in
-  match Mesh_jsonl_value.decode limits text with
-  | Error e -> Error (Mesh_jsonl_value.error_message e)
+  (* A closed request: strict JSON, and a key given twice, at any depth, is a
+     refusal rather than the last one silently winning. *)
+  match
+    Mesh_strict_json.decode ~duplicates:Refuse ~max_bytes:(4 * 1024 * 1024) text
+  with
+  | Error e -> Error e
   | Ok json -> (
       let* fields = fields_of json in
       let* op = str fields "op" in
@@ -184,6 +187,7 @@ let kept_name : Mesh_claude_wake.kept -> string = function
   | Policy_refuses r -> "policy:" ^ refusal_name r
   | No_socket_path -> "no_socket_path"
   | Directory_not_private -> "directory_not_private"
+  | Launch_failed -> "launch_failed"
 
 let words l = `List (List.map (fun s -> `String s) l)
 
@@ -221,8 +225,8 @@ let run request =
             Mesh_claude_wake.clear_socket dir nonce;
             `Assoc [ ("cleared", `Bool true) ])
     | Socket_path { directory; nonce } -> (
-        match Mesh_claude_wake.socket_path (Dir.unchecked directory) nonce with
-        | Some p -> `Assoc [ ("path", `String (Socket_path.to_string p)) ]
+        match Mesh_claude_wake.socket_path_text directory nonce with
+        | Some p -> `Assoc [ ("path", `String p) ]
         | None -> `Assoc [ ("path", `Null) ])
     | Capability { agent; feature } ->
         `Assoc

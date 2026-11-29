@@ -14,7 +14,19 @@ module Abs_path = struct
     else None
 
   let to_string t = t
-  let concat t name = Mesh_pycompat.path_join t name
+
+  (* [name] is one component: it can neither add a NUL byte nor climb or
+     descend, so the result keeps the invariant of [of_string]. *)
+  let concat t name =
+    if
+      name = "" || name = "." || name = ".." || String.contains name '/'
+      || String.contains name '\000'
+    then None
+    else Some (Mesh_pycompat.path_join t name)
+
+  (* [str(pathlib.Path(t))]: repeated slashes and [.] dropped, no trailing
+     slash; still absolute and without NUL. *)
+  let normalize t = Mesh_pycompat.path_join t ""
   let equal = String.equal
 end
 
@@ -61,8 +73,11 @@ module Socket_path = struct
       && String.sub name 20 5 = ".sock"
       && String.for_all hex (String.sub name 0 20)
     then
-      let path = Abs_path.to_string (Abs_path.concat (Dir.path dir) name) in
-      if String.length path > 103 then None else Some path
+      match Abs_path.concat (Dir.path dir) name with
+      | None -> None
+      | Some path ->
+          let path = Abs_path.to_string path in
+          if String.length path > 103 then None else Some path
     else None
 
   let to_string t = t

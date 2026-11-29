@@ -7,8 +7,8 @@
 
 (* Replays vectors/fixtures/vectors.json, computed from the Python modules by
    tests/claude-wake-native.test.ts (which fails when the file and Python
-   differ): shlex, normpath, pathlib joins, str.strip, agentcap and the socket
-   name. *)
+   differ): shlex, normpath, pathlib joins, str.strip, agentcap, the socket
+   name and which texts json.loads takes. *)
 
 open Yojson.Safe.Util
 
@@ -116,6 +116,29 @@ let test_socket_name () =
             (Mesh_claude_wake.socket_name n)
       | None -> Alcotest.fail "nonce")
 
+(* Each text against Python's json.loads: [python] is the default call,
+   [python_finite] the same with NaN, Infinity and -Infinity refused. The
+   settings decoder must answer [python_finite]: those three literals are the
+   one place it is stricter than Python: they are not RFC 8259 JSON, and
+   refusing them is the fail-closed side. *)
+let test_json_syntax () =
+  each "json_syntax" (fun r ->
+      let input = member "input" r |> to_string in
+      let python = member "python" r |> to_bool
+      and finite = member "python_finite" r |> to_bool in
+      Alcotest.(check bool)
+        ("finite implies accepted: " ^ String.escaped input)
+        true ((not finite) || python);
+      let duplicates = Mesh_strict_json.Keep_last in
+      Alcotest.(check bool)
+        (String.escaped input) finite
+        (Result.is_ok (Mesh_strict_json.check ~duplicates input));
+      Alcotest.(check bool)
+        ("decode: " ^ String.escaped input)
+        finite
+        (Result.is_ok
+           (Mesh_strict_json.decode ~duplicates ~max_bytes:max_int input)))
+
 let test_require_supported () =
   List.iter
     (fun a ->
@@ -148,6 +171,7 @@ let () =
             test_shell_command_index;
           Alcotest.test_case "capability matrix" `Quick test_capability;
           Alcotest.test_case "socket name" `Quick test_socket_name;
+          Alcotest.test_case "json syntax" `Quick test_json_syntax;
           Alcotest.test_case "require_supported" `Quick test_require_supported;
         ] );
     ]

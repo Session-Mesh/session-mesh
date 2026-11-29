@@ -22,10 +22,19 @@ let socket_name nonce =
 
 let socket_path dir nonce = Socket_path.of_name dir (socket_name nonce)
 
+(* The names below are fixed components: [concat] cannot refuse them. *)
+let component dir name =
+  match Abs_path.concat dir name with Some p -> p | None -> assert false
+
+let socket_path_text dir nonce =
+  let path = Abs_path.to_string (component dir (socket_name nonce)) in
+  if String.length path > max_socket_path then None else Some path
+
+(* Python hashes and returns [Path(preferred)]: the pathlib form. *)
 let wake_directory ~preferred ~fallback_root =
+  let preferred = Abs_path.normalize preferred in
   let probe =
-    Abs_path.to_string
-      (Abs_path.concat preferred (String.make 20 '0' ^ ".sock"))
+    Abs_path.to_string (component preferred (String.make 20 '0' ^ ".sock"))
   in
   if String.length probe <= max_socket_path then preferred
   else
@@ -35,7 +44,7 @@ let wake_directory ~preferred ~fallback_root =
            (Digestif.SHA256.digest_string (Abs_path.to_string preferred)))
         0 8
     in
-    Abs_path.concat fallback_root
+    component fallback_root
       (Printf.sprintf "session-mesh-%d-%s" (Unix.getuid ()) tag)
 
 (* pathlib's mkdir: the leaf gets [mode], missing ancestors the default mode. *)
@@ -146,17 +155,37 @@ let run_version executable env =
       in
       let outcome = read () in
       close_quiet out_r;
-      (match outcome with
-      | `Eof -> ()
-      | `Timeout | `Overflow -> (
-          try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ()));
-      let status =
-        try snd (Unix.waitpid [] pid)
-        with Unix.Unix_error _ -> Unix.WSIGNALED 0
+      let kill_and_reap () =
+        (try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ());
+        let rec reap () =
+          match Unix.waitpid [] pid with
+          | _ -> ()
+          | exception Unix.Unix_error (Unix.EINTR, _, _) -> reap ()
+          | exception Unix.Unix_error _ -> ()
+        in
+        reap ();
+        None
       in
-      match (outcome, status) with
-      | `Eof, Unix.WEXITED 0 -> Some (Buffer.contents buf)
-      | _ -> None)
+      (* The deadline covers the exit as well as the output: a process that
+         answers, closes its output and stays is killed, and is no answer. *)
+      let rec exited () =
+        match Unix.waitpid [ Unix.WNOHANG ] pid with
+        | 0, _ ->
+            if Unix.gettimeofday () >= deadline then kill_and_reap ()
+            else begin
+              (try Unix.sleepf 0.01 with Unix.Unix_error _ -> ());
+              exited ()
+            end
+        | _, status -> Some status
+        | exception Unix.Unix_error (Unix.EINTR, _, _) -> exited ()
+        | exception Unix.Unix_error _ -> None
+      in
+      match outcome with
+      | `Timeout | `Overflow -> kill_and_reap ()
+      | `Eof -> (
+          match exited () with
+          | Some (Unix.WEXITED 0) -> Some (Buffer.contents buf)
+          | Some _ | None -> None))
 
 let supported ~env =
   let lookup name = List.assoc_opt name env in
@@ -190,6 +219,7 @@ type kept =
   | Policy_refuses of refusal
   | No_socket_path
   | Directory_not_private
+  | Launch_failed
 
 type launch = Socket_added of string | Kept of kept
 
@@ -234,19 +264,28 @@ let launch_command ~context ~command ~nonce ~directory ~cwd ~board =
               match Mesh_claude_policy.evaluate context ~argv ~cwd with
               | Typed_notice refusal -> Kept (Policy_refuses refusal)
               | Delivers_automatically -> (
-                  match socket_path (Dir.unchecked directory) nonce with
+                  (* As Python: a path too long is known before the
+                     directory is created. *)
+                  match socket_path_text directory nonce with
                   | None -> Kept No_socket_path
-                  | Some path -> (
+                  | Some _ -> (
                       match ensure_directory directory with
                       | None -> Kept Directory_not_private
-                      | Some dir ->
-                          initialize_state dir;
-                          Socket_added
-                            (Mesh_pycompat.shlex_join
-                               (argv
-                               @ [ socket_option; Socket_path.to_string path ]))
-                      ))))
-  with Unix.Unix_error _ | Sys_error _ | Failure _ | Invalid_argument _ ->
-    Kept Unparsable_command
+                      | Some dir -> (
+                          match socket_path dir nonce with
+                          | None -> Kept No_socket_path
+                          | Some path ->
+                              initialize_state dir;
+                              Socket_added
+                                (Mesh_pycompat.shlex_join
+                                   (argv
+                                   @ [
+                                       socket_option; Socket_path.to_string path;
+                                     ])))))))
+  with
+  (* Python's [except Exception] (which leaves KeyboardInterrupt out): a wake
+     option never fails a launch. *)
+  | Sys.Break as e -> raise e
+  | _ -> Kept Launch_failed
 
 let ensure_directory_if_present dir = Dir.check (Dir.unchecked dir)

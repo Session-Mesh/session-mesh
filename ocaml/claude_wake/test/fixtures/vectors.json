@@ -3565,6 +3565,473 @@
    "output": "d9d0fafaed72ca9e882f.sock"
   }
  ],
+ "json_syntax": [
+  {
+   "input": "{a: 1}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{crossSessionInbound:\"accept\"}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{crossSessionInbound: \"accept\"}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":1, b:2}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":{b:1}}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{_x:1}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{$a:1}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":(1,2)}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "(1,2)",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "<\"A\">",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":<\"A\">}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":<\"A\":1>}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":<A>}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "[<\"A\">]",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":1,}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "[1,]",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "[1,,2]",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{,}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "[,1]",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":1,,\"b\":2}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{'a':1}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":'x'}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":NaN}",
+   "python": true,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":Infinity}",
+   "python": true,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":-Infinity}",
+   "python": true,
+   "python_finite": false
+  },
+  {
+   "input": "NaN",
+   "python": true,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":nan}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":inf}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":+Infinity}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":01}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":-01}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":00}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":1.}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":.5}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":+1}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":0x10}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":1e}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":1e+}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":-}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":1_000}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":0}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":-0}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":-0.0e-0}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":1.5E+3}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":123456789012345678901234567890}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":1e400}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":1}//c",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "/*c*/{}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":1 /*c*/}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":1 # c}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "# c\n{}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":\"\\x\"}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":\"\\u12\"}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":\"\\U0041\"}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":\"\\'\"}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":\"\\ud800\"}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":\"\\udc00x\"}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":\"\\u00e9\\/\\b\\f\"}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":\"\t\"}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":\"\n\"}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":\"\"}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":\"é\"}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":1}{\"b\":2}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":1} x",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": " \t\r\n{\"a\":1}\n ",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "\f{}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": " {}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "\u000b{}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "﻿{}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": " ",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":True}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":None}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":undefined}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":tru}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":nul}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":true}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":[true,false,null]}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\" 1}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":1 \"b\":2}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{1:2}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{null:1}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":[1 2]}",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "[]",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "\"s\"",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "1",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":1,\"a\":2}",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":\"x\"",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "{\"a\":1",
+   "python": false,
+   "python_finite": false
+  },
+  {
+   "input": "[[[[]]]]",
+   "python": true,
+   "python_finite": true
+  },
+  {
+   "input": "{\"a\":[{\"b\":[{}]}]}",
+   "python": true,
+   "python_finite": true
+  }
+ ],
  "capability": [
   {
    "agent": "claude",
