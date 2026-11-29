@@ -212,8 +212,17 @@ def authed(request):
 # `tailscale serve` needs no setting: it keeps the browser's Host (see public_origin).
 TRUST_PROXY = os.environ.get("MESH_TRUST_PROXY") == "1"
 
+# MESH_FRONT=1: the OCaml front server (mesh-web) owns MESH_PORT and forwards requests here over a
+# Unix socket that only this user can open (front_socket). Transitional: removed with the last
+# route group the front takes over.
+FRONT = os.environ.get("MESH_FRONT") == "1"
+
 
 def _from_loopback(request):
+    if FRONT:
+        # Every connection comes from the front, which passes X-Forwarded-* through only from a
+        # loopback peer and removes them from any other.
+        return True
     peer = request.transport.get_extra_info("peername") if request.transport is not None else None
     try:
         address = ipaddress.ip_address(peer[0])
@@ -9706,7 +9715,51 @@ def make_app(*, session_request_path=None):
     return app
 
 
+def front_socket():
+    """The listening Unix socket for the front: <runtime dir>/session-mesh/web-<port>.sock, mode 0600 from
+    its creation, in a directory owned by this user and closed to others. A socket a live server
+    answers on is never replaced."""
+    import socket
+    directory = ptyhost.SOCK.parent
+    path = directory / f"web-{PORT}.sock"
+    try:
+        os.mkdir(directory, 0o700)
+    except FileExistsError:
+        pass
+    info = os.lstat(directory)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise SystemExit(f"session-mesh: {directory} must be a directory of this user closed to others")
+    try:
+        existing = os.lstat(path)
+    except FileNotFoundError:
+        existing = None
+    if existing is not None:
+        if not stat.S_ISSOCK(existing.st_mode):
+            raise SystemExit(f"session-mesh: {path} exists and is not a socket")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+            try:
+                probe.connect(str(path))
+            except OSError:
+                os.unlink(path)
+            else:
+                raise SystemExit(f"session-mesh: a server already listens on {path}")
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    mask = os.umask(0o177)
+    try:
+        listener.bind(str(path))
+    finally:
+        os.umask(mask)
+    return listener
+
+
 if __name__ == "__main__":
-    print(f"session-mesh on http://{HOST}:{PORT}  (token in {TOKEN_FILE})", flush=True)
+    listener = front_socket() if FRONT else None
+    if FRONT:
+        print(f"session-mesh behind the front on {listener.getsockname()}  (token in {TOKEN_FILE})", flush=True)
+    else:
+        print(f"session-mesh on http://{HOST}:{PORT}  (token in {TOKEN_FILE})", flush=True)
     agentmail.hold_pruning()   # until the first PTY list is read and the restore offers are saved
-    web.run_app(make_app(), host=HOST, port=PORT, print=None, shutdown_timeout=3)
+    if FRONT:
+        web.run_app(make_app(), sock=listener, print=None, shutdown_timeout=3)
+    else:
+        web.run_app(make_app(), host=HOST, port=PORT, print=None, shutdown_timeout=3)

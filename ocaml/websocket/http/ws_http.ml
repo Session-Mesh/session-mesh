@@ -590,9 +590,12 @@ end
 module Request_io = Cohttp.Request.Private.Make (Cohttp_eio.Private.IO)
 module Response_io = Cohttp.Response.Private.Make (Cohttp_eio.Private.IO)
 
+type stream_end = [ `Reusable | `Close ]
+
 type response_action =
   [ `Expert of Http.Response.t * (Eio.Buf_read.t -> Eio.Buf_write.t -> unit)
-  | `Response of Http.Response.t * string ]
+  | `Response of Http.Response.t * string
+  | `Stream of Eio.Buf_read.t -> Eio.Buf_write.t -> stream_end ]
 
 let respond ?(headers = Http.Header.init ()) ~status body : response_action =
   `Response (Http.Response.make ~status ~headers (), body)
@@ -724,10 +727,7 @@ let serve_connection ~clock ~limits connection conn input output handler =
                     in
                     (* a response, then the rest of the body skipped and the
                        next request, unless the connection ends *)
-                    let answer response text =
-                      let keep_alive =
-                        write_response request response text output
-                      in
+                    let continue_after ~keep_alive =
                       if
                         (not (Connection.dropped connection))
                         && keep_alive
@@ -736,6 +736,11 @@ let serve_connection ~clock ~limits connection conn input output handler =
                                else `Not_drained)
                            = `Drained
                       then next ~first:false
+                    in
+                    let answer response text =
+                      continue_after
+                        ~keep_alive:
+                          (write_response request response text output)
                     in
                     let status status text =
                       answer (Http.Response.make ~status ()) text
@@ -774,7 +779,15 @@ let serve_connection ~clock ~limits connection conn input output handler =
                                 Response_io.write_header response output;
                                 k input output
                             | None, `Response (response, text) ->
-                                answer response text))))))
+                                answer response text
+                            | None, `Stream write -> (
+                                match write input output with
+                                | `Reusable ->
+                                    Eio.Buf_write.flush output;
+                                    continue_after
+                                      ~keep_alive:
+                                        (Http.Request.is_keep_alive request)
+                                | `Close -> ())))))))
   in
   next ~first:true
 
