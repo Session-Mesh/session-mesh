@@ -18,6 +18,7 @@ depends: [
   "lwt"
   "uri"
   "digestif"
+  "eqaf"
   "base64"
   "cstruct"
   "yojson"

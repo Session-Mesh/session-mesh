@@ -1,0 +1,14 @@
+(test
+ (name server_auth_test)
+ (modules server_auth_test)
+ (deps python-auth-vectors.tsv python-routes.txt)
+ (libraries mesh_server_auth mesh_cli alcotest unix))
+
+; Whether cohttp-eio bounds a request's header block before the handler (and
+; so before authentication) runs.
+
+(test
+ (name header_limit_test)
+ (modules header_limit_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries cohttp-eio http eio eio_main alcotest))

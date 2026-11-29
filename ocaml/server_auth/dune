@@ -1,0 +1,9 @@
+; The front server's authentication and route table, as a library: what a
+; request proved (unauthenticated, owner, agent), the auth class of every route
+; and the one refusal type. No socket, no handler: the server wires it later.
+
+(library
+ (name mesh_server_auth)
+ (flags
+  (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
+ (libraries mesh_wire mesh_cli mesh_python_text digestif eqaf unix))

@@ -37,6 +37,8 @@
   lwt
   uri
   digestif
+  ; Constant-time comparison of credentials (server_auth).
+  eqaf
   base64
   cstruct
   yojson
