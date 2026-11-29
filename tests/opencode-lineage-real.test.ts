@@ -1229,6 +1229,9 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         assert.equal(after.creation_receipt, bound.creation_receipt);
         assert.ok(fs.existsSync(`/proc/${before.agent.pid}`));
         assert.equal(fs.existsSync(path.join(mesh.confDir, "opencode-transfer-receipts")), false);
+        const attachment = await ptyRequest(socket, {op: "attach_if", name: "oc-switch",
+          created: after.created, size: "claim"}) as {ok: boolean};
+        assert.equal(attachment.ok, true, "the unchanged source accepts input after route verification fails");
         return;
       }
       if (replacedTargetStore || busyDuringTransfer) {
@@ -1270,6 +1273,9 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         assert.equal(after.agent.session_id, before.agent.session_id);
         assert.equal(after.account, "source");
         assert.equal(fs.existsSync(path.join(mesh.confDir, "opencode-transfer-receipts")), false);
+        const attachment = await ptyRequest(socket, {op: "attach_if", name: "oc-switch",
+          created: after.created, size: "claim"}) as {ok: boolean};
+        assert.equal(attachment.ok, true, "the unchanged source accepts input after a refused switch");
         return;
       }
       if (uncertainCarry) {

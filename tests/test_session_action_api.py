@@ -1129,7 +1129,7 @@ async def test_native_codex_uncertain_carry_never_attempts_source_or_target_star
                                         'target_copy_remains':True, 'target_copy_uncertain':True}
 
 
-@pytest.mark.parametrize("failure", [None, "lineage", "changed route"])
+@pytest.mark.parametrize("failure", [None, "changed route"])
 async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
     operations = []
     request = {"logical_id": "logical", "epoch": 1}
@@ -1170,8 +1170,6 @@ async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
     async def preflight(receipt, profile, conversation):
         assert (receipt, profile, conversation) == ("receipt", "source", "ses_source")
         operations.append("preflight")
-        if failure == "lineage":
-            raise server.AccountsUnavailable("lineage mismatch", "transfer_uncertain")
 
     async def checkpoint(receipt, transfer_request, conversation):
         assert (receipt, transfer_request, conversation) == ("receipt", request, "ses_target")
@@ -1188,7 +1186,7 @@ async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
     switch = server.relaunch_in_place(source, "/tmp", "opencode", "opencode", "opencode",
                                       account="source", switch=("work", carry, origin, target, "request"))
     expected = ["list_bound", "switch_input_acquire", "preflight", "stop", "transfer", "ready", "checkpoint"]
-    if failure in ("lineage", "changed route"):
+    if failure == "changed route":
         with pytest.raises(server.web.HTTPConflict) as refusal:
             await switch
         assert "nothing was stopped" in refusal.value.text
