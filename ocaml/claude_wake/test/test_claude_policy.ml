@@ -469,6 +469,45 @@ let test_home_is_never_the_store () =
       local r.main (setting (`String "hold"));
       t "home" true (delivers_at ~env w ~cwd:(r.main ^ "/sub") []))
 
+(* Python's os.path.realpath and os.path.expanduser raise ValueError on a NUL
+   byte (the verdict is then False); the byte-wise port must not read it as an
+   ordinary missing path, which would let a linked worktree's root pass for a
+   store and end in a delivery. Each case was compared with Python. *)
+let test_nul_in_path () =
+  with_repo (fun w r ->
+      t "baseline" true (in_repo w r.linked []);
+      let nul_home =
+        [ ("HOME", "/x\000y"); ("CLAUDE_CONFIG_DIR", w.config) ]
+      in
+      t "home with NUL" false (delivers_at ~env:nul_home w ~cwd:r.linked []);
+      t "home with NUL, plain folder" false
+        (delivers_at ~env:nul_home w ~cwd:(r.main ^ "/sub") []);
+      let rel_home = [ ("HOME", "x\000y"); ("CLAUDE_CONFIG_DIR", w.config) ] in
+      t "relative home with NUL" false
+        (delivers_at ~env:rel_home w ~cwd:r.linked []);
+      t "cwd with NUL" false (in_repo w (r.linked ^ "/su\000b") []);
+      t "cwd with NUL after dotdot" false
+        (in_repo w (r.linked ^ "/\000/..") []);
+      t "tilde user with NUL" false (in_repo w "~a\000b/x" []);
+      t "settings path, tilde user with NUL" false
+        (delivers_at w ~cwd:r.linked [ "--settings"; "~a\000b/x.json" ]))
+
+(* The helpers Python does not make raise on a NUL byte keep not raising. *)
+let test_nul_helpers_as_python () =
+  let s = Alcotest.(check string) in
+  s "normpath" "/" (Mesh_pycompat.normpath "/x\000y/..");
+  s "join" "/x\000/y" (Mesh_pycompat.join "/x\000" "y");
+  s "path_join" "/x\000/y" (Mesh_pycompat.path_join "/x\000" "y");
+  Alcotest.(check (option string))
+    "which, directory" None
+    (Mesh_pycompat.which ~path:"/tmp/a\000b:/nonexistent" "claude");
+  Alcotest.(check (option string))
+    "which, name" None
+    (Mesh_pycompat.which ~path:"/usr/bin" "cla\000ude");
+  Alcotest.check_raises "realpath"
+    (Invalid_argument "lstat: embedded null character in path") (fun () ->
+      ignore (Mesh_pycompat.realpath "/tmp/\000/.."))
+
 let test_unjudgeable_root () =
   with_repo (fun w r ->
       t "ok" true (in_repo w r.linked []);
@@ -640,6 +679,9 @@ let () =
           Alcotest.test_case "foreign owner" `Quick test_foreign_owner;
           Alcotest.test_case "home never the store" `Quick
             test_home_is_never_the_store;
+          Alcotest.test_case "NUL in a path" `Quick test_nul_in_path;
+          Alcotest.test_case "NUL, helpers as Python" `Quick
+            test_nul_helpers_as_python;
           Alcotest.test_case "unjudgeable root" `Quick test_unjudgeable_root;
           Alcotest.test_case "special repository entry" `Quick
             test_special_repository_entry;

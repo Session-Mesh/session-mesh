@@ -28,7 +28,10 @@ val expanduser : environ:(string -> string option) -> string -> string
 val realpath : string -> string
 (** [os.path.realpath] with [strict=False]: symbolic links are resolved as far
     as the path exists, [..] after a link refers to the link's target, a loop
-    leaves the rest of the path unresolved. The result is absolute. *)
+    leaves the rest of the path unresolved. The result is absolute.
+    @raise Invalid_argument
+      where Python raises [ValueError]: a component holding a NUL byte that the
+      walk reaches. *)
 
 val is_absolute : string -> bool
 
