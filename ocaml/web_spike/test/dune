@@ -1,0 +1,14 @@
+(test
+ (name web_spike_test)
+ (build_if %{lib-available:cohttp-eio})
+ (modules web_spike_test)
+ (libraries
+  web_spike
+  mesh_wire
+  mesh_pty_support
+  alcotest
+  eio
+  eio_main
+  yojson
+  base64
+  unix))
