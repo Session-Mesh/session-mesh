@@ -1,0 +1,15 @@
+(test
+ (name test_claude_policy)
+ (modules test_claude_policy)
+ (libraries mesh_claude_wake test_scratch alcotest yojson unix))
+
+(test
+ (name test_vectors)
+ (modules test_vectors)
+ (deps fixtures/vectors.json)
+ (libraries mesh_claude_wake alcotest yojson))
+
+(test
+ (name test_wake)
+ (modules test_wake str_find)
+ (libraries mesh_claude_wake test_scratch alcotest unix))

@@ -1,0 +1,252 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+open Mesh_wake_types
+
+let min_version = (2, 1, 325)
+let socket_option = "--messaging-socket-path"
+let max_socket_path = 103
+let version_seconds = 3.0
+let state_file = "wake-lines.json"
+
+let socket_name nonce =
+  let digest =
+    Digestif.SHA256.digest_string
+      ("session-mesh/claude-wake\000" ^ Nonce.to_string nonce)
+  in
+  String.sub (Digestif.SHA256.to_hex digest) 0 20 ^ ".sock"
+
+let socket_path dir nonce = Socket_path.of_name dir (socket_name nonce)
+
+let wake_directory ~preferred ~fallback_root =
+  let probe =
+    Abs_path.to_string
+      (Abs_path.concat preferred (String.make 20 '0' ^ ".sock"))
+  in
+  if String.length probe <= max_socket_path then preferred
+  else
+    let tag =
+      String.sub
+        (Digestif.SHA256.to_hex
+           (Digestif.SHA256.digest_string (Abs_path.to_string preferred)))
+        0 8
+    in
+    Abs_path.concat fallback_root
+      (Printf.sprintf "session-mesh-%d-%s" (Unix.getuid ()) tag)
+
+(* pathlib's mkdir: the leaf gets [mode], missing ancestors the default mode. *)
+let rec mkdir_p ~mode path =
+  match Unix.mkdir path mode with
+  | () -> ()
+  | exception Unix.Unix_error (Unix.EEXIST, _, _) -> (
+      match Unix.stat path with
+      | { Unix.st_kind = Unix.S_DIR; _ } -> ()
+      | _ -> raise (Unix.Unix_error (Unix.EEXIST, "mkdir", path))
+      | exception Unix.Unix_error _ ->
+          raise (Unix.Unix_error (Unix.EEXIST, "mkdir", path)))
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
+      let parent = Filename.dirname path in
+      if parent = path then raise (Unix.Unix_error (Unix.ENOENT, "mkdir", path));
+      mkdir_p ~mode:0o777 parent;
+      mkdir_p ~mode path
+
+let ensure_directory dir =
+  let path = Abs_path.to_string dir in
+  match
+    mkdir_p ~mode:0o700 (Filename.dirname path);
+    mkdir_p ~mode:0o700 path
+  with
+  | () -> Dir.check (Dir.unchecked dir)
+  | exception Unix.Unix_error _ -> None
+
+let clear_socket dir nonce =
+  match socket_path dir nonce with
+  | None -> ()
+  | Some path -> (
+      let path = Socket_path.to_string path in
+      match Dir.check (Dir.unchecked (Dir.path dir)) with
+      | None -> ()
+      | Some _ -> (
+          match Unix.lstat path with
+          | { Unix.st_kind = Unix.S_SOCK; st_uid; _ }
+            when st_uid = Unix.getuid () -> (
+              try Unix.unlink path with Unix.Unix_error _ -> ())
+          | _ -> ()
+          | exception Unix.Unix_error _ -> ()))
+
+(* ---------------------------------------------------------- the Claude binary *)
+
+let parse_version text =
+  (* "X.Y.Z (Claude Code)" and nothing else, after stripping. *)
+  let text = Mesh_pycompat.strip text in
+  let suffix = " (Claude Code)" in
+  let sl = String.length suffix and tl = String.length text in
+  if tl <= sl || String.sub text (tl - sl) sl <> suffix then None
+  else
+    match String.split_on_char '.' (String.sub text 0 (tl - sl)) with
+    | [ a; b; c ]
+      when List.for_all
+             (fun p ->
+               p <> "" && String.for_all (fun ch -> ch >= '0' && ch <= '9') p)
+             [ a; b; c ] -> (
+        try Some (int_of_string a, int_of_string b, int_of_string c)
+        with Failure _ -> None)
+    | _ -> None
+
+let run_version executable env =
+  let devnull_in =
+    Unix.openfile "/dev/null" [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0
+  in
+  let devnull_err =
+    Unix.openfile "/dev/null" [ Unix.O_WRONLY; Unix.O_CLOEXEC ] 0
+  in
+  let out_r, out_w = Unix.pipe ~cloexec:true () in
+  let close_quiet fd = try Unix.close fd with Unix.Unix_error _ -> () in
+  let env_array = Array.of_list (List.map (fun (k, v) -> k ^ "=" ^ v) env) in
+  let pid =
+    try
+      Some
+        (Unix.create_process_env "/bin/sh"
+           [|
+             "sh"; "-c"; "cd / && exec \"$0\" \"$@\""; executable; "--version";
+           |]
+           env_array devnull_in out_w devnull_err)
+    with Unix.Unix_error _ -> None
+  in
+  close_quiet devnull_in;
+  close_quiet devnull_err;
+  close_quiet out_w;
+  match pid with
+  | None ->
+      close_quiet out_r;
+      None
+  | Some pid -> (
+      let deadline = Unix.gettimeofday () +. version_seconds in
+      let buf = Buffer.create 64 and chunk = Bytes.create 512 in
+      let rec read () =
+        let left = deadline -. Unix.gettimeofday () in
+        if left <= 0.0 then `Timeout
+        else
+          match Unix.select [ out_r ] [] [] left with
+          | [], _, _ -> `Timeout
+          | _ -> (
+              match Unix.read out_r chunk 0 (Bytes.length chunk) with
+              | 0 -> `Eof
+              | n ->
+                  Buffer.add_subbytes buf chunk 0 n;
+                  if Buffer.length buf > 4096 then `Overflow else read ()
+              | exception Unix.Unix_error (Unix.EINTR, _, _) -> read ()
+              | exception Unix.Unix_error _ -> `Overflow)
+          | exception Unix.Unix_error (Unix.EINTR, _, _) -> read ()
+          | exception Unix.Unix_error _ -> `Overflow
+      in
+      let outcome = read () in
+      close_quiet out_r;
+      (match outcome with
+      | `Eof -> ()
+      | `Timeout | `Overflow -> (
+          try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ()));
+      let status =
+        try snd (Unix.waitpid [] pid)
+        with Unix.Unix_error _ -> Unix.WSIGNALED 0
+      in
+      match (outcome, status) with
+      | `Eof, Unix.WEXITED 0 -> Some (Buffer.contents buf)
+      | _ -> None)
+
+let supported ~env =
+  let lookup name = List.assoc_opt name env in
+  let path =
+    match lookup "PATH" with
+    | Some p when p <> "" -> p
+    | Some _ | None -> "/usr/bin:/bin"
+  in
+  match Mesh_pycompat.which ~path "claude" with
+  | None -> false
+  | Some executable -> (
+      match Unix.stat (Mesh_pycompat.realpath executable) with
+      | exception Unix.Unix_error _ -> false
+      | exception _ -> false
+      | _ -> (
+          match run_version executable env with
+          | None -> false
+          | Some out -> (
+              match parse_version out with
+              | Some v -> compare v min_version >= 0
+              | None -> false)))
+
+type board_entry = Board_entry_present | Board_entry_absent
+
+type kept =
+  | Not_claude
+  | Has_socket_option
+  | Unparsable_command
+  | Version_unsupported
+  | No_board_entry
+  | Policy_refuses of refusal
+  | No_socket_path
+  | Directory_not_private
+
+type launch = Socket_added of string | Kept of kept
+
+let has_socket_option argv =
+  let prefix = socket_option ^ "=" in
+  List.exists
+    (fun a ->
+      a = socket_option
+      || String.length a >= String.length prefix
+         && String.sub a 0 (String.length prefix) = prefix)
+    argv
+
+(* The remembered-lines file is created once, so that a later absence means it was lost. *)
+let initialize_state dir =
+  let path = Filename.concat (Abs_path.to_string (Dir.path dir)) state_file in
+  match
+    Unix.openfile path
+      [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ]
+      0o600
+  with
+  | exception Unix.Unix_error _ -> ()
+  | fd ->
+      let text = "{\"version\":1,\"lines\":[]}" in
+      Fun.protect
+        ~finally:(fun () -> Unix.close fd)
+        (fun () -> ignore (Unix.write_substring fd text 0 (String.length text)))
+
+let launch_command ~context ~command ~nonce ~directory ~cwd ~board =
+  try
+    match Mesh_pycompat.shlex_split command with
+    | Error _ -> Kept Unparsable_command
+    | Ok [] -> Kept Not_claude
+    | Ok (first :: _ as argv) -> (
+        if first <> "claude" then Kept Not_claude
+        else if has_socket_option argv then Kept Has_socket_option
+        else if not (supported ~env:context.Mesh_claude_policy.session_env) then
+          Kept Version_unsupported
+        else
+          match board with
+          | Board_entry_absent -> Kept No_board_entry
+          | Board_entry_present -> (
+              match Mesh_claude_policy.evaluate context ~argv ~cwd with
+              | Typed_notice refusal -> Kept (Policy_refuses refusal)
+              | Delivers_automatically -> (
+                  match socket_path (Dir.unchecked directory) nonce with
+                  | None -> Kept No_socket_path
+                  | Some path -> (
+                      match ensure_directory directory with
+                      | None -> Kept Directory_not_private
+                      | Some dir ->
+                          initialize_state dir;
+                          Socket_added
+                            (Mesh_pycompat.shlex_join
+                               (argv
+                               @ [ socket_option; Socket_path.to_string path ]))
+                      ))))
+  with Unix.Unix_error _ | Sys_error _ | Failure _ | Invalid_argument _ ->
+    Kept Unparsable_command
+
+let ensure_directory_if_present dir = Dir.check (Dir.unchecked dir)
