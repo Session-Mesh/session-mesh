@@ -860,7 +860,13 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
 
 const replacedTargetRoots = new Map(["config", "data", "state", "cache"].map(role =>
   [`replaced target ${role}`, role]));
-for (const scenario of ["round trip", "round trip phone", "foreign resume reporter", "wrong resume profile", "wrong source profile", "source database override", "agent request", "missing profile lock", "occupied target", "busy during transfer", "lost carry reply", "malformed carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", "lost source route", ...replacedTargetRoots.keys(), "independent conversations"])
+const browserScenarios = [
+  "round trip", "round trip phone", "foreign resume reporter", "wrong resume profile",
+  "wrong source profile", "source database override", "agent request", "missing profile lock", "occupied target", "busy during transfer", "lost carry reply", "malformed carry reply",
+  "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", "lost source route",
+  ...replacedTargetRoots.keys(), "independent conversations",
+];
+for (const scenario of browserScenarios)
 test(`OpenCode account switch reaches the native PTY from the browser (${scenario})`,
   {timeout: 90_000}, async t => {
   const phone = scenario === "round trip phone";
@@ -1116,13 +1122,16 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           assert.equal(accepted.status(), 202, await accepted.text());
           const {request: receipt} = await accepted.json();
           const repair = checkpointFailure && account === "target";
+          const returnsWithoutVerifiedTarget = occupied || uncertainCarry || staleCheckpoint || replacedTargetStore
+            || busyDuringTransfer || wrongResumeProfile;
+          const expectsFailure = returnsWithoutVerifiedTarget || repair;
           await waitFor("operator transfer completed", 20_000, async () => {
             const response = await page.request.get(`${mesh.base}/api/session-actions/operator/switch/${receipt.id}`);
             assert.equal(response.status(), 200, await response.text());
             const {request: current} = await response.json();
             assert.notEqual(current.state, "execution_unknown", JSON.stringify(current));
             if (current.state === "failed") {
-              assert.ok(occupied || uncertainCarry || repair || staleCheckpoint || replacedTargetStore || busyDuringTransfer || wrongResumeProfile, JSON.stringify(current));
+              assert.ok(expectsFailure, JSON.stringify(current));
               if (uncertainCarry || repair) {
                 assert.equal(current.result.code, "switch_fence_recovery");
                 assert.equal(current.result.target_copy_uncertain, uncertainCarry);
@@ -1143,9 +1152,9 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
                 assert.match(current.result.error, /target OpenCode profile is in use/);
               }
             }
-            return current.state === (occupied || uncertainCarry || repair || staleCheckpoint || replacedTargetStore || busyDuringTransfer || wrongResumeProfile ? "failed" : "completed");
+            return current.state === (expectsFailure ? "failed" : "completed");
           });
-          if (occupied || uncertainCarry || staleCheckpoint || replacedTargetStore || busyDuringTransfer || wrongResumeProfile) return null;
+          if (returnsWithoutVerifiedTarget) return null;
           if (repair) {
             const checkpointBlocker = path.join(mesh.confDir, "opencode-lineage");
             assert.ok(fs.lstatSync(checkpointBlocker).isFile());
