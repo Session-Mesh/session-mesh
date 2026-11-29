@@ -89,8 +89,38 @@ let serve_registry () =
       exit 64
   | Mesh_conversation_store.Parent_exited -> exit 75
 
+let board_path () =
+  let dir =
+    match Sys.getenv_opt "MESH_CONF_DIR" with
+    | Some d when d <> "" -> d
+    | _ ->
+        let home = match Sys.getenv_opt "HOME" with
+          | Some d when d <> "" -> d
+          | _ -> (Unix.getpwuid (Unix.getuid ())).pw_dir
+        in
+        Filename.concat home ".config/session-mesh"
+  in
+  match Board_ids.Store_path.of_string (Filename.concat dir "board.json") with
+  | Some path -> path
+  | None -> invalid_arg "MESH_CONF_DIR must be absolute"
+
+let serve_board () =
+  (* The whiteboards are private to the user, lock file included. *)
+  ignore (Unix.umask 0o077);
+  try
+    let request = read_registry_frame () in
+    match Board_protocol.handle_file ~path:(board_path ()) request with
+    | Ok response -> print_endline response
+    | Error Board_protocol.Malformed_frame -> raise (Invalid_argument "board frame")
+  with
+  | Invalid_argument _ ->
+      prerr_endline "mesh-history: invalid board-store invocation or frame";
+      exit 64
+  | Mesh_conversation_store.Parent_exited -> exit 75
+
 let () =
   match Array.to_list Sys.argv with
+  | [ _; "--board-store" ] -> serve_board ()
   | [ _; "--conversation-names" ] -> serve_registry ()
   | [ _; "--flow-read" ] -> Mesh_flow_cli.run "read"
   | [ _; "--flow-write" ] -> Mesh_flow_cli.run "write"

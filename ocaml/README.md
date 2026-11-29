@@ -71,6 +71,19 @@ blocks the read. That slice adds a test showing that such a FIFO is answered in 
 and identity checks on top of `open_regular`. `Safefs` stays separate: it belongs to the worklog
 library, opens files for writing and checks the path again after opening.
 
+## Library: board_store
+
+`board_store/` (`mesh_board_store`, served by `mesh-history --board-store`) is the whiteboard store
+that `board.py` used to implement: one private file `board.json` (versions 1 to 3, the older ones
+migrated on first use), compare-and-swap writes bound to a session's `(name, created)`, 20 snapshots
+of history, restore, structural diffs without element data, and quarantine of an unreadable file.
+Python sends one request per call with the live session list (`board.py`); the wire protocol is in
+`board_protocol.mli`. The invariants are carried by types: see the `.mli` files (`Board_ids`
+smart constructors, `Board_document`, `Board_state.Live.member`, and the phantom-indexed `loaded`
+and the `BACKEND` functor argument of `Board_store`). `dune runtest board_store` runs the vectors of
+the former Python tests, a model test, the migrations and corruption cases, and processes racing
+for the compare-and-swap on the real store.
+
 ## work-mcp
 
 `work_mcp/` holds the `work_mcp` library and the stdio program `work-mcp`: 19 `work_*` MCP tools
@@ -142,6 +155,10 @@ One process, one request per input line, one response per line; the protocol is 
 database is `history.sqlite` in `MESH_CACHE_DIR` (default `~/.cache/session-mesh`), or the file
 named by `MESH_HISTORY_DB`; it is created with mode 0600 in WAL mode, holds prompts and replies, and
 is only a cache that the web server rebuilds from the transcripts (a corrupt file is set aside).
+
+The same executable serves two more stores, one request per invocation on stdin: `--conversation-names`
+(the conversation-name registry) and `--board-store` (the whiteboard store of `board_store/`, see
+[Library: board_store](#library-board_store)).
 
 - Operations: `hello`, `ingest`, `forget`, `list`, `detail`, `search` (`mode` is `text`), `cursors`,
   `stats`. An error response carries a `code`: `bad_request`, `busy` (database locked), `corrupt`

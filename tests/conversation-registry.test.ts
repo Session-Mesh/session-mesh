@@ -203,7 +203,9 @@ process.stdout.write(frame.op === 'close' ? '{"version":2,"result":null}\\n' : r
     assert.ok(token.length > 0);
     for (const value of [lab.workDir('claude'), token, 'private-server-env']) assert.ok(!journal.includes(value));
     for (const entry of calls) {
-      assert.deepEqual(entry.args, ['--conversation-names']);
+      // The whiteboard store is served by the same helper, with the same restricted environment.
+      assert.equal(entry.args.length, 1);
+      assert.ok(['--conversation-names', '--board-store'].includes(entry.args[0]), entry.args[0]);
       assert.equal(entry.cwd, '/');
       const keys = Object.keys(entry.env).filter(key => process.platform !== 'darwin' || key !== '__CF_USER_TEXT_ENCODING').sort();
       assert.deepEqual(keys, ['MESH_CONF_DIR', 'MESH_CONVERSATION_LIFELINE', 'PATH']);

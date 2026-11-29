@@ -93,14 +93,14 @@ def _ocaml_int(value):
     return value - (1 << bits) if value >= 1 << (bits - 1) else value
 
 
-def conversation_request(op, **fields):
-    """Exchange one newline-terminated frame. A failed reply may follow a committed write."""
-    import meshpaths
+def native_frame(flag, request, what, conf_dir):
+    """Exchange one newline-terminated frame with ``mesh-history FLAG``; the decoded reply.
 
+    A failed reply may follow a committed write. ``what`` names the protocol in error messages.
+    """
     command = helper_command("mesh-history")
     if command is None:
-        raise RuntimeError("mesh-history with conversation-name support is required")
-    request = {"version": 1, "op": op, **fields}
+        raise RuntimeError(f"mesh-history with {what} support is required")
     body = json.dumps(request, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
     # The helper can be launched through a wrapper, so its immediate parent is
     # not necessarily this server. Only this process keeps the write end: EOF
@@ -112,9 +112,9 @@ def conversation_request(op, **fields):
         # machine ints. Darwin can return an unsigned inode wider than that.
         # Encode the same signed value that the native helper will observe.
         inode = _ocaml_int(info.st_ino)
-        run = subprocess.run([command, "--conversation-names"], input=body + b"\n", stdout=subprocess.PIPE,
+        run = subprocess.run([command, flag], input=body + b"\n", stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, cwd="/", pass_fds=(life_read,),
-                             env={"PATH": "/usr/bin:/bin", "MESH_CONF_DIR": str(meshpaths.CONF_DIR),
+                             env={"PATH": "/usr/bin:/bin", "MESH_CONF_DIR": str(conf_dir),
                                   "MESH_CONVERSATION_LIFELINE": f"{life_read}:{_ocaml_int(info.st_dev)}:{inode}"})
     finally:
         try:
@@ -123,16 +123,25 @@ def conversation_request(op, **fields):
             os.close(life_write)
     frame = run.stdout
     if run.returncode == 75:
-        raise RuntimeError("mesh-history conversation-name lifetime signal unavailable")
+        raise RuntimeError(f"mesh-history {what} lifetime signal unavailable")
     if run.returncode or not frame.endswith(b"\n") or frame.count(b"\n") != 1:
-        raise RuntimeError("invalid mesh-history conversation-name response")
+        raise RuntimeError(f"invalid mesh-history {what} response")
     try:
         response = json.loads(frame.decode())
     except ValueError:
-        raise RuntimeError("invalid mesh-history conversation-name response") from None
+        raise RuntimeError(f"invalid mesh-history {what} response") from None
     if (not isinstance(response, dict) or type(response.get("version")) is not int
             or response["version"] != 1):
-        raise RuntimeError("incompatible mesh-history conversation-name response")
+        raise RuntimeError(f"incompatible mesh-history {what} response")
+    return response
+
+
+def conversation_request(op, **fields):
+    """The conversation-name registry operation ``op`` on the native helper."""
+    import meshpaths
+
+    response = native_frame("--conversation-names", {"version": 1, "op": op, **fields},
+                            "conversation-name", meshpaths.CONF_DIR)
     if response == {"version": 1, "error": "registry_unreadable"}:
         raise ConversationRegistryUnreadable("conversation-name registry unreadable")
     if set(response) != {"version", "result"}:
