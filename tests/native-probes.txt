@@ -1,0 +1,14 @@
+# Native test probes: OCaml programs that Node tests run, which the public CI builds and hands to
+# the frontend and Node test job. docs/development.md, "Native test probes", describes the mechanism.
+#
+# Format: one entry per line, `VARIABLE TARGET`, separated by blanks; `#` starts a comment, blank
+# lines are ignored.
+#   VARIABLE  the environment variable the test reads: MESH_ then upper case letters, digits and _.
+#   TARGET    the dune target that builds the program, relative to ocaml/ and ending with .exe
+#             (for example bin/mesh_open_main.exe); not under ocaml/test/, no `..`.
+# scripts/native-probes.sh parses this file (and refuses a malformed line or a duplicate); the CI
+# builds every target in the native job, and the frontend job sets each VARIABLE to the built
+# program, failing when one is missing. A test resolves its program with nativeProbe(VARIABLE)
+# from tests/native-probe.ts, which fails, never skips, when the program is not there.
+#
+# The list may be empty: nothing is built and nothing is set.

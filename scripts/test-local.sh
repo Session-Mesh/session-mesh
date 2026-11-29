@@ -162,6 +162,8 @@ build_native_host() {
   local switch="${MESH_OPAM_SWITCH:-$(opam switch show)}"
   local bin
   bin="$(opam var --switch="$switch" bin)"
+  # The native test probes of tests/native-probes.txt, which tests/native-probe.ts finds in ocaml/_build.
+  bash scripts/native-probes.sh dune-build opam exec --switch="$switch" -- dune
   NATIVE_HOST="$bin/mesh-ptyhost"
   export MESH_PTYHOST_CMD="$NATIVE_HOST"
   export MESH_MESH_HISTORY_CMD="$bin/mesh-history"

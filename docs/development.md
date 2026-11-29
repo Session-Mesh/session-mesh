@@ -192,6 +192,63 @@ detects it. Two ways out, narrowest first:
 opam's own build sandbox also uses bubblewrap, so the same restriction can stop `opam switch create`;
 the same two ways apply.
 
+## Native test probes
+
+Some Node tests compare an OCaml program with the Python code it replaces, or drive one directly.
+The CI builds these programs once, in the `native` job of `public-ci.yml`, and hands them to the
+test jobs as artifacts. The PTY host, `mesh-history`, `mesh-open`, the Projects programs and the
+others listed in the comment above that job each have their own artifact and workflow steps. The
+programs that only tests use are registered in a list, and the workflow handles every entry the
+same way.
+
+**The list.** `tests/native-probes.txt` holds one entry per line: an environment variable, then
+the dune target that builds the program, relative to `ocaml/`:
+
+```text
+MESH_EXAMPLE_PROBE launch/test/args/example_probe.exe
+```
+
+The variable must be `MESH_` followed by upper case letters, digits and `_`. The target must end
+with `.exe`, must not contain `..`, and must not be under `ocaml/test/`, because the `native` job
+caches its programs on a hash of `ocaml/**` that leaves that directory out. `#` starts a comment,
+and a malformed line or a duplicate variable or target is an error. `scripts/native-probes.sh` is
+the only parser of the list. An empty list is valid: nothing is built and no variable is set.
+
+**In CI.**
+
+1. The `native` job runs `scripts/native-probes.sh build` after the other programs. It builds every
+   target in one `dune build` call, copies each program to `native-host/probes/<VARIABLE>` with a
+   copy of the list, checks that each one is present, and prints what each one links (`ldd`).
+2. The probes share the cache of the other programs. The cache key also covers the list and the
+   script.
+3. The job uploads the probes as the artifact `mesh-native-probes-linux-x86_64`.
+4. The frontend and Node test job downloads that artifact. `scripts/native-probes.sh env` then
+   checks that the artifact was built from the same list, makes each probe executable and sets
+   each listed variable to its absolute path. A missing probe fails that step, before any test
+   runs.
+5. `tests/native-probes.test.ts` runs in that job and resolves every listed probe. The CI therefore
+   fails when a probe is missing, even when the test that uses it would skip.
+
+The browser and Python jobs do not receive the probes. A browser test that needs a probe also
+needs the same two steps in `browser_parts`.
+
+**In a test.** Resolve the program with `nativeProbe('MESH_X_CMD')` from `tests/native-probe.ts`.
+When the variable is set, it must be the absolute path of an executable file, with no arguments.
+When it is unset, the program is taken from the dune build of the checkout,
+`ocaml/_build/default/<target>`. `scripts/test-local.sh` builds the listed targets after
+`scripts/bootstrap.sh`. To build them by hand, run
+`bash scripts/native-probes.sh dune-build opam exec -- dune` from the repository root. A missing
+program, or a variable that is not in the list, throws: the test fails, and is never skipped.
+
+**Registering a new probe.** In the pull request that adds the test:
+
+1. Add the `VARIABLE target` line to `tests/native-probes.txt`.
+2. Read the program from `nativeProbe`, or from the same variable in the test's own code.
+3. Run `bash scripts/native-probes.sh list` to check the line.
+
+No workflow change is needed. A probe that the macOS job must run is a separate change: that job
+builds its own programs, and reads `tests/macos-ci-tests.txt` only.
+
 ## The macOS job
 
 `public-ci-macos.yml` holds one job, `macos (arm64, informational)`, on the GitHub-hosted `macos-15`
