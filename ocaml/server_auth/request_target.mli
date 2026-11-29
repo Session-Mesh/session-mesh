@@ -31,6 +31,11 @@ val parse : string -> (t, [> `Bad_target ]) result
 val path : t -> string
 (** The decoded path, [request.path]. *)
 
+val path_safe : t -> string
+(** The decoded path with every ['/'] and ['%'] that came from an escape
+    written back as ["%2F"] and ["%25"]: yarl's [path_safe], which aiohttp's
+    resolver matches routes on. An encoded slash is never a separator here. *)
+
 val raw : t -> string
 (** The target exactly as received. *)
 

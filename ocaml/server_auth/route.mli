@@ -41,10 +41,20 @@ val pattern_text : pattern -> string
 (** The aiohttp path the pattern was written from, for example
     ["/api/board/{name}/revisions"] or ["/static"]. *)
 
-val matches_path : pattern -> string -> bool
-(** Whether a decoded path matches, as aiohttp's resource would (on the decoded
-    path; aiohttp matches [path_safe], which keeps [%2F] and [%25] encoded, so
-    an encoded slash inside a variable is a 404 here). *)
+val matches : pattern -> Request_target.t -> bool
+(** Whether a request target matches, as aiohttp's resource would.
+
+    Like aiohttp, the pattern is matched on {!Request_target.path_safe}: an
+    encoded slash ([%2F]) never stands for a ['/'] of the pattern's fixed text
+    ([/api%2Forganize] is a 404) and a tail ([{tail:.*}]) may hold one.
+
+    Stricter than aiohttp:
+    - a variable ([{name}]) holding an encoded slash does not match
+      ([/api/board/a%2Fb] is a 404; aiohttp gives the handler ["a/b"]);
+    - a [Static_prefix] does not match a path with a ["."] or [".."] segment,
+      after decoding ([/static/..], [/static/%2E%2E/x], and also
+      [/static/a/../app.js], which aiohttp normalises and resolves to the
+      static route). *)
 
 val accepts : _ t -> Http_method.t -> bool
 (** The method is the route's, or HEAD on a GET route that answers HEAD. *)

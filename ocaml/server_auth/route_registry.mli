@@ -13,13 +13,16 @@
     aiohttp does (checked against aiohttp's resolver).
 
     The class is what [auth_mw] requires, plus [Owner_browser] where the
-    handler starts with [_require_owner_cookie]. Some handlers check more and
-    keep doing it themselves when ported: an Origin check on reads
+    handler calls [_require_owner_cookie] before anything that can branch or
+    return, directly or through a helper of [server.py] ([/api/update/notes]
+    and [/api/update/image] through [_update_notes]). Some handlers check more
+    and keep doing it themselves when ported: an Origin check on reads
     ([/ws/{name}], [/api/transcribe/...], [/api/update/...], the account
     routes, the operator switch), [Sec-Fetch-Site] (the same routes but
     [/ws/{name}] and [/api/transcribe/...]), a cookie-only branch inside an
-    [Owner] route ([/api/work/v1] writes, [/api/new], [/api/update/...],
-    [/api/transcribe/...]), and the elevation of [/api/config] edits.
+    [Owner] route ([/api/work/v1] writes), the recent-folder record of
+    [/api/new] (cookie without [Authorization] only; it never refuses), and
+    the elevation of [/api/config] edits.
 
     Each value's type is what its handler receives, fixed by its class: binding
     [get_api_board_self] to a handler of [owner request] does not compile. *)
@@ -67,8 +70,8 @@ val post_api_agent_mail_self_read : Auth.agent Auth.request Route.t
 val post_api_agent_mail_self_send : Auth.agent Auth.request Route.t
 val post_api_agent_mail_self_reply : Auth.agent Auth.request Route.t
 val post_api_agent_mail_self_ack : Auth.agent Auth.request Route.t
-val get_api_update_notes : Auth.owner Auth.request Route.t
-val get_api_update_image : Auth.owner Auth.request Route.t
+val get_api_update_notes : Auth.browser_owner Auth.request Route.t
+val get_api_update_image : Auth.browser_owner Auth.request Route.t
 val get_api_agent_mail_consent : Auth.browser_owner Auth.request Route.t
 val get_api_agent_mail_overview : Auth.browser_owner Auth.request Route.t
 val get_api_agent_mail_messages : Auth.browser_owner Auth.request Route.t
@@ -213,7 +216,6 @@ type lookup =
       (** Routes have this path, under these methods only (405). *)
   | No_route  (** No route has this path (404). *)
 
-val lookup : Http_method.t -> string -> lookup
-(** {pre} a decoded path ({!Request_target.path}).
-    {post} the first route, in {!all}'s order, whose pattern matches the path
-    and which accepts the method. *)
+val lookup : Http_method.t -> Request_target.t -> lookup
+(** {post} the first route, in {!all}'s order, whose pattern matches the target
+    ({!Route.matches}) and which accepts the method. *)

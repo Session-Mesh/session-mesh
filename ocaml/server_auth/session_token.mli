@@ -48,9 +48,15 @@ module Listed_session : sig
       otherwise [None], which no token matches. *)
 end
 
-type live = { session : Session_name.t; created : float; nonce : Nonce.t }
+type live
+(** A session the token names, found live in the PTY host's list: built only by
+    {!live}, after the MAC check and the liveness check. *)
 
 val live : claim -> Listed_session.t list -> live option
 (** [sessionauth.authenticate] after the MAC: the first listed session, in list
     order, whose name is the claim's, whose recorded nonce equals the claim's
     (constant time) and whose creation time is usable. [None] means 401. *)
+
+val live_session : live -> Session_name.t
+val live_created : live -> float
+val live_nonce : live -> Nonce.t

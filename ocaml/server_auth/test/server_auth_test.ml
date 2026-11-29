@@ -330,7 +330,7 @@ let outcome_of = function
   | Ok (Auth.Agent_request r) ->
       Admitted
         (Session_token.Session_name.to_string
-           (Auth.agent_session r).Session_token.session)
+           (Session_token.live_session (Auth.agent_session r)))
   | Ok (Auth.Owner_request _ | Auth.Open _) -> Admitted ""
   | Error refusal ->
       let r = Refusal.to_response refusal in
@@ -534,6 +534,45 @@ let test_logout_all_revokes () =
     (Legacy_owner.prove owner request = None);
   ignore (generation 0)
 
+(* logout-all lands between the generation read and the cache's stat: the
+   cache must keep the key it took before the read, so the next request reads
+   the new generation and the old cookie stops working at once. *)
+let test_generation_race () =
+  let dir = temp_dir () in
+  let path = Filename.concat dir "cookie-generation" in
+  let oc = open_out_bin path in
+  output_string oc "0\n";
+  close_out oc;
+  let bump_during_read = ref true in
+  let read ~warn p =
+    let value = Mesh_generation.read ~warn p in
+    if !bump_during_read then (
+      bump_during_read := false;
+      match Mesh_generation.bump ~warn p with
+      | Ok _ -> ()
+      | Error e -> Alcotest.fail e);
+    value
+  in
+  let cache = Legacy_owner.Generation_cache.create ~read ~warn:ignore path in
+  let owner = Legacy_owner.create (master ()) cache in
+  let old_cookie =
+    match Legacy_owner.cookie_value owner with
+    | Ok v -> v
+    | Error e -> Alcotest.fail e
+  in
+  Alcotest.(check bool)
+    "the read saw generation 0" true
+    (old_cookie = Master_token.cookie_value (master ()) (generation 0));
+  Alcotest.(check bool)
+    "the next request reads generation 1" true
+    (Legacy_owner.Generation_cache.current cache = Ok (generation 1));
+  let request =
+    view "/api/sessions" [ ("Host", "h"); ("Cookie", "mesh_auth=" ^ old_cookie) ]
+  in
+  Alcotest.(check bool)
+    "the revoked cookie proves nothing" true
+    (Legacy_owner.prove owner request = None)
+
 (* A test double of the owner authority: the signature is all admission needs,
    so a passkey-based provider can replace Legacy_owner. *)
 module Double = struct
@@ -599,6 +638,12 @@ let test_session_list_unavailable () =
 
 (* ---------------------------------------------------------------- registry *)
 
+let target_of text =
+  match Request_target.parse text with
+  | Ok t -> t
+  | Error `Bad_target -> Alcotest.failf "target %S refused" text
+
+
 let python_routes () =
   let ic = open_in_bin "python-routes.txt" in
   let rec read acc =
@@ -640,6 +685,45 @@ let test_registry_matches_server_py () =
   Alcotest.(check int) "127 routes in server.py" 127 (List.length theirs);
   Alcotest.(check (list string))
     "registry = server.py's routes, in order, with their class" theirs ours
+
+(* The class derived from server.py's handlers (python-routes.txt: auth_mw's
+   class, owner_browser where the handler requires the cookie, through helpers
+   too) is a floor: the registry may only be stricter. *)
+let test_registry_not_weaker () =
+  let rank = function
+    | "owner" -> 0
+    | "owner_browser" -> 1
+    | other -> Alcotest.failf "no rank for %s" other
+  in
+  List.iter
+    (function
+      | [ meth; path; derived; _head ] -> (
+          let registry =
+            List.find_map
+              (fun (Route.Route r) ->
+                let m =
+                  match Route.pattern r with
+                  | Route.Static_prefix _ -> "STATIC"
+                  | Route.Parts _ -> Http_method.to_string (Route.meth r)
+                in
+                if m = meth && Route.pattern_text (Route.pattern r) = path then
+                  Some (Auth.class_name (Route.auth r))
+                else None)
+              Route_registry.all
+          in
+          match registry with
+          | None -> Alcotest.failf "%s %s is not in the registry" meth path
+          | Some ours when ours = derived -> ()
+          | Some ours -> (
+              match (derived, ours) with
+              | ("owner" | "owner_browser"), ("owner" | "owner_browser")
+                when rank ours >= rank derived ->
+                  ()
+              | _ ->
+                  Alcotest.failf "%s %s: registry %s, server.py %s" meth path
+                    ours derived))
+      | _ -> Alcotest.fail "row")
+    (python_routes ())
 
 let sample_path pattern =
   match pattern with
@@ -683,7 +767,7 @@ let test_registry_agrees_with_admission () =
         Alcotest.failf "%s: class %s, admission says %s" (Route.id r) name
           (String.concat "|" expected);
       (* and the route is the one lookup finds for its own sample path *)
-      match Route_registry.lookup meth path with
+      match Route_registry.lookup meth (target_of path) with
       | Route_registry.Found _ ->
           (* the route itself, or one registered earlier that shadows the
              sample path (a literal before a variable) *)
@@ -695,7 +779,7 @@ let test_registry_agrees_with_admission () =
     (fun p ->
       Alcotest.(check bool)
         (p ^ " is a public route") true
-        (match Route_registry.lookup Http_method.Get p with
+        (match Route_registry.lookup Http_method.Get (target_of p) with
         | Route_registry.Found (Route.Route r) ->
             Auth.class_name (Route.auth r) = "public"
         | Route_registry.Wrong_method _ | Route_registry.No_route -> false))
@@ -703,7 +787,7 @@ let test_registry_agrees_with_admission () =
 
 let test_lookup_order_and_head () =
   let id meth path =
-    match Route_registry.lookup meth path with
+    match Route_registry.lookup meth (target_of path) with
     | Route_registry.Found (Route.Route r) -> Route.id r
     | Route_registry.Wrong_method ms ->
         "405 " ^ String.concat "," (List.map Http_method.to_string ms)
@@ -726,6 +810,12 @@ let test_lookup_order_and_head () =
   Alcotest.(check string)
     "static" "GET /static"
     (id Http_method.Get "/static/app.js");
+  List.iter
+    (fun p ->
+      Alcotest.(check string) ("dot segment under /static: " ^ p) "404"
+        (id Http_method.Get p))
+    [ "/static/.."; "/static/../x"; "/static/./app.js"; "/static/a/../app.js";
+      "/static/."; "/static/a/.." ];
   Alcotest.(check string)
     "view tail may be empty" "GET /view/{tail:.*}"
     (id Http_method.Get "/view/");
@@ -734,6 +824,8 @@ let test_lookup_order_and_head () =
     (id Http_method.Get "/viewlib/monaco")
 
 (* ---------------------------------------------------------------- dispatch *)
+
+let bearer_evidence = Some Auth.Machine_bearer
 
 let test_dispatch () =
   let bind_all =
@@ -757,6 +849,32 @@ let test_dispatch () =
       (admit_double evidence ?meth target headers)
       (Dispatch.dispatch table)
   in
+  (* A route built outside the registry with the id of a registry route but a
+     weaker class: the table must refuse it, never guard with its class. *)
+  let forged =
+    Route.make Http_method.Get ~head:true
+      (Route.Parts [ Route.Literal "/api/config" ])
+      Auth.Owner
+  in
+  let with_forged =
+    List.map
+      (fun (Dispatch.Bind (r, _) as b) ->
+        if Route.id r = "GET /api/config" then
+          Dispatch.Bind (forged, fun _ -> "forged")
+        else b)
+      bind_all
+  in
+  (match Dispatch.table with_forged with
+  | Error (`Not_registry_route [ "GET /api/config" ]) -> ()
+  | Ok forged_table ->
+      let reached =
+        Result.bind
+          (admit_double bearer_evidence "/api/config" [])
+          (Dispatch.dispatch forged_table)
+      in
+      Alcotest.failf "a forged route was accepted (bearer on /api/config: %s)"
+        (match reached with Ok r -> r | Error _ -> "refused")
+  | Error _ -> Alcotest.fail "a forged route must be refused by name");
   let bearer = Some Auth.Machine_bearer in
   Alcotest.(check bool)
     "owner route" true
@@ -764,6 +882,10 @@ let test_dispatch () =
   Alcotest.(check bool)
     "owner_browser route refuses a bearer" true
     (run bearer "/api/config" [] = Error Refusal.Unauthorized);
+  Alcotest.(check bool)
+    "the update notes refuse a bearer (_require_owner_cookie in _update_notes)"
+    true
+    (run bearer "/api/update/notes" [] = Error Refusal.Unauthorized);
   Alcotest.(check bool)
     "404 after admission" true
     (run bearer "/api/nothing" [] = Error Refusal.Not_found);
@@ -836,42 +958,114 @@ let test_owner_browser_vectors () =
       | _ -> Alcotest.fail "row")
     (rows "owner_browser")
 
+(* A lookup's answer in the form the aiohttp vectors use. *)
+let rec normalise_tail text =
+  match String.index_opt text ':' with
+  | Some i when i > 5 && String.sub text (i - 5) 5 = "{tail" -> (
+      match String.index_from_opt text i '}' with
+      | Some j ->
+          normalise_tail
+            (String.sub text 0 i ^ String.sub text j (String.length text - j))
+      | None -> text)
+  | Some _ | None -> text
+
+let resolution = function
+  | Route_registry.Found (Route.Route r) ->
+      let text = Route.pattern_text (Route.pattern r) in
+      let text =
+        if List.mem text Route_registry.static_public_files then "/static"
+        else text
+      in
+      Http_method.to_string (Route.meth r) ^ " " ^ normalise_tail text
+  | Route_registry.Wrong_method ms ->
+      "405 "
+      ^ String.concat "," (List.sort compare (List.map Http_method.to_string ms))
+  | Route_registry.No_route -> "404"
+
+let method_of text =
+  match Http_method.of_string text with
+  | Ok m -> m
+  | Error `Bad_method -> Alcotest.fail text
+
+let lookup = Route_registry.lookup
+
 (* aiohttp's resolver over the same 127 routes: the route the guard takes the
    class of, and 404/405. *)
 let test_lookup_matches_aiohttp () =
-  let rec normalise text =
-    match String.index_opt text ':' with
-    | Some i when i > 5 && String.sub text (i - 5) 5 = "{tail" -> (
-        match String.index_from_opt text i '}' with
-        | Some j ->
-            normalise
-              (String.sub text 0 i ^ String.sub text j (String.length text - j))
-        | None -> text)
-    | Some _ | None -> text
-  in
   List.iter
     (function
       | [ meth; path; expected ] ->
-          let meth =
-            match Http_method.of_string meth with Ok m -> m | Error `Bad_method -> Alcotest.fail meth
-          in
-          let got =
-            match Route_registry.lookup meth path with
-            | Route_registry.Found (Route.Route r) ->
-                let text = Route.pattern_text (Route.pattern r) in
-                let text =
-                  if List.mem text Route_registry.static_public_files then "/static" else text
-                in
-                Http_method.to_string (Route.meth r) ^ " " ^ normalise text
-            | Route_registry.Wrong_method ms ->
-                "405 "
-                ^ String.concat ","
-                    (List.sort compare (List.map Http_method.to_string ms))
-            | Route_registry.No_route -> "404"
-          in
-          Alcotest.(check string) (Http_method.to_string meth ^ " " ^ path) expected got
+          let meth = method_of meth in
+          Alcotest.(check string)
+            (Http_method.to_string meth ^ " " ^ path)
+            expected
+            (resolution (lookup meth (target_of path)))
       | _ -> Alcotest.fail "row")
     (rows "route")
+
+(* The same resolver on raw request lines whose targets hold %2F, %25 or dot
+   segments: aiohttp matches the path with %2F and %25 still encoded
+   (path_safe), so an encoded slash never stands for a slash of the pattern's
+   fixed text. Two divergences are allowed, both stricter (a 404 where aiohttp
+   finds a route): an encoded slash inside a variable, and a dot segment under
+   /static. *)
+let test_raw_targets_match_aiohttp () =
+  let agree = ref 0 and in_variable = ref 0 and static_dots = ref 0 in
+  (* The target with each encoded slash replaced by a byte a variable takes:
+     if the registry then agrees with aiohttp, the divergence came only from
+     encoded slashes inside variables (fixed text never holds '_'). *)
+  let without_encoded_slashes t =
+    let b = Buffer.create (String.length t) in
+    let n = String.length t in
+    let rec go i =
+      if i < n then
+        if
+          i + 3 <= n
+          && String.lowercase_ascii (String.sub t i 3) = "%2f"
+        then (
+          Buffer.add_char b '_';
+          go (i + 3))
+        else (
+          Buffer.add_char b t.[i];
+          go (i + 1))
+    in
+    go 0;
+    Buffer.contents b
+  in
+  let dot_segment path =
+    List.exists (fun s -> s = "." || s = "..") (String.split_on_char '/' path)
+  in
+  List.iter
+    (function
+      | [ meth; raw; expected ] ->
+          let meth = method_of meth in
+          let target = target_of raw in
+          let got = resolution (lookup meth target) in
+          if got = expected then incr agree
+          else if
+            got = "404"
+            && without_encoded_slashes raw <> raw
+            && resolution
+                 (lookup meth (target_of (without_encoded_slashes raw)))
+               = expected
+          then incr in_variable
+          else if
+            got = "404" && expected = "GET /static"
+            && dot_segment (Request_target.path target)
+          then incr static_dots
+          else
+            Alcotest.failf "%s %s: aiohttp %s, registry %s"
+              (Http_method.to_string meth) raw expected got
+      | _ -> Alcotest.fail "row")
+    (rows "route_raw");
+  Alcotest.(check int)
+    "1284 raw targets resolved by aiohttp" 1284
+    (!agree + !in_variable + !static_dots);
+  Printf.printf
+    "raw targets: %d agree with aiohttp\n\
+    \  stricter (encoded slash in a variable): %d\n\
+    \  stricter (dot segment under /static): %d\n"
+    !agree !in_variable !static_dots
 
 let () =
   Random.self_init ();
@@ -888,6 +1082,8 @@ let () =
           Alcotest.test_case "PUBLIC and session route sets" `Quick test_sets_match_python;
           Alcotest.test_case "_require_owner_cookie" `Quick test_owner_browser_vectors;
           Alcotest.test_case "aiohttp route resolution" `Quick test_lookup_matches_aiohttp;
+          Alcotest.test_case "aiohttp resolution of raw targets" `Quick
+            test_raw_targets_match_aiohttp;
           Alcotest.test_case "auth_mw admission" `Quick
             test_admission_differential;
         ] );
@@ -898,11 +1094,15 @@ let () =
             test_owner_browser_class;
           Alcotest.test_case "session list unavailable" `Quick
             test_session_list_unavailable;
+          Alcotest.test_case "logout-all during a generation read" `Quick
+            test_generation_race;
         ] );
       ( "registry",
         [
           Alcotest.test_case "matches server.py" `Quick
             test_registry_matches_server_py;
+          Alcotest.test_case "never weaker than server.py" `Quick
+            test_registry_not_weaker;
           Alcotest.test_case "agrees with admission" `Quick
             test_registry_agrees_with_admission;
           Alcotest.test_case "lookup" `Quick test_lookup_order_and_head;

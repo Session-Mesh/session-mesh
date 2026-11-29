@@ -152,6 +152,10 @@ type packed_class = Class : 'a auth_class -> packed_class
 
 val class_name : _ auth_class -> string
 
+val same_class : 'a auth_class -> 'b auth_class -> ('a, 'b) Type.eq option
+(** {post} [Some Equal] exactly when both are the same constructor ([Public]
+    and [Signed_link] share a type but are different classes). *)
+
 val guard : 'a auth_class -> admitted -> ('a, Refusal.t) result
 (** {post} the request typed for the route's class, or 401 when what was
     admitted does not prove what the class needs. A class weaker than the
