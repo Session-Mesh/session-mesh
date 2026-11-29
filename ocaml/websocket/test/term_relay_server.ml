@@ -34,7 +34,17 @@ let () =
   let clock = Eio.Stdenv.clock env in
   let net = Eio.Stdenv.net env in
   let module Pty = (val Term_session.unix_pty ~net pty_socket) in
-  let module Session = Term_session.Make (Pty) in
+  (* test only: no authentication, so the re-check always passes *)
+  let module Session =
+    Term_session.Make
+      (Pty)
+      (struct
+        type credential = unit
+        type proof = unit
+
+        let recheck () = Ok ()
+      end)
+  in
   let socket =
     Eio.Net.listen ~sw ~reuse_addr:true ~backlog:64 net
       (`Tcp (Eio.Net.Ipaddr.V4.loopback, port))
@@ -99,8 +109,7 @@ let () =
                           connection key
                           (Session.app attached (fun replaying ->
                                match
-                                 Session.admit
-                                   ~recheck:(fun () -> Ok ())
+                                 Session.admit ()
                                    ~register:(fun () ->
                                      (fst (Eio.Promise.create ()), ignore))
                                    replaying

@@ -40,7 +40,14 @@ let unix_pty ~net path : (module PTY) =
 type attach_error = Host_unreachable | Refused | Timeout | V2_refused
 type revocation = Logout | Restart
 
-module Make (Pty : PTY) = struct
+module type ADMISSION = sig
+  type credential
+  type proof
+
+  val recheck : credential -> (proof, [ `Revoked ]) result
+end
+
+module Make (Pty : PTY) (Admission : ADMISSION) = struct
   type attaching = |
   type attached = |
   type replaying = |
@@ -149,8 +156,8 @@ module Make (Pty : PTY) = struct
 
   (* the re-check and the registration follow each other with nothing between
      them that yields *)
-  let admit ~recheck ~register (Replaying { host; binding; ws }) =
-    match recheck () with
+  let admit credential ~register (Replaying { host; binding; ws }) =
+    match Admission.recheck credential with
     | Error `Revoked -> Error (Closing { host; code = Policy_logout })
     | Ok proof ->
         let revoked, unregister = register proof in

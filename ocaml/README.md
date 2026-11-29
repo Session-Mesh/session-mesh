@@ -63,13 +63,24 @@ blanks; a `Sec-WebSocket-Version` other than 13 (aiohttp also takes 7 and 8); a
 `Sec-WebSocket-Key` that is not canonical base64; a repeated `Upgrade` or `Sec-WebSocket-Key`
 header; a frame length not in its shortest encoding.
 
-The HTTP loop (`Ws_http`) answers as aiohttp 3.14 does on malformed framing and heads (400, then
-the end of the connection), with these differences. Stricter: a head not complete 30 s after the
-accept ends the connection (aiohttp has no head timeout; both end an idle keep-alive connection
-after 75 s); at most 256 connections are served at a time (the others wait); an unread body
-larger than 1 MiB ends the connection after the answer (aiohttp reads it for up to 10 s); a field
-name is at most 1024 bytes. Different: a chunked body found malformed after the handler answered
-ends the connection after that answer (aiohttp answers 400 when its parser meets the error first).
+The HTTP loop (`Ws_http`) answers as aiohttp 3.14 (its C parser) does on malformed request lines,
+heads, chunked bodies and trailers (400, then the end of the connection, before any handler: the
+body is read before the handler runs, up to 1 MiB), answers `Expect` as aiohttp does (100
+Continue or 417), and gives handlers `Ws_http.Body.read`, bounded at 1 MiB by default (413
+beyond, as aiohttp's `client_max_size`) and by a 30 s deadline. Stricter: a head not complete 30 s
+after the accept, or a body not complete 30 s after its head, ends the connection (aiohttp has
+neither timeout; both end an idle keep-alive connection after 75 s); at most 256 connections are
+served at a time (the others wait); an unread body larger than 2 MiB ends the connection after
+the answer (aiohttp reads it for up to 10 s); a field name is at most 1024 bytes; a trailer line
+is at most 8190 bytes and the head's and the trailers' fields at most 128 together (aiohttp:
+slightly more); `CONNECT` is refused (aiohttp answers 404, or never for some targets); more than
+64 bytes of empty lines before a request, two spaces after the method, an empty coding in
+`Transfer-Encoding`, or a target starting with `*` other than `*` itself are refused. Not
+emulated: aiohttp refuses with 400 a whole read in which a later pipelined request is malformed or
+follows a request that is not keep-alive, and serves the first request when the same bytes come in
+two reads; the OCaml loop serves the first request and never parses the bytes after a request
+that is not keep-alive. Trailer fields are checked and ignored: aiohttp applies them to the next
+request on the connection (an `Expect: foo` trailer gets that request a 417).
 
 ## Generic libraries
 

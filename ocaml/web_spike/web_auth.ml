@@ -66,8 +66,19 @@ let as_owner token generation r =
     Ok (Owner (http r))
   else Error `No_owner_credential
 
-let recheck_owner token generation r =
-  if owner_credential token generation r then Ok r else Error `Revoked
+module Owner_admission = struct
+  type credential = {
+    token : Master_token.t;
+    generation : unit -> Cookie_generation.t;
+    request : owner request;
+  }
+
+  type proof = Rechecked
+
+  let recheck { token; generation; request } =
+    if owner_credential token (generation ()) request then Ok Rechecked
+    else Error `Revoked
+end
 
 let as_agent token r =
   match Option.bind (authorization r) (fun v -> scheme v "MeshSession ") with

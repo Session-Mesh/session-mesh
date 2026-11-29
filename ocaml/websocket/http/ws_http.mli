@@ -16,24 +16,40 @@
     own loop. {!run} ([Eio.Net.run_server], one switch per connection) differs
     in these ways:
 
-    - {b Framing.} The head is checked before cohttp parses it, and the framing
-      of the body is decided once from it (RFC 9112, section 6.3). These get a
-      400 and the end of the connection, so no byte after them is read as a
-      request: a line not ending with CRLF; a line folded on the next one; a
-      field name that is not a token or is followed by a blank; a control
-      character in a value; both [Transfer-Encoding] and [Content-Length];
-      [Content-Length] repeated, or not decimal digits, or above 18 digits once
-      its leading zeros are removed; [Transfer-Encoding] repeated, or whose last
-      coding is not its only [chunked]; no [Host] in HTTP/1.1, or [Host]
-      repeated. The body the handler receives ends where the framing says; a
-      chunked body is decoded strictly (a size of hexadecimal digits with an
-      optional extension, CRLF after each chunk's data, trailers ignored). Up to
-      64 bytes of empty lines before the request line are ignored (RFC 9112,
-      section 2.2), as aiohttp does.
-    - {b Unread body.} After a [`Response], what the handler left of the body is
-      read and discarded, at most [max_drain] bytes within [linger_timeout],
-      before the next request is read. A larger or slower body, or a malformed
-      chunked body, ends the connection.
+    - {b Strict parsing.} As aiohttp 3.14 with its C parser (llhttp) on the same
+      bytes, measured: these get a 400 and the end of the connection before any
+      handler, so no byte after them is read as a request. The request line: a
+      method that is not one of llhttp's HTTP methods, or [CONNECT] (stricter:
+      aiohttp answers 404); a target with a byte that is not visible ASCII, or
+      that is not in origin form, asterisk form or absolute form
+      ([letters://host...]). The head, checked before cohttp parses it: a line
+      not ending with CRLF; a field name that is not a token (a folded line has
+      a blank in its name); a control character but tab in a value. The framing
+      of the body, decided once from the head (RFC 9112, section 6.3): both
+      [Transfer-Encoding] and [Content-Length]; [Content-Length] repeated, or
+      not decimal digits, or above 18 digits once its leading zeros are removed;
+      [Transfer-Encoding] repeated, or whose last coding is not its only
+      [chunked] (a tab after it included: its raw value is used); no [Host] in
+      HTTP/1.1, or [Host] repeated. A chunked body: a size above 16 hexadecimal
+      digits once its leading zeros are removed; extensions other than [;name],
+      [;name=token], [;name="quoted"] with no blank; no CRLF after a chunk's
+      data; a trailer line that is not a valid field line of at most [max_field]
+      bytes, or [Content-Length], [Transfer-Encoding] or [Host], or more than
+      [max_headers] fields with the head's; anything but CRLF after the
+      trailers. Trailers are then ignored. Up to 64 bytes of empty lines before
+      the request line are ignored (RFC 9112, section 2.2), as aiohttp does.
+    - {b Expect.} In HTTP/1.1, the first [Expect] field (its raw value) is
+      ignored when empty, answered with [100 Continue] before the body is read
+      when it is [100-continue] in any case, and answered with 417 otherwise,
+      without calling the handler; the connection then goes on.
+    - {b Body.} Read before the handler, up to [max_body] (+ 1) bytes within
+      [body_timeout]: a malformed body gets the 400 above, an incomplete one
+      ends the connection without a response. Handlers read it with
+      {!Body.read}.
+    - {b Unread body.} After a [`Response], what is left of the body is read and
+      discarded, at most [max_drain] bytes within [linger_timeout], before the
+      next request is read. A larger or slower body, or a malformed chunked
+      body, ends the connection.
     - {b Bounds of the head.} At most [max_headers] field lines; a target and a
       field value of at most [max_field] bytes; a field name of at most
       [max_name] bytes. Beyond them: 400, then the end of the connection. The
@@ -42,8 +58,9 @@
       [head_timeout] after the accept (one deadline for the whole head, which
       bytes sent slowly do not move). Between requests, the next one's first
       byte must come within [keep_alive_timeout], and its head within
-      [head_timeout] after it. The handler and an upgraded connection run
-      without these timeouts. A timeout ends the connection without a response.
+      [head_timeout] after it; the body [body_timeout] after its head (one
+      deadline too). The handler and an upgraded connection run without the head
+      and keep-alive timeouts. A timeout ends the connection without a response.
     - {b Connections.} At most [max_connections] at a time: [Eio.Net.run_server]
       accepts no more until one ends (they wait in the listen backlog).
     - {b Upgrade.} After an [`Expert] response the connection is the handler's
@@ -69,6 +86,8 @@ type limits = {
   head_timeout : float;  (** seconds *)
   keep_alive_timeout : float;  (** seconds *)
   linger_timeout : float;  (** seconds *)
+  body_timeout : float;  (** seconds *)
+  max_body : int;  (** bytes *)
   max_drain : int;  (** bytes *)
   max_headers : int;
   max_field : int;  (** bytes *)
@@ -83,6 +102,27 @@ type response_action =
     (** the head with [content-length] and, unless set, [connection] after the
         request's keep-alive; the body, but not for HEAD *) ]
 
+(** The body of a request, read up to [max_body] before the handler runs (a
+    malformed one is answered with 400 and the handler never runs). *)
+module Body : sig
+  type t
+
+  type error =
+    [ `Too_large  (** more than [max] bytes *)
+    | `Malformed  (** a chunked body aiohttp refuses *)
+    | `Incomplete
+      (** not complete within [body_timeout], or the end of input *) ]
+
+  val read : ?max:int -> t -> (string, error) result
+  (** The whole body, at most [max] bytes ([max_body] by default), within
+      [body_timeout] for what was not read before the handler. Idempotent.
+      {post after [Error e], whatever response the handler returns, the
+      server answers [`Too_large] with 413 (then skips the rest of the body
+      as after any response), [`Malformed] with 400 and the end of the
+      connection, and ends the connection without a response on
+      [`Incomplete].} *)
+end
+
 val respond :
   ?headers:Http.Header.t -> status:Http.Status.t -> string -> response_action
 
@@ -95,8 +135,10 @@ val default_limits : limits
       only a request line, stayed open more than 20 s in a measurement).
     - [keep_alive_timeout = 75.]: [web.run_app]'s [keepalive_timeout].
     - [linger_timeout = 10.]: aiohttp's [lingering_time].
-    - [max_drain = 1 MiB]: the server's [client_max_size] ([BODY_MAX]); aiohttp
-      reads an unread body without a size bound for [lingering_time].
+    - [body_timeout = 30.]: aiohttp has none.
+    - [max_body = 1 MiB]: the server's [client_max_size] ([BODY_MAX]).
+    - [max_drain = 1 MiB]: aiohttp reads an unread body without a size bound for
+      [lingering_time].
     - [max_headers = 128], [max_field = 8190]: aiohttp's [max_headers] (Host
       included), and its [max_line_size] and [max_field_size] for the target and
       a value.
@@ -112,7 +154,7 @@ val run :
   (Connection.t ->
   Cohttp_eio.Server.conn ->
   Http.Request.t ->
-  Cohttp_eio.Body.t ->
+  Body.t ->
   response_action) ->
   'a
 (** [limits] defaults to {!default_limits}. A dropped connection's output errors
