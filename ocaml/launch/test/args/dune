@@ -1,0 +1,13 @@
+; resumeargs.py and launchplan.py's port: unit tests, and the probe that
+; tests/launch-args-parity.test.ts runs beside the Python modules on the same
+; generated cases.
+
+(test
+ (name test_launch_args)
+ (modules test_launch_args)
+ (libraries mesh_launch mesh_resume_profile alcotest unix))
+
+(executable
+ (name launch_args_probe)
+ (modules launch_args_probe)
+ (libraries mesh_launch unix))
