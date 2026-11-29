@@ -1110,8 +1110,15 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           const {request: receipt} = await accepted.json();
           if (observeCheckpointOrder && account === "target") {
             try {
-              await waitFor("lineage checkpoint is about to be written", 5000,
-                () => fs.existsSync(path.join(mesh.home, "checkpoint-pending")));
+              await waitFor("lineage checkpoint is about to be written", 20_000, async () => {
+                if (fs.existsSync(path.join(mesh.home, "checkpoint-pending"))) return true;
+                const response = await page.request.get(`${mesh.base}/api/session-actions/operator/switch/${receipt.id}`);
+                assert.equal(response.status(), 200, await response.text());
+                const {request: current} = await response.json();
+                assert.ok(["pending", "approved", "executing"].includes(current.state),
+                  `switch ended before checkpoint: ${JSON.stringify(current)}`);
+                return false;
+              });
               const [fenced] = await ptyRequest(socket, {op: "list_bound"}) as {created: number}[];
               const attachment = await ptyRequest(socket, {op: "attach_if", name: "oc-switch",
                 created: fenced.created, size: "claim"}) as {ok: boolean; outcome?: string};
