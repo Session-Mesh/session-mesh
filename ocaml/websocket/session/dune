@@ -1,0 +1,10 @@
+; The terminal WebSocket session: a sealed state machine from the PTY host
+; attachment to the relay, over any PTY host transport.
+
+(library
+ (name mesh_terminal_session)
+ (wrapped false)
+ (modules term_session)
+ (flags
+  (:standard -w +4+8+9 -warn-error +4+8+9))
+ (libraries mesh_websocket mesh_terminal_ws mesh_wire mesh_pty_support eio))
