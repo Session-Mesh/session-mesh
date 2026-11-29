@@ -1151,6 +1151,17 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         const [currentShell] = await ptyRequest(socket, {op: "list"}) as {pid: number}[];
         assert.equal(currentShell.pid, shell.pid);
         assert.equal(after.creation_receipt, bound.creation_receipt);
+        const foreground = await ptyRequest(socket, {op: "processes", pids: [shell.pid]}) as {
+          complete: boolean; errors: unknown[]; processes: {pid: number; pgrp: number; tpgid: number}[];
+        };
+        assert.equal(foreground.complete, true);
+        assert.deepEqual(foreground.errors, []);
+        assert.equal(foreground.processes.length, 1);
+        const [shellProcess] = foreground.processes;
+        assert.equal(shellProcess!.pid, shell.pid);
+        assert.ok(shellProcess!.pgrp > 0);
+        assert.equal(shellProcess!.tpgid, shellProcess!.pgrp,
+          "an uncertain transfer leaves the original shell in the foreground");
         const attachResult = await ptyRequest(socket, {op: "attach_if", name: "oc-switch",
           created: after.created, size: "claim"}) as {ok: boolean; outcome?: string};
         assert.deepEqual([attachResult.ok, attachResult.outcome], [false, "switch_input_fenced"]);
