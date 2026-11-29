@@ -66,7 +66,8 @@ function check(name: string, vector: unknown) {
     fs.writeFileSync(file, `${JSON.stringify(vector)}\n`);
     return;
   }
-  assert.deepStrictEqual(vector, JSON.parse(fs.readFileSync(file, 'utf8')));
+  // compared as written: JSON has no -0, so a -0.0 of Python reads back as 0
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(vector)), JSON.parse(fs.readFileSync(file, 'utf8')));
 }
 
 // ------------------------------------------------------------------- notify
