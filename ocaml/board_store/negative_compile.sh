@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Atacama <contact@atacama.tech>
+
 # Type-level claims of the board store: each fixture of negative/ except control.ml must be
 # refused by the type checker, and control.ml (the same modules used as intended) accepted.
 # Usage: negative_compile.sh OCAMLC CMI-OF-THE-LIBRARY FIXTURE...
