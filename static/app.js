@@ -8421,8 +8421,7 @@ function inlineContextReason(context, capture = false) {
   const agent = session.agent;
   if (!agent?.type || agent.foreground !== true) return "unsupportedTarget";
   if (agent.type !== context.agentType || agent.pid !== context.agentPid) return "contextChanged";
-  if (agent.status === "busy") return "agentBusy";
-  if (agent.status !== "idle") return "agentNotReady";
+  if (agent.status !== "idle" && agent.status !== "busy") return "agentNotReady";
   if (!terminal?.isOpen() || !terminal.isBound(name, created) || connection.ended) return "bindingUnavailable";
   if (connection.replaying || connection.draining || connection.replayPending
       || !terminal.dictationMode.valid || !terminal.dictationMode.value) return "unsafePaste";
@@ -8558,7 +8557,7 @@ function startInlineDictation() {
 }
 function inlineReasonText(code) {
   const keys = {
-    unsupportedTarget: "dictation.inline.unsupportedTarget", agentBusy: "dictation.inline.agentBusy",
+    unsupportedTarget: "dictation.inline.unsupportedTarget",
     agentNotReady: "dictation.inline.agentNotReady",
     bindingUnavailable: "dictation.inline.bindingUnavailable", unsafePaste: "dictation.inline.unsafePaste",
     pendingInput: "dictation.inline.pendingInput", hiddenContext: "dictation.inline.hiddenContext",
