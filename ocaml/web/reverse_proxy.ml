@@ -41,8 +41,7 @@ type request_body = No_body | Length of string | Chunked of string
 type backend_request = { head : string; body : request_body; upgrade : bool }
 
 let target_ok target =
-  target <> ""
-  && String.for_all (fun c -> c > ' ' && c <> '\127') target
+  target <> "" && String.for_all (fun c -> c > ' ' && c <> '\127') target
 
 let backend_head ~(peer : Front_peer.t) (request : Http.Request.t) =
   let target = Http.Request.resource request in
@@ -59,7 +58,8 @@ let backend_head ~(peer : Front_peer.t) (request : Http.Request.t) =
     let forwarded name =
       match peer with
       | Front_peer.Loopback -> false
-      | Front_peer.Remote -> name = "x-forwarded-host" || name = "x-forwarded-proto"
+      | Front_peer.Remote ->
+          name = "x-forwarded-host" || name = "x-forwarded-proto"
     in
     let keep (name, _) =
       let name = String.lowercase_ascii name in
@@ -129,7 +129,8 @@ let timed_source ~clock socket : Eio.Flow.source_ty Eio.Resource.t =
     | Ok n -> n
     | Error `Timeout -> raise Backend_failed
   in
-  Eio.Resource.T ({ Timed_source.read }, Eio.Flow.Pi.source (module Timed_source))
+  Eio.Resource.T
+    ({ Timed_source.read }, Eio.Flow.Pi.source (module Timed_source))
 
 let line br =
   match Eio.Buf_read.line br with
@@ -156,7 +157,9 @@ let rec read_fields br acc count =
       | None | Some 0 -> raise Backend_failed
       | Some i ->
           let name = String.sub l 0 i in
-          let value = String.trim (String.sub l (i + 1) (String.length l - i - 1)) in
+          let value =
+            String.trim (String.sub l (i + 1) (String.length l - i - 1))
+          in
           read_fields br ((name, value) :: acc) (count + 1))
 
 (* The final head: 1xx other than 101 skipped. *)
@@ -180,8 +183,8 @@ let response_framing ~meth head =
   then Empty
   else
     match
-      (field_values head.fields "transfer-encoding",
-       field_values head.fields "content-length")
+      ( field_values head.fields "transfer-encoding",
+        field_values head.fields "content-length" )
     with
     | _ :: _, _ -> Chunked_body
     | [], n :: _ -> (
@@ -230,10 +233,12 @@ let rec copy_chunked br emit =
     in
     let hex = String.trim hex in
     if
-      hex = "" || String.length hex > 15
+      hex = ""
+      || String.length hex > 15
       || not
            (String.for_all
-              (function '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' -> true | _ -> false)
+              (function
+                | '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' -> true | _ -> false)
               hex)
     then raise Backend_failed
     else int_of_string ("0x" ^ hex)
@@ -349,7 +354,8 @@ let tunnel ~clock connection input output backend br head =
   let backend_to_client () =
     (match copy_until_close br (send output) with
     | () -> Ws_http.Connection.shutdown connection `Send
-    | exception (Eio.Io _ | Backend_failed) -> Ws_http.Connection.drop connection);
+    | exception (Eio.Io _ | Backend_failed) ->
+        Ws_http.Connection.drop connection);
     Eio.Promise.resolve ended ()
   in
   Eio.Fiber.both
@@ -380,8 +386,8 @@ let pump body backend framing =
 
 type pumped = Sent | Backend_stopped_reading | Client_body_broken
 
-let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body (breq : backend_request)
-    input output =
+let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body
+    (breq : backend_request) input output =
   Eio.Switch.run @@ fun sw ->
   match
     Eio.Net.connect ~sw net (`Unix (Front_env.Backend_socket.path backend))
@@ -393,7 +399,9 @@ let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body (breq : 
       | () -> (
           (* aiohttp answers Expect: 100-continue before its handler reads
              the body; the backend's own 100 is skipped *)
-          (match Http.Header.get_multi (Http.Request.headers request) "expect" with
+          (match
+             Http.Header.get_multi (Http.Request.headers request) "expect"
+           with
           | e :: _
             when String.lowercase_ascii e = "100-continue"
                  && Http.Request.version request = `HTTP_1_1 ->
@@ -441,9 +449,9 @@ let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body (breq : 
           in
           match Eio.Fiber.first respond watch with
           | `Answer ending -> ending
-          | `Upgrade head ->
+          | `Upgrade head -> (
               (* the relay reads the input: the body must be over *)
-              (match Eio.Promise.await pumped with
+              match Eio.Promise.await pumped with
               | Sent | Backend_stopped_reading ->
                   tunnel ~clock connection input output socket br head
               | Client_body_broken ->
@@ -467,12 +475,12 @@ let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body (breq : 
               Ws_http.Connection.drop connection;
               `Close))
 
-let forward ?(on_status = ignore) ~net ~clock ~backend ~pass connection request body :
-    Ws_http.response_action =
+let forward ?(on_status = ignore) ~net ~clock ~backend ~pass connection request
+    body : Ws_http.response_action =
   match backend_head ~peer:(Front_auth.peer pass) request with
   | None -> Ws_http.respond ~status:`Bad_request "400: Bad Request"
   | Some breq ->
       `Stream
         (fun input output ->
-          exchange ~on_status ~net ~clock ~backend ~connection ~request ~body breq input
-            output)
+          exchange ~on_status ~net ~clock ~backend ~connection ~request ~body
+            breq input output)

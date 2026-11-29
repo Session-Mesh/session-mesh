@@ -5,8 +5,8 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(** The client's TCP peer, the one fact the forwarded-field rule and the
-    origin check read from the connection. *)
+(** The client's TCP peer, the one fact the forwarded-field rule and the origin
+    check read from the connection. *)
 
 type t = Loopback | Remote
 

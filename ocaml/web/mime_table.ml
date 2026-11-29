@@ -46,7 +46,9 @@ let types =
     (".deb", "application/x-debian-package");
     (".dll", "application/octet-stream");
     (".doc", "application/msword");
-    (".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    ( ".docx",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
     (".dot", "application/msword");
     (".dvi", "application/x-dvi");
     (".emf", "image/emf");
@@ -142,7 +144,9 @@ let types =
     (".ppm", "image/x-portable-pixmap");
     (".pps", "application/vnd.ms-powerpoint");
     (".ppt", "application/vnd.ms-powerpoint");
-    (".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    ( ".pptx",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    );
     (".ps", "application/postscript");
     (".pwz", "application/vnd.ms-powerpoint");
     (".py", "text/x-python");
@@ -206,7 +210,8 @@ let types =
     (".xbm", "image/x-xbitmap");
     (".xlb", "application/vnd.ms-excel");
     (".xls", "application/vnd.ms-excel");
-    (".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    ( ".xlsx",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" );
     (".xml", "text/xml");
     (".xpdl", "application/xml");
     (".xpm", "image/x-xpixmap");

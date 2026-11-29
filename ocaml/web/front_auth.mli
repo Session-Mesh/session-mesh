@@ -12,13 +12,12 @@
 
     [server.py] still runs [auth_mw] on what the front forwards: the check is
     made twice, and the backend never relies on the front's. It learns nothing
-    from the front but the request itself, on a socket only this user can
-    open; no field says "admitted". What the front forwards carries no
-    credential the two could read differently: {!Request_view} refuses a
-    repeated [Host], and the admission treats a repeated [Authorization],
-    [Origin], [X-Forwarded-Host] or [X-Forwarded-Proto] as a failed check
-    (where aiohttp reads the first), so a request the front admits has one
-    reading. *)
+    from the front but the request itself, on a socket only this user can open;
+    no field says "admitted". What the front forwards carries no credential the
+    two could read differently: {!Request_view} refuses a repeated [Host], and
+    the admission treats a repeated [Authorization], [Origin],
+    [X-Forwarded-Host] or [X-Forwarded-Proto] as a failed check (where aiohttp
+    reads the first), so a request the front admits has one reading. *)
 
 type t
 
@@ -45,9 +44,9 @@ val peer : pass -> Front_peer.t
 type action =
   | Forward  (** every route not migrated yet *)
   | Forward_then_revoke_sockets
-      (** [POST /api/logout-all]: forwarded; once [server.py] answers 2xx,
-          the front's terminal sockets are closed with 1008, as
-          [api_logout_all] closes its own *)
+      (** [POST /api/logout-all]: forwarded; once [server.py] answers 2xx, the
+          front's terminal sockets are closed with 1008, as [api_logout_all]
+          closes its own *)
   | Terminal of Auth.owner Auth.request
       (** [GET /ws/{name}]: served by the front ({!Front_terminal}) *)
   | Static of string
@@ -88,5 +87,5 @@ val admit : t -> peer:Front_peer.t -> Http.Request.t -> (pass, refused) result
 val refusal : refused -> Ws_http.response_action
 (** The response of {!Refusal.to_response}, but the 503's text, which is
     [server.py]'s for an unreachable PTY host, and with the
-    [Content-Security-Policy] of {!Static_policy.for_path} under [/static/],
-    as [static_page_policy] adds it to every response. *)
+    [Content-Security-Policy] of {!Static_policy.for_path} under [/static/], as
+    [static_page_policy] adds it to every response. *)

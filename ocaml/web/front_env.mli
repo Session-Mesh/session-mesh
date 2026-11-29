@@ -8,8 +8,8 @@
 (** What the front server reads from its environment, the variables of
     [server.py]: [MESH_PORT], [MESH_HOST], [MESH_ALLOW_NON_LOOPBACK], and the
     runtime directory of the PTY host ([MESH_RUNTIME_DIR], [XDG_RUNTIME_DIR]),
-    which holds the backend's socket. Each value is checked once, here, and
-    then carried by an abstract type. *)
+    which holds the backend's socket. Each value is checked once, here, and then
+    carried by an abstract type. *)
 
 module Port : sig
   type t
@@ -25,9 +25,9 @@ end
 
 module Listen_host : sig
   type t
-  (** An address the front may listen on: loopback (127.0.0.0/8, exactly
-      [::1], the word [localhost]), or anything once
-      [MESH_ALLOW_NON_LOOPBACK=1], as [checked_listen_host] in [server.py]. *)
+  (** An address the front may listen on: loopback (127.0.0.0/8, exactly [::1],
+      the word [localhost]), or anything once [MESH_ALLOW_NON_LOOPBACK=1], as
+      [checked_listen_host] in [server.py]. *)
 
   type refusal = Not_loopback of string
 

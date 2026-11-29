@@ -10,7 +10,7 @@ import {type ChildProcess} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {REPO, freePort, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {MESH_WEB, exchange, parseResponse, startFront, type Front} from './web-front-lib.ts';
 
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
@@ -47,8 +47,7 @@ test('mesh-web serves /static as server.py does', {timeout: 600_000}, async t =>
     assert.equal(started.result.listened, true, started.result.output);
     const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
     // the same config dir (token, cookie generation) and static files; its own port, no backend
-    const port = (await import('./mesh-server-lib.ts')).freePort;
-    frontWhere.port = await port();
+    frontWhere.port = await freePort();
     front = await startFront({...direct.env, MESH_PORT: String(frontWhere.port)}, frontWhere.port);
 
     const bearer = `Authorization: Bearer ${token}\r\n`;

@@ -39,15 +39,17 @@ let test_listen_host () =
         | Ok h -> not (Front_env.Listen_host.is_loopback h)
         | Error (Front_env.Listen_host.Not_loopback _) -> true
       in
-      Alcotest.(check bool) (Printf.sprintf "%S loopback" host) loopback
-        (not refused);
+      Alcotest.(check bool)
+        (Printf.sprintf "%S loopback" host)
+        loopback (not refused);
       match Front_env.Listen_host.check ~allow_non_loopback:true host with
       | Ok h ->
           Alcotest.(check bool)
             (Printf.sprintf "%S allowed" host)
             loopback
             (Front_env.Listen_host.is_loopback h)
-      | Error _ -> Alcotest.fail "MESH_ALLOW_NON_LOOPBACK=1 lets any host through")
+      | Error _ ->
+          Alcotest.fail "MESH_ALLOW_NON_LOOPBACK=1 lets any host through")
     host_vectors
 
 let test_port () =
@@ -56,13 +58,23 @@ let test_port () =
     (fun s -> Alcotest.(check bool) s true (ok s))
     [ "1"; "7690"; "65535"; "07690" ];
   List.iter
-    (fun s -> Alcotest.(check bool) (Printf.sprintf "%S refused" s) false (ok s))
-    [ ""; "0"; "65536"; " 7690"; "7690 "; "+7690"; "7_690"; "123456"; "0x10"; "-1" ]
+    (fun s ->
+      Alcotest.(check bool) (Printf.sprintf "%S refused" s) false (ok s))
+    [
+      "";
+      "0";
+      "65536";
+      " 7690";
+      "7690 ";
+      "+7690";
+      "7_690";
+      "123456";
+      "0x10";
+      "-1";
+    ]
 
 let test_peer () =
-  let peer raw =
-    Front_peer.of_sockaddr (`Tcp (Eio.Net.Ipaddr.of_raw raw, 1))
-  in
+  let peer raw = Front_peer.of_sockaddr (`Tcp (Eio.Net.Ipaddr.of_raw raw, 1)) in
   let check name raw expected =
     Alcotest.(check bool) name true (peer raw = expected)
   in
@@ -77,7 +89,8 @@ let test_peer () =
     (String.make 10 '\000' ^ "\255\255\010\000\000\001")
     Front_peer.Remote;
   check "::2" (String.make 15 '\000' ^ "\002") Front_peer.Remote;
-  Alcotest.(check bool) "a Unix peer is not loopback" true
+  Alcotest.(check bool)
+    "a Unix peer is not loopback" true
     (Front_peer.of_sockaddr (`Unix "/x") = Front_peer.Remote)
 
 (* CONTENT_TYPES.guess_file_type and parse_http_date of aiohttp 3.14 on
@@ -104,7 +117,9 @@ let test_content_type () =
 let test_dates () =
   List.iter
     (fun (text, expected) ->
-      Alcotest.(check (option int)) text expected (Static_files.parse_http_date text))
+      Alcotest.(check (option int))
+        text expected
+        (Static_files.parse_http_date text))
     [
       ("Sun, 06 Nov 1994 08:49:37 GMT", Some 784111777);
       ("Sunday, 06-Nov-94 08:49:37 GMT", Some 784111777);

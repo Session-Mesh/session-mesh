@@ -101,7 +101,8 @@ let refusal r =
 
 let ws_prefix = "/ws/"
 
-let handle t ~sw connection (http : Http.Request.t) (req : Auth.owner Auth.request) =
+let handle t ~sw connection (http : Http.Request.t)
+    (req : Auth.owner Auth.request) =
   let (module Session) = t.session in
   let view = Auth.view req in
   let path = Request_view.path view in
@@ -121,8 +122,7 @@ let handle t ~sw connection (http : Http.Request.t) (req : Auth.owner Auth.reque
           (Http.Request.headers http)
       in
       match Term_negotiation.negotiate query ~upgrade with
-      | Error r ->
-          text_response `Bad_request (Term_negotiation.refusal_text r)
+      | Error r -> text_response `Bad_request (Term_negotiation.refusal_text r)
       | Ok (key, negotiation) -> (
           let rows = int_param (Term_query.first query "rows") 40
           and cols = int_param (Term_query.first query "cols") 120 in
