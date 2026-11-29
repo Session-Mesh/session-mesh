@@ -54,6 +54,31 @@ let run install fs case =
   | "refusal" ->
       let preset = Option.get (Launch_agent.Preset.of_string (str (field "kind" case))) in
       opt (Launch_plan.refusal preset (strs (field "tokens" case)))
+  | "tables" ->
+      let sorted l = words (List.sort compare l) in
+      J.Object
+        (List.map
+           (fun kind ->
+             let table = Launch_grammar.table kind in
+             let categories =
+               List.fold_left
+                 (fun acc (_, c) -> if List.mem c acc then acc else acc @ [ c ])
+                 [] table
+             in
+             ( Launch_agent.Resumable.to_string kind,
+               J.Object
+                 [
+                   ( "categories",
+                     J.Object
+                       (List.map
+                          (fun c ->
+                            ( Launch_grammar.category_name c,
+                              sorted (List.filter_map (fun (n, c') -> if c = c' then Some n else None) table) ))
+                          categories) );
+                   ("restrictive", sorted (Launch_grammar.restrictive kind));
+                   ("subcommands", sorted (Launch_grammar.subcommands kind));
+                 ] ))
+           [ Claude; Codex; Opencode; Gemini; Agy; Vibe; Copilot ])
   | "catalogue" ->
       J.Object
         (List.map
