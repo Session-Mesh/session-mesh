@@ -56,13 +56,14 @@ let double_session d h =
       ignore (send 'D' "hello");
       match name with
       | "drop" -> ()
-      | "flood" ->
+      | name when String.starts_with ~prefix:"flood" name ->
           let rec loop n =
             if n > 0 && send 'D' flood_frame then (
               d.flooded <- d.flooded + String.length flood_frame;
               loop (n - 1))
           in
-          loop flood_frames
+          loop flood_frames;
+          Eio.Stream.add d.events ("end:" ^ name)
       | _ ->
           let rec loop () =
             match h.recv () with
@@ -207,6 +208,7 @@ let cookie g =
 
 (* The sample key of RFC 6455, section 1.3. *)
 let client_key = Base64.encode_exn "the sample nonce"
+let accept = Ws_frame.Client_key.(accept (Result.get_ok (of_header client_key)))
 
 let ws_headers =
   [
@@ -282,8 +284,7 @@ let test_vectors () =
     "empty never matches" false
     (Master_token.matches token "");
   Alcotest.(check string)
-    "RFC 6455 accept key" "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
-    (Ws_frame.accept_key client_key)
+    "RFC 6455 accept key" "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" accept
 
 let test_smart_constructors () =
   let ok = function Ok _ -> true | Error _ -> false in
@@ -420,8 +421,7 @@ let test_ws_relay_and_client_close env () =
   let flow, r, code, hs = upgrade ~sw env "/ws/alpha" in
   Alcotest.(check int) "101" 101 code;
   Alcotest.(check (option string))
-    "accept"
-    (Some (Ws_frame.accept_key client_key))
+    "accept" (Some accept)
     (List.assoc_opt "sec-websocket-accept" hs);
   Alcotest.(check (pair int string)) "replay" (2, "hello") (read_server_frame r);
   send_client flow ~opcode:2 "ls\r";
@@ -456,7 +456,9 @@ let test_ws_protocol_errors env () =
   Eio.Switch.run @@ fun sw ->
   let flow, r, _, _ = upgrade ~sw env "/ws/delta" in
   ignore (read_server_frame r);
-  Eio.Flow.copy_string (Ws_frame.encode_frame ~opcode:2 "unmasked") flow;
+  Eio.Flow.copy_string
+    (Ws_frame.encode_unmasked_for_tests ~opcode:2 "unmasked")
+    flow;
   expect_close r Protocol_error;
   let flow, r, _, _ = upgrade ~sw env "/ws/epsilon" in
   ignore (read_server_frame r);
@@ -507,6 +509,29 @@ let test_logout_all env () =
   let code, _ = request env ~headers:(cookie g) "/api/ping" in
   Alcotest.(check int) "old cookie refused" 401 code;
   Alcotest.(check int) "unregistered" 0 (env.live_sockets ())
+
+(* Logout-all while the relay is blocked writing to a client that does not
+   read: the socket must still be revoked, the connection end and the PTY
+   attachment be released (the host's writes stop). No close frame can follow
+   a half-written frame, so the client sees the end of the stream. *)
+let test_logout_while_blocked env () =
+  Eio.Switch.run @@ fun sw ->
+  let _, r, code, _ = upgrade ~sw env "/ws/flood-revoked" in
+  Alcotest.(check int) "101" 101 code;
+  ignore (read_server_frame r);
+  Eio.Time.sleep env.clock 0.3;
+  let code, _ = request env ~meth:"POST" ~headers:bearer "/api/logout-all" in
+  Alcotest.(check int) "logout-all" 200 code;
+  Alcotest.(check int) "unregistered" 0 (env.live_sockets ());
+  expect_event env "end:flood-revoked";
+  let rec drain () =
+    match read_server_frame r with
+    | _ -> drain ()
+    | exception (End_of_file | Eio.Io _ | Failure _) -> ()
+  in
+  match Eio.Time.with_timeout env.clock 5.0 (fun () -> Ok (drain ())) with
+  | Ok () -> ()
+  | Error `Timeout -> Alcotest.fail "the revoked connection did not end"
 
 (* An independent client: Node's WebSocket (undici), when node is on PATH. *)
 let test_node_interop env proc () =
@@ -559,6 +584,8 @@ let server_tests label env proc =
       Alcotest.test_case "backpressure" `Quick (test_backpressure env);
       Alcotest.test_case "node interop" `Quick (test_node_interop env proc);
       Alcotest.test_case "logout-all revokes" `Quick (test_logout_all env);
+      Alcotest.test_case "logout-all while blocked" `Quick
+        (test_logout_while_blocked env);
     ] )
 
 let launch ~sw ~stdenv (module C : Pty_client.CLIENT) double =

@@ -12,11 +12,21 @@
     bounded by [max_message]. A violation is returned with the close code the
     server sends before dropping the connection. *)
 
-val accept_key : string -> string
-(** [Sec-WebSocket-Accept] for a client's [Sec-WebSocket-Key]. *)
+module Client_key : sig
+  type t
+  (** A [Sec-WebSocket-Key]: base64 of exactly 16 bytes. *)
 
-val valid_client_key : string -> bool
-(** The key is base64 of exactly 16 bytes. *)
+  val of_header : string -> (t, [> `Invalid_key ]) result
+
+  val accept : t -> string
+  (** The [Sec-WebSocket-Accept] answering it. *)
+end
+
+type opcode =
+  | Binary_frame
+  | Pong_frame
+  | Close_frame
+      (** What the server sends; text, ping and continuation are not. *)
 
 type message =
   | Text of string
@@ -31,10 +41,13 @@ val read_message :
   (message, [ `End_of_input | `Violation of Web_types.Close_code.t ]) result
 (** Next complete message from a client. *)
 
-val encode_frame : opcode:int -> string -> string
+val encode_frame : opcode -> string -> string
 (** One final, unmasked server frame. *)
 
 val encode_close : Web_types.Close_code.t -> string
 
 val encode_client_frame : opcode:int -> mask:string -> string -> string
-(** One final, masked client frame; for tests only. *)
+(** One final, masked client frame with any wire opcode; for tests only. *)
+
+val encode_unmasked_for_tests : opcode:int -> string -> string
+(** An unmasked frame with any wire opcode, to test the refusal. *)

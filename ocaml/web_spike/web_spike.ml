@@ -88,9 +88,9 @@ let upgrade_key headers =
       get "sec-websocket-key" )
   with
   | Some up, Some conn, Some "13", Some key
-    when has_token up "websocket" && has_token conn "upgrade"
-         && Ws_frame.valid_client_key key ->
-      Ok key
+    when has_token up "websocket" && has_token conn "upgrade" ->
+      Ws_frame.Client_key.of_header key
+      |> Result.map_error (fun `Invalid_key -> Websocket_expected)
   | _ -> Error Websocket_expected
 
 module Make (Pty : Pty_client.CLIENT) = struct
@@ -122,16 +122,53 @@ module Make (Pty : Pty_client.CLIENT) = struct
 
   (* ------------------------------------------------------------ terminal session *)
 
-  (** The terminal WebSocket as a state machine: each transition takes the only
-      state it is legal from, so relaying before the attachment, or relaying a
-      socket that was never admitted after the upgrade, does not typecheck. *)
-  module Session = struct
+  type server = t
+
+  (** The terminal WebSocket as a state machine. The signature is sealed: a
+      session is built only by [start] and moved only by the transitions, each
+      taking the one state it is legal from, so relaying before the attachment,
+      or relaying a socket that was not re-checked and registered for logout-all
+      after the upgrade, does not typecheck. *)
+  module Session : sig
+    type attaching
+    type attached
+    type replaying
+    type live
+    type closing
+    type _ t
+
+    val start : Session_name.t -> Geometry.t -> attaching t
+
+    val attach :
+      sw:Eio.Switch.t ->
+      timeout:Eio.Time.Timeout.t ->
+      attaching t ->
+      (attached t, Pty_client.attach_error) result
+
+    val release : attached t -> unit
+    (** Detach from the PTY host; idempotent, also after [close]. *)
+
+    val upgrade : attached t -> Eio.Buf_read.t -> Eio.Buf_write.t -> replaying t
+
+    val admit :
+      server -> still_owner:bool -> replaying t -> (live t, closing t) result
+
+    val relay : server -> live t -> closing t
+    val close : closing t -> unit
+  end = struct
     type attaching = |
     type attached = |
     type replaying = |
     type live = |
     type closing = |
-    type out = { oc : Eio.Buf_write.t; lock : Eio.Mutex.t }
+
+    type out = {
+      oc : Eio.Buf_write.t;
+      lock : Eio.Mutex.t;
+      mutable broken : bool;
+          (** a write failed or was interrupted: nothing more is sent, not even
+              a close frame, since the stream may hold half a frame *)
+    }
 
     type _ t =
       | Attaching : {
@@ -165,25 +202,36 @@ module Make (Pty : Pty_client.CLIENT) = struct
     (* One frame at a time, flushed: a browser that does not read blocks this
        fiber, hence the reading of the PTY host, hence the host itself. *)
     let send out frame =
-      try
-        Eio.Mutex.use_rw ~protect:false out.lock (fun () ->
-            Eio.Buf_write.string out.oc frame;
-            Eio.Buf_write.flush out.oc)
-      with Eio.Io _ | Eio.Buf_write.Flush_aborted -> ()
+      if not out.broken then
+        (* use_ro: an exception (cancellation included) unlocks the mutex
+           instead of poisoning it; [broken] records the damage. *)
+        try
+          Eio.Mutex.use_ro out.lock (fun () ->
+              if not out.broken then (
+                Eio.Buf_write.string out.oc frame;
+                Eio.Buf_write.flush out.oc))
+        with
+        | Eio.Cancel.Cancelled _ as e ->
+            out.broken <- true;
+            raise e
+        | _ -> out.broken <- true
+
+    let start name geometry = Attaching { name; geometry }
 
     let attach ~sw ~timeout (Attaching { name; geometry }) =
       Pty.attach ~sw ~timeout name geometry
       |> Result.map (fun pty -> Attached { pty })
 
-    let abandon (Attached { pty }) = Pty.detach pty
+    let release (Attached { pty }) = Pty.detach pty
 
     let upgrade (Attached { pty }) ic oc =
       Eio.Buf_write.flush oc;
-      Replaying { pty; ic; out = { oc; lock = Eio.Mutex.create () } }
+      Replaying
+        { pty; ic; out = { oc; lock = Eio.Mutex.create (); broken = false } }
 
     (* Logout-all may have raised the generation while the attachment or the
        upgrade was awaited: check again, then register without yielding. *)
-    let admit server ~still_owner (Replaying { pty; ic; out }) =
+    let admit (server : server) ~still_owner (Replaying { pty; ic; out }) =
       if not still_owner then Error (Closing { pty; out; code = Policy_logout })
       else begin
         let id = server.next_socket in
@@ -193,12 +241,12 @@ module Make (Pty : Pty_client.CLIENT) = struct
         Ok (Live { pty; ic; out; revoked; id })
       end
 
-    let relay server (Live { pty; ic; out; revoked; id }) =
+    let relay (server : server) (Live { pty; ic; out; revoked; id }) =
       let downstream () =
         let rec loop () =
           match Pty.next pty with
           | Output data ->
-              send out (Ws_frame.encode_frame ~opcode:2 data);
+              send out (Ws_frame.encode_frame Binary_frame data);
               loop ()
           | Ignored -> loop ()
           | Exited | Gone -> Close_code.Normal
@@ -215,7 +263,7 @@ module Make (Pty : Pty_client.CLIENT) = struct
           | Ok (Text _) ->
               loop () (* resize and lease controls: not in the spike *)
           | Ok (Ping p) ->
-              send out (Ws_frame.encode_frame ~opcode:10 p);
+              send out (Ws_frame.encode_frame Pong_frame p);
               loop ()
           | Ok (Pong _) -> loop ()
           | Ok Close | Error `End_of_input -> Close_code.Normal
@@ -236,8 +284,9 @@ module Make (Pty : Pty_client.CLIENT) = struct
       Closing { pty; out; code }
 
     let close (Closing { pty; out; code }) =
-      send out (Ws_frame.encode_close code);
-      Pty.detach pty
+      Fun.protect
+        ~finally:(fun () -> Pty.detach pty)
+        (fun () -> send out (Ws_frame.encode_close code))
   end
 
   exception Websocket_finished
@@ -258,8 +307,7 @@ module Make (Pty : Pty_client.CLIENT) = struct
         ~cols:(Uri.get_query_param uri "cols")
     in
     let* attached =
-      Session.attach ~sw ~timeout:t.attach_timeout
-        (Attaching { name; geometry })
+      Session.attach ~sw ~timeout:t.attach_timeout (Session.start name geometry)
       |> Result.map_error (fun e -> Terminal_unavailable e)
     in
     let response =
@@ -269,7 +317,7 @@ module Make (Pty : Pty_client.CLIENT) = struct
              [
                ("upgrade", "websocket");
                ("connection", "Upgrade");
-               ("sec-websocket-accept", Ws_frame.accept_key key);
+               ("sec-websocket-accept", Ws_frame.Client_key.accept key);
              ])
         ()
     in
@@ -277,17 +325,18 @@ module Make (Pty : Pty_client.CLIENT) = struct
       (`Expert
          ( response,
            fun ic oc ->
-             (match Session.upgrade attached ic oc with
-             | exception e ->
-                 Session.abandon attached;
-                 raise e
-             | replaying -> (
+             (* Whatever happens (a failed flush, cancellation), the PTY
+                attachment is released: [release] is idempotent. *)
+             Fun.protect
+               ~finally:(fun () -> Session.release attached)
+               (fun () ->
+                 let replaying = Session.upgrade attached ic oc in
                  let still_owner =
                    Web_auth.still_owner t.token t.generation req
                  in
                  match Session.admit t ~still_owner replaying with
                  | Ok live -> Session.close (Session.relay t live)
-                 | Error closing -> Session.close closing));
+                 | Error closing -> Session.close closing);
              (* cohttp-eio would read another request on this connection: end
                it instead (see the spike notes). *)
              raise Websocket_finished ))
