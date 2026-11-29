@@ -54,7 +54,7 @@ let matches_path pattern path =
         !j > i && go rest !j
   in
   match pattern with
-  | Static_prefix p -> String.starts_with ~prefix:(p ^ "/") path
+  | Static_prefix p -> String.equal path p || String.starts_with ~prefix:(p ^ "/") path
   | Parts parts -> go parts 0
 
 let accepts r m =

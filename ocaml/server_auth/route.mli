@@ -18,8 +18,9 @@ type part =
 type pattern =
   | Parts of part list
   | Static_prefix of string
-      (** [add_static]: every path starting with the prefix followed by ['/'].
-      *)
+      (** [add_static]: the prefix itself and every path starting with the
+          prefix followed by ['/'] (the static handler then answers for the
+          file). *)
 
 type 'a t
 

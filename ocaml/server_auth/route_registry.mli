@@ -10,7 +10,16 @@
     class, plus the five public files [auth_mw] lets through under [/static].
     This is the single source of the auth class of a route. A route that is not
     here is not served: {!lookup} answers 404 or 405, after admission, as
-    aiohttp does.
+    aiohttp does (checked against aiohttp's resolver).
+
+    The class is what [auth_mw] requires, plus [Owner_browser] where the
+    handler starts with [_require_owner_cookie]. Some handlers check more and
+    keep doing it themselves when ported: an Origin check on reads
+    ([/ws/{name}], [/api/transcribe/...], [/api/update/...], the account
+    routes, the operator switch), [Sec-Fetch-Site] (the same routes but
+    [/ws/{name}] and [/api/transcribe/...]), a cookie-only branch inside an
+    [Owner] route ([/api/work/v1] writes, [/api/new], [/api/update/...],
+    [/api/transcribe/...]), and the elevation of [/api/config] edits.
 
     Each value's type is what its handler receives, fixed by its class: binding
     [get_api_board_self] to a handler of [owner request] does not compile. *)

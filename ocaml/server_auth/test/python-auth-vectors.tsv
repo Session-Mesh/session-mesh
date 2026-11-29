@@ -10544,3 +10544,295 @@ cookie_header	mesh_auth%20=${SECRET}	1
 cookie_header	mesh_auth=%09${SECRET}	1
 cookie_header	mesh_auth=${SECRET},x=y	0
 cookie_header	x=y,mesh_auth=${SECRET}	0
+public_path	/favicon.svg
+public_path	/login
+public_path	/manifest.webmanifest
+public_path	/static/icons/icon-192.png
+public_path	/static/icons/icon-512.png
+public_path	/static/icons/maskable-512.png
+public_path	/static/login.css
+public_path	/static/login.js
+public_path	/sw.js
+session_route	GET	/api/agent-mail/@self/inbox
+session_route	GET	/api/agent-mail/@self/peers
+session_route	GET	/api/agent-mail/@self/pi-wakes
+session_route	GET	/api/board/@self
+session_route	GET	/api/board/@self/latest-change
+session_route	GET	/api/board/@self/revision
+session_route	GET	/api/board/@self/revision/diff
+session_route	GET	/api/board/@self/revisions
+session_route	GET	/api/demo-scene/@self
+session_route	GET	/api/demo-scene/@self/catalog
+session_route	GET	/api/demo-scene/@self/revisions
+session_route	GET	/api/demo-scene/@self/selected
+session_route	GET	/api/demo-scene/@self/selected/revisions
+session_route	GET	/api/session-actions/@self/accounts
+session_route	GET	/api/session-actions/@self/request
+session_route	POST	/api/agent-mail/@self/ack
+session_route	POST	/api/agent-mail/@self/pi-wake-ack
+session_route	POST	/api/agent-mail/@self/read
+session_route	POST	/api/agent-mail/@self/reply
+session_route	POST	/api/agent-mail/@self/send
+session_route	POST	/api/board/@self/open
+session_route	POST	/api/board/@self/refresh
+session_route	POST	/api/board/@self/revision/restore
+session_route	POST	/api/demo-scene/@self/catalog
+session_route	POST	/api/demo-scene/@self/open
+session_route	POST	/api/demo-scene/@self/open-named
+session_route	POST	/api/demo-scene/@self/selected/restore
+session_route	POST	/api/event
+session_route	POST	/api/open
+session_route	POST	/api/session-actions/@self/request
+session_route	POST	/api/stat
+session_route	PUT	/api/board/@self
+session_route	PUT	/api/demo-scene/@self
+session_route	PUT	/api/demo-scene/@self/selected
+token_only_route	GET	/api/agent-mail/@self/inbox
+token_only_route	GET	/api/agent-mail/@self/peers
+token_only_route	GET	/api/agent-mail/@self/pi-wakes
+token_only_route	GET	/api/board/@self
+token_only_route	GET	/api/board/@self/latest-change
+token_only_route	GET	/api/board/@self/revision
+token_only_route	GET	/api/board/@self/revision/diff
+token_only_route	GET	/api/board/@self/revisions
+token_only_route	GET	/api/demo-scene/@self
+token_only_route	GET	/api/demo-scene/@self/catalog
+token_only_route	GET	/api/demo-scene/@self/revisions
+token_only_route	GET	/api/demo-scene/@self/selected
+token_only_route	GET	/api/demo-scene/@self/selected/revisions
+token_only_route	GET	/api/session-actions/@self/accounts
+token_only_route	GET	/api/session-actions/@self/request
+token_only_route	POST	/api/agent-mail/@self/ack
+token_only_route	POST	/api/agent-mail/@self/pi-wake-ack
+token_only_route	POST	/api/agent-mail/@self/read
+token_only_route	POST	/api/agent-mail/@self/reply
+token_only_route	POST	/api/agent-mail/@self/send
+token_only_route	POST	/api/board/@self/open
+token_only_route	POST	/api/board/@self/refresh
+token_only_route	POST	/api/board/@self/revision/restore
+token_only_route	POST	/api/demo-scene/@self/catalog
+token_only_route	POST	/api/demo-scene/@self/open
+token_only_route	POST	/api/demo-scene/@self/open-named
+token_only_route	POST	/api/demo-scene/@self/selected/restore
+token_only_route	POST	/api/event
+token_only_route	POST	/api/session-actions/@self/request
+token_only_route	PUT	/api/board/@self
+token_only_route	PUT	/api/demo-scene/@self
+token_only_route	PUT	/api/demo-scene/@self/selected
+owner_browser	Cookie%1Fmesh_auth=${SECRET}	ok
+owner_browser	Cookie%1Fmesh_auth=${SECRET}%1EAuthorization%1F	401
+owner_browser	Cookie%1Fmesh_auth=${SECRET}%1EAuthorization%1FBasic%20x	401
+owner_browser	Cookie%1Fmesh_auth=${SECRET}%1EAuthorization%1FBearer%20${MASTER}	401
+owner_browser	Authorization%1FBearer%20${MASTER}	401
+owner_browser	-	401
+owner_browser	Cookie%1Fmesh_auth=${OLD}	401
+route	GET	/	GET%20/
+route	HEAD	/	GET%20/
+route	POST	/	405%20GET,HEAD
+route	PUT	/	405%20GET,HEAD
+route	DELETE	/	405%20GET,HEAD
+route	GET	/login	GET%20/login
+route	HEAD	/login	GET%20/login
+route	POST	/login	POST%20/login
+route	PUT	/login	405%20GET,HEAD,POST
+route	DELETE	/login	405%20GET,HEAD,POST
+route	GET	/api/board/@self	GET%20/api/board/@self
+route	HEAD	/api/board/@self	GET%20/api/board/@self
+route	POST	/api/board/@self	405%20GET,HEAD,PUT
+route	PUT	/api/board/@self	PUT%20/api/board/@self
+route	DELETE	/api/board/@self	405%20GET,HEAD,PUT
+route	GET	/api/board/alpha	GET%20/api/board/{name}
+route	HEAD	/api/board/alpha	GET%20/api/board/{name}
+route	POST	/api/board/alpha	405%20GET,HEAD,PUT
+route	PUT	/api/board/alpha	PUT%20/api/board/{name}
+route	DELETE	/api/board/alpha	405%20GET,HEAD,PUT
+route	GET	/api/board/alpha/revisions	GET%20/api/board/{name}/revisions
+route	HEAD	/api/board/alpha/revisions	GET%20/api/board/{name}/revisions
+route	POST	/api/board/alpha/revisions	405%20GET,HEAD
+route	PUT	/api/board/alpha/revisions	405%20GET,HEAD
+route	DELETE	/api/board/alpha/revisions	405%20GET,HEAD
+route	GET	/api/board/@self/revisions	GET%20/api/board/@self/revisions
+route	HEAD	/api/board/@self/revisions	GET%20/api/board/@self/revisions
+route	POST	/api/board/@self/revisions	405%20GET,HEAD
+route	PUT	/api/board/@self/revisions	405%20GET,HEAD
+route	DELETE	/api/board/@self/revisions	405%20GET,HEAD
+route	GET	/api/board/a/b	404
+route	HEAD	/api/board/a/b	404
+route	POST	/api/board/a/b	404
+route	PUT	/api/board/a/b	404
+route	DELETE	/api/board/a/b	404
+route	GET	/api/board/	404
+route	HEAD	/api/board/	404
+route	POST	/api/board/	404
+route	PUT	/api/board/	404
+route	DELETE	/api/board/	404
+route	GET	/api/demo-scene/@self/catalog	GET%20/api/demo-scene/@self/catalog
+route	HEAD	/api/demo-scene/@self/catalog	GET%20/api/demo-scene/@self/catalog
+route	POST	/api/demo-scene/@self/catalog	POST%20/api/demo-scene/@self/catalog
+route	PUT	/api/demo-scene/@self/catalog	405%20GET,HEAD,POST
+route	DELETE	/api/demo-scene/@self/catalog	405%20GET,HEAD,POST
+route	GET	/api/demo-scene/alpha/catalog	GET%20/api/demo-scene/{name}/catalog
+route	HEAD	/api/demo-scene/alpha/catalog	GET%20/api/demo-scene/{name}/catalog
+route	POST	/api/demo-scene/alpha/catalog	405%20GET,HEAD
+route	PUT	/api/demo-scene/alpha/catalog	405%20GET,HEAD
+route	DELETE	/api/demo-scene/alpha/catalog	405%20GET,HEAD
+route	GET	/api/demo-scene/alpha	GET%20/api/demo-scene/{name}
+route	HEAD	/api/demo-scene/alpha	GET%20/api/demo-scene/{name}
+route	POST	/api/demo-scene/alpha	405%20GET,HEAD
+route	PUT	/api/demo-scene/alpha	405%20GET,HEAD
+route	DELETE	/api/demo-scene/alpha	405%20GET,HEAD
+route	GET	/demo-scene/a/b/c	GET%20/demo-scene/{name}/{demo_id}/{version}
+route	HEAD	/demo-scene/a/b/c	GET%20/demo-scene/{name}/{demo_id}/{version}
+route	POST	/demo-scene/a/b/c	405%20GET,HEAD
+route	PUT	/demo-scene/a/b/c	405%20GET,HEAD
+route	DELETE	/demo-scene/a/b/c	405%20GET,HEAD
+route	GET	/demo-scene/a/b	GET%20/demo-scene/{name}/{version}
+route	HEAD	/demo-scene/a/b	GET%20/demo-scene/{name}/{version}
+route	POST	/demo-scene/a/b	405%20GET,HEAD
+route	PUT	/demo-scene/a/b	405%20GET,HEAD
+route	DELETE	/demo-scene/a/b	405%20GET,HEAD
+route	GET	/demo-scene/a	404
+route	HEAD	/demo-scene/a	404
+route	POST	/demo-scene/a	404
+route	PUT	/demo-scene/a	404
+route	DELETE	/demo-scene/a	404
+route	GET	/view/	GET%20/view/{tail}
+route	HEAD	/view/	GET%20/view/{tail}
+route	POST	/view/	405%20GET,HEAD
+route	PUT	/view/	405%20GET,HEAD
+route	DELETE	/view/	405%20GET,HEAD
+route	GET	/view/x/y	GET%20/view/{tail}
+route	HEAD	/view/x/y	GET%20/view/{tail}
+route	POST	/view/x/y	405%20GET,HEAD
+route	PUT	/view/x/y	405%20GET,HEAD
+route	DELETE	/view/x/y	405%20GET,HEAD
+route	GET	/viewlib/monaco	GET%20/viewlib/{name}
+route	HEAD	/viewlib/monaco	GET%20/viewlib/{name}
+route	POST	/viewlib/monaco	405%20GET,HEAD
+route	PUT	/viewlib/monaco	405%20GET,HEAD
+route	DELETE	/viewlib/monaco	405%20GET,HEAD
+route	GET	/viewlib/monaco/	404
+route	HEAD	/viewlib/monaco/	404
+route	POST	/viewlib/monaco/	404
+route	PUT	/viewlib/monaco/	404
+route	DELETE	/viewlib/monaco/	404
+route	GET	/viewlib/monaco/a/b	GET%20/viewlib/monaco/{tail}
+route	HEAD	/viewlib/monaco/a/b	GET%20/viewlib/monaco/{tail}
+route	POST	/viewlib/monaco/a/b	405%20GET,HEAD
+route	PUT	/viewlib/monaco/a/b	405%20GET,HEAD
+route	DELETE	/viewlib/monaco/a/b	405%20GET,HEAD
+route	GET	/viewlib/x	GET%20/viewlib/{name}
+route	HEAD	/viewlib/x	GET%20/viewlib/{name}
+route	POST	/viewlib/x	405%20GET,HEAD
+route	PUT	/viewlib/x	405%20GET,HEAD
+route	DELETE	/viewlib/x	405%20GET,HEAD
+route	GET	/static/app.js	GET%20/static
+route	HEAD	/static/app.js	GET%20/static
+route	POST	/static/app.js	405%20GET,HEAD
+route	PUT	/static/app.js	405%20GET,HEAD
+route	DELETE	/static/app.js	405%20GET,HEAD
+route	GET	/static/login.js	GET%20/static
+route	HEAD	/static/login.js	GET%20/static
+route	POST	/static/login.js	405%20GET,HEAD
+route	PUT	/static/login.js	405%20GET,HEAD
+route	DELETE	/static/login.js	405%20GET,HEAD
+route	GET	/static/icons/icon-192.png	GET%20/static
+route	HEAD	/static/icons/icon-192.png	GET%20/static
+route	POST	/static/icons/icon-192.png	405%20GET,HEAD
+route	PUT	/static/icons/icon-192.png	405%20GET,HEAD
+route	DELETE	/static/icons/icon-192.png	405%20GET,HEAD
+route	GET	/static	GET%20/static
+route	HEAD	/static	GET%20/static
+route	POST	/static	405%20GET,HEAD
+route	PUT	/static	405%20GET,HEAD
+route	DELETE	/static	405%20GET,HEAD
+route	GET	/static/	GET%20/static
+route	HEAD	/static/	GET%20/static
+route	POST	/static/	405%20GET,HEAD
+route	PUT	/static/	405%20GET,HEAD
+route	DELETE	/static/	405%20GET,HEAD
+route	GET	/static/nothing.js	GET%20/static
+route	HEAD	/static/nothing.js	GET%20/static
+route	POST	/static/nothing.js	405%20GET,HEAD
+route	PUT	/static/nothing.js	405%20GET,HEAD
+route	DELETE	/static/nothing.js	405%20GET,HEAD
+route	GET	/ws/alpha	GET%20/ws/{name}
+route	HEAD	/ws/alpha	GET%20/ws/{name}
+route	POST	/ws/alpha	405%20GET,HEAD
+route	PUT	/ws/alpha	405%20GET,HEAD
+route	DELETE	/ws/alpha	405%20GET,HEAD
+route	GET	/ws/	404
+route	HEAD	/ws/	404
+route	POST	/ws/	404
+route	PUT	/ws/	404
+route	DELETE	/ws/	404
+route	GET	/api/kill/alpha	405%20POST
+route	HEAD	/api/kill/alpha	405%20POST
+route	POST	/api/kill/alpha	POST%20/api/kill/{name}
+route	PUT	/api/kill/alpha	405%20POST
+route	DELETE	/api/kill/alpha	405%20POST
+route	GET	/api/history/claude/abc	GET%20/api/history/{agent}/{sid}
+route	HEAD	/api/history/claude/abc	GET%20/api/history/{agent}/{sid}
+route	POST	/api/history/claude/abc	405%20DELETE,GET,HEAD
+route	PUT	/api/history/claude/abc	405%20DELETE,GET,HEAD
+route	DELETE	/api/history/claude/abc	DELETE%20/api/history/{agent}/{sid}
+route	GET	/api/history/claude	404
+route	HEAD	/api/history/claude	404
+route	POST	/api/history/claude	404
+route	PUT	/api/history/claude	404
+route	DELETE	/api/history/claude	404
+route	GET	/api/transcribe/config	GET%20/api/transcribe/config
+route	HEAD	/api/transcribe/config	GET%20/api/transcribe/config
+route	POST	/api/transcribe/config	405%20GET,HEAD
+route	PUT	/api/transcribe/config	405%20GET,HEAD
+route	DELETE	/api/transcribe/config	405%20GET,HEAD
+route	GET	/api/transcribe/request/r1	GET%20/api/transcribe/request/{request_id}
+route	HEAD	/api/transcribe/request/r1	GET%20/api/transcribe/request/{request_id}
+route	POST	/api/transcribe/request/r1	405%20GET,HEAD
+route	PUT	/api/transcribe/request/r1	405%20GET,HEAD
+route	DELETE	/api/transcribe/request/r1	405%20GET,HEAD
+route	GET	/api/transcribe/j1	GET%20/api/transcribe/{job_id}
+route	HEAD	/api/transcribe/j1	GET%20/api/transcribe/{job_id}
+route	POST	/api/transcribe/j1	405%20GET,HEAD
+route	PUT	/api/transcribe/j1	405%20GET,HEAD
+route	DELETE	/api/transcribe/j1	405%20GET,HEAD
+route	GET	/api/agent-mail/@self/pi-wakes	GET%20/api/agent-mail/@self/pi-wakes
+route	HEAD	/api/agent-mail/@self/pi-wakes	405%20GET
+route	POST	/api/agent-mail/@self/pi-wakes	405%20GET
+route	PUT	/api/agent-mail/@self/pi-wakes	405%20GET
+route	DELETE	/api/agent-mail/@self/pi-wakes	405%20GET
+route	GET	/api/sessions	GET%20/api/sessions
+route	HEAD	/api/sessions	GET%20/api/sessions
+route	POST	/api/sessions	405%20GET,HEAD
+route	PUT	/api/sessions	405%20GET,HEAD
+route	DELETE	/api/sessions	405%20GET,HEAD
+route	GET	/api/sessions/	404
+route	HEAD	/api/sessions/	404
+route	POST	/api/sessions/	404
+route	PUT	/api/sessions/	404
+route	DELETE	/api/sessions/	404
+route	GET	/nothing	404
+route	HEAD	/nothing	404
+route	POST	/nothing	404
+route	PUT	/nothing	404
+route	DELETE	/nothing	404
+route	GET	/favicon.svg	GET%20/favicon.svg
+route	HEAD	/favicon.svg	GET%20/favicon.svg
+route	POST	/favicon.svg	405%20GET,HEAD
+route	PUT	/favicon.svg	405%20GET,HEAD
+route	DELETE	/favicon.svg	405%20GET,HEAD
+route	GET	/api/session-actions/@self/request	GET%20/api/session-actions/@self/request
+route	HEAD	/api/session-actions/@self/request	GET%20/api/session-actions/@self/request
+route	POST	/api/session-actions/@self/request	POST%20/api/session-actions/@self/request
+route	PUT	/api/session-actions/@self/request	405%20GET,HEAD,POST
+route	DELETE	/api/session-actions/@self/request	405%20GET,HEAD,POST
+route	GET	/api/session-actions/r1/claim	405%20POST
+route	HEAD	/api/session-actions/r1/claim	405%20POST
+route	POST	/api/session-actions/r1/claim	POST%20/api/session-actions/{request_id}/claim
+route	PUT	/api/session-actions/r1/claim	405%20POST
+route	DELETE	/api/session-actions/r1/claim	405%20POST
+route	GET	/api/accounts/profiles	GET%20/api/accounts/profiles
+route	HEAD	/api/accounts/profiles	GET%20/api/accounts/profiles
+route	POST	/api/accounts/profiles	405%20GET,HEAD
+route	PUT	/api/accounts/profiles	405%20GET,HEAD
+route	DELETE	/api/accounts/profiles	405%20GET,HEAD

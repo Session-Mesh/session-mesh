@@ -34,7 +34,7 @@ let mode t = t.mode
 let expiry t = t.expiry
 
 let mac token mode ~expiry ~scope =
-  let key = Master_token.derive token "session-mesh/view/v2" in
+  let key = Master_token.view_key token in
   let m = match mode with File -> "f" | Directory -> "d" in
   let message =
     String.concat "\000" [ "view2"; m; string_of_int expiry; scope ]

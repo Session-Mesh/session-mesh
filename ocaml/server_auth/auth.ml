@@ -31,9 +31,9 @@ module type OWNER_AUTHORITY = sig
     t ->
     scheme:Request_view.scheme ->
     sign_in_proof ->
-    (string, [ `Refused ]) result
+    (string list, [ `Refused ]) result
 
-  val sign_out_cookie : string
+  val sign_out_cookies : string list
 
   val revoke_browser_sessions :
     t -> (unit, [ `Revocation_failed of string ]) result

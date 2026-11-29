@@ -90,12 +90,11 @@ let sign_in t ~scheme candidate =
           | Request_view.Http -> ""
         in
         Ok
-          (Owner_cookie.name ^ "=" ^ value
-         ^ "; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict" ^ secure)
+          [ Owner_cookie.name ^ "=" ^ value
+         ^ "; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict" ^ secure ]
 
-let sign_out_cookie =
-  Owner_cookie.name
-  ^ "=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+let sign_out_cookies =
+  [ Owner_cookie.name ^ "=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/" ]
 
 let revoke_browser_sessions t =
   match Generation_cache.bump t.generation with
