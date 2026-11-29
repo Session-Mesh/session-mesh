@@ -124,14 +124,28 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
     child.once('error', error => { spawnError = error; });
     options.onSpawn?.(child);
     const deadline=performance.now()+(options.startupWaitMs??5000);
+    const tokenPath = path.join(config, 'token');
+    let token: string;
     while(true){
       if(spawnError)throw new Error('server fixture could not start',{cause:spawnError});
       if(child.exitCode!==null||child.signalCode!==null)throw Error(`server fixture failed: ${errors}`);
-      try{if([401,403].includes((await call('/api/transcribe/config')).status))break;}catch{/* not listening yet */}
+      const candidate = (await fs.promises.readFile(tokenPath, 'utf8').catch(error => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      })).trim();
+      if (candidate) {
+        // An invalid query is rejected after authentication and before contacting the worker.
+        const ready = await call('/api/transcribe/config?probe=1', 'GET', {
+          Authorization: `Bearer ${candidate}`,
+        }).then(reply => reply.status === 400 && reply.body?.error?.code === 'invalid_request', () => false);
+        if (ready) {
+          token = candidate;
+          break;
+        }
+      }
       if(performance.now()>=deadline)throw Error('server fixture startup timeout');
       await delay(10);
     }
-    const token=fs.readFileSync(path.join(config,'token'),'utf8').trim();
     const auth={Authorization:`Bearer ${token}`};
     return {call,close,auth,token,config,directory,port,child,ops,onInventory:(handler:typeof inventoryHandler)=>inventoryHandler=handler,get errors(){return errors;},get upstreamCalls(){return upstreamCalls;},get peakUpstream(){return peakUpstream;},get inventoryCalls(){return inventoryCalls;},setCreated:(n:number)=>created=n,setMalformed:(v:boolean)=>malformed=v,setResponse:(type:string,body:string)=>response={type,body},holdUpstream:()=>{holdUpstream=true;},releaseUpstream:()=>{upstreamReleases.shift()!();}};
   }catch(error){await close();throw error;}
