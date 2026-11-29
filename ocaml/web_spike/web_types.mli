@@ -60,16 +60,3 @@ module Geometry : sig
 
   val of_query : rows:string option -> cols:string option -> t
 end
-
-module Close_code : sig
-  type t =
-    | Normal  (** 1000 *)
-    | Protocol_error  (** 1002 *)
-    | Invalid_payload  (** 1007 *)
-    | Policy_logout  (** 1008, reason "logout" *)
-    | Message_too_big  (** 1009 *)
-    | Restart  (** 1012, reason "restart" *)
-
-  val to_int : t -> int
-  val reason : t -> string
-end

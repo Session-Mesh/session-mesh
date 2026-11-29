@@ -100,7 +100,7 @@ let serve_double_on_socket ~sw ~net d path =
 
 (* The in-memory transport: typed frames on bounded streams (capacity 4, so a
    host that is not read from blocks), the double run on the test's switch. *)
-let memory_transport ~sw d : (module Pty_client.TRANSPORT) =
+let memory_transport ~sw d : (module Term_session.PTY) =
   (module struct
     type conn = {
       to_host : Mesh_wire.frame option Eio.Stream.t;
@@ -160,6 +160,7 @@ type env = {
   port : int;
   generation : unit -> Cookie_generation.t;
   live_sockets : unit -> int;
+  close_sockets : unit -> unit;
   double : double;
 }
 
@@ -208,7 +209,9 @@ let cookie g =
 
 (* The sample key of RFC 6455, section 1.3. *)
 let client_key = Base64.encode_exn "the sample nonce"
-let accept = Ws_frame.Client_key.(accept (Result.get_ok (of_header client_key)))
+
+let accept =
+  Ws_handshake.Client_key.(accept (Result.get_ok (of_header client_key)))
 
 let ws_headers =
   [
@@ -243,7 +246,7 @@ let close_code payload =
 
 let send_client flow ~opcode payload =
   Eio.Flow.copy_string
-    (Ws_frame.encode_client_frame ~opcode ~mask:"\x01\x02\x03\x04" payload)
+    (Ws_test_support.client_frame ~opcode ~mask:"\x01\x02\x03\x04" payload)
     flow
 
 let expect_close r code =
@@ -251,7 +254,7 @@ let expect_close r code =
   Alcotest.(check int) "close opcode" 8 op;
   Alcotest.(check (option int))
     "close code"
-    (Some (Close_code.to_int code))
+    (Some (Ws_close.to_int code))
     (close_code payload)
 
 (* Events of earlier tests may still be queued: wait for this one. *)
@@ -457,7 +460,7 @@ let test_ws_protocol_errors env () =
   let flow, r, _, _ = upgrade ~sw env "/ws/delta" in
   ignore (read_server_frame r);
   Eio.Flow.copy_string
-    (Ws_frame.encode_unmasked_for_tests ~opcode:2 "unmasked")
+    (Ws_test_support.unmasked_frame ~opcode:2 "unmasked")
     flow;
   expect_close r Protocol_error;
   let flow, r, _, _ = upgrade ~sw env "/ws/epsilon" in
@@ -533,6 +536,17 @@ let test_logout_while_blocked env () =
   | Ok () -> ()
   | Error `Timeout -> Alcotest.fail "the revoked connection did not end"
 
+(* The server stops: live sockets close with 1012, which the interface reads
+   as a restart. *)
+let test_restart env () =
+  Eio.Switch.run @@ fun sw ->
+  let _, r, code, _ = upgrade ~sw env "/ws/iota" in
+  Alcotest.(check int) "101" 101 code;
+  ignore (read_server_frame r);
+  env.close_sockets ();
+  expect_close r Restart;
+  Alcotest.(check int) "unregistered" 0 (env.live_sockets ())
+
 (* An independent client: Node's WebSocket (undici), when node is on PATH. *)
 let test_node_interop env proc () =
   let node =
@@ -584,18 +598,19 @@ let server_tests label env proc =
       Alcotest.test_case "backpressure" `Quick (test_backpressure env);
       Alcotest.test_case "node interop" `Quick (test_node_interop env proc);
       Alcotest.test_case "logout-all revokes" `Quick (test_logout_all env);
+      Alcotest.test_case "server stop closes with 1012" `Quick
+        (test_restart env);
       Alcotest.test_case "logout-all while blocked" `Quick
         (test_logout_while_blocked env);
     ] )
 
-let launch ~sw ~stdenv (module C : Pty_client.CLIENT) double =
-  let module Server = Web_spike.Make (C) in
+let launch ~sw ~stdenv (module P : Term_session.PTY) double =
+  let module Server = Web_spike.Make (P) in
   let net = Eio.Stdenv.net stdenv in
   let server =
-    Server.create
-      ~attach_timeout:
-        (Eio.Time.Timeout.seconds (Eio.Stdenv.mono_clock stdenv) 0.5)
-      ~token
+    Server.create ~clock:(Eio.Stdenv.clock stdenv) ~attach_timeout:0.5
+      ~ws_config:{ Ws_conn.default_config with close_timeout = 1.0 }
+      ~token ()
   in
   let listening =
     Eio.Net.listen ~sw ~reuse_addr:true ~backlog:16 net
@@ -613,6 +628,7 @@ let launch ~sw ~stdenv (module C : Pty_client.CLIENT) double =
     port;
     generation = (fun () -> Server.generation server);
     live_sockets = (fun () -> Server.live_sockets server);
+    close_sockets = (fun () -> Server.close_sockets server);
     double;
   }
 
@@ -625,13 +641,9 @@ let run dir =
   serve_double_on_socket ~sw ~net socket_double path;
   let socket_path = Result.get_ok (Socket_path.of_string path) in
   let over_socket =
-    (module Pty_client.Make ((val Pty_client.unix_transport ~net socket_path))
-    : Pty_client.CLIENT)
+    Term_session.unix_pty ~net (Socket_path.to_string socket_path)
   in
-  let in_memory =
-    (module Pty_client.Make ((val memory_transport ~sw memory_double))
-    : Pty_client.CLIENT)
-  in
+  let in_memory = memory_transport ~sw memory_double in
   let socket_env = launch ~sw ~stdenv over_socket socket_double in
   let memory_env = launch ~sw ~stdenv in_memory memory_double in
   let proc = Eio.Stdenv.process_mgr stdenv in

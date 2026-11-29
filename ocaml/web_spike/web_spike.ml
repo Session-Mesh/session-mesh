@@ -12,17 +12,16 @@ type http_error =
   | Login_required
   | Foreign_origin
   | Invalid_session_name
-  | Websocket_expected
-  | Terminal_unavailable of Pty_client.attach_error
+  | Bad_terminal_request of Term_negotiation.refusal
+  | Terminal_unavailable of Term_session.attach_error
   | Route_not_found
 
 let status_of_error = function
   | Unauthorized -> `Unauthorized
   | Login_required -> `Found
   | Foreign_origin | Invalid_session_name -> `Forbidden
-  | Websocket_expected -> `Bad_request
-  | Terminal_unavailable
-      (`Host_unreachable | `Refused | `Timeout | `Malformed_reply)
+  | Bad_terminal_request _ -> `Bad_request
+  | Terminal_unavailable (Host_unreachable | Refused | Timeout | V2_refused)
   | Route_not_found ->
       `Not_found
 
@@ -37,16 +36,14 @@ let error_response error =
   let status = status_of_error error in
   match error with
   | Login_required -> respond status "" ~headers:[ ("location", "/login") ]
-  | Websocket_expected -> respond status "WebSocket expected"
+  | Bad_terminal_request refusal ->
+      respond status (Term_negotiation.refusal_text refusal)
   | Unauthorized | Foreign_origin | Invalid_session_name
   | Terminal_unavailable _ | Route_not_found ->
       respond status
         (Printf.sprintf "%d: %s"
            (Http.Status.to_int status)
            (Http.Status.reason_phrase_of_code (Http.Status.to_int status)))
-
-(* aiohttp's max_msg_size for the terminal socket. *)
-let max_message = 4 * 1024 * 1024
 
 (* ---------------------------------------------------------------- routes *)
 
@@ -75,36 +72,23 @@ type handler =
   | Owner of (Web_auth.owner Web_auth.request -> reply)
   | Agent of (Web_auth.agent Web_auth.request -> reply)
 
-let has_token value token =
-  String.split_on_char ',' value
-  |> List.exists (fun v -> String.lowercase_ascii (String.trim v) = token)
-
-let upgrade_key headers =
-  let get = Http.Header.get headers in
-  match
-    ( get "upgrade",
-      get "connection",
-      get "sec-websocket-version",
-      get "sec-websocket-key" )
-  with
-  | Some up, Some conn, Some "13", Some key
-    when has_token up "websocket" && has_token conn "upgrade" ->
-      Ws_frame.Client_key.of_header key
-      |> Result.map_error (fun `Invalid_key -> Websocket_expected)
-  | _ -> Error Websocket_expected
-
-module Make (Pty : Pty_client.CLIENT) = struct
+module Make (Pty : Term_session.PTY) = struct
   type t = {
-    attach_timeout : Eio.Time.Timeout.t;
+    clock : float Eio.Time.clock_ty Eio.Resource.t;
+    attach_timeout : float;
+    ws_config : Ws_conn.config;
     token : Master_token.t;
     mutable generation : Cookie_generation.t;
-    sockets : (int, unit Eio.Promise.u) Hashtbl.t;
+    sockets : (int, Term_session.revocation Eio.Promise.u) Hashtbl.t;
     mutable next_socket : int;
   }
 
-  let create ~attach_timeout ~token =
+  let create ~clock ~attach_timeout ?(ws_config = Ws_conn.default_config) ~token
+      () =
     {
+      clock :> float Eio.Time.clock_ty Eio.Resource.t;
       attach_timeout;
+      ws_config;
       token;
       generation = Cookie_generation.initial;
       sockets = Hashtbl.create 8;
@@ -114,234 +98,92 @@ module Make (Pty : Pty_client.CLIENT) = struct
   let generation t = t.generation
   let live_sockets t = Hashtbl.length t.sockets
 
-  let logout_all t =
-    t.generation <- Cookie_generation.next t.generation;
+  let revoke_all t why =
     let revoked = Hashtbl.fold (fun _ u acc -> u :: acc) t.sockets [] in
     Hashtbl.reset t.sockets;
-    List.iter (fun u -> Eio.Promise.resolve u ()) revoked
+    List.iter (fun u -> Eio.Promise.resolve u why) revoked
+
+  let logout_all t =
+    t.generation <- Cookie_generation.next t.generation;
+    revoke_all t Term_session.Logout
+
+  let close_sockets t = revoke_all t Term_session.Restart
+
+  (* Registration for logout-all; does not yield. *)
+  let register t () =
+    let id = t.next_socket in
+    t.next_socket <- id + 1;
+    let revoked, resolver = Eio.Promise.create () in
+    Hashtbl.replace t.sockets id resolver;
+    (revoked, fun () -> Hashtbl.remove t.sockets id)
 
   (* ------------------------------------------------------------ terminal session *)
 
-  type server = t
-
-  (** The terminal WebSocket as a state machine. The signature is sealed: a
-      session is built only by [start] and moved only by the transitions, each
-      taking the one state it is legal from, so relaying before the attachment,
-      or relaying a socket that was not re-checked and registered for logout-all
-      after the upgrade, does not typecheck. *)
-  module Session : sig
-    type attaching
-    type attached
-    type replaying
-    type live
-    type closing
-    type _ t
-
-    val start : Session_name.t -> Geometry.t -> attaching t
-
-    val attach :
-      sw:Eio.Switch.t ->
-      timeout:Eio.Time.Timeout.t ->
-      attaching t ->
-      (attached t, Pty_client.attach_error) result
-
-    val release : attached t -> unit
-    (** Detach from the PTY host; idempotent, also after [close]. *)
-
-    val upgrade : attached t -> Eio.Buf_read.t -> Eio.Buf_write.t -> replaying t
-
-    val admit :
-      server -> still_owner:bool -> replaying t -> (live t, closing t) result
-
-    val relay : server -> live t -> closing t
-    val close : closing t -> unit
-  end = struct
-    type attaching = |
-    type attached = |
-    type replaying = |
-    type live = |
-    type closing = |
-
-    type out = {
-      oc : Eio.Buf_write.t;
-      lock : Eio.Mutex.t;
-      mutable broken : bool;
-          (** a write failed or was interrupted: nothing more is sent, not even
-              a close frame, since the stream may hold half a frame *)
-    }
-
-    type _ t =
-      | Attaching : {
-          name : Session_name.t;
-          geometry : Geometry.t;
-        }
-          -> attaching t
-      | Attached : { pty : Pty.attached } -> attached t  (** before the 101 *)
-      | Replaying : {
-          pty : Pty.attached;
-          ic : Eio.Buf_read.t;
-          out : out;
-        }
-          -> replaying t
-          (** after the 101, not yet registered for logout: may only send *)
-      | Live : {
-          pty : Pty.attached;
-          ic : Eio.Buf_read.t;
-          out : out;
-          revoked : unit Eio.Promise.t;
-          id : int;
-        }
-          -> live t
-      | Closing : {
-          pty : Pty.attached;
-          out : out;
-          code : Close_code.t;
-        }
-          -> closing t
-
-    (* One frame at a time, flushed: a browser that does not read blocks this
-       fiber, hence the reading of the PTY host, hence the host itself. *)
-    let send out frame =
-      if not out.broken then
-        (* use_ro: an exception (cancellation included) unlocks the mutex
-           instead of poisoning it; [broken] records the damage. *)
-        try
-          Eio.Mutex.use_ro out.lock (fun () ->
-              if not out.broken then (
-                Eio.Buf_write.string out.oc frame;
-                Eio.Buf_write.flush out.oc))
-        with
-        | Eio.Cancel.Cancelled _ as e ->
-            out.broken <- true;
-            raise e
-        | _ -> out.broken <- true
-
-    let start name geometry = Attaching { name; geometry }
-
-    let attach ~sw ~timeout (Attaching { name; geometry }) =
-      Pty.attach ~sw ~timeout name geometry
-      |> Result.map (fun pty -> Attached { pty })
-
-    let release (Attached { pty }) = Pty.detach pty
-
-    let upgrade (Attached { pty }) ic oc =
-      Eio.Buf_write.flush oc;
-      Replaying
-        { pty; ic; out = { oc; lock = Eio.Mutex.create (); broken = false } }
-
-    (* Logout-all may have raised the generation while the attachment or the
-       upgrade was awaited: check again, then register without yielding. *)
-    let admit (server : server) ~still_owner (Replaying { pty; ic; out }) =
-      if not still_owner then Error (Closing { pty; out; code = Policy_logout })
-      else begin
-        let id = server.next_socket in
-        server.next_socket <- id + 1;
-        let revoked, resolver = Eio.Promise.create () in
-        Hashtbl.replace server.sockets id resolver;
-        Ok (Live { pty; ic; out; revoked; id })
-      end
-
-    let relay (server : server) (Live { pty; ic; out; revoked; id }) =
-      let downstream () =
-        let rec loop () =
-          match Pty.next pty with
-          | Output data ->
-              send out (Ws_frame.encode_frame Binary_frame data);
-              loop ()
-          | Ignored -> loop ()
-          | Exited | Gone -> Close_code.Normal
-        in
-        loop ()
-      in
-      let upstream () =
-        let rec loop () =
-          match Ws_frame.read_message ~max_message ic with
-          | Ok (Binary data) -> (
-              match Pty.input pty data with
-              | Ok () -> loop ()
-              | Error `Gone -> Close_code.Normal)
-          | Ok (Text _) ->
-              loop () (* resize and lease controls: not in the spike *)
-          | Ok (Ping p) ->
-              send out (Ws_frame.encode_frame Pong_frame p);
-              loop ()
-          | Ok (Pong _) -> loop ()
-          | Ok Close | Error `End_of_input -> Close_code.Normal
-          | Error (`Violation code) -> code
-          | exception Eio.Io _ -> Close_code.Normal
-        in
-        loop ()
-      in
-      let on_revoke () =
-        Eio.Promise.await revoked;
-        Close_code.Policy_logout
-      in
-      let code =
-        Fun.protect
-          ~finally:(fun () -> Hashtbl.remove server.sockets id)
-          (fun () -> Eio.Fiber.any [ downstream; upstream; on_revoke ])
-      in
-      Closing { pty; out; code }
-
-    let close (Closing { pty; out; code }) =
-      Fun.protect
-        ~finally:(fun () -> Pty.detach pty)
-        (fun () -> send out (Ws_frame.encode_close code))
-  end
-
-  exception Websocket_finished
+  module Session = Term_session.Make (Pty)
 
   let ( let* ) = Result.bind
 
-  let terminal t ~sw raw_name (req : Web_auth.owner Web_auth.request) : reply =
+  (* ws_term: name and Origin (403), the query and the upgrade (400), the
+     attachment (404), then the 101; after it, the authentication again and
+     the registration for logout-all, then the relay. *)
+  let terminal t ~sw connection raw_name (req : Web_auth.owner Web_auth.request)
+      : reply =
     let* name =
       match Session_name.of_string raw_name with
       | Ok name when Web_auth.same_origin req -> Ok name
       | Ok _ | Error `Invalid_session_name -> Error Invalid_session_name
     in
-    let* key = upgrade_key (Web_auth.headers req) in
-    let uri = Uri.of_string (Http.Request.resource (Web_auth.http req)) in
+    let http = Web_auth.http req in
+    let query = Term_query.of_target (Http.Request.resource http) in
+    let upgrade =
+      Ws_handshake.check ~meth:(Http.Request.meth http)
+        ~version:(Http.Request.version http)
+        (Web_auth.headers req)
+    in
+    let* key, negotiation =
+      Term_negotiation.negotiate query ~upgrade
+      |> Result.map_error (fun r -> Bad_terminal_request r)
+    in
     let geometry =
       Geometry.of_query
-        ~rows:(Uri.get_query_param uri "rows")
-        ~cols:(Uri.get_query_param uri "cols")
+        ~rows:(Term_query.first query "rows")
+        ~cols:(Term_query.first query "cols")
+    in
+    let* target =
+      (* the same checks as Session_name and Geometry: cannot fail *)
+      Term_attach.Target.make
+        ~name:(Session_name.to_string name)
+        ~rows:geometry.rows ~cols:geometry.cols
+      |> Result.map_error (fun (`Invalid_name | `Invalid_geometry) ->
+          Invalid_session_name)
     in
     let* attached =
-      Session.attach ~sw ~timeout:t.attach_timeout (Session.start name geometry)
+      Session.attach ~sw ~clock:t.clock ~timeout:t.attach_timeout
+        (Session.start target negotiation)
       |> Result.map_error (fun e -> Terminal_unavailable e)
     in
-    let response =
-      Http.Response.make ~status:`Switching_protocols
-        ~headers:
-          (Http.Header.of_list
-             [
-               ("upgrade", "websocket");
-               ("connection", "Upgrade");
-               ("sec-websocket-accept", Ws_frame.Client_key.accept key);
-             ])
-        ()
-    in
     Ok
-      (`Expert
-         ( response,
-           fun ic oc ->
-             (* Whatever happens (a failed flush, cancellation), the PTY
-                attachment is released: [release] is idempotent. *)
-             Fun.protect
-               ~finally:(fun () -> Session.release attached)
-               (fun () ->
-                 let replaying = Session.upgrade attached ic oc in
-                 let still_owner =
-                   Web_auth.still_owner t.token t.generation req
-                 in
-                 match Session.admit t ~still_owner replaying with
-                 | Ok live -> Session.close (Session.relay t live)
-                 | Error closing -> Session.close closing);
-             (* cohttp-eio would read another request on this connection: end
-               it instead (see the spike notes). *)
-             raise Websocket_finished ))
+      (Ws_http.websocket ~clock:t.clock t.ws_config connection key (fun ws ->
+           (* the attachment is released whatever ends the socket, including
+              the cancellation of this function by the connection *)
+           Fun.protect
+             ~finally:(fun () -> Session.release attached)
+             (fun () ->
+               let replaying = Session.upgrade attached ws in
+               let still_authenticated =
+                 Web_auth.still_owner t.token t.generation req
+               in
+               let closing =
+                 match
+                   Session.admit ~still_authenticated ~register:(register t)
+                     replaying
+                 with
+                 | Ok live -> Session.relay ~wake:ignore live
+                 | Error closing -> closing
+               in
+               Session.finish closing)))
 
-  let handler t ~sw : route -> handler = function
+  let handler t ~sw connection : route -> handler = function
     | Login -> Public (fun _ -> Ok (respond `OK "login page"))
     | Index -> Owner (fun _ -> Ok (respond `OK "interface"))
     | Ping -> Owner (fun _ -> Ok (respond `OK {|{"ok": true}|}))
@@ -366,7 +208,7 @@ module Make (Pty : Pty_client.CLIENT) = struct
                              (Session_name.to_string
                                 (Web_auth.agent_session req)) );
                        ]))))
-    | Terminal name -> Owner (terminal t ~sw name)
+    | Terminal name -> Owner (terminal t ~sw connection name)
 
   let refused_credential path =
     match String.split_on_char '/' path with
@@ -375,7 +217,7 @@ module Make (Pty : Pty_client.CLIENT) = struct
 
   (* auth_mw: the class's credential, then Origin on a request that changes
      state, then the handler. HEAD is authorised as GET. *)
-  let dispatch t ~sw req : reply =
+  let dispatch t ~sw connection req : reply =
     let meth = match Http.Request.meth req with `HEAD -> `GET | m -> m in
     let path = Uri.path (Uri.of_string (Http.Request.resource req)) in
     let unauthenticated = Web_auth.of_http req in
@@ -389,7 +231,7 @@ module Make (Pty : Pty_client.CLIENT) = struct
         | Ok _ -> Error Route_not_found
         | Error `No_owner_credential -> Error (refused_credential path))
     | Some route -> (
-        match handler t ~sw route with
+        match handler t ~sw connection route with
         | Public h -> h unauthenticated
         | Owner h ->
             let* req =
@@ -407,14 +249,14 @@ module Make (Pty : Pty_client.CLIENT) = struct
             let* req = origin_checked req in
             h req)
 
+  (* Ws_http.run: cohttp-eio's loop with a handle on each connection, so the
+     terminal socket ends its own connection (no exception needed). *)
   let serve t socket =
-    let callback ((sw, _peer), _id) req _body =
-      match dispatch t ~sw req with
-      | Ok action -> action
-      | Error e -> error_response e
-    in
-    let server = Cohttp_eio.Server.make_response_action ~callback () in
-    Cohttp_eio.Server.run socket server ~on_error:(function
-      | Websocket_finished -> ()
-      | e -> Printf.eprintf "web-spike: %s\n%!" (Printexc.to_string e))
+    Ws_http.run socket
+      ~on_error:(fun e ->
+        Printf.eprintf "web-spike: %s\n%!" (Printexc.to_string e))
+      (fun connection ((sw, _peer), _id) req _body ->
+        match dispatch t ~sw connection req with
+        | Ok action -> action
+        | Error e -> error_response e)
 end
