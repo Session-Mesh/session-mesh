@@ -1195,7 +1195,17 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
                   `switch ended before checkpoint: ${JSON.stringify(current)}`);
                 return false;
               });
-              const [fenced] = await ptyRequest(socket, {op: "list_bound"}) as {created: number}[];
+              const [fenced] = await ptyRequest(socket, {op: "list_bound"}) as
+                {created: number; creation_receipt: string}[];
+              const key = createHash("sha256").update(receipt.id).digest("hex");
+              const fenceBase = path.join(mesh.confDir, "switch-fences", key);
+              const fence = JSON.parse(fs.readFileSync(fenceBase + ".json", "utf8"));
+              const checkpoint = JSON.parse(fs.readFileSync(fenceBase + ".checkpoint", "utf8"));
+              const route = await readNativeRoute(checkpoint.peer.process_pid) as {session: string};
+              assert.equal(fence.creation_receipt, fenced.creation_receipt);
+              assert.equal(checkpoint.fence_id, fence.fence_id);
+              assert.equal(checkpoint.created, fenced.created);
+              assert.equal(checkpoint.native_id, route.session);
               const attachment = await ptyRequest(socket, {op: "attach_if", name: "oc-switch",
                 created: fenced.created, size: "claim"}) as {ok: boolean; outcome?: string};
               assert.deepEqual([attachment.ok, attachment.outcome], [false, "switch_input_fenced"]);
@@ -1275,9 +1285,23 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
               assert.equal(fs.existsSync(path.join(mesh.confDir, "opencode-lineage")), false);
               return null;
             }
-            const released = await page.request.post(`${mesh.base}/api/session-actions/sha256-${key}/recover-fence`, {
+            const release = () => page.request.post(`${mesh.base}/api/session-actions/sha256-${key}/recover-fence`, {
               headers: {Origin: mesh.base}, data: {action: "release_fence"},
             });
+            const originalCheckpoint = fs.readFileSync(checkpointPath, "utf8");
+            try {
+              const checkpoint = JSON.parse(originalCheckpoint);
+              fs.writeFileSync(checkpointPath, JSON.stringify({...checkpoint, native_id: "ses_differentConversation"}));
+              const refused = await release();
+              assert.equal(refused.status(), 409, await refused.text());
+              assert.equal(fs.existsSync(path.join(mesh.confDir, "opencode-lineage")), false);
+              const stillFenced = await ptyRequest(socket, {op: "attach_if", name: "oc-switch",
+                created: fenced.created, size: "claim"}) as {ok: boolean; outcome?: string};
+              assert.deepEqual([stillFenced.ok, stillFenced.outcome], [false, "switch_input_fenced"]);
+            } finally {
+              fs.writeFileSync(checkpointPath, originalCheckpoint);
+            }
+            const released = await release();
             assert.equal(released.status(), 200, await released.text());
             assert.deepEqual(fs.readdirSync(fences), []);
             const receipts = fs.readdirSync(path.join(mesh.confDir, "opencode-transfer-receipts"));
