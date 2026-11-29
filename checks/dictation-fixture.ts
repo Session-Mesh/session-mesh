@@ -75,12 +75,17 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
       if (req.aborted && (error as NodeJS.ErrnoException).code === 'ECONNRESET') return;
       throw error;
     }
+    // Only the worker's transcription request counts. Another fixture whose server lost its port to this listener
+    // sends its readiness probes here until its server exits.
+    if(req.method!=='POST'||req.url!=='/fixed'){res.writeHead(404).end();return;}
     upstreamCalls++;activeUpstream++;peakUpstream=Math.max(peakUpstream,activeUpstream);
     if(holdUpstream)await new Promise<void>(resolve=>upstreamReleases.push(resolve));
     activeUpstream--;res.setHeader('Content-Type',response.type);res.end(response.body);
   });
   await new Promise<void>(r=>upstream.listen(0,'127.0.0.1',r));
-  const probe=net.createServer();await new Promise<void>(r=>probe.listen(0,'127.0.0.1',r));const port=(probe.address() as net.AddressInfo).port;await new Promise<void>(r=>probe.close(()=>r()));
+  // A free port is released before server.py binds it, so another listener can take it first: startup retries then.
+  const freePort=async()=>{const probe=net.createServer();await new Promise<void>(r=>probe.listen(0,'127.0.0.1',r));const free=(probe.address() as net.AddressInfo).port;await new Promise<void>(r=>probe.close(()=>r()));return free;};
+  let port=await freePort();
   const env:NodeJS.ProcessEnv={PATH:noNode?'/nonexistent':process.env.PATH,HOME:home,MESH_CONF_DIR:config,MESH_CACHE_DIR:path.join(directory,'cache'),XDG_CONFIG_HOME:path.join(home,'.config'),XDG_CACHE_HOME:path.join(home,'.cache'),XDG_DATA_HOME:path.join(home,'.local','share'),XDG_RUNTIME_DIR:run,TMPDIR:directory,MESH_HOST:'127.0.0.1',MESH_PORT:String(port),PYTHONDONTWRITEBYTECODE:'1'};
   if(enabled)env.MESH_WHISPER_URL=`http://127.0.0.1:${(upstream.address() as net.AddressInfo).port}/fixed`;
   Object.assign(env,options.whisperEnv);
@@ -113,22 +118,40 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
       fs.rmSync(directory, {recursive: true, force: true});
     }
   };
+  let errors = '';
   try{
     options.beforeSpawn?.(config);
-    const child = spawn(python(), ['-B', path.join(root, 'server.py')],
-      {cwd: root, env, stdio: ['ignore', 'ignore', 'pipe']});
-    startedChild = child;
-    let errors = '';
+    let child!: ChildProcess, stderrClosed!: Promise<void>;
     let spawnError: Error | undefined;
-    child.stderr.on('data', chunk => { errors += chunk; });
-    child.once('error', error => { spawnError = error; });
-    options.onSpawn?.(child);
-    const deadline=performance.now()+(options.startupWaitMs??5000);
+    let deadline = 0;
+    const start = () => {
+      spawnError = undefined;
+      errors = '';
+      env.MESH_PORT = String(port);
+      const spawned = spawn(python(), ['-B', path.join(root, 'server.py')],
+        {cwd: root, env, stdio: ['ignore', 'ignore', 'pipe']});
+      child = spawned;
+      startedChild = spawned;
+      stderrClosed = new Promise<void>(resolve => spawned.stderr.once('close', () => resolve()));
+      spawned.stderr.on('data', chunk => { if (child === spawned) errors += chunk; });
+      spawned.once('error', error => { if (child === spawned) spawnError = error; });
+      options.onSpawn?.(spawned);
+      deadline = performance.now() + (options.startupWaitMs ?? 5000);
+    };
+    start();
     const tokenPath = path.join(config, 'token');
     let token: string;
-    while(true){
+    for (let retries = 3; ;) {
       if(spawnError)throw new Error('server fixture could not start',{cause:spawnError});
-      if(child.exitCode!==null||child.signalCode!==null)throw Error(`server fixture failed: ${errors}`);
+      if(child.exitCode!==null||child.signalCode!==null){
+        await Promise.race([stderrClosed, delay(1000)]);
+        if (retries-- > 0 && /address already in use/i.test(errors)) {
+          port = await freePort();
+          start();
+          continue;
+        }
+        throw Error(`server fixture failed: ${errors}`);
+      }
       const candidate = (await fs.promises.readFile(tokenPath, 'utf8').catch(error => {
         if (error.code === 'ENOENT') return '';
         throw error;
