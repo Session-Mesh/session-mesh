@@ -20,19 +20,26 @@
 
     Every operation returns the next store. Two outcomes keep the PREVIOUS
     store: {!create} when it fails inside the transaction (the Python
-    [ValueError] rolls back the pruning done at its start: a known quirk), and
-    the validation errors raised before any transaction ({!claim}).
+    [ValueError] or [IntegrityError] rolls back the pruning done at its start:
+    a known quirk), and the validation errors raised before any transaction
+    ({!claim}).
 
-    Invariants (by construction unless noted):
-    - a row's state is one closed variant; [Claimed] carries its lease;
-    - an approved [Create] always carries its launch-option snapshot
-      ({!approval}); a [Create] cannot be [Plain]/[Settings]/[Native]
-      (runtime-checked in {!decide} only: the row's action is a separate field);
-    - at most [max_active] non-terminal rows, [max_active_per_source] per source
-      (checked by {!create});
-    - terminal history is bounded by [max_terminal] among rows the retention
-      predicate does not protect;
-    - ids and secrets are abstract values built from validated tokens. *)
+    Invariants made unrepresentable by the types (in the implementation):
+    - a row's action is a GADT indexed by what its approval carries, and the
+      row's state is indexed the same way: an approved or executing [Create]
+      always holds its launch-option snapshot, and no other action can hold
+      one; the stored state names ([approved_options_v1], [settings_*],
+      [native_*]) are derived from the action, not stored beside it;
+    - a claimed row carries its lease (tab nonce, secret, expiry);
+    - ids, lease secrets, tab nonces and accounts are abstract, built only by
+      validating constructors; an operation takes a {!Request_id.key} or a
+      {!Lease_secret.key}, never a raw string.
+
+    Only runtime-checked: the quotas ([max_active] non-terminal rows,
+    [max_active_per_source] per source, in {!create}); the terminal budget
+    ([max_terminal] among rows the retention predicate does not protect, in
+    every pruning); the uniqueness of ids ({!Duplicate_id}); lease expiry and
+    the time comparisons. *)
 
 val max_active : int
 val max_active_per_source : int
@@ -47,6 +54,15 @@ module Request_id : sig
   (** 24 characters of the URL-safe alphabet ([token_urlsafe(18)]). *)
 
   val to_string : t -> string
+
+  type key
+  (** The id a caller asks for, as it arrived (a query parameter, a path).
+      Python looks any string up; every stored id is a token, so a string
+      that is not one matches no row, but the call still prunes (the pruning
+      time is observable). A [key] keeps that behaviour without passing raw
+      strings to the operations. *)
+
+  val key : string -> key
 end
 
 module Lease_secret : sig
@@ -56,6 +72,12 @@ module Lease_secret : sig
   (** 32 characters of the URL-safe alphabet ([token_urlsafe(24)]). *)
 
   val to_string : t -> string
+
+  type key
+  (** A lease secret presented by a browser, as it arrived. A string that is
+      not a token never matches a lease or a decision. *)
+
+  val key : string -> key
 end
 
 module Tab_nonce : sig
@@ -82,9 +104,19 @@ module Source : sig
   type t
   (** The authenticated incarnation that creates and reads a request: an object
       with [id], [created] and [agent], and any other fields the server supplies
-      (kept for the exact-equality quota rule). *)
+      (kept for the quota rule).
+
+      Python compares sources in two ways, and so does the port: the
+      per-source quota compares the stored JSON text (SQL [source_json = ?]:
+      NaN matches NaN, [2] differs from [2.0], [-0.0] from [0.0]); {!own} and
+      the pending-switch rule use Python [==] on the decoded values ([2]
+      equals [2.0] and [True] equals [1]; NaN equals nothing). *)
 
   val of_yojson : Yojson.Safe.t -> t option
+  (** [None] unless an object with a string [id], a number [created] and a
+      string [agent]. Stricter than Python, which takes the dict the server
+      built: a [created] integer of 2{^62} or more in magnitude is refused, as
+      is a duplicated key. *)
   val agent : t -> string
 
   val to_yojson : t -> Yojson.Safe.t
@@ -188,14 +220,21 @@ val create :
 (** Validates the body (unknown fields, action, name, model, effort, preset,
     switch and binding), prunes, applies the quotas and adds a [Pending] row. A
     body that is not an object, or repeats a key, is [Invalid_request_fields].
-*)
+    Checks in Python's order: pending switch, global quota, per-source quota,
+    then the id ([Duplicate_id], which keeps the stored row; the caller draws
+    a fresh id).
 
-val own : t -> now:Instant.t -> id:string -> source:Source.t -> t * view option
+    Stricter than Python: a binding [agent_pid] of 2{^62} or more is
+    [Invalid_switch_binding] (Python accepts any positive integer). *)
+
+val own :
+  t -> now:Instant.t -> id:Request_id.key -> source:Source.t -> t * view option
+(** The row, if its source equals [source] under Python [==] (see {!Source}). *)
 
 val pending : t -> now:Instant.t -> t * view list
 (** [Pending] and [Claimed] rows, by creation time then id. *)
 
-val status : t -> now:Instant.t -> id:string -> t * view option
+val status : t -> now:Instant.t -> id:Request_id.key -> t * view option
 
 type grant = {
   request : view;
@@ -207,9 +246,9 @@ type grant = {
 val claim :
   t ->
   now:Instant.t ->
-  id:string ->
+  id:Request_id.key ->
   tab_nonce:Tab_nonce.t ->
-  ?claim_nonce:string ->
+  ?claim_nonce:Lease_secret.key ->
   fresh:Lease_secret.t ->
   unit ->
   t * grant option
@@ -223,17 +262,17 @@ val claim :
 val existing_decision :
   t ->
   now:Instant.t ->
-  id:string ->
+  id:Request_id.key ->
   approve:bool ->
-  claim_nonce:string ->
+  claim_nonce:Lease_secret.key ->
   t * view option
 
 val decide :
   t ->
   now:Instant.t ->
-  id:string ->
+  id:Request_id.key ->
   approve:bool ->
-  claim_nonce:string ->
+  claim_nonce:Lease_secret.key ->
   ?approved_options:string list ->
   ?options_revision:string ->
   unit ->
@@ -247,14 +286,17 @@ val decide :
 val approved : t -> now:Instant.t -> t * view list
 
 val begin_execution :
-  t -> now:Instant.t -> id:string -> t * (view * string list option) option
+  t ->
+  now:Instant.t ->
+  id:Request_id.key ->
+  t * (view * string list option) option
 (** Approved rows only; the second component is the approved launch options of a
     [Create]. *)
 
 val finish :
   t ->
   now:Instant.t ->
-  id:string ->
+  id:Request_id.key ->
   ?result:Yojson.Safe.t ->
   ?error:string ->
   ?detail:(string * Yojson.Safe.t) list ->
