@@ -143,15 +143,21 @@ for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR',
       assert.equal(await dialog.evaluate(el => (el as HTMLDialogElement).open), true,
         'inventory changes must not conceal an admitted request receipt');
       if (backend === 'pi') {
-        created = 125;
         status = 'idle';
-        account = 'other';
         await page.evaluate(() => refresh());
-        await badge.getByText('Personal', {exact: true}).waitFor();
         requestState = 'completed';
         await dialog.locator('[data-switch-status]').getByText(/Changement de compte terminé/i).waitFor();
         assert.equal(requests, 1, 'reading an admitted receipt never repeats the switch');
         await dialog.locator('[data-switch-cancel]').click();
+        await badge.click();
+        await dialog.locator('[data-switch-confirm]').waitFor({state: 'visible'});
+        assert.equal(await dialog.locator('[data-switch-confirm]').isEnabled(), true);
+        assert.equal(requests, 1, 'reopening the picker does not submit a switch');
+        await dialog.locator('[data-switch-cancel]').click();
+        created = 125;
+        account = 'other';
+        await page.evaluate(() => refresh());
+        await badge.getByText('Personal', {exact: true}).waitFor();
         return;
       }
       failStatusOnce = true;

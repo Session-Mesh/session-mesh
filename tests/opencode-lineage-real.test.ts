@@ -1187,10 +1187,13 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           const after = await readSession();
           return after?.account === "source" && after.agent?.session_id === before.agent.session_id;
         });
-        const [rebound] = await ptyRequest(socket, {op: "list_bound"}) as typeof bound[];
+        const [rebound] = await ptyRequest(socket, {op: "list_bound"}) as (typeof bound & {created: number})[];
         assert.equal(rebound.creation_receipt, bound.creation_receipt);
         assert.equal(fs.existsSync(path.join(mesh.confDir, "opencode-lineage")), false);
         assert.deepEqual(fs.readdirSync(path.join(mesh.confDir, "switch-fences")), []);
+        const attachment = await ptyRequest(socket, {op: "attach_if", name: "oc-switch",
+          created: rebound.created, size: "claim"}) as {ok: boolean};
+        assert.equal(attachment.ok, true, "the restored source accepts a bound attachment");
         if (busyDuringTransfer) {
           const receipts = path.join(mesh.confDir, "opencode-transfer-receipts");
           assert.ok(!fs.existsSync(receipts) || fs.readdirSync(receipts).length === 0);
@@ -1249,7 +1252,15 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       assert.notEqual(onTarget.native_id, before.agent.session_id);
       const attachmentCount = async () => (await ptyRequest(socket, {op: "list"}) as
         {name: string; attached: number}[]).find(session => session.name === "oc-switch")?.attached;
-      const beforeFixture = await attachmentCount();
+      const reopenAfterFixture = async () => {
+        // Retire the browser's attachment too so the native inventory can prove
+        // that no fixture attachment has survived before opening the pane again.
+        await page.goto("about:blank");
+        await waitFor("all test attachments close", 5000, async () => await attachmentCount() === 0);
+        await page.goto(mesh.base);
+        if (phone) await page.locator("#btn-menu").click();
+        await page.locator("#list .item[draggable][data-id=oc-switch]").click();
+      };
       terminal = await attach(socket, "oc-switch");
       terminal.send("D", Buffer.from("CANARY_TARGET_BROWSER"));
       await waitFor("target prompt appears in composer", 5000,
@@ -1266,8 +1277,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           && session.agent.session_id === onTarget.native_id;
       });
       terminal.close(); terminal = undefined;
-      await waitFor("target fixture attachment closes", 5000, async () =>
-        await attachmentCount() === beforeFixture);
+      await reopenAfterFixture();
       const returned = await switchAccount("source");
       assert.ok(returned);
       assert.notEqual(returned.native_id, onTarget.native_id);
@@ -1296,7 +1306,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
             && current.session_id && current.session_id !== returned.native_id;
         });
         terminal.close(); terminal = undefined;
-        await waitFor("only the browser can remain attached", 5000, async () => (await attachmentCount() ?? 2) <= 1);
+        await reopenAfterFixture();
         const independent = await switchAccount("target");
         assert.ok(independent);
         assert.equal(independent.epoch, 1);
