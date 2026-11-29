@@ -124,6 +124,28 @@ the test checks the OCaml against them. `test/header_limit_test.ml` shows that
 
 The state is `agent-mail.json` (version 4, same file and same BSD `flock` as Python). Python removed at: G4 cutover. Until then Python is the only writer; at the cutover the OCaml front server becomes the only one, and `agentmail.py`, `agentwake.py` and `piwake.py` are deleted in the same change (never both writing). Its tests run with `dune runtest agent_mail`; the vectors in `agent_mail/test/vectors` are also run through the Python modules by `tests/agent-mail-vectors.test.ts`, which records their results (`UPDATE_VECTORS=1`).
 
+## Library: server_state
+
+`server_state/` is a library only (`mesh_server_state`, no program): the pure state logic of four modules that the
+Python web server still runs in process, ported ahead of the OCaml front server so that the cutover of their routes
+only has to wire them. Time, randomness and every file are arguments: the modules do no I/O and keep no global state,
+and each returns the next state as a new immutable value.
+
+| Module | Python module | What it holds |
+|---|---|---|
+| `Notify_watcher` | `notify.py` | The `Watcher` (status, idle timers, spacing, first sight, deferral) and the minimal and detailed push messages. |
+| `Signal_bus` | `signalbus.py` | The bounded registry of `board.updated` references; the private identity of an entry is a functor parameter that `snapshot` cannot return; `discard_if`. |
+| `Wake_state` | `wakestate.py` | The remembered wake lines: validation, damage and doubt rules, directory watch, the saved JSON. The file and directory checks stay with the caller. |
+| `Session_requests` | `sessionrequests.py` | The request state machine: body and binding validation, quotas, pruning, lease claim, decision, execution, restart barrier. SQLite stays with the caller. |
+
+Python removed at: the cutover of the route group that uses each module (`notify`, `signalbus`: the push loop and the
+listing; `wakestate`: with `claudewake`; `sessionrequests`: the session action routes), together with its tests.
+
+`dune runtest ocaml/server_state` replays the vectors of `server_state/test/vectors`, which the real Python modules
+produced, and runs model-based properties over random event sequences.
+`tests/server-state-vectors.test.ts` regenerates the vectors with `python3 -I` from a scratch directory and compares
+them with the committed files (`MESH_WRITE_VECTORS=1` rewrites them), so the two implementations cannot drift apart.
+
 ## Generic libraries
 
 `generic/` holds small libraries that know nothing of sessions or agents. They have no program

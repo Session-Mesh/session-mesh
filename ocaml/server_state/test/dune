@@ -1,0 +1,9 @@
+; Differential tests (the vectors of vectors/ are produced by the Python
+; modules; tests/server-state-vectors.test.ts regenerates and compares them)
+; and model-based tests over random event sequences. Deterministic: fixed seeds.
+
+(test
+ (name test_server_state)
+ (libraries mesh_server_state alcotest qcheck-core yojson)
+ (deps
+  (glob_files vectors/*.json)))
