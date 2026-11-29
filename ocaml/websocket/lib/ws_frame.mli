@@ -14,15 +14,16 @@
     - reserved bits set (no extension is negotiated), an unknown opcode, an
       unmasked frame, a control frame that is fragmented or longer than 125
       bytes, a continuation without a message started, a new data message inside
-      a fragmented one, a 64-bit length with its top bit set, a length not in
-      its shortest encoding, a close payload of one byte or with a code that may
-      not be sent: [Protocol_error] (1002);
+      a fragmented one, a length not in its shortest encoding, a close payload
+      of one byte or with a code that may not be sent: [Protocol_error] (1002);
     - a text message, or a close reason, that is not UTF-8: [Invalid_payload]
       (1007), as soon as the first byte that cannot be valid arrives, even in
       the middle of a frame;
     - a data frame whose declared length would take the message beyond
       [max_message]: [Message_too_big] (1009), from its header, before any of
-      its payload is buffered.
+      its payload is buffered. A 64-bit length is read as unsigned, so one of
+      2^62 or more (beyond OCaml's int, top bit included) is 1009 too, as
+      aiohttp answers.
 
     Control frames between the fragments of a message are delivered at once, the
     message keeps assembling. Memory held: the bytes of the current message (at

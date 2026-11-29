@@ -8,4 +8,4 @@
  (modules ws_http)
  (flags
   (:standard -w +4+8+9 -warn-error +4+8+9))
- (libraries mesh_websocket cohttp-eio http eio))
+ (libraries mesh_websocket cohttp-eio cohttp http eio cstruct))

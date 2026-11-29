@@ -42,7 +42,7 @@ still serves `/ws/<name>`). Four libraries, no program:
 | Library | What it is |
 |---|---|
 | `mesh_websocket` | RFC 6455 for a server: an incremental frame decoder (`Ws_frame`), the opening handshake (`Ws_handshake`), close codes (`Ws_close`), UTF-8 validation that fails at the first invalid byte (`Ws_utf8`), and one connection under Eio (`Ws_conn`): a single writer fiber that appends whole frames, bounded queues, aiohttp's heartbeat, the closing handshake with a timeout. |
-| `mesh_websocket_http` | `Ws_http.run`: cohttp-eio's server loop with a handle on each TCP connection, so a WebSocket ends its own connection; the 101 response. Optional, like cohttp-eio. |
+| `mesh_websocket_http` | `Ws_http.run`: an HTTP/1.1 server loop on cohttp's request parser with a handle on each TCP connection, so a WebSocket ends its own connection: strict request framing (a body the handler does not read is skipped, never parsed as a request), aiohttp's head bounds, head and keep-alive timeouts and a connection cap; the 101 response. Optional, like cohttp-eio. |
 | `mesh_terminal_ws` | `ws_term`'s protocol without input or output: the query (`Term_query`, read as yarl reads it), the negotiation and its 400 texts (`Term_negotiation`), the PTY host attachment (`Term_attach`), the translation of frames in both directions (`Term_relay`), one strict JSON decoder (`Term_json`). |
 | `mesh_terminal_session` | `Term_session`: the session as a sealed state machine from the attachment to the relay, over any PTY host transport. |
 
@@ -62,6 +62,14 @@ acknowledged-input receipt's `created`); a `created` query value written with no
 blanks; a `Sec-WebSocket-Version` other than 13 (aiohttp also takes 7 and 8); a
 `Sec-WebSocket-Key` that is not canonical base64; a repeated `Upgrade` or `Sec-WebSocket-Key`
 header; a frame length not in its shortest encoding.
+
+The HTTP loop (`Ws_http`) answers as aiohttp 3.14 does on malformed framing and heads (400, then
+the end of the connection), with these differences. Stricter: a head not complete 30 s after the
+accept ends the connection (aiohttp has no head timeout; both end an idle keep-alive connection
+after 75 s); at most 256 connections are served at a time (the others wait); an unread body
+larger than 1 MiB ends the connection after the answer (aiohttp reads it for up to 10 s); a field
+name is at most 1024 bytes. Different: a chunked body found malformed after the handler answered
+ends the connection after that answer (aiohttp answers 400 when its parser meets the error first).
 
 ## Generic libraries
 

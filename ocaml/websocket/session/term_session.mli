@@ -9,21 +9,21 @@
     any PTY host transport.
 
     {v
-    start ──> Attaching ──attach──> Attached ──upgrade──> Replaying ──admit──> Live ──relay──> Closing
-                  │ (404)              │ release                  │ (1008)
+    start ──> Attaching ──attach──> Attached ──app (101)──> Replaying ──admit──> Live ──relay──> Closing
+                  │ (404)              │ release                    │ (1008)
     v}
 
     The signature is sealed: a session is built only by {!start} and moved only
-    by the transitions, each taking the one state it is legal from. So the 101
-    cannot be answered before the host accepted the attachment, nothing is
-    relayed before the authentication was checked again and the socket
-    registered for logout-all ({!admit} after the 101: logout-all may have
-    happened while the attachment or the upgrade was awaited), and the
-    attachment is released by every path ({!release} before the 101, {!finish}
+    by the transitions, each taking the one state it is legal from. So no
+    terminal WebSocket application exists before the host accepted the
+    attachment, nothing is relayed before the authentication was checked again
+    and the socket registered for logout-all ({!admit} after the 101: logout-all
+    may have happened while the attachment or the upgrade was awaited), and the
+    attachment is released by every path ({!release} before the 101, {!app}
     after it).
 
-    The authentication itself is the caller's: {!admit} takes the result of its
-    re-check and its registration as arguments. *)
+    The authentication itself is the caller's: {!admit} takes its re-check and
+    its registration as functions, and calls them together. *)
 
 module type PTY = sig
   type conn
@@ -83,30 +83,42 @@ module Make (Pty : PTY) : sig
       cannot be written and the WebSocket application never runs.} *)
 
   val release : attached t -> unit
-  (** Close the host connection; idempotent, also after {!finish}. For the path
-      where the 101 is never sent, and in a [finally] around the WebSocket
-      application, which {!Ws_conn.serve} cancels when the connection ends
-      first. *)
+  (** Close the host connection; idempotent. For the path where the 101 is never
+      sent; {!app} releases on every other path. *)
 
-  val upgrade : attached t -> Ws_conn.t -> replaying t
-  (** After the 101. *)
+  val app : attached t -> (replaying t -> closing t) -> Ws_conn.t -> Ws_close.t
+  (** The WebSocket application of an attached session, for [Ws_http.websocket]:
+      after the 101, [run] gets the session in [Replaying] (the only way to that
+      state), and its [Closing] state gives the close code. The host connection
+      is released however it ends, including the cancellation of the application
+      by {!Ws_conn.serve} when the connection ends first. Since a replaying
+      session exists only inside [app], and [app] needs an attached one, no
+      terminal WebSocket application can be built before the host accepted the
+      attachment. [Ws_http.websocket] itself takes any application: it is not
+      terminal specific. *)
 
   val admit :
-    still_authenticated:bool ->
-    register:(unit -> revocation Eio.Promise.t * (unit -> unit)) ->
+    recheck:(unit -> ('proof, [ `Revoked ]) result) ->
+    register:('proof -> revocation Eio.Promise.t * (unit -> unit)) ->
     replaying t ->
     (live t, closing t) result
-  (** The re-check's result: [false] closes with 1008 ["logout"] without
-      registering. Otherwise [register ()] (which must not yield) gives the
-      promise the server resolves to end the socket and the function that
-      unregisters. *)
+  (** [recheck ()], then, on [Ok proof], [register proof], with nothing that
+      yields between them in [admit]: a logout-all cannot fall between the
+      re-check and the registration, so it either refused the re-check or
+      finds the socket registered. [Error `Revoked] closes with 1008
+      ["logout"] without registering. [register] gives the promise the server
+      resolves to end the socket and the function that unregisters.
+      {pre neither [recheck] nor [register] yields. The front server passes
+      as [recheck] its owner check on the upgrade request against the
+      current cookie generation and master token (as [auth_mw] did before the
+      101); the proof it returns is what [register] needs, so the socket
+      cannot be registered without it.}
+      Only the authentication itself is the caller's: the type does not
+      prove that [recheck] performs the server's check. *)
 
   val relay : wake:(unit -> unit) -> live t -> closing t
   (** The preamble ({!Term_attach.preamble}), then both directions until the
       host exits or goes away (1000), the browser closes or goes away, or the
       server revokes the socket (1008 or 1012). [wake] is called on a clean
       release of the human input lease. Unregisters on every path. *)
-
-  val finish : closing t -> Ws_close.t
-  (** Release the host connection; the code to close the WebSocket with. *)
 end

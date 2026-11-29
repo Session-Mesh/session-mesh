@@ -35,8 +35,13 @@ val as_owner :
     carries a [MeshSession] token is judged by that token alone and is never an
     owner request, whatever cookie it also carries ([auth_mw]). *)
 
-val still_owner : Master_token.t -> Cookie_generation.t -> owner request -> bool
-(** Checked again after an await, when the generation may have been raised. *)
+val recheck_owner :
+  Master_token.t ->
+  Cookie_generation.t ->
+  owner request ->
+  (owner request, [ `Revoked ]) result
+(** Checked again after an await, when the generation may have been raised: the
+    [recheck] of [Term_session.admit]. Does not yield. *)
 
 val as_agent :
   Master_token.t ->
