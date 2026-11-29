@@ -6,9 +6,9 @@
 (******************************************************************************)
 
 (** Python [str] operations the launch code relies on, on UTF-8 words. A byte
-    that is not UTF-8 is kept as it is and counts as one code point, as
-    Python's [surrogateescape] text reads it; whitespace is Python's
-    [str.isspace] ({!Mesh_python_text.is_unicode_space}). *)
+    that is not UTF-8 is kept as it is and counts as one code point, as Python's
+    [surrogateescape] text reads it; whitespace is Python's [str.isspace]
+    ({!Mesh_python_text.is_unicode_space}). *)
 
 val strip : string -> string
 (** [str.strip()]. *)
@@ -35,7 +35,7 @@ val is_abs : string -> bool
 (** [os.path.isabs]. *)
 
 val path_parts : string -> string list
-(** The components of a path as [pathlib] keeps them, without its root:
-    empty and [.] components removed. *)
+(** The components of a path as [pathlib] keeps them, without its root: empty
+    and [.] components removed. *)
 
 val drop_prefix : prefix:string -> string -> string option

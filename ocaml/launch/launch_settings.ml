@@ -10,7 +10,11 @@ module J = Launch_json
 
 (* Errors *)
 
-type root_error = Root_invalid | Root_not_absolute | Root_unavailable | Root_outside_home
+type root_error =
+  | Root_invalid
+  | Root_not_absolute
+  | Root_unavailable
+  | Root_outside_home
 
 type invalid =
   | Not_exactly_v1
@@ -84,7 +88,9 @@ let length s = List.length (code_points s)
 
 let prefix n s =
   let b = Buffer.create (String.length s) in
-  List.iteri (fun i u -> if i < n then Buffer.add_utf_8_uchar b u) (code_points s);
+  List.iteri
+    (fun i u -> if i < n then Buffer.add_utf_8_uchar b u)
+    (code_points s);
   Buffer.contents b
 
 let category u : Uucp.Gc.t =
@@ -96,8 +102,8 @@ let category u : Uucp.Gc.t =
 let hidden u =
   match category u with
   | `Cc | `Cf | `Cs | `Co | `Cn | `Zl | `Zp -> true
-  | `Ll | `Lm | `Lo | `Lt | `Lu | `Mc | `Me | `Mn | `Nd | `Nl | `No | `Pc | `Pd | `Pe
-  | `Pf | `Pi | `Po | `Ps | `Sc | `Sk | `Sm | `So | `Zs ->
+  | `Ll | `Lm | `Lo | `Lt | `Lu | `Mc | `Me | `Mn | `Nd | `Nl | `No | `Pc | `Pd
+  | `Pe | `Pf | `Pi | `Po | `Ps | `Sc | `Sk | `Sm | `So | `Zs ->
       false
 
 let printable u =
@@ -105,12 +111,14 @@ let printable u =
   ||
   match category u with
   | `Cc | `Cf | `Cs | `Co | `Cn | `Zl | `Zp | `Zs -> false
-  | `Ll | `Lm | `Lo | `Lt | `Lu | `Mc | `Me | `Mn | `Nd | `Nl | `No | `Pc | `Pd | `Pe
-  | `Pf | `Pi | `Po | `Ps | `Sc | `Sk | `Sm | `So ->
+  | `Ll | `Lm | `Lo | `Lt | `Lu | `Mc | `Me | `Mn | `Nd | `Nl | `No | `Pc | `Pd
+  | `Pe | `Pf | `Pi | `Po | `Ps | `Sc | `Sk | `Sm | `So ->
       true
 
 let python_repr s =
-  let quote = if String.contains s '\'' && not (String.contains s '"') then '"' else '\'' in
+  let quote =
+    if String.contains s '\'' && not (String.contains s '"') then '"' else '\''
+  in
   let b = Buffer.create (String.length s + 2) in
   Buffer.add_char b quote;
   List.iter
@@ -122,7 +130,8 @@ let python_repr s =
       else if c = 0x09 then Buffer.add_string b "\\t"
       else if c = 0x0A then Buffer.add_string b "\\n"
       else if c = 0x0D then Buffer.add_string b "\\r"
-      else if c < 0x20 || c = 0x7F then Buffer.add_string b (Printf.sprintf "\\x%02x" c)
+      else if c < 0x20 || c = 0x7F then
+        Buffer.add_string b (Printf.sprintf "\\x%02x" c)
       else if c < 0x7F || printable u then Buffer.add_utf_8_uchar b u
       else if c <= 0xFF then Buffer.add_string b (Printf.sprintf "\\x%02x" c)
       else if c <= 0xFFFF then Buffer.add_string b (Printf.sprintf "\\u%04x" c)
@@ -142,11 +151,14 @@ and python_str = function
   | J.Int i -> string_of_int i
   | J.Float f -> J.float_repr f
   | J.String s -> s
-  | J.List items -> "[" ^ String.concat ", " (List.map python_repr_value items) ^ "]"
+  | J.List items ->
+      "[" ^ String.concat ", " (List.map python_repr_value items) ^ "]"
   | J.Object fields ->
       "{"
       ^ String.concat ", "
-          (List.map (fun (k, v) -> python_repr k ^ ": " ^ python_repr_value v) fields)
+          (List.map
+             (fun (k, v) -> python_repr k ^ ": " ^ python_repr_value v)
+             fields)
       ^ "}"
 
 (* Messages *)
@@ -159,7 +171,8 @@ let root_message = function
 
 let invalid_message = function
   | Not_exactly_v1 -> "launch settings must be exactly v1"
-  | Roots_and_agents_required -> "workspace roots and enabled agents are required"
+  | Roots_and_agents_required ->
+      "workspace roots and enabled agents are required"
   | Root e -> root_message e
   | Roots_not_unique -> "workspace roots must be unique"
   | Agents_not_unique -> "enabled agents must be unique identifiers"
@@ -169,31 +182,38 @@ let invalid_message = function
   | Env_unavailable -> env_name ^ " is unavailable"
   | Env_too_large -> env_name ^ " is too large"
   | Env_not_json -> env_name ^ " is not JSON"
-  | Folder_count -> Printf.sprintf "between 1 and %d workspace folders are required" max_roots
+  | Folder_count ->
+      Printf.sprintf "between 1 and %d workspace folders are required" max_roots
   | No_agent_enabled -> "at least one agent must stay enabled"
   | Unknown_agent shown -> "unknown agent: " ^ shown
   | Root_refused (shown, e) -> shown ^ ": " ^ root_message e
   | Root_protected shown ->
       shown
-      ^ ": this folder holds credentials or Mesh's own configuration and cannot be a work \
-         folder"
+      ^ ": this folder holds credentials or Mesh's own configuration and \
+         cannot be a work folder"
   | Settings_too_large -> "settings are too large"
-  | Runner_too_large name -> Printf.sprintf "%s: larger than %d bytes" name max_bytes
+  | Runner_too_large name ->
+      Printf.sprintf "%s: larger than %d bytes" name max_bytes
   | Runner_not_json name -> name ^ ": not valid JSON"
   | Runner_not_object name -> name ^ ": not a JSON object"
   | Runner_would_exceed ->
-      Printf.sprintf "%s: the settings would exceed %d bytes" runner_settings_file max_bytes
+      Printf.sprintf "%s: the settings would exceed %d bytes"
+        runner_settings_file max_bytes
   | Folders_expected -> "recent_folders: a list of folders is expected"
   | Options_not_v1 -> agent_options_file ^ " must be exactly v1"
-  | Options_not_a_map -> agent_options_file ^ ": options must map known presets to tokens"
+  | Options_not_a_map ->
+      agent_options_file ^ ": options must map known presets to tokens"
   | Options_unknown_preset kind ->
-      Printf.sprintf "%s: %s is not a known agent preset" agent_options_file (python_repr kind)
+      Printf.sprintf "%s: %s is not a known agent preset" agent_options_file
+        (python_repr kind)
   | Options_invalid_tokens kind ->
-      Printf.sprintf "%s: %s has an invalid token list" agent_options_file (python_repr kind)
+      Printf.sprintf "%s: %s has an invalid token list" agent_options_file
+        (python_repr kind)
   | Options_unavailable -> agent_options_file ^ " is unavailable"
   | Options_too_large -> agent_options_file ^ " is too large"
   | Options_not_json -> agent_options_file ^ " is not JSON"
-  | Options_would_be_too_large -> agent_options_file ^ ": the options would be too large"
+  | Options_would_be_too_large ->
+      agent_options_file ^ ": the options would be too large"
 
 let conflict_code = function
   | Not_configured -> "not-configured"
@@ -203,11 +223,14 @@ let conflict_code = function
 let message = function
   | Invalid i -> invalid_message i
   | Other_runner_version name -> name ^ ": written by another version of Mesh"
-  | Conflict Not_configured -> env_name ^ " is not set: there is no settings file to edit"
+  | Conflict Not_configured ->
+      env_name ^ " is not set: there is no settings file to edit"
   | Conflict Stale_revision -> "the settings changed since this page loaded"
-  | Conflict Stale_options -> "the launch options changed since this page loaded"
+  | Conflict Stale_options ->
+      "the launch options changed since this page loaded"
   | Conflict File_changed ->
-      "the settings file was edited outside Mesh; restart the server to apply it"
+      "the settings file was edited outside Mesh; restart the server to apply \
+       it"
   | Os_error text -> text
 
 let ( let* ) = Result.bind
@@ -215,11 +238,15 @@ let invalid i = Error (Invalid i)
 
 (* Paths *)
 
-let components s = List.filter (fun p -> p <> "" && p <> ".") (String.split_on_char '/' s)
+let components s =
+  List.filter (fun p -> p <> "" && p <> ".") (String.split_on_char '/' s)
 
 let pathlib s =
   let root =
-    if String.starts_with ~prefix:"//" s && not (String.starts_with ~prefix:"///" s) then "//"
+    if
+      String.starts_with ~prefix:"//" s
+      && not (String.starts_with ~prefix:"///" s)
+    then "//"
     else if String.starts_with ~prefix:"/" s then "/"
     else ""
   in
@@ -231,7 +258,10 @@ let normpath s =
   if s = "" then "."
   else
     let slashes =
-      if String.starts_with ~prefix:"//" s && not (String.starts_with ~prefix:"///" s) then "//"
+      if
+        String.starts_with ~prefix:"//" s
+        && not (String.starts_with ~prefix:"///" s)
+      then "//"
       else if String.starts_with ~prefix:"/" s then "/"
       else ""
     in
@@ -245,14 +275,19 @@ let normpath s =
             | last :: rest when last <> ".." -> rest
             | _ when slashes <> "" -> acc
             | _ -> p :: acc)
-        [] (String.split_on_char '/' s)
+        []
+        (String.split_on_char '/' s)
     in
     let body = slashes ^ String.concat "/" (List.rev parts) in
     if body = "" then "." else body
 
-let abspath s = normpath (if String.starts_with ~prefix:"/" s then s else Filename.concat (Sys.getcwd ()) s)
+let abspath s =
+  normpath
+    (if String.starts_with ~prefix:"/" s then s
+     else Filename.concat (Sys.getcwd ()) s)
 
-let unix_message e arg = Printf.sprintf "[%s] %s: %s" (Unix.error_message e) arg arg
+let unix_message e arg =
+  Printf.sprintf "[%s] %s: %s" (Unix.error_message e) arg arg
 
 type item = Name of string | Resolved of string
 
@@ -274,28 +309,34 @@ let realpath ~strict filename =
             let i = String.rindex path '/' in
             loop rest part_count (if i = 0 then "/" else String.sub path 0 i)
           else
-            let newpath = if path = "/" then path ^ name else path ^ "/" ^ name in
+            let newpath =
+              if path = "/" then path ^ name else path ^ "/" ^ name
+            in
             let step =
               try
                 let st = Unix.lstat newpath in
                 if st.Unix.st_kind <> Unix.S_LNK then (
-                  if strict && part_count > 0 && st.Unix.st_kind <> Unix.S_DIR then
-                    raise (Os (unix_message Unix.ENOTDIR newpath));
+                  if strict && part_count > 0 && st.Unix.st_kind <> Unix.S_DIR
+                  then raise (Os (unix_message Unix.ENOTDIR newpath));
                   `Continue newpath)
                 else
                   match Hashtbl.find_opt seen newpath with
                   | Some (Some cached) -> `Continue cached
                   | Some None ->
-                      if strict then raise (Os (unix_message Unix.ELOOP newpath));
+                      if strict then
+                        raise (Os (unix_message Unix.ELOOP newpath));
                       `Continue newpath
                   | None -> `Link (Unix.readlink newpath)
               with Unix.Unix_error (e, _, _) ->
-                if strict then raise (Os (unix_message e newpath)) else `Continue newpath
+                if strict then raise (Os (unix_message e newpath))
+                else `Continue newpath
             in
             match step with
             | `Continue p -> loop rest part_count p
             | `Link target ->
-                let path = if String.starts_with ~prefix:"/" target then "/" else path in
+                let path =
+                  if String.starts_with ~prefix:"/" target then "/" else path
+                in
                 Hashtbl.replace seen newpath None;
                 let parts = String.split_on_char '/' target in
                 loop
@@ -306,7 +347,9 @@ let realpath ~strict filename =
   try
     if String.contains filename '\000' then raise (Os "embedded null byte");
     let parts = String.split_on_char '/' filename in
-    let start = if String.starts_with ~prefix:"/" filename then "/" else Sys.getcwd () in
+    let start =
+      if String.starts_with ~prefix:"/" filename then "/" else Sys.getcwd ()
+    in
     Ok (loop (List.map (fun p -> Name p) parts) (List.length parts) start)
   with Os m -> Error m
 
@@ -315,9 +358,13 @@ let resolve ~strict s = realpath ~strict (pathlib s)
 
 let inside path parent =
   path = parent
-  || String.starts_with ~prefix:(if String.ends_with ~suffix:"/" parent then parent else parent ^ "/") path
+  || String.starts_with
+       ~prefix:
+         (if String.ends_with ~suffix:"/" parent then parent else parent ^ "/")
+       path
 
-let is_dir p = try (Unix.stat p).Unix.st_kind = Unix.S_DIR with Unix.Unix_error _ -> false
+let is_dir p =
+  try (Unix.stat p).Unix.st_kind = Unix.S_DIR with Unix.Unix_error _ -> false
 
 (* Settings *)
 
@@ -330,21 +377,34 @@ type revision = string
 let revision_of raw = Digestif.SHA256.(to_hex (digest_string raw))
 let revision_hex r = r
 
-type configured_settings = { roots : root list; agents : Preset.t list; source : string option }
+type configured_settings = {
+  roots : root list;
+  agents : Preset.t list;
+  source : string option;
+}
+
 type t = Unconfigured | Configured of configured_settings
 
 let sorted_presets l =
-  List.sort_uniq (fun a b -> String.compare (Preset.to_string a) (Preset.to_string b)) l
+  List.sort_uniq
+    (fun a b -> String.compare (Preset.to_string a) (Preset.to_string b))
+    l
 
 let unconfigured = Unconfigured
 let configured = function Unconfigured -> false | Configured _ -> true
 let roots = function Unconfigured -> [] | Configured c -> c.roots
-let enabled_agents = function Unconfigured -> sorted_presets Preset.all | Configured c -> sorted_presets c.agents
+
+let enabled_agents = function
+  | Unconfigured -> sorted_presets Preset.all
+  | Configured c -> sorted_presets c.agents
+
 let source = function Unconfigured -> None | Configured c -> c.source
 let roots_of = roots
 
 let resolved_home home =
-  match resolve ~strict:true home with Ok h -> Ok h | Error m -> Error (Os_error m)
+  match resolve ~strict:true home with
+  | Ok h -> Ok h
+  | Error m -> Error (Os_error m)
 
 let check_root value ~home =
   match value with
@@ -356,7 +416,8 @@ let check_root value ~home =
         | Error _ -> Error Root_unavailable
         | Ok resolved when decode_utf8 resolved = None -> Error Root_unavailable
         | Ok resolved ->
-            if (not (is_dir resolved)) || not (inside resolved home) then Error Root_outside_home
+            if (not (is_dir resolved)) || not (inside resolved home) then
+              Error Root_outside_home
             else Ok resolved)
   | _ -> Error Root_invalid
 
@@ -369,36 +430,52 @@ let rec map_result f = function
       let* ys = map_result f rest in
       Ok (y :: ys)
 
-let rec has_duplicate = function [] -> false | x :: rest -> List.mem x rest || has_duplicate rest
+let rec has_duplicate = function
+  | [] -> false
+  | x :: rest -> List.mem x rest || has_duplicate rest
 
 let parse ~home value =
   let* home = resolved_home home in
   match value with
   | J.Object fields
-    when List.sort compare (List.map fst fields) = [ "enabled_agents"; "v"; "workspace_roots" ]
+    when List.sort compare (List.map fst fields)
+         = [ "enabled_agents"; "v"; "workspace_roots" ]
          && J.python_equal (List.assoc "v" fields) python_one -> (
-      match (List.assoc "workspace_roots" fields, List.assoc "enabled_agents" fields) with
+      match
+        (List.assoc "workspace_roots" fields, List.assoc "enabled_agents" fields)
+      with
       | J.List roots, J.List agents
-        when List.length roots >= 1 && List.length roots <= max_roots && agents <> [] ->
+        when List.length roots >= 1
+             && List.length roots <= max_roots
+             && agents <> [] ->
           let* resolved =
             map_result
-              (fun r -> Result.map_error (fun e -> Invalid (Root e)) (check_root r ~home))
+              (fun r ->
+                Result.map_error
+                  (fun e -> Invalid (Root e))
+                  (check_root r ~home))
               roots
           in
           if has_duplicate resolved then invalid Roots_not_unique
           else
             let names =
-              List.filter_map (function J.String s -> Some s | _ -> None) agents
+              List.filter_map
+                (function J.String s -> Some s | _ -> None)
+                agents
             in
-            if List.length names <> List.length agents || has_duplicate names then
-              invalid Agents_not_unique
+            if List.length names <> List.length agents || has_duplicate names
+            then invalid Agents_not_unique
             else
               let presets = List.map Preset.of_string names in
               if List.mem None presets then invalid Agent_not_integrated
               else
                 Ok
                   (Configured
-                     { roots = resolved; agents = List.filter_map Fun.id presets; source = None })
+                     {
+                       roots = resolved;
+                       agents = List.filter_map Fun.id presets;
+                       source = None;
+                     })
       | _ -> invalid Roots_and_agents_required)
   | _ -> invalid Not_exactly_v1
 
@@ -409,11 +486,13 @@ let defaults ~home =
   Ok
     (J.Object
        [
-         ("enabled_agents", J.List (List.map (fun n -> J.String n) (preset_names ())));
+         ( "enabled_agents",
+           J.List (List.map (fun n -> J.String n) (preset_names ())) );
          ("workspace_roots", J.List [ J.String h ]);
        ])
 
-let is_symlink p = try (Unix.lstat p).Unix.st_kind = Unix.S_LNK with Unix.Unix_error _ -> false
+let is_symlink p =
+  try (Unix.lstat p).Unix.st_kind = Unix.S_LNK with Unix.Unix_error _ -> false
 
 let file_from_env env =
   match env env_name with
@@ -421,7 +500,8 @@ let file_from_env env =
   | Some "" -> invalid Env_invalid
   | Some selected ->
       let path = pathlib selected in
-      if (not (String.starts_with ~prefix:"/" path)) || is_symlink path then invalid Env_not_physical
+      if (not (String.starts_with ~prefix:"/" path)) || is_symlink path then
+        invalid Env_not_physical
       else Ok (Some path)
 
 (* Whole file, or None past [limit] bytes; Error on an OS error. *)
@@ -451,7 +531,8 @@ let read_file ?limit path =
 let read_settings path =
   match read_file path with
   | Error _ -> invalid Env_unavailable
-  | Ok raw -> if String.length raw > max_bytes then invalid Env_too_large else Ok raw
+  | Ok raw ->
+      if String.length raw > max_bytes then invalid Env_too_large else Ok raw
 
 let load_with_revision ~env ~home =
   let* path = file_from_env env in
@@ -464,7 +545,10 @@ let load_with_revision ~env ~home =
       | Ok value -> (
           let* settings = parse ~home value in
           match settings with
-          | Configured c -> Ok (Configured { c with source = Some path }, Some (revision_of raw))
+          | Configured c ->
+              Ok
+                ( Configured { c with source = Some path },
+                  Some (revision_of raw) )
           | Unconfigured -> Ok (Unconfigured, Some (revision_of raw))))
 
 let load_from_env ~env ~home = Result.map fst (load_with_revision ~env ~home)
@@ -485,7 +569,10 @@ let doctor t =
          ("configured", J.Bool (configured t));
          ("workspace_roots", J.List (List.map (fun r -> J.String r) (roots t)));
          ( "enabled_agents",
-           J.List (List.map (fun p -> J.String (Preset.to_string p)) (enabled_agents t)) );
+           J.List
+             (List.map
+                (fun p -> J.String (Preset.to_string p))
+                (enabled_agents t)) );
        ])
 
 (* Protected places *)
@@ -496,13 +583,18 @@ let deny_places deny =
   List.map
     (fun entry ->
       let entry = pathlib entry in
-      let resolved = match resolve ~strict:false entry with Ok r -> r | Error _ -> entry in
+      let resolved =
+        match resolve ~strict:false entry with Ok r -> r | Error _ -> entry
+      in
       (abspath entry, resolved))
     deny
 
 let protected root resolved places =
   let typed = abspath root in
-  List.exists (fun (entry, entry_resolved) -> inside typed entry || inside resolved entry_resolved) places
+  List.exists
+    (fun (entry, entry_resolved) ->
+      inside typed entry || inside resolved entry_resolved)
+    places
 
 (* Atomic replacement, as fsutil.atomic_write *)
 
@@ -518,11 +610,17 @@ let atomic_write path text mode =
     let rec create attempt =
       let tmp =
         Filename.concat dir
-          (Printf.sprintf ".%s.%08x" name (Random.State.bits (Random.State.make_self_init ())))
+          (Printf.sprintf ".%s.%08x" name
+             (Random.State.bits (Random.State.make_self_init ())))
       in
-      match Unix.openfile tmp [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ] 0o600 with
+      match
+        Unix.openfile tmp
+          [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ]
+          0o600
+      with
       | fd -> (tmp, fd)
-      | exception Unix.Unix_error (Unix.EEXIST, _, _) when attempt < 100 -> create (attempt + 1)
+      | exception Unix.Unix_error (Unix.EEXIST, _, _) when attempt < 100 ->
+          create (attempt + 1)
     in
     let tmp, fd = create 0 in
     try
@@ -531,7 +629,9 @@ let atomic_write path text mode =
         (fun () ->
           let rec write off =
             if off < String.length text then
-              write (off + Unix.write_substring fd text off (String.length text - off))
+              write
+                (off
+                + Unix.write_substring fd text off (String.length text - off))
           in
           write 0;
           Unix.fsync fd);
@@ -541,16 +641,20 @@ let atomic_write path text mode =
     with e ->
       (try Unix.unlink tmp with Unix.Unix_error _ -> ());
       raise e
-  with Unix.Unix_error (e, fn, arg) -> Error (Os_error (Printf.sprintf "%s: %s %s" (Unix.error_message e) fn arg))
+  with Unix.Unix_error (e, fn, arg) ->
+    Error (Os_error (Printf.sprintf "%s: %s %s" (Unix.error_message e) fn arg))
 
-let file_mode path = try Some ((Unix.stat path).Unix.st_perm land 0o777) with Unix.Unix_error _ -> None
+let file_mode path =
+  try Some ((Unix.stat path).Unix.st_perm land 0o777)
+  with Unix.Unix_error _ -> None
 
 (* Owner edits *)
 
 let validate_update ~home ~deny ~agents ~roots =
   let* home_resolved = resolved_home home in
   match roots with
-  | J.List roots_list when List.length roots_list >= 1 && List.length roots_list <= max_roots -> (
+  | J.List roots_list
+    when List.length roots_list >= 1 && List.length roots_list <= max_roots -> (
       match agents with
       | J.List (_ :: _ as agent_list) ->
           let* () =
@@ -559,19 +663,25 @@ let validate_update ~home ~deny ~agents ~roots =
                 let* () = acc in
                 match agent with
                 | J.String s when Preset.of_string s <> None -> Ok ()
-                | other -> invalid (Unknown_agent (prefix 40 (python_str other))))
+                | other ->
+                    invalid (Unknown_agent (prefix 40 (python_str other))))
               (Ok ()) agent_list
           in
           let places = lazy (deny_places deny) in
           let* resolved =
             map_result
               (fun root ->
-                let shown = match root with J.String s -> prefix 80 s | _ -> "?" in
+                let shown =
+                  match root with J.String s -> prefix 80 s | _ -> "?"
+                in
                 match check_root root ~home:home_resolved with
                 | Error e -> invalid (Root_refused (shown, e))
                 | Ok path ->
-                    let typed = match root with J.String s -> s | _ -> assert false in
-                    if protected typed path (Lazy.force places) then invalid (Root_protected shown)
+                    let typed =
+                      match root with J.String s -> s | _ -> assert false
+                    in
+                    if protected typed path (Lazy.force places) then
+                      invalid (Root_protected shown)
                     else Ok path)
               roots_list
           in
@@ -579,7 +689,8 @@ let validate_update ~home ~deny ~agents ~roots =
             (J.Object
                [
                  ("v", J.Int 1);
-                 ("workspace_roots", J.List (List.map (fun r -> J.String r) resolved));
+                 ( "workspace_roots",
+                   J.List (List.map (fun r -> J.String r) resolved) );
                  ("enabled_agents", agents);
                ])
       | _ -> invalid No_agent_enabled)
@@ -601,11 +712,14 @@ let write_update ~env ~home ~deny ~agents ~roots ~expected ~applied =
                 (J.Object
                    [
                      ("v", J.Int 1);
-                     ("workspace_roots", J.List (List.map (fun r -> J.String r) (roots_of settings)));
+                     ( "workspace_roots",
+                       J.List
+                         (List.map (fun r -> J.String r) (roots_of settings)) );
                      ( "enabled_agents",
                        J.List
-                         (List.map (fun p -> J.String (Preset.to_string p)) (enabled_agents settings))
-                     );
+                         (List.map
+                            (fun p -> J.String (Preset.to_string p))
+                            (enabled_agents settings)) );
                    ])
               ^ "\n"
             in
@@ -616,7 +730,10 @@ let write_update ~env ~home ~deny ~agents ~roots ~expected ~applied =
               | Some mode -> (
                   let* () = atomic_write path text mode in
                   match settings with
-                  | Configured c -> Ok (Configured { c with source = Some path }, revision_of text)
+                  | Configured c ->
+                      Ok
+                        ( Configured { c with source = Some path },
+                          revision_of text )
                   | Unconfigured -> Ok (settings, revision_of text)))
       | _ -> Error (Conflict Stale_revision))
 
@@ -629,20 +746,27 @@ let plain_folder value =
       String.starts_with ~prefix:"/" value
       && (not (String.starts_with ~prefix:"//" value))
       && value = normpath value
-      && String.length (J.encode ~ensure_ascii:false J.Compact (J.String value)) <= max_path + 2
+      && String.length (J.encode ~ensure_ascii:false J.Compact (J.String value))
+         <= max_path + 2
       && not (List.exists hidden cps)
 
 let dedupe l =
   List.rev
-    (List.fold_left (fun acc x -> if List.mem x acc then acc else x :: acc) [] l)
+    (List.fold_left
+       (fun acc x -> if List.mem x acc then acc else x :: acc)
+       [] l)
 
-let rec take n = function x :: rest when n > 0 -> x :: take (n - 1) rest | _ -> []
+let rec take n = function
+  | x :: rest when n > 0 -> x :: take (n - 1) rest
+  | _ -> []
 
 let runner_folders l = take recent_max (dedupe (List.filter plain_folder l))
 
 let path_name path =
   let p = pathlib path in
-  match String.rindex_opt p '/' with Some i -> String.sub p (i + 1) (String.length p - i - 1) | None -> p
+  match String.rindex_opt p '/' with
+  | Some i -> String.sub p (i + 1) (String.length p - i - 1)
+  | None -> p
 
 let stored_runner_settings path =
   let name = path_name path in
@@ -656,12 +780,14 @@ let stored_runner_settings path =
         | Error _ -> invalid (Runner_not_json name)
         | Ok (J.Object fields) -> (
             match List.assoc_opt "v" fields with
-            | Some v when not (J.python_equal v python_one) -> Error (Other_runner_version name)
+            | Some v when not (J.python_equal v python_one) ->
+                Error (Other_runner_version name)
             | _ -> Ok fields)
         | Ok _ -> invalid (Runner_not_object name))
 
 let replace_or_append key value fields =
-  if List.mem_assoc key fields then List.map (fun (k, v) -> if k = key then (k, value) else (k, v)) fields
+  if List.mem_assoc key fields then
+    List.map (fun (k, v) -> if k = key then (k, value) else (k, v)) fields
   else fields @ [ (key, value) ]
 
 let add_recent_folders path folders ~newest =
@@ -670,10 +796,15 @@ let add_recent_folders path folders ~newest =
   let kept =
     match List.assoc_opt "recent_folders" stored with
     | Some (J.List entries) ->
-        runner_folders (List.filter_map (function J.String s -> Some s | _ -> None) entries)
+        runner_folders
+          (List.filter_map
+             (function J.String s -> Some s | _ -> None)
+             entries)
     | _ -> []
   in
-  let recent = runner_folders (if newest then folders @ kept else kept @ folders) in
+  let recent =
+    runner_folders (if newest then folders @ kept else kept @ folders)
+  in
   let merged =
     replace_or_append "recent_folders"
       (J.List (List.map (fun s -> J.String s) recent))
@@ -715,7 +846,11 @@ let parse_agent_options value =
                     when List.length l >= 1
                          && List.length l <= options_max_tokens
                          && List.for_all valid_token l ->
-                      Ok (preset, List.map (function J.String s -> s | _ -> assert false) l)
+                      Ok
+                        ( preset,
+                          List.map
+                            (function J.String s -> s | _ -> assert false)
+                            l )
                   | _ -> invalid (Options_invalid_tokens kind)))
             options
       | _ -> invalid Options_not_a_map)
@@ -743,13 +878,19 @@ let write_agent_options path ~changes ~expected =
     let merged =
       List.fold_left
         (fun acc (kind, tokens) ->
-          if List.mem_assoc kind acc then List.map (fun (k, v) -> if k = kind then (k, tokens) else (k, v)) acc
+          if List.mem_assoc kind acc then
+            List.map
+              (fun (k, v) -> if k = kind then (k, tokens) else (k, v))
+              acc
           else acc @ [ (kind, tokens) ])
         stored changes
       |> List.filter (fun (_, tokens) -> tokens <> [])
     in
     let sorted =
-      List.sort (fun (a, _) (b, _) -> String.compare (Preset.to_string a) (Preset.to_string b)) merged
+      List.sort
+        (fun (a, _) (b, _) ->
+          String.compare (Preset.to_string a) (Preset.to_string b))
+        merged
     in
     let text =
       J.encode ~ensure_ascii:true J.Indent2
@@ -760,12 +901,14 @@ let write_agent_options path ~changes ~expected =
                J.Object
                  (List.map
                     (fun (kind, tokens) ->
-                      (Preset.to_string kind, J.List (List.map (fun s -> J.String s) tokens)))
+                      ( Preset.to_string kind,
+                        J.List (List.map (fun s -> J.String s) tokens) ))
                     sorted) );
            ])
       ^ "\n"
     in
-    if String.length text > options_max_bytes then invalid Options_would_be_too_large
+    if String.length text > options_max_bytes then
+      invalid Options_would_be_too_large
     else
       let mode = match file_mode path with Some m -> m | None -> 0o600 in
       let* () = atomic_write path text mode in

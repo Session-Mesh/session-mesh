@@ -7,8 +7,10 @@
 
 let is_space_at s i =
   let d = String.get_utf_8_uchar s i in
-  if Uchar.utf_decode_is_valid d
-     && Mesh_python_text.is_unicode_space (Uchar.to_int (Uchar.utf_decode_uchar d))
+  if
+    Uchar.utf_decode_is_valid d
+    && Mesh_python_text.is_unicode_space
+         (Uchar.to_int (Uchar.utf_decode_uchar d))
   then Some (Uchar.utf_decode_length d)
   else None
 
@@ -20,13 +22,18 @@ let last_char_start s e =
     else
       let i = e - k in
       let d = String.get_utf_8_uchar s i in
-      if Uchar.utf_decode_is_valid d && Uchar.utf_decode_length d = k then Some i else back (k + 1)
+      if Uchar.utf_decode_is_valid d && Uchar.utf_decode_length d = k then
+        Some i
+      else back (k + 1)
   in
   back 1
 
 let lstrip_index s =
   let n = String.length s in
-  let rec go i = if i >= n then n else match is_space_at s i with Some l -> go (i + l) | None -> i in
+  let rec go i =
+    if i >= n then n
+    else match is_space_at s i with Some l -> go (i + l) | None -> i
+  in
   go 0
 
 let rstrip_index s lo =
@@ -69,22 +76,35 @@ let has_two_words s =
       | Some l -> go (i + l) false words
       | None ->
           let l = step s i in
-          if in_word then go (i + l) true words else if words >= 1 then true else go (i + l) true (words + 1)
+          if in_word then go (i + l) true words
+          else if words >= 1 then true
+          else go (i + l) true (words + 1)
   in
   go 0 false 0
 
 let partition s c =
   match String.index_opt s c with
-  | Some i -> (String.sub s 0 i, true, String.sub s (i + 1) (String.length s - i - 1))
+  | Some i ->
+      (String.sub s 0 i, true, String.sub s (i + 1) (String.length s - i - 1))
   | None -> (s, false, "")
 
-let before_equals s = let k, _, _ = partition s '=' in k
+let before_equals s =
+  let k, _, _ = partition s '=' in
+  k
 
-let basename p = match String.rindex_opt p '/' with Some i -> String.sub p (i + 1) (String.length p - i - 1) | None -> p
+let basename p =
+  match String.rindex_opt p '/' with
+  | Some i -> String.sub p (i + 1) (String.length p - i - 1)
+  | None -> p
+
 let is_abs p = String.length p > 0 && p.[0] = '/'
 
-let path_parts p = List.filter (fun x -> x <> "" && x <> ".") (String.split_on_char '/' p)
+let path_parts p =
+  List.filter (fun x -> x <> "" && x <> ".") (String.split_on_char '/' p)
 
 let drop_prefix ~prefix s =
-  if String.starts_with ~prefix s then Some (String.sub s (String.length prefix) (String.length s - String.length prefix))
+  if String.starts_with ~prefix s then
+    Some
+      (String.sub s (String.length prefix)
+         (String.length s - String.length prefix))
   else None

@@ -5,19 +5,18 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(** TOML as Python's [tomllib] (3.11 to 3.14, TOML 1.0) reads it, for the
-    Codex [-c key=value] overrides of [agentmcp.py]: the same documents are
-    accepted and refused, and give equal values.
+(** TOML as Python's [tomllib] (3.11 to 3.14, TOML 1.0) reads it, for the Codex
+    [-c key=value] overrides of [agentmcp.py]: the same documents are accepted
+    and refused, and give equal values.
 
-    Two limits are not [tomllib]'s and are reported apart ({!Unsupported}),
-    so that a caller can fall back to the conservative reading:
+    Two limits are not [tomllib]'s and are reported apart ({!Unsupported}), so
+    that a caller can fall back to the conservative reading:
     - an integer outside OCaml's 63-bit range (Python has big integers);
     - nesting deeper than 100 arrays or inline tables, or a key of more than
-      1000 parts (Python raises [RecursionError] somewhere around there, not
-      a decode error). *)
+      1000 parts (Python raises [RecursionError] somewhere around there, not a
+      decode error). *)
 
 type offset = Utc | Offset of int  (** Minutes east of UTC. *)
-
 type date = { year : int; month : int; day : int }
 type time = { hour : int; minute : int; second : int; micro : int }
 

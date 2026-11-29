@@ -8,9 +8,19 @@
 let find all to_string name = List.find_opt (fun x -> to_string x = name) all
 
 module Preset = struct
-  type t = Claude | Codex | Codex_yolo | Opencode | Agy | Copilot | Gemini | Pi | Vibe
+  type t =
+    | Claude
+    | Codex
+    | Codex_yolo
+    | Opencode
+    | Agy
+    | Copilot
+    | Gemini
+    | Pi
+    | Vibe
 
-  let all = [ Claude; Codex; Codex_yolo; Opencode; Agy; Copilot; Gemini; Pi; Vibe ]
+  let all =
+    [ Claude; Codex; Codex_yolo; Opencode; Agy; Copilot; Gemini; Pi; Vibe ]
 
   let to_string = function
     | Claude -> "claude"

@@ -26,34 +26,56 @@ let claude_mcp_config servers =
         ( s.name,
           J.Object
             ([ ("command", J.String s.command); ("args", J.List []) ]
-            @ match s.env with [] -> [] | env -> [ ("env", J.Object (List.map (fun (k, v) -> (k, J.String v)) env)) ]) )
+            @
+            match s.env with
+            | [] -> []
+            | env ->
+                [
+                  ( "env",
+                    J.Object (List.map (fun (k, v) -> (k, J.String v)) env) );
+                ]) )
       in
-      Some (J.encode ~ensure_ascii:true J.Compact (J.Object [ ("mcpServers", J.Object (List.map entry servers)) ]))
+      Some
+        (J.encode ~ensure_ascii:true J.Compact
+           (J.Object [ ("mcpServers", J.Object (List.map entry servers)) ]))
 
 let codex_items servers =
   List.concat_map
     (fun (s : Launch_install.server) ->
       let key = "mcp_servers." ^ s.name in
       [
-        key ^ ".command=" ^ J.encode ~ensure_ascii:true J.Compact (J.String s.command);
+        key ^ ".command="
+        ^ J.encode ~ensure_ascii:true J.Compact (J.String s.command);
         key ^ ".args=[]";
-        key ^ ".env_vars=" ^ J.encode ~ensure_ascii:true J.Compact (J.List (List.map (fun n -> J.String n) s.env_names));
+        key ^ ".env_vars="
+        ^ J.encode ~ensure_ascii:true J.Compact
+            (J.List (List.map (fun n -> J.String n) s.env_names));
       ]
       @
       match s.env with
       | [] -> []
-      | env -> [ key ^ ".env=" ^ Launch_toml.inline (Launch_toml.Table (List.map (fun (k, v) -> (k, Launch_toml.String v)) env)) ])
+      | env ->
+          [
+            key ^ ".env="
+            ^ Launch_toml.inline
+                (Launch_toml.Table
+                   (List.map (fun (k, v) -> (k, Launch_toml.String v)) env));
+          ])
     servers
 
 let codex_hook_items install =
   List.map
     (fun { Launch_install.event; argv } ->
-      Printf.sprintf "hooks.%s=[{hooks=[{type=\"command\",command=%s,timeout=%s}]}]" event
+      Printf.sprintf
+        "hooks.%s=[{hooks=[{type=\"command\",command=%s,timeout=%s}]}]" event
         (Launch_toml.inline (Launch_toml.String (Launch_shlex.join argv)))
         (Launch_install.codex_timeout install))
     (Launch_install.project_hooks install Ag.Codex)
 
-let config items = List.concat_map (fun item -> [ A.flag Config; A.value (Config_item item) ]) items
+let config items =
+  List.concat_map
+    (fun item -> [ A.flag Config; A.value (Config_item item) ])
+    items
 
 let build install (preset : P.t) =
   let argv =
@@ -61,13 +83,17 @@ let build install (preset : P.t) =
     | Claude ->
         let settings = Launch_resume.claude_inline install in
         let mcp =
-          match claude_mcp_config (Launch_install.servers install Ag.Claude) with
+          match
+            claude_mcp_config (Launch_install.servers install Ag.Claude)
+          with
           | Some json -> [ A.flag Mcp_config; A.value (Mcp_json json) ]
           | None -> []
         in
         (A.program Claude :: settings) @ mcp
     | Codex | Codex_yolo ->
-        let bypass = match preset with Codex_yolo -> [ A.flag Yolo ] | _ -> [] in
+        let bypass =
+          match preset with Codex_yolo -> [ A.flag Yolo ] | _ -> []
+        in
         (A.program Codex :: bypass)
         @ Launch_resume.codex_args []
         @ config (codex_items (Launch_install.servers install Ag.Codex))
@@ -79,30 +105,63 @@ let build install (preset : P.t) =
     | Vibe -> [ A.program Vibe ]
     | Copilot -> [ A.program Copilot ]
   in
-  if List.exists (fun w -> w = "" || String.contains w '\000') (A.render argv) then Error Invalid_argument
+  if List.exists (fun w -> w = "" || String.contains w '\000') (A.render argv)
+  then Error Invalid_argument
   else Ok { preset; argv }
 
-let catalogue install = List.map (fun p -> Result.map (fun t -> (p, command t)) (build install p)) P.all
+let catalogue install =
+  List.map
+    (fun p -> Result.map (fun t -> (p, command t)) (build install p))
+    P.all
 
 (* refusal *)
 let yolo_flags : Ag.t -> string list = function
-  | Codex -> [ "--yolo"; "--dangerously-bypass-approvals-and-sandbox"; "--dangerously-bypass-hook-trust" ]
-  | Claude -> [ "--dangerously-skip-permissions"; "--allow-dangerously-skip-permissions" ]
+  | Codex ->
+      [
+        "--yolo";
+        "--dangerously-bypass-approvals-and-sandbox";
+        "--dangerously-bypass-hook-trust";
+      ]
+  | Claude ->
+      [
+        "--dangerously-skip-permissions"; "--allow-dangerously-skip-permissions";
+      ]
   | Opencode | Agy | Copilot | Gemini | Pi | Vibe -> []
 
 let yolo_pairs : Ag.t -> (string * string) list = function
   | Codex ->
-      [ ("-a", "never"); ("--ask-for-approval", "never"); ("-s", "danger-full-access"); ("--sandbox", "danger-full-access") ]
+      [
+        ("-a", "never");
+        ("--ask-for-approval", "never");
+        ("-s", "danger-full-access");
+        ("--sandbox", "danger-full-access");
+      ]
   | Claude -> [ ("--permission-mode", "bypassPermissions") ]
   | Opencode | Agy | Copilot | Gemini | Pi | Vibe -> []
 
 let yolo_overrides =
-  [ ("approval_policy", "never"); ("ask_for_approval", "never"); ("sandbox_mode", "danger-full-access"); ("sandbox", "danger-full-access") ]
+  [
+    ("approval_policy", "never");
+    ("ask_for_approval", "never");
+    ("sandbox_mode", "danger-full-access");
+    ("sandbox", "danger-full-access");
+  ]
 
 let conversation_options : Ag.t -> string list = function
-  | Claude -> [ "--session-id"; "--continue"; "-c"; "--resume"; "-r"; "--fork-session" ]
+  | Claude ->
+      [ "--session-id"; "--continue"; "-c"; "--resume"; "-r"; "--fork-session" ]
   | Codex -> []
-  | Pi -> [ "--session-id"; "--session"; "--session-dir"; "--continue"; "-c"; "--resume"; "-r"; "--fork" ]
+  | Pi ->
+      [
+        "--session-id";
+        "--session";
+        "--session-dir";
+        "--continue";
+        "-c";
+        "--resume";
+        "-r";
+        "--fork";
+      ]
   | Opencode -> [ "--continue"; "-c"; "--session"; "-s"; "--fork" ]
   | Gemini -> [ "--resume"; "-r"; "--session-file"; "--session-id" ]
   | Agy -> [ "--continue"; "-c"; "--conversation" ]
@@ -111,8 +170,22 @@ let conversation_options : Ag.t -> string list = function
 
 let subcommands : Ag.t -> string list = function
   | Codex ->
-      [ "exec"; "review"; "resume"; "apply"; "mcp"; "mcp-server"; "completion"; "login"; "logout"; "app-server"; "proto";
-        "cloud"; "sandbox"; "debug" ]
+      [
+        "exec";
+        "review";
+        "resume";
+        "apply";
+        "mcp";
+        "mcp-server";
+        "completion";
+        "login";
+        "logout";
+        "app-server";
+        "proto";
+        "cloud";
+        "sandbox";
+        "debug";
+      ]
   | Opencode -> [ "session"; "export"; "import" ]
   | Claude | Agy | Copilot | Gemini | Pi | Vibe -> []
 
@@ -129,14 +202,19 @@ let option_pairs tokens short_options =
           && not (String.starts_with ~prefix:"--" token)
         then
           let tail = String.sub token 2 (String.length token - 2) in
-          let tail = Option.value (Launch_text.drop_prefix ~prefix:"=" tail) ~default:tail in
+          let tail =
+            Option.value
+              (Launch_text.drop_prefix ~prefix:"=" tail)
+              ~default:tail
+          in
           go ((String.sub token 0 2, Some tail) :: acc) rest
         else
           match Launch_text.partition token '=' with
           | name, true, inline -> go ((name, Some inline) :: acc) rest
           | name, false, _ -> (
               match rest with
-              | following :: rest' when not (starts_dash following) -> go ((name, Some following) :: acc) rest'
+              | following :: rest' when not (starts_dash following) ->
+                  go ((name, Some following) :: acc) rest'
               | _ -> go ((name, None) :: acc) rest))
     | positional -> (List.rev acc, positional)
   in
@@ -145,8 +223,12 @@ let option_pairs tokens short_options =
 let strip_chars chars s =
   let n = String.length s in
   let i = ref 0 and j = ref n in
-  while !i < n && String.contains chars s.[!i] do incr i done;
-  while !j > !i && String.contains chars s.[!j - 1] do decr j done;
+  while !i < n && String.contains chars s.[!i] do
+    incr i
+  done;
+  while !j > !i && String.contains chars s.[!j - 1] do
+    decr j
+  done;
   String.sub s !i (!j - !i)
 
 let refusal preset tokens =
@@ -173,11 +255,17 @@ let refusal preset tokens =
             if List.mem name (yolo_flags agent) then Some name
             else
               match value with
-              | Some v when List.mem (name, v) (yolo_pairs agent) -> Some (name ^ " " ^ v)
-              | Some v when agent = Codex && (name = "-c" || name = "--config") && v <> "" ->
+              | Some v when List.mem (name, v) (yolo_pairs agent) ->
+                  Some (name ^ " " ^ v)
+              | Some v
+                when agent = Codex
+                     && (name = "-c" || name = "--config")
+                     && v <> "" ->
                   let key, _, setting = Launch_text.partition v '=' in
                   let override =
-                    (strip_chars "\"" (Launch_text.strip key), strip_chars "'" (strip_chars "\"" (Launch_text.strip setting)))
+                    ( strip_chars "\"" (Launch_text.strip key),
+                      strip_chars "'"
+                        (strip_chars "\"" (Launch_text.strip setting)) )
                   in
                   if List.mem override yolo_overrides then Some (name ^ " " ^ v)
                   else if List.mem name conversation then Some name

@@ -8,7 +8,13 @@
 module J = Launch_json
 
 type hook = { event : string; argv : string list }
-type server = { name : string; command : string; env : (string * string) list; env_names : string list }
+
+type server = {
+  name : string;
+  command : string;
+  env : (string * string) list;
+  env_names : string list;
+}
 
 type t = {
   event_helper : string;
@@ -31,12 +37,28 @@ let error_message = function
 exception Bad of string
 
 let join dir name = Launch_fs.pathlib_str (dir ^ "/" ^ name)
-let is_file p = match Unix.stat p with { Unix.st_kind = Unix.S_REG; _ } -> true | _ -> false | exception Unix.Unix_error _ -> false
-let is_dir p = match Unix.stat p with { Unix.st_kind = Unix.S_DIR; _ } -> true | _ -> false | exception Unix.Unix_error _ -> false
-let exists p = match Unix.stat p with _ -> true | exception Unix.Unix_error _ -> false
+
+let is_file p =
+  match Unix.stat p with
+  | { Unix.st_kind = Unix.S_REG; _ } -> true
+  | _ -> false
+  | exception Unix.Unix_error _ -> false
+
+let is_dir p =
+  match Unix.stat p with
+  | { Unix.st_kind = Unix.S_DIR; _ } -> true
+  | _ -> false
+  | exception Unix.Unix_error _ -> false
+
+let exists p =
+  match Unix.stat p with _ -> true | exception Unix.Unix_error _ -> false
 
 let is_executable p =
-  is_file p && match Unix.access p [ Unix.X_OK ] with () -> true | exception Unix.Unix_error _ -> false
+  is_file p
+  &&
+  match Unix.access p [ Unix.X_OK ] with
+  | () -> true
+  | exception Unix.Unix_error _ -> false
 
 (* os.path.realpath(p, strict=False): the longest existing prefix resolved,
    the rest appended and normalised. *)
@@ -48,7 +70,10 @@ let realpath p =
     | exception Unix.Unix_error _ -> (
         match String.rindex_opt prefix '/' with
         | Some 0 | None -> p
-        | Some i -> go (String.sub prefix 0 i) (String.sub prefix (i + 1) (String.length prefix - i - 1) :: rest))
+        | Some i ->
+            go (String.sub prefix 0 i)
+              (String.sub prefix (i + 1) (String.length prefix - i - 1) :: rest)
+        )
   in
   go p []
 
@@ -62,18 +87,28 @@ let switch_bin ~env ~source_dir =
       | None -> join (realpath source_dir) "_opam/bin")
   | Some switch when Launch_text.is_abs switch ->
       let directory = realpath switch in
-      if (not (exists (join directory "_opam"))) && is_dir (join directory "bin") then join directory "bin"
+      if
+        (not (exists (join directory "_opam"))) && is_dir (join directory "bin")
+      then join directory "bin"
       else join directory "_opam/bin"
   | Some switch ->
       let root =
         match truthy (env "OPAMROOT") with
         | Some r -> r
-        | None -> join (match env "HOME" with Some h -> h | None -> (Unix.getpwuid (Unix.getuid ())).pw_dir) ".opam"
+        | None ->
+            join
+              (match env "HOME" with
+              | Some h -> h
+              | None -> (Unix.getpwuid (Unix.getuid ())).pw_dir)
+              ".opam"
       in
       join (join root switch) "bin"
 
 let member k = function J.Object fields -> List.assoc_opt k fields | _ -> None
-let get k v = match member k v with Some x -> x | None -> raise (Bad ("missing " ^ k))
+
+let get k v =
+  match member k v with Some x -> x | None -> raise (Bad ("missing " ^ k))
+
 let str = function J.String s -> s | _ -> raise (Bad "a string was expected")
 let list = function J.List l -> l | _ -> raise (Bad "a list was expected")
 
@@ -92,21 +127,33 @@ let load ~env ~source_dir ~hooks =
         if truthy (env "MESH_BIN_DIR") <> None || is_file bundled then bundled
         else join (switch_bin ~env ~source_dir) name
       in
-      let abs_env name = match env name with Some v -> Launch_text.is_abs v | None -> false in
+      let abs_env name =
+        match env name with Some v -> Launch_text.is_abs v | None -> false
+      in
       try
         let source agent =
           match
-            List.find_opt (fun row -> member "agent" row = Some (J.String agent)) (list (get "sources" hooks))
+            List.find_opt
+              (fun row -> member "agent" row = Some (J.String agent))
+              (list (get "sources" hooks))
           with
           | Some row -> row
           | None -> raise (Bad ("no source " ^ agent))
         in
         let entries agent consumer =
           let row = source agent in
-          let subscribed = match member consumer (get "subscriptions" row) with Some l -> list l | None -> [] in
+          let subscribed =
+            match member consumer (get "subscriptions" row) with
+            | Some l -> list l
+            | None -> []
+          in
           List.map
             (fun event ->
-              match List.find_opt (fun e -> member "event" e = Some event) (list (get "events" row)) with
+              match
+                List.find_opt
+                  (fun e -> member "event" e = Some event)
+                  (list (get "events" row))
+              with
               | Some e -> (str event, str (get "native" e))
               | None -> raise (Bad "unknown subscribed event"))
             subscribed
@@ -122,8 +169,14 @@ let load ~env ~source_dir ~hooks =
           | None -> raise (Bad "no project_context consumer")
         in
         let switch_off =
-          let value = match env (str (get "switch" project)) with Some v -> v | None -> "1" in
-          match Mesh_agent_codex_argv.python_lower (Launch_text.strip value) with
+          let value =
+            match env (str (get "switch" project)) with
+            | Some v -> v
+            | None -> "1"
+          in
+          match
+            Mesh_agent_codex_argv.python_lower (Launch_text.strip value)
+          with
           | Some ("0" | "off" | "false" | "no") -> true
           | _ -> false
         in
@@ -135,10 +188,16 @@ let load ~env ~source_dir ~hooks =
             let inject = get "inject" (source name) in
             List.map
               (fun (event, native) ->
-                { event = native; argv = (reader :: List.map str (list (get "args" project))) @ [ str (get event inject) ] })
+                {
+                  event = native;
+                  argv =
+                    (reader :: List.map str (list (get "args" project)))
+                    @ [ str (get event inject) ];
+                })
               (entries name "project_context")
         in
-        let board = mesh_executable "mesh-board-mcp" and work = mesh_executable "work-mcp" in
+        let board = mesh_executable "mesh-board-mcp"
+        and work = mesh_executable "work-mcp" in
         Ok
           {
             event_helper = join runtime_bin "mesh-event";
@@ -149,15 +208,25 @@ let load ~env ~source_dir ~hooks =
               | J.Int i -> string_of_int i
               | J.Float f -> J.float_repr f
               | _ -> raise (Bad "timeout"));
-            project_hooks = List.map (fun a -> (a, project_hooks a)) Launch_agent.Agent.all;
+            project_hooks =
+              List.map (fun a -> (a, project_hooks a)) Launch_agent.Agent.all;
             board = (if is_executable board then Some board else None);
             work = (if is_executable work then Some work else None);
             codex_env_vars =
-              [ "MESH_SESSION_TOKEN"; "MESH_PORT"; "MESH_RUNNER_DEMO_CAP" ]
-              @ (if abs_env "MESH_MCP_TRACE_JOURNAL" then [ "MESH_MCP_TRACE_JOURNAL" ] else [])
-              @ if abs_env "MESH_MCP_TRACE_PLUGIN" then [ "MESH_MCP_TRACE_PLUGIN" ] else [];
+              ([ "MESH_SESSION_TOKEN"; "MESH_PORT"; "MESH_RUNNER_DEMO_CAP" ]
+              @ (if abs_env "MESH_MCP_TRACE_JOURNAL" then
+                   [ "MESH_MCP_TRACE_JOURNAL" ]
+                 else [])
+              @
+              if abs_env "MESH_MCP_TRACE_PLUGIN" then
+                [ "MESH_MCP_TRACE_PLUGIN" ]
+              else []);
             work_env_vars =
-              [ "MESH_SESSION"; "WL_HOME" ] @ if abs_env "MESH_MCP_TRACE_JOURNAL" then [ "MESH_MCP_TRACE_JOURNAL" ] else [];
+              ([ "MESH_SESSION"; "WL_HOME" ]
+              @
+              if abs_env "MESH_MCP_TRACE_JOURNAL" then
+                [ "MESH_MCP_TRACE_JOURNAL" ]
+              else []);
           }
       with Bad what -> Error (Bad_hook_table what))
 
@@ -165,13 +234,20 @@ let event_helper t = t.event_helper
 let claude_state_events t = t.claude_state_events
 let claude_timeout t = t.claude_timeout
 let codex_timeout t = t.codex_timeout
-let project_hooks t agent = try List.assoc agent t.project_hooks with Not_found -> []
+
+let project_hooks t agent =
+  try List.assoc agent t.project_hooks with Not_found -> []
 
 let servers t agent =
   match t.board with
   | None -> []
   | Some board ->
-      { name = "mesh-board"; command = board; env = []; env_names = t.codex_env_vars }
+      {
+        name = "mesh-board";
+        command = board;
+        env = [];
+        env_names = t.codex_env_vars;
+      }
       ::
       (match t.work with
       | Some work ->

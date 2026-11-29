@@ -7,14 +7,17 @@
 
 (** What [agentmcp.py] works out at import time and the command builders put
     into every Claude and Codex command: the event helper, the hook table of
-    [agent-hooks.json], the project context hook, and the installed MCP
-    bridges. Python reads these from the process environment and the disk once;
-    here they are one value, built once by {!load} (or by a test), and passed
-    to every builder. *)
+    [agent-hooks.json], the project context hook, and the installed MCP bridges.
+    Python reads these from the process environment and the disk once; here they
+    are one value, built once by {!load} (or by a test), and passed to every
+    builder. *)
 
 type t
 
-type hook = { event : string;  (** The agent's native event name. *) argv : string list }
+type hook = {
+  event : string;  (** The agent's native event name. *)
+  argv : string list;
+}
 
 type error =
   | Relative_bin_dir  (** [MESH_BIN_DIR] is set and not absolute. *)
@@ -23,16 +26,20 @@ type error =
 val error_message : error -> string
 
 val load :
-  env:(string -> string option) -> source_dir:string -> hooks:Launch_json.t -> (t, error) result
-(** [env] is the process environment as Python saw it at import;
-    [source_dir] the directory of [agentmcp.py] (the repository or the
-    release), [hooks] the decoded [agent-hooks.json]. Reads the file system
-    the way [agentmcp.mesh_executable] and [_is_executable] do. *)
+  env:(string -> string option) ->
+  source_dir:string ->
+  hooks:Launch_json.t ->
+  (t, error) result
+(** [env] is the process environment as Python saw it at import; [source_dir]
+    the directory of [agentmcp.py] (the repository or the release), [hooks] the
+    decoded [agent-hooks.json]. Reads the file system the way
+    [agentmcp.mesh_executable] and [_is_executable] do. *)
 
 val event_helper : t -> string
 (** [resumeargs.MESH_EVENT]: [runtime_bin()/mesh-event], absolute. *)
 
 val claude_state_events : t -> string list
+
 val claude_timeout : t -> Launch_json.t
 (** [hook_timeout("claude")] as the JSON number of the table. *)
 
@@ -50,5 +57,5 @@ type server = {
 }
 
 val servers : t -> Launch_agent.Agent.t -> server list
-(** [agentmcp.mesh_servers(kind)] with no reach: none without the board
-    bridge; the board, then the tracker when it is installed. *)
+(** [agentmcp.mesh_servers(kind)] with no reach: none without the board bridge;
+    the board, then the tracker when it is installed. *)
