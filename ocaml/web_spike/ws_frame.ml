@@ -9,14 +9,25 @@ exception Protocol_error of Web_types.Close_code.t * string
 
 let guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
-let accept_key key =
-  Digestif.SHA1.(digest_string (key ^ guid) |> to_raw_string)
-  |> Base64.encode_exn
+module Client_key = struct
+  type t = string
 
-let valid_client_key key =
-  match Base64.decode key with
-  | Ok raw -> String.length raw = 16
-  | Error _ -> false
+  let of_header key =
+    match Base64.decode key with
+    | Ok raw when String.length raw = 16 -> Ok key
+    | Ok _ | Error _ -> Error `Invalid_key
+
+  let accept key =
+    Digestif.SHA1.(digest_string (key ^ guid) |> to_raw_string)
+    |> Base64.encode_exn
+end
+
+type opcode = Binary_frame | Pong_frame | Close_frame
+
+let opcode_value = function
+  | Binary_frame -> 2
+  | Pong_frame -> 10
+  | Close_frame -> 8
 
 type message =
   | Text of string
@@ -122,17 +133,22 @@ let header ~opcode ~masked len =
     Buffer.add_int64_be b (Int64.of_int len));
   b
 
-let encode_frame ~opcode payload =
+let encode_raw ~opcode payload =
   let b = header ~opcode ~masked:false (String.length payload) in
   Buffer.add_string b payload;
   Buffer.contents b
+
+let encode_frame opcode payload =
+  encode_raw ~opcode:(opcode_value opcode) payload
+
+let encode_unmasked_for_tests = encode_raw
 
 let encode_close code =
   let reason = Web_types.Close_code.reason code in
   let b = Buffer.create (2 + String.length reason) in
   Buffer.add_uint16_be b (Web_types.Close_code.to_int code);
   Buffer.add_string b reason;
-  encode_frame ~opcode:8 (Buffer.contents b)
+  encode_frame Close_frame (Buffer.contents b)
 
 let encode_client_frame ~opcode ~mask payload =
   let b = header ~opcode ~masked:true (String.length payload) in
