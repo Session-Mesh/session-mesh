@@ -205,6 +205,23 @@ let class_name : type a. a auth_class -> string = function
   | Owner -> "owner"
   | Owner_browser -> "owner_browser"
 
+let same_class : type a b. a auth_class -> b auth_class -> (a, b) Type.eq option
+    =
+ fun a b ->
+  match (a, b) with
+  | Public, Public -> Some Type.Equal
+  | Signed_link, Signed_link -> Some Type.Equal
+  | Session_token_only, Session_token_only -> Some Type.Equal
+  | Owner_or_session_token, Owner_or_session_token -> Some Type.Equal
+  | Owner, Owner -> Some Type.Equal
+  | Owner_browser, Owner_browser -> Some Type.Equal
+  | Public, (Signed_link | Session_token_only | Owner_or_session_token | Owner | Owner_browser) -> None
+  | Signed_link, (Public | Session_token_only | Owner_or_session_token | Owner | Owner_browser) -> None
+  | Session_token_only, (Public | Signed_link | Owner_or_session_token | Owner | Owner_browser) -> None
+  | Owner_or_session_token, (Public | Signed_link | Session_token_only | Owner | Owner_browser) -> None
+  | Owner, (Public | Signed_link | Session_token_only | Owner_or_session_token | Owner_browser) -> None
+  | Owner_browser, (Public | Signed_link | Session_token_only | Owner_or_session_token | Owner) -> None
+
 let open_view = function
   | Open r -> r
   | Owner_request r -> forget r

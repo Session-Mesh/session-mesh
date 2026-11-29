@@ -11,11 +11,13 @@ module Generation_cache = struct
   type t = {
     path : string;
     warn : string -> unit;
+    read : warn:(string -> unit) -> string -> (Mesh_generation.t, string) result;
     mutable seen : key option;
     mutable value : Mesh_generation.t option;
   }
 
-  let create ~warn path = { path; warn; seen = None; value = None }
+  let create ?(read = Mesh_generation.read) ~warn path =
+    { path; warn; read; seen = None; value = None }
 
   let key path =
     match Unix.LargeFile.stat path with
@@ -27,14 +29,18 @@ module Generation_cache = struct
     match (k, t.seen, t.value) with
     | Some k, Some seen, Some value when k = seen -> Ok value
     | (Some _ | None), _, _ -> (
-        match Mesh_generation.read ~warn:t.warn t.path with
+        match t.read ~warn:t.warn t.path with
         | Error _ as e ->
             t.seen <- None;
             t.value <- None;
             e
         | Ok value ->
+            (* The key taken before the read: a file replaced during the read
+               (logout-all) differs from it, so the next request reads again.
+               A stat after the read would file the old value under the new
+               file's key. *)
             t.value <- Some value;
-            t.seen <- key t.path;
+            t.seen <- k;
             Ok value)
 
   let bump t =

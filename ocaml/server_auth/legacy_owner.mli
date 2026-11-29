@@ -14,9 +14,19 @@ module Generation_cache : sig
   type t
   (** [cookiegen.Generation]: the generation of one file, read again whenever
       the file's inode, modification time or size changes (one [stat] per
-      request). *)
+      request). The value read is filed under the key taken before the read,
+      so a file replaced while it was read is read again on the next request.
+      Stricter than [cookiegen]: Python stats after the read and keeps the old
+      generation under the new file's key, so cookies revoked by a logout-all
+      in that window keep working until the file changes again. *)
 
-  val create : warn:(string -> unit) -> string -> t
+  val create :
+    ?read:(warn:(string -> unit) -> string -> (Mesh_generation.t, string) result) ->
+    warn:(string -> unit) ->
+    string ->
+    t
+  (** [read] is {!Mesh_generation.read} (the default); tests pass a reader that
+      lets the file change while it runs. *)
 
   val current : t -> (Mesh_generation.t, string) result
   (** {post} the generation on disk. The file is created at 0 when absent, and

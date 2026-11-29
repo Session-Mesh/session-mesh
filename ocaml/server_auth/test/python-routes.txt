@@ -41,8 +41,8 @@ POST /api/agent-mail/@self/read session_token_only nohead
 POST /api/agent-mail/@self/send session_token_only nohead
 POST /api/agent-mail/@self/reply session_token_only nohead
 POST /api/agent-mail/@self/ack session_token_only nohead
-GET /api/update/notes owner head
-GET /api/update/image owner head
+GET /api/update/notes owner_browser head
+GET /api/update/image owner_browser head
 GET /api/agent-mail/consent owner_browser head
 GET /api/agent-mail/overview owner_browser head
 GET /api/agent-mail/messages owner_browser head

@@ -180,11 +180,11 @@ let post_api_agent_mail_self_ack =
 
 let get_api_update_notes =
   make Http_method.Get ~head:true (Parts [ Literal "/api/update/notes" ])
-    Auth.Owner
+    Auth.Owner_browser
 
 let get_api_update_image =
   make Http_method.Get ~head:true (Parts [ Literal "/api/update/image" ])
-    Auth.Owner
+    Auth.Owner_browser
 
 let get_api_agent_mail_consent =
   make Http_method.Get ~head:true (Parts [ Literal "/api/agent-mail/consent" ])
@@ -766,10 +766,10 @@ type lookup =
   | Wrong_method of Http_method.t list
   | No_route
 
-let lookup meth path =
+let lookup meth target =
   let matching =
     List.filter
-      (fun (Route.Route r) -> Route.matches_path (Route.pattern r) path)
+      (fun (Route.Route r) -> Route.matches (Route.pattern r) target)
       all
   in
   match

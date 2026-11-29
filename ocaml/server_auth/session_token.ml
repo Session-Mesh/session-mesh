@@ -73,3 +73,7 @@ let live claim sessions =
           Some { session = claim.name; created; nonce = claim.nonce }
       | Some _, Some _ | None, _ | _, None -> None)
     sessions
+
+let live_session l = l.session
+let live_created l = l.created
+let live_nonce l = l.nonce
