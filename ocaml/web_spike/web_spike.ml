@@ -106,8 +106,9 @@ module Make (Pty : Term_session.PTY) = struct
 
   let close_sockets t = revoke_all t Term_session.Restart
 
-  (* Registration for logout-all; does not yield. *)
-  let register t () =
+  (* Registration for logout-all, after a re-check that passed; does not
+     yield. *)
+  let register t (_ : Web_auth.Owner_admission.proof) =
     let id = t.next_socket in
     t.next_socket <- id + 1;
     let revoked, resolver = Eio.Promise.create () in
@@ -116,7 +117,7 @@ module Make (Pty : Term_session.PTY) = struct
 
   (* ------------------------------------------------------------ terminal session *)
 
-  module Session = Term_session.Make (Pty)
+  module Session = Term_session.Make (Pty) (Web_auth.Owner_admission)
 
   let ( let* ) = Result.bind
 
@@ -165,11 +166,12 @@ module Make (Pty : Term_session.PTY) = struct
               (* the generation is read when admit calls the re-check *)
               match
                 Session.admit
-                  ~recheck:(fun () ->
-                    Web_auth.recheck_owner t.token t.generation req)
-                  ~register:(fun (_ : Web_auth.owner Web_auth.request) ->
-                    register t ())
-                  replaying
+                  {
+                    token = t.token;
+                    generation = (fun () -> t.generation);
+                    request = req;
+                  }
+                  ~register:(register t) replaying
               with
               | Ok live -> Session.relay ~wake:ignore live
               | Error closing -> closing)))

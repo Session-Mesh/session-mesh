@@ -22,12 +22,38 @@ type env = {
   capped_port : int;  (** short timeouts, one connection at a time *)
 }
 
-(* The handler never reads the body, like the web server's handlers. *)
-let handler _connection _conn request _body =
-  Ws_http.respond ~status:`OK ("path=" ^ Http.Request.resource request ^ "\n")
+module Body_api = Ws_http.Body
+
+(* The paths the handler was called for, latest first. *)
+let invoked = ref []
+
+let starts_with prefix s =
+  String.length s >= String.length prefix
+  && String.sub s 0 (String.length prefix) = prefix
+
+(* [/read...] reads the body; [/drop...] drops its connection; any other
+   path ignores the body, like most of the web server's handlers. *)
+let handler connection _conn request body =
+  let path = Http.Request.resource request in
+  invoked := path :: !invoked;
+  if starts_with "/read" path then
+    let max =
+      if starts_with "/readbig" path then Some 1_000_000
+      else if starts_with "/readsmall" path then Some 10
+      else None
+    in
+    match Body_api.read ?max body with
+    | Ok s ->
+        Ws_http.respond ~status:`OK
+          (Printf.sprintf "path=%s len=%d\n" path (String.length s))
+    | Error _ -> Ws_http.respond ~status:`Internal_server_error ""
+  else if starts_with "/drop" path then (
+    Ws_http.Connection.drop connection;
+    Ws_http.respond ~status:`OK ("path=" ^ path ^ "\n"))
+  else Ws_http.respond ~status:`OK ("path=" ^ path ^ "\n")
 
 let max_drain = 64 * 1024
-let generous = { Ws_http.default_limits with max_drain }
+let generous = Ws_http.default_limits
 
 let short =
   {
@@ -35,6 +61,9 @@ let short =
     head_timeout = 0.6;
     keep_alive_timeout = 0.6;
     linger_timeout = 0.6;
+    body_timeout = 0.6;
+    max_body = 1024;
+    max_drain;
   }
 
 let serve ~sw ~net ~clock limits =
@@ -229,10 +258,8 @@ let test_refused env () =
       check outcome label refused (exchange env (bytes ^ third)))
     refusals
 
-(* A malformed chunked body: aiohttp answers 400 when its parser meets the
-   error before the request is dispatched; here the head is valid, so the
-   handler has answered when the body is skipped and found malformed. In
-   both, the connection ends and the request after it is never served. *)
+(* A malformed chunked body: the body is read before the handler runs, so,
+   as in aiohttp, 400 before any handler, and the end of the connection. *)
 let body_refusals =
   [
     ("chunk size not hex", post [ chunked ] "zz\r\n");
@@ -247,9 +274,7 @@ let body_refusals =
 let test_body_refused env () =
   List.iter
     (fun (label, bytes) ->
-      check outcome label
-        { (served [ "/first" ]) with ended = true }
-        (exchange env (bytes ^ third)))
+      check outcome label refused (exchange env (bytes ^ third)))
     body_refusals
 
 (* ---------------------------------------------------------------- bounds *)
@@ -292,8 +317,6 @@ let test_head_bounds env () =
              (List.init 120 (fun i ->
                   Printf.sprintf "X-%d: %s\r\n" i (String.make 8000 'a'))))))
 
-(* ---------------------------------------------------------------- timeouts *)
-
 let elapsed env f =
   let t0 = Eio.Time.now env.clock in
   let r = f () in
@@ -302,6 +325,384 @@ let elapsed env f =
 let expect_ended_within env label limit (o, dt) =
   check Alcotest.bool (label ^ ": ended") true o.ended;
   if dt > limit then Alcotest.failf "%s: ended after %.1f s" label dt
+
+(* ------------------------------------------------------- strict parsing *)
+
+(* Each case is followed by [GET /next]: aiohttp 3.14 (its C parser) answers
+   400 before any handler runs and ends the connection, so neither the
+   request nor [/next] is served, and nothing after the refusal is read as a
+   request. *)
+let next = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n"
+let te body = post [ chunked ] body
+let after_last trailer = te ("5\r\nxxxxx\r\n0\r\n" ^ trailer ^ "\r\n")
+
+let trailers n =
+  String.concat "" (List.init n (fun i -> Printf.sprintf "T-%d: v\r\n" i))
+
+(* Every case is run; the failure lists all the cases that differ. *)
+let check_all label cases expected run =
+  let wrong =
+    List.filter_map
+      (fun (case, bytes) ->
+        let got = run bytes in
+        if got = expected then None
+        else Some (Format.asprintf "  %s: %a" case pp_outcome got))
+      cases
+  in
+  if wrong <> [] then
+    Alcotest.failf "%s, expected %a:\n%s" label pp_outcome expected
+      (String.concat "\n" wrong)
+
+let strict_refusals =
+  [
+    (* trailers *)
+    ("trailer without colon", after_last "junk\r\n");
+    ("bare CR in a trailer", after_last "X: a\rb\r\n");
+    ("folded trailer", after_last "X: a\r\n b\r\n");
+    ("trailer starting with a blank", after_last " X: a\r\n");
+    ("NUL in a trailer", after_last "X: a\000b\r\n");
+    ("control in a trailer", after_last "X: a\001b\r\n");
+    ("DEL in a trailer", after_last "X: a\127b\r\n");
+    ("vertical tab in a trailer", after_last "X: a\011b\r\n");
+    ("trailer name not a token", after_last "X(: a\r\n");
+    ("trailer name with DEL", after_last "X\127: a\r\n");
+    ("blank before a trailer colon", after_last "X : a\r\n");
+    ("empty trailer name", after_last ": a\r\n");
+    ("Content-Length trailer", after_last "Content-Length: 5\r\n");
+    ("content-length trailer", after_last "content-length: 0\r\n");
+    ("Transfer-Encoding trailer", after_last "Transfer-Encoding: chunked\r\n");
+    ("Host trailer", after_last "Host: y\r\n");
+    ( "trailer line of 8191 bytes",
+      after_last ("X: " ^ String.make 8188 'a' ^ "\r\n") );
+    ( "head and trailer fields above max_headers",
+      post [ chunked ] ("5\r\nxxxxx\r\n0\r\n" ^ trailers 128 ^ "\r\n") );
+    ( "trailers after many head fields",
+      post
+        [ headers 10; chunked ]
+        ("5\r\nxxxxx\r\n0\r\n" ^ trailers 127 ^ "\r\n") );
+    ("no CRLF after the last chunk", te "5\r\nxxxxx\r\n0\r\n");
+    ("bare LF after the last chunk", te "5\r\nxxxxx\r\n0\r\n\n");
+    ("only CR after the last chunk", te "5\r\nxxxxx\r\n0\r\n\r");
+    (* chunk extensions *)
+    ("empty extension", te "5;\r\nxxxxx\r\n0\r\n\r\n");
+    ("bare CR in an extension", te "5;a\rb\r\nxxxxx\r\n0\r\n\r\n");
+    ("NUL in an extension", te "5;a\000b\r\nxxxxx\r\n0\r\n\r\n");
+    ("control in an extension", te "5;a\001b\r\nxxxxx\r\n0\r\n\r\n");
+    ("tab in an extension", te "5;a\tb\r\nxxxxx\r\n0\r\n\r\n");
+    ("blank after ;", te "5; a=b\r\nxxxxx\r\n0\r\n\r\n");
+    ("blank in an extension", te "5;a b\r\nxxxxx\r\n0\r\n\r\n");
+    ("blank after an extension", te "5;a \r\nxxxxx\r\n0\r\n\r\n");
+    ("two semicolons", te "5;;\r\nxxxxx\r\n0\r\n\r\n");
+    ("trailing semicolon", te "5;a;\r\nxxxxx\r\n0\r\n\r\n");
+    ("trailing semicolon after a value", te "5;a=b;\r\nxxxxx\r\n0\r\n\r\n");
+    ("two equal signs", te "5;a=b=c\r\nxxxxx\r\n0\r\n\r\n");
+    ("bytes after a quoted value", te "5;a=\"b\"c\r\nxxxxx\r\n0\r\n\r\n");
+    ("unterminated quoted value", te "5;a=\"b\r\nxxxxx\r\n0\r\n\r\n");
+    ("DEL in a quoted value", te "5;a=\"\127\"\r\nxxxxx\r\n0\r\n\r\n");
+    ("control after a backslash", te "5;a=\"\\\001\"\r\nxxxxx\r\n0\r\n\r\n");
+    ("comma in an extension", te "5;a,b\r\nxxxxx\r\n0\r\n\r\n");
+    ("high byte in a token value", te "5;a=\255\r\nxxxxx\r\n0\r\n\r\n");
+    ("tab after a chunk size", te "5\t\r\nxxxxx\r\n0\r\n\r\n");
+    ("empty extension on the last chunk", te "5\r\nxxxxx\r\n0;\r\n\r\n");
+    ("chunk size of 17 hex digits", te "10000000000000000\r\nxxxxx\r\n0\r\n\r\n");
+    (* request line *)
+    ("lower-case method", "get /a HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("method not a token", "G(T /a HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("unknown method", "FOO /a HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("unknown token method", "GETX /a HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("PRI", "PRI /a HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("RTSP method", "DESCRIBE /a HTTP/1.1\r\nHost: x\r\n\r\n");
+    ( "method of 40 characters",
+      String.make 40 'A' ^ " /a HTTP/1.1\r\nHost: x\r\n\r\n" );
+    ("empty target", "GET  HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("control in the target", "GET /a\001b HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("tab in the target", "GET /a\tb HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("bare CR in the target", "GET /a\rb HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("DEL in the target", "GET /a\127b HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("high byte in the target", "GET /a\255b HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("UTF-8 in the target", "GET /\195\169 HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("authority form", "GET x:80 HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("authority form with a path", "GET h:80/a HTTP/1.1\r\nHost: x\r\n\r\n");
+    ( "quote in an absolute host",
+      "GET http://h\"x/a HTTP/1.1\r\nHost: x\r\n\r\n" );
+    ("scheme with a digit", "GET 1h://x HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("scheme without //", "GET http:h HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("scheme without the first /", "GET http:x/a HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("empty scheme", "GET ://x HTTP/1.1\r\nHost: x\r\n\r\n");
+    (* Transfer-Encoding *)
+    ( "tab after chunked",
+      post [ "Transfer-Encoding: chunked\t\r\n" ] "0\r\n\r\n" );
+    ( "blank and tab after chunked",
+      post [ "Transfer-Encoding: chunked \t\r\n" ] "0\r\n\r\n" );
+    ( "tab after the last chunked",
+      post [ "Transfer-Encoding: gzip,chunked\t\r\n" ] "0\r\n\r\n" );
+    (* field values: measured before the trailing blanks are removed *)
+    ( "value of 8189 bytes and two blanks",
+      get ("X-A: " ^ String.make 8189 'a' ^ "  \r\n") );
+    ( "value of 8190 bytes and three blanks",
+      get ("X-A: " ^ String.make 8190 'a' ^ "   \r\n") );
+    (* field lines that cohttp alone accepts *)
+    ("bare LF inside a CRLF head", get "X-A: a\nX-B: b\r\n");
+    ("NUL in a value", get "X-A: a\000b\r\n");
+    ("DEL in a value", get "X-A: a\127b\r\n");
+    ("control in a value", get "X-A: a\031b\r\n");
+    ("folded value", get "X-A: a\r\n\tb\r\n");
+    ("name not a token", get "X(y): a\r\n");
+    ("name with @", get "X@y: a\r\n");
+    ( "33 empty lines before the request (stricter)",
+      String.concat "" (List.init 33 (fun _ -> "\r\n")) ^ get "" );
+  ]
+
+let test_strict_refusals env () =
+  check_all "refused" strict_refusals refused (fun bytes ->
+      exchange env (bytes ^ next))
+
+(* What aiohttp accepts around those refusals, served with [/next]. *)
+let strict_accepted =
+  [
+    ("trailer with an underscore", after_last "X_Y: a\r\n");
+    ("tab in a trailer", after_last "X: a\tb\r\n");
+    ("high byte in a trailer", after_last "X: \255b\r\n");
+    ("Connection trailer", after_last "Connection: x\r\n");
+    ("empty trailer value", after_last "X:\r\n");
+    ( "trailer line of 8190 bytes",
+      after_last ("X: " ^ String.make 8187 'a' ^ "\r\n") );
+    ( "head and trailer fields at max_headers",
+      post [ chunked ] ("5\r\nxxxxx\r\n0\r\n" ^ trailers 126 ^ "\r\n") );
+    ("extension name", te "5;a\r\nxxxxx\r\n0\r\n\r\n");
+    ("extensions", te "5;a=b;c=d;e\r\nxxxxx\r\n0\r\n\r\n");
+    ("empty extension value", te "5;a=\r\nxxxxx\r\n0\r\n\r\n");
+    ("empty extension name", te "5;=b\r\nxxxxx\r\n0\r\n\r\n");
+    ("quoted extension value", te "5;a=\"b c\\\"\t\255\"\r\nxxxxx\r\n0\r\n\r\n");
+    ("extension on the last chunk", te "5\r\nxxxxx\r\n0;a=b\r\n\r\n");
+    ( "chunk size with leading zeros",
+      te "0000000000000000000000000000005\r\nxxxxx\r\n0\r\n\r\n" );
+    ( "blank after chunked",
+      post [ "Transfer-Encoding: chunked \r\n" ] "0\r\n\r\n" );
+    ( "tab before chunked",
+      post [ "Transfer-Encoding: gzip,\tchunked\r\n" ] "0\r\n\r\n" );
+    ( "value of 8188 bytes and two blanks",
+      post [ "X-A: " ^ String.make 8188 'a' ^ "  \r\n" ] "" );
+    ( "value of 8190 bytes after blanks",
+      post [ "X-A:      " ^ String.make 8190 'a' ^ "\r\n" ] "" );
+    ("PROPFIND", "PROPFIND /first HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("M-SEARCH", "M-SEARCH /first HTTP/1.1\r\nHost: x\r\n\r\n");
+    ("QUERY", "QUERY /first HTTP/1.1\r\nHost: x\r\n\r\n");
+    ( "32 empty lines before the request",
+      String.concat "" (List.init 32 (fun _ -> "\r\n")) ^ post [] "" );
+  ]
+
+let test_strict_accepted env () =
+  check_all "accepted" strict_accepted
+    (served [ "/first"; "/next" ])
+    (fun bytes -> exchange env (bytes ^ next));
+  check outcome "printable bytes in the path"
+    (served [ "/a\"<{|}>\\^`#"; "/next" ])
+    (exchange env ("GET /a\"<{|}>\\^`# HTTP/1.1\r\nHost: x\r\n\r\n" ^ next));
+  check outcome "asterisk"
+    (served [ "*"; "/next" ])
+    (exchange env ("OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n" ^ next));
+  check outcome "absolute form"
+    (served [ "http://u@h:80/a?b"; "/next" ])
+    (exchange env ("GET http://u@h:80/a?b HTTP/1.1\r\nHost: x\r\n\r\n" ^ next))
+
+(* aiohttp answers CONNECT with 404 (or never, for some targets); the server
+   has no CONNECT route, so it is refused (stricter). *)
+let test_connect env () =
+  check outcome "CONNECT" refused
+    (exchange env ("CONNECT x:80 HTTP/1.1\r\nHost: x\r\n\r\n" ^ next));
+  check outcome "CONNECT, origin form" refused
+    (exchange env ("CONNECT /a HTTP/1.1\r\nHost: x\r\n\r\n" ^ next))
+
+(* ---------------------------------------------------------------- Expect *)
+
+let expect value body =
+  post [ "Content-Length: 5\r\n"; "Expect: " ^ value ^ "\r\n" ] body
+
+(* aiohttp, before the handler: in HTTP/1.1, the first Expect field, its
+   leading blanks removed, is ignored when empty, answered with 100 Continue
+   when [100-continue] (any case), and with 417 otherwise; after a 417 the
+   body is skipped and the connection goes on. *)
+let test_expect env () =
+  let continued =
+    {
+      statuses = [ 100; 200; 200 ];
+      paths = [ "/first"; "/next" ];
+      ended = false;
+    }
+  in
+  let failed =
+    { statuses = [ 417; 200 ]; paths = [ "/next" ]; ended = false }
+  in
+  check outcome "100-continue" continued
+    (exchange env (expect "100-continue" "xxxxx" ^ next));
+  check outcome "100-Continue" continued
+    (exchange env (expect "100-CONTINUE" "xxxxx" ^ next));
+  check outcome "leading blanks" continued
+    (exchange env (expect " \t100-continue" "xxxxx" ^ next));
+  check outcome "trailing blank" failed
+    (exchange env (expect "100-continue " "xxxxx" ^ next));
+  check outcome "trailing tab" failed
+    (exchange env (expect "100-continue\t" "xxxxx" ^ next));
+  check outcome "unknown" failed (exchange env (expect "foo" "xxxxx" ^ next));
+  check outcome "list" failed
+    (exchange env (expect "100-continue, foo" "xxxxx" ^ next));
+  check outcome "empty"
+    (served [ "/first"; "/next" ])
+    (exchange env (expect " " "xxxxx" ^ next));
+  check outcome "first field only" failed
+    (exchange env
+       (post [ "Expect: foo\r\n"; "Expect: 100-continue\r\n" ] "" ^ next));
+  check outcome "first field empty"
+    (served [ "/first"; "/next" ])
+    (exchange env (post [ "Expect: \r\n"; "Expect: foo\r\n" ] "" ^ next));
+  check outcome "unknown, large body" failed
+    (exchange env
+       (post
+          [ "Content-Length: 100000\r\n"; "Expect: foo\r\n" ]
+          (String.make 100000 'x')
+       ^ next));
+  check outcome "HTTP/1.0"
+    (served [ "/first"; "/next" ])
+    (exchange env
+       ("POST /first HTTP/1.0\r\n\
+         Host: x\r\n\
+         Connection: keep-alive\r\n\
+         Content-Length: 5\r\n\
+         Expect: foo\r\n\
+         \r\n\
+         xxxxx" ^ next))
+
+(* ------------------------------------------------------------------ body *)
+
+let read_post ?(path = "/read") headers body =
+  "POST " ^ path ^ " HTTP/1.1\r\nHost: x\r\n" ^ String.concat "" headers
+  ^ "\r\n" ^ body
+
+(* A handler reads at most max_body bytes (aiohttp's client_max_size): beyond
+   it, 413, then the rest of the body is skipped and the connection goes on,
+   as in aiohttp. *)
+let test_body_read env () =
+  let mib = 1024 * 1024 in
+  let fixed n =
+    read_post [ Printf.sprintf "Content-Length: %d\r\n" n ] (String.make n 'x')
+    ^ next
+  in
+  check outcome "1 MiB"
+    (served [ Printf.sprintf "/read len=%d" mib; "/next" ])
+    (exchange env ~quiet:1.0 (fixed mib));
+  let too_large =
+    { statuses = [ 413; 200 ]; paths = [ "/next" ]; ended = false }
+  in
+  check outcome "1 MiB + 1" too_large
+    (exchange env ~quiet:1.0 (fixed (mib + 1)));
+  check outcome "2 MB" too_large (exchange env ~quiet:1.0 (fixed 2_000_000));
+  check outcome "chunked 1 MiB + 1" too_large
+    (exchange env ~quiet:1.0
+       (read_post [ chunked ]
+          (Printf.sprintf "%x\r\n%s\r\n0\r\n\r\n" (mib + 1)
+             (String.make (mib + 1) 'x'))
+       ^ next));
+  check outcome "malformed chunked body read" refused
+    (exchange env (read_post [ chunked ] "5\r\nxxxxxyy\r\n0\r\n\r\n" ^ next));
+  check outcome "malformed chunked body not read" refused
+    (exchange env (post [ chunked ] "5\r\nxxxxxyy\r\n0\r\n\r\n" ^ next))
+
+(* A body sent slowly or not at all ends the connection within body_timeout,
+   without a response (aiohttp waits without a bound). *)
+let test_body_timeout env () =
+  let o, dt =
+    elapsed env (fun () ->
+        exchange env ~port:on_short ~quiet:3.0
+          (post [ "Content-Length: 10\r\n" ] "ab"))
+  in
+  expect_ended_within env "body never completed" 1.5 (o, dt);
+  check Alcotest.(list int) "no response" [] o.statuses;
+  let o, dt =
+    elapsed env (fun () ->
+        Eio.Switch.run @@ fun sw ->
+        let flow =
+          Eio.Net.connect ~sw env.net
+            (`Tcp (Eio.Net.Ipaddr.V4.loopback, env.short_port))
+        in
+        Eio.Flow.copy_string (post [ "Content-Length: 100\r\n" ] "") flow;
+        let rec drip n =
+          if n > 0 then
+            match Eio.Flow.copy_string "x" flow with
+            | () ->
+                Eio.Time.sleep env.clock 0.2;
+                drip (n - 1)
+            | exception Eio.Io _ -> ()
+        in
+        drip 15;
+        read_all env flow ~quiet:3.0)
+  in
+  expect_ended_within env "dripped body" 1.5 (o, dt);
+  check Alcotest.(list int) "no response to the dripped body" [] o.statuses
+
+(* A handler may read beyond max_body with a larger [max]: what was not read
+   before it is due within body_timeout too. *)
+let test_body_read_beyond env () =
+  check outcome "5000 bytes, max_body 1024"
+    (served [ "/readbig len=5000"; "/next" ])
+    (exchange env ~port:on_short
+       (read_post ~path:"/readbig"
+          [ "Content-Length: 5000\r\n" ]
+          (String.make 5000 'x')
+       ^ next));
+  let o, dt =
+    elapsed env (fun () ->
+        exchange env ~port:on_short ~quiet:3.0
+          (read_post ~path:"/readbig"
+             [ "Content-Length: 100000\r\n" ]
+             (String.make 2000 'x')))
+  in
+  expect_ended_within env "rest never sent" 1.5 (o, dt);
+  check Alcotest.(list int) "no response" [] o.statuses
+
+(* A handler's [max] below what was read before it: 413. A chunked body
+   malformed beyond max_body, found by the handler's read: 400 and the end of
+   the connection, whatever the handler answers. *)
+let test_body_read_errors env () =
+  check outcome "11 bytes, max 10"
+    { statuses = [ 413; 200 ]; paths = [ "/next" ]; ended = false }
+    (exchange env
+       (read_post ~path:"/readsmall"
+          [ "Content-Length: 11\r\n" ]
+          (String.make 11 'x')
+       ^ next));
+  check outcome "10 bytes, max 10"
+    (served [ "/readsmall len=10"; "/next" ])
+    (exchange env
+       (read_post ~path:"/readsmall"
+          [ "Content-Length: 10\r\n" ]
+          (String.make 10 'x')
+       ^ next));
+  check outcome "malformed after max_body" refused
+    (exchange env ~port:on_short
+       (read_post ~path:"/readbig" [ chunked ]
+          (Printf.sprintf "7d0\r\n%s\r\nzz\r\n" (String.make 2000 'x'))
+       ^ next))
+
+(* ----------------------------------------------------------- connection *)
+
+(* A handler that drops its connection: [/next], already buffered, is never
+   given to the handler. *)
+let test_dropped env () =
+  invoked := [];
+  ignore (exchange env ("GET /drop HTTP/1.1\r\nHost: x\r\n\r\n" ^ next));
+  check Alcotest.(list string) "handler calls" [ "/drop" ] !invoked
+
+(* After a request that is not keep-alive, the connection ends. *)
+let test_not_keep_alive env () =
+  check outcome "Connection: close"
+    { (served [ "/h" ]) with ended = true }
+    (exchange env ~quiet:2.0 (get "Connection: close\r\n"));
+  check outcome "HTTP/1.0"
+    { (served [ "/h" ]) with ended = true }
+    (exchange env ~quiet:2.0 "GET /h HTTP/1.0\r\n\r\n")
+
+(* ---------------------------------------------------------------- timeouts *)
 
 (* aiohttp keeps both open (more than 20 s measured); the OCaml server ends
    them after head_timeout (stricter). *)
@@ -347,27 +748,30 @@ let test_keep_alive_timeout env () =
   expect_ended_within env "idle after a response" 2.0 (o, dt);
   check Alcotest.(list string) "served" [ "/h" ] o.paths
 
-(* An unread body of max_drain bytes is skipped; one more byte and the
-   connection ends after the answer instead (aiohttp reads any size for up to
-   10 s). *)
+(* Before the handler, max_body + 1 bytes of the body are read; after its
+   response, at most max_drain more are skipped. One more byte and the
+   connection ends after the response instead (aiohttp reads any size for up
+   to 10 s). *)
 let test_drain_bound env () =
   let body n =
     post [ Printf.sprintf "Content-Length: %d\r\n" n ] (String.make n 'a')
     ^ third
   in
-  check outcome "max_drain bytes"
+  let skippable = short.max_body + 1 + max_drain in
+  check outcome "max_body + 1 + max_drain bytes"
     (served [ "/first"; "/third" ])
-    (exchange env (body max_drain));
-  check outcome "max_drain + 1 bytes"
+    (exchange env ~port:on_short (body skippable));
+  check outcome "one byte more"
     { (served [ "/first" ]) with ended = true }
-    (exchange env ~quiet:3.0 (body (max_drain + 1)))
+    (exchange env ~port:on_short ~quiet:3.0 (body (skippable + 1)))
 
-(* A body that does not come: answered, then ended after linger_timeout. *)
+(* A body larger than max_body that stops coming: answered, then ended after
+   linger_timeout. *)
 let test_drain_timeout env () =
   let o, dt =
     elapsed env (fun () ->
         exchange env ~port:on_short ~quiet:3.0
-          (post [ "Content-Length: 10\r\n" ] "ab"))
+          (post [ "Content-Length: 100000\r\n" ] (String.make 2000 'a')))
   in
   expect_ended_within env "body never completed" 2.5 (o, dt);
   check Alcotest.(list string) "served" [ "/first" ] o.paths
@@ -390,13 +794,32 @@ let test_connection_cap env () =
     Alcotest.(list string)
     "second served" [ "/h" ] (read_all env second ~quiet:1.0).paths
 
+(* With max_connections = 1: a connection its handler dropped frees its
+   place, though its response could not be written. *)
+let test_dropped_frees env () =
+  invoked := [];
+  Eio.Switch.run @@ fun sw ->
+  (* the first client stays connected and never closes its side *)
+  let first =
+    Eio.Net.connect ~sw env.net
+      (`Tcp (Eio.Net.Ipaddr.V4.loopback, env.capped_port))
+  in
+  Eio.Flow.copy_string ("GET /drop HTTP/1.1\r\nHost: x\r\n\r\n" ^ next) first;
+  check Alcotest.bool "dropped" true (read_all env first ~quiet:1.0).ended;
+  check outcome "next connection served" (served [ "/h" ])
+    (exchange env ~port:(fun env -> env.capped_port) (get ""));
+  check Alcotest.(list string) "handler calls" [ "/h"; "/drop" ] !invoked
+
 let test_default_limits () =
   let d = Ws_http.default_limits in
   check Alcotest.int "max_connections" 256 d.max_connections;
   check Alcotest.int "max_headers" 128 d.max_headers;
   check Alcotest.int "max_field" 8190 d.max_field;
   check Alcotest.(float 0.) "keep_alive_timeout" 75. d.keep_alive_timeout;
-  check Alcotest.(float 0.) "linger_timeout" 10. d.linger_timeout
+  check Alcotest.(float 0.) "linger_timeout" 10. d.linger_timeout;
+  check Alcotest.(float 0.) "body_timeout" 30. d.body_timeout;
+  check Alcotest.int "max_body" (1024 * 1024) d.max_body;
+  check Alcotest.int "max_drain" (1024 * 1024) d.max_drain
 
 let () =
   Eio_main.run @@ fun stdenv ->
@@ -421,6 +844,24 @@ let () =
           case "refused framings" test_refused;
           case "malformed chunked bodies" test_body_refused;
         ] );
+      ( "strict",
+        [
+          case "refusals" test_strict_refusals;
+          case "accepted" test_strict_accepted;
+          case "CONNECT" test_connect;
+          case "Expect" test_expect;
+        ] );
+      ( "body",
+        [
+          case "read bound" test_body_read;
+          case "timeout" test_body_timeout;
+          case "read beyond max_body" test_body_read_beyond;
+          case "read errors" test_body_read_errors;
+        ] );
+      ( "connection",
+        [
+          case "dropped" test_dropped; case "not keep-alive" test_not_keep_alive;
+        ] );
       ("head", [ case "bounds" test_head_bounds ]);
       ( "timeouts",
         [
@@ -430,6 +871,7 @@ let () =
           case "drain bound" test_drain_bound;
           case "drain timeout" test_drain_timeout;
           case "connection cap" test_connection_cap;
+          case "dropped frees its place" test_dropped_frees;
           Alcotest.test_case "default limits" `Quick test_default_limits;
         ] );
     ]

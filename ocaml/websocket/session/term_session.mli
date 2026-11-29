@@ -22,8 +22,9 @@
     attachment is released by every path ({!release} before the 101, {!app}
     after it).
 
-    The authentication itself is the caller's: {!admit} takes its re-check and
-    its registration as functions, and calls them together. *)
+    The authentication itself is the caller's: {!Make} takes its re-check as an
+    {!ADMISSION}, whose proof only that re-check makes, and {!admit} takes the
+    registration, which needs the proof. *)
 
 module type PTY = sig
   type conn
@@ -57,7 +58,22 @@ type revocation =
   | Logout  (** logout-all: 1008 ["logout"] *)
   | Restart  (** the server stops ([close_sockets]): 1012 ["restart"] *)
 
-module Make (Pty : PTY) : sig
+(** The re-check of the authentication after the 101. *)
+module type ADMISSION = sig
+  type credential
+  (** What the re-check reads, given to {!Make.admit}. *)
+
+  type proof
+  (** That the re-check passed. Abstract in an implementation whose [recheck] is
+      its only constructor (the front server's is [Web_auth.Owner_admission]):
+      then the registration given to {!Make.admit}, which takes a [proof], can
+      only run after a re-check that passed. *)
+
+  val recheck : credential -> (proof, [ `Revoked ]) result
+  (** Does not yield. *)
+end
+
+module Make (Pty : PTY) (Admission : ADMISSION) : sig
   type attaching
   type attached
   type replaying
@@ -98,23 +114,23 @@ module Make (Pty : PTY) : sig
       terminal specific. *)
 
   val admit :
-    recheck:(unit -> ('proof, [ `Revoked ]) result) ->
-    register:('proof -> revocation Eio.Promise.t * (unit -> unit)) ->
+    Admission.credential ->
+    register:(Admission.proof -> revocation Eio.Promise.t * (unit -> unit)) ->
     replaying t ->
     (live t, closing t) result
-  (** [recheck ()], then, on [Ok proof], [register proof], with nothing that
-      yields between them in [admit]: a logout-all cannot fall between the
-      re-check and the registration, so it either refused the re-check or
-      finds the socket registered. [Error `Revoked] closes with 1008
-      ["logout"] without registering. [register] gives the promise the server
-      resolves to end the socket and the function that unregisters.
-      {pre neither [recheck] nor [register] yields. The front server passes
-      as [recheck] its owner check on the upgrade request against the
-      current cookie generation and master token (as [auth_mw] did before the
-      101); the proof it returns is what [register] needs, so the socket
-      cannot be registered without it.}
-      Only the authentication itself is the caller's: the type does not
-      prove that [recheck] performs the server's check. *)
+  (** [Admission.recheck credential], then, on [Ok proof], [register proof],
+      with nothing that yields between them: a logout-all cannot fall between
+      the re-check and the registration, so it either refused the re-check or
+      finds the socket registered. [admit] calls the re-check itself, so the
+      proof [register] gets is the one made at that moment, never one kept
+      from before an await. [Error `Revoked] closes with 1008 ["logout"]
+      without registering. [register] gives the promise the server resolves
+      to end the socket and the function that unregisters.
+      {pre [register] does not yield.}
+      Only the authentication itself is the implementation's: the types do
+      not prove that [Admission.recheck] performs the server's check, nor
+      that [credential] reads the current cookie generation (the front
+      server's reads it through a function, when the re-check runs). *)
 
   val relay : wake:(unit -> unit) -> live t -> closing t
   (** The preamble ({!Term_attach.preamble}), then both directions until the
