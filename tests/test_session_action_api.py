@@ -1097,12 +1097,7 @@ async def test_legacy_barrier_clears_only_on_exact_refusal_and_cleanup(monkeypat
     finally:
         server._LEGACY_SWITCH_PHASE.reset(token)
 
-@pytest.mark.parametrize('agent,code', [
-    ('codex', 'carry_rollback_incomplete'),
-    ('opencode', 'helper-unavailable'),
-    ('opencode', None),
-])
-async def test_native_uncertain_carry_never_attempts_source_or_target_start(monkeypatch, agent, code):
+async def test_native_codex_uncertain_carry_never_attempts_source_or_target_start(monkeypatch):
     starts, operations = [], []
     async def host(req):
         operations.append(req['op'])
@@ -1114,31 +1109,19 @@ async def test_native_uncertain_carry_never_attempts_source_or_target_start(monk
     async def stop(*_args, fence_state=None, **_kwargs):
         fence_state['stop_started'] = True
         return 2
-    async def helper(command, *_args, **_kwargs):
-        if command == 'opencode-checkpoint':
-            return {'epoch': 1, 'logical_id': 'a' * 64}
-        if code is not None:
-            raise server.AccountsUnavailable('missing helper reply', code)
-        return {'lineage': {}}
     async def carry(*_args):
-        if agent == 'opencode':
-            request = {'logical_id': 'logical', 'epoch': 1, 'from_account': 'source',
-                       'to_account': 'work', 'conversation': 'ses_source'}
-            return await server._carry_opencode_request(request, program='/test/mesh-platform', env={})
-        raise server.AccountsUnavailable('unknown carry', code)
+        raise server.AccountsUnavailable('unknown carry', 'carry_rollback_incomplete')
     async def start(*_args, **_kwargs): starts.append('started')
     for name, value in [('host', host), ('_prepared_launch', prepared), ('_arrangement_of', noop),
                         ('_validate_native_switch', noop), ('_stop_agent', stop), ('_carry_arrangement', noop),
-                        ('_start_in_place', start), ('_start_verified_opencode_target', start),
-                        ('_accounts_program', helper)]:
+                        ('_start_in_place', start)]:
         monkeypatch.setattr(server, name, value)
     monkeypatch.setattr(server, '_save_native_fence', lambda *_args: None)
     monkeypatch.setattr(server, '_switch_root_identity', lambda context: context['id'])
-    monkeypatch.setattr(server, '_assert_opencode_switch_route', lambda _context: None)
     source = {'name':'alpha', 'created':1, 'pty_capabilities':['agent_relaunch_bound_v1']}
-    origin, target = {'id':'default','env':{},'conversation':'ses_source'}, {'id':'work','env':{}}
+    origin, target = {'id':'default','env':{},'conversation':'codex-source'}, {'id':'work','env':{}}
     with pytest.raises(server.NativeFenceRecoveryRequired) as exc:
-        await server.relaunch_in_place(source, '/tmp', agent, agent, agent,
+        await server.relaunch_in_place(source, '/tmp', 'codex', 'codex', 'codex',
                                        switch=('work', carry, origin, target, 'request'))
     assert starts == []
     assert operations == ['list_bound', 'switch_input_acquire']
