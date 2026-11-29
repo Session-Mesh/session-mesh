@@ -55,6 +55,8 @@ type error =
   | Other_runner_version of string
   | Conflict of conflict
   | Os_error of string
+  | Symlink_loop of string
+  | Symlinks_too_deep
 
 let env_name = "MESH_LAUNCH_SETTINGS"
 let max_bytes = 16 * 1024
@@ -67,7 +69,7 @@ let options_max_tokens = 32
 let options_max_token = 512
 let recent_max = 8
 
-(* Unicode, as Python 3.14 (Unicode 16.0) sees it *)
+(* Unicode, as Python 3.12 (Unicode 15.0.0) sees it *)
 
 let decode_utf8 s =
   let n = String.length s in
@@ -93,10 +95,14 @@ let prefix n s =
     (code_points s);
   Buffer.contents b
 
+(* A code point Uucp dates after 15.0 is unassigned for Python 3.12 (15.1
+   included). U+1171E is the one code point assigned in 15.0 whose category
+   changed since (Mn, Mc from 16.0). *)
 let category u : Uucp.Gc.t =
   match Uucp.Age.age u with
-  | `Version (major, minor) when major > 16 || (major = 16 && minor > 0) -> `Cn
+  | `Version (major, minor) when major > 15 || (major = 15 && minor > 0) -> `Cn
   | `Unassigned -> `Cn
+  | `Version _ when Uchar.to_int u = 0x1171E -> `Mn
   | `Version _ -> Uucp.Gc.general_category u
 
 let hidden u =
@@ -121,22 +127,39 @@ let python_repr s =
   in
   let b = Buffer.create (String.length s + 2) in
   Buffer.add_char b quote;
+  (* A byte that is not UTF-8 is the lone surrogate U+DCxx Python's
+     surrogateescape decodes a file name to; it is never printable. *)
+  let n = String.length s in
+  let rec items i acc =
+    if i >= n then List.rev acc
+    else
+      let d = String.get_utf_8_uchar s i in
+      if Uchar.utf_decode_is_valid d then
+        items
+          (i + Uchar.utf_decode_length d)
+          (`U (Uchar.utf_decode_uchar d) :: acc)
+      else items (i + 1) (`Byte (Char.code s.[i]) :: acc)
+  in
   List.iter
-    (fun u ->
-      let c = Uchar.to_int u in
-      if c = Char.code quote || c = 0x5C then (
-        Buffer.add_char b '\\';
-        Buffer.add_char b (Char.chr c))
-      else if c = 0x09 then Buffer.add_string b "\\t"
-      else if c = 0x0A then Buffer.add_string b "\\n"
-      else if c = 0x0D then Buffer.add_string b "\\r"
-      else if c < 0x20 || c = 0x7F then
-        Buffer.add_string b (Printf.sprintf "\\x%02x" c)
-      else if c < 0x7F || printable u then Buffer.add_utf_8_uchar b u
-      else if c <= 0xFF then Buffer.add_string b (Printf.sprintf "\\x%02x" c)
-      else if c <= 0xFFFF then Buffer.add_string b (Printf.sprintf "\\u%04x" c)
-      else Buffer.add_string b (Printf.sprintf "\\U%08x" c))
-    (code_points s);
+    (function
+      | `Byte c -> Buffer.add_string b (Printf.sprintf "\\udc%02x" c)
+      | `U u ->
+          let c = Uchar.to_int u in
+          if c = Char.code quote || c = 0x5C then (
+            Buffer.add_char b '\\';
+            Buffer.add_char b (Char.chr c))
+          else if c = 0x09 then Buffer.add_string b "\\t"
+          else if c = 0x0A then Buffer.add_string b "\\n"
+          else if c = 0x0D then Buffer.add_string b "\\r"
+          else if c < 0x20 || c = 0x7F then
+            Buffer.add_string b (Printf.sprintf "\\x%02x" c)
+          else if c < 0x7F || printable u then Buffer.add_utf_8_uchar b u
+          else if c <= 0xFF then
+            Buffer.add_string b (Printf.sprintf "\\x%02x" c)
+          else if c <= 0xFFFF then
+            Buffer.add_string b (Printf.sprintf "\\u%04x" c)
+          else Buffer.add_string b (Printf.sprintf "\\U%08x" c))
+    (items 0 []);
   Buffer.add_char b quote;
   Buffer.contents b
 
@@ -232,6 +255,8 @@ let message = function
       "the settings file was edited outside Mesh; restart the server to apply \
        it"
   | Os_error text -> text
+  | Symlink_loop path -> "Symlink loop from " ^ python_repr path
+  | Symlinks_too_deep -> "maximum recursion depth exceeded"
 
 let ( let* ) = Result.bind
 let invalid i = Error (Invalid i)
@@ -289,72 +314,136 @@ let abspath s =
 let unix_message e arg =
   Printf.sprintf "[%s] %s: %s" (Unix.error_message e) arg arg
 
-type item = Name of string | Resolved of string
+(* posixpath.join of two paths, and posixpath.split *)
+let join a b =
+  if String.starts_with ~prefix:"/" b then b
+  else if a = "" || String.ends_with ~suffix:"/" a then a ^ b
+  else a ^ "/" ^ b
+
+let split p =
+  let i = match String.rindex_opt p '/' with Some i -> i + 1 | None -> 0 in
+  let head = String.sub p 0 i and tail = String.sub p i (String.length p - i) in
+  let all_slashes = String.for_all (fun c -> c = '/') head in
+  let head =
+    if head <> "" && not all_slashes then (
+      let j = ref (String.length head) in
+      while !j > 0 && head.[!j - 1] = '/' do
+        decr j
+      done;
+      String.sub head 0 !j)
+    else head
+  in
+  (head, tail)
+
+(* An OSError of posixpath.realpath: its errno and file name. *)
+exception Os of Unix.error * string
+
+(* os.lstat and the others raise ValueError on a NUL byte. *)
+exception Nul
+
+(* _joinrealpath recurses once per nested symbolic link, and Python 3.12
+   raises RecursionError (a RuntimeError) a little under 1000 levels; the
+   exact depth depends on the caller's stack, so this refuses from 900. *)
+exception Too_deep
+
+let max_link_depth = 900
+
+(* posixpath._joinrealpath of Python 3.12, recursion and all: (path, ok),
+   where [ok = false] when a loop was met (not strict) and the rest of the
+   path is appended unresolved. *)
+let rec join_real ?(depth = 0) ~strict seen path rest =
+  let path, rest =
+    if String.starts_with ~prefix:"/" rest then
+      ("/", String.sub rest 1 (String.length rest - 1))
+    else (path, rest)
+  in
+  let rec go path rest =
+    if rest = "" then (path, true)
+    else
+      let name, rest =
+        match String.index_opt rest '/' with
+        | Some i ->
+            ( String.sub rest 0 i,
+              String.sub rest (i + 1) (String.length rest - i - 1) )
+        | None -> (rest, "")
+      in
+      if name = "" || name = "." then go path rest
+      else if name = ".." then
+        let path =
+          if path = "" then ".."
+          else
+            let head, tail = split path in
+            if tail = ".." then join (join head "..") ".." else head
+        in
+        go path rest
+      else
+        let newpath = join path name in
+        if String.contains newpath '\000' then raise Nul;
+        let is_link =
+          match Unix.lstat newpath with
+          | st -> st.Unix.st_kind = Unix.S_LNK
+          | exception Unix.Unix_error (e, _, _) ->
+              if strict then raise (Os (e, newpath)) else false
+        in
+        if not is_link then go newpath rest
+        else
+          match Hashtbl.find_opt seen newpath with
+          | Some (Some cached) -> go cached rest
+          | Some None ->
+              if strict then
+                (* os.stat(newpath): ELOOP *)
+                match Unix.stat newpath with
+                | _ -> raise (Os (Unix.ELOOP, newpath))
+                | exception Unix.Unix_error (e, _, _) -> raise (Os (e, newpath))
+              else (join newpath rest, false)
+          | None ->
+              Hashtbl.replace seen newpath None;
+              let target =
+                try Unix.readlink newpath
+                with Unix.Unix_error (e, _, _) -> raise (Os (e, newpath))
+              in
+              if depth >= max_link_depth then raise Too_deep;
+              let resolved, ok =
+                join_real ~depth:(depth + 1) ~strict seen path target
+              in
+              if not ok then (join resolved rest, false)
+              else (
+                Hashtbl.replace seen newpath (Some resolved);
+                go resolved rest)
+  in
+  go path rest
+
+let realpath_os ~strict filename =
+  if String.contains filename '\000' then raise Nul;
+  let path, _ = join_real ~strict (Hashtbl.create 8) "" filename in
+  abspath path
 
 let realpath ~strict filename =
-  let seen = Hashtbl.create 8 in
-  let exception Os of string in
-  let rec loop rest part_count path =
-    if part_count = 0 then path
-    else
-      match rest with
-      | [] -> path
-      | Resolved link :: rest ->
-          Hashtbl.replace seen link (Some path);
-          loop rest part_count path
-      | Name name :: rest -> (
-          let part_count = part_count - 1 in
-          if name = "" || name = "." then loop rest part_count path
-          else if name = ".." then
-            let i = String.rindex path '/' in
-            loop rest part_count (if i = 0 then "/" else String.sub path 0 i)
-          else
-            let newpath =
-              if path = "/" then path ^ name else path ^ "/" ^ name
-            in
-            let step =
-              try
-                let st = Unix.lstat newpath in
-                if st.Unix.st_kind <> Unix.S_LNK then (
-                  if strict && part_count > 0 && st.Unix.st_kind <> Unix.S_DIR
-                  then raise (Os (unix_message Unix.ENOTDIR newpath));
-                  `Continue newpath)
-                else
-                  match Hashtbl.find_opt seen newpath with
-                  | Some (Some cached) -> `Continue cached
-                  | Some None ->
-                      if strict then
-                        raise (Os (unix_message Unix.ELOOP newpath));
-                      `Continue newpath
-                  | None -> `Link (Unix.readlink newpath)
-              with Unix.Unix_error (e, _, _) ->
-                if strict then raise (Os (unix_message e newpath))
-                else `Continue newpath
-            in
-            match step with
-            | `Continue p -> loop rest part_count p
-            | `Link target ->
-                let path =
-                  if String.starts_with ~prefix:"/" target then "/" else path
-                in
-                Hashtbl.replace seen newpath None;
-                let parts = String.split_on_char '/' target in
-                loop
-                  (List.map (fun p -> Name p) parts @ (Resolved newpath :: rest))
-                  (part_count + List.length parts)
-                  path)
-  in
-  try
-    if String.contains filename '\000' then raise (Os "embedded null byte");
-    let parts = String.split_on_char '/' filename in
-    let start =
-      if String.starts_with ~prefix:"/" filename then "/" else Sys.getcwd ()
-    in
-    Ok (loop (List.map (fun p -> Name p) parts) (List.length parts) start)
-  with Os m -> Error m
+  match realpath_os ~strict filename with
+  | p -> Ok p
+  | exception Os (e, name) -> Error (unix_message e name)
+  | exception Nul -> Error "embedded null byte"
+  | exception Too_deep -> Error "maximum recursion depth exceeded"
 
-(* Path.resolve(strict=...) of a pathlib path *)
-let resolve ~strict s = realpath ~strict (pathlib s)
+(* [Runtime]: a RuntimeError, which launchsettings.py never catches. *)
+type resolve_error = Resolve_os of string | Resolve_nul | Runtime of error
+
+(* Path(s).resolve(strict=...) of Python 3.12: a loop is a RuntimeError, also
+   when not strict (the stat of the result). *)
+let resolve ~strict s =
+  match realpath_os ~strict (pathlib s) with
+  | exception Os (Unix.ELOOP, name) -> Error (Runtime (Symlink_loop name))
+  | exception Too_deep -> Error (Runtime Symlinks_too_deep)
+  | exception Os (e, name) -> Error (Resolve_os (unix_message e name))
+  | exception Nul -> Error Resolve_nul
+  | p -> (
+      let p = pathlib p in
+      if strict then Ok p
+      else
+        match Unix.stat p with
+        | exception Unix.Unix_error (Unix.ELOOP, _, _) ->
+            Error (Runtime (Symlink_loop p))
+        | _ | (exception Unix.Unix_error _) -> Ok p)
 
 let inside path parent =
   path = parent
@@ -404,22 +493,29 @@ let roots_of = roots
 let resolved_home home =
   match resolve ~strict:true home with
   | Ok h -> Ok h
-  | Error m -> Error (Os_error m)
+  | Error (Runtime e) -> Error e
+  | Error (Resolve_os m) -> Error (Os_error m)
+  | Error Resolve_nul -> Error (Os_error "embedded null byte")
 
+(* _root: a loop is not one of its refusals (Python 3.12 lets the
+   RuntimeError through). *)
 let check_root value ~home =
   match value with
   | J.String s when s <> "" && length s <= max_path -> (
       let path = pathlib s in
-      if not (String.starts_with ~prefix:"/" path) then Error Root_not_absolute
+      if not (String.starts_with ~prefix:"/" path) then
+        Error (`Root Root_not_absolute)
       else
-        match realpath ~strict:true path with
-        | Error _ -> Error Root_unavailable
-        | Ok resolved when decode_utf8 resolved = None -> Error Root_unavailable
+        match resolve ~strict:true path with
+        | Error (Runtime e) -> Error (`Runtime e)
+        | Error (Resolve_os _ | Resolve_nul) -> Error (`Root Root_unavailable)
+        | Ok resolved when decode_utf8 resolved = None ->
+            Error (`Root Root_unavailable)
         | Ok resolved ->
             if (not (is_dir resolved)) || not (inside resolved home) then
-              Error Root_outside_home
+              Error (`Root Root_outside_home)
             else Ok resolved)
-  | _ -> Error Root_invalid
+  | _ -> Error (`Root Root_invalid)
 
 let python_one = J.Int 1
 
@@ -452,7 +548,7 @@ let parse ~home value =
             map_result
               (fun r ->
                 Result.map_error
-                  (fun e -> Invalid (Root e))
+                  (function `Root e -> Invalid (Root e) | `Runtime e -> e)
                   (check_root r ~home))
               roots
           in
@@ -555,11 +651,13 @@ let load_from_env ~env ~home = Result.map fst (load_with_revision ~env ~home)
 
 let allows_cwd t cwd =
   match t with
-  | Unconfigured -> true
+  | Unconfigured -> Ok true
   | Configured c -> (
       match resolve ~strict:true cwd with
-      | Error _ -> false
-      | Ok candidate -> List.exists (fun root -> inside candidate root) c.roots)
+      | Error (Runtime e) -> Error e
+      | Error (Resolve_os _ | Resolve_nul) -> Ok false
+      | Ok candidate ->
+          Ok (List.exists (fun root -> inside candidate root) c.roots))
 
 let doctor t =
   J.encode ~ensure_ascii:true J.Compact
@@ -580,13 +678,14 @@ let doctor t =
 type places = (string * string) list
 
 let deny_places deny =
-  List.map
+  map_result
     (fun entry ->
       let entry = pathlib entry in
-      let resolved =
-        match resolve ~strict:false entry with Ok r -> r | Error _ -> entry
-      in
-      (abspath entry, resolved))
+      match resolve ~strict:false entry with
+      | Ok resolved -> Ok (abspath entry, resolved)
+      | Error (Runtime e) -> Error e
+      | Error (Resolve_os m) -> Error (Os_error m)
+      | Error Resolve_nul -> Error (Os_error "embedded null byte"))
     deny
 
 let protected root resolved places =
@@ -675,12 +774,16 @@ let validate_update ~home ~deny ~agents ~roots =
                   match root with J.String s -> prefix 80 s | _ -> "?"
                 in
                 match check_root root ~home:home_resolved with
-                | Error e -> invalid (Root_refused (shown, e))
+                | Error (`Root e) -> invalid (Root_refused (shown, e))
+                | Error (`Runtime e) -> Error e
                 | Ok path ->
                     let typed =
                       match root with J.String s -> s | _ -> assert false
                     in
-                    if protected typed path (Lazy.force places) then
+                    (* worked out after the root resolved, as Python's
+                       _protected: a looping entry fails there *)
+                    let* places = Lazy.force places in
+                    if protected typed path places then
                       invalid (Root_protected shown)
                     else Ok path)
               roots_list

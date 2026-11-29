@@ -58,6 +58,11 @@ let settings_text home roots agents v =
 
 let message = function Ok _ -> "ok" | Error e -> S.message e
 
+let allows settings cwd =
+  match S.allows_cwd settings cwd with
+  | Ok b -> b
+  | Error e -> Alcotest.fail (S.message e)
+
 let test_parse () =
   let _, home = fixture () in
   let parse text = S.parse ~home (json text) in
@@ -117,15 +122,15 @@ let test_load_and_cwd () =
         (S.revision_hex revision);
       Alcotest.(check bool)
         "inside" true
-        (S.allows_cwd settings (Filename.concat home "alias"));
-      Alcotest.(check bool) "outside" false (S.allows_cwd settings home);
+        (allows settings (Filename.concat home "alias"));
+      Alcotest.(check bool) "outside" false (allows settings home);
       Alcotest.(check bool)
         "missing" false
-        (S.allows_cwd settings (Filename.concat home "a/none"))
+        (allows settings (Filename.concat home "a/none"))
   | _ -> Alcotest.fail "load");
   (match S.load_with_revision ~env:(fun _ -> None) ~home with
   | Ok (settings, None) ->
-      Alcotest.(check bool) "legacy" true (S.allows_cwd settings "/");
+      Alcotest.(check bool) "legacy" true (allows settings "/");
       Alcotest.(check string)
         "legacy doctor"
         {|{"v":1,"configured":false,"workspace_roots":[],"enabled_agents":["agy","claude","codex","codex-yolo","copilot","gemini","opencode","pi","vibe"]}|}
@@ -277,6 +282,9 @@ let test_plain_folder () =
       ("/\xe2\x80\x8b", false);
       ("/\xe2\x83\x81", false)
       (* U+20C1, assigned in Unicode 17.0, unassigned for Python *);
+      ("/\xe2\xbf\xbc", false) (* U+2FFC, assigned in Unicode 15.1 *);
+      ("/\xe1\xb2\x89", false) (* U+1C89, assigned in Unicode 16.0 *);
+      ("/\xf0\x91\x9c\x9e", true) (* U+1171E, Mn in 15.0 *);
       ("/\xc3\xa9", true);
       ("/\xed\xa0\x80", false);
       ("/" ^ String.make 1023 'a', true);
@@ -369,16 +377,105 @@ let test_realpath () =
     (Filename.concat home "none/x")
     (real (S.realpath ~strict:false (Filename.concat home "none/x")));
   write (Filename.concat t "f") "";
+  (* Python 3.12 does not check that a component before [..] is a directory *)
+  Alcotest.(check string)
+    "file then dotdot" t
+    (real (S.realpath ~strict:true (Filename.concat t "f/..")));
   Alcotest.(check bool)
-    "file then component" true
-    (Result.is_error (S.realpath ~strict:true (Filename.concat t "f/..")));
+    "file then name" true
+    (Result.is_error (S.realpath ~strict:true (Filename.concat t "f/x")));
   Unix.symlink "loop" (Filename.concat t "loop");
   Alcotest.(check bool)
     "loop strict" true
     (Result.is_error (S.realpath ~strict:true (Filename.concat t "loop")));
   Alcotest.(check string)
     "loop lax" (Filename.concat t "loop")
-    (real (S.realpath ~strict:false (Filename.concat t "loop")))
+    (real (S.realpath ~strict:false (Filename.concat t "loop")));
+  Alcotest.(check string)
+    "loop lax, rest kept then normalised" (Filename.concat t "f")
+    (real (S.realpath ~strict:false (Filename.concat t "loop/../f")))
+
+(* Python 3.12 raises RuntimeError on a loop, which launchsettings.py does not
+   catch: each such place is an error, never an acceptance. *)
+let test_symlink_loop () =
+  let t, home = fixture () in
+  Unix.symlink "loop" (Filename.concat home "loop");
+  write (Filename.concat home "file.txt") "";
+  let loop = Filename.concat home "loop" in
+  let looped = "Symlink loop from '" ^ loop ^ "'" in
+  let parse text = S.parse ~home (json text) in
+  Alcotest.(check string)
+    "root" looped
+    (message (parse (settings_text home [ "a"; "loop" ] [ "pi" ] "1")));
+  Alcotest.(check string)
+    "home" looped
+    (message
+       (S.parse ~home:loop (json (settings_text home [ "a" ] [ "pi" ] "1"))));
+  Alcotest.(check string)
+    "file then dotdot is the home" "ok"
+    (message (parse (settings_text home [ "file.txt/.." ] [ "pi" ] "1")));
+  let validate ?(deny = []) roots =
+    S.validate_update ~home ~deny ~agents:(J.List [ J.String "pi" ])
+      ~roots:
+        (J.List (List.map (fun r -> J.String (Filename.concat home r)) roots))
+  in
+  Alcotest.(check string)
+    "validate root, no prefix" looped
+    (message (validate [ "loop" ]));
+  Alcotest.(check string)
+    "validate deny" looped
+    (message (validate ~deny:[ loop ] [ "a" ]));
+  Alcotest.(check string)
+    "deny after a looping rest"
+    ("Symlink loop from '" ^ loop ^ "/x'")
+    (message (validate ~deny:[ loop ^ "/x" ] [ "a" ]));
+  Alcotest.(check string)
+    "deny unused without a resolved root" "/x: workspace root is unavailable"
+    (message
+       (S.validate_update ~home ~deny:[ loop ]
+          ~agents:(J.List [ J.String "pi" ]) ~roots:(J.List [ J.String "/x" ])));
+  Alcotest.(check string)
+    "deny resolved past the loop" "ok"
+    (message (validate ~deny:[ loop ^ "/../secret" ] [ "a" ]));
+  let file = Filename.concat t "launch.json" in
+  write file (settings_text home [ "a" ] [ "claude" ] "1");
+  let env name = if name = S.env_name then Some file else None in
+  match S.load_from_env ~env ~home with
+  | Ok settings ->
+      Alcotest.(check string)
+        "allows" looped
+        (message (S.allows_cwd settings (loop ^ "/x")));
+      Alcotest.(check bool)
+        "unconfigured never resolves" true
+        (S.allows_cwd S.unconfigured loop = Ok true)
+  | Error e -> Alcotest.fail (S.message e)
+
+(* Python 3.12 recurses once per nested link and raises RecursionError near
+   1000 (about 990 from the top of the stack): refused from 900. *)
+let test_symlink_depth () =
+  let _, home = fixture () in
+  for i = 1 to 950 do
+    Unix.symlink
+      (if i = 1 then "a" else Printf.sprintf "l%d" (i - 1))
+      (Filename.concat home (Printf.sprintf "l%d" i))
+  done;
+  let link n = Filename.concat home (Printf.sprintf "l%d" n) in
+  let parse n =
+    S.parse ~home
+      (J.Object
+         [
+           ("v", J.Int 1);
+           ("workspace_roots", J.List [ J.String (link n) ]);
+           ("enabled_agents", J.List [ J.String "pi" ]);
+         ])
+  in
+  Alcotest.(check string) "800 links" "ok" (message (parse 800));
+  Alcotest.(check string)
+    "950 links" "maximum recursion depth exceeded"
+    (message (parse 950));
+  Alcotest.(check bool)
+    "realpath" true
+    (Result.is_error (S.realpath ~strict:false (link 950)))
 
 let () =
   Random.self_init ();
@@ -394,5 +491,7 @@ let () =
           Alcotest.test_case "agent options" `Quick test_agent_options;
           Alcotest.test_case "python text" `Quick test_python_text;
           Alcotest.test_case "realpath" `Quick test_realpath;
+          Alcotest.test_case "symlink loop" `Quick test_symlink_loop;
+          Alcotest.test_case "symlink depth" `Quick test_symlink_depth;
         ] );
     ]
