@@ -68,7 +68,20 @@ before(async () => {
   ].join('\n').replace('@LOG@', log).replace('@BIN@', bin);
   fs.writeFileSync(path.join(bin, 'claude'), claude, {mode: 0o755});
   const PATH = installed.PATH;
-  mesh = await startMesh('switch-', {PATH, MESH_MESH_PLATFORM_CMD: PLATFORM, MESH_MESH_PROFILE_CMD: PROFILE,
+  const platform = path.join(bin, 'mesh-platform-fixture');
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  fs.writeFileSync(platform, [
+    '#!/bin/sh',
+    'if [ "$1" = accounts ] && [ "$2" = carry ] && [ "$4" = codex ] &&',
+    `   [ "$5" = "$(cat ${quote(log + '.drop-carry')} 2>/dev/null)" ]; then`,
+    `  ${quote(PLATFORM)} "$@" >/dev/null || exit "$?"`,
+    "  printf '%s\\n' '{}'",
+    '  exit 0',
+    'fi',
+    `exec ${quote(PLATFORM)} "$@"`,
+    '',
+  ].join('\n'), {mode: 0o755});
+  mesh = await startMesh('switch-', {PATH, MESH_MESH_PLATFORM_CMD: platform, MESH_MESH_PROFILE_CMD: PROFILE,
     CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined});
   appendFixturePath(mesh.home, PATH);
   const accounts = path.join(mesh.home, '.agent-accounts');

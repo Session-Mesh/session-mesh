@@ -201,6 +201,29 @@ describe('account switch requests', {skip: SKIP}, () => {
     }
   });
 
+  test('an uncertain native Codex carry leaves the source and target stopped',
+    {skip: PROFILE_SKIP || (nativeCodexSwitch ? false : 'bound native switching is not enabled')}, async () => {
+      const registry = installNativeProfiles();
+      const fault = log + '.drop-carry';
+      try {
+        const session = await codexSession('native-uncertain-carry');
+        const request = await requested(session, 'work');
+        const before = fs.readFileSync(log, 'utf8');
+        fs.writeFileSync(fault, session.sid);
+        const failed = await decide(request, true);
+        assert.equal(failed.state, 'failed', JSON.stringify(failed));
+        const result = failed.result as Record<string, unknown>;
+        assert.deepEqual([result.code, result.switch_phase, result.target_copy_remains,
+          result.target_copy_uncertain, result.retryable],
+        ['switch_fence_recovery', 'source_recovery_unconfirmed', true, true, false]);
+        assert.ok(fs.existsSync(rolloutIn(workHome, session.sid)), 'the carry reached the target');
+        assert.equal(fs.readFileSync(log, 'utf8'), before, 'neither account was restarted');
+      } finally {
+        fs.rmSync(fault, {force: true});
+        fs.rmSync(registry);
+      }
+    });
+
   test('parallel native profiles isolate processes and an approved switch leaves the other sessions intact',
     {skip: PROFILE_SKIP || (nativeCodexSwitch ? false : 'bound native switching is not enabled')}, async () => {
     const registry = installNativeProfiles();
