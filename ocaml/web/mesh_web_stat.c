@@ -65,3 +65,22 @@ CAMLprim value mesh_web_fstat(value fd)
   if (ret == -1) caml_uerror("fstat", Nothing);
   CAMLreturn(mesh_web_stat_result(&st));
 }
+
+#include <sys/resource.h>
+
+/* Raise the soft limit on open descriptors to the hard limit (at most
+   65536) and return the soft limit in force. */
+CAMLprim value mesh_web_raise_nofile(value unit)
+{
+  struct rlimit rl;
+  (void)unit;
+  if (getrlimit(RLIMIT_NOFILE, &rl) != 0) return Val_long(1024);
+  rlim_t want = rl.rlim_max;
+  if (want == RLIM_INFINITY || want > 65536) want = 65536;
+  if (want > rl.rlim_cur) {
+    rlim_t before = rl.rlim_cur;
+    rl.rlim_cur = want;
+    if (setrlimit(RLIMIT_NOFILE, &rl) != 0) rl.rlim_cur = before;
+  }
+  return Val_long((long)rl.rlim_cur);
+}

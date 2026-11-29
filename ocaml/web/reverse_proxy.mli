@@ -18,10 +18,12 @@
     {b Request.} The method, the target and every field line are passed as
     they came, in their order, except:
     - the hop-by-hop fields ([Connection], [Keep-Alive], [Proxy-Connection],
-      [TE], [Trailer], [Transfer-Encoding], [Upgrade] and the names listed in
-      [Connection]), removed; when the request carries [Upgrade], its
-      [Connection] and [Upgrade] are passed as they came, so the backend can
-      accept a WebSocket;
+      [TE], [Trailer], [Transfer-Encoding], [Upgrade]), removed. The names
+      [Connection] lists are kept: removing them would let a client hide
+      [Origin], [Cookie] or [Authorization] from [server.py]'s own checks.
+      For an upgrade ([Upgrade] and the [upgrade] token in [Connection]),
+      [Upgrade] is passed as it came and [Connection] is
+      [upgrade, close];
     - [X-Forwarded-Host] and [X-Forwarded-Proto], removed unless the client's
       peer is a loopback address. [server.py] believes them only from a
       loopback peer ([_from_loopback]) and, behind the front, takes every
@@ -29,7 +31,7 @@
       No [X-Forwarded-*] is added.
     - the framing: [Content-Length] for a body of known length,
       [Transfer-Encoding] as it came (re-chunked) for a chunked one,
-      [Connection: close] unless upgrading; the client's version (HTTP/1.0
+      [Connection: close]; the client's version (HTTP/1.0
       or HTTP/1.1).
 
     {b Response.} The status, reason and fields as the backend wrote them, but
@@ -45,6 +47,10 @@
     wrote it (hop-by-hop fields included), then bytes are relayed both ways
     until both sides end; once the backend ends, the client has 10 s to end its
     side.
+
+    {b Bounds.} A read from the backend that waits more than 300 s ends the
+    exchange (502 before the head; the end of the client's connection after
+    it), so neither a stream nor a tunnel outlives a silent backend.
 
     {b Errors.} The backend's socket missing or refusing, or ending before a
     complete head: [502] ["502: Bad Gateway"]. A request body that ends before

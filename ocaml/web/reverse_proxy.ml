@@ -9,6 +9,11 @@ let max_backend_head = 1024 * 1024
 let piece = 64 * 1024
 let upgrade_linger = 10.
 
+(* No byte from the backend for this long ends the exchange: a stream or a
+   tunnel cannot hold a connection forever. server.py's longest quiet
+   stream, the Pi wake stream, writes a heartbeat every 15 s. *)
+let backend_idle = 300.
+
 (* ------------------------------------------------------------- request *)
 
 let hop_by_hop =
@@ -44,20 +49,22 @@ let backend_head ~(peer : Front_peer.t) (request : Http.Request.t) =
   if not (target_ok target) then None
   else
     let headers = Http.Request.headers request in
-    let upgrade = Http.Header.mem headers "upgrade" in
-    let listed = connection_tokens headers in
+    (* an upgrade as aiohttp reads one: an Upgrade field and the upgrade
+       token in Connection. The names Connection lists are not removed: the
+       backend must decide on the fields the front's admission read. *)
+    let upgrade =
+      Http.Header.mem headers "upgrade"
+      && List.mem "upgrade" (connection_tokens headers)
+    in
     let forwarded name =
       match peer with
       | Front_peer.Loopback -> false
       | Front_peer.Remote -> name = "x-forwarded-host" || name = "x-forwarded-proto"
     in
-    let passed_as_is name =
-      upgrade && (name = "connection" || name = "upgrade")
-    in
     let keep (name, _) =
       let name = String.lowercase_ascii name in
-      passed_as_is name
-      || not (List.mem name hop_by_hop || List.mem name listed || forwarded name)
+      (upgrade && name = "upgrade")
+      || not (List.mem name hop_by_hop || forwarded name)
     in
     let body =
       match
@@ -89,7 +96,7 @@ let backend_head ~(peer : Front_peer.t) (request : Http.Request.t) =
     | No_body -> ()
     | Length n -> field "Content-Length" n
     | Chunked te -> field "Transfer-Encoding" te);
-    if not upgrade then field "Connection" "close";
+    field "Connection" (if upgrade then "upgrade, close" else "close");
     Buffer.add_string b "\r\n";
     Some { head = Buffer.contents b; body; upgrade }
 
@@ -104,6 +111,25 @@ type response_head = {
 }
 
 exception Backend_failed
+
+(* The backend's socket, read with an idle bound on each read. *)
+module Timed_source = struct
+  type t = { read : Cstruct.t -> int }
+
+  let single_read t buf = t.read buf
+  let read_methods = []
+end
+
+let timed_source ~clock socket : Eio.Flow.source_ty Eio.Resource.t =
+  let read buf =
+    match
+      Eio.Time.with_timeout clock backend_idle (fun () ->
+          Ok (Eio.Flow.single_read socket buf))
+    with
+    | Ok n -> n
+    | Error `Timeout -> raise Backend_failed
+  in
+  Eio.Resource.T ({ Timed_source.read }, Eio.Flow.Pi.source (module Timed_source))
 
 let line br =
   match Eio.Buf_read.line br with
@@ -323,7 +349,7 @@ let tunnel ~clock connection input output backend br head =
   let backend_to_client () =
     (match copy_until_close br (send output) with
     | () -> Ws_http.Connection.shutdown connection `Send
-    | exception Eio.Io _ -> Ws_http.Connection.drop connection);
+    | exception (Eio.Io _ | Backend_failed) -> Ws_http.Connection.drop connection);
     Eio.Promise.resolve ended ()
   in
   Eio.Fiber.both
@@ -365,6 +391,16 @@ let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body (breq : 
       match Eio.Flow.copy_string breq.head socket with
       | exception Eio.Io _ -> bad_gateway ~request output
       | () -> (
+          (* aiohttp answers Expect: 100-continue before its handler reads
+             the body; the backend's own 100 is skipped *)
+          (match Http.Header.get_multi (Http.Request.headers request) "expect" with
+          | e :: _
+            when String.lowercase_ascii e = "100-continue"
+                 && Http.Request.version request = `HTTP_1_1 ->
+              Eio.Buf_write.string output "HTTP/1.1 100 Continue\r\n\r\n";
+              Eio.Buf_write.flush output
+          | _ :: _ | [] -> ());
+          let answered = ref false in
           let pumped, resolve = Eio.Promise.create () in
           Eio.Fiber.fork_daemon ~sw (fun () ->
               let result =
@@ -375,11 +411,14 @@ let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body (breq : 
               in
               Eio.Promise.resolve resolve result;
               `Stop_daemon);
-          let br = Eio.Buf_read.of_flow ~max_size:max_backend_head socket in
+          let br =
+            Eio.Buf_read.of_flow ~max_size:max_backend_head
+              (timed_source ~clock socket)
+          in
           (* the client broke its body, or left once it had sent it *)
           let watch () =
             match Eio.Promise.await pumped with
-            | Client_body_broken -> `Client_gone
+            | Client_body_broken -> `Body_broken
             | Sent | Backend_stopped_reading -> (
                 match Eio.Buf_read.ensure input 1 with
                 | () -> Eio.Fiber.await_cancel ()
@@ -387,12 +426,14 @@ let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body (breq : 
           in
           let respond () =
             match read_head br with
-            | exception Backend_failed -> `Answer (bad_gateway ~request output)
-            | exception Eio.Io _ -> `Answer (bad_gateway ~request output)
+            | exception (Backend_failed | Eio.Io _) ->
+                answered := true;
+                `Answer (bad_gateway ~request output)
             | head when head.status = 101 && breq.upgrade ->
                 on_status head.status;
                 `Upgrade head
             | head -> (
+                answered := true;
                 on_status head.status;
                 match relay_response ~request br output head with
                 | ending -> `Answer ending
@@ -408,7 +449,21 @@ let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body (breq : 
               | Client_body_broken ->
                   Ws_http.Connection.drop connection;
                   `Close)
-          | `Client_gone ->
+          | `Body_broken when not !answered ->
+              (* a malformed or cut request body: 400, as aiohttp's parser
+                 answers, and the end of the connection *)
+              (try
+                 Eio.Buf_write.string output
+                   "HTTP/1.1 400 Bad Request\r\n\
+                    Content-Type: text/plain; charset=utf-8\r\n\
+                    Content-Length: 16\r\n\
+                    Connection: close\r\n\
+                    \r\n\
+                    400: Bad Request";
+                 Eio.Buf_write.flush output
+               with Eio.Io _ -> ());
+              `Close
+          | `Body_broken | `Client_gone ->
               Ws_http.Connection.drop connection;
               `Close))
 

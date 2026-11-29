@@ -25,3 +25,5 @@ let mtime_ns t = (t.mtime_sec * 1_000_000_000) + t.mtime_nsec
 
 let mtime_after t seconds =
   t.mtime_sec > seconds || (t.mtime_sec = seconds && t.mtime_nsec > 0)
+
+external raise_nofile : unit -> int = "mesh_web_raise_nofile"
