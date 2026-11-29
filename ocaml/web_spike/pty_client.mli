@@ -21,7 +21,9 @@ module type TRANSPORT = sig
       does not read (backpressure). *)
 
   val recv : conn -> (Mesh_wire.frame, [ `Closed ]) result
+
   val close : conn -> unit
+  (** Idempotent. *)
 end
 
 type attach_error =
@@ -45,7 +47,9 @@ module type CLIENT = sig
 
   val next : attached -> event
   val input : attached -> string -> (unit, [ `Gone ]) result
+
   val detach : attached -> unit
+  (** Idempotent. *)
 end
 
 module Make (T : TRANSPORT) : CLIENT
