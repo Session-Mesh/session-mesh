@@ -13,7 +13,11 @@ module Limit = struct
   let default = 256
 end
 
-type reference = { id : string; version : int; at : float }
+type at = At_int of int | At_float of float
+type reference = { id : string; version : int; at : at }
+
+let at_seconds r =
+  match r.at with At_int n -> float_of_int n | At_float f -> f
 
 let reference_of_yojson j =
   match Json_obj.of_yojson j with
@@ -42,9 +46,9 @@ let reference_of_yojson j =
               | Some (`String "board"), Some (`String id), Some (`Int version)
                 when version >= 0 && String.equal source id -> (
                   match at with
-                  | `Int n -> Some { id; version; at = float_of_int n }
+                  | `Int n -> Some { id; version; at = At_int n }
                   | `Float f when Float.is_finite f ->
-                      Some { id; version; at = f }
+                      Some { id; version; at = At_float f }
                   | _ -> None)
               | _ -> None)
           | _ -> None)
@@ -63,7 +67,7 @@ let reference_to_yojson r =
             ("id", `String r.id);
             ("version", `Int r.version);
           ] );
-      ("at", `Float r.at);
+      ("at", match r.at with At_int n -> `Int n | At_float f -> `Float f);
     ]
 
 type error = Invalid_signal
@@ -142,11 +146,16 @@ struct
     then remove t id
     else (t, false)
 
+  (* the predicate sees the entries in publication order, as Python walks its
+     OrderedDict *)
   let discard_if t predicate =
     let doomed =
-      Ids.fold
-        (fun id (_, r, i) acc -> if predicate r i then id :: acc else acc)
-        t.by_id []
+      Seq.fold
+        (fun _ id acc ->
+          match Ids.find_opt id t.by_id with
+          | Some (_, r, i) when predicate r i -> id :: acc
+          | Some _ | None -> acc)
+        t.order []
     in
     (List.fold_left (fun t id -> fst (remove t id)) t doomed, List.length doomed)
 

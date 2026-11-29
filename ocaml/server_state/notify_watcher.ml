@@ -98,15 +98,16 @@ let session_of_yojson j =
         | Some (`String x) -> Ok (Some (status_of_string x))
         | Some _ -> Error (Bad_field "status")
       in
-      let* said = str_field a "said" in
-      let* waiting_for =
-        match Json_obj.find a "waiting_for" with
+      (* "" stays distinct from None in [said] and [waiting_for]: it is what
+         `said or waiting_for` yields, and the detail of a "finished" *)
+      let raw_field name =
+        match Json_obj.find a name with
         | None | Some `Null -> Ok None
-        | Some (`String s) ->
-            Ok (Some s)
-            (* "" stays distinct: it is what `said or waiting_for` yields *)
-        | Some _ -> Error (Bad_field "waiting_for")
+        | Some (`String s) -> Ok (Some s)
+        | Some _ -> Error (Bad_field name)
       in
+      let* said = raw_field "said" in
+      let* waiting_for = raw_field "waiting_for" in
       let* title = str_field a "title" in
       let* aname = str_field a "name" in
       let* kind = str_field a "type" in
@@ -123,6 +124,7 @@ let session_of_yojson j =
            })
   | Some (`String "") | Some (`List []) | Some (`Int 0) | Some (`Bool false) ->
       Ok None
+  | Some (`Float f) when f = 0. -> Ok None (* 0.0 and -0.0 are falsy too *)
   | Some _ -> Error (Bad_field "agent")
 
 let listing_of_yojson j =
@@ -187,6 +189,9 @@ let empty =
 let tracked t = List.map fst (Ids.bindings t.status)
 let first_some a b = match a with Some _ -> a | None -> b
 
+(* Python truthiness of an optional string: "" is false *)
+let truthy = function Some "" -> None | s -> s
+
 let plain_label (s : session) =
   match first_some s.label (first_some s.agent.name s.name) with
   | Some l -> l
@@ -239,7 +244,7 @@ let one t (s : session) now =
           match status with
           | Waiting ->
               let t = { t with idle_at = Ids.remove sid t.idle_at } in
-              let question = first_some a.said a.waiting_for in
+              let question = first_some (truthy a.said) a.waiting_for in
               let changed =
                 before <> Waiting || question <> Ids.find_opt sid t.question
               in
@@ -264,10 +269,8 @@ let one t (s : session) now =
                     else Event_waiting
                   in
                   let detail =
-                    first_some a.said
-                      (first_some
-                         (match a.waiting_for with Some "" -> None | w -> w)
-                         (Some "an answer"))
+                    first_some (truthy a.said)
+                      (first_some (truthy a.waiting_for) (Some "an answer"))
                   in
                   ( { t with asking = Id_set.remove sid t.asking },
                     Some (make_event s kind detail) )
@@ -393,7 +396,7 @@ let detailed (e : event) =
     title = clip (Printf.sprintf "%s (%s)" e.full_label e.type_name) title_max;
     body =
       clip
-        (match e.detail with
+        (match truthy e.detail with
         | Some d -> Printf.sprintf "%s \xc2\xb7 %s" head d
         | None -> head)
         body_max;

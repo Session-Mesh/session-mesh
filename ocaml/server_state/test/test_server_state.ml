@@ -44,10 +44,20 @@ let rec json_equal (a : Y.t) (b : Y.t) =
           List.length x = List.length y && List.for_all2 json_equal x y
       | _ -> a = b)
 
+(* printable form: JSON has no NaN nor infinity *)
+let rec printable (j : Y.t) : Y.t =
+  match j with
+  | `Float f when not (Float.is_finite f) ->
+      `Assoc [ ("$float", `String (Float.to_string f)) ]
+  | `Assoc l -> `Assoc (List.map (fun (k, v) -> (k, printable v)) l)
+  | `List l -> `List (List.map printable l)
+  | j -> j
+
 let check_json ~what expected actual =
   if not (json_equal expected actual) then
     Alcotest.failf "%s differs from Python:@.expected %s@.actual   %s" what
-      (Y.to_string expected) (Y.to_string actual)
+      (Y.to_string (printable expected))
+      (Y.to_string (printable actual))
 
 (* the "$float" marker of the vectors *)
 let rec special (j : Y.t) : Y.t =
@@ -89,8 +99,8 @@ let event_json (e : N.event) : Y.t =
 let listing j =
   match N.listing_of_yojson j with Ok l -> l | Error _ -> failwith "listing"
 
-let test_notify_vectors () =
-  let v = load "notify.json" in
+let notify_vectors file () =
+  let v = load file in
   let input = member "input" v and expected = member "expected" v in
   List.iter2
     (fun case steps ->
@@ -101,7 +111,7 @@ let test_notify_vectors () =
              let events, w =
                N.changes w
                  ~now:(instant (number (member "now" step)))
-                 (listing (member "data" step))
+                 (listing (special (member "data" step)))
              in
              trace :=
                (Y.to_string step ^ " => " ^ Y.to_string expected) :: !trace;
@@ -134,9 +144,7 @@ let test_notify_vectors () =
           full_label = str (member "full_label" e);
           type_name = str (member "type" e);
           detail =
-            (match member "detail" e with
-            | `String d when d <> "" -> Some d
-            | _ -> None);
+            (match member "detail" e with `String d -> Some d | _ -> None);
         }
       in
       check_json ~what:"minimal" (member "minimal" out)
@@ -284,6 +292,11 @@ let test_notify_quirks () =
 
 module B = Signal_bus.Make (Int)
 
+let signal_at (r : Signal_bus.reference) =
+  match r.at with
+  | Signal_bus.At_int n -> ("int", `Int n)
+  | Signal_bus.At_float f -> ("float", `Float f)
+
 let test_signal_vectors () =
   let v = load "signalbus.json" in
   let input = member "input" v and expected = member "expected" v in
@@ -344,6 +357,49 @@ let test_signal_vectors () =
            (list log)))
     (list (member "cases" input))
     (list (member "cases" expected))
+
+(* the kind of number of [at] (Python keeps an int an int) and the order in which
+   [discard_if] calls its predicate (publication order) *)
+let test_signal_detail () =
+  let v = load "signalbus-detail.json" in
+  let view bus : Y.t =
+    `List
+      (List.map
+         (fun (r : Signal_bus.reference) ->
+           let kind, n = signal_at r in
+           `List [ `String r.id; `String kind; n ])
+         (B.snapshot bus))
+  in
+  ignore
+    (List.fold_left2
+       (fun bus op expected ->
+         match member "publish" op with
+         | `Null ->
+             let doomed = List.map str (list (member "discard_if" op)) in
+             let called = ref [] in
+             let bus, n =
+               B.discard_if bus (fun (r : Signal_bus.reference) _ ->
+                   called := r.id :: !called;
+                   List.mem r.id doomed)
+             in
+             check_json ~what:"discard_if" expected
+               (`Assoc
+                  [
+                    ("called", `List (List.rev_map (fun x -> `String x) !called));
+                    ("count", `Int n);
+                    ("snapshot", view bus);
+                  ]);
+             bus
+         | envelope -> (
+             match B.publish bus (special envelope) ~identity:0 with
+             | Ok bus ->
+                 check_json ~what:"publish" expected
+                   (`Assoc [ ("snapshot", view bus) ]);
+                 bus
+             | Error _ -> Alcotest.fail "publish"))
+       (B.create Signal_bus.Limit.default)
+       (list (member "ops" (member "input" v)))
+       (list (member "expected" v)))
 
 let envelope id version at : Y.t =
   `Assoc
@@ -622,7 +678,9 @@ let replay_requests ~on_step case expected_log =
       let result : Y.t =
         match kind with
         | "create" -> (
-            let source = Option.get (R.Source.of_yojson (member "source" op)) in
+            let source =
+              Option.get (R.Source.of_yojson (special (member "source" op)))
+            in
             let strings = function `List l -> List.map str l | _ -> [] in
             let current =
               match member "current" op with `String s -> Some s | _ -> None
@@ -638,7 +696,13 @@ let replay_requests ~on_step case expected_log =
             in
             match
               R.create !store ~now:at
-                ~id:(Option.get (R.Request_id.of_token (rid index)))
+                ~id:
+                  (Option.get
+                     (R.Request_id.of_token
+                        (rid
+                           (match member "idRef" op with
+                           | `Int k -> k
+                           | _ -> index))))
                 ~source ~body:(member "body" op)
                 ~enabled_agents:(strings (member "enabled" op))
                 ~resumable:(strings (member "resumable" op))
@@ -649,6 +713,10 @@ let replay_requests ~on_step case expected_log =
             | Ok (s, v) ->
                 store := s;
                 view_json v
+            | Error R.Duplicate_id ->
+                (* Python: sqlite3.IntegrityError, not a ValueError *)
+                `Assoc
+                  [ ("integrity", `String (R.error_message R.Duplicate_id)) ]
             | Error e -> `Assoc [ ("error", `String (R.error_message e)) ])
         | "claim" -> (
             match R.Tab_nonce.of_string (str (member "tab" op)) with
@@ -749,7 +817,9 @@ let replay_requests ~on_step case expected_log =
         | "own" ->
             let s, v =
               R.own !store ~now:at ~id:(target op)
-                ~source:(Option.get (R.Source.of_yojson (member "source" op)))
+                ~source:
+                  (Option.get
+                     (R.Source.of_yojson (special (member "source" op))))
             in
             store := s;
             view_opt v
@@ -770,28 +840,39 @@ let replay_requests ~on_step case expected_log =
       on_step index kind result !store (List.nth (list expected_log) index))
     (list (member "ops" case))
 
-let test_requests_vectors () =
-  let v = load "sessionrequests.json" in
+let requests_vectors file () =
+  let v = load file in
   let input = member "input" v and expected = member "expected" v in
-  List.iter2
-    (fun case log ->
-      replay_requests case log ~on_step:(fun index kind result store entry ->
-          check_json
-            ~what:(Printf.sprintf "op %d (%s) result" index kind)
-            (member "result" entry) result;
-          let rows =
-            List.map
-              (fun r ->
-                match r with
-                | `List [ `String id; `String st ] -> (id, st)
-                | _ -> failwith "row")
-              (list (member "rows" entry))
-          in
-          Alcotest.(check (list (pair string string)))
-            (Printf.sprintf "op %d (%s) stored states" index kind)
-            rows (R.raw_states store)))
-    (list (member "cases" input))
-    (list (member "cases" expected))
+  (* every case is replayed; the first difference of each failing case is reported *)
+  let failures = ref [] in
+  List.iteri
+    (fun n (case, log) ->
+      try
+        replay_requests case log ~on_step:(fun index kind result store entry ->
+            check_json
+              ~what:(Printf.sprintf "case %d op %d (%s) result" n index kind)
+              (special (member "result" entry))
+              result;
+            let rows =
+              List.map
+                (fun r ->
+                  match r with
+                  | `List [ `String id; `String st ] -> (id, st)
+                  | _ -> failwith "row")
+                (list (member "rows" entry))
+            in
+            if rows <> R.raw_states store then
+              Alcotest.failf "case %d op %d (%s) stored states differ" n index
+                kind)
+      with e -> failures := Printexc.to_string e :: !failures)
+    (List.combine
+       (list (member "cases" input))
+       (list (member "cases" expected)));
+  match List.rev !failures with
+  | [] -> ()
+  | l ->
+      Alcotest.failf "%d case(s) differ:@.%s" (List.length l)
+        (String.concat "\n" l)
 
 (* Model-based properties over random operation sequences. Facts checked on every step:
    - never more than [max_active] non-terminal rows;
@@ -1052,7 +1133,11 @@ let () =
     [
       ( "notify",
         [
-          Alcotest.test_case "vectors from notify.py" `Quick test_notify_vectors;
+          Alcotest.test_case "vectors from notify.py" `Quick
+            (notify_vectors "notify.json");
+          Alcotest.test_case "settle and spacing boundaries from notify.py"
+            `Quick
+            (notify_vectors "notify-timing.json");
           Alcotest.test_case "model" `Quick test_notify_model;
           Alcotest.test_case "quirks" `Quick test_notify_quirks;
         ] );
@@ -1062,6 +1147,9 @@ let () =
             test_signal_vectors;
           Alcotest.test_case "model" `Quick test_signal_model;
           Alcotest.test_case "discard_if" `Quick test_signal_discard_if;
+          Alcotest.test_case
+            "number kinds and discard_if order from signalbus.py" `Quick
+            test_signal_detail;
         ] );
       ( "wakestate",
         [
@@ -1073,7 +1161,10 @@ let () =
       ( "sessionrequests",
         [
           Alcotest.test_case "vectors from sessionrequests.py" `Quick
-            test_requests_vectors;
+            (requests_vectors "sessionrequests.json");
+          Alcotest.test_case
+            "authority and quota boundaries from sessionrequests.py" `Quick
+            (requests_vectors "sessionrequests-authority.json");
           Alcotest.test_case "model" `Quick test_requests_model;
           Alcotest.test_case "retention" `Quick test_requests_retention;
           Alcotest.test_case "quirks" `Quick test_requests_quirks;

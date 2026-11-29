@@ -30,12 +30,18 @@ module Limit : sig
   (** 256 *)
 end
 
+(** The publication time as the envelope wrote it: Python keeps an integer an
+    integer, and so does [snapshot()]. *)
+type at = At_int of int | At_float of float  (** finite *)
+
 type reference = private {
   id : string;  (** the board; also the envelope's [source] *)
   version : int;  (** non-negative *)
-  at : float;  (** finite *)
+  at : at;
 }
 (** A declared v0 board reference. Only {!reference_of_yojson} builds one. *)
+
+val at_seconds : reference -> float
 
 val reference_of_yojson : Yojson.Safe.t -> reference option
 (** Accepts only the object with exactly the keys [v, type, source, object, at],
@@ -46,11 +52,13 @@ val reference_of_yojson : Yojson.Safe.t -> reference option
 
     Known quirks kept from Python: [v] may also be [false] or [0.0]
     ([False == 0]); no range check on [at], no check on [id]. Differences,
-    deliberate: a duplicated key is refused; an integer that does not fit in 63
-    bits is refused (Python accepts any size). *)
+    deliberate: a duplicated key is refused; an integer [version] or [at] of
+    2{^ 62} or more in magnitude (outside OCaml's [int]) is refused, where
+    Python accepts any size. *)
 
 val reference_to_yojson : reference -> Yojson.Safe.t
-(** The envelope shape of [snapshot()]; [at] is always written as a float. *)
+(** The envelope shape of [snapshot()]; [at] keeps its number kind ([5] stays
+    [5], [5.0] stays [5.0]). *)
 
 type error = Invalid_signal
 
@@ -71,7 +79,15 @@ end) : sig
   val discard : t -> signal_type:string -> kind:string -> id:string -> t * bool
 
   val discard_if : t -> (reference -> I.t -> bool) -> t * int
-  (** Removes the entries the predicate holds for; the number removed. *)
+  (** Removes the entries the predicate holds for; the number removed. The
+      predicate sees the entries in publication order (oldest first), as Python
+      does.
+
+      Difference, runtime-only: if the predicate raises, the exception
+      propagates and nothing is removed (the registry is a value, the caller
+      keeps the previous one), where Python keeps the removals made before the
+      exception. The two predicates of [server.py] are total on a decoded
+      reference (dictionary lookups and comparisons), so they do not raise. *)
 
   val clear : t -> t
   val length : t -> int
