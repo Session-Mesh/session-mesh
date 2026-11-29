@@ -172,10 +172,105 @@ let test_claude_settings () =
     "two --settings: untouched"
     (Ok [ "--settings"; "{}"; "--settings"; "{}" ])
     (claude [ "--settings"; "{}"; "--settings"; "{}" ]);
+  (* A value Python's json.loads reads and the strict decoder refuses: Python
+     merges it (and may keep another installation's helper); the port refuses
+     rather than keep the words. *)
+  List.iter
+    (fun value ->
+      Alcotest.(check bool)
+        ("refused: " ^ value) true
+        (Result.is_error (claude [ "--model"; "opus"; "--settings"; value ])))
+    [
+      {|{"a":1,"a":2}|};
+      {|{"n":4611686018427387904}|};
+      {|{"n":1e400}|};
+      {|{"n":NaN}|};
+      {| {"n":-Infinity}|};
+      {|{"s":"\ud800"}|};
+    ];
+  (* Text Python cannot read either: no Mesh hook, the words untouched. *)
   Alcotest.(check (result words string))
-    "strict decoder: untouched"
-    (Ok [ "--settings"; {|{"a":1,"a":2}|} ])
-    (claude [ "--settings"; {|{"a":1,"a":2}|} ])
+    "not JSON: untouched"
+    (Ok [ "--settings"; "{bad" ])
+    (claude [ "--settings"; "{bad" ])
+
+(* Copilot's board configuration: a value Python's json.loads reads as Mesh's
+   own (and removes, resuming as [copilot --resume=<id>]) but the strict
+   decoder refuses is a refused resume, never kept as the user's. *)
+let test_copilot_strict () =
+  let board json = [ "copilot"; "--additional-mcp-config"; json ] in
+  List.iter
+    (fun argv ->
+      Alcotest.(check bool)
+        ("refused: " ^ String.concat " " argv)
+        true
+        (Result.is_error (resume Copilot argv)))
+    [
+      board
+        {|{"mcpServers":{"mesh-board":{"command":"/a/bin/mesh-board-mcp"},"mesh-board":{"command":"/other/bin/mesh-board-mcp","env":{"MESH_PORT":"9999"}}}}|};
+      [
+        "copilot";
+        {|--additional-mcp-config={"mcpServers":{"mesh-work":{"command":"/a/bin/work-mcp","n":4611686018427387904}}}|};
+      ];
+      board {| {"mcpServers":{"mesh-board":{"t":NaN}}}|};
+      board {|{"mcpServers":{"mesh-board":{"t":-Infinity}}}|};
+      board {|{"mcpServers":{"mesh-board":{"s":"\ud800"}}}|};
+    ];
+  let ok = Alcotest.(check (result words string)) in
+  ok "board configuration removed"
+    (Ok [ "copilot"; "--resume=" ^ sid ])
+    (resume Copilot
+       (board {|{"mcpServers":{"mesh-board":{"command":"/a/bin/mesh-board-mcp"}}}|}));
+  ok "file reference kept"
+    (Ok [ "copilot"; "--resume=" ^ sid; "--additional-mcp-config"; "@/w/mcp.json" ])
+    (resume Copilot (board "@/w/mcp.json"));
+  ok "not JSON: kept"
+    (Ok [ "copilot"; "--resume=" ^ sid; "--additional-mcp-config"; "{bad" ])
+    (resume Copilot (board "{bad"))
+
+(* python-vectors.json: cases of the parity test's driver with Python's answer
+   (resumeargs.py, launchplan.py run under [python3 -I] with an empty helper
+   directory), committed as data so that [dune runtest] alone checks the
+   security-relevant ones: owner options Codex must refuse, restrictive
+   options read after an unknown option, agy's single-dash words, another
+   installation's board server. *)
+let test_python_vectors () =
+  let text = In_channel.with_open_bin "python-vectors.json" In_channel.input_all in
+  let rows =
+    match J.decode text with Ok (J.List rows) -> rows | _ -> Alcotest.fail "vectors"
+  in
+  let field k = function
+    | J.Object f -> ( match List.assoc_opt k f with Some v -> v | None -> J.Null)
+    | _ -> J.Null
+  in
+  let str = function J.String s -> s | _ -> Alcotest.fail "string" in
+  let strs = function J.List l -> List.map str l | _ -> Alcotest.fail "list" in
+  let opt = function Some s -> J.String s | None -> J.Null in
+  let resumable c =
+    Option.get (Launch_agent.Resumable.of_string (str (field "kind" c)))
+  in
+  Alcotest.(check bool) "vectors present" true (List.length rows >= 15);
+  List.iter
+    (fun row ->
+      let c = field "case" row in
+      let ocaml =
+        match str (field "op" c) with
+        | "refusal" ->
+            opt
+              (Launch_plan.refusal
+                 (Option.get (Launch_agent.Preset.of_string (str (field "kind" c))))
+                 (strs (field "tokens" c)))
+        | "restriction" ->
+            opt (Launch_grammar.restriction (resumable c) (strs (field "words" c)))
+        | "resume" -> (
+            match resume (resumable c) (strs (field "argv" c)) with
+            | Ok w -> J.Object [ ("ok", J.List (List.map (fun s -> J.String s) w)) ]
+            | Error m -> J.Object [ ("refused", J.String m) ])
+        | op -> Alcotest.fail op
+      in
+      let show v = J.encode ~ensure_ascii:false J.Compact v in
+      Alcotest.(check string) (show c) (show (field "python" row)) (show ocaml))
+    rows
 
 let test_plan () =
   let bin = temp_dir () in
@@ -279,6 +374,8 @@ let () =
           Alcotest.test_case "codex additions" `Quick test_codex_bypass;
           Alcotest.test_case "resume vectors" `Quick test_resume;
           Alcotest.test_case "claude settings" `Quick test_claude_settings;
+          Alcotest.test_case "copilot strict JSON" `Quick test_copilot_strict;
+          Alcotest.test_case "python vectors" `Quick test_python_vectors;
         ] );
       ("codex table", [ Alcotest.test_case "same as the listing's" `Quick test_codex_table ]);
       ("plan", [ Alcotest.test_case "build and refusal" `Quick test_plan ]);

@@ -5,6 +5,7 @@
 (test
  (name test_launch_args)
  (modules test_launch_args)
+ (deps python-vectors.json)
  (libraries mesh_launch mesh_agent_codex mesh_resume_profile alcotest unix))
 
 (executable

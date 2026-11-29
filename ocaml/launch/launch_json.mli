@@ -19,6 +19,7 @@
     - an integer outside OCaml's 63-bit range ({!Integer_too_large}; Python has
       big integers) and a number that overflows a float ({!Float_overflow};
       Python reads [inf]);
+    - [NaN], [Infinity] and [-Infinity] ({!Non_finite});
     - nesting deeper than {!max_depth}. Callers list what that refusal changes
       for their input.
 
@@ -43,6 +44,7 @@ type error =
   | Lone_surrogate
   | Integer_too_large
   | Float_overflow
+  | Non_finite  (** [NaN], [Infinity] or [-Infinity], which Python reads. *)
   | Too_deep
 
 val max_depth : int
@@ -50,6 +52,16 @@ val max_depth : int
 
 val decode : string -> (t, error) result
 (** Never raises. *)
+
+val python_may_read : error -> bool
+(** [true] when Python's [json.loads] may still return a value for a text the
+    decoder refused: every error but {!Syntax} (Python's [json] has no other
+    leniency than [NaN]/[Infinity]; an argv word with invalid UTF-8 reaches
+    Python as surrogate escapes; [Too_deep] raises [RecursionError] there).
+    A caller that would treat such a value as "not JSON" while Python reads
+    it must refuse instead. *)
+
+val error_message : error -> string
 
 type layout =
   | Compact  (** [separators=(",", ":")]. *)

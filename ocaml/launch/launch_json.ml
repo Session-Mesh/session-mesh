@@ -21,6 +21,7 @@ type error =
   | Lone_surrogate
   | Integer_too_large
   | Float_overflow
+  | Non_finite
   | Too_deep
 
 let max_depth = 512
@@ -129,10 +130,18 @@ let decode text =
     done;
     if !pos = start then fail ()
   in
+  let non_finite () =
+    let at word =
+      let l = String.length word in
+      !pos + l <= n && String.sub text !pos l = word
+    in
+    if at "NaN" || at "Infinity" then raise (Fail Non_finite) else fail ()
+  in
   let number () =
     let start = !pos in
     if peek () = Some '-' then incr pos;
     (match peek () with
+    | Some 'I' -> non_finite ()
     | Some '0' -> incr pos
     | Some '1' .. '9' -> digits ()
     | _ -> fail ());
@@ -212,6 +221,7 @@ let decode text =
     | Some 'f' -> literal "false" (Bool false)
     | Some 'n' -> literal "null" Null
     | Some ('-' | '0' .. '9') -> number ()
+    | Some ('N' | 'I') -> non_finite ()
     | _ -> fail ()
   in
   if not (valid_utf8 text) then Error Invalid_utf8
@@ -221,6 +231,22 @@ let decode text =
       skip_ws ();
       if !pos <> n then Error (Syntax !pos) else Ok v
     with Fail e -> Error e
+
+let python_may_read = function
+  | Syntax _ -> false
+  | Invalid_utf8 | Duplicate_key _ | Lone_surrogate | Integer_too_large
+  | Float_overflow | Non_finite | Too_deep ->
+      true
+
+let error_message = function
+  | Syntax at -> Printf.sprintf "not JSON at byte %d" at
+  | Invalid_utf8 -> "invalid UTF-8"
+  | Duplicate_key k -> Printf.sprintf "duplicate key %S" k
+  | Lone_surrogate -> "lone surrogate"
+  | Integer_too_large -> "integer beyond 63 bits"
+  | Float_overflow -> "number overflowing a float"
+  | Non_finite -> "NaN or Infinity"
+  | Too_deep -> "nesting too deep"
 
 (* Python's repr of a finite float (Py_DTSF_ADD_DOT_0, repr mode). *)
 let float_repr x =

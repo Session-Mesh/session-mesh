@@ -24,6 +24,13 @@ type error =
   | Home_unknown
       (** A [--settings ~user/...] whose user is unknown: Python raises
           [RuntimeError("Could not determine home directory.")]. *)
+  | Strict_json of Launch_json.error
+      (** A Claude [--settings] value or a Copilot [--additional-mcp-config]
+          value that Python's [json.loads] reads and the strict decoder
+          refuses ({!Launch_json.python_may_read}: duplicate key, lone
+          surrogate, integer beyond 63 bits, [1e400], [NaN]/[Infinity], deep
+          nesting). Python would merge or remove it; the port neither keeps
+          the words nor guesses Python's value: the command is refused. *)
 
 val message : error -> string
 
@@ -34,8 +41,9 @@ val claude_args :
     or one Mesh cannot merge, left untouched and no Mesh hook). The user's
     settings JSON is decoded strictly ({!Launch_json.decode}): a value Python's
     [json.loads] accepts and the strict decoder refuses (duplicate key, lone
-    surrogate, integer beyond 63 bits, [1e400], [NaN]) is "one Mesh cannot
-    merge". *)
+    surrogate, integer beyond 63 bits, [1e400], [NaN]) gives
+    [Error (Strict_json _)]; text Python cannot read either is left untouched,
+    as Python leaves it. *)
 
 val claude_inline : install -> Launch_argv.arg list
 (** [CLAUDE_INLINE]: [claude_args()]. *)
@@ -56,9 +64,11 @@ val resume_argv :
   (Launch_argv.arg list, error) result
 (** [resume_argv(kind, argv, sid)]. *)
 
-val without_copilot_mesh : fs -> string list -> string list
-(** [agentmcp.without_copilot_mesh]. A configuration is Mesh's only when it
-    decodes strictly; a duplicated key makes it the user's (kept). *)
+val without_copilot_mesh : fs -> string list -> (string list, error) result
+(** [agentmcp.without_copilot_mesh]. A configuration Python's [json.loads]
+    reads but the strict decoder refuses gives [Error (Strict_json _)]: Python
+    may take it for Mesh's and remove it, so keeping it could resume with
+    another installation's board definition. *)
 
 type opencode2_error =
   | Not_opencode

@@ -12,11 +12,16 @@ module R = Launch_agent.Resumable
 
 type install = Launch_install.t
 type fs = Launch_fs.t
-type error = Refused of G.error | Home_unknown
+type error = Refused of G.error | Home_unknown | Strict_json of J.error
 
 let message = function
   | Refused e -> G.message e
   | Home_unknown -> "Could not determine home directory."
+  | Strict_json e ->
+      Printf.sprintf
+        "the command holds a JSON value Python reads and Mesh cannot read \
+         strictly (%s): refused rather than kept as it is"
+        (J.error_message e)
 
 let ( let* ) = Result.bind
 let refused r = Result.map_error (fun e -> Refused e) r
@@ -24,6 +29,15 @@ let refused r = Result.map_error (fun e -> Refused e) r
 (* Claude's settings: _mesh_hooks, _settings_object, _merged_settings. *)
 
 exception Home
+exception Strict of J.error
+
+(* A strict decode error where Python's json.loads may still read a value:
+   refuse (Strict) rather than take the text as "not JSON" and keep it. *)
+let decode_or_refuse text =
+  match J.decode text with
+  | Ok v -> Some v
+  | Error e when J.python_may_read e -> raise (Strict e)
+  | Error _ -> None
 
 let command_hook command timeout =
   J.Object
@@ -81,8 +95,8 @@ let settings_object (module F : Launch_fs.S) value =
       | Too_large | Unreadable -> None
       | Home_unknown -> raise Home
   in
-  match Option.map J.decode raw with
-  | Some (Ok (J.Object fields)) -> Some fields
+  match Option.bind raw decode_or_refuse with
+  | Some (J.Object fields) -> Some fields
   | _ -> None
 
 let member k fields = List.assoc_opt k fields
@@ -252,7 +266,9 @@ let claude_args install fs args =
               @ settings json
               @ A.saved (List.filteri (fun i _ -> i >= start + width) args)))
     | _ -> Ok (A.saved args)
-  with Home -> Error Home_unknown
+  with
+  | Home -> Error Home_unknown
+  | Strict e -> Error (Strict_json e)
 
 let claude_inline install =
   match claude_args install (Launch_fs.real ~env:(fun _ -> None)) [] with
@@ -343,8 +359,8 @@ let is_mesh_copilot_plugin (module F : Launch_fs.S) directory =
   | None -> false
 
 let is_copilot_board_config value =
-  match J.decode value with
-  | Ok (J.Object [ ("mcpServers", J.Object (_ :: _ as servers)) ]) ->
+  match decode_or_refuse value with
+  | Some (J.Object [ ("mcpServers", J.Object (_ :: _ as servers)) ]) ->
       List.for_all
         (fun (name, _) -> name = "mesh-board" || name = "mesh-work")
         servers
@@ -369,7 +385,7 @@ let without_copilot_mesh fs argv =
         if own then go acc (if equals then rest else List.tl rest)
         else go (word :: acc) rest
   in
-  go [] argv
+  try Ok (go [] argv) with Strict e -> Error (Strict_json e)
 
 let copilot_one_shot word =
   List.mem (Launch_text.before_equals word) [ "-p"; "--prompt"; "--acp" ]
@@ -377,22 +393,23 @@ let copilot_one_shot word =
      && not (String.starts_with ~prefix:"--" word)
 
 let copilot_resume fs args sid =
-  let args = without_copilot_mesh fs args in
-  if
-    List.exists
-      (fun w -> String.starts_with ~prefix:"-" w && copilot_one_shot w)
-      args
-  then Error (G.One_shot Copilot_print)
-  else
-    let* kept =
-      match G.kept_options Copilot ~strict:false args with
-      | Ok (Kept k) -> Ok k
-      | Ok Subcommand_seen ->
-          let* () = G.refuse_weaker Copilot args Subcommand in
-          Ok []
-      | Error e -> Error e
-    in
-    Ok ([ A.program Copilot; A.resume_equals sid ] @ A.saved kept)
+  let* args = without_copilot_mesh fs args in
+  refused
+    (if
+       List.exists
+         (fun w -> String.starts_with ~prefix:"-" w && copilot_one_shot w)
+         args
+     then Error (G.One_shot Copilot_print)
+     else
+       let* kept =
+         match G.kept_options Copilot ~strict:false args with
+         | Ok (Kept k) -> Ok k
+         | Ok Subcommand_seen ->
+             let* () = G.refuse_weaker Copilot args Subcommand in
+             Ok []
+         | Error e -> Error e
+       in
+       Ok ([ A.program Copilot; A.resume_equals sid ] @ A.saved kept))
 
 let vibe_hooks_dirname = "mesh-vibe-hooks"
 
@@ -441,7 +458,7 @@ let resume_argv install fs (kind : R.t) argv sid =
       bare install fs kind sid
   | Some args -> (
       match kind with
-      | Copilot -> refused (copilot_resume fs args sid)
+      | Copilot -> copilot_resume fs args sid
       | _ -> (
           let* kept = refused (G.kept_options kind ~strict:false args) in
           match kept with
@@ -469,7 +486,7 @@ let resume_argv install fs (kind : R.t) argv sid =
                   Ok
                     ([ A.program Codex; A.flag Resume_subcommand; c ]
                     @ codex_args kept)
-              | Copilot -> refused (copilot_resume fs args sid))))
+              | Copilot -> copilot_resume fs args sid)))
 
 (* OpenCode 2 *)
 type opencode2_error =
