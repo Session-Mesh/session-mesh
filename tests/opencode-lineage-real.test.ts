@@ -624,21 +624,6 @@ asyncio.run(main())
     if (host && original && stopped) {
       const providerRequests = provider.requests.length;
       const targetReport = await receive('b', onB);
-      // Send twice so an erroneous verification cannot hide behind the
-      // listener fixture's deliberate rejection of its first verified peer.
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const reply = await new Promise<string>((resolve, reject) => {
-          const client = createConnection({path: addresses.get('b')!});
-          let response = '';
-          client.setEncoding('utf8').on('data', chunk => { response += chunk; });
-          client.once('error', reject);
-          client.once('close', () => resolve(response));
-          client.once('connect', () => client.end(JSON.stringify({
-            operation: operation('a'), session: onB,
-          }) + '\n'));
-        });
-        assert.equal(reply, '', 'a stale operation must never receive an acknowledgement');
-      }
       assert.deepEqual(await control({op: 'start_if', created: stopped.created,
         command: launch('b', onB), meta, fence_id: fenceID}), {ok: true});
       const targetIdentity = await targetReport();
@@ -861,7 +846,7 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
 const replacedTargetRoots = new Map(["config", "data", "state", "cache"].map(role =>
   [`replaced target ${role}`, role]));
 const browserScenarios = [
-  "round trip", "round trip phone", "foreign resume reporter", "wrong resume profile",
+  "round trip", "round trip phone", "foreign resume reporter", "wrong resume profile", "stale resume operation",
   "wrong source profile", "source database override", "agent request", "missing profile lock", "occupied target", "busy during transfer", "lost carry reply", "malformed carry reply",
   "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", "lost source route",
   ...replacedTargetRoots.keys(), "independent conversations",
@@ -881,6 +866,8 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
   const busyDuringTransfer = scenario === "busy during transfer";
   const foreignReporter = scenario === "foreign resume reporter";
   const wrongResumeProfile = scenario === "wrong resume profile";
+  const staleResumeOperation = scenario === "stale resume operation";
+  const unverifiedResume = wrongResumeProfile || staleResumeOperation;
   const sourceDatabaseOverride = scenario === "source database override";
   const wrongSourceProfile = scenario === "wrong source profile" || sourceDatabaseOverride;
   const replacedTargetStore = replacedTargetRoots.get(scenario);
@@ -910,7 +897,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       fs.writeFileSync(shell, "#!/bin/sh\nexec /bin/bash --noprofile --norc \"$@\"\n", {mode: 0o700});
       where.env.SHELL = shell;
       where.env.PATH = bin + ":/usr/bin:/bin";
-      if (missingProfileLock || uncertainCarry || checkpointFailure || replacedTargetStore || lostSourceRoute || busyDuringTransfer || foreignReporter || wrongResumeProfile || wrongSourceProfile) {
+      if (missingProfileLock || uncertainCarry || checkpointFailure || replacedTargetStore || lostSourceRoute || busyDuringTransfer || foreignReporter || unverifiedResume || wrongSourceProfile) {
         const helper = path.join(bin, "mesh-platform-fixture");
         const native = "'" + platform.replaceAll("'", "'\\''") + "'";
         const checkpoint = "'" + path.join(where.confDir, "opencode-lineage").replaceAll("'", "'\\''") + "'";
@@ -947,6 +934,9 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         const fault = foreignReporter ? [
           'if [ "$1" = accounts ] && [ "$2" = exec-opencode-profile ] && [ -n "$MESH_OPENCODE_RESUME_SOCKET" ]; then',
           `  ${shellQuote(process.execPath)} ${shellQuote(probe)} >> ${shellQuote(path.join(where.home, "resume-peer-probe.log"))} || exit "$?"`,
+        ] : staleResumeOperation ? [
+          'if [ "$1" = accounts ] && [ "$2" = exec-opencode-profile ] && [ "$4" = target ]; then',
+          '  export MESH_OPENCODE_RESUME_OPERATION=stale-resume-operation',
         ] : wrongResumeProfile || wrongSourceProfile ? [
           `if [ "$1" = accounts ] && [ "$2" = exec-opencode-profile ] && [ "$4" = ${wrongSourceProfile ? "source" : "target"} ]; then`,
           sourceDatabaseOverride
@@ -1123,7 +1113,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           const {request: receipt} = await accepted.json();
           const repair = checkpointFailure && account === "target";
           const returnsWithoutVerifiedTarget = occupied || uncertainCarry || staleCheckpoint || replacedTargetStore
-            || busyDuringTransfer || wrongResumeProfile;
+            || busyDuringTransfer || unverifiedResume;
           const expectsFailure = returnsWithoutVerifiedTarget || repair;
           await waitFor("operator transfer completed", 20_000, async () => {
             const response = await page.request.get(`${mesh.base}/api/session-actions/operator/switch/${receipt.id}`);
@@ -1136,7 +1126,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
                 assert.equal(current.result.code, "switch_fence_recovery");
                 assert.equal(current.result.target_copy_uncertain, uncertainCarry);
                 assert.equal(current.result.retryable, false);
-              } else if (wrongResumeProfile) {
+              } else if (unverifiedResume) {
                 assert.equal(current.result.code, "switch_fence_recovery");
                 assert.equal(current.result.switch_phase, "target_start_unconfirmed");
                 assert.equal(current.result.target_copy_remains, true);
@@ -1222,7 +1212,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         const probe = fs.readFileSync(path.join(mesh.home, "resume-peer-probe.log"), "utf8").trim();
         assert.deepEqual(JSON.parse(probe), {response: ""}, "a different process cannot attest the composer");
       }
-      if (wrongResumeProfile) {
+      if (unverifiedResume) {
         assert.equal(onTarget, null);
         const [fenced] = await ptyRequest(socket, {op: "list_bound"}) as (typeof bound & {created: number})[];
         assert.equal(fenced.creation_receipt, bound.creation_receipt);
@@ -1236,12 +1226,14 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         assert.equal(target.account, "target");
         assert.equal(target.agent.foreground, true);
         const environment = fs.readFileSync(`/proc/${target.agent.pid}/environ`, "utf8").split("\0");
-        assert.ok(environment.includes(`XDG_CACHE_HOME=${path.join(mesh.home, "foreign-cache")}`));
+        const mismatch = staleResumeOperation ? "MESH_OPENCODE_RESUME_OPERATION=stale-resume-operation"
+          : `XDG_CACHE_HOME=${path.join(mesh.home, "foreign-cache")}`;
+        assert.ok(environment.includes(mismatch));
         const receipts = path.join(mesh.confDir, "opencode-transfer-receipts");
         const [imported] = fs.readdirSync(receipts).filter(file => file.endsWith("-imported"));
         const {native_id} = JSON.parse(fs.readFileSync(path.join(receipts, imported!), "utf8"));
         assert.equal((await readNativeRoute(target.agent.pid) as {session: string}).session, native_id,
-          "the real target reached its imported composer despite the profile mismatch");
+          "the real target reached its imported composer despite the rejected report");
         return;
       }
       if (lostSourceRoute || wrongSourceProfile) {
