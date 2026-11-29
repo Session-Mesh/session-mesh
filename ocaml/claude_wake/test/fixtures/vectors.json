@@ -1,0 +1,3730 @@
+{
+ "shlex_split": [
+  {
+   "input": "",
+   "output": []
+  },
+  {
+   "input": " ",
+   "output": []
+  },
+  {
+   "input": "claude",
+   "output": [
+    "claude"
+   ]
+  },
+  {
+   "input": "claude --settings '{\"a\":1}'",
+   "output": [
+    "claude",
+    "--settings",
+    "{\"a\":1}"
+   ]
+  },
+  {
+   "input": "a  b\tc\nd",
+   "output": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ]
+  },
+  {
+   "input": "\"a b\" c",
+   "output": [
+    "a b",
+    "c"
+   ]
+  },
+  {
+   "input": "'a b' c",
+   "output": [
+    "a b",
+    "c"
+   ]
+  },
+  {
+   "input": "a\"b c\"d",
+   "output": [
+    "ab cd"
+   ]
+  },
+  {
+   "input": "a\\ b",
+   "output": [
+    "a b"
+   ]
+  },
+  {
+   "input": "\"a\\\"b\"",
+   "output": [
+    "a\"b"
+   ]
+  },
+  {
+   "input": "\"a\\nb\"",
+   "output": [
+    "a\\nb"
+   ]
+  },
+  {
+   "input": "'a\\nb'",
+   "output": [
+    "a\\nb"
+   ]
+  },
+  {
+   "input": "\"a\\\\b\"",
+   "output": [
+    "a\\b"
+   ]
+  },
+  {
+   "input": "''",
+   "output": [
+    ""
+   ]
+  },
+  {
+   "input": "\"\"",
+   "output": [
+    ""
+   ]
+  },
+  {
+   "input": "a \"\"",
+   "output": [
+    "a",
+    ""
+   ]
+  },
+  {
+   "input": "a '' b",
+   "output": [
+    "a",
+    "",
+    "b"
+   ]
+  },
+  {
+   "input": "x\\",
+   "output": null
+  },
+  {
+   "input": "\"unclosed",
+   "output": null
+  },
+  {
+   "input": "'unclosed",
+   "output": null
+  },
+  {
+   "input": "a\\\nb",
+   "output": [
+    "a\nb"
+   ]
+  },
+  {
+   "input": "it's",
+   "output": null
+  },
+  {
+   "input": "a\rb",
+   "output": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "input": "--x='y z'",
+   "output": [
+    "--x=y z"
+   ]
+  },
+  {
+   "input": "\\\"",
+   "output": [
+    "\""
+   ]
+  },
+  {
+   "input": "\"\\$x\"",
+   "output": [
+    "\\$x"
+   ]
+  },
+  {
+   "input": "café \"naïve\"",
+   "output": [
+    "café",
+    "naïve"
+   ]
+  }
+ ],
+ "shlex_join": [
+  {
+   "args": [],
+   "output": ""
+  },
+  {
+   "args": [
+    ""
+   ],
+   "output": "''"
+  },
+  {
+   "args": [
+    "a"
+   ],
+   "output": "a"
+  },
+  {
+   "args": [
+    "a b"
+   ],
+   "output": "'a b'"
+  },
+  {
+   "args": [
+    "it's"
+   ],
+   "output": "'it'\"'\"'s'"
+  },
+  {
+   "args": [
+    "a",
+    "",
+    "b"
+   ],
+   "output": "a '' b"
+  },
+  {
+   "args": [
+    "--x=y"
+   ],
+   "output": "--x=y"
+  },
+  {
+   "args": [
+    "$HOME",
+    "`x`",
+    "\\"
+   ],
+   "output": "'$HOME' '`x`' '\\'"
+  },
+  {
+   "args": [
+    "a/b.c-d_e@f%g+h=i:j,k"
+   ],
+   "output": "a/b.c-d_e@f%g+h=i:j,k"
+  },
+  {
+   "args": [
+    "café"
+   ],
+   "output": "'café'"
+  },
+  {
+   "args": [
+    "\""
+   ],
+   "output": "'\"'"
+  },
+  {
+   "args": [
+    "~"
+   ],
+   "output": "'~'"
+  }
+ ],
+ "normpath": [
+  {
+   "input": "",
+   "output": "."
+  },
+  {
+   "input": ".",
+   "output": "."
+  },
+  {
+   "input": "/",
+   "output": "/"
+  },
+  {
+   "input": "//",
+   "output": "//"
+  },
+  {
+   "input": "///",
+   "output": "/"
+  },
+  {
+   "input": "//a",
+   "output": "//a"
+  },
+  {
+   "input": "/a/b/../c",
+   "output": "/a/c"
+  },
+  {
+   "input": "a/b/../../..",
+   "output": ".."
+  },
+  {
+   "input": "/..",
+   "output": "/"
+  },
+  {
+   "input": "/../a",
+   "output": "/a"
+  },
+  {
+   "input": "a//b/./c/",
+   "output": "a/b/c"
+  },
+  {
+   "input": "../a",
+   "output": "../a"
+  },
+  {
+   "input": "a/../..",
+   "output": ".."
+  },
+  {
+   "input": "/a/../../b",
+   "output": "/b"
+  },
+  {
+   "input": "./x",
+   "output": "x"
+  },
+  {
+   "input": "/a/b/",
+   "output": "/a/b"
+  }
+ ],
+ "path_join": [
+  {
+   "a": "/a",
+   "b": "b",
+   "output": "/a/b"
+  },
+  {
+   "a": "/a/",
+   "b": "b/",
+   "output": "/a/b"
+  },
+  {
+   "a": "/a",
+   "b": "/b",
+   "output": "/b"
+  },
+  {
+   "a": "/a",
+   "b": "./b",
+   "output": "/a/b"
+  },
+  {
+   "a": "/a",
+   "b": "b//c/./d",
+   "output": "/a/b/c/d"
+  },
+  {
+   "a": "/a/b",
+   "b": "../c",
+   "output": "/a/b/../c"
+  },
+  {
+   "a": "/",
+   "b": "x",
+   "output": "/x"
+  },
+  {
+   "a": "//a",
+   "b": "b",
+   "output": "//a/b"
+  },
+  {
+   "a": "/a",
+   "b": "",
+   "output": "/a"
+  }
+ ],
+ "strip": [
+  {
+   "input": "  a  ",
+   "output": "a"
+  },
+  {
+   "input": "\t\n{}\r",
+   "output": "{}"
+  },
+  {
+   "input": " x ",
+   "output": "x"
+  },
+  {
+   "input": " y　",
+   "output": "y"
+  },
+  {
+   "input": "​z",
+   "output": "​z"
+  },
+  {
+   "input": "a b",
+   "output": "a b"
+  },
+  {
+   "input": "",
+   "output": ""
+  },
+  {
+   "input": "   ",
+   "output": ""
+  },
+  {
+   "input": "q ",
+   "output": "q"
+  },
+  {
+   "input": "᠎{",
+   "output": "᠎{"
+  },
+  {
+   "input": " k ",
+   "output": "k"
+  }
+ ],
+ "entry_args": [
+  {
+   "agent": "claude",
+   "argv": [],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "claude"
+   ],
+   "output": []
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "/usr/bin/claude",
+    "--resume"
+   ],
+   "output": [
+    "--resume"
+   ]
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "claude/"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "codex",
+    "resume",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "/opt/claude/versions/2.1.283",
+    "-p"
+   ],
+   "output": [
+    "-p"
+   ]
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "/opt/claude/versions/2.1.x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "claude/versions/2.1.283"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "/a/claude/versions/1.2.3"
+   ],
+   "output": []
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "/a/b/claude/versions/1.2.3",
+    "x"
+   ],
+   "output": [
+    "x"
+   ]
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "node",
+    "/n/@anthropic-ai/claude-code/cli.js",
+    "--x"
+   ],
+   "output": [
+    "--x"
+   ]
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "nodejs",
+    "/n/@openai/codex/bin/codex.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "node",
+    "relative/@anthropic-ai/claude-code/cli.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "node",
+    "/x/opencode-ai/bin/opencode",
+    "run"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "node",
+    "/x/@google/gemini-cli/bundle/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "node",
+    "--max-old-space-size=4096",
+    "/p/bin/gemini",
+    "chat"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "node",
+    "/p/bin/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "node",
+    "-e",
+    "x",
+    "/p/gemini"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "npx",
+    "@anthropic-ai/claude-code"
+   ],
+   "output": []
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "npx",
+    "-y",
+    "@anthropic-ai/claude-code@2.1.325",
+    "a"
+   ],
+   "output": [
+    "a"
+   ]
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "bunx",
+    "--yes",
+    "-y",
+    "@openai/codex@latest-1.0"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "npx",
+    "@openai/codex@"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "npx",
+    "@openai/codex@a b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "npx",
+    "opencode-ai@1"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "npx",
+    "@google/gemini-cli",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "npx",
+    "other"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "vibe",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "vibe-rs",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "/home/u/.local/bin/vibe-rs"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "pi"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "copilot",
+    "--resume=x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "agy",
+    "--conversation",
+    "y"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "sh"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "bash",
+    "-lc",
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "/bin/zsh",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "sh",
+    "-x",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "sh",
+    "--login",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "sh",
+    "-c"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "dash",
+    "-",
+    "-c",
+    "z"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "sh",
+    "script",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "fish",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "claude",
+   "argv": [
+    "bash",
+    "-ec",
+    "a",
+    "b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "/usr/bin/claude",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "claude/"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "codex",
+    "resume",
+    "x"
+   ],
+   "output": [
+    "resume",
+    "x"
+   ]
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "/opt/claude/versions/2.1.283",
+    "-p"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "/opt/claude/versions/2.1.x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "claude/versions/2.1.283"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "/a/claude/versions/1.2.3"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "/a/b/claude/versions/1.2.3",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "node",
+    "/n/@anthropic-ai/claude-code/cli.js",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "nodejs",
+    "/n/@openai/codex/bin/codex.js"
+   ],
+   "output": []
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "node",
+    "relative/@anthropic-ai/claude-code/cli.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "node",
+    "/x/opencode-ai/bin/opencode",
+    "run"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "node",
+    "/x/@google/gemini-cli/bundle/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "node",
+    "--max-old-space-size=4096",
+    "/p/bin/gemini",
+    "chat"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "node",
+    "/p/bin/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "node",
+    "-e",
+    "x",
+    "/p/gemini"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "npx",
+    "@anthropic-ai/claude-code"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "npx",
+    "-y",
+    "@anthropic-ai/claude-code@2.1.325",
+    "a"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "bunx",
+    "--yes",
+    "-y",
+    "@openai/codex@latest-1.0"
+   ],
+   "output": []
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "npx",
+    "@openai/codex@"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "npx",
+    "@openai/codex@a b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "npx",
+    "opencode-ai@1"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "npx",
+    "@google/gemini-cli",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "npx",
+    "other"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "vibe",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "vibe-rs",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "/home/u/.local/bin/vibe-rs"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "pi"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "copilot",
+    "--resume=x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "agy",
+    "--conversation",
+    "y"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "sh"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "bash",
+    "-lc",
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "/bin/zsh",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "sh",
+    "-x",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "sh",
+    "--login",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "sh",
+    "-c"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "dash",
+    "-",
+    "-c",
+    "z"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "sh",
+    "script",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "fish",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "codex",
+   "argv": [
+    "bash",
+    "-ec",
+    "a",
+    "b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "/usr/bin/claude",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "claude/"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "codex",
+    "resume",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "/opt/claude/versions/2.1.283",
+    "-p"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "/opt/claude/versions/2.1.x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "claude/versions/2.1.283"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "/a/claude/versions/1.2.3"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "/a/b/claude/versions/1.2.3",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "node",
+    "/n/@anthropic-ai/claude-code/cli.js",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "nodejs",
+    "/n/@openai/codex/bin/codex.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "node",
+    "relative/@anthropic-ai/claude-code/cli.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "node",
+    "/x/opencode-ai/bin/opencode",
+    "run"
+   ],
+   "output": [
+    "run"
+   ]
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "node",
+    "/x/@google/gemini-cli/bundle/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "node",
+    "--max-old-space-size=4096",
+    "/p/bin/gemini",
+    "chat"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "node",
+    "/p/bin/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "node",
+    "-e",
+    "x",
+    "/p/gemini"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "npx",
+    "@anthropic-ai/claude-code"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "npx",
+    "-y",
+    "@anthropic-ai/claude-code@2.1.325",
+    "a"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "bunx",
+    "--yes",
+    "-y",
+    "@openai/codex@latest-1.0"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "npx",
+    "@openai/codex@"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "npx",
+    "@openai/codex@a b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "npx",
+    "opencode-ai@1"
+   ],
+   "output": []
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "npx",
+    "@google/gemini-cli",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "npx",
+    "other"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "vibe",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "vibe-rs",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "/home/u/.local/bin/vibe-rs"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "pi"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "copilot",
+    "--resume=x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "agy",
+    "--conversation",
+    "y"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "sh"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "bash",
+    "-lc",
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "/bin/zsh",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "sh",
+    "-x",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "sh",
+    "--login",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "sh",
+    "-c"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "dash",
+    "-",
+    "-c",
+    "z"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "sh",
+    "script",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "fish",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "opencode",
+   "argv": [
+    "bash",
+    "-ec",
+    "a",
+    "b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "/usr/bin/claude",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "claude/"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "codex",
+    "resume",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "/opt/claude/versions/2.1.283",
+    "-p"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "/opt/claude/versions/2.1.x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "claude/versions/2.1.283"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "/a/claude/versions/1.2.3"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "/a/b/claude/versions/1.2.3",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "node",
+    "/n/@anthropic-ai/claude-code/cli.js",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "nodejs",
+    "/n/@openai/codex/bin/codex.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "node",
+    "relative/@anthropic-ai/claude-code/cli.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "node",
+    "/x/opencode-ai/bin/opencode",
+    "run"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "node",
+    "/x/@google/gemini-cli/bundle/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "node",
+    "--max-old-space-size=4096",
+    "/p/bin/gemini",
+    "chat"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "node",
+    "/p/bin/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "node",
+    "-e",
+    "x",
+    "/p/gemini"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "npx",
+    "@anthropic-ai/claude-code"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "npx",
+    "-y",
+    "@anthropic-ai/claude-code@2.1.325",
+    "a"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "bunx",
+    "--yes",
+    "-y",
+    "@openai/codex@latest-1.0"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "npx",
+    "@openai/codex@"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "npx",
+    "@openai/codex@a b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "npx",
+    "opencode-ai@1"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "npx",
+    "@google/gemini-cli",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "npx",
+    "other"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "vibe",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "vibe-rs",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "/home/u/.local/bin/vibe-rs"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "pi"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "copilot",
+    "--resume=x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "agy",
+    "--conversation",
+    "y"
+   ],
+   "output": [
+    "--conversation",
+    "y"
+   ]
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "sh"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "bash",
+    "-lc",
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "/bin/zsh",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "sh",
+    "-x",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "sh",
+    "--login",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "sh",
+    "-c"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "dash",
+    "-",
+    "-c",
+    "z"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "sh",
+    "script",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "fish",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "agy",
+   "argv": [
+    "bash",
+    "-ec",
+    "a",
+    "b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "/usr/bin/claude",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "claude/"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "codex",
+    "resume",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "/opt/claude/versions/2.1.283",
+    "-p"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "/opt/claude/versions/2.1.x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "claude/versions/2.1.283"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "/a/claude/versions/1.2.3"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "/a/b/claude/versions/1.2.3",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "node",
+    "/n/@anthropic-ai/claude-code/cli.js",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "nodejs",
+    "/n/@openai/codex/bin/codex.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "node",
+    "relative/@anthropic-ai/claude-code/cli.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "node",
+    "/x/opencode-ai/bin/opencode",
+    "run"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "node",
+    "/x/@google/gemini-cli/bundle/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "node",
+    "--max-old-space-size=4096",
+    "/p/bin/gemini",
+    "chat"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "node",
+    "/p/bin/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "node",
+    "-e",
+    "x",
+    "/p/gemini"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "npx",
+    "@anthropic-ai/claude-code"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "npx",
+    "-y",
+    "@anthropic-ai/claude-code@2.1.325",
+    "a"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "bunx",
+    "--yes",
+    "-y",
+    "@openai/codex@latest-1.0"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "npx",
+    "@openai/codex@"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "npx",
+    "@openai/codex@a b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "npx",
+    "opencode-ai@1"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "npx",
+    "@google/gemini-cli",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "npx",
+    "other"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "vibe",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "vibe-rs",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "/home/u/.local/bin/vibe-rs"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "pi"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "copilot",
+    "--resume=x"
+   ],
+   "output": [
+    "--resume=x"
+   ]
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "agy",
+    "--conversation",
+    "y"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "sh"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "bash",
+    "-lc",
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "/bin/zsh",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "sh",
+    "-x",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "sh",
+    "--login",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "sh",
+    "-c"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "dash",
+    "-",
+    "-c",
+    "z"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "sh",
+    "script",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "fish",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "copilot",
+   "argv": [
+    "bash",
+    "-ec",
+    "a",
+    "b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "/usr/bin/claude",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "claude/"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "codex",
+    "resume",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "/opt/claude/versions/2.1.283",
+    "-p"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "/opt/claude/versions/2.1.x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "claude/versions/2.1.283"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "/a/claude/versions/1.2.3"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "/a/b/claude/versions/1.2.3",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "node",
+    "/n/@anthropic-ai/claude-code/cli.js",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "nodejs",
+    "/n/@openai/codex/bin/codex.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "node",
+    "relative/@anthropic-ai/claude-code/cli.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "node",
+    "/x/opencode-ai/bin/opencode",
+    "run"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "node",
+    "/x/@google/gemini-cli/bundle/gemini.js"
+   ],
+   "output": []
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "node",
+    "--max-old-space-size=4096",
+    "/p/bin/gemini",
+    "chat"
+   ],
+   "output": [
+    "chat"
+   ]
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "node",
+    "/p/bin/gemini.js"
+   ],
+   "output": []
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "node",
+    "-e",
+    "x",
+    "/p/gemini"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "npx",
+    "@anthropic-ai/claude-code"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "npx",
+    "-y",
+    "@anthropic-ai/claude-code@2.1.325",
+    "a"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "bunx",
+    "--yes",
+    "-y",
+    "@openai/codex@latest-1.0"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "npx",
+    "@openai/codex@"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "npx",
+    "@openai/codex@a b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "npx",
+    "opencode-ai@1"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "npx",
+    "@google/gemini-cli",
+    "--x"
+   ],
+   "output": [
+    "--x"
+   ]
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "npx",
+    "other"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "vibe",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "vibe-rs",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "/home/u/.local/bin/vibe-rs"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "pi"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "copilot",
+    "--resume=x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "agy",
+    "--conversation",
+    "y"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "sh"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "bash",
+    "-lc",
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "/bin/zsh",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "sh",
+    "-x",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "sh",
+    "--login",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "sh",
+    "-c"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "dash",
+    "-",
+    "-c",
+    "z"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "sh",
+    "script",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "fish",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "gemini",
+   "argv": [
+    "bash",
+    "-ec",
+    "a",
+    "b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "/usr/bin/claude",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "claude/"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "codex",
+    "resume",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "/opt/claude/versions/2.1.283",
+    "-p"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "/opt/claude/versions/2.1.x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "claude/versions/2.1.283"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "/a/claude/versions/1.2.3"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "/a/b/claude/versions/1.2.3",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "node",
+    "/n/@anthropic-ai/claude-code/cli.js",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "nodejs",
+    "/n/@openai/codex/bin/codex.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "node",
+    "relative/@anthropic-ai/claude-code/cli.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "node",
+    "/x/opencode-ai/bin/opencode",
+    "run"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "node",
+    "/x/@google/gemini-cli/bundle/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "node",
+    "--max-old-space-size=4096",
+    "/p/bin/gemini",
+    "chat"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "node",
+    "/p/bin/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "node",
+    "-e",
+    "x",
+    "/p/gemini"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "npx",
+    "@anthropic-ai/claude-code"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "npx",
+    "-y",
+    "@anthropic-ai/claude-code@2.1.325",
+    "a"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "bunx",
+    "--yes",
+    "-y",
+    "@openai/codex@latest-1.0"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "npx",
+    "@openai/codex@"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "npx",
+    "@openai/codex@a b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "npx",
+    "opencode-ai@1"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "npx",
+    "@google/gemini-cli",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "npx",
+    "other"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "vibe",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "vibe-rs",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "/home/u/.local/bin/vibe-rs"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "pi"
+   ],
+   "output": []
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "copilot",
+    "--resume=x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "agy",
+    "--conversation",
+    "y"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "sh"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "bash",
+    "-lc",
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "/bin/zsh",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "sh",
+    "-x",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "sh",
+    "--login",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "sh",
+    "-c"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "dash",
+    "-",
+    "-c",
+    "z"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "sh",
+    "script",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "fish",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "pi",
+   "argv": [
+    "bash",
+    "-ec",
+    "a",
+    "b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "/usr/bin/claude",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "claude/"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "codex",
+    "resume",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "/opt/claude/versions/2.1.283",
+    "-p"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "/opt/claude/versions/2.1.x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "claude/versions/2.1.283"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "/a/claude/versions/1.2.3"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "/a/b/claude/versions/1.2.3",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "node",
+    "/n/@anthropic-ai/claude-code/cli.js",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "nodejs",
+    "/n/@openai/codex/bin/codex.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "node",
+    "relative/@anthropic-ai/claude-code/cli.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "node",
+    "/x/opencode-ai/bin/opencode",
+    "run"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "node",
+    "/x/@google/gemini-cli/bundle/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "node",
+    "--max-old-space-size=4096",
+    "/p/bin/gemini",
+    "chat"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "node",
+    "/p/bin/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "node",
+    "-e",
+    "x",
+    "/p/gemini"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "npx",
+    "@anthropic-ai/claude-code"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "npx",
+    "-y",
+    "@anthropic-ai/claude-code@2.1.325",
+    "a"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "bunx",
+    "--yes",
+    "-y",
+    "@openai/codex@latest-1.0"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "npx",
+    "@openai/codex@"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "npx",
+    "@openai/codex@a b"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "npx",
+    "opencode-ai@1"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "npx",
+    "@google/gemini-cli",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "npx",
+    "other"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "vibe",
+    "--resume"
+   ],
+   "output": [
+    "--resume"
+   ]
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "vibe-rs",
+    "x"
+   ],
+   "output": [
+    "x"
+   ]
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "/home/u/.local/bin/vibe-rs"
+   ],
+   "output": []
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "pi"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "copilot",
+    "--resume=x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "agy",
+    "--conversation",
+    "y"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "sh"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "bash",
+    "-lc",
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "/bin/zsh",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "sh",
+    "-x",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "sh",
+    "--login",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "sh",
+    "-c"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "dash",
+    "-",
+    "-c",
+    "z"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "sh",
+    "script",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "fish",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "agent": "vibe",
+   "argv": [
+    "bash",
+    "-ec",
+    "a",
+    "b"
+   ],
+   "output": null
+  }
+ ],
+ "shell_command_index": [
+  {
+   "argv": [],
+   "output": null
+  },
+  {
+   "argv": [
+    "claude"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "/usr/bin/claude",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "claude/"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "codex",
+    "resume",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "/opt/claude/versions/2.1.283",
+    "-p"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "/opt/claude/versions/2.1.x"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "claude/versions/2.1.283"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "/a/claude/versions/1.2.3"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "/a/b/claude/versions/1.2.3",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "node",
+    "/n/@anthropic-ai/claude-code/cli.js",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "nodejs",
+    "/n/@openai/codex/bin/codex.js"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "node",
+    "relative/@anthropic-ai/claude-code/cli.js"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "node",
+    "/x/opencode-ai/bin/opencode",
+    "run"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "node",
+    "/x/@google/gemini-cli/bundle/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "node",
+    "--max-old-space-size=4096",
+    "/p/bin/gemini",
+    "chat"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "node",
+    "/p/bin/gemini.js"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "node",
+    "-e",
+    "x",
+    "/p/gemini"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "npx",
+    "@anthropic-ai/claude-code"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "npx",
+    "-y",
+    "@anthropic-ai/claude-code@2.1.325",
+    "a"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "bunx",
+    "--yes",
+    "-y",
+    "@openai/codex@latest-1.0"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "npx",
+    "@openai/codex@"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "npx",
+    "@openai/codex@a b"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "npx",
+    "opencode-ai@1"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "npx",
+    "@google/gemini-cli",
+    "--x"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "npx",
+    "other"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "vibe",
+    "--resume"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "vibe-rs",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "/home/u/.local/bin/vibe-rs"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "pi"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "copilot",
+    "--resume=x"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "agy",
+    "--conversation",
+    "y"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "sh"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "bash",
+    "-lc",
+    "claude"
+   ],
+   "output": 2
+  },
+  {
+   "argv": [
+    "/bin/zsh",
+    "-c",
+    "x"
+   ],
+   "output": 2
+  },
+  {
+   "argv": [
+    "sh",
+    "-x",
+    "-c",
+    "x"
+   ],
+   "output": 3
+  },
+  {
+   "argv": [
+    "sh",
+    "--login",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "sh",
+    "-c"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "dash",
+    "-",
+    "-c",
+    "z"
+   ],
+   "output": 3
+  },
+  {
+   "argv": [
+    "sh",
+    "script",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "fish",
+    "-c",
+    "x"
+   ],
+   "output": null
+  },
+  {
+   "argv": [
+    "bash",
+    "-ec",
+    "a",
+    "b"
+   ],
+   "output": 2
+  }
+ ],
+ "socket_name": [
+  {
+   "nonce": "0123456789abcdef0123456789abcdef",
+   "output": "349ff66e5a951ab4b438.sock"
+  },
+  {
+   "nonce": "ffffffffffffffffffffffffffffffff",
+   "output": "71bfc4e31807a92f54bb.sock"
+  },
+  {
+   "nonce": "00000000000000000000000000000000",
+   "output": "4c6f802139f1a1228fd3.sock"
+  },
+  {
+   "nonce": "abcdefabcdefabcdefabcdefabcdef12",
+   "output": "d9d0fafaed72ca9e882f.sock"
+  }
+ ],
+ "capability": [
+  {
+   "agent": "claude",
+   "feature": "board_mcp",
+   "output": "supported"
+  },
+  {
+   "agent": "claude",
+   "feature": "history",
+   "output": "supported"
+  },
+  {
+   "agent": "claude",
+   "feature": "resume",
+   "output": "supported"
+  },
+  {
+   "agent": "claude",
+   "feature": "structured_output",
+   "output": "unknown"
+  },
+  {
+   "agent": "codex",
+   "feature": "board_mcp",
+   "output": "supported"
+  },
+  {
+   "agent": "codex",
+   "feature": "history",
+   "output": "supported"
+  },
+  {
+   "agent": "codex",
+   "feature": "resume",
+   "output": "supported"
+  },
+  {
+   "agent": "codex",
+   "feature": "structured_output",
+   "output": "unknown"
+  },
+  {
+   "agent": "opencode",
+   "feature": "board_mcp",
+   "output": "supported"
+  },
+  {
+   "agent": "opencode",
+   "feature": "history",
+   "output": "supported"
+  },
+  {
+   "agent": "opencode",
+   "feature": "resume",
+   "output": "supported"
+  },
+  {
+   "agent": "opencode",
+   "feature": "structured_output",
+   "output": "unknown"
+  },
+  {
+   "agent": "agy",
+   "feature": "board_mcp",
+   "output": "supported"
+  },
+  {
+   "agent": "agy",
+   "feature": "history",
+   "output": "supported"
+  },
+  {
+   "agent": "agy",
+   "feature": "resume",
+   "output": "supported"
+  },
+  {
+   "agent": "agy",
+   "feature": "structured_output",
+   "output": "unknown"
+  },
+  {
+   "agent": "copilot",
+   "feature": "board_mcp",
+   "output": "supported"
+  },
+  {
+   "agent": "copilot",
+   "feature": "history",
+   "output": "supported"
+  },
+  {
+   "agent": "copilot",
+   "feature": "resume",
+   "output": "supported"
+  },
+  {
+   "agent": "copilot",
+   "feature": "structured_output",
+   "output": "unknown"
+  },
+  {
+   "agent": "gemini",
+   "feature": "board_mcp",
+   "output": "supported"
+  },
+  {
+   "agent": "gemini",
+   "feature": "history",
+   "output": "supported"
+  },
+  {
+   "agent": "gemini",
+   "feature": "resume",
+   "output": "supported"
+  },
+  {
+   "agent": "gemini",
+   "feature": "structured_output",
+   "output": "unknown"
+  },
+  {
+   "agent": "pi",
+   "feature": "board_mcp",
+   "output": "supported"
+  },
+  {
+   "agent": "pi",
+   "feature": "history",
+   "output": "supported"
+  },
+  {
+   "agent": "pi",
+   "feature": "resume",
+   "output": "supported"
+  },
+  {
+   "agent": "pi",
+   "feature": "structured_output",
+   "output": "unknown"
+  },
+  {
+   "agent": "vibe",
+   "feature": "board_mcp",
+   "output": "supported"
+  },
+  {
+   "agent": "vibe",
+   "feature": "history",
+   "output": "supported"
+  },
+  {
+   "agent": "vibe",
+   "feature": "resume",
+   "output": "supported"
+  },
+  {
+   "agent": "vibe",
+   "feature": "structured_output",
+   "output": "unknown"
+  }
+ ]
+}

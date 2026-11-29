@@ -55,3 +55,9 @@
   mesh_cli
   yojson
   unix))
+
+(executable
+ (name mesh_claude_wake_main)
+ (public_name mesh-claude-wake)
+ (modules mesh_claude_wake_main)
+ (libraries mesh_claude_wake yojson))
