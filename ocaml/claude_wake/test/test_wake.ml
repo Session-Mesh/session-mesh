@@ -84,8 +84,8 @@ let launch ?(board = Mesh_claude_wake.Board_entry_present) ?env w command =
     ~directory:(abs w.dir) ~cwd:w.cwd ~board
 
 let socket w =
-  match Mesh_claude_wake.socket_path (Dir.unchecked (abs w.dir)) n1 with
-  | Some p -> Socket_path.to_string p
+  match Mesh_claude_wake.socket_path_text (abs w.dir) n1 with
+  | Some p -> p
   | None -> failwith "path"
 
 let check_kept msg expected = function
@@ -234,6 +234,56 @@ let test_hanging_claude () =
         "not waited for" true
         (Unix.gettimeofday () -. t0 < 8.0))
 
+(* The answer comes at once, but the process stays: the deadline covers its
+   exit too, and an answer without an exit is no answer. *)
+let test_lingering_claude () =
+  with_world (fun w ->
+      write ~perm:0o755 (w.bin ^ "/claude")
+        "#!/bin/sh\necho '2.1.400 (Claude Code)'\nexec >&- 2>&-\nsleep 8\n";
+      let t0 = Unix.gettimeofday () in
+      check_kept "lingering" Mesh_claude_wake.Version_unsupported
+        (launch w "claude");
+      let spent = Unix.gettimeofday () -. t0 in
+      Alcotest.(check bool)
+        (Printf.sprintf "bounded (%.1fs)" spent)
+        true (spent < 5.0))
+
+let test_duplicated_request_field () =
+  let n = String.make 32 'a' in
+  List.iter
+    (fun text ->
+      match Mesh_claude_wake_request.decode text with
+      | Error _ -> ()
+      | Ok _ -> Alcotest.fail ("accepted: " ^ text))
+    ([
+       {|{"op":"capability","agent":"claude","feature":"resume","agent":"codex"}|};
+       {|{"op":"capability","op":"capability","agent":"claude","feature":"resume"}|};
+       {|{"op":"socket-path","directory":"/tmp","nonce":"|} ^ n
+       ^ {|","directory":"/var"}|};
+       {|{"op":"delivers","argv":["claude"],"cwd":"/","env":{"HOME":"/a","HOME":"/b"}}|};
+       {|{"op":"capability",agent:"claude","feature":"resume"}|};
+     ]
+    @ List.map
+        (fun keys ->
+          "{\"op\":\"delivers\",\"argv\":[\"claude\"],\"cwd\":\"/\",\"env\":{"
+          ^ keys ^ "}}")
+        [
+          (* an escaped key equal to a plain one *)
+          "\"HOME\":\"/a\",\"\\u0048OME\":\"/b\"";
+          (* lone surrogates all decode to U+FFFD: these keys become one *)
+          "\"\\ud800\":\"a\",\"\\ud801\":\"b\"";
+          "\"\\udc00\":\"a\",\"\\ufffd\":\"b\"";
+          "\"\\ud800\":\"a\",\"\xef\xbf\xbd\":\"b\"";
+          (* a pair is one character, equal to its UTF-8 form *)
+          "\"\\ud83d\\ude00\":\"a\",\"\xf0\x9f\x98\x80\":\"b\"";
+        ]);
+  match
+    Mesh_claude_wake_request.decode
+      {|{"op":"delivers","argv":["claude"],"cwd":"/","env":{"HOME":"/a","PATH":"/b"}}|}
+  with
+  | Ok _ -> ()
+  | Error e -> Alcotest.fail e
+
 let test_version_check_context () =
   with_world (fun w ->
       let record = w.root ^ "/record" in
@@ -274,7 +324,22 @@ let test_wake_directory () =
         "short fallback" true
         (Str_find.contains chosen
            (Printf.sprintf "/session-mesh-%d-" (Unix.getuid ()))
-        && String.length chosen < 103 - 25))
+        && String.length chosen < 103 - 25);
+      (* Python hashes Path(preferred): a trailing slash, a repeated slash or
+         a [.] component name the same directory. *)
+      let tag p =
+        Abs_path.to_string
+          (Mesh_claude_wake.wake_directory ~preferred:(abs p)
+             ~fallback_root:(abs w.root))
+      in
+      let long = Abs_path.to_string long in
+      Alcotest.(check string) "trailing slash" chosen (tag (long ^ "/"));
+      Alcotest.(check string)
+        "dot and double slash" chosen
+        (tag (w.root ^ "//./" ^ String.make 80 'd' ^ "/."));
+      Alcotest.(check string)
+        "preferred normalised" (w.root ^ "/s")
+        (tag (w.root ^ "/s/")))
 
 let test_ensure_directory () =
   with_world (fun w ->
@@ -307,21 +372,42 @@ let test_ensure_directory () =
 
 let test_socket_path_bounds () =
   with_world (fun w ->
-      Alcotest.(check bool)
-        "fits" true
-        (Option.is_some
-           (Mesh_claude_wake.socket_path (Dir.unchecked (abs w.dir)) n1));
+      let dir =
+        match Mesh_claude_wake.ensure_directory (abs w.dir) with
+        | Some d -> d
+        | None -> Alcotest.fail "private directory"
+      in
+      Alcotest.(check (option string))
+        "fits, and the typed path is the text one"
+        (Mesh_claude_wake.socket_path_text (abs w.dir) n1)
+        (Option.map Socket_path.to_string (Mesh_claude_wake.socket_path dir n1));
       let long = abs ("/" ^ String.make 90 'x') in
       Alcotest.(check bool)
         "too long" true
-        (Option.is_none (Mesh_claude_wake.socket_path (Dir.unchecked long) n1));
+        (Option.is_none (Mesh_claude_wake.socket_path_text long n1));
       Alcotest.(check bool)
         "per incarnation" true
         (Mesh_claude_wake.socket_name n1 <> Mesh_claude_wake.socket_name n2);
       Alcotest.(check bool)
         "bad name" true
-        (Option.is_none
-           (Socket_path.of_name (Dir.unchecked (abs w.dir)) "../x.sock")))
+        (Option.is_none (Socket_path.of_name dir "../x.sock")))
+
+(* [concat] keeps the invariant of [Abs_path.of_string]: no NUL byte, and one
+   component only. *)
+let test_abs_path_concat () =
+  let root = abs "/r" in
+  List.iter
+    (fun name ->
+      Alcotest.(check bool)
+        (String.escaped name) true
+        (Option.is_none (Abs_path.concat root name)))
+    [ ""; "."; ".."; "a/b"; "/x"; "a\000b"; "\000" ];
+  Alcotest.(check (option string))
+    "component" (Some "/r/a.sock")
+    (Option.map Abs_path.to_string (Abs_path.concat root "a.sock"));
+  Alcotest.(check string)
+    "normalize" "//a/b"
+    (Abs_path.to_string (Abs_path.normalize (abs "//a/./b//")))
 
 let test_clear_socket () =
   with_world (fun w ->
@@ -363,6 +449,9 @@ let () =
           Alcotest.test_case "first claude on PATH" `Quick
             test_claude_is_first_on_path;
           Alcotest.test_case "hanging claude" `Slow test_hanging_claude;
+          Alcotest.test_case "lingering claude" `Slow test_lingering_claude;
+          Alcotest.test_case "duplicated request field" `Quick
+            test_duplicated_request_field;
           Alcotest.test_case "version check context" `Quick
             test_version_check_context;
         ] );
@@ -371,6 +460,7 @@ let () =
           Alcotest.test_case "wake directory" `Quick test_wake_directory;
           Alcotest.test_case "ensure directory" `Quick test_ensure_directory;
           Alcotest.test_case "socket path" `Quick test_socket_path_bounds;
+          Alcotest.test_case "absolute path concat" `Quick test_abs_path_concat;
           Alcotest.test_case "clear socket" `Quick test_clear_socket;
         ] );
     ]

@@ -15,8 +15,14 @@ module Abs_path : sig
   val of_string : string -> t option
   val to_string : t -> string
 
-  val concat : t -> string -> t
-  (** [concat dir name]: [name] is one component without a slash. *)
+  val concat : t -> string -> t option
+  (** [concat dir name] as [pathlib.Path(dir) / name]; [None] unless [name] is
+      one component: not empty, [.] or [..], without a slash or a NUL byte. The
+      result is therefore absolute and without NUL. *)
+
+  val normalize : t -> t
+  (** [str(pathlib.Path(t))]: repeated slashes and [.] components dropped, no
+      trailing slash, a leading [//] kept. *)
 
   val equal : t -> t -> bool
 end
@@ -47,9 +53,10 @@ module Socket_path : sig
   (** [<directory>/<20 hex>.sock], at most 103 bytes, derived from a nonce. The
       only way to get one is {!Mesh_claude_wake.socket_path}. *)
 
-  val of_name : 'state Dir.t -> string -> t option
+  val of_name : Dir.private_dir Dir.t -> string -> t option
   (** [of_name dir name]: [name] must be 20 lowercase hex digits and [.sock];
-      [None] when the whole path exceeds 103 bytes (macOS [sun_path]). *)
+      [None] when the whole path exceeds 103 bytes (macOS [sun_path]). Only a
+      directory that {!Dir.check} accepted can hold a socket. *)
 
   val to_string : t -> string
 end

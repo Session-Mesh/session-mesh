@@ -26,13 +26,19 @@ val max_socket_path : int
 val socket_name : Nonce.t -> string
 (** [<20 hex>.sock], the hash of the nonce under Mesh's domain separator. *)
 
-val socket_path : 'state Dir.t -> Nonce.t -> Socket_path.t option
-(** [None] when the path would exceed {!max_socket_path} bytes. *)
+val socket_path : Dir.private_dir Dir.t -> Nonce.t -> Socket_path.t option
+(** The socket to give Claude, in a directory checked private. [None] when the
+    path would exceed {!max_socket_path} bytes. *)
+
+val socket_path_text : Abs_path.t -> Nonce.t -> string option
+(** Python's [socket_path]: the same path as text, for a directory that may not
+    exist; it cannot be given to {!launch_command}'s result. *)
 
 val wake_directory :
   preferred:Abs_path.t -> fallback_root:Abs_path.t -> Abs_path.t
-(** [preferred] when a socket path fits there, else
-    [<fallback_root>/session-mesh-<uid>-<8 hex of the preferred path>]. *)
+(** [Path(preferred)] (see {!Abs_path.normalize}) when a socket path fits there,
+    else [<fallback_root>/session-mesh-<uid>-<8 hex>], the hex hashing that
+    normalised form, as Python does. *)
 
 val ensure_directory : Abs_path.t -> Dir.private_dir Dir.t option
 (** Create the directory (mode 0700) when needed; [None] for a link, a file or a
@@ -63,6 +69,7 @@ type kept =
   | Policy_refuses of refusal
   | No_socket_path
   | Directory_not_private
+  | Launch_failed  (** an exception: Python's [except Exception] *)
 
 type launch = Socket_added of string | Kept of kept
 
@@ -74,9 +81,9 @@ val launch_command :
   cwd:string ->
   board:board_entry ->
   launch
-(** Never raises. [Socket_added] holds the new command line. It creates the
-    remembered-lines file once ([wake-lines.json], mode 0600, never replaced).
-*)
+(** Never raises (except [Sys.Break]). [Socket_added] holds the new command
+    line. It creates the remembered-lines file once ([wake-lines.json], mode
+    0600, never replaced). *)
 
 val ensure_directory_if_present : Abs_path.t -> Dir.private_dir Dir.t option
 (** {!Dir.check} of an existing directory, without creating it: what
