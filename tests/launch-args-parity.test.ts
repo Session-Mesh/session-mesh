@@ -33,6 +33,8 @@ import {after, test} from 'node:test';
 const REPO = path.resolve(import.meta.dirname, '..');
 const PROBE = process.env.MESH_LAUNCH_ARGS_PROBE || path.join(REPO, 'ocaml/_build/default/launch/test/args/launch_args_probe.exe');
 const PYTHON = process.env.MESH_PYTHON || 'python3';
+// MESH_REQUIRE_LAUNCH_PROBES=1 (a job that builds the probe): a missing probe fails instead of skipping.
+if (process.env.MESH_REQUIRE_LAUNCH_PROBES === '1' && !fs.existsSync(PROBE)) throw new Error(`the OCaml probe is missing: ${PROBE}`);
 const skip = fs.existsSync(PROBE) ? false : `the OCaml probe is not built (${PROBE})`;
 const PER_KIND = Number(process.env.MESH_LAUNCH_ARGS_CASES || 1500);
 
@@ -86,6 +88,24 @@ def run(c):
         return launchplan.refusal(c["kind"], c["tokens"])
     if op == "catalogue":
         return launchplan.catalogue()
+    if op == "toml":
+        import tomllib, datetime
+        def tag(v):
+            if isinstance(v, bool): return {"b": v}
+            if isinstance(v, int): return {"i": str(v)}
+            if isinstance(v, float): return {"f": repr(v)}
+            if isinstance(v, str): return {"s": v}
+            if isinstance(v, datetime.datetime): return {"dt": v.isoformat()}
+            if isinstance(v, datetime.date): return {"d": v.isoformat()}
+            if isinstance(v, datetime.time): return {"t": v.isoformat()}
+            if isinstance(v, list): return [tag(x) for x in v]
+            return {"tbl": [[k, tag(x)] for k, x in v.items()]}
+        try:
+            return tag(tomllib.loads(c["text"]))
+        except tomllib.TOMLDecodeError:
+            return {"error": "invalid"}
+        except RecursionError:
+            return {"error": "recursion"}
     if op == "tables":
         return tables()
     if op == "profile":
@@ -154,6 +174,41 @@ const ENVS: Record<string, NodeJS.ProcessEnv> = {
   switched_off: {MESH_BIN_DIR: FULL_BIN + '/', MESH_PROJECT_HOOKS: ' Off '},
 };
 
+// Installations without MESH_BIN_DIR: the helpers are looked up next to agentmcp.py, then in the opam switch
+// (OPAM_SWITCH_PREFIX, MESH_OPAM_SWITCH absolute or named, under OPAMROOT or ~/.opam). Compared on the fresh
+// launch vectors and a few Claude and Codex resumes, which carry the helper paths.
+const LOADER_ENVS: Record<string, NodeJS.ProcessEnv> = {
+  default: {},
+  prefix: {OPAM_SWITCH_PREFIX: path.join(T, 'prefix')},
+  switch_abs: {MESH_OPAM_SWITCH: path.join(T, 'sw-link')},
+  switch_opam: {MESH_OPAM_SWITCH: path.join(T, 'sw2') + '/'},
+  switch_named: {MESH_OPAM_SWITCH: 'named', OPAMROOT: path.join(T, 'root')},
+  switch_home: {MESH_OPAM_SWITCH: 'named', MESH_PROJECT_HOOKS: 'no'},
+  empty_values: {MESH_BIN_DIR: '', MESH_OPAM_SWITCH: '', OPAM_SWITCH_PREFIX: ''},
+};
+
+function setupLoaders(): void {
+  const exe = (dir: string, names: string[]) => {
+    fs.mkdirSync(dir, {recursive: true});
+    for (const name of names) fs.writeFileSync(path.join(dir, name), '#!/bin/sh\n', {mode: 0o755});
+  };
+  exe(path.join(T, 'prefix', 'bin'), ['mesh-board-mcp', 'work-read']);
+  exe(path.join(T, 'sw', 'bin'), ['mesh-board-mcp', 'work-mcp']);
+  fs.symlinkSync(path.join(T, 'sw'), path.join(T, 'sw-link'));
+  exe(path.join(T, 'sw2', '_opam', 'bin'), ['mesh-board-mcp', 'work-read', 'work-mcp']);
+  exe(path.join(T, 'sw2', 'bin'), ['mesh-board-mcp']);
+  exe(path.join(T, 'root', 'named', 'bin'), ['mesh-board-mcp']);
+  exe(path.join(HOME, '.opam', 'named', 'bin'), ['mesh-board-mcp', 'work-read']);
+  fs.writeFileSync(path.join(HOME, '.opam', 'named', 'bin', 'work-mcp'), 'not executable\n', {mode: 0o644});
+}
+
+const LOADER_CASES: Record<string, unknown>[] = [
+  {op: 'catalogue'},
+  ...[['claude'], ['claude', '--settings', '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/old/bin/x-event claude"}]}]}}'],
+    ['codex', '-m', 'o3'], ['codex', 'exec', 'x']].map(argv => ({op: 'resume', kind: argv[0], argv, sid: SID})),
+  {op: 'claude_args', args: []},
+];
+
 function run(command: string, args: string[], cases: unknown[], env: NodeJS.ProcessEnv): string[] {
   const result = spawnSync(command, args, {
     cwd: CWD, input: cases.map(c => JSON.stringify(c)).join('\n') + '\n', encoding: 'utf8', maxBuffer: 1 << 30,
@@ -170,6 +225,24 @@ const KINDS = ['claude', 'codex', 'opencode', 'gemini', 'agy', 'copilot', 'vibe'
 const PRESETS = ['claude', 'codex', 'codex-yolo', 'opencode', 'agy', 'copilot', 'gemini', 'pi', 'vibe'];
 
 type Tables = Record<string, {categories: Record<string, string[]>; restrictive: string[]; subcommands: string[]}>;
+
+// The named string-list constants of tests/test_resumeargs.py (BOARD_ESCAPES, QUOTED_TOOLS...).
+function namedLists(): Record<string, string[]> {
+  const py = spawnSync(PYTHON, ['-I', '-c', `
+import ast, json, sys
+out = {}
+for node in ast.parse(open(sys.argv[1], encoding="utf-8").read()).body:
+    if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+        try:
+            value = ast.literal_eval(node.value)
+        except ValueError:
+            continue
+        if isinstance(value, list) and value and all(isinstance(v, str) for v in value):
+            out[node.targets[0].id] = value
+print(json.dumps(out))`, path.join(REPO, 'tests', 'test_resumeargs.py')], {encoding: 'utf8', cwd: T});
+  assert.equal(py.status, 0, py.stderr);
+  return JSON.parse(py.stdout);
+}
 
 // The argv literals of the existing resume tests: string-list literals of the Python tests, and the
 // single-quoted string arrays of the TypeScript ones.
@@ -360,10 +433,73 @@ function makeGen(seed: number, tables: Tables, extra: string[][]) {
     if (agent === 'codex' && chance(0.1)) out.push(pick(['review', 'mcp-server', 'app-server']));
     return out;
   }
-  return {pick, chance, r, argv, args, settingsValue, tokens, word};
+  // Board servers composed over several -c items, after an unknown option: what Codex's restriction scan
+  // reads once the configuration that restricts nothing is set aside.
+  function bundle(named: Record<string, string[]>): string[] {
+    const items = [...(named.BOARD_ESCAPES || []), ...(named.BOARD_RESTRICTIONS || []), ...(named.BOARD_NON_RESTRICTIONS || []),
+      'command="/x/old-board-mcp"', 'command="/x/myboard-mcp"', 'command="/x/-board-mcp"', 'args=[]', 'env_vars=["OLD_SESSION_TOKEN"]',
+      'env_vars=["X"]', 'env_vars="OLD_SESSION_TOKEN"', 'command="opam"', 'args=["exec","--switch=/s","--","myboard-mcp"]',
+      'args=["exec","--switch=/s","--","old-board-mcp"]',
+      ...(named.QUOTED_TOOLS || []).map(t => `tools.${JSON.stringify(t)}.approval_mode=${pick(['"prompt"', '"writes"', '"approve"'])}`)];
+    const out: string[] = [];
+    for (let n = 2 + Math.floor(r() * 3); n > 0; n--) {
+      const name = pick(['mesh-board', 'mesh-work', 'old-board', 'x-board', 'other', '"mesh-board"', "'old-board'", 'myboard',
+        '-board', 'old-board-x']);
+      const item = chance(0.1) ? pick(named.OLD_BOARD || ['model=x']) : `mcp_servers.${name}.${pick(items)}`;
+      out.push(...pick([['-c', item], ['--config', item], [`-c${item}`], [`--config=${item}`]]));
+    }
+    if (chance(0.2)) out.push('-c', pick(['sandbox_mode="read-only"', 'model="x"', 'tui.raw_output_mode=true']));
+    return out;
+  }
+  function tomlString(): string {
+    const parts = ['a', 'é', '\\n', '\\t', '\\"', '\\\\', '\\u00e9', '\\U0001F600', '\\uD800', '\\x', ' ', '#', '=', '\t', '.', "'"];
+    const body = Array.from({length: Math.floor(r() * 4)}, () => pick(parts)).join('');
+    return pick([`"${body}"`, `'${body.replaceAll("'", '')}'`, `"""\n${body}\\\n  x"""`, `'''${body}'''`, '"""a""""', "''''a'''",
+      `"${body}`, '"\u0001"', '"\u007f"']);
+  }
+  function tomlValue(depth: number): string {
+    const x = r();
+    if (x < 0.15) return tomlString();
+    if (x < 0.3) return pick(['0', '+1', '-0', '1_000', '1__0', '_1', '01', '0x1F', '0xdead_beef', '0o17', '0b101', '0x', '0X1',
+      '9223372036854775807', '4611686018427387903', '4611686018427387904', '99999999999999999999', '-17', '0xffffffffffff']);
+    if (x < 0.42) return pick(['1.0', '1e5', '1E+5', '-1.5e-3', '1.', '.5', '1e', '1_0.0_1', 'inf', '-inf', '+nan', 'nan',
+      '1.7976931348623157e309', '6.02e23', '0.1', '1e-400', '3.0e16']);
+    if (x < 0.48) return pick(['true', 'false', 'True', 'tru']);
+    if (x < 0.62) return pick(['1979-05-27T07:32:00Z', '1979-05-27 07:32:00.999999-07:00', '1979-05-27T07:32:00.1234567',
+      '1979-05-27', '07:32:00', '1979-02-29', '2000-02-29T00:00:00', '1979-13-01', '1979-05-27T24:00:00', '0000-01-01',
+      '1979-05-27t07:32:00z', '1979-05-27T07:32', '1979-05-27T07:32:00+23:59', '1979-05-27T07:32:00+24:00', '1979-05-27T07:32:00.5',
+      '1979-05-27T08:32:00+01:00']);
+    if (x < 0.82 && depth < 3) {
+      const items = Array.from({length: Math.floor(r() * 4)}, () => tomlValue(depth + 1));
+      return '[' + items.join(pick([',', ', ', ',\n', ' ,# c\n'])) + pick(['', ',', ' ', '\n']) + ']';
+    }
+    if (depth < 3) {
+      const key = () => pick(['a', 'b', '"q k"', "'l'", 'a.b', 'a . c', 'é', '"é"', '1', 'x-y', '""']);
+      const pairs = Array.from({length: Math.floor(r() * 4)}, () => `${key()} = ${tomlValue(depth + 1)}`);
+      return '{' + pairs.join(pick([', ', ',', ',\n'])) + pick(['', ',', ' ']) + '}';
+    }
+    return '1';
+  }
+  function tomlDoc(): string {
+    const x = r();
+    let text: string;
+    if (x < 0.6) text = 'value = ' + tomlValue(0);
+    else if (x < 0.8) text = pick(['[a]\nb = 1\n[a.c]\nd = 2', '[[x]]\ny = 1\n[[x]]\ny = 2', 'a.b = 1\n[a]\nc = 2', '[a]\n[a]',
+      'a = {b = 1}\n[a.c]', 'a = []\n[[a]]', '[x.y]\n[x]\ny = 1', 'x = 1 # c\r\ny = 2', 'a.b.c = 1\na.b.d = 2\na.e = 3',
+      '[t]\nraw_output_mode = 0', 'k = 0\n[k]', ' "a" . \'b\' = 0', '[[a]]\n[a.b]\nc = 1\n[[a]]\n[a.b]\nc = 2',
+      '[a.b]\n[a]\nb = 1', 'a = 1\na = 2', 'x = [ 1, [ {y = 2} ] ]\n[x]', '[[t]]\n[t.u]\n[[t]]\nv = 1']);
+    else text = `${pick(['tui.raw_output_mode', '"tui".raw_output_mode', "mcp_servers.'x'", 'a.b', '[a]\nb'])} = 0`;
+    if (chance(0.15)) {
+      const i = Math.floor(r() * (text.length + 1));
+      text = chance(0.5) ? text.slice(0, i) + text.slice(i + 1)
+        : text.slice(0, i) + pick(['"', "'", '[', ']', '{', '}', ',', '\n', '=', '.', '#', ' ']) + text.slice(i);
+    }
+    return text;
+  }
+  return {pick, chance, r, argv, args, settingsValue, tokens, word, bundle, tomlDoc};
 }
 
-function cases(tables: Tables, extra: string[][]): {cases: Record<string, unknown>[]; tags: string[]} {
+function cases(tables: Tables, extra: string[][], named: Record<string, string[]>): {cases: Record<string, unknown>[]; tags: string[]} {
   const g = makeGen(20261129, tables, extra);
   const out: Record<string, unknown>[] = [];
   const tags: string[] = [];
@@ -393,6 +529,17 @@ function cases(tables: Tables, extra: string[][]): {cases: Record<string, unknow
     add({op: 'resumed_codex_id', argv: g.argv('codex')});
     add({op: 'dotted', key: g.pick(CODEX_ITEMS).split('=')[0] + g.pick(['', '.x', ' . "y z"', "'", '"', '\n[a]\nb', '.é'])});
   }
+  for (let i = 0; i < 1500; i++) {
+    const words = g.bundle(named);
+    add({op: 'restriction', kind: 'codex', words});
+    add({op: 'resume', kind: 'codex', argv: ['codex', ...g.args('codex').filter(w => !w.startsWith('--z')), '--zz', ...words], sid: SID});
+  }
+  for (let i = 0; i < 4000; i++) add({op: 'toml', text: g.tomlDoc()}, 'toml');
+  // Fixed cases for each declared divergence and rare error.
+  add({op: 'claude_args', args: ['--settings', '~nosuchuser-zz/x.json']});
+  add({op: 'resume', kind: 'claude', argv: ['claude', '--settings=~nosuchuser-zz/x.json'], sid: SID});
+  add({op: 'restriction', kind: 'codex', words: ['-c', 'mcp_servers.mesh-board.x=99999999999999999999']}, 'limit');
+  add({op: 'resume', kind: 'codex', argv: ['codex', '--zz', '-c', 'mcp_servers.mesh-board.x=99999999999999999999'], sid: SID}, 'limit');
   for (const preset of PRESETS) for (let i = 0; i < 1000; i++) add({op: 'refusal', kind: preset, tokens: g.tokens(preset)});
   const sids = [SID, '00000000-0000-0000-0000-000000000000', SID.toUpperCase(), `{${SID}}`, 'x', 7, null];
   for (let i = 0; i < 600; i++) {
@@ -435,7 +582,7 @@ test('resumeargs and launchplan: the OCaml port answers byte for byte as Python'
   const extra = harvested().filter(l => l.length > 0 && l.length < 40);
   const tableLines = run(PYTHON, ['-I', '-c', DRIVER], [{op: 'tables'}], ENVS.bare);
   const tables: Tables = JSON.parse(tableLines[0]);
-  const {cases: all, tags} = cases(tables, extra);
+  const {cases: all, tags} = cases(tables, extra, namedLists());
   const counts: Record<string, number> = {};
   for (const [envName, env] of Object.entries(ENVS)) {
     const py = run(PYTHON, ['-I', '-c', DRIVER], all, env);
@@ -447,6 +594,10 @@ test('resumeargs and launchplan: the OCaml port answers byte for byte as Python'
       counts[key] = (counts[key] || 0) + 1;
       if (op === 'resume' || op === 'profile' || op === 'snapshot' || op === 'opencode2') {
         const outcome = `${op}:${py[i].startsWith('{"ok"') ? 'ok' : 'refused'}`;
+        counts[outcome] = (counts[outcome] || 0) + 1;
+      }
+      if (op === 'restriction' || op === 'toml') {
+        const outcome = `${op}:${py[i] === 'null' || py[i].startsWith('{"error"') ? 'none' : 'some'}`;
         counts[outcome] = (counts[outcome] || 0) + 1;
       }
       if (py[i].includes('python_error')) counts.python_error = (counts.python_error || 0) + 1;
@@ -462,6 +613,11 @@ test('resumeargs and launchplan: the OCaml port answers byte for byte as Python'
         counts.del_divergence = (counts.del_divergence || 0) + 1;
         return;
       }
+      if (tags[i] === 'toml' && m.error === 'unsupported' && p.error !== 'invalid'
+          && /\d{19,}|0[xob][0-9a-fA-F_]{12,}|46116860184273879/.test(String((c as {text: string}).text))) {
+        counts.toml_unsupported = (counts.toml_unsupported || 0) + 1;
+        return;
+      }
       if (tags[i] === 'limit' && ((op === 'resume' && m.refused && (p.ok || p.refused || p.python_error))
           || (op === 'restriction' && m !== null && (p === null || typeof p === 'string' || p.python_error)))) {
         counts.limit_refuses_more = (counts.limit_refuses_more || 0) + 1;
@@ -470,6 +626,13 @@ test('resumeargs and launchplan: the OCaml port answers byte for byte as Python'
       mismatches.push(`${envName} #${i} ${JSON.stringify(c).slice(0, 600)}\n  python: ${py[i].slice(0, 600)}\n  ocaml:  ${ml[i].slice(0, 600)}`);
     });
     assert.equal(mismatches.length, 0, `${mismatches.length} mismatches in ${envName}:\n${mismatches.slice(0, 15).join('\n')}`);
+  }
+  setupLoaders();
+  for (const [envName, env] of Object.entries(LOADER_ENVS)) {
+    const py = run(PYTHON, ['-I', '-c', DRIVER], LOADER_CASES, env);
+    const ml = run(PROBE, [REPO], LOADER_CASES, env);
+    LOADER_CASES.forEach((c, i) => assert.equal(ml[i], py[i], `${envName}: ${JSON.stringify(c)}`));
+    counts[`loader:${envName}`] = LOADER_CASES.length;
   }
   console.log(JSON.stringify({cases: all.length, environments: Object.keys(ENVS).length, counts}));
 });

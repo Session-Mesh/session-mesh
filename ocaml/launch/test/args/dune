@@ -5,7 +5,7 @@
 (test
  (name test_launch_args)
  (modules test_launch_args)
- (libraries mesh_launch mesh_resume_profile alcotest unix))
+ (libraries mesh_launch mesh_agent_codex mesh_resume_profile alcotest unix))
 
 (executable
  (name launch_args_probe)

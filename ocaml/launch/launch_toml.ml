@@ -184,6 +184,9 @@ let is_hex = function
 let is_digit = function '0' .. '9' -> true | _ -> false
 
 let parse (src : string) =
+  (* An integer beyond 63 bits: the document is read to its end, so that a
+     syntax error still makes it Invalid as in Python, then Unsupported. *)
+  let overflow = ref false in
   let n = String.length src in
   let at pos = if pos < n then Some src.[pos] else None in
   let starts pos s =
@@ -460,8 +463,10 @@ let parse (src : string) =
           in
           let s = strip body in
           let bits = match base with 16 -> 4 | 2 -> 1 | _ -> 3 in
-          if String.length s * bits > 62 then raise Limit;
-          int_of_string (prefix ^ s)
+          if String.length s * bits > 62 then (
+            overflow := true;
+            0)
+          else int_of_string (prefix ^ s)
         in
         Some (e, Int v)
     | None -> (
@@ -497,7 +502,9 @@ let parse (src : string) =
               let clean = String.concat "" (String.split_on_char '_' text) in
               match int_of_string_opt clean with
               | Some i -> Some (e3, Int i)
-              | None -> raise Limit))
+              | None ->
+                  overflow := true;
+                  Some (e3, Int 0)))
   in
   let rec parse_value pos depth =
     match at pos with
@@ -653,6 +660,7 @@ let parse (src : string) =
         | Some _ -> raise Decode)
   in
   loop 0 [];
+  if !overflow then raise Limit;
   match freeze out with Table fields -> fields | _ -> assert false
 
 let replace_crlf s =
