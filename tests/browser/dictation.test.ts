@@ -587,7 +587,11 @@ for (const clean of [false, true]) {
       await autoPreference(page, true); await closeCompose(page); await record(page); await closeCompose(page);
       await typeNative(page, 'human');
       if (clean) {await page.keyboard.press('Enter'); await page.waitForFunction(() => !active.inputLease.dirty);}
-      const before = wire(writes, 'A:0'); await autoReady(page, api);
+      const expected = clean ? 'human\r' : 'human';
+      await waitFor('all human input reaches the original socket', 7000,
+        () => wire(writes, 'A:0').join('') === expected);
+      const before = wire(writes, 'A:0');
+      await autoReady(page, api);
       await page.waitForFunction(() => dictation.session('A', 1).state === 'recovery');
       assert.deepEqual(wire(writes, 'A:0'), before);
       assert.equal(await page.evaluate(() => (dictation.session("A",1).text)), 'alpha\nbeta');
