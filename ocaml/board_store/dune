@@ -1,0 +1,12 @@
+(library
+ (name mesh_board_store)
+ (wrapped false)
+ (modules board_json board_ids board_document board_state board_store board_file_backend board_protocol)
+ (libraries yojson unix mesh_jsonl mesh_conversation_store))
+
+(test
+ (name test_board_store)
+ (modules test_board_store)
+ (libraries mesh_board_store yojson unix alcotest)
+ (deps %{exe:../bin/mesh_history_main.exe})
+ (action (run %{test} %{exe:../bin/mesh_history_main.exe})))

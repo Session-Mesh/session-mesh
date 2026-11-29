@@ -1192,6 +1192,15 @@ registry helper. To override the registry helper, set `MESH_MESH_HISTORY_CMD` to
 An executable wrapper at that path must preserve inherited file descriptors when it starts
 `mesh-history`; a wrapper that closes them is refused, so an orphaned helper cannot write later.
 
+The same helper serves the whiteboard store (`mesh-history --board-store`): the private
+`board.json` in the configuration directory, with its history, restore and structural diffs. It is
+required for the whiteboard routes and the session lifecycle that moves or forgets a board, under
+the same `MESH_MESH_HISTORY_CMD` override and the same descriptor requirement. It takes the
+exclusive lock on `board.json.lock` (the lock earlier versions took), writes a replacement
+atomically with mode 0600, and moves a store it cannot read aside as `board.json.corrupt-<time>`
+rather than overwriting it; when that copy cannot be kept it reports a storage error and writes
+nothing. If the helper is missing or incompatible, whiteboard requests answer 503.
+
 - **Helper stopped.** The log line `history: database helper stopped: <reason>` means the helper
   failed (timeout, locked or corrupt file). The in-memory index and ripgrep answer meanwhile, and
   the helper is started again after 30 s.

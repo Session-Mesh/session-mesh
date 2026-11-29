@@ -119,10 +119,10 @@ let replace ~check_parent path data =
     (try Unix.unlink tmp with Unix.Unix_error _ -> ());
     raise exn
 
-let transact_then ~path f =
+let transact_then ?lock ~path f =
   let check_parent = parent_guard () in
   check_parent ();
-  let lock = Filename.remove_extension path ^ ".lock" in
+  let lock = match lock with Some lock -> lock | None -> Filename.remove_extension path ^ ".lock" in
   mkdir_parents (Filename.dirname path);
   let fd = Unix.openfile lock [Unix.O_WRONLY; Unix.O_APPEND; Unix.O_CREAT; Unix.O_CLOEXEC] 0o666 in
   Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
@@ -132,7 +132,7 @@ let transact_then ~path f =
       Option.iter (replace ~check_parent path) replacement;
       after_write ())
 
-let transact ~path f =
-  transact_then ~path (fun source ->
+let transact ?lock ~path f =
+  transact_then ?lock ~path (fun source ->
       let result, replacement = f source in
       (fun () -> result), replacement)
