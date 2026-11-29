@@ -4,6 +4,9 @@
  (modules web_spike_test)
  (libraries
   web_spike
+  mesh_websocket
+  mesh_terminal_session
+  ws_test_support
   mesh_wire
   mesh_pty_support
   alcotest

@@ -91,26 +91,3 @@ module Geometry = struct
 
   let of_query ~rows ~cols = { rows = param rows 40; cols = param cols 120 }
 end
-
-module Close_code = struct
-  type t =
-    | Normal
-    | Protocol_error
-    | Invalid_payload
-    | Policy_logout
-    | Message_too_big
-    | Restart
-
-  let to_int = function
-    | Normal -> 1000
-    | Protocol_error -> 1002
-    | Invalid_payload -> 1007
-    | Policy_logout -> 1008
-    | Message_too_big -> 1009
-    | Restart -> 1012
-
-  let reason = function
-    | Policy_logout -> "logout"
-    | Restart -> "restart"
-    | Normal | Protocol_error | Invalid_payload | Message_too_big -> ""
-end

@@ -5,11 +5,15 @@
  (name web_spike)
  (optional)
  (wrapped false)
- (modules web_types ws_frame web_auth pty_client web_spike)
- (flags (:standard -w +4+8+9 -warn-error +4+8+9))
+ (modules web_types web_auth web_spike)
+ (flags
+  (:standard -w +4+8+9 -warn-error +4+8+9))
  (libraries
   mesh_wire
-  mesh_pty_support
+  mesh_websocket
+  mesh_websocket_http
+  mesh_terminal_ws
+  mesh_terminal_session
   cohttp-eio
   http
   uri
