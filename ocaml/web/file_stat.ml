@@ -6,9 +6,7 @@
 (******************************************************************************)
 
 type kind = Regular | Directory | Other
-
 type t = { kind : kind; size : int; mtime_sec : int; mtime_nsec : int }
-
 type raw = int * int * int * int
 
 external raw_stat : string -> bool -> raw = "mesh_web_stat"

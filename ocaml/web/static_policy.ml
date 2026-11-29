@@ -18,8 +18,8 @@ let root_path r = r
 (* server.py's constants, verbatim. *)
 let index_csp =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-   img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; \
-   frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; \
+   img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src \
+   'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; \
    frame-ancestors 'none'; form-action 'self'"
 
 let login_csp =
@@ -54,8 +54,12 @@ let prefix = "/static/"
 let strip_slashes s =
   let n = String.length s in
   let i = ref 0 and j = ref n in
-  while !i < n && s.[!i] = '/' do incr i done;
-  while !j > !i && s.[!j - 1] = '/' do decr j done;
+  while !i < n && s.[!i] = '/' do
+    incr i
+  done;
+  while !j > !i && s.[!j - 1] = '/' do
+    decr j
+  done;
   String.sub s !i (!j - !i)
 
 let for_path root path =

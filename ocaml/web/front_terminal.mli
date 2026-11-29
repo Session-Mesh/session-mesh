@@ -46,7 +46,6 @@ val revoke_all : t -> Term_session.revocation -> unit
 val live : t -> int
 
 val int_param : string option -> int -> int
-(** [_int_param(value, default)]: Python's [int()] on ASCII text (blanks
-    around, one sign, digits with single underscores between them), clamped
-    to 2..1000; [default] otherwise. Stricter: non-ASCII digits give
-    [default]. *)
+(** [_int_param(value, default)]: Python's [int()] on ASCII text (blanks around,
+    one sign, digits with single underscores between them), clamped to 2..1000;
+    [default] otherwise. Stricter: non-ASCII digits give [default]. *)

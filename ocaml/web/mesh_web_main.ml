@@ -102,8 +102,7 @@ let () =
       let limits =
         {
           Ws_http.default_limits with
-          max_connections =
-            max 64 ((nofile - 64) / (3 * List.length sockets));
+          max_connections = max 64 ((nofile - 64) / (3 * List.length sockets));
           head_timeout = 10.;
           keep_alive_timeout = 15.;
         }

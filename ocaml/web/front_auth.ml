@@ -73,7 +73,8 @@ let list_sessions (module Pty : Term_session.PTY) ~clock () =
     | Ok conn -> (
         Fun.protect ~finally:(fun () -> Pty.close conn) @@ fun () ->
         match
-          Pty.send conn { Mesh_wire.kind = 'C'; payload = Term_attach.listing_request }
+          Pty.send conn
+            { Mesh_wire.kind = 'C'; payload = Term_attach.listing_request }
         with
         | Error `Closed -> Error `Unavailable
         | Ok () -> (
@@ -97,7 +98,9 @@ let read_token path =
       | Error `Not_utf8 -> Error (path ^ ": the token is not UTF-8")
       | Error `Empty -> Error (path ^ ": the token is empty")
       | Error (`Too_short n) ->
-          Error (Printf.sprintf "%s: the token is too short (%d characters)" path n))
+          Error
+            (Printf.sprintf "%s: the token is too short (%d characters)" path n)
+      )
 
 let create ~net ~clock ~static (env : Front_env.t) =
   let ( let* ) = Result.bind in
@@ -122,7 +125,8 @@ let create ~net ~clock ~static (env : Front_env.t) =
     [
       Dispatch.Bind (Route_registry.get_ws_name, fun r -> Terminal r);
       Dispatch.Bind
-        (Route_registry.post_api_logout_all, fun _ -> Forward_then_revoke_sockets);
+        ( Route_registry.post_api_logout_all,
+          fun _ -> Forward_then_revoke_sockets );
       Dispatch.Bind (Route_registry.static_static, static_path);
     ]
     @ List.map (fun route -> Dispatch.Bind (route, static_path)) public_static
@@ -134,10 +138,10 @@ let create ~net ~clock ~static (env : Front_env.t) =
     Dispatch.table
       (own
       @ List.filter_map
-           (fun (Route.Route route) ->
-             if List.mem (Route.id route) own_ids then None
-             else Some (Dispatch.Bind (route, fun _ -> Forward)))
-           Route_registry.all)
+          (fun (Route.Route route) ->
+            if List.mem (Route.id route) own_ids then None
+            else Some (Dispatch.Bind (route, fun _ -> Forward)))
+          Route_registry.all)
     |> Result.map_error (fun _ -> "the route table does not bind every route")
   in
   Ok
@@ -181,8 +185,8 @@ let view t ~peer (request : Http.Request.t) =
   let* view =
     Request_view.make ~meth ~target ~headers ~peer:(Front_peer.to_view peer)
       ~scheme:Request_view.Http
-    |> Result.map_error (function
-         | `Missing_host | `Duplicate_host -> refuse Refusal.Bad_request)
+    |> Result.map_error (function `Missing_host | `Duplicate_host ->
+        refuse Refusal.Bad_request)
   in
   Ok (view, refuse)
 
