@@ -860,7 +860,7 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
 
 const replacedTargetRoots = new Map(["config", "data", "state", "cache"].map(role =>
   [`replaced target ${role}`, role]));
-for (const scenario of ["round trip", "round trip phone", "foreign resume reporter", "wrong resume profile", "agent request", "missing profile lock", "occupied target", "busy during transfer", "lost carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", "lost source route", ...replacedTargetRoots.keys(), "independent conversations"])
+for (const scenario of ["round trip", "round trip phone", "foreign resume reporter", "wrong resume profile", "wrong source profile", "agent request", "missing profile lock", "occupied target", "busy during transfer", "lost carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", "lost source route", ...replacedTargetRoots.keys(), "independent conversations"])
 test(`OpenCode account switch reaches the native PTY from the browser (${scenario})`,
   {timeout: 90_000}, async t => {
   const phone = scenario === "round trip phone";
@@ -874,6 +874,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
   const busyDuringTransfer = scenario === "busy during transfer";
   const foreignReporter = scenario === "foreign resume reporter";
   const wrongResumeProfile = scenario === "wrong resume profile";
+  const wrongSourceProfile = scenario === "wrong source profile";
   const replacedTargetStore = replacedTargetRoots.get(scenario);
   const chrome = process.env.MESH_CHROMIUM;
   const hostBinary = nativeHost;
@@ -901,7 +902,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       fs.writeFileSync(shell, "#!/bin/sh\nexec /bin/bash --noprofile --norc \"$@\"\n", {mode: 0o700});
       where.env.SHELL = shell;
       where.env.PATH = bin + ":/usr/bin:/bin";
-      if (missingProfileLock || lostReply || checkpointFailure || replacedTargetStore || lostSourceRoute || busyDuringTransfer || foreignReporter || wrongResumeProfile) {
+      if (missingProfileLock || lostReply || checkpointFailure || replacedTargetStore || lostSourceRoute || busyDuringTransfer || foreignReporter || wrongResumeProfile || wrongSourceProfile) {
         const helper = path.join(bin, "mesh-platform-fixture");
         const native = "'" + platform.replaceAll("'", "'\\''") + "'";
         const checkpoint = "'" + path.join(where.confDir, "opencode-lineage").replaceAll("'", "'\\''") + "'";
@@ -937,8 +938,8 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         const fault = foreignReporter ? [
           'if [ "$1" = accounts ] && [ "$2" = exec-opencode-profile ] && [ -n "$MESH_OPENCODE_RESUME_SOCKET" ]; then',
           `  ${shellQuote(process.execPath)} ${shellQuote(probe)} >> ${shellQuote(path.join(where.home, "resume-peer-probe.log"))} || exit "$?"`,
-        ] : wrongResumeProfile ? [
-          'if [ "$1" = accounts ] && [ "$2" = exec-opencode-profile ] && [ -n "$MESH_OPENCODE_RESUME_SOCKET" ]; then',
+        ] : wrongResumeProfile || wrongSourceProfile ? [
+          `if [ "$1" = accounts ] && [ "$2" = exec-opencode-profile ] && [ "$4" = ${wrongSourceProfile ? "source" : "target"} ]; then`,
           `  export XDG_CACHE_HOME=${shellQuote(path.join(where.home, "foreign-cache"))}`,
         ] : missingProfileLock ? [
           'if [ "$1" = accounts ] && [ "$2" = opencode-launch-capabilities ]; then',
@@ -1067,7 +1068,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       await page.locator("#list .item[draggable][data-id=oc-switch]").click();
       const switchAccount = async (account: string) => {
         const dialog = page.locator("#dlg-account-switch");
-        const requestedByAgent = (scenario === "agent request" || lostSourceRoute) && account === "target";
+        const requestedByAgent = (scenario === "agent request" || lostSourceRoute || wrongSourceProfile) && account === "target";
         if (requestedByAgent) {
           const environment = fs.readFileSync(`/proc/${before.agent.pid}/environ`, "utf8").split("\0");
           const prefix = "MESH_SESSION_TOKEN=";
@@ -1078,6 +1079,11 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
             method: "POST", headers: {Authorization: `MeshSession ${token}`, "Content-Type": "application/json"},
             body: JSON.stringify({action: "switch_account", account}),
           });
+          if (wrongSourceProfile) {
+            assert.equal(asked.status, 409);
+            assert.match(await asked.text(), /profile context changed; nothing was stopped/i);
+            return null;
+          }
           assert.equal(asked.status, 202, await asked.clone().text());
           const {request: pending} = await asked.json();
           const claim = await page.request.post(`${actions}/${pending.id}/claim`, {
@@ -1224,7 +1230,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           "the real target reached its imported composer despite the profile mismatch");
         return;
       }
-      if (lostSourceRoute) {
+      if (lostSourceRoute || wrongSourceProfile) {
         assert.equal(onTarget, null);
         const [after] = await ptyRequest(socket, {op: "list_bound"}) as (typeof bound & {created: number})[];
         assert.equal(after.created, before.created);
