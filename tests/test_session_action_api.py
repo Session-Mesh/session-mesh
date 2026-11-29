@@ -772,8 +772,13 @@ async def test_opencode_target_waits_for_bound_composer(monkeypatch, tmp_path):
     task = asyncio.create_task(server._start_verified_opencode_target(
         source, 2, "/workspace", "opencode --session ses_source", "ses_imported", context,
         roots, "operation", fence, transfer))
-    await asyncio.wait_for(started.wait(), 1)
+    startup = asyncio.create_task(started.wait())
     try:
+        done, _ = await asyncio.wait({startup, task}, timeout=1, return_when=asyncio.FIRST_COMPLETED)
+        if task in done:
+            task.result()
+            pytest.fail("target completed before reporting composer readiness")
+        assert startup in done, "target did not start"
         assert not task.done()
         assert not await verify({**identity, "process_start": "999"})
         assert not (tmp_path / "fence.checkpoint").exists()
@@ -782,9 +787,10 @@ async def test_opencode_target_waits_for_bound_composer(monkeypatch, tmp_path):
         report.set_result(identity)
         await asyncio.wait_for(task, 1)
     finally:
+        startup.cancel()
         if not task.done():
             task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+        await asyncio.gather(startup, task, return_exceptions=True)
 
     async def profile(alias, agent, revision):
         assert (alias, agent, revision) == ("work", "opencode", "revision")

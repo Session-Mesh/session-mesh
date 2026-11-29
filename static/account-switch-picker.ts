@@ -136,6 +136,10 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
       receipt.state = 'unknown';
       failures = Math.min(failures + 1, 3);
     }
+    if (receipt.state === 'completed') {
+      const {id, created, agent} = receipt.source;
+      receipts.delete(keyOf({id, created, agent: {type: agent}}));
+    }
     persist();
     showReceipt(receipt);
     if (!['completed', 'failed', 'execution_unknown'].includes(receipt.state))
