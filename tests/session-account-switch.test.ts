@@ -489,10 +489,22 @@ describe('account switch requests', {skip: SKIP}, () => {
       codexSession('parallel-default'), codexSession('parallel-work', 'work'), codexSession('parallel-moving', 'travel'),
     ]);
     const pidOf = (name: string) => Number(fs.readFileSync(`${log}.${name}`, 'utf8').trim());
-    const environment = (pid: number) => fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');
+    // While the fake is inside its final exec, /proc/<pid>/environ reads empty (or, rarely, is refused with EACCES):
+    // wait for the environment the running fixture passes on, as darwinAccountHome waits for its rollout.
+    const environment = async (pid: number) => {
+      const deadline = performance.now() + 5000;
+      while (performance.now() < deadline) {
+        let env = '';
+        try { env = fs.readFileSync(`/proc/${pid}/environ`, 'utf8'); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EACCES') throw error; }
+        if (env) return env.split('\0');
+        await sleep(20);
+      }
+      assert.fail(`codex process ${pid} kept an empty environment`);
+    };
     const actualHome = async (pid: number) => {
       if (process.platform === 'darwin') return darwinAccountHome(pid);
-      const env = environment(pid);
+      const env = await environment(pid);
       const variable = env.find(item => item.startsWith('CODEX_HOME='));
       return variable ? variable.slice('CODEX_HOME='.length) : `${env.find(item => item.startsWith('HOME='))!.slice(5)}/.codex`;
     };
