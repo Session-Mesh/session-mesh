@@ -860,7 +860,7 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
 
 const replacedTargetRoots = new Map(["config", "data", "state", "cache"].map(role =>
   [`replaced target ${role}`, role]));
-for (const scenario of ["round trip", "round trip phone", "agent request", "occupied target", "lost carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", ...replacedTargetRoots.keys(), "independent conversations"])
+for (const scenario of ["round trip", "round trip phone", "agent request", "missing profile lock", "occupied target", "lost carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", ...replacedTargetRoots.keys(), "independent conversations"])
 test(`OpenCode account switch reaches the native PTY from the browser (${scenario})`,
   {timeout: 90_000}, async t => {
   const phone = scenario === "round trip phone";
@@ -869,6 +869,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
   const checkpointTargetExited = scenario === "checkpoint target exited";
   const checkpointFailure = scenario === "checkpoint write refusal" || checkpointTargetExited;
   const staleCheckpoint = scenario === "stale checkpoint";
+  const missingProfileLock = scenario === "missing profile lock";
   const replacedTargetStore = replacedTargetRoots.get(scenario);
   const chrome = process.env.MESH_CHROMIUM;
   const hostBinary = nativeHost;
@@ -896,12 +897,12 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       fs.writeFileSync(shell, "#!/bin/sh\nexec /bin/bash --noprofile --norc \"$@\"\n", {mode: 0o700});
       where.env.SHELL = shell;
       where.env.PATH = bin + ":/usr/bin:/bin";
-      if (lostReply || checkpointFailure || replacedTargetStore) {
-        // Complete the real transfer before simulating either failure.
+      if (missingProfileLock || lostReply || checkpointFailure || replacedTargetStore) {
         const helper = path.join(bin, "mesh-platform-fixture");
         const native = "'" + platform.replaceAll("'", "'\\''") + "'";
         const checkpoint = "'" + path.join(where.confDir, "opencode-lineage").replaceAll("'", "'\\''") + "'";
         const targetRoot = "'" + path.join(where.home, "target", replacedTargetStore ?? "data").replaceAll("'", "'\\''") + "'";
+        // Complete the real transfer before injecting a transfer failure.
         const afterCarry = lostReply ? [
           `  ${native} "$@" >/dev/null || exit "$?"`,
           '  printf \'%s\\n\' \'{"code":"helper-unavailable","error":"fixture lost reply"}\'',
@@ -917,8 +918,10 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         ];
         fs.writeFileSync(helper, [
           "#!/bin/sh",
-          'if [ "$1" = accounts ] && [ "$2" = carry-opencode ]; then',
-          ...afterCarry,
+          missingProfileLock
+            ? 'if [ "$1" = accounts ] && [ "$2" = opencode-launch-capabilities ]; then'
+            : 'if [ "$1" = accounts ] && [ "$2" = carry-opencode ]; then',
+          ...(missingProfileLock ? ['  printf \'%s\\n\' \'{"error":"unknown command"}\'', "  exit 1"] : afterCarry),
           "fi",
           `exec ${native} "$@"`,
           "",
@@ -961,6 +964,13 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       const launched = await page.request.post(`${mesh.base}/api/new`, {
         headers: {Origin: mesh.base}, data: {preset: "opencode", cwd: mesh.home, name: "oc-switch", account: "source"},
       });
+      if (missingProfileLock) {
+        assert.equal(launched.status(), 409);
+        assert.match(await launched.text(), /OpenCode profile locking is unavailable/);
+        assert.deepEqual(await ptyRequest(socket, {op: "list"}), []);
+        assert.equal(provider.requests.length, 0);
+        return;
+      }
       assert.equal(launched.status(), 200, await launched.text());
       terminal = await attach(socket, "oc-switch");
       const readSession = async () => (await (await page.request.get(`${mesh.base}/api/sessions`)).json())
