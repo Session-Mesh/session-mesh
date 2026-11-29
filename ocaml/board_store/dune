@@ -22,4 +22,9 @@
   %{cmi:board_store})
  (action
   (run sh negative_compile.sh %{ocamlc} %{cmi:board_store} negative/control.ml
-   negative/late_write.ml negative/forged_revision.ml negative/forged_write.ml)))
+   negative/late_write.ml
+   "This expression should not be a function, the expected type is Board_store.Write.t"
+   negative/forged_revision.ml
+   "This expression has type Board_ids.Revision.t but an expression was expected of type Board_ids.Revision.next"
+   negative/forged_write.ml
+   "has type 'a option but an expression was expected of type Board_store.Write.t")))
