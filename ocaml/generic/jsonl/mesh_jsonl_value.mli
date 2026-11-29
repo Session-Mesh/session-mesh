@@ -20,6 +20,8 @@
     default strict mode):
     - a comment ([/* */], [//]), which Yojson accepts and Python refuses, is
       refused: any ['/'] outside a string is;
+    - an object key that is not a string ([{a:1}], [{null:1}]), which Yojson
+      reads as an identifier and Python refuses, is refused;
     - a raw byte below [0x20] inside a string is refused (Python's strict
       mode); escaped ones ([\u0001]) are accepted;
     - text that is not UTF-8 is refused ({!Reject}, as [history._feed], whose
@@ -56,7 +58,9 @@ val error_message : error -> string
 val prescan : max_depth:int -> string -> (unit, error) result
 (** The pre-scan alone. [Error Too_deep] when a point of the text is nested
     deeper than [max_depth] arrays and objects; [Error (Invalid _)] on a ['/']
-    outside a string or a raw byte below [0x20] inside one. Bytes inside
+    outside a string, a raw byte below [0x20] inside one, or an object key
+    (after ['{'], or after [','] in an object, and JSON whitespace) that does
+    not start with ['"']. Never raises, whatever [max_depth]. Bytes inside
     strings, escaped quotes included, are not counted as brackets. It does not
     otherwise validate the JSON. *)
 

@@ -19,25 +19,47 @@ let error_message = function
 
 let comment = Invalid "a comment or a '/' outside a string"
 let control = Invalid "a raw control character inside a string"
+let unquoted_key = Invalid "an object key that is not a string"
 
 (* One pass over the bytes. Inside a string, a backslash hides the next byte
    (an escaped quote does not end the string) and a byte below 0x20 is
    refused; outside, brackets and braces open and close levels, and '/' is
    refused: strict JSON has none there, and refusing it means the parser never
-   sees a comment, which could hide a quote from this scan. The result says
-   whether a string holds a [\u] escape. *)
+   sees a comment, which could hide a quote from this scan. [containers] holds
+   the opening byte of each open level, so that after '{', or after ',' in an
+   object, the next byte other than JSON whitespace must be '"' or '}': Yojson
+   reads an identifier there ([{a:1}]) as a key, Python refuses it. Unbalanced
+   closers are left to the parser. The result says whether a string holds a
+   [\u] escape. *)
 let scan ~max_depth text =
   let length = String.length text in
+  (* Each open level consumed a byte, so [depth < length] when one opens. *)
+  let containers = Bytes.create (Int.max 0 (Int.min max_depth length)) in
   let unicode_escape = ref false in
+  let in_object depth = depth > 0 && Bytes.get containers (depth - 1) = '{' in
   let rec outside index depth =
     if index >= length then Ok !unicode_escape
     else
       match String.unsafe_get text index with
-      | '[' | '{' -> if depth < max_depth then outside (index + 1) (depth + 1) else Error Too_deep
+      | ('[' | '{') as opening ->
+          if depth < max_depth then begin
+            Bytes.set containers depth opening;
+            if opening = '{' then key (index + 1) (depth + 1) else outside (index + 1) (depth + 1)
+          end
+          else Error Too_deep
       | ']' | '}' -> outside (index + 1) (Int.max 0 (depth - 1))
+      | ',' -> if in_object depth then key (index + 1) depth else outside (index + 1) depth
       | '"' -> inside (index + 1) depth
       | '/' -> Error comment
       | _ -> outside (index + 1) depth
+  (* Where an object key, or the '}' of an empty object, may start. *)
+  and key index depth =
+    if index >= length then Ok !unicode_escape
+    else
+      match String.unsafe_get text index with
+      | ' ' | '\t' | '\n' | '\r' -> key (index + 1) depth
+      | '"' | '}' -> outside index depth
+      | _ -> Error unquoted_key
   and inside index depth =
     if index >= length then Ok !unicode_escape
     else
