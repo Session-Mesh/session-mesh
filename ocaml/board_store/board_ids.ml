@@ -46,7 +46,10 @@ module Revision = struct
     let of_revision r = r
   end
 
+  type next = int
+
   let advance expected ~current = if Int.equal expected current then Ok (current + 1) else Error `Stale
+  let of_next n = n
 end
 
 module Writer = struct
@@ -72,12 +75,7 @@ module Store_path = struct
   type t = string
 
   let of_string s =
-    if
-      String.length s > 0 && s.[0] = '/'
-      && (not (String.contains s '\000'))
-      && not (List.mem ".." (String.split_on_char '/' s))
-    then Some s
-    else None
+    if String.length s > 0 && s.[0] = '/' && not (String.contains s '\000') then Some s else None
 
   let to_string s = s
   let lock_file s = s ^ ".lock"

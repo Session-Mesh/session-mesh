@@ -72,7 +72,7 @@ let argument e = Error (Argument e)
 
 let decode_request frame =
   let limits = { Mesh_jsonl_value.max_bytes = 16 * 1024 * 1024; max_depth = 4096; invalid_utf8 = Reject } in
-  match Mesh_jsonl_value.decode limits frame with
+  match Board_json.decode limits Board_json.Refuse frame with
   | Error Mesh_jsonl_value.Too_deep -> argument (Bad_document Document.Malformed)
   | Error Mesh_jsonl_value.Too_large -> argument (Bad_document Document.Too_large)
   | Error (Mesh_jsonl_value.Invalid _) -> malformed

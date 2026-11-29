@@ -19,7 +19,9 @@ val to_json : t -> Yojson.Safe.t
 val empty : t
 
 val revision : t -> Board_ids.Revision.t
-val with_revision : t -> Board_ids.Revision.t -> t
+val with_revision : t -> Board_ids.Revision.next -> t
+(** The document under the revision that {!Board_ids.Revision.advance} gave
+    its writer: the only way a document changes revision. *)
 val element_count : t -> int
 
 module Diff : sig

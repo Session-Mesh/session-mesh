@@ -5422,7 +5422,7 @@ async def api_kill(request):
     finally:
         # The stop is confirmed even when the separate registry reply is unusable.
         await asyncio.to_thread(respawn.forget_live, name, created)
-        await asyncio.to_thread(board.remove, name, created)
+        await _forget_board(name, created)
         SIGNALS.discard_if(lambda reference, identity: reference.get("type") == "board.updated"
                            and reference.get("object", {}).get("id") == name and identity == created)
         opens.discard_board_open(name, created)
@@ -5774,6 +5774,15 @@ async def demo_scene_frame(request):
 
 def board_response(document):
     return web.json_response(document, headers={"Cache-Control": "no-store"})
+
+
+async def _forget_board(name, created):
+    """Forget the board of a stopped session or a discarded offer. Nothing retries either, so a
+    store that fails (helper missing or refusing) is logged and the cleanup around it still runs."""
+    try:
+        await asyncio.to_thread(board.remove, name, created)
+    except (board.BoardStorageError, ValueError) as exc:
+        print(f"whiteboard: board of {name} not removed: {exc}", flush=True)
 
 
 def _purge_board_signal(name):
@@ -8356,6 +8365,7 @@ async def _settle_restored(name, new, entry, recreated, warnings, offer_done):
     partial: the session exists, the offer and the retained mail stay at the old identity, and
     ``warnings`` says so. Appends the warnings it adds."""
     # board.transfer is False both for "no board to move" and for a refused move: not told apart here
+    # (a failed store raises: the caller holds the offer, and a retry transfers the board)
     await asyncio.to_thread(board.transfer, name, entry["created"], new, recreated["created"])
     if new != name:
         warnings.append(f"restored under another name: {new}")
@@ -8839,7 +8849,7 @@ async def api_restore_discard(request):
         await asyncio.to_thread(respawn.drop_lost, names)
     for entry in entries:
         if entry is not None:
-            await asyncio.to_thread(board.remove, entry["name"], entry["created"])
+            await _forget_board(entry["name"], entry["created"])
             _purge_board_signal(entry["name"])
             _purge_board_open(entry["name"])
     return web.json_response({"ok": True})

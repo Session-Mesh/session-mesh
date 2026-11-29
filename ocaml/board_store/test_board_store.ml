@@ -100,7 +100,8 @@ let member k = function `Assoc l -> List.assoc k l | _ -> Alcotest.fail "member"
 
 let types () =
   Alcotest.(check bool) "relative path refused" true (Store_path.of_string "board.json" = None);
-  Alcotest.(check bool) "dotdot refused" true (Store_path.of_string "/a/../b" = None);
+  (* the kernel resolves [..], as it did for the former Python store and does for the registry *)
+  Alcotest.(check bool) "dotdot accepted" true (Store_path.of_string "/a/../b" <> None);
   Alcotest.(check bool) "nul refused" true (Store_path.of_string "/a\000b" = None);
   Alcotest.(check bool) "absolute accepted" true (Store_path.of_string "/a/b" <> None);
   Alcotest.(check bool) "invalid utf-8 name refused" true (Name.of_string "\xff" = None);
@@ -111,7 +112,7 @@ let types () =
   Alcotest.(check bool) "stale refused" true
     (Revision.advance (Revision.Expected.of_revision Revision.zero) ~current:three = Error `Stale);
   match Revision.advance (Revision.Expected.of_revision three) ~current:three with
-  | Ok r -> Alcotest.(check int) "advanced" 4 (Revision.to_int r)
+  | Ok r -> Alcotest.(check int) "advanced" 4 (Revision.to_int (Revision.of_next r))
   | Error `Stale -> Alcotest.fail "fresh writer refused"
 
 (* ---- the vectors of test_board.py ---- *)
@@ -232,6 +233,67 @@ let corrupt_variants () =
           Alcotest.(check int) (label ^ ": quarantined") 1 (List.length (corrupt_copies conf));
           Alcotest.(check bool) (label ^ ": original moved") false (Sys.file_exists (board_file conf))))
     cases
+
+(* Text that Python's json.loads refused (so the former store quarantined it) or
+   accepted only to refuse the value (NaN, Infinity, 1e400 are not finite) is
+   quarantined; the shared OCaml decoder accepts some of it (unquoted keys).
+   Python's own verdicts, recorded: json.loads rejects every case but the
+   three non-finite ones. *)
+let stored_file_is_strict_json () =
+  let doc_ok = J.to_string (doc []) in
+  let with_app app = Printf.sprintf {|{"elements":[],"appState":%s,"files":{},"version":0}|} app in
+  let store ?(created = "1.0") document =
+    Printf.sprintf {|{"version":3,"boards":{"alpha":{"created":%s,"document":%s,"history":[],"provenance":"owner"}}}|}
+      created document
+  in
+  let cases =
+    [ ("unquoted root key", Printf.sprintf {|{version:3,"boards":{}}|});
+      ("unquoted key in appState", store (with_app "{zoom:1}"));
+      ("NaN created", store ~created:"NaN" doc_ok);
+      ("Infinity created", store ~created:"Infinity" doc_ok);
+      ("overflowing created", store ~created:"1e400" doc_ok);
+      ("single quotes", store (with_app "{\"a\":'b'}"));
+      ("leading zero", store ~created:"01" doc_ok);
+      ("plus sign", store ~created:"+1" doc_ok);
+      ("bare fraction", store ~created:".5" doc_ok);
+      ("hexadecimal", store ~created:"0x1" doc_ok);
+      ("trailing comma", store (with_app {|{"a":1,}|}));
+      ("bad escape", store (with_app {|{"a":"\x"}|}));
+      ("trailing text", store doc_ok ^ " x");
+      ("capitalised literal", store (with_app {|{"a":True}|})) ]
+  in
+  List.iter
+    (fun (label, text) ->
+      with_conf (fun conf ->
+          write_file (board_file conf) text;
+          check_json label (doc []) (result (get conf ()));
+          Alcotest.(check int) (label ^ ": quarantined") 1 (List.length (corrupt_copies conf))))
+    cases;
+  (* json.loads keeps the last of duplicated keys; so does the store *)
+  with_conf (fun conf ->
+      write_file (board_file conf)
+        (store (Printf.sprintf {|{"elements":[],"appState":{"a":1,"a":2},"files":{},"version":4}|}));
+      json_eq "last duplicate wins" (`Int 4) (version_of (result (get conf ())));
+      Alcotest.(check int) "not quarantined" 0 (List.length (corrupt_copies conf)))
+
+(* A store far above every frame limit is still a store. *)
+let large_store_is_decoded () =
+  let text = J.to_string (`Assoc [ ("version", `Int 3); ("boards", `Assoc []) ]) ^ String.make (40 * 1024 * 1024) ' ' in
+  Alcotest.(check bool) "decoded" true (Board_file_backend.decode text <> None)
+
+let save_failure_on_the_file_store () =
+  if Unix.getuid () = 0 then ()
+  else
+    with_conf (fun conf ->
+        let saved = result (replace conf (doc [ el "a" ])) in
+        let before = read_file (board_file conf) in
+        (* the store and its lock exist; the directory refuses the replacement *)
+        Unix.chmod conf 0o500;
+        Fun.protect ~finally:(fun () -> Unix.chmod conf 0o700) (fun () ->
+            Alcotest.(check (pair string string)) "typed storage error"
+              ("storage", "Could not save the whiteboard") (error_kind (replace conf (doc ~version:1 [ el "b" ]))));
+        Alcotest.(check string) "the store is untouched" before (read_file (board_file conf));
+        check_json "still the saved document" saved (result (get conf ())))
 
 let unreadable_store_is_retained () =
   with_conf (fun conf ->
@@ -437,28 +499,21 @@ module Mem = struct
     mutable saves : int;
   }
 
-  type _ lock = Held : t -> 'l lock
-  type 'a scope = { run : 'l. 'l lock -> 'a }
-
   let create () = { state = Board_state.empty; legacy = false; fail_save = false; held = false; saves = 0 }
 
-  let with_lock t scope =
+  let transact t f =
     if t.held then Alcotest.fail "the lock is not reentrant";
     t.held <- true;
-    Fun.protect ~finally:(fun () -> t.held <- false) (fun () -> Ok (scope.run (Held t)))
-
-  let load (Held t) =
-    Ok (if t.legacy then Board_store.Loaded (Board_store.Needs_upgrade t.state) else Board_store.Loaded (Board_store.Current t.state))
-
-  let save (Held t) state =
-    if not t.held then Alcotest.fail "write without the lock";
-    if t.fail_save then Error Board_store.Save_failed
-    else begin
-      t.state <- state;
-      t.saves <- t.saves + 1;
-      t.legacy <- false;
-      Ok ()
-    end
+    Fun.protect ~finally:(fun () -> t.held <- false) (fun () ->
+        let outcome, write = f (if t.legacy then Board_store.Needs_upgrade t.state else Board_store.Current t.state) in
+        match Board_store.Write.state write with
+        | None -> Ok outcome
+        | Some _ when t.fail_save -> Error Board_store.Save_failed
+        | Some state ->
+            t.state <- state;
+            t.saves <- t.saves + 1;
+            t.legacy <- false;
+            Ok outcome)
 end
 
 module S = Board_store.Make (Mem)
@@ -633,8 +688,34 @@ let program_protocol () =
       Alcotest.(check int) "unknown operation" 64 (status (req "drop" [] ^ "\n"));
       Alcotest.(check int) "no newline" 64 (status (req "get" [ ("name", `String "a"); ("sessions", live ()) ]));
       Alcotest.(check int) "not json" 64 (status "hello\n");
-      Alcotest.(check int) "duplicate field collapses to the last, schema still exact" 0
-        (status ({|{"version":1,"op":"get","op":"get","name":"a","sessions":[]}|} ^ "\n")))
+      (* Python never sends a duplicated key: a frame with one, at any depth, is malformed *)
+      let dup frame = status (frame ^ "\n") in
+      Alcotest.(check int) "duplicate top-level field" 64 (dup {|{"version":1,"op":"get","op":"get","name":"a","sessions":[]}|});
+      Alcotest.(check int) "duplicate in a session" 64
+        (dup {|{"version":1,"op":"get","name":"a","sessions":[{"name":"a","name":"a","created":1}]}|});
+      let validate document = dup (Printf.sprintf {|{"version":1,"op":"validate","document":%s}|} document) in
+      Alcotest.(check int) "duplicate in appState" 64
+        (validate {|{"elements":[],"appState":{"x":1,"x":1},"files":{},"version":0}|});
+      Alcotest.(check int) "duplicated type hiding an image" 64
+        (validate {|{"elements":[{"type":"rectangle","type":"image"}],"appState":{},"files":{},"version":0}|});
+      Alcotest.(check int) "distinct keys" 0 (validate {|{"elements":[{"x":1,"y":{"x":2}}],"appState":{},"files":{},"version":0}|});
+      (* strict JSON: what Python's json.loads refuses, or never sends (NaN) *)
+      Alcotest.(check int) "unquoted key" 64 (validate {|{"elements":[],"appState":{zoom:1},"files":{},"version":0}|});
+      Alcotest.(check int) "NaN" 64 (validate {|{"elements":[],"appState":{"z":NaN},"files":{},"version":0}|});
+      (* a configuration directory named with [..] is resolved by the kernel, as before *)
+      let dotted = Filename.concat (Filename.concat conf "..") (Filename.basename conf) in
+      let env = [| "PATH=/usr/bin:/bin"; "MESH_CONF_DIR=" ^ dotted |] in
+      let in_r, in_w = Unix.pipe ~cloexec:true () and out_r, out_w = Unix.pipe ~cloexec:true () in
+      let pid = Unix.create_process_env cli [| cli; "--board-store" |] env in_r out_w Unix.stderr in
+      Unix.close in_r;
+      Unix.close out_w;
+      let oc = Unix.out_channel_of_descr in_w in
+      output_string oc (req "get" [ ("name", `String "alpha"); ("sessions", live ()) ] ^ "\n");
+      close_out oc;
+      let text = In_channel.input_all (Unix.in_channel_of_descr out_r) in
+      (match Unix.waitpid [] pid with
+       | _, Unix.WEXITED 0 -> check_json "served through a dotted path" (doc []) (result (J.from_string text))
+       | _, _ -> Alcotest.fail "a configuration directory with .. was refused"))
 
 let () =
   Alcotest.run ~argv:[| Sys.argv.(0) |] "board_store"
@@ -654,6 +735,9 @@ let () =
       ( "files",
         [ Alcotest.test_case "corrupt file is retained" `Quick corrupt_is_retained;
           Alcotest.test_case "corrupt variants are quarantined" `Quick corrupt_variants;
+          Alcotest.test_case "stored file is strict JSON" `Quick stored_file_is_strict_json;
+          Alcotest.test_case "a large store is decoded" `Quick large_store_is_decoded;
+          Alcotest.test_case "save failure on the file store" `Quick save_failure_on_the_file_store;
           Alcotest.test_case "unreadable store is retained" `Quick unreadable_store_is_retained;
           Alcotest.test_case "quarantine failure fails closed" `Quick quarantine_failure_fails_closed;
           Alcotest.test_case "lock failure fails closed" `Quick lock_failure_fails_closed;

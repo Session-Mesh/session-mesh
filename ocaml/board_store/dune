@@ -10,3 +10,16 @@
  (libraries mesh_board_store yojson unix alcotest)
  (deps %{exe:../bin/mesh_history_main.exe})
  (action (run %{test} %{exe:../bin/mesh_history_main.exe})))
+
+(rule
+ (alias runtest)
+ (deps
+  negative_compile.sh
+  (glob_files negative/*.ml)
+  %{cmi:board_ids}
+  %{cmi:board_document}
+  %{cmi:board_state}
+  %{cmi:board_store})
+ (action
+  (run sh negative_compile.sh %{ocamlc} %{cmi:board_store} negative/control.ml
+   negative/late_write.ml negative/forged_revision.ml negative/forged_write.ml)))

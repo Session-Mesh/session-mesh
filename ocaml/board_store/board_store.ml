@@ -12,25 +12,18 @@ module Document = Board_document
 type storage_error = Unavailable | Corrupt_not_preserved | Save_failed
 type error = Conflict | Revision_unavailable | Storage of storage_error
 
-type current
-type needs_upgrade
-type reset
+type loaded = Current of State.t | Needs_upgrade of State.t | Reset
 
-type _ loaded =
-  | Current : State.t -> current loaded
-  | Needs_upgrade : State.t -> needs_upgrade loaded
-  | Reset : reset loaded
+module Write = struct
+  type t = State.t option
 
-type any_loaded = Loaded : _ loaded -> any_loaded
+  let state w = w
+end
 
 module type BACKEND = sig
   type t
-  type _ lock
-  type 'a scope = { run : 'l. 'l lock -> 'a }
 
-  val with_lock : t -> 'a scope -> ('a, storage_error) result
-  val load : _ lock -> (any_loaded, storage_error) result
-  val save : _ lock -> State.t -> (unit, storage_error) result
+  val transact : t -> (loaded -> 'a * Write.t) -> ('a, storage_error) result
 end
 
 type summary = { revision : Revision.t; element_count : int; provenance : Provenance.t }
@@ -39,14 +32,11 @@ type change = { before : summary; after : summary; diff : Document.Diff.t }
 let ( let* ) = Result.bind
 
 (* The state to start from, and the write an old store owes: an upgrade is
-   persisted by the first locked reader even when the operation then fails. *)
-let initial : type s. s loaded -> State.t = function
-  | Current s -> s
-  | Needs_upgrade s -> s
-  | Reset -> State.empty
+   persisted by the first locked reader even when the operation then fails.
+   [to_write] is the only producer of a [Write.t]. *)
+let initial = function Current s -> s | Needs_upgrade s -> s | Reset -> State.empty
 
-let to_write : type s. s loaded -> State.t option -> State.t option =
- fun loaded next ->
+let to_write loaded next : Write.t =
   match loaded, next with
   | Needs_upgrade s, None -> Some s
   | Needs_upgrade _, Some n -> Some n
@@ -67,19 +57,13 @@ module Make (B : BACKEND) = struct
   (* [f] sees the locked state and returns its result with the state to write.
      A failed operation can still owe a write (see [to_write]). *)
   let transaction store (f : State.t -> ('a, error) result * State.t option) =
-    let scope =
-      { B.run =
-          (fun lock ->
-            let* (Loaded loaded) = B.load lock in
-            let outcome, next = f (initial loaded) in
-            match to_write loaded next with
-            | None -> Ok outcome
-            | Some state -> Result.map (fun () -> outcome) (B.save lock state)) }
-    in
-    match B.with_lock store scope with
+    match
+      B.transact store (fun loaded ->
+          let outcome, next = f (initial loaded) in
+          (outcome, to_write loaded next))
+    with
     | Error e -> Error (Storage e)
-    | Ok (Error e) -> Error (Storage e)
-    | Ok (Ok outcome) -> outcome
+    | Ok outcome -> outcome
 
   let read store member f = transaction store (fun state -> (Ok (f (State.Live.entry state member)), None))
 

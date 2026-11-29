@@ -10,7 +10,9 @@
     the only encoder of replies.
 
     Request: [{"version":1,"op":...}] with exactly the fields of the
-    operation (an unknown, missing or duplicated field is a malformed frame).
+    operation, as RFC 8259 JSON. An unknown or missing field, a key repeated
+    in any object of the frame (the document included), and text that is not
+    RFC 8259 JSON (an unquoted key, [NaN]) are a malformed frame.
     Reply: [{"version":1,"result":...}] or
     [{"version":1,"error":{"kind":"not_live"|"conflict"|"storage"|"value","message":...}}]. *)
 

@@ -21,33 +21,30 @@ type error =
   | Revision_unavailable  (** No single retained revision has that number. *)
   | Storage of storage_error
 
-(** What a backend loads. The state of the stored file is a phantom index:
-    {!Needs_upgrade} must be written back whatever the operation did, and
-    {!Reset} records that an unreadable file was moved aside. *)
-type current
-type needs_upgrade
-type reset
+(** What a backend loads. *)
+type loaded =
+  | Current of Board_state.t
+  | Needs_upgrade of Board_state.t  (** An older version: owed a write-back whatever the operation does. *)
+  | Reset  (** An unreadable store was moved aside. *)
 
-type _ loaded =
-  | Current : Board_state.t -> current loaded
-  | Needs_upgrade : Board_state.t -> needs_upgrade loaded
-  | Reset : reset loaded
+module Write : sig
+  type t
+  (** What a transaction writes. Only the store builds one, from what was
+      loaded and what the operation produced, so the write-back owed by
+      {!Needs_upgrade} cannot be skipped by a backend or an operation. *)
 
-type any_loaded = Loaded : _ loaded -> any_loaded
+  val state : t -> Board_state.t option
+end
 
 module type BACKEND = sig
   type t
-  type _ lock
-  (** Proof that the store's exclusive lock is held. Its parameter is bound by
-      {!with_lock}, so a lock cannot outlive the call that took it. *)
 
-  type 'a scope = { run : 'l. 'l lock -> 'a }
-
-  val with_lock : t -> 'a scope -> ('a, storage_error) result
-  val load : _ lock -> (any_loaded, storage_error) result
-  (** Reads the store; an unreadable one is moved aside first ({!Reset}). *)
-
-  val save : _ lock -> Board_state.t -> (unit, storage_error) result
+  val transact : t -> (loaded -> 'a * Write.t) -> ('a, storage_error) result
+  (** [transact store f] takes the store's exclusive lock, loads the store
+      (moving an unreadable one aside first: {!Reset}), runs [f] once, writes
+      [Write.state] if there is one, and releases the lock. A backend has no
+      other operation: nothing reads or writes the store outside [f]'s
+      transaction, and nothing can write after it. *)
 end
 
 type summary = { revision : Revision.t; element_count : int; provenance : Provenance.t }
