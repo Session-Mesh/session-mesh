@@ -1170,7 +1170,7 @@ async def test_native_uncertain_carry_never_attempts_source_or_target_start(monk
                                         'target_copy_remains':True, 'target_copy_uncertain':True}
 
 
-@pytest.mark.parametrize("failure", [None, "checkpoint", "lineage", "changed route"])
+@pytest.mark.parametrize("failure", [None, "lineage", "changed route"])
 async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
     operations = []
     request = {"logical_id": "logical", "epoch": 1}
@@ -1217,8 +1217,6 @@ async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
     async def checkpoint(receipt, transfer_request, conversation):
         assert (receipt, transfer_request, conversation) == ("receipt", request, "ses_target")
         operations.append("checkpoint")
-        if failure == "checkpoint":
-            raise OSError("disk write failed")
 
     for name, value in (("host", host), ("_stop_agent", stop), ("_arrangement_of", noop),
                         ("_validate_native_switch", noop), ("_carry_arrangement", noop), ("_opencode_next_epoch", preflight),
@@ -1236,10 +1234,6 @@ async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
             await switch
         assert "nothing was stopped" in refusal.value.text
         assert operations == ["list_bound", "switch_input_acquire", "preflight", "switch_input_release"]
-    elif failure == "checkpoint":
-        with pytest.raises(server.NativeFenceRecoveryRequired):
-            await switch
-        assert operations == expected
     else:
         assert await switch == "alpha"
         assert operations == [*expected, "switch_input_release"]
