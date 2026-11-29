@@ -65,6 +65,12 @@ let test_order () =
       "1.0.0-alpha.1";
       "1.0.0-alpha.beta";
       "1.0.0-beta";
+      (* Nightly tags: a forced second, third, ... nightly of a date carries
+         its number after the date, compared as a number. *)
+      "1.0.0-nightly.20261129";
+      "1.0.0-nightly.20261129.2";
+      "1.0.0-nightly.20261129.10";
+      "1.0.0-nightly.20261130";
       "1.0.0-rc.9";
       "1.0.0-rc.10";
       "1.0.0";
@@ -116,6 +122,8 @@ let test_filtering () =
            release ~prerelease:true "v0.4.0";
            release "v0.5.0-rc.1";
            release "nightly";
+           release "v0.3.0-nightly.20261129";
+           release "v0.3.0-nightly.20261129.2";
            release "0.6.0";
            `String "junk";
          ])

@@ -668,7 +668,8 @@ run on `main`), so that users can try the next version. It runs on `schedule` an
   it a pre-release for GitHub and for the update notice, which ignores pre-releases
   (`mesh_update_check.ml`); `release.yml` never marks it the latest release. At most one nightly per
   UTC date: if a tag for the date exists and has a release, or `release.yml` is running on it, the
-  run does nothing and says so. The `decide` job has a read-only token, which cannot list draft
+  run does nothing and says so (a manual run with `force` is the one exception: see **Forced
+  nightly**). The `decide` job has a read-only token, which cannot list draft
   releases: it sees published releases only, and a draft is seen by the retention step of the
   `start` job (write permission). `release.yml` itself refuses to overwrite an existing release for
   a tag, a draft included. A tag with neither a release nor a running `release.yml` is an orphan (an
@@ -682,6 +683,19 @@ run on `main`), so that users can try the next version. It runs on `schedule` an
   writes the reason in its summary. The tagger name is written by whoever creates a tag object, so it
   is a consistency check, not an authentication: what bounds a hand-made tag is the CI gate on its
   commit, the ancestry check and the exact tag pattern.
+- **Forced nightly.** A manual run (Actions, `nightly`, "Run workflow" on `main`) has one input,
+  the boolean `force`, false by default; the schedule never forces. With `force` set, when the
+  newest nightly of today is already released, the run publishes another nightly of the date,
+  tagged `v<next minor>.0-nightly.<YYYYMMDD>.<N>`, where `N` is the next free number of the date
+  (2, then 3, up to 99; the bare tag counts as 1, and the numbers are counted over every version of
+  the date). Semver orders these as `nightly.20261129` < `nightly.20261129.2` <
+  `nightly.20261129.10` < `nightly.20261130`. `force` sets aside the one-nightly-per-date rule and
+  nothing else: the CI gate on the tip of `main` applies, the tip must still differ from the commit
+  of the previous nightly (a second tag on the same commit would publish the same build again; a
+  failed publication is retried through the orphan path, not by `force`), a `release.yml` still
+  running on today's newest tag stops the run, and an orphan of today is started again before any
+  new number is taken. The tag is created, annotated and published exactly as any nightly. The job
+  summary says that the run was forced, by which account, and after which released nightly.
 - **When.** The `decide` job (read-only token) publishes only when the tip of `main` differs from the
   commit of the previous nightly tag and every check that `public-ci.yml` runs on a push to `main`
   and that the ruleset requires (the table in [CONTRIBUTING.md](../CONTRIBUTING.md#required-checks):
@@ -716,10 +730,13 @@ run on `main`), so that users can try the next version. It runs on `schedule` an
   of `release/latest`).
 - **Retention.** The newest seven nightlies are kept. Older ones (release and tag) are deleted by
   the `start` job: a tag is only ever matched by the exact pattern
-  `^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}$`, a release is deleted only if it is a pre-release,
+  `^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}(\.([2-9]|[1-9][0-9]))?$` (the one `release.yml`
+  accepts from a manual run), a release is deleted only if it is a pre-release,
   and a run deletes at most three. The releases are listed (not looked up by tag, which does not
   see a draft), so a draft nightly is deleted with its tag within the same cap. The nightly of the
-  run is never deleted (it sorts last among equal dates). Only tags with a real calendar date
+  run is never deleted. Nightlies are ordered by date, then by number (`.10` after `.2`), and the
+  nightly of the run sorts last among equal dates and numbers; a forced nightly counts among the
+  seven like any other. Only tags with a real calendar date
   (`20261399` is not one) that is not after today's UTC date take part: a tag with an invalid or
   future date is ignored, which means kept, not counted among the newest seven and not deletable,
   and a warning names it for a maintainer. Ignoring was chosen over deleting or counting because a

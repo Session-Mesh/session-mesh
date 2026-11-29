@@ -7,10 +7,12 @@
 // Its scripts are tested in tests/nightly-decision-scripts.test.ts and
 // tests/nightly-retention-scripts.test.ts and tests/nightly-release-tag.test.ts, with the helpers of tests/nightly-test-scripts.ts.
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
 import {release, text} from './nightly-test-scripts.ts';
+import {NIGHTLY_TAG_PATTERN} from './nightly-workflow-checks.ts';
 import {checkWorkflow} from './public-ci-workflow-checks.ts';
 
 const WORKFLOWS = path.join(import.meta.dirname, '..', '.github', 'workflows');
@@ -27,8 +29,27 @@ describe('the nightly workflow as committed', () => {
   });
 
   test('runs on a schedule and on a manual run, never on a pull request, a fork or a push', () => {
-    assert.match(text, /^on:\n {2}schedule:\n {4}# [^\n]*\n {4}- cron: "17 2 \* \* \*"\n {2}workflow_dispatch:\n\npermissions:/m);
+    assert.match(text, /^on:\n {2}schedule:\n {4}# [^\n]*\n {4}- cron: "17 2 \* \* \*"\n {2}workflow_dispatch:\n {4}inputs:\n {6}force:\n {8}description: "[^"\n]+"\n {8}type: boolean\n {8}default: false\n\npermissions:/m);
     assert.doesNotMatch(text.replace(/^\s*#.*$/gm, ''), /pull_request|\bworkflow_run\b|\bpush\s*:|\bfork/);
+  });
+
+  test('reads the force input once, as the FORCE env of the decision step', () => {
+    assert.equal(text.match(/inputs\./g)?.length, 1);
+    assert.match(text, /^ {2}decide:\n[^]*?\n {10}FORCE: \$\{\{ inputs\.force }}\n[^]*?\n {2}start:\n/m);
+  });
+
+  test('release.yml accepts from a manual run exactly the tag form the nightly creates and deletes', () => {
+    const own = /^ {10}nightly='([^']+)'$/m.exec(release);
+    assert.ok(own, 'release.yml has no nightly pattern');
+    assert.equal(own[1], NIGHTLY_TAG_PATTERN);
+    const shell = (pattern: string, tag: string) => spawnSync('bash', ['-c', 'p="$1"; [[ "$2" =~ $p ]]', '_', pattern, tag]).status === 0;
+    for (const tag of ['v0.2.0-nightly.20261129', 'v0.2.0-nightly.20261129.2', 'v0.2.0-nightly.20261129.10', 'v0.2.0-nightly.20261129.99', 'v10.20.30-nightly.20261129.9']) {
+      assert.ok(shell(NIGHTLY_TAG_PATTERN, tag), tag);
+    }
+    for (const tag of ['v0.2.0-nightly.20261129.1', 'v0.2.0-nightly.20261129.0', 'v0.2.0-nightly.20261129.02', 'v0.2.0-nightly.20261129.100',
+      'v0.2.0-nightly.20261129.2.3', 'v0.2.0-nightly.20261129.', 'v0.2.0-nightly.20261129.x', 'v0.2.0-nightly.20261129-2', 'v0.2.0-nightly.2026112.2']) {
+      assert.ok(!shell(NIGHTLY_TAG_PATTERN, tag), tag);
+    }
   });
 
   test('has no action and no secret, and names the token only as GH_TOKEN of a script step', () => {
@@ -66,13 +87,22 @@ describe('the nightly workflow as committed', () => {
   });
 
   const faults: [string, string, string, RegExp][] = [
-    ['a pull_request trigger', '  workflow_dispatch:\n', '  workflow_dispatch:\n  pull_request:\n', /triggers are pull_request, schedule, workflow_dispatch|pull request, fork/],
-    ['a pull_request_target trigger', '  workflow_dispatch:\n', '  workflow_dispatch:\n  pull_request_target:\n', /privileged trigger|pull request, fork/],
-    ['a push trigger', '  workflow_dispatch:\n', '  workflow_dispatch:\n  push:\n', /triggers are push, schedule, workflow_dispatch/],
+    ['a pull_request trigger', '  workflow_dispatch:\n', '  pull_request:\n  workflow_dispatch:\n', /triggers are pull_request, schedule, workflow_dispatch|pull request, fork/],
+    ['a pull_request_target trigger', '  workflow_dispatch:\n', '  pull_request_target:\n  workflow_dispatch:\n', /privileged trigger|pull request, fork/],
+    ['a push trigger', '  workflow_dispatch:\n', '  push:\n  workflow_dispatch:\n', /triggers are push, schedule, workflow_dispatch/],
     ['a cron on the hour', '"17 2 * * *"', '"0 2 * * *"', /not on the hour/],
     ['a second cron', '    - cron: "17 2 * * *"\n', '    - cron: "17 2 * * *"\n    - cron: "47 14 * * *"\n', /exactly one cron entry/],
     ['an hourly cron', '"17 2 * * *"', '"17 * * * *"', /fixed hour/],
-    ['a manual run with inputs', '  workflow_dispatch:\n', '  workflow_dispatch:\n    inputs:\n      tag:\n        type: string\n', /workflow_dispatch must take no inputs/],
+    ['a second input', '    inputs:\n      force:\n', '    inputs:\n      tag:\n        type: string\n      force:\n', /exactly one input, force/],
+    ['a force input that defaults to true', '        default: false\n', '        default: true\n', /exactly one input, force/],
+    ['a force input of type string', '        type: boolean\n', '        type: string\n', /exactly one input, force/],
+    ['a force input with options', '        type: boolean\n', '        type: boolean\n        required: true\n', /exactly one input, force/],
+    ['the input read a second time', '          GH_TOKEN: ${{ github.token }}\n        run: |\n          set -euo pipefail\n          export GH_REPO="$GITHUB_REPOSITORY"\n          gh workflow run',
+      '          GH_TOKEN: ${{ github.token }}\n          FORCE: ${{ inputs.force }}\n        run: |\n          set -euo pipefail\n          export GH_REPO="$GITHUB_REPOSITORY"\n          gh workflow run', /reads inputs other than once/],
+    ['the input read in another form', 'FORCE: ${{ inputs.force }}', 'FORCE: ${{ inputs.force || true }}', /reads inputs other than once/],
+    ['the input read under another name', 'FORCE: ${{ inputs.force }}', 'FORCE: ${{ inputs.tag }}', /reads inputs other than once/],
+    ['a force taken from any event', 'if [ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ] && [ "${FORCE:-}" = true ]; then forced=true; fi', 'if [ -n "${FORCE:-}" ]; then forced=true; fi', /forced only by a manual run/],
+    ['a force that passes over an unmoved main', '            if [ "$previous" = "$GITHUB_SHA" ]; then\n', '            if [ "$previous" = "$GITHUB_SHA" ] && [ "$forced" != true ]; then\n', /never published on the commit of the previous nightly/],
     ['a write permission at the top level', 'permissions:\n  contents: read\n\nconcurrency', 'permissions:\n  contents: write\n\nconcurrency', /top-level permissions must be exactly contents: read/],
     ['a write scope in the decision job', '      contents: read\n      checks: read', '      contents: write\n      checks: read', /job decide: permissions must be exactly/],
     ['attestation scopes in the start job', '      contents: write\n      actions: write', '      contents: write\n      actions: write\n      id-token: write', /job start: permissions must be exactly/],
@@ -88,7 +118,7 @@ describe('the nightly workflow as committed', () => {
     ['a runner other than ubuntu-24.04', '  decide:\n    name: decide nightly\n    if: github.repository == \'Session-Mesh/session-mesh\' && github.ref == \'refs/heads/main\'\n    runs-on: ubuntu-24.04',
       '  decide:\n    name: decide nightly\n    if: github.repository == \'Session-Mesh/session-mesh\' && github.ref == \'refs/heads/main\'\n    runs-on: self-hosted', /self-hosted/],
     ['no timeout', '    timeout-minutes: 10\n    permissions:\n      contents: read', '    permissions:\n      contents: read', /job decide: no timeout-minutes/],
-    ['a looser tag pattern in the decision job', "nightly_tag_pattern='^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]{8}$'\n          export GH_REPO=\"$GITHUB_REPOSITORY\"\n          skip()",
+    ['a looser tag pattern in the decision job', "nightly_tag_pattern='^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]{8}(\\.([2-9]|[1-9][0-9]))?$'\n          export GH_REPO=\"$GITHUB_REPOSITORY\"\n          skip()",
       "nightly_tag_pattern='-nightly\\.'\n          export GH_REPO=\"$GITHUB_REPOSITORY\"\n          skip()", /nightly_tag_pattern must be exactly/],
     ['a deletion cap removed', '            if [ "$deleted" -ge "$MAX_DELETIONS" ]; then', '            if false; then', /must stop at MAX_DELETIONS/],
     ['a deletion without the pattern guard', '            [[ "$tag" =~ $nightly_tag_pattern ]] || continue\n', '', /skip every tag that does not match nightly_tag_pattern/],

@@ -233,6 +233,105 @@ describe('the scripts of nightly.yml and of the release tag job, run with a reco
       assert.doesNotMatch(result.outputs, /publish=true/);
     });
 
+    describe('a manual run with force', () => {
+      const MANUAL = {GITHUB_EVENT_NAME: 'workflow_dispatch', FORCE: 'true'};
+      const forced = (options: Fixtures = {}, env: Record<string, string> = MANUAL) => run(script, fixtures(options), {HIDE_DRAFTS: '1', ...env});
+      const RELEASED_TODAY = {tags: [nightlyToday], releases: [{tag: nightlyToday, id: 5}], commits: {[nightlyToday]: PREVIOUS}};
+      const escape = (tag: string) => tag.replaceAll('.', '\\.');
+
+      test('publishes the next number of the date over a released nightly of today, and says it was forced', () => {
+        const result = forced(RELEASED_TODAY);
+        assert.equal(result.status, 0, result.output);
+        assert.equal(result.outputs, `publish=true\ntag=${nightlyToday}.2\nprevious=${PREVIOUS}\nredispatch=false\n`);
+        assert.match(result.summary, new RegExp(`Forced: a manual run of a-maintainer with force=true publishes a nightly of ${today} after the released ${escape(nightlyToday)}\\.`));
+        assert.match(result.summary, /the CI gate and the requirement that main moved since the previous nightly applied/);
+        assert.equal(result.calls, '');
+      });
+
+      test('numbers past every tag of the date, whatever its version, and compares numbers as numbers', () => {
+        const tags = [nightlyToday, `${nightlyToday}.2`, `${nightlyToday}.9`, `v0.1.0-nightly.${today}.3`, 'v0.2.0-nightly.20200101.50'];
+        const result = forced({tags, releases: tags.map((tag, index) => ({tag, id: 20 + index})), commits: {[`${nightlyToday}.9`]: PREVIOUS}});
+        assert.equal(result.outputs, `publish=true\ntag=${nightlyToday}.10\nprevious=${PREVIOUS}\nredispatch=false\n`);
+        const ten = [`${nightlyToday}.9`, `${nightlyToday}.10`];
+        const after10 = forced({tags: ten, releases: ten.map((tag, index) => ({tag, id: 30 + index})), commits: {[`${nightlyToday}.10`]: PREVIOUS, [`${nightlyToday}.9`]: SHA}});
+        assert.equal(after10.outputs, `publish=true\ntag=${nightlyToday}.11\nprevious=${PREVIOUS}\nredispatch=false\n`, 'the .10 is the newest, not the .9');
+      });
+
+      test('takes the version of today, not that of the forced-over nightly', () => {
+        const result = forced({...RELEASED_TODAY, latest: 'v0.2.0'});
+        assert.equal(result.outputs, `publish=true\ntag=v0.3.0-nightly.${today}.2\nprevious=${PREVIOUS}\nredispatch=false\n`);
+      });
+
+      test('stops at the 99th nightly of a date', () => {
+        const last = `${nightlyToday}.99`;
+        const result = forced({tags: [last], releases: [{tag: last, id: 5}], commits: {[last]: PREVIOUS}});
+        assert.equal(result.outputs, 'publish=false\n');
+        assert.match(result.summary, /is the 99th nightly of/);
+      });
+
+      test('still requires green CI on main\'s tip', () => {
+        const result = forced({...RELEASED_TODAY, pages: [[checkRun('cla', 'completed', 'failure'), ...without('cla')]]});
+        assert.equal(result.outputs, 'publish=false\n');
+        assert.match(result.summary, /Nightly skipped: CI is not green/);
+      });
+
+      test('still requires main to have moved since the previous nightly', () => {
+        const result = forced({...RELEASED_TODAY, commits: {[nightlyToday]: SHA}});
+        assert.equal(result.outputs, 'publish=false\n');
+        assert.match(result.summary, new RegExp(`main has not moved since ${escape(nightlyToday)} `));
+      });
+
+      test('a schedule never forces, nor a manual run without force exactly true', () => {
+        for (const env of [{GITHUB_EVENT_NAME: 'schedule', FORCE: 'true'}, {GITHUB_EVENT_NAME: 'workflow_dispatch', FORCE: 'false'},
+          {GITHUB_EVENT_NAME: 'workflow_dispatch', FORCE: ''}, {GITHUB_EVENT_NAME: 'workflow_dispatch', FORCE: 'TRUE'}, {GITHUB_EVENT_NAME: 'push', FORCE: 'true'}]) {
+          const result = forced(RELEASED_TODAY, env);
+          assert.equal(result.outputs, 'publish=false\n', JSON.stringify(env));
+          assert.match(result.summary, /already released .*a manual run with force publishes another one/, JSON.stringify(env));
+        }
+      });
+
+      test('changes nothing when today has no nightly yet', () => {
+        const result = forced();
+        assert.equal(result.outputs, `publish=true\ntag=${nightlyToday}\nprevious=\nredispatch=false\n`);
+        assert.match(result.summary, /force=true changed nothing/);
+      });
+
+      test('leaves a running release.yml on today\'s newest nightly alone', () => {
+        const result = forced({tags: [nightlyToday, `${nightlyToday}.2`], releases: [{tag: nightlyToday, id: 5}], runs: [[`${nightlyToday}.2`, 'in_progress']]});
+        assert.equal(result.outputs, 'publish=false\n');
+        assert.match(result.summary, new RegExp(`release\\.yml is still running on ${escape(nightlyToday)}\\.2`));
+      });
+
+      test('starts an orphan of today again instead of numbering past it, and stops it after MAX_REDISPATCH runs', () => {
+        const orphan = `${nightlyToday}.2`;
+        const options = {tags: [nightlyToday, orphan], releases: [{tag: nightlyToday, id: 5}], tagObject: {name: orphan}};
+        for (const env of [MANUAL, {GITHUB_EVENT_NAME: 'schedule', FORCE: ''}]) {
+          assert.equal(forced(options, env).outputs, `publish=true\ntag=${orphan}\nprevious=\nredispatch=true\n`, JSON.stringify(env));
+        }
+        const stopped = forced({...options, runs: [[orphan, 'completed'], [orphan, 'completed']]});
+        assert.equal(stopped.outputs, 'publish=false\n');
+        assert.match(stopped.summary, /already ran 2 times on it/);
+      });
+
+      test('a numbered orphan gets the same checks as any orphan', () => {
+        const orphan = `${nightlyToday}.2`;
+        const base = {tags: [nightlyToday, orphan], releases: [{tag: nightlyToday, id: 5}]};
+        assert.match(forced({...base, tagObject: {name: orphan, tagger: 'Someone'}}).summary, /was not created by github-actions\[bot\]/);
+        assert.match(forced({...base, tagObject: {name: nightlyToday}}).summary, new RegExp(`names ${escape(nightlyToday)}; not started again`));
+        assert.match(forced({...base, tagObject: {name: orphan, sha: 'c'.repeat(40)}, compare: 'diverged', tagChecks: [green]}).summary, /is not main's head or an ancestor/);
+        assert.match(forced({...base, tagObject: {name: orphan, sha: 'c'.repeat(40)}, compare: 'ahead', tagChecks: [without('cla')]}).summary, /CI is not green on c{40}/);
+      });
+    });
+
+    test('takes a numbered nightly of an earlier day as the previous one, numbers compared as numbers', () => {
+      const tags = ['v0.2.0-nightly.20200101', 'v0.2.0-nightly.20200101.2', 'v0.2.0-nightly.20200101.10', 'v0.2.0-nightly.20200101.9'];
+      const releases = tags.map((tag, index) => ({tag, id: 40 + index}));
+      const result = decide({tags, releases, commits: Object.fromEntries(tags.map((tag, index) => [tag, String(index + 1).repeat(40)]))});
+      assert.equal(result.outputs, `publish=true\ntag=${nightlyToday}\nprevious=${'3'.repeat(40)}\nredispatch=false\n`);
+      const unmoved = decide({tags, releases, commits: {'v0.2.0-nightly.20200101.10': SHA}});
+      assert.match(unmoved.summary, /main has not moved since v0\.2\.0-nightly\.20200101\.10 /);
+    });
+
     test('derives no version from a latest release that is not a stable tag', () => {
       const result = decide({latest: 'v0.2.0-rc.1'});
       assert.equal(result.outputs, 'publish=false\n');

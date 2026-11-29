@@ -21,7 +21,7 @@ export function historicalArtifacts(root: string | undefined): {stable:Historica
     const value = raw[role]; assert.ok(value && typeof value === 'object' && !Array.isArray(value));
     const entry = value as Record<string, unknown>;
     assert.equal(typeof entry.tag, 'string'); const tag = entry.tag as string;
-    assert.match(tag, role === 'stable' ? /^v\d+\.\d+\.\d+$/ : /^v\d+\.\d+\.\d+-nightly\.\d{8}$/);
+    assert.match(tag, role === 'stable' ? /^v\d+\.\d+\.\d+$/ : /^v\d+\.\d+\.\d+-nightly\.\d{8}(?:\.(?:[2-9]|[1-9]\d))?$/);
     assert.equal(entry.archive, `${role}/session-mesh-${tag}.tar.gz`);
     assert.equal(entry.host, `${role}/mesh-ptyhost-linux-x86_64`);
     assert.equal(entry.platform, `${role}/mesh-platform-linux-x86_64`);

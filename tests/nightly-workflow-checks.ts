@@ -14,8 +14,14 @@ import {blockOf, jobBlocks, type Line, permissionValues, stepOf, usesOf} from '.
 
 export const NIGHTLY_DECIDE_JOB = 'decide';
 export const NIGHTLY_START_JOB = 'start';
-// The only tag form the workflow creates, matches in the shell and deletes.
-export const NIGHTLY_TAG_PATTERN = String.raw`^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}$`;
+// The only tag form the workflow creates, matches in the shell and deletes, and the only one the tag
+// job of release.yml publishes from a manual run: the date, then for a forced second, third, ...
+// nightly of that date its number N, 2 to 99 without a leading zero (a semver numeric identifier,
+// so nightly.<date> < nightly.<date>.2 < nightly.<date>.10 < nightly.<next date>).
+export const NIGHTLY_TAG_PATTERN = String.raw`^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}(\.([2-9]|[1-9][0-9]))?$`;
+// The manual run takes exactly this input block (indent:key=value; * is the free description).
+export const NIGHTLY_DISPATCH_SHAPE = '4:inputs= 6:force= 8:description=* 8:type=boolean 8:default=false';
+export const NIGHTLY_FORCE_LINE = /^ {10}FORCE: \$\{\{ inputs\.force \}\}\s*$/;
 export const NIGHTLY_PERMISSIONS: Record<string, string> = {
   [NIGHTLY_DECIDE_JOB]: 'actions: read, checks: read, contents: read',
   [NIGHTLY_START_JOB]: 'actions: write, contents: write',
@@ -24,7 +30,8 @@ export const NIGHTLY_TOKEN_LINE = /^\s+GH_TOKEN: \$\{\{ github\.token \}\}\s*$/;
 
 const jobOf = (lines: Line[], name: string): Line[] => jobBlocks(lines).find((job) => job.name === name)?.block ?? [];
 
-// A schedule with one cron entry off the hour, and a manual run without inputs; nothing else.
+// A schedule with one cron entry off the hour, and a manual run whose only input is the boolean
+// force; nothing else.
 export function checkNightlyTriggers(lines: Line[]): string[] {
   const onIndex = lines.findIndex((line) => line.indent === 0 && line.key === 'on');
   if (onIndex < 0) return ['no on: block'];
@@ -42,9 +49,17 @@ export function checkNightlyTriggers(lines: Line[]): string[] {
     if (fields.length === 5 && fields.slice(2).some((field) => field !== '*')) problems.push(`line ${cron.number}: the cron runs every day (day, month and weekday are *)`);
   }
   const dispatch = triggers.find((line) => line.key === 'workflow_dispatch');
-  if (dispatch && (dispatch.value !== '' || blockOf(lines, lines.indexOf(dispatch)).some((line) => line.indent > 2))) problems.push('workflow_dispatch must take no inputs');
+  if (dispatch) {
+    // The input block, key by key with its indent; the description is free text.
+    const shape = blockOf(lines, lines.indexOf(dispatch)).filter((line) => line.indent > 2 && line.text.trim() !== '')
+      .map((line) => `${line.indent}:${line.key}=${line.key === 'description' ? '*' : line.value}`).join(' ');
+    if (dispatch.value !== '' || shape !== NIGHTLY_DISPATCH_SHAPE) problems.push('workflow_dispatch must take exactly one input, force: a boolean that defaults to false');
+  }
   if (lines.some((line) => !line.inBlock && /\bpull_request|\bworkflow_run\b|\bfork\b|\bpush\s*:/.test(line.text) && !/^\s*#/.test(line.raw))) problems.push('a pull request, fork, push or workflow_run trigger');
-  if (lines.some((line) => /\binputs\./.test(line.text))) problems.push('the workflow reads inputs');
+  // The input is read once, as the FORCE env of the decision step; nowhere else and in no other form.
+  const reads = lines.filter((line) => /\binputs\b/.test(line.text) && !(line.indent === 4 && line.key === 'inputs' && !line.inBlock));
+  const decide = jobOf(lines, NIGHTLY_DECIDE_JOB);
+  if (reads.length !== 1 || !NIGHTLY_FORCE_LINE.test(reads[0].raw) || !decide.includes(reads[0])) problems.push('the workflow reads inputs other than once, as FORCE: ${{ inputs.force }} of the decision step');
   return problems;
 }
 
@@ -145,6 +160,9 @@ export function checkNightlyTagging(lines: Line[]): string[] {
   // The shared rules forbid continue-on-error: true, so the step ends itself with a warning.
   if (!/trap '[^']*::warning::[^']*exit 0' ERR/.test(start.slice(Math.max(retentionAt, 0)))) problems.push('the retention step must end with a warning, not a failure (an ERR trap that exits 0)');
   if (!/if \[ "\$REDISPATCH" = true \]/.test(start) || !/"\$total" -ge "\$MAX_REDISPATCH"/.test(decide)) problems.push('an orphan tag is started again (REDISPATCH) at most MAX_REDISPATCH times');
+  // force: only a manual run with force exactly true, and never past the commit check of the previous nightly.
+  if (!/if \[ "\$\{GITHUB_EVENT_NAME:-\}" = workflow_dispatch \] && \[ "\$\{FORCE:-\}" = true \]; then forced=true; fi/.test(decide)) problems.push('a run is forced only by a manual run whose force input is true');
+  if (!/if \[ "\$previous" = "\$GITHUB_SHA" \]; then\n\s+skip /.test(decide)) problems.push('a nightly, forced or not, is never published on the commit of the previous nightly');
   return problems;
 }
 

@@ -16,7 +16,8 @@ describe('the scripts of nightly.yml, run with a recording gh', () => {
   describe('the removal of old nightlies', () => {
     const script = stepScript(text, /Oldest first by date/);
     const nightly = (day: number) => `v0.2.0-nightly.202611${String(day).padStart(2, '0')}`;
-    const others = ['v0.1.0', 'v0.1.3', 'v0.2.0', 'v0.2.0-rc.1', 'v0.2.0-nightly.2026111', 'v0.2.0-nightly.20261101x', 'vv0.2.0-nightly.20261101', 'v0.2.0-nightly.20261101.2'];
+    const others = ['v0.1.0', 'v0.1.3', 'v0.2.0', 'v0.2.0-rc.1', 'v0.2.0-nightly.2026111', 'v0.2.0-nightly.20261101x', 'vv0.2.0-nightly.20261101',
+      'v0.2.0-nightly.20261101.1', 'v0.2.0-nightly.20261101.02', 'v0.2.0-nightly.20261101.100', 'v0.2.0-nightly.20261101.2.3', 'v0.2.0-nightly.20261101.', 'v0.2.0-nightly.20261101.x'];
     const stable: Release[] = [{tag: 'v0.1.0', id: 1, prerelease: false}, {tag: 'v0.2.0-rc.1', id: 2}];
     const deletions = (calls: string) => calls.trim().split('\n').filter(Boolean).map((call) => call.replace('api -X DELETE repos/Session-Mesh/session-mesh/', '').replace(' --silent', ''));
 
@@ -113,6 +114,30 @@ describe('the scripts of nightly.yml, run with a recording gh', () => {
       }
     });
 
+    test('counts the numbered nightlies of a date among the seven, after the bare tag and in numeric order', () => {
+      // Oldest to newest: 20261101, .2, .10 (after .2, not before), then six later days.
+      const numbered = [nightly(1), `${nightly(1)}.10`, `${nightly(1)}.2`, ...[2, 3, 4, 5, 6, 7].map(nightly)];
+      const result = run(script, fixtures({tags: numbered, releases: numbered.map((tag, index) => ({tag, id: 200 + index}))}));
+      assert.equal(result.status, 0, result.output);
+      assert.deepEqual(deletions(result.calls), ['releases/200', `git/refs/tags/${nightly(1)}`, 'releases/202', `git/refs/tags/${nightly(1)}.2`]);
+      assert.doesNotMatch(result.output, /::warning::/);
+    });
+
+    test('never deletes a numbered NIGHTLY_TAG, and sorts it last of its date', () => {
+      const day = [nightlyOn(today), `${nightlyOn(today)}.2`, `${nightlyOn(today)}.3`];
+      assert.deepEqual(deletions(retention(day, {NIGHTLY_TAG: day[2], NIGHTLY_KEEP: '1'}).calls), [day[0], day[1]].map((tag) => `git/refs/tags/${tag}`));
+      assert.deepEqual(deletions(retention(day, {NIGHTLY_TAG: day[2], NIGHTLY_KEEP: '2'}).calls), [`git/refs/tags/${day[0]}`]);
+      // Even when it is not the newest number of its date, the tag of the run is not deleted.
+      assert.ok(!deletions(retention(day, {NIGHTLY_TAG: day[0], NIGHTLY_KEEP: '1'}).calls).includes(`git/refs/tags/${day[0]}`));
+    });
+
+    test('ignores a numbered tag with an invalid or future date', () => {
+      const result = retention([`${nightlyOn('20261399')}.2`, `${nightlyOn('20991231')}.2`, ...[1, 2, 3, 4, 5, 6, 7].map((offset) => nightlyOn(dayOf(-offset)))]);
+      assert.equal(result.calls, '');
+      assert.match(result.output, /::warning::v0\.2\.0-nightly\.20261399\.2 has no valid calendar date/);
+      assert.match(result.output, /::warning::v0\.2\.0-nightly\.20991231\.2 is dated after today/);
+    });
+
     test('ignores a date that is not a real calendar date: never deleted, never counted', () => {
       const invalid = ['v0.2.0-nightly.20261399', 'v0.2.0-nightly.20260230', 'v0.2.0-nightly.00000000', 'v0.2.0-nightly.20261100'];
       const real = [0, 1, 2, 3, 4, 5, 6].map((offset) => nightlyOn(dayOf(-offset)));
@@ -191,6 +216,15 @@ describe('the scripts of nightly.yml, run with a recording gh', () => {
       assert.match(fs.readFileSync(path.join(fix, 'message.md'), 'utf8'), /untested-by-users build of the next version/);
     });
 
+    test('creates the annotated tag of a forced, numbered nightly the same way', () => {
+      const result = run(script, fixtures(), {NIGHTLY_TAG: 'v0.2.0-nightly.20261118.2', PREVIOUS_SHA: PREVIOUS, TAG_OBJECT: 'd'.repeat(40)});
+      assert.equal(result.status, 0, result.output);
+      const calls = result.calls.trim().split('\n');
+      assert.equal(calls.length, 2);
+      assert.match(calls[0], /-X POST repos\/Session-Mesh\/session-mesh\/git\/tags -f tag=v0\.2\.0-nightly\.20261118\.2 -F message=@\S+ -f object=a{40} -f type=commit/);
+      assert.match(calls[1], new RegExp(`-f ref=refs/tags/v0\\.2\\.0-nightly\\.20261118\\.2 -f sha=${'d'.repeat(40)}`));
+    });
+
     test('creates nothing for an orphan tag that is started again, and keeps it as it is', () => {
       const result = run(script, fixtures(), {NIGHTLY_TAG: 'v0.2.0-nightly.20261118', PREVIOUS_SHA: '', REDISPATCH: 'true'});
       assert.equal(result.status, 0, result.output);
@@ -199,7 +233,7 @@ describe('the scripts of nightly.yml, run with a recording gh', () => {
     });
 
     test('refuses a name that is not a nightly tag, before any call', () => {
-      for (const tag of ['v0.2.0', 'v0.2.0-nightly.2026', 'v0.2.0-rc.1', 'main']) {
+      for (const tag of ['v0.2.0', 'v0.2.0-nightly.2026', 'v0.2.0-rc.1', 'main', 'v0.2.0-nightly.20261118.1', 'v0.2.0-nightly.20261118.02', 'v0.2.0-nightly.20261118.2.3']) {
         for (const redispatch of ['false', 'true']) {
           const result = run(script, fixtures(), {NIGHTLY_TAG: tag, PREVIOUS_SHA: '', REDISPATCH: redispatch});
           assert.notEqual(result.status, 0, tag);
@@ -215,6 +249,8 @@ describe('the scripts of nightly.yml, run with a recording gh', () => {
       const result = run(script, fixtures(), {NIGHTLY_TAG: 'v0.2.0-nightly.20261118'});
       assert.equal(result.status, 0, result.output);
       assert.equal(result.calls.trim(), 'workflow run release.yml --ref v0.2.0-nightly.20261118');
+      const numbered = run(script, fixtures(), {NIGHTLY_TAG: 'v0.2.0-nightly.20261118.2'});
+      assert.equal(numbered.calls.trim(), 'workflow run release.yml --ref v0.2.0-nightly.20261118.2');
     });
   });
 });

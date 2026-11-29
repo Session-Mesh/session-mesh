@@ -173,7 +173,8 @@ took effect (no announcement at the next poll).
 ```
 
 A nightly pre-release of `main` (`v<next minor>.0-nightly.<YYYYMMDD>`, published once a night when
-CI is green; see [Nightly pre-releases](development.md#nightly-pre-releases)) is installed the same
+CI is green, and `v<next minor>.0-nightly.<YYYYMMDD>.<N>` for a further nightly a maintainer
+published the same day; see [Nightly pre-releases](development.md#nightly-pre-releases)) is installed the same
 way, by naming its tag: `install.sh --upgrade --to v0.2.0-nightly.20261118`. A plain `--upgrade`
 and the update notice never offer it, because both ignore pre-releases. It is built and attested by
 the same workflow as a release and checked the same way, and no user has run it before you:

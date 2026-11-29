@@ -132,7 +132,8 @@ export function useScriptHarness() {
     const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', file], {
       encoding: 'utf8',
       env: {PATH: `${path.join(scratch, 'bin')}:${process.env.PATH ?? ''}`, FIXTURES: fix, GITHUB_SHA: SHA, GITHUB_REPOSITORY: 'Session-Mesh/session-mesh',
-        GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: fix, NIGHTLY_TAG: `v0.2.0-nightly.${today}`, NIGHTLY_KEEP: '7', MAX_DELETIONS: '3', MAX_REDISPATCH: '2', REDISPATCH: 'false', ...env},
+        GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: fix, NIGHTLY_TAG: `v0.2.0-nightly.${today}`, NIGHTLY_KEEP: '7', MAX_DELETIONS: '3', MAX_REDISPATCH: '2', REDISPATCH: 'false',
+        GITHUB_EVENT_NAME: 'schedule', FORCE: '', GITHUB_ACTOR: 'a-maintainer', ...env},
     });
     return {status: result.status, output: result.stdout + result.stderr, outputs: fs.readFileSync(output, 'utf8'), summary: fs.readFileSync(summary, 'utf8'),
       calls: fs.readFileSync(path.join(fix, 'calls'), 'utf8'), queries: fs.existsSync(path.join(fix, 'check-run-queries')) ? fs.readFileSync(path.join(fix, 'check-run-queries'), 'utf8') : ''};

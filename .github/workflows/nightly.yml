@@ -3,11 +3,23 @@
 # version. Triggers: a schedule and a manual run, nothing else (no pull_request, no
 # pull_request_target, no fork trigger); a manual run is accepted on main only.
 #
+# Forced nightly: a manual run with the boolean input force (default false; the schedule never
+# forces) may publish another nightly for a UTC date whose nightly is already released, tagged
+# v<next minor>.0-nightly.<YYYYMMDD>.<N> with N the next free number of that date (2, 3, ... 99; the
+# date's numbers are counted over every version, so the newest nightly of a date is the one with
+# the highest N, the bare tag counting as 1). force changes nothing else: the same CI gate on main's
+# tip, the tip must still differ from the commit of the previous nightly (a second tag of the same
+# commit would publish the same build twice; a failed publication is retried by the orphan path,
+# not by force), a running release.yml or an orphan of the date is handled as without force, and the
+# tag, release.yml, its attestations and the retention are the same. The job summary says that the
+# run was forced, by whom and over which nightly.
+#
 # Two jobs, and no build here: the files are built, attested and published by release.yml, the one
 # workflow that signs releases (install.sh checks its attestations with --signer-workflow release.yml
 # and --source-ref refs/tags/<tag>).
 # - decide (read-only token): whether to publish. The tip of main must differ from the commit of the
-#   previous nightly tag, no nightly tag may exist for today's UTC date (one nightly per day), and
+#   previous nightly tag, no nightly tag may exist for today's UTC date (one nightly per day, unless
+#   a manual run sets force and today's newest nightly is released), and
 #   every check that public-ci.yml runs on main and that the ruleset requires must have completed
 #   successfully on that commit (see the comment at the gate). Otherwise nothing happens and the job
 #   summary says why. A tag that exists for today without a release and without a running
@@ -37,6 +49,11 @@ on:
     # 02:17 UTC, off the hour.
     - cron: "17 2 * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Publish another nightly today if today's nightly is already released (same CI gate; main must have moved)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -77,14 +94,32 @@ jobs:
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
+          # The boolean input of a manual run, as true or false; empty on a schedule.
+          FORCE: ${{ inputs.force }}
         run: |
           set -euo pipefail
-          nightly_tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}$'
+          nightly_tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}(\.([2-9]|[1-9][0-9]))?$'
           export GH_REPO="$GITHUB_REPOSITORY"
           skip() {
             echo "Nightly skipped: $*" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
+          }
+          # Forced only by a manual run whose force input is exactly true; a schedule never forces.
+          forced=false
+          if [ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ] && [ "${FORCE:-}" = true ]; then forced=true; fi
+          # The date and the number of a nightly tag (one that matches nightly_tag_pattern): the
+          # bare v<version>-nightly.<YYYYMMDD> is number 1 of its date, .<N> is number N.
+          nightly_day() { local stamp="${1##*-nightly.}"; echo "${stamp%%.*}"; }
+          nightly_seq() { local stamp="${1##*-nightly.}"; if [[ "$stamp" == *.* ]]; then echo "$((10#${stamp#*.}))"; else echo 1; fi; }
+          # Nightly tags from the newest to the oldest: by date, then by number (numerically, .10
+          # after .2), then by name.
+          newest_first() {
+            local candidate
+            while IFS= read -r candidate; do
+              [ -n "$candidate" ] || continue
+              printf '%s %02d %s\n' "$(nightly_day "$candidate")" "$(nightly_seq "$candidate")" "$candidate"
+            done | LC_ALL=C sort -r | cut -d ' ' -f 3
           }
           # The checks of public-ci.yml that run on a push to main and that the ruleset requires
           # (CONTRIBUTING.md, "Required checks"); the pull request only checks do not run there.
@@ -136,18 +171,27 @@ jobs:
           released_tags="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')"
           has_release() { grep -Fxq -- "$1" <<< "$released_tags"; }
           running_count() { awk -F'\t' -v wanted="$1" '$1 == wanted && $2 != "completed" {n++} END {print n + 0}' <<< "$history"; }
-          existing="$(grep -- "-nightly\.$today\$" <<< "$nightlies" | head -n 1 || true)"
-          if [ -n "$existing" ]; then
-            # One nightly per UTC day. A tag that has a published release is a finished nightly; one
-            # that release.yml is running on is under way. Neither is touched. A tag with neither is
-            # an orphan (a run died after tagging): release.yml is started on it again, unless it
-            # already ran MAX_REDISPATCH times on it, which ends a loop of failures.
+          # The newest nightly tag of today: the highest number of the date, whatever its version.
+          existing=""
+          while IFS= read -r candidate; do
+            if [ -n "$candidate" ] && [ "$(nightly_day "$candidate")" = "$today" ]; then existing="$candidate"; break; fi
+          done < <(newest_first <<< "$nightlies")
+          # A forced run over a released nightly of today: the tag is the next number of the date.
+          force_over=""
+          if [ -n "$existing" ] && [ "$forced" = true ] && has_release "$existing"; then
+            force_over="$existing"
+          elif [ -n "$existing" ]; then
+            # One nightly per UTC day, unless forced. A tag that has a published release is a
+            # finished nightly; one that release.yml is running on is under way. Neither is touched,
+            # forced or not. A tag with neither is an orphan (a run died after tagging): release.yml
+            # is started on it again, forced or not, unless it already ran MAX_REDISPATCH times on
+            # it, which ends a loop of failures.
             released=0
             if has_release "$existing"; then released=1; fi
             total="$(awk -F'\t' -v wanted="$existing" '$1 == wanted {n++} END {print n + 0}' <<< "$history")"
             active="$(running_count "$existing")"
             if [ "$released" -gt 0 ]; then
-              skip "the nightly $existing is already released (one nightly per UTC day, none is overwritten)"
+              skip "the nightly $existing is already released (one nightly per UTC day, none is overwritten; a manual run with force publishes another one)"
             elif [ "$active" -gt 0 ]; then
               skip "release.yml is still running on $existing (one nightly per UTC day)"
             elif [ "$total" -ge "$MAX_REDISPATCH" ]; then
@@ -203,7 +247,7 @@ jobs:
           valid=""
           while IFS= read -r candidate; do
             [ -n "$candidate" ] || continue
-            day="${candidate##*-nightly.}"
+            day="$(nightly_day "$candidate")"
             [ "$(date -u -d "${day:0:4}-${day:4:2}-${day:6:2}" +%Y%m%d 2>/dev/null || true)" = "$day" ] || continue
             [[ "$day" > "$today" ]] && continue
             if ! has_release "$candidate" && [ "$(running_count "$candidate")" -eq 0 ]; then
@@ -214,8 +258,9 @@ jobs:
           done <<< "$nightlies"
           nightlies="${valid%$'\n'}"
           if [ -n "$nightlies" ]; then
-            previous_tag="$(awk '{date = $0; sub(/.*-nightly\./, "", date); print date, $0}' <<< "$nightlies" | LC_ALL=C sort | tail -n 1 | cut -d ' ' -f 2)"
+            previous_tag="$(newest_first <<< "$nightlies" | sed -n 1p)"
             previous="$(gh api "repos/$GH_REPO/commits/$previous_tag" --jq .sha)"
+            # Forced or not: force never tags the commit of the previous nightly again.
             if [ "$previous" = "$GITHUB_SHA" ]; then
               skip "main has not moved since $previous_tag ($GITHUB_SHA)"
             fi
@@ -227,9 +272,19 @@ jobs:
             skip "the latest release $latest is not a stable release tag; the next version cannot be derived"
           fi
           tag="v${BASH_REMATCH[1]}.$((10#${BASH_REMATCH[2]} + 1)).0-nightly.$today"
+          if [ -n "$force_over" ]; then
+            number=$(($(nightly_seq "$force_over") + 1))
+            [ "$number" -le 99 ] || skip "$force_over is the 99th nightly of $today, the last number of a date"
+            tag="$tag.$number"
+          fi
           [[ "$tag" =~ $nightly_tag_pattern ]] || skip "$tag is not a nightly tag name"
           {
             echo "Nightly $tag of $GITHUB_SHA: CI is green, main moved since ${previous:-the first nightly}."
+            if [ -n "$force_over" ]; then
+              echo "Forced: a manual run of ${GITHUB_ACTOR:-an unknown actor} with force=true publishes a nightly of $today after the released $force_over. Only the one-nightly-per-date rule was set aside: the CI gate and the requirement that main moved since the previous nightly applied as usual."
+            elif [ "$forced" = true ]; then
+              echo "force=true changed nothing: no nightly of $today was released yet."
+            fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
           {
             echo "publish=true"
@@ -260,7 +315,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          nightly_tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}$'
+          nightly_tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}(\.([2-9]|[1-9][0-9]))?$'
           export GH_REPO="$GITHUB_REPOSITORY"
           [[ "$NIGHTLY_TAG" =~ $nightly_tag_pattern ]] || { echo "::error::not a nightly tag name: $NIGHTLY_TAG"; exit 1; }
           if [ "$REDISPATCH" = true ]; then
@@ -306,7 +361,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          nightly_tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}$'
+          nightly_tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}(\.([2-9]|[1-9][0-9]))?$'
           export GH_REPO="$GITHUB_REPOSITORY"
           trap 'echo "::warning::the retention of old nightlies stopped at line $LINENO; the older nightlies stay until the next published nightly"; exit 0' ERR
           # Oldest first by date, all but the newest NIGHTLY_KEEP; only a tag that matches the nightly
@@ -314,7 +369,10 @@ jobs:
           # at most MAX_DELETIONS per run. A nightly is a tag, a release or both: the releases are
           # listed (a draft has no entry under releases/tags; this job has the permission to list
           # drafts), each deleted by id, then its tag. Which tags take part:
-          # - NIGHTLY_TAG, the nightly of this run, is never deleted, and sorts last among equal dates.
+          # - The order is by date, then by number of the date (the bare tag is 1, .<N> is N,
+          #   compared as numbers: .10 is newer than .2), so a forced nightly counts among the seven.
+          # - NIGHTLY_TAG, the nightly of this run, is never deleted, and sorts last among equal
+          #   dates and numbers.
           # - A date that is not a real calendar date (20261399) is invalid: the tag is ignored.
           # - A date after today's UTC date is a future date: the tag is ignored too. It is not
           #   deletable, not "older" than anything and not counted among the newest seven, so a
@@ -328,7 +386,10 @@ jobs:
           dated=()
           while IFS= read -r tag; do
             [ -n "$tag" ] || continue
-            day="${tag##*-nightly.}"
+            stamp="${tag##*-nightly.}"
+            day="${stamp%%.*}"
+            number=1
+            if [[ "$stamp" == *.* ]]; then number="$((10#${stamp#*.}))"; fi
             if [ "$(date -u -d "${day:0:4}-${day:4:2}-${day:6:2}" +%Y%m%d 2>/dev/null || true)" != "$day" ]; then
               echo "::warning::$tag has no valid calendar date; it is ignored by the retention"
               continue
@@ -343,11 +404,11 @@ jobs:
             fi
             own=0
             [ "$tag" = "$NIGHTLY_TAG" ] && own=1
-            dated+=("$day $own $tag")
+            dated+=("$day $(printf '%02d' "$number") $own $tag")
           done < <({ printf '%s\n' "$refs"; cut -f 1 <<< "$releases"; } | { grep -E "$nightly_tag_pattern" || true; } | sort -u)
           nightlies=()
           if [ "${#dated[@]}" -gt 0 ]; then
-            mapfile -t nightlies < <(printf '%s\n' "${dated[@]}" | LC_ALL=C sort | cut -d ' ' -f 3)
+            mapfile -t nightlies < <(printf '%s\n' "${dated[@]}" | LC_ALL=C sort | cut -d ' ' -f 4)
           fi
           excess=$((${#nightlies[@]} - NIGHTLY_KEEP))
           deleted=0

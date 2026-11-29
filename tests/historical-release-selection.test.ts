@@ -28,6 +28,14 @@ test('selects latest stable and latest nightly independent of API order', () => 
   assert.equal(selected.nightly.tag, 'v0.2.0-nightly.20261125');
 });
 
+test('selects the newest numbered nightly of the newest date, numbers compared as numbers', () => {
+  const nightlies = ['v0.2.0-nightly.20261125.10', 'v0.2.0-nightly.20261126', 'v0.2.0-nightly.20261126.2', 'v0.2.0-nightly.20261126.10',
+    'v0.2.0-nightly.20261126.9', 'v0.2.0-nightly.20261126.02', 'v0.2.0-nightly.20261126.100'];
+  const selected = selectHistoricalReleases([release('v0.1.9'), ...nightlies.map((tag) => release(tag, true))]);
+  assert.equal(selected.nightly.tag, 'v0.2.0-nightly.20261126.10');
+  assert.equal(selectHistoricalReleases([release('v0.1.9'), ...nightlies.slice(0, 3).map((tag) => release(tag, true))]).nightly.tag, 'v0.2.0-nightly.20261126.2');
+});
+
 test('does not silently fall back when the latest release has incomplete or unsafe artifacts', () => {
   const nightly = release('v0.2.0-nightly.20261125', true);
   const bad = release('v0.1.10'); bad.assets[1]!.digest = null;

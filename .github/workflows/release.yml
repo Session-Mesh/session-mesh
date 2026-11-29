@@ -26,7 +26,8 @@
 # the tag runs read.
 #
 # Nightly pre-releases (nightly.yml) are published by this same workflow: nightly.yml creates the
-# annotated tag v<major>.<minor>.<patch>-nightly.<YYYYMMDD> on a commit of main with the run's own
+# annotated tag v<major>.<minor>.<patch>-nightly.<YYYYMMDD>[.<N>] (N from 2 to 99: a forced second,
+# third, ... nightly of a date) on a commit of main with the run's own
 # token (which starts no workflow by itself), then starts this workflow manually on that tag. The
 # run has the tag as its ref, so the files and their attestations are those of a tag release, signed
 # by this workflow from refs/tags/<tag>, which is what install.sh checks. The tag job accepts a
@@ -122,7 +123,7 @@ jobs:
       - name: Name the release
         id: name
         run: |
-          nightly='^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}$'
+          nightly='^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}(\.([2-9]|[1-9][0-9]))?$'
           publish=false
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             tag="$GITHUB_REF_NAME"
