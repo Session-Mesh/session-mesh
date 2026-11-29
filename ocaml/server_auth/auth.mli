@@ -36,10 +36,7 @@ type owner_evidence =
 (** What the front server needs from whatever proves the owner. Today it is
     {!Legacy_owner} (master token and cookie generation); an identity provider
     (passkey login) implements the same signature later, so the swap touches no
-    route and no handler.
-
-    Device membership is not part of this signature: a browser login proves the
-    owner, never that a device was approved to read or type into sessions. *)
+    route and no handler. *)
 module type OWNER_AUTHORITY = sig
   type t
 
@@ -58,14 +55,15 @@ module type OWNER_AUTHORITY = sig
     t ->
     scheme:Request_view.scheme ->
     sign_in_proof ->
-    (string, [ `Refused ]) result
-  (** {post} [Ok] with the [Set-Cookie] value of a new browser login, [Secure]
+    (string list, [ `Refused ]) result
+  (** {post} [Ok] with the [Set-Cookie] values of a new browser login (one
+      today; a provider may set a session and a CSRF cookie), [Secure]
       when the browser-facing scheme is [Https]; [Error `Refused] when the
       proof does not prove the owner (the caller then waits a second and
       answers as [/login] does). *)
 
-  val sign_out_cookie : string
-  (** The [Set-Cookie] value that clears this device's login ([api_logout]). *)
+  val sign_out_cookies : string list
+  (** The [Set-Cookie] values that clear this device's login ([api_logout]). *)
 
   val revoke_browser_sessions :
     t -> (unit, [ `Revocation_failed of string ]) result

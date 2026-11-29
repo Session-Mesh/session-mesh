@@ -266,7 +266,23 @@ let test_cookie_header_fuzz () =
             Alcotest.failf
               "false allow: OCaml accepts cookie header %S, Python refuses"
               header
-          else if python = "1" && not ocaml then incr stricter
+          else if python = "1" && not ocaml then (
+            (* Each OCaml-only refusal is one of the documented strict cases. *)
+            let pairs =
+              List.length
+                (List.filter
+                   (fun p ->
+                     match String.index_opt p '=' with
+                     | Some i -> String.trim (String.sub p 0 i) = "mesh_auth"
+                     | None -> false)
+                   (String.split_on_char ';' header))
+            in
+            if
+              not
+                (String.contains header '"' || String.contains header '\\'
+               || String.contains header ',' || pairs > 1)
+            then Alcotest.failf "unclassified OCaml-only refusal: %S" header;
+            incr stricter)
           else incr same
       | _ -> Alcotest.fail "row")
     (rows "cookie_header");
@@ -483,9 +499,11 @@ let test_logout_all_revokes () =
     "sign-in with the token" true
     (Legacy_owner.sign_in owner ~scheme:Request_view.Https (define "MASTER")
     = Ok
-        ("mesh_auth="
-        ^ Result.get_ok (Legacy_owner.cookie_value owner)
-        ^ "; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict; Secure"));
+        [
+          "mesh_auth="
+          ^ Result.get_ok (Legacy_owner.cookie_value owner)
+          ^ "; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict; Secure";
+        ]);
   Alcotest.(check bool)
     "sign-in refused" true
     (Legacy_owner.sign_in owner ~scheme:Request_view.Http "wrong"
@@ -525,8 +543,8 @@ module Double = struct
 
   type sign_in_proof = unit
 
-  let sign_in _ ~scheme:_ () = Ok "double=1"
-  let sign_out_cookie = "double=; Max-Age=0"
+  let sign_in _ ~scheme:_ () = Ok [ "double=1" ]
+  let sign_out_cookies = [ "double=; Max-Age=0" ]
   let revoke_browser_sessions _ = Ok ()
 end
 
@@ -766,6 +784,95 @@ let test_dispatch () =
    uncommented):
    let _ = Dispatch.Bind (Route_registry.get_api_board_self, fun (_ : Auth.owner Auth.request) -> ()) *)
 
+(* ---------------------------------------------------- Python's own sets *)
+
+let test_sets_match_python () =
+  let sort l = List.sort compare l in
+  let pair = function [ m; p ] -> (m, p) | _ -> Alcotest.fail "row" in
+  let show routes =
+    List.map (fun (m, p) -> (Http_method.to_string m, p)) routes
+  in
+  Alcotest.(check (list string))
+    "PUBLIC"
+    (sort (List.map (function [ p ] -> p | _ -> Alcotest.fail "row") (rows "public_path")))
+    (sort Auth.public_paths);
+  Alcotest.(check (list (pair string string)))
+    "sessionauth.ROUTES"
+    (sort (List.map pair (rows "session_route")))
+    (sort (show Auth.session_token_routes));
+  Alcotest.(check (list (pair string string)))
+    "sessionauth.TOKEN_ONLY_ROUTES"
+    (sort (List.map pair (rows "token_only_route")))
+    (sort (show Auth.session_token_only_routes))
+
+(* The real _require_owner_cookie against the Owner_browser class. *)
+let test_owner_browser_vectors () =
+  let owner, _ = legacy_owner ~generation_text:"3\n" in
+  let config =
+    { Auth.session_key = master (); proxy_trust = Origin.Keep_host_proxies_only }
+  in
+  List.iter
+    (function
+      | [ flat; expected ] ->
+          let headers =
+            if flat = "" then []
+            else
+              String.split_on_char '\x1e' flat
+              |> List.map (fun pair ->
+                  let i = String.index pair '\x1f' in
+                  (String.sub pair 0 i, String.sub pair (i + 1) (String.length pair - i - 1)))
+          in
+          let request = view "/api/config" (("Host", "h") :: headers) in
+          let got =
+            Result.bind
+              (Admit.decide config owner ~list_sessions:(fun () -> Ok []) request)
+              (Auth.guard Auth.Owner_browser)
+          in
+          Alcotest.(check string) flat expected
+            (match got with
+            | Ok _ -> "ok"
+            | Error Refusal.Unauthorized -> "401"
+            | Error _ -> "other")
+      | _ -> Alcotest.fail "row")
+    (rows "owner_browser")
+
+(* aiohttp's resolver over the same 127 routes: the route the guard takes the
+   class of, and 404/405. *)
+let test_lookup_matches_aiohttp () =
+  let rec normalise text =
+    match String.index_opt text ':' with
+    | Some i when i > 5 && String.sub text (i - 5) 5 = "{tail" -> (
+        match String.index_from_opt text i '}' with
+        | Some j ->
+            normalise
+              (String.sub text 0 i ^ String.sub text j (String.length text - j))
+        | None -> text)
+    | Some _ | None -> text
+  in
+  List.iter
+    (function
+      | [ meth; path; expected ] ->
+          let meth =
+            match Http_method.of_string meth with Ok m -> m | Error `Bad_method -> Alcotest.fail meth
+          in
+          let got =
+            match Route_registry.lookup meth path with
+            | Route_registry.Found (Route.Route r) ->
+                let text = Route.pattern_text (Route.pattern r) in
+                let text =
+                  if List.mem text Route_registry.static_public_files then "/static" else text
+                in
+                Http_method.to_string (Route.meth r) ^ " " ^ normalise text
+            | Route_registry.Wrong_method ms ->
+                "405 "
+                ^ String.concat ","
+                    (List.sort compare (List.map Http_method.to_string ms))
+            | Route_registry.No_route -> "404"
+          in
+          Alcotest.(check string) (Http_method.to_string meth ^ " " ^ path) expected got
+      | _ -> Alcotest.fail "row")
+    (rows "route")
+
 let () =
   Random.self_init ();
   Alcotest.run "server_auth"
@@ -778,6 +885,9 @@ let () =
           Alcotest.test_case "secret_matches" `Quick test_secret_matches;
           Alcotest.test_case "view capabilities" `Quick test_view_capabilities;
           Alcotest.test_case "cookie header fuzz" `Quick test_cookie_header_fuzz;
+          Alcotest.test_case "PUBLIC and session route sets" `Quick test_sets_match_python;
+          Alcotest.test_case "_require_owner_cookie" `Quick test_owner_browser_vectors;
+          Alcotest.test_case "aiohttp route resolution" `Quick test_lookup_matches_aiohttp;
           Alcotest.test_case "auth_mw admission" `Quick
             test_admission_differential;
         ] );

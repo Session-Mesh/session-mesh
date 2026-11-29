@@ -45,7 +45,7 @@ val session_token_issue : t -> name:string -> nonce:string -> string
 (** [sessiontoken.issue], for tests and for the session launcher once ported.
     The caller has checked [name] and [nonce]. *)
 
-val derive : t -> string -> string
-(** [derive t label] is the raw HMAC-SHA256(token, [label]): a key for one
-    purpose (["session-mesh/view/v2"] for [/view]), from which the token cannot
-    be recovered. *)
+val view_key : t -> string
+(** [VIEW_KEY]: HMAC-SHA256(token, ["session-mesh/view/v2"]), raw. It signs
+    [/view] capabilities only; neither the token nor the cookie nor the
+    session-token key can be derived from it. *)

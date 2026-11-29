@@ -53,4 +53,5 @@ let session_token_issue t ~name ~nonce =
   in
   String.concat "." [ "ms1"; name; nonce; mac ]
 
-let derive t label = Digestif.SHA256.(to_raw_string (hmac_string ~key:t label))
+let view_key t =
+  Digestif.SHA256.(to_raw_string (hmac_string ~key:t "session-mesh/view/v2"))

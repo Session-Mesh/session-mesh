@@ -48,13 +48,13 @@ val sign_in :
   t ->
   scheme:Request_view.scheme ->
   sign_in_proof ->
-  (string, [ `Refused ]) result
+  (string list, [ `Refused ]) result
 (** [login_page] / [login_post]: when [secret_matches(candidate, TOKEN)],
     ["mesh_auth=<cookie>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"]
     with ["; Secure"] for [Https], as aiohttp's [set_cookie] writes it. Refused
     too when the generation file cannot be read. *)
 
-val sign_out_cookie : string
+val sign_out_cookies : string list
 (** [del_cookie("mesh_auth")] as aiohttp writes it. *)
 
 val revoke_browser_sessions :
