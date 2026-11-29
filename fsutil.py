@@ -112,6 +112,8 @@ def native_frame(flag, request, what, conf_dir):
         # machine ints. Darwin can return an unsigned inode wider than that.
         # Encode the same signed value that the native helper will observe.
         inode = _ocaml_int(info.st_ino)
+        # No HOME, MESH_CACHE_DIR or MESH_HISTORY_DB: a helper too old for FLAG runs its history
+        # protocol instead, which then exits before opening its database.
         run = subprocess.run([command, flag], input=body + b"\n", stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, cwd="/", pass_fds=(life_read,),
                              env={"PATH": "/usr/bin:/bin", "MESH_CONF_DIR": str(conf_dir),

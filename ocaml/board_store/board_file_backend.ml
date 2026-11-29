@@ -52,8 +52,13 @@ let entry version json : State.entry =
   { State.created = required (Created.of_float (number created)); document = document doc;
     history = required (State.History.of_list history); provenance = prov }
 
+(* No size limit beyond what can be read (the former Python store had none): a
+   valid store is never quarantined for its size. Each board is bounded by the
+   document checks, so the file grows only with the number of sessions. *)
+let file_limits = { Mesh_jsonl_value.max_bytes = Sys.max_string_length; max_depth = 128; invalid_utf8 = Reject }
+
 let decode text =
-  match Mesh_jsonl_value.decode { max_bytes = 1 lsl 30; max_depth = 128; invalid_utf8 = Reject } text with
+  match Board_json.decode file_limits Board_json.Last_wins text with
   | Error _ -> None
   | Ok json -> (
       try
@@ -87,20 +92,6 @@ let encode state =
 
 (* ---- locking, reading, quarantine, atomic replacement ---- *)
 
-type _ lock = Held : { path : Store_path.t; source : Store.source; pending : string option ref } -> 'l lock
-type 'a scope = { run : 'l. 'l lock -> 'a }
-
-let with_lock path scope =
-  let completed = ref false in
-  try
-    Ok
-      (Store.transact ~lock:(Store_path.lock_file path) ~path:(Store_path.to_string path) (fun source ->
-           let pending = ref None in
-           let result = scope.run (Held { path; source; pending }) in
-           completed := true;
-           (result, !pending)))
-  with Unix.Unix_error _ | Sys_error _ -> Error (if !completed then Board_store.Save_failed else Board_store.Unavailable)
-
 (* Move an unreadable store aside, never over an earlier copy. *)
 let quarantine path =
   let file = Store_path.to_string path in
@@ -110,19 +101,27 @@ let quarantine path =
   in
   try
     Unix.rename file (target (Int64.of_float (Unix.gettimeofday () *. 1e9)));
-    Ok Board_store.(Loaded Reset)
+    Ok Board_store.Reset
   with Unix.Unix_error _ -> Error Board_store.Corrupt_not_preserved
 
-let load (Held { path; source; _ }) =
-  match source with
-  | Store.Missing -> Ok Board_store.(Loaded (Current State.empty))
+let load path = function
+  | Store.Missing -> Ok (Board_store.Current State.empty)
   | Store.Unreadable _ -> quarantine path
   | Store.Contents text -> (
       match decode text with
-      | Some (state, false) -> Ok Board_store.(Loaded (Current state))
-      | Some (state, true) -> Ok Board_store.(Loaded (Needs_upgrade state))
+      | Some (state, false) -> Ok (Board_store.Current state)
+      | Some (state, true) -> Ok (Board_store.Needs_upgrade state)
       | None -> quarantine path)
 
-let save (Held { pending; _ }) state =
-  pending := Some (encode state);
-  Ok ()
+(* An exception once [f] has returned comes from the replacement. *)
+let transact path f =
+  let completed = ref false in
+  try
+    Store.transact ~lock:(Store_path.lock_file path) ~path:(Store_path.to_string path) (fun source ->
+        match load path source with
+        | Error e -> (Error e, None)
+        | Ok loaded ->
+            let outcome, write = f loaded in
+            completed := true;
+            (Ok outcome, Option.map encode (Board_store.Write.state write)))
+  with Unix.Unix_error _ | Sys_error _ -> Error (if !completed then Board_store.Save_failed else Board_store.Unavailable)

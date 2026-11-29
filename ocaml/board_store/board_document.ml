@@ -60,7 +60,7 @@ let of_json raw =
       | _ -> Error Malformed)
 
 let revision d = d.revision
-let with_revision d revision = { d with revision }
+let with_revision d next = { d with revision = Revision.of_next next }
 let element_count d = List.length d.elements
 
 module Diff = struct

@@ -38,8 +38,9 @@ end
 
 module Revision : sig
   type t
-  (** The version of a document: a non-negative integer. There is no
-      successor function: the next revision comes only from {!advance}. *)
+  (** The version of a document: a non-negative integer. Any one can be named
+      ({!of_int}: the revision a request asks for, or a stored one), but a
+      document is given a new one only as a {!next}. *)
 
   val zero : t
   val of_int : int -> t option
@@ -54,8 +55,14 @@ module Revision : sig
     val of_revision : revision -> t
   end
 
-  val advance : Expected.t -> current:t -> (t, [ `Stale ]) result
+  type next
+  (** The revision after the current one, for a writer that saw the current
+      one. Only {!advance} builds one; there is no successor function. *)
+
+  val advance : Expected.t -> current:t -> (next, [ `Stale ]) result
   (** The revision after [current], if and only if the writer saw [current]. *)
+
+  val of_next : next -> t
 end
 
 module Writer : sig
@@ -76,7 +83,8 @@ end
 
 module Store_path : sig
   type t
-  (** An absolute path without NUL or [..] component. *)
+  (** An absolute path without NUL. A [..] component is resolved by the
+      kernel, as for the conversation-name registry. *)
 
   val of_string : string -> t option
   val to_string : t -> string

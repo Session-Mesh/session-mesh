@@ -79,10 +79,11 @@ migrated on first use), compare-and-swap writes bound to a session's `(name, cre
 of history, restore, structural diffs without element data, and quarantine of an unreadable file.
 Python sends one request per call with the live session list (`board.py`); the wire protocol is in
 `board_protocol.mli`. The invariants are carried by types: see the `.mli` files (`Board_ids`
-smart constructors, `Board_document`, `Board_state.Live.member`, and the phantom-indexed `loaded`
-and the `BACKEND` functor argument of `Board_store`). `dune runtest board_store` runs the vectors of
-the former Python tests, a model test, the migrations and corruption cases, and processes racing
-for the compare-and-swap on the real store.
+smart constructors, `Board_document`, `Board_state.Live.member`, and the `BACKEND` functor
+argument and `Write.t` of `Board_store`). `dune runtest board_store` runs the vectors of the former
+Python tests, a model test, the migrations and corruption cases, processes racing for the
+compare-and-swap on the real store, and the fixtures of `board_store/negative/` that the type
+checker must refuse.
 
 ## work-mcp
 
