@@ -848,7 +848,8 @@ test(`named OpenCode launch follows platform support (profile lock: ${profileLoc
       '#!/bin/sh',
       'if [ "$1" = --version ]; then printf "%s\\n" 2.3.2; exit 0; fi',
       '[ "$1" = --standalone ] || exit 1',
-      `printf '%s\\n' "\${MESH_OPENCODE_ROUTE_SOCKET-unset}" "$XDG_DATA_HOME" > ${quote(path.join(where.home, 'launched'))}`,
+      `record=${quote(path.join(where.home, 'launched'))}`,
+      "printf '%s\\n' \"${MESH_OPENCODE_ROUTE_SOCKET-unset}\" \"$XDG_DATA_HOME\" > \"$record.tmp\" && mv \"$record.tmp\" \"$record\"",
       '',
     ].join('\n'), {mode: 0o700});
     fs.writeFileSync(helper, [
