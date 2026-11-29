@@ -33,6 +33,8 @@
     - Unicode categories are Python 3.12's (Unicode 15.0.0): Uucp has 17.0, and
       a code point it dates after 15.0 (15.1 included) counts as unassigned
       ([Cn]), as Python 3.12 sees it; U+1171E keeps its 15.0 category ([Mn]).
+    - A path that Python 3.13 and later resolve more strictly is refused or
+      protected as they do (see {b Other Python versions} below). Refuses more.
 
     {b Python 3.12 exceptions the module does not catch.} Python 3.12's
     [Path.resolve] raises [RuntimeError("Symlink loop from ...")] for a symbolic
@@ -53,20 +55,27 @@
     that depends on the caller's stack: from 900 nested links, every place above
     refuses with {!Symlinks_too_deep}.
 
-    {b Other Python versions.} Python 3.13 and later differ, and this port
-    mostly refuses more than they do: a loop there is an [OSError] (a refused
-    root, a [false] from [allows_cwd], a protected place resolved without
-    error), where this port refuses with {!Symlink_loop}; and code points
-    assigned in Unicode 15.1 and 16.0 are hidden here ([plain_folder] refuses
-    them, [python_repr] escapes them). Two cases go the other way, where this
-    port, as Python 3.12, accepts more:
-    - a path with a component after a file that is not a directory, then [..]
-      ([home/file.txt/..]), resolves lexically, and such a root is accepted;
-      Python 3.13 and later refuse it ([NotADirectoryError]);
-    - a protected place with a loop, then [..] ([home/loop/../alias]), keeps
-      what follows the loop unresolved ([home/alias], a symbolic link to
-      [home/a]), so it protects less than Python 3.13 and later, which resolve
-      it ([home/a]).
+    {b Other Python versions.} Python 3.13 and later resolve some paths
+    differently. Where an outcome depends on the version, this port gives the
+    stricter outcome of Python 3.12 and Python 3.13+, never one that only one of
+    them would refuse to give:
+    - a loop is an [OSError] there (a refused root, a [false] from [allows_cwd],
+      a protected place resolved without error); this port refuses with
+      {!Symlink_loop}, as Python 3.12;
+    - strict resolution (a root, the home, {!allows_cwd}): a component that is
+      not a directory followed by any part, even [..] or the trailing [/] of a
+      symbolic link's target ([home/file.txt/..], a link to [file.txt/]),
+      resolves lexically for Python 3.12 and is [NotADirectoryError] for 3.13+.
+      It is refused here as 3.13+ does: [workspace root is unavailable], a
+      [false] from [allows_cwd], an {!Os_error} for the home. Python 3.12
+      accepts such a root;
+    - a protected place with a loop, then [..] ([home/loop/../alias]): Python
+      3.12 keeps what follows the loop unresolved ([home/alias]), 3.13+ resolves
+      it ([home/a], where [alias] points). Both are protected here
+      ({!deny_places}), so a folder either version protects is protected;
+    - code points assigned in Unicode 15.1 and 16.0 are hidden here
+      ([plain_folder] refuses them, [python_repr] escapes them), as Python 3.12
+      sees them.
 
     {b Not ported}: the operator name ([_runner_text], [read_runner_settings],
     [write_runner_settings]). It needs Unicode NFC normalisation, which no
@@ -81,7 +90,9 @@
 type root_error =
   | Root_invalid  (** Not a string, empty, or over 1024 code points. *)
   | Root_not_absolute
-  | Root_unavailable  (** Does not resolve (missing, loop, NUL, not UTF-8). *)
+  | Root_unavailable
+      (** Does not resolve (missing, loop, NUL, not UTF-8, a non-directory
+          followed by more parts). *)
   | Root_outside_home  (** Not a directory, or not inside the home. *)
 
 type invalid =
@@ -156,7 +167,9 @@ val realpath : strict:bool -> string -> (string, string) result
     [lstat]ed or a loop is an error (the system's message); not strict, the path
     after a loop is kept unresolved. A file followed by [..] is not an error
     (Python 3.13 and later check that a component before the last is a
-    directory). *)
+    directory). This is Python 3.12's function alone: the roots, the home,
+    {!allows_cwd} and {!deny_places} also apply Python 3.13+'s rules (see
+    {b Other Python versions} above). *)
 
 val python_repr : string -> string
 (** [repr(str)] of a UTF-8 string, with Python's printable test. *)
@@ -218,8 +231,8 @@ val load_from_env :
 
 val allows_cwd : t -> string -> (bool, error) result
 (** Unconfigured: [Ok true]. Else the directory must resolve and lie inside a
-    root; a path that does not resolve is [Ok false], a symbolic link loop is
-    {!Symlink_loop}. *)
+    root; a path that does not resolve, under Python 3.12 or 3.13+, is
+    [Ok false], a symbolic link loop is {!Symlink_loop}. *)
 
 val doctor : t -> string
 (** The line [python3 launchsettings.py] prints (without its newline). *)
@@ -227,11 +240,13 @@ val doctor : t -> string
 (** {1 Protected places} *)
 
 type places
-(** Each protected entry as typed ([abspath]) and resolved (non-strict). *)
+(** Each protected entry as typed ([abspath]) and resolved (non-strict), as
+    Python 3.12 and, when it differs, as Python 3.13+ resolves it. *)
 
 val deny_places : string list -> (places, error) result
 (** {!Symlink_loop} when an entry loops (the non-strict [Path.resolve] of Python
-    3.12 raises it too). *)
+    3.12 raises it too). An entry both versions resolve, but differently
+    ([home/loop/../alias]), protects both results. *)
 
 val protected : string -> string -> places -> bool
 (** [protected root resolved places]: the folder as typed or resolved is one of
