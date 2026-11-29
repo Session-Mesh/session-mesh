@@ -68,8 +68,9 @@ type opencode2_error =
 val opencode2_message : opencode2_error -> string
 
 val opencode2_command :
-  fresh:bool -> string list -> (string list, opencode2_error) result
-(** [opencode2_command(words, fresh=...)]. *)
+  fresh:bool -> string list -> (Launch_argv.arg list, opencode2_error) result
+(** [opencode2_command(words, fresh=...)]: the saved program word,
+    [--standalone], then the saved words OpenCode 2 takes. *)
 
 val resumed_codex_id : string list -> string option
 (** [resumed_codex_id]: {!Mesh_agent_codex_argv.resumed_id}. *)

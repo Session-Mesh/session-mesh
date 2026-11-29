@@ -507,7 +507,7 @@ let opencode2_command ~fresh words =
   match words with
   | first :: rest when Launch_text.basename first = "opencode" ->
       let rec go acc = function
-        | [] -> Ok (List.rev acc)
+        | [] -> Ok (A.saved [ first ] @ (A.flag Standalone :: A.saved (List.rev acc)))
         | word :: rest ->
             let name = Launch_text.before_equals word
             and has_value = String.contains word '=' in
@@ -531,7 +531,7 @@ let opencode2_command ~fresh words =
               else go acc rest
             else Error (Unknown_option name)
       in
-      go [ "--standalone"; first ] rest
+      go [] rest
   | _ -> Error Not_opencode
 
 let resumed_codex_id = Mesh_agent_codex_argv.resumed_id

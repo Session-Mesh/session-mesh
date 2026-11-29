@@ -256,6 +256,20 @@ let test_text () =
     (Some [ "a"; "b c" ])
     (Launch_codex_config.dotted_key "a. b c")
 
+(* The Codex rows are those of the session listing's reading
+   (Mesh_agent_codex_argv), which resumed_codex_id delegates to. *)
+let test_codex_table () =
+  let names pred =
+    List.sort compare
+      (List.filter_map (fun (n, c) -> if pred c then Some n else None) (Launch_grammar.table Codex))
+  in
+  let sorted = List.sort compare in
+  Alcotest.(check words) "takes a value"
+    (sorted Mesh_agent_codex_argv.takes_value)
+    (names (function Launch_grammar.Keep_value | Drop_value -> true | _ -> false));
+  Alcotest.(check words) "flags" (sorted Mesh_agent_codex_argv.flags)
+    (names (function Launch_grammar.Keep_flag | Drop_flag -> true | _ -> false))
+
 let () =
   Random.self_init ();
   Alcotest.run "launch_args"
@@ -266,6 +280,7 @@ let () =
           Alcotest.test_case "resume vectors" `Quick test_resume;
           Alcotest.test_case "claude settings" `Quick test_claude_settings;
         ] );
+      ("codex table", [ Alcotest.test_case "same as the listing's" `Quick test_codex_table ]);
       ("plan", [ Alcotest.test_case "build and refusal" `Quick test_plan ]);
       ("text", [ Alcotest.test_case "shlex, floats, keys" `Quick test_text ]);
     ]

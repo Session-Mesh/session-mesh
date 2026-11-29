@@ -64,7 +64,7 @@ let run install fs case =
           ~fresh:(field "fresh" case = J.Bool true)
           (strs (field "words" case))
       with
-      | Ok w -> J.Object [ ("ok", words w) ]
+      | Ok w -> J.Object [ ("ok", words (Launch_argv.render w)) ]
       | Error e ->
           J.Object [ ("refused", J.String (Launch_resume.opencode2_message e)) ]
       )
@@ -121,6 +121,22 @@ let run install fs case =
                    ("subcommands", sorted (Launch_grammar.subcommands kind));
                  ] ))
            [ Claude; Codex; Opencode; Gemini; Agy; Vibe; Copilot ])
+  | "toml" -> (
+      let module T = Launch_toml in
+      let rec tag = function
+        | T.String s -> J.Object [ ("s", J.String s) ]
+        | T.Int i -> J.Object [ ("i", J.String (string_of_int i)) ]
+        | T.Float f -> J.Object [ ("f", J.String (T.inline (T.Float f))) ]
+        | T.Bool b -> J.Object [ ("b", J.Bool b) ]
+        | (T.Datetime _ | T.Date _ | T.Time _) as v ->
+            J.Object [ ((match v with T.Datetime _ -> "dt" | T.Date _ -> "d" | _ -> "t"), J.String (T.inline v)) ]
+        | T.Array l -> J.List (List.map tag l)
+        | T.Table fields -> J.Object [ ("tbl", J.List (List.map (fun (k, v) -> J.List [ J.String k; tag v ]) fields)) ]
+      in
+      match T.loads (str (field "text" case)) with
+      | Ok fields -> tag (T.Table fields)
+      | Error T.Invalid -> J.Object [ ("error", J.String "invalid") ]
+      | Error T.Unsupported -> J.Object [ ("error", J.String "unsupported") ])
   | "catalogue" ->
       J.Object
         (List.map

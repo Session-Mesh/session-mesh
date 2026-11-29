@@ -14,7 +14,7 @@ val entry_args : Launch_agent.Resumable.t -> string list -> string list option
 (** The words after the entry point, or [None] for a shape that is not
     recognised: the agent's binary (basename; [vibe-rs] for Vibe), Claude's
     versioned native binary ([.../claude/versions/<d>.<d>.<d>], [\d] being any
-    Unicode decimal digit of Unicode 16.0), [node]/[nodejs] with the package's
+    Unicode decimal digit of Unicode 15.0, as Python 3.12 reads it), [node]/[nodejs] with the package's
     absolute entry script, Gemini's [node [options] /.../gemini], [npx]/[bunx]
     [[-y|--yes]] [package[@version]]. *)
 

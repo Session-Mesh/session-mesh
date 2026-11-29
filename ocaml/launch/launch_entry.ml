@@ -40,12 +40,13 @@ let is_package name spec =
   | Some v -> v <> "" && String.for_all version_char v
   | None -> false
 
-(* Python's \d on str: a Unicode decimal digit (Nd), as of Unicode 16.0. *)
+(* Python's \d on str: a Unicode decimal digit (Nd), as of Unicode 15.0
+   (Python 3.12, the interpreter of the release and of CI). *)
 let is_decimal u =
   Uucp.Gc.general_category u = `Nd
   &&
   match Uucp.Age.age u with
-  | `Version (major, _) -> major <= 16
+  | `Version (major, minor) -> major < 15 || (major = 15 && minor = 0)
   | `Unassigned -> false
 
 let digits_then s i =
