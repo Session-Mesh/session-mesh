@@ -1,0 +1,13 @@
+; launchsettings.py's port: unit tests (temporary directories only), and the
+; probe that tests/launch-settings-parity.test.ts runs beside the Python module
+; on the same generated cases.
+
+(test
+ (name test_launch_settings)
+ (modules test_launch_settings)
+ (libraries mesh_launch alcotest unix))
+
+(executable
+ (name launch_settings_probe)
+ (modules launch_settings_probe)
+ (libraries mesh_launch unix))
