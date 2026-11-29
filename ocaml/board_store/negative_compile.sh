@@ -15,7 +15,7 @@ status=0
 for fixture in "$@"; do
   cp "$fixture" "$work/"
   name=$(basename "$fixture")
-  if "$ocamlc" -I "$include" -c -o "$work/${name%.ml}.cmo" "$work/$name" >"$work/out" 2>&1; then
+  if "$ocamlc" -color never -I "$include" -c -o "$work/${name%.ml}.cmo" "$work/$name" >"$work/out" 2>&1; then
     compiled=yes
   else
     compiled=no
