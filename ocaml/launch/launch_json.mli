@@ -57,9 +57,9 @@ val python_may_read : error -> bool
 (** [true] when Python's [json.loads] may still return a value for a text the
     decoder refused: every error but {!Syntax} (Python's [json] has no other
     leniency than [NaN]/[Infinity]; an argv word with invalid UTF-8 reaches
-    Python as surrogate escapes; [Too_deep] raises [RecursionError] there).
-    A caller that would treat such a value as "not JSON" while Python reads
-    it must refuse instead. *)
+    Python as surrogate escapes; [Too_deep] raises [RecursionError] there). A
+    caller that would treat such a value as "not JSON" while Python reads it
+    must refuse instead. *)
 
 val error_message : error -> string
 

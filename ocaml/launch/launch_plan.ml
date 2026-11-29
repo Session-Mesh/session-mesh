@@ -5,12 +5,12 @@
 (*                                                                            *)
 (******************************************************************************)
 
-module A = Launch_argv
+module A = Launch_resume.Arg
 module P = Launch_agent.Preset
 module Ag = Launch_agent.Agent
 module J = Launch_json
 
-type t = { preset : P.t; argv : A.arg list }
+type t = { preset : P.t; argv : A.t list }
 type error = Invalid_argument
 
 let preset t = t.preset
@@ -91,10 +91,7 @@ let build install (preset : P.t) =
         in
         (A.program Claude :: settings) @ mcp
     | Codex | Codex_yolo ->
-        let bypass =
-          match preset with Codex_yolo -> [ A.flag Yolo ] | _ -> []
-        in
-        (A.program Codex :: bypass)
+        (A.program Codex :: A.preset_bypass preset)
         @ Launch_resume.codex_args []
         @ config (codex_items (Launch_install.servers install Ag.Codex))
         @ config (codex_hook_items install)

@@ -6,9 +6,45 @@
 (******************************************************************************)
 
 module J = Launch_json
-module A = Launch_argv
+module V = Launch_argv
 module G = Launch_grammar
 module R = Launch_agent.Resumable
+
+module Arg = struct
+  type t =
+    | Program of Launch_agent.Agent.t
+    | Flag of V.flag
+    | Bypass of V.bypass
+    | Resume_equals of V.conversation
+    | Conversation of V.conversation
+    | Value of V.value
+    | Saved of string
+
+  let program p = Program p
+  let flag f = Flag f
+  let value v = Value v
+  let bypass b = Bypass b
+  let resume_equals c = Resume_equals c
+  let conversation_arg c = Conversation c
+  let saved words = List.map (fun w -> Saved w) words
+
+  let preset_bypass : Launch_agent.Preset.t -> t list = function
+    | Codex_yolo -> [ Bypass Yolo ]
+    | Claude | Codex | Opencode | Agy | Copilot | Gemini | Pi | Vibe -> []
+
+  let word = function
+    | Program p -> Launch_agent.Agent.to_string p
+    | Flag f -> V.flag_word f
+    | Bypass b -> V.bypass_word b
+    | Resume_equals c -> "--resume=" ^ V.conversation_text c
+    | Conversation c -> V.conversation_text c
+    | Value v -> V.value_word v
+    | Saved w -> w
+
+  let render args = List.map word args
+end
+
+module A = Arg
 
 type install = Launch_install.t
 type fs = Launch_fs.t
@@ -288,7 +324,7 @@ let codex_args args =
   @ [
       A.flag Config;
       A.value (Config_item "tui.raw_output_mode=false");
-      A.flag Hook_trust_bypass;
+      A.bypass Hook_trust_bypass;
     ]
 
 let bare install fs (kind : R.t) sid =
@@ -524,7 +560,9 @@ let opencode2_command ~fresh words =
   match words with
   | first :: rest when Launch_text.basename first = "opencode" ->
       let rec go acc = function
-        | [] -> Ok (A.saved [ first ] @ (A.flag Standalone :: A.saved (List.rev acc)))
+        | [] ->
+            Ok
+              (A.saved [ first ] @ (A.flag Standalone :: A.saved (List.rev acc)))
         | word :: rest ->
             let name = Launch_text.before_equals word
             and has_value = String.contains word '=' in
@@ -611,7 +649,7 @@ let build_resume_profile install fs ~kind ~saved_argv ~conversation_id =
                 | Ok _ -> (
                     match
                       resume_argv install fs kind saved
-                        (Option.get (A.conversation sid))
+                        (Option.get (V.conversation sid))
                     with
                     | Error e -> Error (Profile_refused e)
                     | Ok argv -> (

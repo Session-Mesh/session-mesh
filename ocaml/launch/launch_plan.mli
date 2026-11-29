@@ -13,7 +13,7 @@ type t
 (** A validated plan: the preset and its argv. *)
 
 val preset : t -> Launch_agent.Preset.t
-val argv : t -> Launch_argv.arg list
+val argv : t -> Launch_resume.Arg.t list
 
 val command : t -> string list
 (** [LaunchPlan.command()]: the words, the executable first. *)
