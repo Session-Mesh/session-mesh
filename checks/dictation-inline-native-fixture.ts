@@ -120,6 +120,14 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
     await context.exposeBinding('__nativeCspViolation', (_source, directive: string) => violations.push(directive));
     await context.addInitScript(() => {
       const root = window as any; root.micStreams = []; root.micCalls = 0;
+      root.recordedChunks = 0;
+      const start = MediaRecorder.prototype.start;
+      MediaRecorder.prototype.start = function(timeslice) {
+        this.addEventListener('dataavailable', event => {
+          if (event.data.size) root.recordedChunks++;
+        });
+        return start.call(this, timeslice);
+      };
       if (navigator.mediaDevices) {
         const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
         navigator.mediaDevices.getUserMedia = async constraints => {
@@ -325,6 +333,7 @@ export async function waitRetired(f: NativeFixture): Promise<void> {
 }
 export async function record(f: NativeFixture, text: string, options: {gesture?: 'Space' | 'Enter' | 'pointer'; beforeResult?: () => Promise<void>} = {}): Promise<void> {
   const count = f.upstream.calls;
+  const recordedChunks = await f.page.evaluate(() => (window as any).recordedChunks as number);
   const mic = f.page.locator('.pane.active [data-act="dictate"]');
   await f.page.waitForFunction(({name, created}) => {
     const s = inlineDictation.peekSession?.(name, created) ?? inlineDictation.session(name, created);
@@ -344,8 +353,8 @@ export async function record(f: NativeFixture, text: string, options: {gesture?:
   await f.page.waitForFunction(({name, created}) => inlineDictation.session(name, created).state === 'recording', {name: f.name, created: f.created});
   const status = f.page.locator('.pane.active .p-inline-dictation-status');
   assert.ok((await status.textContent())?.trim(), 'visible recording status');
-  // Existing fake-media capture stability allowance, never an attachment/mode/readiness sleep.
-  await f.page.waitForTimeout(350);
+  // Chromium can take longer than one timeslice to deliver fake microphone data under load.
+  await f.page.waitForFunction(previous => (window as any).recordedChunks > previous, recordedChunks);
   if (touchInput) {await touchInput.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []}); await touchInput.detach();}
   else if (gesture === 'pointer') await f.page.mouse.up();
   else await f.page.keyboard.up(gesture);
