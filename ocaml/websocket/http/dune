@@ -1,0 +1,11 @@
+; cohttp-eio adapter of mesh_websocket. cohttp-eio is a test-only dependency
+; for now (dune-project), so this library is built only where it exists.
+
+(library
+ (name mesh_websocket_http)
+ (optional)
+ (wrapped false)
+ (modules ws_http)
+ (flags
+  (:standard -w +4+8+9 -warn-error +4+8+9))
+ (libraries mesh_websocket cohttp-eio http eio))

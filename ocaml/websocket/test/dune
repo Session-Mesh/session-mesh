@@ -1,0 +1,48 @@
+(executable
+ (name ws_echo)
+ (modules ws_echo)
+ (optional)
+ (libraries mesh_websocket mesh_websocket_http cohttp-eio http eio eio_main))
+
+(library
+ (name ws_test_support)
+ (modules ws_test_support)
+ (libraries alcotest qcheck-core base64))
+
+(test
+ (name ws_codec_test)
+ (modules ws_codec_test)
+ (libraries mesh_websocket ws_test_support alcotest qcheck-core http))
+
+(test
+ (name ws_conn_test)
+ (modules ws_conn_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries
+  mesh_websocket
+  mesh_websocket_http
+  ws_test_support
+  alcotest
+  cohttp-eio
+  http
+  eio
+  eio_main))
+
+(executable
+ (name term_relay_server)
+ (modules term_relay_server)
+ (optional)
+ (libraries
+  mesh_websocket
+  mesh_websocket_http
+  mesh_terminal_ws
+  mesh_terminal_session
+  cohttp-eio
+  http
+  eio
+  eio_main))
+
+(test
+ (name term_protocol_test)
+ (modules term_protocol_test)
+ (libraries mesh_terminal_ws mesh_wire alcotest yojson))

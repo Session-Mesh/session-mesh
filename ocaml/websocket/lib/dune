@@ -1,0 +1,11 @@
+; RFC 6455 for the web server: the frame codec and handshake, pure, and one
+; connection under Eio (single writer, bounded queues, heartbeat, closing
+; handshake). No HTTP server dependency: ../http adapts it to cohttp-eio.
+
+(library
+ (name mesh_websocket)
+ (wrapped false)
+ (modules ws_utf8 ws_close ws_frame ws_handshake ws_conn)
+ (flags
+  (:standard -w +4+8+9 -warn-error +4+8+9))
+ (libraries eio http digestif base64 cstruct))

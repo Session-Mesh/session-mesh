@@ -1,0 +1,11 @@
+; The terminal WebSocket protocol of server.py's ws_term, pure: query
+; negotiation, PTY host attachment, and the translation of frames in both
+; directions. No input or output.
+
+(library
+ (name mesh_terminal_ws)
+ (wrapped false)
+ (modules term_json term_query term_negotiation term_attach term_relay)
+ (flags
+  (:standard -w +4+8+9 -warn-error +4+8+9))
+ (libraries mesh_wire yojson))
