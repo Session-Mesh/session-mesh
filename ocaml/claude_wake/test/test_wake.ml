@@ -84,9 +84,12 @@ let launch ?(board = Mesh_claude_wake.Board_entry_present) ?env w command =
     ~directory:(abs w.dir) ~cwd:w.cwd ~board
 
 let socket w =
-  match Mesh_claude_wake.socket_path_text (abs w.dir) n1 with
-  | Some p -> p
-  | None -> failwith "path"
+  match Mesh_claude_wake.ensure_directory (abs w.dir) with
+  | None -> failwith "directory"
+  | Some dir -> (
+      match Mesh_claude_wake.socket_path dir n1 with
+      | Some p -> Socket_path.to_string p
+      | None -> failwith "path")
 
 let check_kept msg expected = function
   | Mesh_claude_wake.Kept k when k = expected -> ()
@@ -270,12 +273,9 @@ let test_duplicated_request_field () =
         [
           (* an escaped key equal to a plain one *)
           "\"HOME\":\"/a\",\"\\u0048OME\":\"/b\"";
-          (* lone surrogates all decode to U+FFFD: these keys become one *)
-          "\"\\ud800\":\"a\",\"\\ud801\":\"b\"";
-          "\"\\udc00\":\"a\",\"\\ufffd\":\"b\"";
-          "\"\\ud800\":\"a\",\"\xef\xbf\xbd\":\"b\"";
           (* a pair is one character, equal to its UTF-8 form *)
           "\"\\ud83d\\ude00\":\"a\",\"\xf0\x9f\x98\x80\":\"b\"";
+          "\"\\ud83d\\ude00\":\"a\",\"\\ud83d\\ude00\":\"b\"";
         ]);
   match
     Mesh_claude_wake_request.decode
@@ -283,6 +283,221 @@ let test_duplicated_request_field () =
   with
   | Ok _ -> ()
   | Error e -> Alcotest.fail e
+
+(* What the program writes for a request: [None] when it refuses it. *)
+let answer text =
+  match Mesh_claude_wake_request.decode text with
+  | Error _ -> None
+  | Ok r -> Some (Mesh_claude_wake_request.run r)
+
+let json_string s = Yojson.Safe.to_string (`String s)
+
+let delivers_field = function
+  | Some (`Assoc f) -> List.assoc_opt "delivers" f
+  | Some _ | None -> None
+
+(* A lone surrogate in a request is no character: Python's json.dumps writes
+   one for each byte of a path that is not UTF-8 (surrogateescape), and the
+   path it stands for cannot be read back from U+FFFD. The answer is the safe
+   verdict, never a delivery decided on another path. *)
+let test_lone_surrogates_never_deliver () =
+  with_world (fun w ->
+      (* The folder [proj\xff] refuses; [proj\xef\xbf\xbd] does not exist.
+         APFS refuses a name that is not UTF-8: the request is answered before
+         any path is read, so the assertions hold without the folders. *)
+      let refusing file =
+        try write file "{\"crossSessionInbound\":\"refuse\"}"
+        with Unix.Unix_error _ | Sys_error _ -> ()
+      in
+      refusing (w.root ^ "/proj\xff/.claude/settings.json");
+      refusing (w.root ^ "/cfg\xfe/settings.json");
+      mkdir_p (w.root ^ "/plain");
+      let quoted s =
+        (* [s] JSON-quoted, then [tail] (raw JSON) before the closing quote *)
+        let q = json_string s in
+        fun tail -> String.sub q 0 (String.length q - 1) ^ tail ^ "\""
+      in
+      let request ~cwd ~config ~argv ~extra_env =
+        Printf.sprintf
+          "{\"op\":\"delivers\",\"argv\":[%s],\"cwd\":%s,\"env\":{\"HOME\":%s,\"CLAUDE_CONFIG_DIR\":%s%s}}"
+          argv cwd
+          (json_string (w.root ^ "/home"))
+          config extra_env
+      in
+      let plain_config = json_string w.config in
+      let cases =
+        [
+          ( "session folder",
+            request
+              ~cwd:(quoted (w.root ^ "/proj") "\\udcff")
+              ~config:plain_config ~argv:"\"claude\"" ~extra_env:"" );
+          ( "config directory",
+            request
+              ~cwd:(json_string (w.root ^ "/plain"))
+              ~config:(quoted (w.root ^ "/cfg") "\\udcfe")
+              ~argv:"\"claude\"" ~extra_env:"" );
+          ( "argument",
+            request
+              ~cwd:(json_string (w.root ^ "/plain"))
+              ~config:plain_config ~argv:"\"claude\",\"\\ud800\"" ~extra_env:""
+          );
+          ( "environment key",
+            request
+              ~cwd:(json_string (w.root ^ "/plain"))
+              ~config:plain_config ~argv:"\"claude\""
+              ~extra_env:",\"X\\udc80\":\"1\"" );
+          ( "environment value",
+            request
+              ~cwd:(json_string (w.root ^ "/plain"))
+              ~config:plain_config ~argv:"\"claude\""
+              ~extra_env:",\"X\":\"\\udfff\"" );
+        ]
+      in
+      (* The same requests without the surrogate deliver: the refusal is the
+         surrogate's doing, not the world's. *)
+      Alcotest.(check (option bool))
+        "control" (Some true)
+        (match
+           delivers_field
+             (answer
+                (request
+                   ~cwd:(json_string (w.root ^ "/plain"))
+                   ~config:plain_config ~argv:"\"claude\"" ~extra_env:""))
+         with
+        | Some (`Bool b) -> Some b
+        | _ -> None);
+      List.iter
+        (fun (label, text) ->
+          match answer text with
+          | Some (`Assoc f) ->
+              Alcotest.(check bool)
+                (label ^ ": not delivered") true
+                (List.assoc_opt "delivers" f = Some (`Bool false));
+              Alcotest.(check bool)
+                (label ^ ": typed notice") true
+                (List.assoc_opt "reason" f = Some (`String "unrepresentable_text"))
+          | Some _ | None -> Alcotest.fail (label ^ ": no typed answer"))
+        cases;
+      (* a launch request: the command stays as it is *)
+      let launch =
+        Printf.sprintf
+          "{\"op\":\"launch\",\"command\":\"claude\",\"nonce\":\"%s\",\"directory\":%s,\"cwd\":%s,\"env\":{\"PATH\":%s},\"board_entry\":true}"
+          (Nonce.to_string n1) (json_string w.dir)
+          (quoted (w.root ^ "/proj") "\\udcff")
+          (json_string (w.bin ^ ":/usr/bin:/bin"))
+      in
+      match answer launch with
+      | Some (`Assoc f) ->
+          Alcotest.(check bool)
+            "launch: no socket" true
+            (List.assoc_opt "socket" f = Some (`Bool false));
+          Alcotest.(check bool)
+            "launch: typed notice" true
+            (List.assoc_opt "reason" f = Some (`String "unrepresentable_text"))
+      | Some _ | None -> Alcotest.fail "launch: no typed answer")
+
+(* A version check that times out kills the whole process group: a [claude]
+   that started a child of its own leaves nothing behind. *)
+let test_version_timeout_kills_the_group () =
+  with_world (fun w ->
+      let child = w.root ^ "/child" and grandchild = w.root ^ "/grandchild" in
+      write ~perm:0o755 (w.bin ^ "/claude")
+        (Printf.sprintf
+           "#!/bin/sh\necho $$ > %s\nsleep 30 &\necho $! > %s\nsleep 30\n"
+           child grandchild);
+      check_kept "timeout" Mesh_claude_wake.Version_unsupported
+        (launch w "claude");
+      let pid file =
+        int_of_string
+          (String.trim (In_channel.with_open_bin file In_channel.input_all))
+      in
+      let alive p =
+        match Unix.kill p 0 with
+        | () -> true
+        | exception Unix.Unix_error (Unix.ESRCH, _, _) -> false
+      in
+      (* Our own child must be reaped: a zombie of ours still answers kill 0. *)
+      Alcotest.(check bool) "child reaped" false (alive (pid child));
+      (* The orphaned grandchild is reaped by init, asynchronously. *)
+      let g = pid grandchild in
+      let deadline = Unix.gettimeofday () +. 3.0 in
+      let rec gone () =
+        if not (alive g) then true
+        else if Unix.gettimeofday () > deadline then false
+        else begin
+          Unix.sleepf 0.05;
+          gone ()
+        end
+      in
+      let gone = gone () in
+      if not gone then (try Unix.kill g Sys.sigkill with Unix.Unix_error _ -> ());
+      Alcotest.(check bool) "grandchild killed" true gone)
+
+(* The socket-path request answers only for a directory checked private, as
+   the launch does: never a path in a shared or missing directory. *)
+let test_socket_path_request_checks_the_directory () =
+  with_world (fun w ->
+      let ask dir =
+        answer
+          (Printf.sprintf "{\"op\":\"socket-path\",\"directory\":%s,\"nonce\":\"%s\"}"
+             (json_string dir) (Nonce.to_string n1))
+      in
+      mkdir_p (w.root ^ "/shared");
+      Unix.chmod (w.root ^ "/shared") 0o755;
+      Alcotest.(check bool)
+        "shared directory" true
+        (ask (w.root ^ "/shared") = Some (`Assoc [ ("path", `Null) ]));
+      Alcotest.(check bool)
+        "missing directory" true
+        (ask (w.root ^ "/missing") = Some (`Assoc [ ("path", `Null) ]));
+      let path = socket w in
+      Alcotest.(check bool)
+        "private directory" true
+        (ask w.dir = Some (`Assoc [ ("path", `String path) ])))
+
+(* When an operation raises, the answer still carries its verdict field with
+   the safe value: a caller that reads [delivers] or [socket] cannot take an
+   error for a delivery or a socket. *)
+let test_failure_answer_is_explicit () =
+  let n = Nonce.to_string n1 in
+  List.iter
+    (fun (text, field) ->
+      match Mesh_claude_wake_request.decode text with
+      | Error e -> Alcotest.fail e
+      | Ok r -> (
+          match Mesh_claude_wake_request.failure_answer r (Failure "boom") with
+          | `Assoc f ->
+              Alcotest.(check bool)
+                (text ^ ": safe value") true
+                (List.assoc_opt field f = Some (`Bool false));
+              Alcotest.(check bool)
+                (text ^ ": error stated") true
+                (List.mem_assoc "error" f)
+          | _ -> Alcotest.fail text))
+    [
+      ({|{"op":"delivers","argv":["claude"],"cwd":"/","env":{}}|}, "delivers");
+      ( Printf.sprintf
+          {|{"op":"launch","command":"claude","nonce":"%s","directory":"/tmp/x","cwd":"/","env":{},"board_entry":true}|}
+          n,
+        "socket" );
+      ( Printf.sprintf {|{"op":"clear-socket","nonce":"%s","directory":"/tmp/x"}|} n,
+        "cleared" );
+    ];
+  (* the launch keeps the command it was given *)
+  match
+    Mesh_claude_wake_request.decode
+      (Printf.sprintf
+         {|{"op":"launch","command":"claude --x","nonce":"%s","directory":"/tmp/x","cwd":"/","env":{},"board_entry":true}|}
+         n)
+  with
+  | Error e -> Alcotest.fail e
+  | Ok r -> (
+      match Mesh_claude_wake_request.failure_answer r Exit with
+      | `Assoc f ->
+          Alcotest.(check bool)
+            "command kept" true
+            (List.assoc_opt "command" f = Some (`String "claude --x"))
+      | _ -> Alcotest.fail "launch")
 
 let test_version_check_context () =
   with_world (fun w ->
@@ -320,11 +535,19 @@ let test_wake_directory () =
           (Mesh_claude_wake.wake_directory ~preferred:long
              ~fallback_root:(abs w.root))
       in
+      (* <fallback_root>/session-mesh-<uid>-<8 hex>, whatever the length of
+         the scratch directory that stands for the fallback root here. *)
+      let prefix = Printf.sprintf "session-mesh-%d-" (Unix.getuid ()) in
+      let name = Filename.basename chosen in
+      let pl = String.length prefix in
+      Alcotest.(check string) "fallback parent" w.root (Filename.dirname chosen);
       Alcotest.(check bool)
-        "short fallback" true
-        (Str_find.contains chosen
-           (Printf.sprintf "/session-mesh-%d-" (Unix.getuid ()))
-        && String.length chosen < 103 - 25);
+        "fallback name" true
+        (String.length name = pl + 8
+        && String.sub name 0 pl = prefix
+        && String.for_all
+             (fun c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+             (String.sub name pl 8));
       (* Python hashes Path(preferred): a trailing slash, a repeated slash or
          a [.] component name the same directory. *)
       let tag p =
@@ -378,13 +601,20 @@ let test_socket_path_bounds () =
         | None -> Alcotest.fail "private directory"
       in
       Alcotest.(check (option string))
-        "fits, and the typed path is the text one"
-        (Mesh_claude_wake.socket_path_text (abs w.dir) n1)
+        "fits"
+        (Some (w.dir ^ "/" ^ Mesh_claude_wake.socket_name n1))
         (Option.map Socket_path.to_string (Mesh_claude_wake.socket_path dir n1));
-      let long = abs ("/" ^ String.make 90 'x') in
+      let long =
+        match
+          Mesh_claude_wake.ensure_directory
+            (abs (w.root ^ "/" ^ String.make 90 'x'))
+        with
+        | Some d -> d
+        | None -> Alcotest.fail "long private directory"
+      in
       Alcotest.(check bool)
         "too long" true
-        (Option.is_none (Mesh_claude_wake.socket_path_text long n1));
+        (Option.is_none (Mesh_claude_wake.socket_path long n1));
       Alcotest.(check bool)
         "per incarnation" true
         (Mesh_claude_wake.socket_name n1 <> Mesh_claude_wake.socket_name n2);
@@ -454,12 +684,20 @@ let () =
             test_duplicated_request_field;
           Alcotest.test_case "version check context" `Quick
             test_version_check_context;
+          Alcotest.test_case "lone surrogates never deliver" `Quick
+            test_lone_surrogates_never_deliver;
+          Alcotest.test_case "version timeout kills the group" `Slow
+            test_version_timeout_kills_the_group;
+          Alcotest.test_case "failure answer is explicit" `Quick
+            test_failure_answer_is_explicit;
         ] );
       ( "directory and socket",
         [
           Alcotest.test_case "wake directory" `Quick test_wake_directory;
           Alcotest.test_case "ensure directory" `Quick test_ensure_directory;
           Alcotest.test_case "socket path" `Quick test_socket_path_bounds;
+          Alcotest.test_case "socket-path request" `Quick
+            test_socket_path_request_checks_the_directory;
           Alcotest.test_case "absolute path concat" `Quick test_abs_path_concat;
           Alcotest.test_case "clear socket" `Quick test_clear_socket;
         ] );

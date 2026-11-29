@@ -36,14 +36,14 @@ module Nonce : sig
 end
 
 module Dir : sig
-  type unchecked
   type private_dir
   type 'state t
 
-  val unchecked : Abs_path.t -> unchecked t
-
-  val check : unchecked t -> private_dir t option
-  (** [lstat]: not a link, owned by this user, no group or other permission. *)
+  val check : Abs_path.t -> private_dir t option
+  (** [lstat] of the directory itself: not a link, owned by this user, no group
+      or other permission. Its parents are not checked, as in Python's
+      [wakestate.private_directory]: a parent writable by others could move
+      the directory away. The only way to get a [t]. *)
 
   val path : 'state t -> Abs_path.t
 end

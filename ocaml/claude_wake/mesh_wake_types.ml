@@ -46,11 +46,8 @@ module Nonce = struct
 end
 
 module Dir = struct
-  type unchecked
   type private_dir
   type 'state t = Abs_path.t
-
-  let unchecked p = p
 
   let check p =
     match Unix.lstat (Abs_path.to_string p) with

@@ -26,9 +26,9 @@ let socket_path dir nonce = Socket_path.of_name dir (socket_name nonce)
 let component dir name =
   match Abs_path.concat dir name with Some p -> p | None -> assert false
 
-let socket_path_text dir nonce =
+let socket_path_fits dir nonce =
   let path = Abs_path.to_string (component dir (socket_name nonce)) in
-  if String.length path > max_socket_path then None else Some path
+  String.length path <= max_socket_path
 
 (* Python hashes and returns [Path(preferred)]: the pathlib form. *)
 let wake_directory ~preferred ~fallback_root =
@@ -69,7 +69,7 @@ let ensure_directory dir =
     mkdir_p ~mode:0o700 (Filename.dirname path);
     mkdir_p ~mode:0o700 path
   with
-  | () -> Dir.check (Dir.unchecked dir)
+  | () -> Dir.check dir
   | exception Unix.Unix_error _ -> None
 
 let clear_socket dir nonce =
@@ -77,7 +77,7 @@ let clear_socket dir nonce =
   | None -> ()
   | Some path -> (
       let path = Socket_path.to_string path in
-      match Dir.check (Dir.unchecked (Dir.path dir)) with
+      match Dir.check (Dir.path dir) with
       | None -> ()
       | Some _ -> (
           match Unix.lstat path with
@@ -116,15 +116,22 @@ let run_version executable env =
   let out_r, out_w = Unix.pipe ~cloexec:true () in
   let close_quiet fd = try Unix.close fd with Unix.Unix_error _ -> () in
   let env_array = Array.of_list (List.map (fun (k, v) -> k ^ "=" ^ v) env) in
+  (* The child leads a process group of its own (setsid), from [/], so that a
+     deadline kills whatever it started as well. Between fork and exec it only
+     makes system calls, and leaves with _exit (no at_exit, no flush). *)
   let pid =
-    try
-      Some
-        (Unix.create_process_env "/bin/sh"
-           [|
-             "sh"; "-c"; "cd / && exec \"$0\" \"$@\""; executable; "--version";
-           |]
-           env_array devnull_in out_w devnull_err)
-    with Unix.Unix_error _ -> None
+    match Unix.fork () with
+    | 0 -> (
+        try
+          ignore (Unix.setsid ());
+          Unix.dup2 devnull_in Unix.stdin;
+          Unix.dup2 out_w Unix.stdout;
+          Unix.dup2 devnull_err Unix.stderr;
+          Unix.chdir "/";
+          Unix.execve executable [| executable; "--version" |] env_array
+        with _ -> Unix._exit 127)
+    | pid -> Some pid
+    | exception Unix.Unix_error _ -> None
   in
   close_quiet devnull_in;
   close_quiet devnull_err;
@@ -156,6 +163,9 @@ let run_version executable env =
       let outcome = read () in
       close_quiet out_r;
       let kill_and_reap () =
+        (* The group, while its leader is not reaped yet: its id cannot have
+           been given to another process. *)
+        (try Unix.kill (-pid) Sys.sigkill with Unix.Unix_error _ -> ());
         (try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ());
         let rec reap () =
           match Unix.waitpid [] pid with
@@ -266,9 +276,9 @@ let launch_command ~context ~command ~nonce ~directory ~cwd ~board =
               | Delivers_automatically -> (
                   (* As Python: a path too long is known before the
                      directory is created. *)
-                  match socket_path_text directory nonce with
-                  | None -> Kept No_socket_path
-                  | Some _ -> (
+                  if not (socket_path_fits directory nonce) then
+                    Kept No_socket_path
+                  else (
                       match ensure_directory directory with
                       | None -> Kept Directory_not_private
                       | Some dir -> (
@@ -288,4 +298,4 @@ let launch_command ~context ~command ~nonce ~directory ~cwd ~board =
   | Sys.Break as e -> raise e
   | _ -> Kept Launch_failed
 
-let ensure_directory_if_present dir = Dir.check (Dir.unchecked dir)
+let ensure_directory_if_present dir = Dir.check dir

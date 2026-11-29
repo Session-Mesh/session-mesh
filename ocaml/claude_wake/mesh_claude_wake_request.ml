@@ -29,6 +29,9 @@ type t =
     }
   | Entry_args of { agent : Mesh_agentcap.agent; argv : string list }
   | Shell_command_index of { argv : string list }
+  | Unrepresentable of verdict_op
+
+and verdict_op = Delivers_op | Launch_op
 
 let ( let* ) = Result.bind
 
@@ -97,13 +100,31 @@ let only fields allowed =
   | Some (k, _) -> Error ("unknown field " ^ k)
   | None -> Ok ()
 
+let max_request_bytes = 4 * 1024 * 1024
+
+(* The operation of a request that is valid JSON without repeated keys but
+   holds a lone surrogate: only [op] is read, an ASCII name that no surrogate
+   can make; every other field is left unread. *)
+let unrepresentable text =
+  match
+    Mesh_strict_json.decode Settings_file ~max_bytes:max_request_bytes text
+  with
+  | Ok (`Assoc fields) -> (
+      match List.assoc_opt "op" fields with
+      | Some (`String "delivers") -> Ok (Unrepresentable Delivers_op)
+      | Some (`String "launch") -> Ok (Unrepresentable Launch_op)
+      | Some _ | None ->
+          Error (Mesh_strict_json.error_message Lone_surrogate))
+  | Ok _ | Error _ -> Error (Mesh_strict_json.error_message Lone_surrogate)
+
 let decode text =
   (* A closed request: strict JSON, and a key given twice, at any depth, is a
      refusal rather than the last one silently winning. *)
   match
-    Mesh_strict_json.decode ~duplicates:Refuse ~max_bytes:(4 * 1024 * 1024) text
+    Mesh_strict_json.decode Request_frame ~max_bytes:max_request_bytes text
   with
-  | Error e -> Error e
+  | Error Lone_surrogate -> unrepresentable text
+  | Error (Invalid _ as e) -> Error (Mesh_strict_json.error_message e)
   | Ok json -> (
       let* fields = fields_of json in
       let* op = str fields "op" in
@@ -190,10 +211,43 @@ let kept_name : Mesh_claude_wake.kept -> string = function
   | Launch_failed -> "launch_failed"
 
 let words l = `List (List.map (fun s -> `String s) l)
+let unrepresentable_reason = "unrepresentable_text"
+
+let failure_answer request e =
+  let error = ("error", `String (Printexc.to_string e)) in
+  match request with
+  | Delivers _ | Unrepresentable Delivers_op ->
+      `Assoc [ ("delivers", `Bool false); ("reason", `String "error"); error ]
+  | Launch { command; _ } ->
+      `Assoc
+        [
+          ("command", `String command);
+          ("socket", `Bool false);
+          ("reason", `String "error");
+          error;
+        ]
+  | Unrepresentable Launch_op ->
+      `Assoc [ ("socket", `Bool false); ("reason", `String "error"); error ]
+  | Clear_socket _ -> `Assoc [ ("cleared", `Bool false); error ]
+  | Socket_path _ -> `Assoc [ ("path", `Null); error ]
+  | Capability _ | Entry_args _ | Shell_command_index _ -> `Assoc [ error ]
 
 let run request =
   try
     match request with
+    | Unrepresentable Delivers_op ->
+        `Assoc
+          [
+            ("delivers", `Bool false);
+            ("reason", `String unrepresentable_reason);
+          ]
+    | Unrepresentable Launch_op ->
+        (* The command cannot be written back as it was given: the caller
+           keeps its own. *)
+        `Assoc
+          [
+            ("socket", `Bool false); ("reason", `String unrepresentable_reason);
+          ]
     | Delivers { argv; cwd; env } -> (
         let ctx = Mesh_claude_policy.default_context ~session_env:env in
         match Mesh_claude_policy.evaluate ctx ~argv ~cwd with
@@ -225,8 +279,13 @@ let run request =
             Mesh_claude_wake.clear_socket dir nonce;
             `Assoc [ ("cleared", `Bool true) ])
     | Socket_path { directory; nonce } -> (
-        match Mesh_claude_wake.socket_path_text directory nonce with
-        | Some p -> `Assoc [ ("path", `String p) ]
+        (* Only a directory checked private holds a socket path. *)
+        match
+          Option.bind
+            (Mesh_claude_wake.ensure_directory_if_present directory)
+            (fun dir -> Mesh_claude_wake.socket_path dir nonce)
+        with
+        | Some p -> `Assoc [ ("path", `String (Socket_path.to_string p)) ]
         | None -> `Assoc [ ("path", `Null) ])
     | Capability { agent; feature } ->
         `Assoc
@@ -244,4 +303,4 @@ let run request =
         match Mesh_agentcap.shell_command_index argv with
         | Some i -> `Assoc [ ("index", `Int i) ]
         | None -> `Assoc [ ("index", `Null) ])
-  with e -> `Assoc [ ("error", `String (Printexc.to_string e)) ]
+  with e -> failure_answer request e

@@ -30,10 +30,6 @@ val socket_path : Dir.private_dir Dir.t -> Nonce.t -> Socket_path.t option
 (** The socket to give Claude, in a directory checked private. [None] when the
     path would exceed {!max_socket_path} bytes. *)
 
-val socket_path_text : Abs_path.t -> Nonce.t -> string option
-(** Python's [socket_path]: the same path as text, for a directory that may not
-    exist; it cannot be given to {!launch_command}'s result. *)
-
 val wake_directory :
   preferred:Abs_path.t -> fallback_root:Abs_path.t -> Abs_path.t
 (** [Path(preferred)] (see {!Abs_path.normalize}) when a socket path fits there,
@@ -51,7 +47,8 @@ val clear_socket : Dir.private_dir Dir.t -> Nonce.t -> unit
 val supported : env:(string * string) list -> bool
 (** Whether the [claude] first on the session's [PATH] answers [--version] with
     [X.Y.Z (Claude Code)] at least {!min_version}. The check runs with no
-    standard input, from [/], within 3 seconds. *)
+    standard input, from [/], within 3 seconds; at the deadline the process
+    group it leads (it runs under setsid) is killed. *)
 
 type board_entry =
   | Board_entry_present
@@ -87,4 +84,4 @@ val launch_command :
 
 val ensure_directory_if_present : Abs_path.t -> Dir.private_dir Dir.t option
 (** {!Dir.check} of an existing directory, without creating it: what
-    {!clear_socket} needs. *)
+    {!clear_socket} and the [socket-path] request need. *)

@@ -12,4 +12,4 @@
 (test
  (name test_wake)
  (modules test_wake str_find)
- (libraries mesh_claude_wake test_scratch alcotest unix))
+ (libraries mesh_claude_wake test_scratch alcotest yojson unix))
