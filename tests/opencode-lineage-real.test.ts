@@ -860,7 +860,7 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
 
 const replacedTargetRoots = new Map(["config", "data", "state", "cache"].map(role =>
   [`replaced target ${role}`, role]));
-for (const scenario of ["round trip", "round trip phone", "agent request", "missing profile lock", "occupied target", "busy during transfer", "lost carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", "lost source route", ...replacedTargetRoots.keys(), "independent conversations"])
+for (const scenario of ["round trip", "round trip phone", "foreign resume reporter", "agent request", "missing profile lock", "occupied target", "busy during transfer", "lost carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", "lost source route", ...replacedTargetRoots.keys(), "independent conversations"])
 test(`OpenCode account switch reaches the native PTY from the browser (${scenario})`,
   {timeout: 90_000}, async t => {
   const phone = scenario === "round trip phone";
@@ -872,6 +872,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
   const missingProfileLock = scenario === "missing profile lock";
   const lostSourceRoute = scenario === "lost source route";
   const busyDuringTransfer = scenario === "busy during transfer";
+  const foreignReporter = scenario === "foreign resume reporter";
   const replacedTargetStore = replacedTargetRoots.get(scenario);
   const chrome = process.env.MESH_CHROMIUM;
   const hostBinary = nativeHost;
@@ -899,7 +900,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       fs.writeFileSync(shell, "#!/bin/sh\nexec /bin/bash --noprofile --norc \"$@\"\n", {mode: 0o700});
       where.env.SHELL = shell;
       where.env.PATH = bin + ":/usr/bin:/bin";
-      if (missingProfileLock || lostReply || checkpointFailure || replacedTargetStore || lostSourceRoute || busyDuringTransfer) {
+      if (missingProfileLock || lostReply || checkpointFailure || replacedTargetStore || lostSourceRoute || busyDuringTransfer || foreignReporter) {
         const helper = path.join(bin, "mesh-platform-fixture");
         const native = "'" + platform.replaceAll("'", "'\\''") + "'";
         const checkpoint = "'" + path.join(where.confDir, "opencode-lineage").replaceAll("'", "'\\''") + "'";
@@ -919,7 +920,23 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           "  exit 0",
         ];
         const routeDirectory = "'" + path.join(where.home, "run", "session-mesh").replaceAll("'", "'\\''") + "'";
-        const fault = missingProfileLock ? [
+        const probe = path.join(bin, "resume-peer-probe.cjs");
+        if (foreignReporter) fs.writeFileSync(probe, [
+          "const {createConnection} = require('node:net');",
+          "const {MESH_OPENCODE_RESUME_SOCKET: path, MESH_OPENCODE_RESUME_SESSION: session,",
+          "  MESH_OPENCODE_RESUME_OPERATION: operation} = process.env;",
+          "const socket = createConnection({path});",
+          "socket.setTimeout(3000, () => socket.destroy(new Error('no reply')));",
+          "socket.once('connect', () => socket.write(JSON.stringify({operation, session}) + '\\n'));",
+          "let response = '';",
+          "socket.setEncoding('utf8').on('data', chunk => { response += chunk; });",
+          "socket.once('end', () => console.log(JSON.stringify({response})));",
+        ].join("\n"), {mode: 0o600});
+        const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+        const fault = foreignReporter ? [
+          'if [ "$1" = accounts ] && [ "$2" = exec-opencode-profile ] && [ -n "$MESH_OPENCODE_RESUME_SOCKET" ]; then',
+          `  ${shellQuote(process.execPath)} ${shellQuote(probe)} >> ${shellQuote(path.join(where.home, "resume-peer-probe.log"))} || exit "$?"`,
+        ] : missingProfileLock ? [
           'if [ "$1" = accounts ] && [ "$2" = opencode-launch-capabilities ]; then',
           '  printf \'%s\\n\' \'{"error":"unknown command"}\'',
           "  exit 1",
@@ -1172,6 +1189,11 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         return checkpoint;
       };
       const onTarget = await switchAccount("target");
+      if (foreignReporter) {
+        assert.ok(onTarget, "the real foreground composer completes the switch");
+        const probe = fs.readFileSync(path.join(mesh.home, "resume-peer-probe.log"), "utf8").trim();
+        assert.deepEqual(JSON.parse(probe), {response: ""}, "a different process cannot attest the composer");
+      }
       if (lostSourceRoute) {
         assert.equal(onTarget, null);
         const [after] = await ptyRequest(socket, {op: "list_bound"}) as (typeof bound & {created: number})[];
