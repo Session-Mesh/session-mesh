@@ -90,6 +90,29 @@ follows a request that is not keep-alive, and serves the first request when the 
 two reads; the OCaml loop serves the first request and never parses the bytes after a request
 that is not keep-alive. Trailer fields are checked and ignored: aiohttp applies them to the next
 request on the connection (an `Expect: foo` trailer gets that request a 417).
+## Library: server_auth
+
+`server_auth/` is a library only (`mesh_server_auth`, no program yet). It holds the authentication of
+the future OCaml front server and its route table, ported from `server.py`'s `auth_mw`,
+`sessionauth.py`, `sessiontoken.py`, `cookiegen.py` and the `/view` capability MAC of `view.py`:
+
+- **Requests typed by what they proved.** `Auth.request` is indexed by `unauthenticated`, `owner`,
+  `browser_owner` or `agent`. Only the admission and the guard build these values.
+- **Owner signature.** `Auth.OWNER_AUTHORITY` is what the server needs from whatever proves the
+  owner: proving a request, signing a browser in and revoking every browser login.
+  `Legacy_owner` implements it with the master token and the cookie generation.
+- **Route table.** `Route_registry` lists every route, in `make_app` order, with its method, pattern
+  and auth class.
+- **Dispatch.** `Dispatch` binds handlers typed by their route's class. It refuses a table that
+  leaves a route unbound.
+- **Refusals.** `Refusal` is the single type for refusals, and the single place where they become
+  responses.
+
+Tests: `dune runtest server_auth`. `test/python-auth-vectors.tsv` holds values computed by the
+Python modules and by the real `auth_mw` behind an aiohttp server. `test/python-routes.txt` holds
+`server.py`'s route table with each route's class. Both are generated outside the repository, and
+the test checks the OCaml against them. `test/header_limit_test.ml` shows that
+`Cohttp_eio.Server.run` does not bound the size of a request's header block.
 
 ## Generic libraries
 

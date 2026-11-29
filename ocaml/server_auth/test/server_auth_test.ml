@@ -1,0 +1,801 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(* Differential tests against vectors the Python modules computed
+   (python-auth-vectors.tsv: cookiegen, sessiontoken, server.secret_matches,
+   aiohttp's cookie parsing, and the real auth_mw behind an aiohttp server),
+   and structural tests of the route registry against server.py's route table
+   (python-routes.txt). Both files are generated outside the repository; see
+   the pull request for the commands. *)
+
+open Mesh_server_auth
+
+(* ------------------------------------------------------------------ vectors *)
+
+let unescape defines field =
+  if field = "-" then ""
+  else
+    let expanded =
+      let b = Buffer.create (String.length field) in
+      let n = String.length field in
+      let rec go i =
+        if i >= n then ()
+        else if i + 1 < n && field.[i] = '$' && field.[i + 1] = '{' then (
+          let j = String.index_from field i '}' in
+          let name = String.sub field (i + 2) (j - i - 2) in
+          Buffer.add_string b (List.assoc name defines);
+          go (j + 1))
+        else (
+          Buffer.add_char b field.[i];
+          go (i + 1))
+      in
+      go 0;
+      Buffer.contents b
+    in
+    let b = Buffer.create (String.length expanded) in
+    let n = String.length expanded in
+    let rec go i =
+      if i >= n then ()
+      else if expanded.[i] = '%' then (
+        Buffer.add_char b
+          (Char.chr (int_of_string ("0x" ^ String.sub expanded (i + 1) 2)));
+        go (i + 3))
+      else (
+        Buffer.add_char b expanded.[i];
+        go (i + 1))
+    in
+    go 0;
+    Buffer.contents b
+
+let vectors =
+  lazy
+    (let ic = open_in_bin "python-auth-vectors.tsv" in
+     let rec read acc =
+       match input_line ic with
+       | line -> read (String.split_on_char '\t' line :: acc)
+       | exception End_of_file ->
+           close_in ic;
+           List.rev acc
+     in
+     let rows = read [] in
+     let defines =
+       List.filter_map
+         (function [ "define"; n; v ] -> Some (n, v) | _ -> None)
+         rows
+     in
+     let decode = unescape defines in
+     (decode, rows))
+
+let rows kind =
+  let decode, rows = Lazy.force vectors in
+  List.filter_map
+    (function
+      | k :: fields when k = kind -> Some (List.map decode fields) | _ -> None)
+    rows
+
+let define name =
+  let decode, rows = Lazy.force vectors in
+  List.find_map
+    (function [ "define"; n; v ] when n = name -> Some (decode v) | _ -> None)
+    rows
+  |> Option.get
+
+let master () =
+  match Master_token.of_file_text (define "MASTER" ^ "\n") with
+  | Ok t -> t
+  | Error _ -> Alcotest.fail "the probe's master token is refused"
+
+let generation n =
+  match Mesh_generation.parse (string_of_int n) with
+  | Some g -> g
+  | None -> Alcotest.fail "generation"
+
+(* ------------------------------------------------------------ token values *)
+
+let test_cookie_values () =
+  let checked = ref 0 in
+  List.iter
+    (function
+      | [ token; gen; expected ] ->
+          let token =
+            match Master_token.of_file_text token with
+            | Ok t -> t
+            | Error _ -> Alcotest.fail "token"
+          in
+          let gen =
+            match Mesh_generation.parse gen with
+            | Some g -> g
+            | None -> Alcotest.fail gen
+          in
+          Alcotest.(check string)
+            "cookie value" expected
+            (Master_token.cookie_value token gen);
+          incr checked
+      | _ -> Alcotest.fail "row")
+    (rows "cookie_value");
+  Alcotest.(check bool) "vectors read" true (!checked >= 8)
+
+let test_generation_parse () =
+  List.iter
+    (function
+      | [ text; expected ] -> (
+          match (Mesh_generation.parse text, expected) with
+          | Some g, "none" ->
+              Alcotest.failf "%S: OCaml reads %d where Python refuses" text
+                (g :> int)
+          | Some g, v ->
+              Alcotest.(check string) text v (string_of_int (g :> int))
+          | None, "none" -> ()
+          | None, v ->
+              (* Stricter only where Mesh_generation documents it: non-ASCII
+                 digits or spaces, and values above max_int. Either way the
+                 file is repaired and every cookie refused. *)
+              let ascii = String.for_all (fun c -> Char.code c < 128) text in
+              Alcotest.(check bool)
+                (Printf.sprintf "%S (%s): only non-ASCII or oversize refused"
+                   text v)
+                true
+                ((not ascii) || String.length v >= 19))
+      | _ -> Alcotest.fail "row")
+    (rows "generation")
+
+let test_session_tokens () =
+  let token = master () in
+  List.iter
+    (function
+      | [ name; nonce; expected ] ->
+          Alcotest.(check string)
+            "issue" expected
+            (Master_token.session_token_issue token ~name ~nonce)
+      | _ -> Alcotest.fail "row")
+    (rows "issue");
+  List.iter
+    (function
+      | [ candidate; expected ] ->
+          let got =
+            match Session_token.signed token candidate with
+            | None -> "none"
+            | Some c ->
+                Session_token.Session_name.to_string
+                  (Session_token.claim_name c)
+                ^ " "
+                ^ Session_token.Nonce.to_string (Session_token.claim_nonce c)
+          in
+          Alcotest.(check string) (String.escaped candidate) expected got
+      | _ -> Alcotest.fail "row")
+    (rows "signed")
+
+let test_secret_matches () =
+  List.iter
+    (function
+      | [ candidate; secret; expected ] ->
+          Alcotest.(check bool)
+            (String.escaped candidate) (expected = "1")
+            (Master_token.secret_matches ~candidate secret)
+      | _ -> Alcotest.fail "row")
+    (rows "secret")
+
+let test_view_capabilities () =
+  let token = master () in
+  List.iter
+    (function
+      | [ mode; exp; scope; expected ] ->
+          let mode =
+            if mode = "f" then View_capability.File
+            else View_capability.Directory
+          in
+          Alcotest.(check string)
+            scope expected
+            (View_capability.mac token mode ~expiry:(int_of_string exp) ~scope)
+      | _ -> Alcotest.fail "row")
+    (rows "view_mac");
+  let stricter = ref 0 in
+  List.iter
+    (function
+      | [ cap; expected ] -> (
+          let got =
+            match View_capability.parse ~now:1800000000.5 cap with
+            | Ok c ->
+                Printf.sprintf "%s %d %s"
+                  (match View_capability.mode c with
+                  | View_capability.File -> "f"
+                  | View_capability.Directory -> "d")
+                  (View_capability.expiry c)
+                  (String.sub cap (String.length cap - 32) 32)
+            | Error `Expired -> "expired"
+            | Error `Forbidden -> "forbidden"
+          in
+          match (got, expected) with
+          | g, e when g = e -> ()
+          | "forbidden", _
+            when not (String.for_all (fun c -> Char.code c < 128) cap) ->
+              incr stricter
+          | g, e -> Alcotest.failf "%S: Python %s, OCaml %s" cap e g)
+      | _ -> Alcotest.fail "row")
+    (rows "view_parse");
+  Alcotest.(check int)
+    "only the non-ASCII digits refused by OCaml alone" 1 !stricter;
+  (* covers: the MAC of the scope it was issued for, nothing else *)
+  let mac =
+    View_capability.mac token View_capability.File ~expiry:1900000000
+      ~scope:"/x"
+  in
+  match View_capability.parse ~now:0. ("v2.f.1900000000." ^ mac) with
+  | Error (`Expired | `Forbidden) -> Alcotest.fail "parse"
+  | Ok c ->
+      Alcotest.(check bool)
+        "own scope" true
+        (View_capability.covers token c ~scope:"/x");
+      Alcotest.(check bool)
+        "other scope" false
+        (View_capability.covers token c ~scope:"/y")
+
+(* ------------------------------------------------------------ cookie header *)
+
+let view ?(meth = Http_method.Get) ?(peer = Request_view.Loopback) target
+    headers =
+  let target =
+    match Request_target.parse target with
+    | Ok t -> t
+    | Error `Bad_target -> Alcotest.fail target
+  in
+  match
+    Request_view.make ~meth ~target ~headers ~peer ~scheme:Request_view.Http
+  with
+  | Ok v -> v
+  | Error (`Missing_host | `Duplicate_host) -> Alcotest.fail "host"
+
+let test_cookie_header_fuzz () =
+  let secret = define "SECRET" in
+  let stricter = ref 0 and same = ref 0 in
+  List.iter
+    (function
+      | [ header; python ] ->
+          let request = view "/" [ ("Host", "h"); ("Cookie", header) ] in
+          let ocaml =
+            match Owner_cookie.find request with
+            | Owner_cookie.Value v ->
+                Master_token.secret_matches ~candidate:v secret
+            | Owner_cookie.Absent | Owner_cookie.Ambiguous -> false
+          in
+          if ocaml && python <> "1" then
+            Alcotest.failf
+              "false allow: OCaml accepts cookie header %S, Python refuses"
+              header
+          else if python = "1" && not ocaml then incr stricter
+          else incr same
+      | _ -> Alcotest.fail "row")
+    (rows "cookie_header");
+  Printf.printf "cookie headers: %d agree, %d refused only by OCaml\n" !same
+    !stricter;
+  Alcotest.(check bool) "fuzzed headers read" true (!same + !stricter >= 1500)
+
+(* -------------------------------------------------------------- admission *)
+
+let sessions_fixture () =
+  let nonce_a = "0123456789abcdef0123456789abcdef"
+  and nonce_b = "fedcba9876543210fedcba9876543210" in
+  Session_token.Listed_session.
+    [
+      make ~name:"alpha" ~nonce:(Some nonce_a) ~created:(Some 1700000000.5);
+      make ~name:"beta" ~nonce:(Some nonce_b) ~created:None (* created: true *);
+      make ~name:"gamma" ~nonce:None (* nonce: 123 *) ~created:(Some 7.);
+      make ~name:"delta" ~nonce:None ~created:(Some 2.);
+      make ~name:"omega" ~nonce:(Some nonce_b) ~created:(Some 9.25);
+    ]
+
+let temp_dir () =
+  let dir =
+    Filename.concat
+      (Filename.get_temp_dir_name ())
+      (Printf.sprintf "server-auth-%d-%d" (Unix.getpid ()) (Random.bits ()))
+  in
+  Unix.mkdir dir 0o700;
+  dir
+
+let legacy_owner ~generation_text =
+  let dir = temp_dir () in
+  let path = Filename.concat dir "cookie-generation" in
+  let oc = open_out_bin path in
+  output_string oc generation_text;
+  close_out oc;
+  let cache = Legacy_owner.Generation_cache.create ~warn:ignore path in
+  (Legacy_owner.create (master ()) cache, path)
+
+module Admit = Auth.Admit (Legacy_owner)
+
+type outcome = Admitted of string | Refused of int * string
+
+let outcome_of = function
+  | Ok (Auth.Agent_request r) ->
+      Admitted
+        (Session_token.Session_name.to_string
+           (Auth.agent_session r).Session_token.session)
+  | Ok (Auth.Owner_request _ | Auth.Open _) -> Admitted ""
+  | Error refusal ->
+      let r = Refusal.to_response refusal in
+      Refused
+        ( r.status,
+          Option.value ~default:"" (List.assoc_opt "Location" r.headers) )
+
+let show = function
+  | Admitted s -> "200 " ^ s
+  | Refused (status, location) -> Printf.sprintf "%d %s" status location
+
+let fragments () =
+  let decode, rows = Lazy.force vectors in
+  List.filter_map
+    (function
+      | [ "fragment"; id; flat ] ->
+          let headers =
+            String.split_on_char '\x1e' (decode flat)
+            |> List.map (fun pair ->
+                match String.index_opt pair '\x1f' with
+                | Some i ->
+                    ( String.sub pair 0 i,
+                      String.sub pair (i + 1) (String.length pair - i - 1) )
+                | None -> Alcotest.fail "fragment")
+          in
+          Some (id, headers)
+      | _ -> None)
+    rows
+
+(* Why OCaml may refuse a request Python admits (or refuse it differently):
+   each is a documented stricter choice. *)
+let stricter_reason ~target ~headers =
+  let count name =
+    List.length
+      (List.filter (fun (n, _) -> String.lowercase_ascii n = name) headers)
+  in
+  let cookie_has c =
+    List.exists
+      (fun (n, v) -> String.lowercase_ascii n = "cookie" && String.contains v c)
+      headers
+  in
+  match Request_target.parse target with
+  | Error `Bad_target -> Some "target refused"
+  | Ok _ ->
+      if count "authorization" > 1 then Some "two Authorization headers"
+      else if count "cookie" > 1 then Some "two Cookie headers"
+      else if count "origin" > 1 then Some "two Origin headers"
+      else if cookie_has '"' then Some "quoted cookie"
+      else
+        let pairs =
+          List.concat_map
+            (fun (n, v) ->
+              if String.lowercase_ascii n = "cookie" then
+                String.split_on_char ';' v
+              else [])
+            headers
+        in
+        let mesh_auth =
+          List.filter
+            (fun p ->
+              match String.index_opt p '=' with
+              | Some i -> String.trim (String.sub p 0 i) = "mesh_auth"
+              | None -> false)
+            pairs
+        in
+        if List.length mesh_auth > 1 then Some "two mesh_auth pairs" else None
+
+let test_admission_differential () =
+  let owner, _ = legacy_owner ~generation_text:"3\n" in
+  let config proxy_trust = { Auth.session_key = master (); proxy_trust } in
+  let fragments = fragments () in
+  let sessions = sessions_fixture () in
+  let agree = ref 0 and stricter = Hashtbl.create 8 in
+  List.iter
+    (function
+      | [ peer; trust; meth; target; ids; status; location; session ] ->
+          let headers =
+            if ids = "" then []
+            else
+              List.concat_map
+                (fun id -> List.assoc id fragments)
+                (String.split_on_char ',' ids)
+          in
+          let python =
+            if status = "200" then Admitted session
+            else Refused (int_of_string status, location)
+          in
+          let peer =
+            if peer = "R" then Request_view.Remote else Request_view.Loopback
+          in
+          let trust =
+            if trust = "T" then Origin.Trust_forwarded_host
+            else Origin.Keep_host_proxies_only
+          in
+          let ocaml =
+            match (Http_method.of_string meth, Request_target.parse target) with
+            | Error `Bad_method, _ | _, Error `Bad_target -> Refused (400, "")
+            | Ok meth, Ok target -> (
+                match
+                  Request_view.make ~meth ~target ~headers ~peer
+                    ~scheme:Request_view.Http
+                with
+                | Error (`Missing_host | `Duplicate_host) -> Refused (400, "")
+                | Ok request ->
+                    outcome_of
+                      (Admit.decide (config trust) owner
+                         ~list_sessions:(fun () -> Ok sessions)
+                         request))
+          in
+          (* A HEAD response has no body: the probe cannot see the session. *)
+          let ocaml =
+            match ocaml with
+            | Admitted _ when meth = "HEAD" -> Admitted ""
+            | o -> o
+          in
+          let describe () =
+            Printf.sprintf "%s %s %s [%s]: Python %s, OCaml %s" meth target
+              (match trust with
+              | Origin.Trust_forwarded_host -> "trust"
+              | Origin.Keep_host_proxies_only -> "")
+              (String.concat "; "
+                 (List.map (fun (n, v) -> n ^ ": " ^ v) headers))
+              (show python) (show ocaml)
+          in
+          if ocaml = python then incr agree
+          else (
+            (match (ocaml, python) with
+            | Admitted _, Refused _ ->
+                Alcotest.failf "FALSE ALLOW: %s" (describe ())
+            | Admitted a, Admitted b when a <> b ->
+                Alcotest.failf "other session: %s" (describe ())
+            | (Admitted _ | Refused _), _ -> ());
+            match stricter_reason ~target ~headers with
+            | Some reason ->
+                Hashtbl.replace stricter reason
+                  (1
+                  + Option.value ~default:0 (Hashtbl.find_opt stricter reason))
+            | None -> Alcotest.failf "divergence: %s" (describe ()))
+      | _ -> Alcotest.fail "row")
+    (rows "http");
+  Printf.printf "admission: %d vectors agree with auth_mw\n" !agree;
+  Hashtbl.iter
+    (fun reason n -> Printf.printf "  stricter (%s): %d\n" reason n)
+    stricter;
+  Alcotest.(check bool) "vectors read" true (!agree > 8000)
+
+(* ------------------------------------------------------------ owner proofs *)
+
+let test_logout_all_revokes () =
+  let owner, path = legacy_owner ~generation_text:"0\n" in
+  let cookie =
+    match Legacy_owner.cookie_value owner with
+    | Ok v -> v
+    | Error e -> Alcotest.fail e
+  in
+  let request =
+    view "/api/sessions" [ ("Host", "h"); ("Cookie", "mesh_auth=" ^ cookie) ]
+  in
+  Alcotest.(check bool)
+    "cookie proves the owner" true
+    (Legacy_owner.prove owner request <> None);
+  (match Legacy_owner.revoke_browser_sessions owner with
+  | Ok () -> ()
+  | Error (`Revocation_failed e) -> Alcotest.fail e);
+  Alcotest.(check bool)
+    "sign-in with the token" true
+    (Legacy_owner.sign_in owner ~scheme:Request_view.Https (define "MASTER")
+    = Ok
+        ("mesh_auth="
+        ^ Result.get_ok (Legacy_owner.cookie_value owner)
+        ^ "; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict; Secure"));
+  Alcotest.(check bool)
+    "sign-in refused" true
+    (Legacy_owner.sign_in owner ~scheme:Request_view.Http "wrong"
+    = Error `Refused);
+  Alcotest.(check bool) "revoked" true (Legacy_owner.prove owner request = None);
+  let bearer =
+    view "/api/sessions"
+      [ ("Host", "h"); ("Authorization", "Bearer " ^ define "MASTER") ]
+  in
+  Alcotest.(check bool)
+    "machine credential untouched" true
+    (Legacy_owner.prove owner bearer = Some Auth.Machine_bearer);
+  (* A generation raised from outside (the CLI) is seen on the next request. *)
+  let fresh =
+    match Legacy_owner.cookie_value owner with
+    | Ok v -> v
+    | Error e -> Alcotest.fail e
+  in
+  let oc = open_out_bin (path ^ ".new") in
+  output_string oc "9\n";
+  close_out oc;
+  Unix.rename (path ^ ".new") path;
+  let request =
+    view "/api/sessions" [ ("Host", "h"); ("Cookie", "mesh_auth=" ^ fresh) ]
+  in
+  Alcotest.(check bool)
+    "external bump seen" true
+    (Legacy_owner.prove owner request = None);
+  ignore (generation 0)
+
+(* A test double of the owner authority: the signature is all admission needs,
+   so a passkey-based provider can replace Legacy_owner. *)
+module Double = struct
+  type t = Auth.owner_evidence option
+
+  let prove t _ = t
+
+  type sign_in_proof = unit
+
+  let sign_in _ ~scheme:_ () = Ok "double=1"
+  let sign_out_cookie = "double=; Max-Age=0"
+  let revoke_browser_sessions _ = Ok ()
+end
+
+module Admit_double = Auth.Admit (Double)
+
+let admit_double evidence ?(meth = Http_method.Get) target headers =
+  Admit_double.decide
+    {
+      Auth.session_key = master ();
+      proxy_trust = Origin.Keep_host_proxies_only;
+    }
+    evidence
+    ~list_sessions:(fun () -> Error `Unavailable)
+    (view ~meth target (("Host", "h") :: headers))
+
+let test_owner_browser_class () =
+  let browser = Some (Auth.Browser_session { authorization_header = false }) in
+  let with_header =
+    Some (Auth.Browser_session { authorization_header = true })
+  in
+  let guard evidence headers =
+    Result.bind
+      (admit_double evidence "/api/config" headers)
+      (Auth.guard Auth.Owner_browser)
+    |> Result.is_ok
+  in
+  Alcotest.(check bool) "browser session" true (guard browser []);
+  Alcotest.(check bool)
+    "browser session and Authorization" false
+    (guard with_header [ ("Authorization", "Basic x") ]);
+  Alcotest.(check bool)
+    "machine bearer" false
+    (guard (Some Auth.Machine_bearer) []);
+  Alcotest.(check bool)
+    "owner class takes the bearer" true
+    (Result.is_ok
+       (Result.bind
+          (admit_double (Some Auth.Machine_bearer) "/api/sessions" [])
+          (Auth.guard Auth.Owner)))
+
+let test_session_list_unavailable () =
+  let token =
+    Master_token.session_token_issue (master ()) ~name:"alpha"
+      ~nonce:"0123456789abcdef0123456789abcdef"
+  in
+  match
+    admit_double None "/api/board/@self"
+      [ ("Authorization", "MeshSession " ^ token) ]
+  with
+  | Error Refusal.Service_unavailable -> ()
+  | Ok _ | Error _ -> Alcotest.fail "an unreadable session list must refuse"
+
+(* ---------------------------------------------------------------- registry *)
+
+let python_routes () =
+  let ic = open_in_bin "python-routes.txt" in
+  let rec read acc =
+    match input_line ic with
+    | line -> read (String.split_on_char ' ' line :: acc)
+    | exception End_of_file ->
+        close_in ic;
+        List.rev acc
+  in
+  read []
+
+let test_registry_matches_server_py () =
+  let ours =
+    List.filter_map
+      (fun (Route.Route r) ->
+        match Route.pattern r with
+        | Route.Parts _
+          when List.mem
+                 (Route.pattern_text (Route.pattern r))
+                 Route_registry.static_public_files ->
+            None
+        | Route.Parts _ | Route.Static_prefix _ ->
+            let meth =
+              match Route.pattern r with
+              | Route.Static_prefix _ -> "STATIC"
+              | Route.Parts _ -> Http_method.to_string (Route.meth r)
+            in
+            Some
+              (String.concat " "
+                 [
+                   meth;
+                   Route.pattern_text (Route.pattern r);
+                   Auth.class_name (Route.auth r);
+                   (if Route.head r then "head" else "nohead");
+                 ]))
+      Route_registry.all
+  in
+  let theirs = List.map (String.concat " ") (python_routes ()) in
+  Alcotest.(check int) "127 routes in server.py" 127 (List.length theirs);
+  Alcotest.(check (list string))
+    "registry = server.py's routes, in order, with their class" theirs ours
+
+let sample_path pattern =
+  match pattern with
+  | Route.Static_prefix p -> p ^ "/app.js"
+  | Route.Parts parts ->
+      String.concat ""
+        (List.map
+           (function
+             | Route.Literal s -> s
+             | Route.Variable _ -> "x1"
+             | Route.Rest_any | Route.Rest_nonempty -> "a/b")
+           parts)
+
+(* Every route's class is the one admission gives its paths: the registry and
+   auth_mw's path rules cannot disagree. *)
+let test_registry_agrees_with_admission () =
+  List.iter
+    (fun (Route.Route r) ->
+      let path = sample_path (Route.pattern r) in
+      let meth = Route.meth r in
+      let expected =
+        if List.mem path Auth.public_paths then [ "public" ]
+        else if
+          String.starts_with ~prefix:"/view/" path
+          || String.starts_with ~prefix:"/viewlib/" path
+        then [ "signed_link" ]
+        else if
+          List.exists
+            (fun (m, p) -> Http_method.equal m meth && p = path)
+            Auth.session_token_only_routes
+        then [ "session_token_only" ]
+        else if
+          List.exists
+            (fun (m, p) -> Http_method.equal m meth && p = path)
+            Auth.session_token_routes
+        then [ "owner_or_session_token" ]
+        else [ "owner"; "owner_browser" ]
+      in
+      let name = Auth.class_name (Route.auth r) in
+      if not (List.mem name expected) then
+        Alcotest.failf "%s: class %s, admission says %s" (Route.id r) name
+          (String.concat "|" expected);
+      (* and the route is the one lookup finds for its own sample path *)
+      match Route_registry.lookup meth path with
+      | Route_registry.Found _ ->
+          (* the route itself, or one registered earlier that shadows the
+             sample path (a literal before a variable) *)
+          ()
+      | Route_registry.Wrong_method _ | Route_registry.No_route ->
+          Alcotest.failf "%s not found for %s" (Route.id r) path)
+    Route_registry.all;
+  List.iter
+    (fun p ->
+      Alcotest.(check bool)
+        (p ^ " is a public route") true
+        (match Route_registry.lookup Http_method.Get p with
+        | Route_registry.Found (Route.Route r) ->
+            Auth.class_name (Route.auth r) = "public"
+        | Route_registry.Wrong_method _ | Route_registry.No_route -> false))
+    Auth.public_paths
+
+let test_lookup_order_and_head () =
+  let id meth path =
+    match Route_registry.lookup meth path with
+    | Route_registry.Found (Route.Route r) -> Route.id r
+    | Route_registry.Wrong_method ms ->
+        "405 " ^ String.concat "," (List.map Http_method.to_string ms)
+    | Route_registry.No_route -> "404"
+  in
+  Alcotest.(check string)
+    "@self before {name}" "GET /api/board/@self"
+    (id Http_method.Get "/api/board/@self");
+  Alcotest.(check string)
+    "HEAD on a GET route" "GET /api/board/@self"
+    (id Http_method.Head "/api/board/@self");
+  Alcotest.(check string)
+    "board by name" "GET /api/board/{name}"
+    (id Http_method.Get "/api/board/alpha");
+  Alcotest.(check bool)
+    "pi-wakes refuses HEAD" true
+    (String.starts_with ~prefix:"405"
+       (id Http_method.Head "/api/agent-mail/@self/pi-wakes"));
+  Alcotest.(check string) "unknown" "404" (id Http_method.Get "/nothing");
+  Alcotest.(check string)
+    "static" "GET /static"
+    (id Http_method.Get "/static/app.js");
+  Alcotest.(check string)
+    "view tail may be empty" "GET /view/{tail:.*}"
+    (id Http_method.Get "/view/");
+  Alcotest.(check string)
+    "viewlib monaco needs a tail" "GET /viewlib/{name}"
+    (id Http_method.Get "/viewlib/monaco")
+
+(* ---------------------------------------------------------------- dispatch *)
+
+let test_dispatch () =
+  let bind_all =
+    List.map
+      (fun (Route.Route r) -> Dispatch.Bind (r, fun _ -> Route.id r))
+      Route_registry.all
+  in
+  let table =
+    match Dispatch.table bind_all with
+    | Ok t -> t
+    | Error _ -> Alcotest.fail "complete table"
+  in
+  (match Dispatch.table (List.tl bind_all) with
+  | Error (`Unbound [ _ ]) -> ()
+  | Ok _ | Error _ -> Alcotest.fail "a missing binding must refuse the table");
+  (match Dispatch.table (List.hd bind_all :: bind_all) with
+  | Error (`Bound_twice [ _ ]) -> ()
+  | Ok _ | Error _ -> Alcotest.fail "a duplicate binding must refuse the table");
+  let run evidence ?meth target headers =
+    Result.bind
+      (admit_double evidence ?meth target headers)
+      (Dispatch.dispatch table)
+  in
+  let bearer = Some Auth.Machine_bearer in
+  Alcotest.(check bool)
+    "owner route" true
+    (run bearer "/api/sessions" [] = Ok "GET /api/sessions");
+  Alcotest.(check bool)
+    "owner_browser route refuses a bearer" true
+    (run bearer "/api/config" [] = Error Refusal.Unauthorized);
+  Alcotest.(check bool)
+    "404 after admission" true
+    (run bearer "/api/nothing" [] = Error Refusal.Not_found);
+  Alcotest.(check bool)
+    "401 before routing" true
+    (run None "/api/nothing" [] = Error Refusal.Unauthorized);
+  Alcotest.(check bool)
+    "405" true
+    (match run bearer ~meth:Http_method.Delete "/api/sessions" [] with
+    | Error (Refusal.Method_not_allowed _) -> true
+    | Ok _ | Error _ -> false);
+  Alcotest.(check bool)
+    "public page for anyone" true
+    (run None "/login" [] = Ok "GET /login")
+
+(* A handler typed for the owner cannot be bound to an agent route; this does
+   not compile (kept as documentation, checked by the type checker when
+   uncommented):
+   let _ = Dispatch.Bind (Route_registry.get_api_board_self, fun (_ : Auth.owner Auth.request) -> ()) *)
+
+let () =
+  Random.self_init ();
+  Alcotest.run "server_auth"
+    [
+      ( "python vectors",
+        [
+          Alcotest.test_case "cookie values" `Quick test_cookie_values;
+          Alcotest.test_case "generation parse" `Quick test_generation_parse;
+          Alcotest.test_case "session tokens" `Quick test_session_tokens;
+          Alcotest.test_case "secret_matches" `Quick test_secret_matches;
+          Alcotest.test_case "view capabilities" `Quick test_view_capabilities;
+          Alcotest.test_case "cookie header fuzz" `Quick test_cookie_header_fuzz;
+          Alcotest.test_case "auth_mw admission" `Quick
+            test_admission_differential;
+        ] );
+      ( "owner",
+        [
+          Alcotest.test_case "logout-all" `Quick test_logout_all_revokes;
+          Alcotest.test_case "owner_browser class" `Quick
+            test_owner_browser_class;
+          Alcotest.test_case "session list unavailable" `Quick
+            test_session_list_unavailable;
+        ] );
+      ( "registry",
+        [
+          Alcotest.test_case "matches server.py" `Quick
+            test_registry_matches_server_py;
+          Alcotest.test_case "agrees with admission" `Quick
+            test_registry_agrees_with_admission;
+          Alcotest.test_case "lookup" `Quick test_lookup_order_and_head;
+          Alcotest.test_case "dispatch" `Quick test_dispatch;
+        ] );
+    ]
