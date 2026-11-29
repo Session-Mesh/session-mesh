@@ -144,7 +144,7 @@ let merged_settings install fs value =
                 | None -> None
                 | Some hooks -> (
                     match member event hooks with
-                    | None -> Some (set event (J.List additions) hooks)
+                    | None | Some J.Null -> Some (set event (J.List additions) hooks)
                     | Some (J.List existing) -> Some (set event (J.List (existing @ additions)) hooks)
                     | Some _ -> None))
               (Some hooks) (mesh_hooks install)
