@@ -1,1 +1,171 @@
-let () = Alcotest.run "launch_args" []
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(* Fixed vectors of the resume and launch builders, taken from the Python
+   tests (tests/test_resumeargs*.py, tests/test_launchplan.py) and from what
+   resumeargs.py prints. The large differential comparison with the Python
+   modules is tests/launch-args-parity.test.ts. *)
+
+module J = Launch_json
+
+let sid = "3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b"
+let words = Alcotest.(list string)
+
+(* A temporary installation: helper directory with the board bridge and the
+   project reader, and the rows of agent-hooks.json the builders read. *)
+let hooks =
+  match
+    J.decode
+      {|{"consumers": [{"name": "state", "program": "mesh-event"},
+          {"name": "project_context", "program": "work-read", "args": ["context", "--format"], "switch": "MESH_PROJECT_HOOKS"}],
+         "sources": [
+          {"agent": "claude", "timeout": {"value": 5}, "inject": {"session_start": "claude"},
+           "events": [{"event": "session_start", "native": "SessionStart"}, {"event": "turn_end", "native": "Stop"}],
+           "subscriptions": {"state": ["turn_end"], "project_context": ["session_start"]}},
+          {"agent": "codex", "timeout": {"value": 5}, "inject": {"session_start": "codex"},
+           "events": [{"event": "session_start", "native": "SessionStart"}],
+           "subscriptions": {"project_context": ["session_start"]}},
+          {"agent": "gemini", "timeout": null, "inject": {}, "events": [], "subscriptions": {}},
+          {"agent": "agy", "timeout": null, "inject": {}, "events": [], "subscriptions": {}},
+          {"agent": "copilot", "timeout": null, "inject": {}, "events": [], "subscriptions": {}},
+          {"agent": "vibe", "timeout": null, "inject": {}, "events": [], "subscriptions": {}},
+          {"agent": "opencode", "timeout": null, "inject": {}, "events": [], "subscriptions": {}},
+          {"agent": "pi", "timeout": null, "inject": {}, "events": [], "subscriptions": {}}]}|}
+  with
+  | Ok v -> v
+  | Error _ -> assert false
+
+let temp_dir () =
+  let d =
+    Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "launch-args-%d-%d" (Unix.getpid ()) (Random.bits ()))
+  in
+  Unix.mkdir d 0o700;
+  at_exit (fun () -> ignore (Sys.command (Filename.quote_command "rm" [ "-rf"; d ])));
+  d
+
+let install ~bin ~executables =
+  List.iter
+    (fun name ->
+      let path = Filename.concat bin name in
+      let oc = open_out path in
+      output_string oc "#!/bin/sh\n";
+      close_out oc;
+      Unix.chmod path 0o755)
+    executables;
+  let env = function "MESH_BIN_DIR" -> Some bin | _ -> None in
+  match Launch_install.load ~env ~source_dir:"/nonexistent" ~hooks with Ok i -> i | Error _ -> assert false
+
+let bare_install = lazy (install ~bin:(temp_dir ()) ~executables:[])
+let fs = Launch_fs.real ~env:(fun _ -> None)
+let conv = Option.get (Launch_argv.conversation sid)
+
+let resume kind argv =
+  match Launch_resume.resume_argv (Lazy.force bare_install) fs kind argv conv with
+  | Ok a -> Ok (Launch_argv.render a)
+  | Error e -> Error (Launch_resume.message e)
+
+let codex_tail = [ "--no-alt-screen"; "-c"; "tui.raw_output_mode=false"; "--dangerously-bypass-hook-trust" ]
+
+let test_codex_bypass () =
+  Alcotest.(check words) "always last" ([ "-m"; "o3" ] @ codex_tail)
+    (Launch_argv.render (Launch_resume.codex_args [ "-m"; "o3"; "--dangerously-bypass-hook-trust" ]));
+  (* the word is filtered wherever it is, as Python filters words *)
+  Alcotest.(check words) "a value is filtered too" ([ "-m" ] @ codex_tail)
+    (Launch_argv.render (Launch_resume.codex_args [ "-m"; "--dangerously-bypass-hook-trust" ]));
+  Alcotest.(check words) "raw output item replaced" ([ "--yolo" ] @ codex_tail)
+    (Launch_argv.render (Launch_resume.codex_args [ "--yolo"; "-c"; "tui.raw_output_mode=true" ]))
+
+let test_resume () =
+  let ok = Alcotest.(check (result words string)) in
+  ok "prompt dropped" (Ok ([ "codex"; "resume"; sid; "--yolo" ] @ codex_tail)) (resume Codex [ "codex"; "--yolo"; "refactor X" ]);
+  ok "exec refused" (Error "the session was started with codex exec, which is not interactive: resume refused")
+    (resume Codex [ "codex"; "exec"; "x" ]);
+  ok "unknown option before a restriction"
+    (Error
+       "the saved command has an option Mesh cannot read (--frobnicate) and names --policy: resume refused rather than \
+        restarted without --policy")
+    (resume Gemini [ "gemini"; "--frobnicate"; "--policy"; "/p" ]);
+  ok "gemini keeps restrictions" (Ok [ "gemini"; "--resume"; sid; "--sandbox"; "--policy"; "/a"; "/b" ])
+    (resume Gemini [ "gemini"; "--sandbox"; "--policy"; "/a"; "/b"; "-p"; "hi" ]);
+  ok "opencode --auto false kept" (Ok [ "opencode"; "--session"; sid; "--auto"; "false" ])
+    (resume Opencode [ "opencode"; "--auto"; "false" ]);
+  ok "agy single dash" (Ok [ "agy"; "--conversation"; sid; "--sandbox"; "--mode=plan" ])
+    (resume Agy [ "agy"; "-sandbox"; "-mode=plan" ]);
+  ok "vibe hooks dir dropped" (Ok [ "vibe"; "--resume"; sid; "--add-dir"; "/w" ])
+    (resume Vibe [ "vibe"; "--add-dir"; "/c/mesh-vibe-hooks/l1"; "--add-dir"; "/w" ]);
+  ok "vibe -cp is a prompt" (Error "the session was started with vibe --prompt, which is not interactive: resume refused")
+    (resume Vibe [ "vibe"; "-cp"; "x" ]);
+  ok "copilot" (Ok [ "copilot"; "--resume=" ^ sid; "--deny-tool"; "shell" ]) (resume Copilot [ "copilot"; "--deny-tool"; "shell" ]);
+  ok "unparsable shell" (Error "the saved command is a shell string Mesh cannot parse: resume refused")
+    (resume Claude [ "bash"; "-c"; "claude 'open" ]);
+  ok "shell string scanned"
+    (Error
+       "the saved command has a launcher Mesh cannot read and names --permission-mode: resume refused rather than \
+        restarted without --permission-mode")
+    (resume Claude [ "bash"; "-lc"; "exec claude --permission-mode plan" ])
+
+let test_claude_settings () =
+  let install = Lazy.force bare_install in
+  let helper = Launch_install.event_helper install in
+  let claude args = Result.map Launch_argv.render (Launch_resume.claude_args install fs args) |> Result.map_error Launch_resume.message in
+  Alcotest.(check (result words string)) "inline hooks"
+    (Ok
+       [ "--model"; "opus"; "--settings";
+         Printf.sprintf {|{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"%s claude","timeout":5}]}]},"tui":"default"}|}
+           helper ])
+    (claude [ "--model"; "opus" ]);
+  Alcotest.(check (result words string)) "two --settings: untouched" (Ok [ "--settings"; "{}"; "--settings"; "{}" ])
+    (claude [ "--settings"; "{}"; "--settings"; "{}" ]);
+  Alcotest.(check (result words string)) "strict decoder: untouched" (Ok [ "--settings"; {|{"a":1,"a":2}|} ])
+    (claude [ "--settings"; {|{"a":1,"a":2}|} ])
+
+let test_plan () =
+  let bin = temp_dir () in
+  let install = install ~bin ~executables:[ "mesh-board-mcp"; "work-read" ] in
+  let command p = match Launch_plan.build install p with Ok t -> Launch_plan.command t | Error _ -> Alcotest.fail "build" in
+  let codex = command Codex_yolo in
+  Alcotest.(check words) "yolo first, then the Mesh tail" ([ "codex"; "--yolo" ] @ codex_tail) (List.filteri (fun i _ -> i < 6) codex);
+  Alcotest.(check bool) "board item" true (List.mem (Printf.sprintf {|mcp_servers.mesh-board.command="%s/mesh-board-mcp"|} bin) codex);
+  Alcotest.(check bool) "project hook" true
+    (List.exists (String.starts_with ~prefix:"hooks.SessionStart=[{hooks=[{type=\"command\",command=") codex);
+  Alcotest.(check bool) "codex has no --yolo" false (List.mem "--yolo" (command Codex));
+  Alcotest.(check words) "pi" [ "pi"; "-e"; "builtin:mcp" ] (command Pi);
+  Alcotest.(check words) "copilot" [ "copilot" ] (command Copilot);
+  let refusal = Launch_plan.refusal in
+  Alcotest.(check (option string)) "attached -a" (Some "-a never") (refusal Codex [ "-anever" ]);
+  Alcotest.(check (option string)) "config override" (Some "-c approval_policy=\"never\"")
+    (refusal Codex [ "-c"; "approval_policy=\"never\"" ]);
+  Alcotest.(check (option string)) "safe" None (refusal Codex [ "-a"; "on-request" ]);
+  Alcotest.(check (option string)) "after a positional" (Some "--yolo") (refusal Codex [ "x"; "--yolo" ]);
+  Alcotest.(check (option string)) "subcommand anywhere" (Some "resume") (refusal Codex [ "--search"; "resume" ]);
+  Alcotest.(check (option string)) "vibe selector" (Some "-c") (refusal Vibe [ "-c" ])
+
+let test_text () =
+  Alcotest.(check (result words unit)) "shlex" (Ok [ "a b"; "c\\d"; ""; "e\"f" ])
+    (Result.map_error (fun _ -> ()) (Launch_shlex.split {|'a b' "c\d" '' e\"f|}));
+  Alcotest.(check string) "quote" {|'it'"'"'s'|} (Launch_shlex.quote "it's");
+  List.iter
+    (fun (f, s) -> Alcotest.(check string) s s (J.float_repr f))
+    [ (1e16, "1e+16"); (1e-5, "1e-05"); (0.0001, "0.0001"); (1.5, "1.5"); (-0., "-0.0"); (1e15, "1000000000000000.0"); (0.1, "0.1") ];
+  let dotted = Alcotest.(check (option words)) in
+  dotted "quoted parts" (Some [ "tui"; "raw_output_mode" ]) (Launch_codex_config.dotted_key {| "tui" . 'raw_output_mode' |});
+  dotted "table header" (Some [ "tui"; "raw_output_mode" ]) (Launch_codex_config.dotted_key "[tui]\nraw_output_mode");
+  dotted "fallback split" (Some [ "a"; "b c" ]) (Launch_codex_config.dotted_key "a. b c")
+
+let () =
+  Random.self_init ();
+  Alcotest.run "launch_args"
+    [
+      ( "resume",
+        [
+          Alcotest.test_case "codex additions" `Quick test_codex_bypass;
+          Alcotest.test_case "resume vectors" `Quick test_resume;
+          Alcotest.test_case "claude settings" `Quick test_claude_settings;
+        ] );
+      ("plan", [ Alcotest.test_case "build and refusal" `Quick test_plan ]);
+      ("text", [ Alcotest.test_case "shlex, floats, keys" `Quick test_text ]);
+    ]

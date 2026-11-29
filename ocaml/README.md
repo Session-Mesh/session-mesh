@@ -124,6 +124,17 @@ the test checks the OCaml against them. `test/header_limit_test.ml` shows that
 
 The state is `agent-mail.json` (version 4, same file and same BSD `flock` as Python). Python removed at: G4 cutover. Until then Python is the only writer; at the cutover the OCaml front server becomes the only one, and `agentmail.py`, `agentwake.py` and `piwake.py` are deleted in the same change (never both writing). Its tests run with `dune runtest agent_mail`; the vectors in `agent_mail/test/vectors` are also run through the Python modules by `tests/agent-mail-vectors.test.ts`, which records their results (`UPDATE_VECTORS=1`).
 
+## Library: launch
+
+`launch/` is a library only (`mesh_launch`, no program): the command lines Mesh builds to start and
+resume agents (`resumeargs.py`, `launchplan.py`), the launch settings and agent options files
+(`launchsettings.py`), and the parts of `agentcap.py` and `agentmcp.py` they read (entry points, the
+Codex `-c` reading with a `tomllib`-compatible TOML parser, the installation's helpers and hook
+table). The Python modules stay in use by the web server until the OCaml front server takes over the
+routes that call them; until then the two must change together. `tests/launch-args-parity.test.ts`
+and `tests/launch-settings-parity.test.ts` run both on the same generated cases and compare the
+results byte for byte; the unit tests run with `dune runtest launch`.
+
 ## Generic libraries
 
 `generic/` holds small libraries that know nothing of sessions or agents. They have no program
