@@ -846,6 +846,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
   const uncertainCarry = scenario === "lost carry reply" || malformedCarryReply;
   const checkpointTargetExited = scenario === "checkpoint target exited";
   const checkpointFailure = scenario === "checkpoint write refusal" || checkpointTargetExited;
+  const observeCheckpointOrder = scenario === "round trip";
   const staleCheckpoint = scenario === "stale checkpoint";
   const missingProfileLock = scenario === "missing profile lock";
   const lostSourceRoute = scenario === "lost source route";
@@ -883,7 +884,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       fs.writeFileSync(shell, "#!/bin/sh\nexec /bin/bash --noprofile --norc \"$@\"\n", {mode: 0o700});
       where.env.SHELL = shell;
       where.env.PATH = bin + ":/usr/bin:/bin";
-      if (missingProfileLock || uncertainCarry || checkpointFailure || replacedTargetStore || lostSourceRoute || busyDuringTransfer || foreignReporter || unverifiedResume || wrongSourceProfile) {
+      if (observeCheckpointOrder || missingProfileLock || uncertainCarry || checkpointFailure || replacedTargetStore || lostSourceRoute || busyDuringTransfer || foreignReporter || unverifiedResume || wrongSourceProfile) {
         const helper = path.join(bin, "mesh-platform-fixture");
         const native = "'" + platform.replaceAll("'", "'\\''") + "'";
         const checkpoint = "'" + path.join(where.confDir, "opencode-lineage").replaceAll("'", "'\\''") + "'";
@@ -917,7 +918,17 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           "socket.once('end', () => console.log(JSON.stringify({response})));",
         ].join("\n"), {mode: 0o600});
         const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
-        const fault = foreignReporter ? [
+        const fault = observeCheckpointOrder ? [
+          'if [ "$1" = accounts ] && [ "$2" = opencode-checkpoint ]; then',
+          '  payload=$(cat)',
+          '  case "$payload" in',
+          '    *\'"from_profile": "source"\'*)',
+          `      : > ${shellQuote(path.join(where.home, "checkpoint-pending"))}`,
+          `      while [ ! -f ${shellQuote(path.join(where.home, "checkpoint-continue"))} ]; do sleep 0.05; done ;;`,
+          '  esac',
+          `  printf '%s' "$payload" | ${native} "$@"`,
+          '  exit "$?"',
+        ] : foreignReporter ? [
           'if [ "$1" = accounts ] && [ "$2" = exec-opencode-profile ] && [ -n "$MESH_OPENCODE_RESUME_SOCKET" ]; then',
           `  ${shellQuote(process.execPath)} ${shellQuote(probe)} >> ${shellQuote(path.join(where.home, "resume-peer-probe.log"))} || exit "$?"`,
         ] : staleResumeOperation ? [
@@ -1097,6 +1108,18 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           const accepted = await response;
           assert.equal(accepted.status(), 202, await accepted.text());
           const {request: receipt} = await accepted.json();
+          if (observeCheckpointOrder && account === "target") {
+            try {
+              await waitFor("lineage checkpoint is about to be written", 5000,
+                () => fs.existsSync(path.join(mesh.home, "checkpoint-pending")));
+              const [fenced] = await ptyRequest(socket, {op: "list_bound"}) as {created: number}[];
+              const attachment = await ptyRequest(socket, {op: "attach_if", name: "oc-switch",
+                created: fenced.created, size: "claim"}) as {ok: boolean; outcome?: string};
+              assert.deepEqual([attachment.ok, attachment.outcome], [false, "switch_input_fenced"]);
+            } finally {
+              fs.writeFileSync(path.join(mesh.home, "checkpoint-continue"), "");
+            }
+          }
           const repair = checkpointFailure && account === "target";
           const returnsWithoutVerifiedTarget = occupied || uncertainCarry || staleCheckpoint || replacedTargetStore
             || busyDuringTransfer || unverifiedResume;
