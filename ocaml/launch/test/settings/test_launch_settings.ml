@@ -411,9 +411,21 @@ let test_symlink_loop () =
     "home" looped
     (message
        (S.parse ~home:loop (json (settings_text home [ "a" ] [ "pi" ] "1"))));
+  (* Python 3.12 resolves these, 3.13+ refuses them (ENOTDIR): refused. *)
+  Unix.symlink "file.txt" (Filename.concat home "flink");
+  Unix.symlink "file.txt/" (Filename.concat home "fslash");
+  Unix.symlink "file.txt/." (Filename.concat home "fdot");
+  List.iter
+    (fun root ->
+      Alcotest.(check string)
+        ("not a directory then more: " ^ root)
+        "workspace root is unavailable"
+        (message (parse (settings_text home [ root ] [ "pi" ] "1"))))
+    [ "file.txt/.."; "file.txt/../a"; "flink/.."; "a/../file.txt/.." ];
   Alcotest.(check string)
-    "file then dotdot is the home" "ok"
-    (message (parse (settings_text home [ "file.txt/.." ] [ "pi" ] "1")));
+    "a link to a file is a file"
+    "workspace root is outside the Mesh home perimeter"
+    (message (parse (settings_text home [ "flink" ] [ "pi" ] "1")));
   let validate ?(deny = []) roots =
     S.validate_update ~home ~deny ~agents:(J.List [ J.String "pi" ])
       ~roots:
@@ -437,6 +449,35 @@ let test_symlink_loop () =
   Alcotest.(check string)
     "deny resolved past the loop" "ok"
     (message (validate ~deny:[ loop ^ "/../secret" ] [ "a" ]));
+  (* home/loop/../alias: home/alias for 3.12, home/a for 3.13+: both
+     protected. *)
+  List.iter
+    (fun root ->
+      Alcotest.(check string)
+        ("deny past a loop then dotdot: " ^ root)
+        (Filename.concat home root
+       ^ ": this folder holds credentials or Mesh's own configuration and \
+          cannot be a work folder")
+        (message (validate ~deny:[ loop ^ "/../alias" ] [ root ])))
+    [ "a"; "alias" ];
+  (match S.deny_places [ loop ^ "/../alias" ] with
+  | Ok places ->
+      Alcotest.(check bool)
+        "3.12 form" true
+        (S.protected (Filename.concat home "x")
+           (Filename.concat home "alias/y")
+           places);
+      Alcotest.(check bool)
+        "3.13+ form" true
+        (S.protected (Filename.concat home "x")
+           (Filename.concat home "a/y")
+           places);
+      Alcotest.(check bool)
+        "elsewhere" false
+        (S.protected (Filename.concat home "x")
+           (Filename.concat home "secret")
+           places)
+  | Error e -> Alcotest.fail (S.message e));
   let file = Filename.concat t "launch.json" in
   write file (settings_text home [ "a" ] [ "claude" ] "1");
   let env name = if name = S.env_name then Some file else None in
@@ -445,6 +486,15 @@ let test_symlink_loop () =
       Alcotest.(check string)
         "allows" looped
         (message (S.allows_cwd settings (loop ^ "/x")));
+      let a = Filename.concat home "a" in
+      write (Filename.concat a "f") "";
+      Unix.symlink "f/" (Filename.concat a "fslash");
+      List.iter
+        (fun (cwd, expected) ->
+          Alcotest.(check bool)
+            ("allows " ^ cwd) true
+            (S.allows_cwd settings (Filename.concat a cwd) = Ok expected))
+        [ ("f", true); ("f/..", false); ("fslash", false); ("f/x", false) ];
       Alcotest.(check bool)
         "unconfigured never resolves" true
         (S.allows_cwd S.unconfigured loop = Ok true)

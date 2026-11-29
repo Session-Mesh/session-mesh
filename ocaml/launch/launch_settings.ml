@@ -425,12 +425,72 @@ let realpath ~strict filename =
   | exception Nul -> Error "embedded null byte"
   | exception Too_deep -> Error "maximum recursion depth exceeded"
 
+(* posixpath.realpath of Python 3.13 and later, iterative. It differs from
+   3.12's in two ways: strict, a component that is not a directory and is
+   followed by any part (even [..], an empty part or [.], also from a symbolic
+   link's target) is ENOTDIR; not strict, a loop leaves the path at the link
+   and the parts after it are still resolved ([loop/../alias] is [a]). *)
+let realpath13 ~strict filename =
+  if String.contains filename '\000' then raise Nul;
+  let parts l = List.map (fun p -> `Part p) (String.split_on_char '/' l) in
+  let rest = ref (parts filename) in
+  let count = ref (List.length !rest) in
+  let path =
+    ref (if String.starts_with ~prefix:"/" filename then "/" else Sys.getcwd ())
+  in
+  let seen = Hashtbl.create 8 in
+  while !count > 0 do
+    match !rest with
+    | [] -> count := 0
+    | `Resolved link :: tl ->
+        rest := tl;
+        Hashtbl.replace seen link (Some !path)
+    | `Part name :: tl -> (
+        rest := tl;
+        decr count;
+        if name = "" || name = "." then ()
+        else if name = ".." then
+          path :=
+            match String.rindex_opt !path '/' with
+            | None | Some 0 -> "/"
+            | Some i -> String.sub !path 0 i
+        else
+          let newpath =
+            if !path = "/" then "/" ^ name else !path ^ "/" ^ name
+          in
+          match Unix.lstat newpath with
+          | exception Unix.Unix_error (e, _, _) ->
+              if strict then raise (Os (e, newpath)) else path := newpath
+          | st when st.Unix.st_kind <> Unix.S_LNK ->
+              if strict && !count > 0 && st.Unix.st_kind <> Unix.S_DIR then
+                raise (Os (Unix.ENOTDIR, newpath));
+              path := newpath
+          | _ -> (
+              match Hashtbl.find_opt seen newpath with
+              | Some (Some cached) -> path := cached
+              | Some None ->
+                  if strict then raise (Os (Unix.ELOOP, newpath))
+                  else path := newpath
+              | None -> (
+                  match Unix.readlink newpath with
+                  | exception Unix.Unix_error (e, _, _) ->
+                      if strict then raise (Os (e, newpath))
+                      else path := newpath
+                  | target ->
+                      if String.starts_with ~prefix:"/" target then path := "/";
+                      Hashtbl.replace seen newpath None;
+                      let target = parts target in
+                      rest := target @ (`Resolved newpath :: !rest);
+                      count := !count + List.length target)))
+  done;
+  !path
+
 (* [Runtime]: a RuntimeError, which launchsettings.py never catches. *)
 type resolve_error = Resolve_os of string | Resolve_nul | Runtime of error
 
 (* Path(s).resolve(strict=...) of Python 3.12: a loop is a RuntimeError, also
    when not strict (the stat of the result). *)
-let resolve ~strict s =
+let resolve312 ~strict s =
   match realpath_os ~strict (pathlib s) with
   | exception Os (Unix.ELOOP, name) -> Error (Runtime (Symlink_loop name))
   | exception Too_deep -> Error (Runtime Symlinks_too_deep)
@@ -444,6 +504,30 @@ let resolve ~strict s =
         | exception Unix.Unix_error (Unix.ELOOP, _, _) ->
             Error (Runtime (Symlink_loop p))
         | _ | (exception Unix.Unix_error _) -> Ok p)
+
+(* Path(s).resolve(strict=...) of Python 3.13 and later (no RuntimeError). *)
+let resolve13 ~strict s =
+  match realpath13 ~strict (pathlib s) with
+  | p -> Ok (pathlib p)
+  | exception Os (e, name) -> Error (Resolve_os (unix_message e name))
+  | exception Nul -> Error Resolve_nul
+
+(* Strict: where 3.12 and 3.13+ differ, the stricter outcome. 3.12 first, so
+   that its errors (a loop is a RuntimeError) stay as they are; then a path
+   3.13+ refuses (a non-directory followed by [..]) is refused too, and one
+   both resolve differently, which no case is known to give, is refused. *)
+let resolve s =
+  match resolve312 ~strict:true s with
+  | Error _ as e -> e
+  | Ok p -> (
+      match resolve13 ~strict:true s with
+      | Error _ as e -> e
+      | Ok p' when p' = p -> Ok p
+      | Ok p' ->
+          Error
+            (Resolve_os
+               (Printf.sprintf "%s resolves to %s or %s by Python version"
+                  (python_repr s) (python_repr p) (python_repr p'))))
 
 let inside path parent =
   path = parent
@@ -491,7 +575,7 @@ let source = function Unconfigured -> None | Configured c -> c.source
 let roots_of = roots
 
 let resolved_home home =
-  match resolve ~strict:true home with
+  match resolve home with
   | Ok h -> Ok h
   | Error (Runtime e) -> Error e
   | Error (Resolve_os m) -> Error (Os_error m)
@@ -506,7 +590,7 @@ let check_root value ~home =
       if not (String.starts_with ~prefix:"/" path) then
         Error (`Root Root_not_absolute)
       else
-        match resolve ~strict:true path with
+        match resolve path with
         | Error (Runtime e) -> Error (`Runtime e)
         | Error (Resolve_os _ | Resolve_nul) -> Error (`Root Root_unavailable)
         | Ok resolved when decode_utf8 resolved = None ->
@@ -653,7 +737,7 @@ let allows_cwd t cwd =
   match t with
   | Unconfigured -> Ok true
   | Configured c -> (
-      match resolve ~strict:true cwd with
+      match resolve cwd with
       | Error (Runtime e) -> Error e
       | Error (Resolve_os _ | Resolve_nul) -> Ok false
       | Ok candidate ->
@@ -677,16 +761,32 @@ let doctor t =
 
 type places = (string * string) list
 
+(* Each entry resolved as Python 3.12 does (its loop errors kept), and also as
+   3.13+ does when that differs ([loop/../alias]: [alias] for 3.12, [a] for
+   3.13+): both are protected. *)
 let deny_places deny =
-  map_result
-    (fun entry ->
-      let entry = pathlib entry in
-      match resolve ~strict:false entry with
-      | Ok resolved -> Ok (abspath entry, resolved)
-      | Error (Runtime e) -> Error e
-      | Error (Resolve_os m) -> Error (Os_error m)
-      | Error Resolve_nul -> Error (Os_error "embedded null byte"))
-    deny
+  let os_error = function
+    | Runtime e -> e
+    | Resolve_os m -> Os_error m
+    | Resolve_nul -> Os_error "embedded null byte"
+  in
+  let* places =
+    map_result
+      (fun entry ->
+        let entry = pathlib entry in
+        let* resolved =
+          Result.map_error os_error (resolve312 ~strict:false entry)
+        in
+        let* later =
+          Result.map_error os_error (resolve13 ~strict:false entry)
+        in
+        let typed = abspath entry in
+        Ok
+          (if later = resolved then [ (typed, resolved) ]
+           else [ (typed, resolved); (typed, later) ]))
+      deny
+  in
+  Ok (List.concat places)
 
 let protected root resolved places =
   let typed = abspath root in

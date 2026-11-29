@@ -9,15 +9,18 @@
 // (MESH_REQUIRE_LAUNCH_PROBES=1 makes that a failure).
 //
 // The port follows Python 3.12, the interpreter Mesh is released and tested with (MESH_PYTHON picks the one run
-// here, python3 by default). Under 3.12 every case is compared byte for byte. Under a later Python, four classes
-// of case are version-dependent, tagged from their inputs, and only the safety property is asserted for them:
+// here, python3 by default), and takes the stricter outcome where 3.12 and 3.13+ resolve paths differently. Two
+// classes of case are tagged from their inputs and, under any Python, asserted only as "the port is at least as
+// strict as this Python" (a refusal, writing nothing, or false):
+// - a protected place with a loop then .. (home/loop/../alias): 3.12 keeps what follows the loop unresolved
+//   (home/alias), 3.13+ resolves it (home/a); the port protects both, so it may refuse a folder either accepts;
+// - a non-directory followed by .. (home/file.txt/..): 3.12 resolves it lexically, 3.13+ refuses it; the port
+//   refuses it as 3.13+ does (an unavailable root, or false), so it may refuse what 3.12 accepts.
+// Every other case is compared byte for byte under 3.12. Under a later Python, two more classes are
+// version-dependent, and only the safety property is asserted for them:
 // - a symbolic link loop: 3.12 raises RuntimeError, which the module lets through, and the port refuses alike
 //   (type "runtime"); 3.13+ refuses with OSError, or resolves a protected place without error. The port must
 //   give the runtime refusal, or exactly Python's result, never anything else;
-// - a protected place with a loop then .. (home/loop/../alias): 3.12 keeps what follows the loop unresolved
-//   (home/alias), 3.13+ resolves it (home/a); the port does as 3.12, so it may accept a folder 3.13+ protects;
-// - a non-directory followed by .. (home/file.txt/..): 3.12 resolves it lexically, 3.13+ refuses it; the port
-//   accepts it as 3.12 does, so Python must have refused it as an unavailable root (or answered false);
 // - code points assigned in Unicode 15.1 and 16.0: unassigned (hidden, escaped) for 3.12 and the port; the port
 //   must then refuse a folder Python accepts, never the reverse, and escape what Python prints.
 //
@@ -347,6 +350,7 @@ for (const c of cases) {
   const text = JSON.stringify(c) + (c.setup ?? []).map(f => Buffer.from(f.hex ?? '', 'hex').toString()).join('');
   if (text.includes('/loop')) c.loop = true;
   if (text.includes('file.txt/..') || text.includes('file.txt/x/..')) c.notDir = true;
+  if ((c.deny as string[] | undefined)?.some(d => d.includes('/loop/..'))) c.loopThenUp = true;
 }
 
 function setup(): void {
@@ -383,23 +387,29 @@ function run(command: string, args: string[]): {out: string[]; files: string[]} 
 
 type Outcome = {ok?: unknown; error?: {type: string; message?: string}};
 
+// Under any Python, why a case where the port takes the stricter outcome of 3.12 and 3.13+ may differ: the port is
+// at least as strict as this Python (it refuses, writing nothing, or answers false where Python did not), or null.
+function atLeastAsStrict(c: Case, python: Outcome, ocaml: Outcome, untouched: boolean): string | null {
+  // file.txt/..: refused by the port as by 3.13+, resolved by 3.12.
+  if (c.notDir && c.op === 'allows' && Array.isArray(python.ok) && Array.isArray(ocaml.ok)
+      && python.ok.length === ocaml.ok.length && ocaml.ok.every((v, k) => v === python.ok[k] || v === false))
+    return 'notDir';
+  if (c.notDir && ocaml.error?.type === 'invalid' && /workspace root is unavailable$/.test(ocaml.error.message ?? '')
+      && untouched)
+    return 'notDir';
+  // A protected place past a loop then .. (home/loop/../alias): the port protects home/alias (3.12) and home/a
+  // (3.13+).
+  if (c.loopThenUp && ocaml.error?.type === 'invalid' && /cannot be a work folder$/.test(ocaml.error.message ?? '')
+      && untouched)
+    return 'loopThenUp';
+  return null;
+}
+
 // Under a Python other than 3.12, why a tagged case may differ, or null when the difference is not allowed.
 function versionDependent(c: Case, python: Outcome, ocaml: Outcome, untouched: boolean): string | null {
   // A loop: the port refuses as 3.12 does, writing nothing, whatever the later Python did.
   if (c.loop && ocaml.error?.type === 'runtime' && /^Symlink loop from '/.test(ocaml.error.message ?? '') && untouched)
     return 'loop';
-  // A protected place past a loop then .. (home/loop/../alias): 3.12 leaves it unresolved (home/alias), the later
-  // Python resolves it (home/a) and protects more: the port goes on, to an acceptance or another refusal.
-  if (c.loop && (c.deny as string[] | undefined)?.some(d => d.includes('/loop/..'))
-      && /cannot be a work folder$/.test(python.error?.message ?? '')
-      && (ocaml.ok !== undefined || ocaml.error?.type === 'invalid'))
-    return 'loopThenUp';
-  // file.txt/..: accepted by the port as by 3.12, refused by the later Python.
-  if (c.notDir && ((/workspace root is unavailable$/.test(python.error?.message ?? '')
-        && (ocaml.ok !== undefined || ocaml.error?.type === 'invalid'))
-      || (c.op === 'allows' && Array.isArray(python.ok) && Array.isArray(ocaml.ok)
-        && python.ok.length === ocaml.ok.length && python.ok.every((v, k) => v === ocaml.ok[k] || v === false))))
-    return 'notDir';
   // Unicode 15.1/16.0: the port refuses the folder Python accepts, and escapes what Python prints.
   if (c.unicode && c.op === 'plain_folder' && python.ok === true && ocaml.ok === false) return 'unicode';
   if (c.unicode && c.op === 'repr' && typeof ocaml.ok === 'string'
@@ -446,9 +456,11 @@ test('launchsettings.py and its OCaml port agree on every generated case', {skip
       compared++;
       continue;
     }
-    if (!exact && ocaml.out[i] !== python.out[i] && (c.loop || c.notDir || c.unicode)) {
-      const why = versionDependent(c, JSON.parse(python.out[i]) as Outcome, JSON.parse(ocaml.out[i]) as Outcome,
-        ocaml.files[i] === initial[i]);
+    if (ocaml.out[i] !== python.out[i] && (c.notDir || c.loopThenUp || (!exact && (c.loop || c.unicode)))) {
+      const py = JSON.parse(python.out[i]) as Outcome;
+      const oc = JSON.parse(ocaml.out[i]) as Outcome;
+      const untouched = ocaml.files[i] === initial[i];
+      const why = atLeastAsStrict(c, py, oc, untouched) ?? (exact ? null : versionDependent(c, py, oc, untouched));
       assert.ok(why, `${where}\nnot an allowed version difference:\nPython ${python.out[i]}\nOCaml  ${ocaml.out[i]}`);
       relaxed[why]++;
       continue;
@@ -466,11 +478,20 @@ test('launchsettings.py and its OCaml port agree on every generated case', {skip
   const relaxedTotal = Object.values(relaxed).reduce((a, b) => a + b, 0);
   assert.ok(compared > 8000 && compared + relaxedTotal > 9000 && strict > 50,
     `${compared} compared, ${relaxedTotal} relaxed, ${strict} strict`);
-  // The relaxed classes are not vacuous: under 3.12 the loops are refused as RuntimeError, elsewhere each class
-  // was met.
+  // The relaxed classes are not vacuous: under 3.12 the loops are refused as RuntimeError and the port was stricter
+  // than 3.12 on both stricter classes; elsewhere the loop and Unicode classes were met, and this Python refused
+  // or protected at least one case of each stricter class.
   const runtime = cases.filter((c, i) => !c.strict && python.out[i].includes('"type":"runtime"')).length;
-  if (exact) assert.ok(runtime > 100, `${runtime} loops refused as RuntimeError`);
-  else assert.ok(relaxed.loop > 100 && relaxed.loopThenUp > 0 && relaxed.notDir > 0 && relaxed.unicode > 50, JSON.stringify(relaxed));
+  if (exact) {
+    assert.ok(runtime > 100, `${runtime} loops refused as RuntimeError`);
+    assert.ok(relaxed.loopThenUp > 0 && relaxed.notDir > 0, JSON.stringify(relaxed));
+  } else {
+    assert.ok(relaxed.loop > 100 && relaxed.unicode > 50, JSON.stringify(relaxed));
+    const met = (tag: 'notDir' | 'loopThenUp', refusal: RegExp): number =>
+      cases.filter((c, i) => c[tag] && !c.strict && refusal.test(python.out[i])).length;
+    assert.ok(met('notDir', /workspace root is unavailable"/) > 0 && met('loopThenUp', /cannot be a work folder"/) > 0,
+      'the stricter classes were met');
+  }
   const hidden = JSON.parse(python.out[last]).ok as number[];
   assert.ok(hidden.length > 800_000 && hidden.includes(0x20c1) && !hidden.includes(0xe9), 'the exhaustive category table ran');
   const ops = new Set(cases.map(c => c.op));
