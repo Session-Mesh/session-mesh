@@ -16,7 +16,7 @@ import {test} from 'node:test';
 import {stripVTControlCharacters} from 'node:util';
 import {chromium} from 'playwright-core';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
-import {runServer, startMesh} from './mesh-server-lib.ts';
+import {startMesh} from './mesh-server-lib.ts';
 import {startTestPtyhost} from './helpers/managed-test-ptyhost.ts';
 import {attach, request as ptyRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {startFakeProvider} from './helpers/fake-openai-provider.ts';
@@ -893,6 +893,30 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       fs.writeFileSync(shell, "#!/bin/sh\nexec /bin/bash --noprofile --norc \"$@\"\n", {mode: 0o700});
       where.env.SHELL = shell;
       where.env.PATH = bin + ":/usr/bin:/bin";
+      if (lostReply || checkpointFailure) {
+        // Complete the real transfer before simulating either failure.
+        const helper = path.join(bin, "mesh-platform-fixture");
+        const native = "'" + platform.replaceAll("'", "'\\''") + "'";
+        const checkpoint = "'" + path.join(where.confDir, "opencode-lineage").replaceAll("'", "'\\''") + "'";
+        const afterCarry = lostReply ? [
+          `  ${native} "$@" >/dev/null || exit "$?"`,
+          '  printf \'%s\\n\' \'{"code":"helper-unavailable","error":"fixture lost reply"}\'',
+          "  exit 1",
+        ] : [
+          `  ${native} "$@" || exit "$?"`,
+          `  if [ ! -e ${checkpoint} ]; then : > ${checkpoint} || exit "$?"; fi`,
+          "  exit 0",
+        ];
+        fs.writeFileSync(helper, [
+          "#!/bin/sh",
+          'if [ "$1" = accounts ] && [ "$2" = carry-opencode ]; then',
+          ...afterCarry,
+          "fi",
+          `exec ${native} "$@"`,
+          "",
+        ].join("\n"), {mode: 0o700});
+        where.env.MESH_MESH_PLATFORM_CMD = helper;
+      }
       const profiles = ["source", "target"].map(id => {
         const roots = Object.fromEntries(["config", "data", "state", "cache"].map(role => {
           const directory = path.join(where.home, id, role);
@@ -912,31 +936,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
       fs.writeFileSync(path.join(where.confDir, "backend-profiles.json"),
         JSON.stringify({version: 1, profiles}), {mode: 0o600});
-    }, {runServer: (where, source, owns) => runServer(where, source, owns, ["-c",
-      "import server\n" +
-      (lostReply ? [
-        "original = server._accounts_program",
-        "async def lose_carry_reply(*args, **kwargs):",
-        "    answer = await original(*args, **kwargs)",
-        "    if args[0] == 'carry-opencode':",
-        "        raise server.AccountsUnavailable('fixture lost reply', 'helper-unavailable')",
-        "    return answer",
-        "server._accounts_program = lose_carry_reply",
-        "",
-      ].join("\n") : "") +
-      (checkpointFailure ? [
-        "original_save = server._save_opencode_epoch",
-        "failed = False",
-        "async def fail_first_checkpoint(*args):",
-        "    global failed",
-        "    if not failed:",
-        "        failed = True",
-        "        raise OSError('fixture checkpoint write refusal')",
-        "    await original_save(*args)",
-        "server._save_opencode_epoch = fail_first_checkpoint",
-        "",
-      ].join("\n") : "") +
-      "server.web.run_app(server.make_app(), host=server.HOST, port=server.PORT, print=None)"])});
+    });
     try {
       const runtime = path.join(mesh.home, "run");
       const socket = path.join(runtime, "session-mesh", "ptyhost.sock");
@@ -1067,7 +1067,9 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           });
           if (occupied || lostReply || staleCheckpoint) return null;
           if (repair) {
-            assert.equal(fs.existsSync(path.join(mesh.confDir, "opencode-lineage")), false);
+            const checkpointBlocker = path.join(mesh.confDir, "opencode-lineage");
+            assert.ok(fs.lstatSync(checkpointBlocker).isFile());
+            fs.unlinkSync(checkpointBlocker);
             const fences = path.join(mesh.confDir, "switch-fences");
             const [fenceFile] = fs.readdirSync(fences).filter(file => file.endsWith(".json"));
             assert.ok(fenceFile);
