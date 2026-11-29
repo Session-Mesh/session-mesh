@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {execFileSync, spawn, spawnSync, type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createHash, randomBytes} from 'node:crypto';
 import fs from 'node:fs';
-import {createConnection} from 'node:net';
+import {createConnection, createServer, type Server} from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
@@ -449,43 +449,52 @@ test('adapter records two durable logical epochs while native IDs change', {
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
   const addresses = new Map<string, string>();
   const operation = (profile: string) => `opencode-test-${profile}-receipt`;
-  const receivers: ChildProcessWithoutNullStreams[] = [];
+  const receivers: Server[] = [];
   const receive = async (profile: string, conversation: string) => {
-    const code = `
-import asyncio, json, sys
-from accountswitch import opencode_resume_listener
-async def main():
-    operation, session = sys.argv[1:]
-    attempts = 0
-    async def verify_peer(identity):
-        nonlocal attempts
-        attempts += 1
-        return attempts > 1 and identity["process_pid"] > 0
-    async with opencode_resume_listener(operation, session, verify_peer) as (address, report):
-        print(json.dumps(address), flush=True)
-        print(json.dumps(await report), flush=True)
-        await asyncio.Event().wait()
-asyncio.run(main())
-`;
-    const receiver = spawn(process.env.MESH_PYTHON || 'python3',
-      ['-u', '-c', code, operation(profile), conversation],
-      {env: {...process.env, PYTHONPATH: path.resolve('.'), TMPDIR: scratch}, stdio: ['pipe', 'pipe', 'pipe']});
+    const address = path.join(scratch, `resume-${profile}.sock`);
+    const expected = JSON.stringify({operation: operation(profile), session: conversation}) + '\n';
+    // Observe the real TUI report and deliberately refuse it once to exercise retry.
+    // The browser switch tests exercise the production listener's peer verification.
+    let attempts = 0;
+    const receiver = createServer(client => {
+      let report = '';
+      client.setEncoding('utf8');
+      client.setTimeout(1500, () => client.destroy());
+      client.on('error', () => client.destroy());
+      client.on('data', chunk => {
+        report += chunk;
+        if (report.length > expected.length) client.destroy();
+        else if (report === expected) client.end(++attempts === 1 ? '' : 'ok\n');
+      });
+    });
     await new Promise<void>((resolve, reject) => {
-      receiver.once('spawn', resolve);
       receiver.once('error', reject);
+      receiver.listen(address, resolve);
     });
     receivers.push(receiver);
-    let output = '';
-    receiver.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
-    await waitFor('private resume socket listening', 5_000, () => {
-      assert.equal(receiver.exitCode, null, 'resume receiver exited before listening');
-      return output.includes('\n');
-    });
-    addresses.set(profile, JSON.parse(output.split('\n')[0]!));
-    return async () => {
-      await waitFor('composer report with peer identity', 15_000, () => output.split('\n').length >= 3);
-      return JSON.parse(output.split('\n')[1]!) as {process_pid: number; process_start: string};
+    fs.chmodSync(address, 0o600);
+    addresses.set(profile, address);
+    return () => waitFor('real composer report after a refusal', 15_000, () => attempts >= 2);
+  };
+  const foreground = async (shell: number) => {
+    const observe = async (pid: number) => {
+      const result = await ptyRequest(socket, {op: 'processes', pids: [pid]}) as {
+        complete: boolean; errors: unknown[];
+        processes: {pid: number; sid: number; pgrp: number; tpgid: number; comm: string; incarnation: string}[];
+      };
+      assert.equal(result.complete, true);
+      assert.deepEqual(result.errors, []);
+      assert.equal(result.processes.length, 1);
+      return result.processes[0]!;
     };
+    const shellProcess = await observe(shell);
+    const target = await observe(shellProcess.tpgid);
+    assert.equal(target.comm, 'opencode');
+    assert.equal(target.sid, shell);
+    assert.equal(target.pgrp, shellProcess.tpgid);
+    assert.equal(target.tpgid, target.pgrp);
+    assert.match(target.incarnation, /^\d+$/);
+    return target.pid;
   };
   const registry = path.join(scratch, 'accounts.json');
   const revision = (account: string): string => JSON.parse(execFileSync(platform,
@@ -600,9 +609,8 @@ asyncio.run(main())
       await host.ready;
       assert.deepEqual(await control({op: 'new', cwd: work, command: launch('a', initialID), meta}), {ok: true, name});
       terminal = await attach(socket, name);
-      const sourceIdentity = await sourceReport();
-      assert.ok(sourceIdentity.process_pid > 0);
-      assert.match(sourceIdentity.process_start, /^\d+$/);
+      await sourceReport();
+      await foreground((await current()).pid);
       runAdapter('a', 'b', initialID, 1, 'carry_in_progress');
       terminal.close(); terminal = undefined;
       await waitFor('legacy readback attachment retired', 5_000, async () => {
@@ -626,30 +634,14 @@ asyncio.run(main())
       const targetReport = await receive('b', onB);
       assert.deepEqual(await control({op: 'start_if', created: stopped.created,
         command: launch('b', onB), meta, fence_id: fenceID}), {ok: true});
-      const targetIdentity = await targetReport();
+      await targetReport();
       const resumed = await current();
-      assert.ok(targetIdentity.process_pid > 0 && targetIdentity.process_pid !== resumed.pid);
-      assert.notEqual(targetIdentity.process_pid, process.pid, 'a stale operation cannot attest the target');
-      assert.match(targetIdentity.process_start, /^\d+$/);
-      const observed = await ptyRequest(socket, {op: 'processes', pids: [targetIdentity.process_pid]}) as {
-        complete: boolean; errors: unknown[]; processes: unknown[];
-      };
-      assert.equal(observed.complete, true);
-      assert.deepEqual(observed.errors, []);
-      assert.equal(observed.processes.length, 1);
-      const targetEnvironment = Object.fromEntries(['config', 'data', 'state', 'cache'].map(role =>
-        [`XDG_${role.toUpperCase()}_HOME`, path.join(scratch, 'b', role)]));
-      const proof = execFileSync(process.env.MESH_PYTHON || 'python3', ['-c', `
-import json, sys
-from accountswitch import opencode_resume_peer_matches
-identity, observed, shell, environment = json.load(sys.stdin)
-assert opencode_resume_peer_matches(identity, observed, shell, environment, ("OPENCODE_DB",))
-assert not opencode_resume_peer_matches(identity, observed, shell, {**environment, "XDG_DATA_HOME": "/wrong"}, ())
-assert not opencode_resume_peer_matches(identity, {**observed, "sid": shell + 1}, shell, environment, ())
-print("bound")
-`], {input: JSON.stringify([targetIdentity, observed.processes[0], resumed.pid, targetEnvironment]),
-        encoding: 'utf8', timeout: 5_000});
-      assert.equal(proof.trim(), 'bound');
+      const targetPid = await foreground(resumed.pid);
+      const environment = fs.readFileSync(`/proc/${targetPid}/environ`, 'utf8').split('\0');
+      for (const role of ['config', 'data', 'state', 'cache']) {
+        assert.ok(environment.includes(`XDG_${role.toUpperCase()}_HOME=${path.join(scratch, 'b', role)}`));
+      }
+      assert.ok(environment.every(value => !value.startsWith('OPENCODE_DB=')));
       assert.equal(resumed.pid, original.pid);
       assert.equal(resumed.creation_receipt, original.creation_receipt);
       await expectFenced(resumed.created);
@@ -724,13 +716,7 @@ print("bound")
   } finally {
     terminal?.close();
     await host?.stop();
-    await Promise.all(receivers.map(receiver => {
-      if (receiver.exitCode !== null || receiver.signalCode !== null) return;
-      return new Promise<void>(resolve => {
-        receiver.once('close', () => resolve());
-        receiver.kill('SIGTERM');
-      });
-    }));
+    await Promise.all(receivers.map(receiver => new Promise<void>(resolve => receiver.close(() => resolve()))));
     await b?.close();
     await a?.close();
     await provider?.close();
