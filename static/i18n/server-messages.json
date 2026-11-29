@@ -892,6 +892,10 @@
     "key": "server.restoreOfferHeld"
   },
   {
+    "pattern": "^Whiteboard storage unavailable: nothing was restored and the offer is kept\\. Try again once the whiteboard storage works$",
+    "key": "server.restoreBoardStoreUnavailable"
+  },
+  {
     "pattern": "^agent mail not transferred \\(kept for the old identity\\): the restored session is not exactly the offered one$",
     "key": "server.mailNotTransferredExact"
   },

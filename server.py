@@ -8437,6 +8437,22 @@ async def _verified_restore_context(entry):
     return context
 
 
+BOARD_STORE_RESTORE_REFUSAL = ("Whiteboard storage unavailable: nothing was restored and the offer is kept. "
+                               "Try again once the whiteboard storage works")
+
+
+async def _board_store_ready(name, created):
+    """Whether the board store answers a read of the offered identity's board, under its lock. The
+    page path creates nothing when it does not: a session created without its board would get an
+    empty one, and its first save, a discard or a second restore would lose the drawing kept under
+    the old identity. A store failing between this read and the transfer is not covered."""
+    try:
+        await asyncio.to_thread(board.revisions, name, [{"name": name, "created": created}])
+    except board.BoardStorageError:
+        return False
+    return True
+
+
 async def _create_restored(name, entry, running, reason=None):
     """The page path's creation: (the new session's name, None), or (None, the refusal result). A creation sent to
     the host whose outcome is unknown holds the conversation (``running``) and the offer, then re-raises.
@@ -8454,6 +8470,8 @@ async def _create_restored(name, entry, running, reason=None):
             raise web.HTTPConflict(text="Account profile context unknown; resume refused")
         context = await _verified_restore_context(entry) if resumable else None
         command = shlex.join(_resume_argv(agent, context)) if resumable else _not_relaunched_line(agent, reason)
+        if not await _board_store_ready(name, entry["created"]):
+            return None, {"ok": False, "error": BOARD_STORE_RESTORE_REFUSAL}
         new = await new_session(name, entry["cwd"], command, agent["type"] if resumable else None,
                                 agent["type"] if resumable else None, keep=48,
                                 conversation=_restored_conversation(agent) if resumable else None,
