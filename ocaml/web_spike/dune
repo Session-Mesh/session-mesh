@@ -1,0 +1,20 @@
+; Design spike for an OCaml web server (not wired, not installed). cohttp-eio is
+; a test-only dependency for now, so the library is built only where it exists.
+
+(library
+ (name web_spike)
+ (optional)
+ (wrapped false)
+ (modules web_types ws_frame web_auth pty_client web_spike)
+ (flags (:standard -w +4+8+9 -warn-error +4+8+9))
+ (libraries
+  mesh_wire
+  mesh_pty_support
+  cohttp-eio
+  http
+  uri
+  eio
+  yojson
+  digestif
+  eqaf
+  base64))

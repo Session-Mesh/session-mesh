@@ -27,6 +27,11 @@
   (mcp-kit
    (> 0.2.0))
   cohttp
+  ; The web-server design spike (web_spike/) only, not a runtime dependency.
+  (cohttp-eio
+   (and
+    :with-test
+    (>= 6.0)))
   cohttp-lwt
   cohttp-lwt-unix
   lwt
