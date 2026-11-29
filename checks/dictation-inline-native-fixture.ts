@@ -32,6 +32,8 @@ export type NativeFixture = {
   name: string; created: number; page: Page; context: BrowserContext; mesh: Mesh; touch: boolean;
   preferenceKey: string; sockets: WireSocket[];
   uploads: {requestId: string; session: string; created: number}[];
+  /** What the relay answered to each POST /api/transcribe, in arrival order (diagnostics only). */
+  uploadAnswers: string[];
   settlements: {outcome: string}[];
   snapshot(): EditorSnapshot; submissions(): Submission[]; raw(): Buffer; binary(): Buffer[];
   wireDiagnostics(): unknown;
@@ -154,6 +156,7 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
     const wireObserver = await context.newCDPSession(page);
     await wireObserver.send('Network.enable');
     const uploads: NativeFixture['uploads'] = [], settlements: NativeFixture['settlements'] = [];
+    const uploadAnswers: string[] = [];
     let established = false;
     wireObserver.on('Network.webSocketCreated', event => {
       const trace: WireSocket = {id: event.requestId, url: event.url, isClosed: () => trace.closedAt !== null,
@@ -188,6 +191,11 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
       }
       if (url.pathname.endsWith('/settle')) settlements.push(req.postDataJSON());
     });
+    page.on('response', response => {
+      if (new URL(response.url()).pathname !== '/api/transcribe' || response.request().method() !== 'POST') return;
+      const answer = uploadAnswers.length; uploadAnswers.push(String(response.status()));
+      void response.text().then(body => { uploadAnswers[answer] = `${response.status()} ${body.slice(0, 200)}`; }, () => {});
+    });
     if (options.touch) await enableTouch(page);
     await page.goto(base + '/login'); await page.locator('input[name="token"]').fill(token());
     await Promise.all([page.waitForURL(base + '/'), page.getByRole('button').click()]);
@@ -208,7 +216,7 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
       'BLOCKED PRODUCER: actual inlineDictation controller is not wired');
     await page.waitForFunction(({name, created}) => active.conn.terminal.isBound(name, created), {name, created});
     const f: NativeFixture = {
-      name, created, page, context, mesh, touch: options.touch === true, preferenceKey, sockets, uploads, settlements, upstream,
+      name, created, page, context, mesh, touch: options.touch === true, preferenceKey, sockets, uploads, uploadAnswers, settlements, upstream,
       snapshot, submissions: () => fs.readFileSync(path.join(oracle, 'submissions.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)),
       raw: () => fs.readFileSync(path.join(oracle, 'input.bin')),
       binary: () => sockets.filter(ws => new URL(ws.url).pathname === '/ws/' + name).flatMap(ws => {
@@ -332,7 +340,7 @@ export async function waitRetired(f: NativeFixture): Promise<void> {
   }, {name: f.name, created: f.created});
 }
 export async function record(f: NativeFixture, text: string, options: {gesture?: 'Space' | 'Enter' | 'pointer'; beforeResult?: () => Promise<void>} = {}): Promise<void> {
-  const count = f.upstream.calls;
+  const count = f.upstream.calls, answers = f.uploadAnswers.length;
   const recordedChunks = await f.page.evaluate(() => (window as any).recordedChunks as number);
   const mic = f.page.locator('.pane.active [data-act="dictate"]');
   await f.page.waitForFunction(({name, created}) => {
@@ -358,7 +366,11 @@ export async function record(f: NativeFixture, text: string, options: {gesture?:
   if (touchInput) {await touchInput.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []}); await touchInput.detach();}
   else if (gesture === 'pointer') await f.page.mouse.up();
   else await f.page.keyboard.up(gesture);
-  await f.wait('real worker reaches fake HTTP upstream', () => f.upstream.calls === count + 1);
+  await f.wait('real worker reaches fake HTTP upstream', () => f.upstream.calls === count + 1).catch((error: Error) => {
+    // Tell a browser that never uploaded from a relay that refused the upload.
+    throw new Error(`${error.message} (browser uploads: ${f.uploads.length - count}; relay answers: ${JSON.stringify(f.uploadAnswers.slice(answers))})`,
+      {cause: error});
+  });
   assert.equal(await f.page.evaluate(() => (window as any).micStreams.length > 0 && (window as any).micStreams.every((s: MediaStream) =>
     s.getTracks().every(t => t.readyState === 'ended'))), true, 'release stopped every owned fake-media track');
   assert.equal(f.uploads.length, count + 1);
