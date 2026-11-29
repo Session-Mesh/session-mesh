@@ -5,10 +5,11 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(** A command line as typed arguments, rendered to words once, by {!render}.
-    Every word comes either from Mesh (the program, its own flags and the values
-    it builds) or from the saved command ({!Saved}), copied as the grammar kept
-    it: no code adds a flag by building a string. *)
+(** The vocabulary of a command line Mesh builds: the conversation a resume
+    names, Mesh's own flags and the values it builds. The arguments themselves
+    ({!Launch_resume.Arg}) are constructed only by {!Launch_resume}, which owns
+    the saved words and the two flags that lift a safety check ({!bypass}); no
+    code adds a flag by building a string. *)
 
 type conversation
 (** The conversation a resume names. *)
@@ -27,13 +28,24 @@ type flag =
   | Standalone  (** [--standalone] (OpenCode 2) *)
   | No_alt_screen  (** [--no-alt-screen] (Codex) *)
   | Config  (** [-c] (Codex) *)
-  | Hook_trust_bypass
-      (** [--dangerously-bypass-hook-trust]: only {!Launch_resume.codex_args}
-          adds it, at the end of every Codex command, as [resumeargs] does. *)
-  | Yolo  (** [--yolo]: only the [codex-yolo] preset. *)
   | Settings  (** [--settings] (Claude) *)
   | Mcp_config  (** [--mcp-config] (Claude) *)
   | Extension  (** [-e] (Pi) *)
+
+val flag_word : flag -> string
+
+(** The flags that lift a safety check. A value of this type is harmless: only
+    {!Launch_resume} turns one into an argument. *)
+type bypass =
+  | Hook_trust_bypass
+      (** [--dangerously-bypass-hook-trust]: at the end of every Codex command,
+          after the saved words with every copy of it removed
+          ({!Launch_resume.codex_args}), as [resumeargs] adds it. *)
+  | Yolo
+      (** [--yolo]: only the [codex-yolo] preset
+          ({!Launch_resume.Arg.preset_bypass}). *)
+
+val bypass_word : bypass -> string
 
 type value =
   | Settings_json of string  (** A Claude settings object Mesh merged. *)
@@ -41,22 +53,4 @@ type value =
   | Mcp_json of string  (** Claude's [--mcp-config] value. *)
   | Builtin_mcp  (** [builtin:mcp] (Pi). *)
 
-type arg = private
-  | Program of Launch_agent.Agent.t
-  | Flag of flag
-  | Resume_equals of conversation  (** [--resume=<id>] (Copilot). *)
-  | Conversation of conversation
-  | Value of value
-  | Saved of string  (** A word of the saved command, kept by the grammar. *)
-
-val program : Launch_agent.Agent.t -> arg
-val flag : flag -> arg
-val resume_equals : conversation -> arg
-val conversation_arg : conversation -> arg
-val value : value -> arg
-
-val saved : string list -> arg list
-(** Words of a saved command the grammar kept, in order. *)
-
-val word : arg -> string
-val render : arg list -> string list
+val value_word : value -> string

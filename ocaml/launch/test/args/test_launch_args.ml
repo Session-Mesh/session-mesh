@@ -72,7 +72,7 @@ let resume kind argv =
   match
     Launch_resume.resume_argv (Lazy.force bare_install) fs kind argv conv
   with
-  | Ok a -> Ok (Launch_argv.render a)
+  | Ok a -> Ok (Launch_resume.Arg.render a)
   | Error e -> Error (Launch_resume.message e)
 
 let codex_tail =
@@ -87,18 +87,18 @@ let test_codex_bypass () =
   Alcotest.(check words)
     "always last"
     ([ "-m"; "o3" ] @ codex_tail)
-    (Launch_argv.render
+    (Launch_resume.Arg.render
        (Launch_resume.codex_args
           [ "-m"; "o3"; "--dangerously-bypass-hook-trust" ]));
   (* the word is filtered wherever it is, as Python filters words *)
   Alcotest.(check words)
     "a value is filtered too" ([ "-m" ] @ codex_tail)
-    (Launch_argv.render
+    (Launch_resume.Arg.render
        (Launch_resume.codex_args [ "-m"; "--dangerously-bypass-hook-trust" ]));
   Alcotest.(check words)
     "raw output item replaced"
     ([ "--yolo" ] @ codex_tail)
-    (Launch_argv.render
+    (Launch_resume.Arg.render
        (Launch_resume.codex_args [ "--yolo"; "-c"; "tui.raw_output_mode=true" ]))
 
 let test_resume () =
@@ -153,7 +153,8 @@ let test_claude_settings () =
   let install = Lazy.force bare_install in
   let helper = Launch_install.event_helper install in
   let claude args =
-    Result.map Launch_argv.render (Launch_resume.claude_args install fs args)
+    Result.map Launch_resume.Arg.render
+      (Launch_resume.claude_args install fs args)
     |> Result.map_error Launch_resume.message
   in
   Alcotest.(check (result words string))
@@ -220,9 +221,13 @@ let test_copilot_strict () =
   ok "board configuration removed"
     (Ok [ "copilot"; "--resume=" ^ sid ])
     (resume Copilot
-       (board {|{"mcpServers":{"mesh-board":{"command":"/a/bin/mesh-board-mcp"}}}|}));
+       (board
+          {|{"mcpServers":{"mesh-board":{"command":"/a/bin/mesh-board-mcp"}}}|}));
   ok "file reference kept"
-    (Ok [ "copilot"; "--resume=" ^ sid; "--additional-mcp-config"; "@/w/mcp.json" ])
+    (Ok
+       [
+         "copilot"; "--resume=" ^ sid; "--additional-mcp-config"; "@/w/mcp.json";
+       ])
     (resume Copilot (board "@/w/mcp.json"));
   ok "not JSON: kept"
     (Ok [ "copilot"; "--resume=" ^ sid; "--additional-mcp-config"; "{bad" ])
@@ -235,16 +240,24 @@ let test_copilot_strict () =
    options read after an unknown option, agy's single-dash words, another
    installation's board server. *)
 let test_python_vectors () =
-  let text = In_channel.with_open_bin "python-vectors.json" In_channel.input_all in
+  let text =
+    In_channel.with_open_bin "python-vectors.json" In_channel.input_all
+  in
   let rows =
-    match J.decode text with Ok (J.List rows) -> rows | _ -> Alcotest.fail "vectors"
+    match J.decode text with
+    | Ok (J.List rows) -> rows
+    | _ -> Alcotest.fail "vectors"
   in
   let field k = function
-    | J.Object f -> ( match List.assoc_opt k f with Some v -> v | None -> J.Null)
+    | J.Object f -> (
+        match List.assoc_opt k f with Some v -> v | None -> J.Null)
     | _ -> J.Null
   in
   let str = function J.String s -> s | _ -> Alcotest.fail "string" in
-  let strs = function J.List l -> List.map str l | _ -> Alcotest.fail "list" in
+  let strs = function
+    | J.List l -> List.map str l
+    | _ -> Alcotest.fail "list"
+  in
   let opt = function Some s -> J.String s | None -> J.Null in
   let resumable c =
     Option.get (Launch_agent.Resumable.of_string (str (field "kind" c)))
@@ -258,13 +271,17 @@ let test_python_vectors () =
         | "refusal" ->
             opt
               (Launch_plan.refusal
-                 (Option.get (Launch_agent.Preset.of_string (str (field "kind" c))))
+                 (Option.get
+                    (Launch_agent.Preset.of_string (str (field "kind" c))))
                  (strs (field "tokens" c)))
         | "restriction" ->
-            opt (Launch_grammar.restriction (resumable c) (strs (field "words" c)))
+            opt
+              (Launch_grammar.restriction (resumable c)
+                 (strs (field "words" c)))
         | "resume" -> (
             match resume (resumable c) (strs (field "argv" c)) with
-            | Ok w -> J.Object [ ("ok", J.List (List.map (fun s -> J.String s) w)) ]
+            | Ok w ->
+                J.Object [ ("ok", J.List (List.map (fun s -> J.String s) w)) ]
             | Error m -> J.Object [ ("refused", J.String m) ])
         | op -> Alcotest.fail op
       in
@@ -356,14 +373,23 @@ let test_text () =
 let test_codex_table () =
   let names pred =
     List.sort compare
-      (List.filter_map (fun (n, c) -> if pred c then Some n else None) (Launch_grammar.table Codex))
+      (List.filter_map
+         (fun (n, c) -> if pred c then Some n else None)
+         (Launch_grammar.table Codex))
   in
   let sorted = List.sort compare in
-  Alcotest.(check words) "takes a value"
+  Alcotest.(check words)
+    "takes a value"
     (sorted Mesh_agent_codex_argv.takes_value)
-    (names (function Launch_grammar.Keep_value | Drop_value -> true | _ -> false));
-  Alcotest.(check words) "flags" (sorted Mesh_agent_codex_argv.flags)
-    (names (function Launch_grammar.Keep_flag | Drop_flag -> true | _ -> false))
+    (names (function
+      | Launch_grammar.Keep_value | Drop_value -> true
+      | _ -> false));
+  Alcotest.(check words)
+    "flags"
+    (sorted Mesh_agent_codex_argv.flags)
+    (names (function
+      | Launch_grammar.Keep_flag | Drop_flag -> true
+      | _ -> false))
 
 let () =
   Random.self_init ();
@@ -377,7 +403,9 @@ let () =
           Alcotest.test_case "copilot strict JSON" `Quick test_copilot_strict;
           Alcotest.test_case "python vectors" `Quick test_python_vectors;
         ] );
-      ("codex table", [ Alcotest.test_case "same as the listing's" `Quick test_codex_table ]);
+      ( "codex table",
+        [ Alcotest.test_case "same as the listing's" `Quick test_codex_table ]
+      );
       ("plan", [ Alcotest.test_case "build and refusal" `Quick test_plan ]);
       ("text", [ Alcotest.test_case "shlex, floats, keys" `Quick test_text ]);
     ]

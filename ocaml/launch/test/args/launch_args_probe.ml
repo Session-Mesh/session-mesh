@@ -40,7 +40,7 @@ let run install fs case =
           (strs (field "argv" case))
           sid
       with
-      | Ok argv -> J.Object [ ("ok", words (Launch_argv.render argv)) ]
+      | Ok argv -> J.Object [ ("ok", words (Launch_resume.Arg.render argv)) ]
       | Error ((Launch_resume.Refused _ | Strict_json _) as e) ->
           J.Object [ ("refused", J.String (Launch_resume.message e)) ]
       | Error (Launch_resume.Home_unknown as e) ->
@@ -49,7 +49,7 @@ let run install fs case =
       )
   | "claude_args" -> (
       match Launch_resume.claude_args install fs (strs (field "args" case)) with
-      | Ok a -> words (Launch_argv.render a)
+      | Ok a -> words (Launch_resume.Arg.render a)
       | Error (Launch_resume.Strict_json _ as e) ->
           J.Object [ ("refused", J.String (Launch_resume.message e)) ]
       | Error ((Launch_resume.Refused _ | Home_unknown) as e) ->
@@ -58,7 +58,7 @@ let run install fs case =
       )
   | "codex_args" ->
       words
-        (Launch_argv.render
+        (Launch_resume.Arg.render
            (Launch_resume.codex_args (strs (field "args" case))))
   | "opencode2" -> (
       match
@@ -66,7 +66,7 @@ let run install fs case =
           ~fresh:(field "fresh" case = J.Bool true)
           (strs (field "words" case))
       with
-      | Ok w -> J.Object [ ("ok", words (Launch_argv.render w)) ]
+      | Ok w -> J.Object [ ("ok", words (Launch_resume.Arg.render w)) ]
       | Error e ->
           J.Object [ ("refused", J.String (Launch_resume.opencode2_message e)) ]
       )
@@ -131,9 +131,24 @@ let run install fs case =
         | T.Float f -> J.Object [ ("f", J.String (T.inline (T.Float f))) ]
         | T.Bool b -> J.Object [ ("b", J.Bool b) ]
         | (T.Datetime _ | T.Date _ | T.Time _) as v ->
-            J.Object [ ((match v with T.Datetime _ -> "dt" | T.Date _ -> "d" | _ -> "t"), J.String (T.inline v)) ]
+            J.Object
+              [
+                ( (match v with
+                  | T.Datetime _ -> "dt"
+                  | T.Date _ -> "d"
+                  | _ -> "t"),
+                  J.String (T.inline v) );
+              ]
         | T.Array l -> J.List (List.map tag l)
-        | T.Table fields -> J.Object [ ("tbl", J.List (List.map (fun (k, v) -> J.List [ J.String k; tag v ]) fields)) ]
+        | T.Table fields ->
+            J.Object
+              [
+                ( "tbl",
+                  J.List
+                    (List.map
+                       (fun (k, v) -> J.List [ J.String k; tag v ])
+                       fields) );
+              ]
       in
       match T.loads (str (field "text" case)) with
       | Ok fields -> tag (T.Table fields)
