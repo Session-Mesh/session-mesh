@@ -18,6 +18,7 @@ import {chromium} from 'playwright-core';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
 import {startMesh} from './mesh-server-lib.ts';
 import {startTestPtyhost} from './helpers/managed-test-ptyhost.ts';
+import {ptyhostArgv} from './ptyhost-command.ts';
 import {attach, request as ptyRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {startFakeProvider} from './helpers/fake-openai-provider.ts';
 
@@ -826,6 +827,81 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
     await source?.close();
     await provider?.close();
     fs.rmSync(scratch, {recursive: true, force: true});
+  }
+});
+
+for (const profileLock of [false, true])
+test(`named OpenCode launch follows platform support (profile lock: ${profileLock})`, {
+  skip: !['linux', 'darwin'].includes(process.platform) || !fs.existsSync(platform),
+  timeout: 20_000,
+}, async () => {
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  const mesh = await startMesh('opencode-old-helper-', {
+    MESH_MESH_PROFILE_CMD: process.env.MESH_MESH_PROFILE_CMD,
+    MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD,
+  }, where => {
+    const bin = path.join(where.home, 'bin');
+    fs.mkdirSync(bin, {mode: 0o700});
+    const executable = path.join(bin, 'opencode');
+    const helper = path.join(bin, 'mesh-platform');
+    fs.writeFileSync(executable, [
+      '#!/bin/sh',
+      'if [ "$1" = --version ]; then printf "%s\\n" 2.3.2; exit 0; fi',
+      '[ "$1" = --standalone ] || exit 1',
+      `printf '%s\\n' "\${MESH_OPENCODE_ROUTE_SOCKET-unset}" "$XDG_DATA_HOME" > ${quote(path.join(where.home, 'launched'))}`,
+      '',
+    ].join('\n'), {mode: 0o700});
+    fs.writeFileSync(helper, [
+      '#!/bin/sh',
+      ...(profileLock ? [] : [
+        'if [ "$1" = accounts ] && [ "$2" = opencode-launch-capabilities ]; then exit 1; fi',
+      ]),
+      `if [ "$1" = accounts ] && [ "$2" = exec-opencode-profile ]; then : > ${quote(path.join(where.home, 'locked-launch'))}; fi`,
+      `exec ${quote(platform)} "$@"`,
+      '',
+    ].join('\n'), {mode: 0o700});
+    where.env.PATH = `${bin}:/usr/bin:/bin`;
+    where.env.MESH_MESH_PLATFORM_CMD = helper;
+    const roots = Object.fromEntries(['config', 'data', 'state', 'cache'].map(role => {
+      const directory = path.join(where.home, 'profile', role);
+      fs.mkdirSync(directory, {recursive: true, mode: 0o700});
+      return [role, directory];
+    }));
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(where.confDir, 'backend-profiles.json'), JSON.stringify({
+      version: 1, profiles: [{id: 'source', label: 'Source', backend: 'opencode-v2', enabled: true, roots}],
+    }), {mode: 0o600});
+  });
+  let host: ReturnType<typeof startTestPtyhost> | undefined;
+  try {
+    const runtime = path.join(mesh.home, 'run');
+    const socket = path.join(runtime, 'session-mesh', 'ptyhost.sock');
+    const [command, ...args] = ptyhostArgv();
+    host = startTestPtyhost([command!, ...args], {cwd: mesh.home, stdio: 'ignore', env: {
+      HOME: mesh.home, PATH: '/usr/bin:/bin', SHELL: '/bin/sh', XDG_RUNTIME_DIR: runtime,
+    }}, socket);
+    await host.ready;
+    const response = await fetch(`${mesh.base}/api/new`, {
+      method: 'POST', headers: {Authorization: `Bearer ${mesh.token()}`, Origin: mesh.base, 'Content-Type': 'application/json'},
+      body: JSON.stringify({preset: 'opencode', cwd: mesh.home, name: 'legacy-launch', account: 'source'}),
+    });
+    const launched = path.join(mesh.home, 'launched');
+    if (process.platform === 'linux' && !profileLock) {
+      assert.equal(response.status, 409, await response.clone().text());
+      assert.match(await response.text(), /OpenCode profile locking is unavailable/);
+      assert.deepEqual(await ptyRequest(socket, {op: 'list'}), []);
+    } else {
+      assert.equal(response.status, 200, await response.text());
+      await waitFor('the named profile launches', 5000, () => fs.existsSync(launched));
+      const [route, data] = fs.readFileSync(launched, 'utf8').trim().split('\n');
+      assert.equal(data, fs.realpathSync(path.join(mesh.home, 'profile', 'data')));
+      if (process.platform === 'linux') assert.match(route!, /\/oc-[^/]+\.sock$/);
+      else assert.equal(route, 'unset');
+      assert.equal(fs.existsSync(path.join(mesh.home, 'locked-launch')), profileLock);
+    }
+  } finally {
+    try { await host?.stop(); }
+    finally { await mesh.stop(); }
   }
 });
 
