@@ -65,6 +65,11 @@ module Request_id = struct
     if String.length s = 24 && String.for_all is_urlsafe s then Some s else None
 
   let to_string s = s
+
+  type key = t option
+
+  let key = of_token
+  let key_id k = k
 end
 
 module Lease_secret = struct
@@ -74,6 +79,11 @@ module Lease_secret = struct
     if String.length s = 32 && String.for_all is_urlsafe s then Some s else None
 
   let to_string s = s
+
+  type key = t option
+
+  let key = of_token
+  let key_secret k = k
 end
 
 module Tab_nonce = struct
@@ -207,19 +217,36 @@ let settings_agents = [ "claude"; "codex" ]
 let efforts = [ "low"; "medium"; "high" ]
 let owner_only_presets = [ "codex-yolo" ]
 
-type request =
-  | Create of { preset : string; name : string option; model : string option }
-  | Restart of { model : string option }
-  | Switch of {
+(* The launch-option snapshot an approved [Create] is bound to. *)
+type options = { tokens : string list; revision : string }
+
+(* The four actions, indexed by what their approval carries: the option
+   snapshot for a [Create], nothing for the others. A row pairs an ['a action]
+   with an ['a state], so an approved [Create] without its snapshot, or with
+   the approval of another action, cannot be built. *)
+type _ action =
+  | Create : {
+      preset : string;
+      name : string option;
+      model : string option;
+    }
+      -> options action
+  | Restart : { model : string option } -> unit action
+  | Switch : {
       account : Account.t;
       from_account : Account.t;
       binding : Yojson.Safe.t option;
+          (** [Some]: a native switch ([native_approved], [native_executing]) *)
     }
-  | Settings of {
+      -> unit action
+  | Settings : {
       model : string option;
       effort : string option;
       conversation : string;
     }
+      -> unit action
+
+type request = Request : 'a action -> request
 
 (* [_switch_binding]: a server-observed native pair; storing it grants no authority. *)
 let switch_binding_of binding ~agent ~from_account ~account =
@@ -393,7 +420,7 @@ let validate ~source ~body ~enabled_agents ~resumable ~current_account
   in
   match (action, switch) with
   | "switch_account", Some (account, from_account, binding) ->
-      Ok (Switch { account; from_account; binding })
+      Ok (Request (Switch { account; from_account; binding }))
   | "create", _ ->
       let* preset =
         match value "preset" with
@@ -414,7 +441,7 @@ let validate ~source ~body ~enabled_agents ~resumable ~current_account
         | Some (`String n) when name_ok n -> Ok (Some n)
         | Some _ -> Error Invalid_name
       in
-      Ok (Create { preset; name; model })
+      Ok (Request (Create { preset; name; model }))
   | _ ->
       (* restart, and settings (which Python sends through the same branch) *)
       let* () =
@@ -427,38 +454,41 @@ let validate ~source ~body ~enabled_agents ~resumable ~current_account
       in
       if action = "settings" then
         Ok
-          (Settings
-             {
-               model;
-               effort;
-               conversation = Option.value conversation ~default:"";
-             })
-      else Ok (Restart { model })
+          (Request
+             (Settings
+                {
+                  model;
+                  effort;
+                  conversation = Option.value conversation ~default:"";
+                }))
+      else Ok (Request (Restart { model }))
 
 (* ------------------------------------------------------------------- state *)
 
-type options = { tokens : string list; revision : string }
-type approval = Plain | Options_v1 of options | Settings_ok | Native_ok
 type lease = { tab : Tab_nonce.t; secret : Lease_secret.t; expires : float }
 type outcome = Out_rejected | Out_completed | Out_failed | Out_unknown
 
-type state =
+(* ['a] is what the approval of the row's action carries ({!action}). *)
+type 'a state =
   | S_pending
   | S_claimed of lease
-  | S_approved of approval
-  | S_executing of approval
+  | S_approved of 'a
+  | S_executing of 'a
   | S_terminal of { outcome : outcome; at : float }
 
-type row = {
+type 'a row_of = {
   id : Request_id.t;
-  request : request;
+  action : 'a action;
   source : Source.t;
   created_at : float;
-  state : state;
+  state : 'a state;
   last_lease : lease option;
-  decided : (string * bool) option;
+  decided : (Lease_secret.t * bool) option;
+      (* the lease that decided, and the decision *)
   result : Yojson.Safe.t;
 }
+
+type row = Row : 'a row_of -> row
 
 module Ids = Map.Make (String)
 
@@ -469,50 +499,60 @@ let empty ?(retain_terminal = fun _ -> false) ?(max_terminal = max_terminal) ()
   { rows = Ids.empty; retain = retain_terminal; max_terminal }
 
 let length t = Ids.cardinal t.rows
+let row_id (Row r) = r.id
+let row_created (Row r) = r.created_at
 
-let is_terminal (r : row) =
-  match r.state with S_terminal _ -> true | _ -> false
+let is_terminal (Row r) =
+  match r.state with
+  | S_terminal _ -> true
+  | S_pending | S_claimed _ | S_approved _ | S_executing _ -> false
 
 let is_active r = not (is_terminal r)
 
 let active_count t =
   Ids.fold (fun _ r n -> if is_active r then n + 1 else n) t.rows 0
 
-let terminal_at (r : row) =
-  match r.state with S_terminal { at; _ } -> at | _ -> Float.nan
+let terminal_at (Row r) =
+  match r.state with
+  | S_terminal { at; _ } -> at
+  | S_pending | S_claimed _ | S_approved _ | S_executing _ -> Float.nan
+
+let expired_approval =
+  `Assoc [ ("error", `String "Authorization expired before execution") ]
 
 let prune t ~now =
   (* a stale lease is not a decision: back to the queue, without either nonce *)
   let rows =
     Ids.map
-      (fun (r : row) ->
+      (fun (Row r) ->
         match r.state with
         | S_claimed l when l.expires <= now ->
-            { r with state = S_pending; last_lease = None }
-        | _ -> r)
+            Row { r with state = S_pending; last_lease = None }
+        | S_pending | S_claimed _ | S_approved _ | S_executing _ | S_terminal _
+          ->
+            Row r)
       t.rows
   in
   (* approved but never started is known not to have executed *)
   let rows =
     Ids.map
-      (fun (r : row) ->
+      (fun (Row r) ->
         match r.state with
         | S_approved _ when r.created_at +. ttl <= now ->
-            {
-              r with
-              state = S_terminal { outcome = Out_failed; at = now };
-              result =
-                `Assoc
-                  [
-                    ("error", `String "Authorization expired before execution");
-                  ];
-            }
-        | _ -> r)
+            Row
+              {
+                r with
+                state = S_terminal { outcome = Out_failed; at = now };
+                result = expired_approval;
+              }
+        | S_pending | S_claimed _ | S_approved _ | S_executing _ | S_terminal _
+          ->
+            Row r)
       rows
   in
   let rows =
     Ids.filter
-      (fun _ (r : row) ->
+      (fun _ (Row r) ->
         match r.state with
         | S_pending | S_claimed _ -> not (r.created_at +. ttl <= now)
         | S_terminal { at; _ } -> not (at +. ttl <= now && not (t.retain r.id))
@@ -522,14 +562,16 @@ let prune t ~now =
   (* terminal history has its own budget: oldest results go first *)
   let unprotected =
     Ids.fold
-      (fun _ (r : row) acc ->
-        if is_terminal r && not (t.retain r.id) then r :: acc else acc)
+      (fun _ r acc ->
+        if is_terminal r && not (t.retain (row_id r)) then r :: acc else acc)
       rows []
     |> List.sort (fun a b ->
         let c = compare (terminal_at b) (terminal_at a) in
         if c <> 0 then c
         else
-          String.compare (Request_id.to_string b.id) (Request_id.to_string a.id))
+          String.compare
+            (Request_id.to_string (row_id b))
+            (Request_id.to_string (row_id a)))
   in
   let rec drop n = function
     | [] -> []
@@ -538,7 +580,7 @@ let prune t ~now =
   in
   let rows =
     List.fold_left
-      (fun rows r -> Ids.remove (Request_id.to_string r.id) rows)
+      (fun rows r -> Ids.remove (Request_id.to_string (row_id r)) rows)
       rows
       (drop t.max_terminal unprotected)
   in
@@ -584,8 +626,19 @@ type view = {
   switch_binding : Yojson.Safe.t option;
 }
 
-let view_of (r : row) : view =
+let view_of (Row r) : view =
   let agent = Source.agent r.source in
+  let state =
+    match r.state with
+    | S_pending -> Pending
+    | S_claimed _ -> Claimed
+    | S_approved _ -> Approved
+    | S_executing _ -> Executing
+    | S_terminal { outcome = Out_rejected; _ } -> Rejected
+    | S_terminal { outcome = Out_completed; _ } -> Completed
+    | S_terminal { outcome = Out_failed; _ } -> Failed
+    | S_terminal { outcome = Out_unknown; _ } -> Execution_unknown
+  in
   let base =
     {
       id = r.id;
@@ -598,26 +651,14 @@ let view_of (r : row) : view =
       conversation = None;
       account = None;
       from_account = None;
-      state = Pending;
+      state;
       created_at = r.created_at;
       result = r.result;
       lease_expires_at = Option.map (fun l -> l.expires) r.last_lease;
       switch_binding = None;
     }
   in
-  let state =
-    match r.state with
-    | S_pending -> Pending
-    | S_claimed _ -> Claimed
-    | S_approved _ -> Approved
-    | S_executing _ -> Executing
-    | S_terminal { outcome = Out_rejected; _ } -> Rejected
-    | S_terminal { outcome = Out_completed; _ } -> Completed
-    | S_terminal { outcome = Out_failed; _ } -> Failed
-    | S_terminal { outcome = Out_unknown; _ } -> Execution_unknown
-  in
-  let base = { base with state } in
-  match r.request with
+  match r.action with
   | Create { preset; name; model } ->
       { base with action = "create"; preset = Some preset; name; model }
   | Restart { model } ->
@@ -666,16 +707,25 @@ let public_to_yojson (v : view) =
 
 (* ------------------------------------------------------------------ queries *)
 
-let find t id = Ids.find_opt id t.rows
-let lookup t id = Option.map view_of (find t id)
+(* A key that is not a token matches no row: every stored id is one. *)
+let find t (key : Request_id.key) =
+  Option.bind (Request_id.key_id key) (fun id ->
+      Ids.find_opt (Request_id.to_string id) t.rows)
+
+let lookup t key = Option.map view_of (find t key)
+
+let put t r =
+  { t with rows = Ids.add (Request_id.to_string (row_id r)) r t.rows }
 
 let by_age rows =
   List.sort
-    (fun (a : row) (b : row) ->
-      let c = compare a.created_at b.created_at in
+    (fun a b ->
+      let c = compare (row_created a) (row_created b) in
       if c <> 0 then c
       else
-        String.compare (Request_id.to_string a.id) (Request_id.to_string b.id))
+        String.compare
+          (Request_id.to_string (row_id a))
+          (Request_id.to_string (row_id b)))
     rows
 
 let rows_where t p =
@@ -765,20 +815,20 @@ let rec python_equal (a : Yojson.Safe.t) (b : Yojson.Safe.t) =
 let create t ~now ~id ~source ~body ~enabled_agents ~resumable ?current_account
     ?conversation ?switch_binding ?(unique_active_switch = false) () =
   let now = Instant.to_seconds now in
-  let* request =
+  let* (Request action) =
     validate ~source ~body ~enabled_agents ~resumable ~current_account
       ~conversation ~switch_binding
   in
   (* Python raises inside the transaction: a refusal also rolls the pruning back *)
   let pruned = prune t ~now in
   let active = rows_where pruned is_active in
-  let same_source (r : row) =
+  let same_source (Row r) =
     same_text (Source.to_yojson r.source) (Source.to_yojson source)
   in
   let* () =
     if unique_active_switch then begin
-      let same_incarnation (r : row) =
-        match r.request with
+      let same_incarnation (Row r) =
+        match r.action with
         | Switch _ ->
             let get s k =
               match Source.to_yojson s with
@@ -813,37 +863,37 @@ let create t ~now ~id ~source ~body ~enabled_agents ~resumable ?current_account
     else Ok ()
   in
   let row =
-    {
-      id;
-      request;
-      source;
-      created_at = now;
-      state = S_pending;
-      last_lease = None;
-      decided = None;
-      result = `Null;
-    }
+    Row
+      {
+        id;
+        action;
+        source;
+        created_at = now;
+        state = S_pending;
+        last_lease = None;
+        decided = None;
+        result = `Null;
+      }
   in
-  let t =
-    { pruned with rows = Ids.add (Request_id.to_string id) row pruned.rows }
-  in
-  Ok (t, view_of row)
+  Ok (put pruned row, view_of row)
 
 let own t ~now ~id ~source =
   let t = prune t ~now:(Instant.to_seconds now) in
   ( t,
     match find t id with
-    | Some r
+    | Some (Row r as row)
       when python_equal (Source.to_yojson r.source) (Source.to_yojson source) ->
-        Some (view_of r)
-    | _ -> None )
+        Some (view_of row)
+    | Some _ | None -> None )
 
 let pending t ~now =
   let t = prune t ~now:(Instant.to_seconds now) in
   ( t,
     List.map view_of
-      (rows_where t (fun r ->
-           match r.state with S_pending | S_claimed _ -> true | _ -> false)) )
+      (rows_where t (fun (Row r) ->
+           match r.state with
+           | S_pending | S_claimed _ -> true
+           | S_approved _ | S_executing _ | S_terminal _ -> false)) )
 
 let status t ~now ~id =
   let t = prune t ~now:(Instant.to_seconds now) in
@@ -856,12 +906,19 @@ type grant = {
   lease_expires_at : float;
 }
 
+(* the presented secret is the lease's: compared without stopping early *)
+let holds (l : lease) (presented : Lease_secret.key) =
+  match Lease_secret.key_secret presented with
+  | Some s ->
+      ct_equal (Lease_secret.to_string l.secret) (Lease_secret.to_string s)
+  | None -> false
+
 let claim t ~now ~id ~tab_nonce ?claim_nonce ~fresh () =
   let now = Instant.to_seconds now in
   let t = prune t ~now in
   match find t id with
   | None -> (t, None)
-  | Some r -> (
+  | Some (Row r) -> (
       match r.state with
       | S_claimed l ->
           (* the tab nonce is routing metadata: only the secret of the winning page renews *)
@@ -869,14 +926,16 @@ let claim t ~now ~id ~tab_nonce ?claim_nonce ~fresh () =
             match claim_nonce with
             | None -> false
             | Some presented ->
-                Tab_nonce.to_string l.tab = Tab_nonce.to_string tab_nonce
-                && ct_equal (Lease_secret.to_string l.secret) presented
+                String.equal
+                  (Tab_nonce.to_string l.tab)
+                  (Tab_nonce.to_string tab_nonce)
+                && holds l presented
           in
           if ok then
             ( t,
               Some
                 {
-                  request = view_of r;
+                  request = view_of (Row r);
                   tab_nonce;
                   claim_nonce = l.secret;
                   lease_expires_at = l.expires;
@@ -886,28 +945,43 @@ let claim t ~now ~id ~tab_nonce ?claim_nonce ~fresh () =
       | S_pending ->
           let expires = Float.min (now +. claim_ttl) (r.created_at +. ttl) in
           let lease = { tab = tab_nonce; secret = fresh; expires } in
-          let r = { r with state = S_claimed lease; last_lease = Some lease } in
-          ( { t with rows = Ids.add id r t.rows },
+          let row =
+            Row { r with state = S_claimed lease; last_lease = Some lease }
+          in
+          ( put t row,
             Some
               {
-                request = view_of r;
+                request = view_of row;
                 tab_nonce;
                 claim_nonce = fresh;
                 lease_expires_at = expires;
               } )
       | S_approved _ | S_executing _ | S_terminal _ -> (t, None))
 
-let matches_decision r ~approve ~claim_nonce =
-  match r.decided with
-  | Some (n, d) -> ct_equal n claim_nonce && d = approve
-  | None -> false
+let matches_decision (Row r) ~approve ~claim_nonce =
+  match (r.decided, Lease_secret.key_secret claim_nonce) with
+  | Some (n, d), Some presented ->
+      ct_equal (Lease_secret.to_string n) (Lease_secret.to_string presented)
+      && d = approve
+  | Some _, None | None, _ -> false
 
 let existing_decision t ~now ~id ~approve ~claim_nonce =
   let t = prune t ~now:(Instant.to_seconds now) in
   ( t,
     match find t id with
-    | Some r when matches_decision r ~approve ~claim_nonce -> Some (view_of r)
-    | _ -> None )
+    | Some row when matches_decision row ~approve ~claim_nonce ->
+        Some (view_of row)
+    | Some _ | None -> None )
+
+(* What approving this action records: the option snapshot of a [Create]
+   (refused without one), nothing for the others. *)
+let approval_of : type a. a action -> options option -> a option =
+ fun action snapshot ->
+  match action with
+  | Create _ -> snapshot
+  | Restart _ -> Some ()
+  | Switch _ -> Some ()
+  | Settings _ -> Some ()
 
 let decide t ~now ~id ~approve ~claim_nonce ?approved_options ?options_revision
     () =
@@ -915,38 +989,29 @@ let decide t ~now ~id ~approve ~claim_nonce ?approved_options ?options_revision
   let t = prune t ~now in
   match find t id with
   | None -> (t, None)
-  | Some r when matches_decision r ~approve ~claim_nonce -> (t, Some (view_of r))
-  | Some r -> (
+  | Some row when matches_decision row ~approve ~claim_nonce ->
+      (t, Some (view_of row))
+  | Some (Row r) -> (
       match r.state with
-      | S_claimed l
-        when ct_equal (Lease_secret.to_string l.secret) claim_nonce
-             && not (l.expires <= now) ->
-          let is_create =
-            match r.request with Create _ -> true | _ -> false
-          in
+      | S_claimed l when holds l claim_nonce && not (l.expires <= now) -> (
           let snapshot =
             match (approved_options, options_revision) with
             | Some tokens, Some revision -> Some { tokens; revision }
-            | _ -> None
+            | Some _, None | None, _ -> None
           in
-          if approve && is_create && snapshot = None then (t, None)
-          else
-            let state =
-              if not approve then
-                S_terminal { outcome = Out_rejected; at = now }
-              else
-                S_approved
-                  (match (r.request, snapshot) with
-                  | Create _, Some o -> Options_v1 o
-                  | Create _, None -> assert false (* refused above *)
-                  | Settings _, _ -> Settings_ok
-                  | Switch { binding = Some _; _ }, _ -> Native_ok
-                  | (Switch { binding = None; _ } | Restart _), _ -> Plain)
-            in
-            let r = { r with state; decided = Some (claim_nonce, approve) } in
-            let t = { t with rows = Ids.add id r t.rows } in
-            let t = if approve then t else prune t ~now in
-            (t, lookup t id)
+          let next =
+            if approve then
+              Option.map (fun a -> S_approved a) (approval_of r.action snapshot)
+            else Some (S_terminal { outcome = Out_rejected; at = now })
+          in
+          match next with
+          | None -> (t, None)
+          | Some state ->
+              let t =
+                put t (Row { r with state; decided = Some (l.secret, approve) })
+              in
+              let t = if approve then t else prune t ~now in
+              (t, lookup t id))
       | S_pending | S_claimed _ | S_approved _ | S_executing _ | S_terminal _ ->
           (t, None))
 
@@ -954,26 +1019,34 @@ let approved t ~now =
   let t = prune t ~now:(Instant.to_seconds now) in
   ( t,
     List.map view_of
-      (rows_where t (fun r ->
-           match r.state with S_approved _ -> true | _ -> false)) )
+      (rows_where t (fun (Row r) ->
+           match r.state with
+           | S_approved _ -> true
+           | S_pending | S_claimed _ | S_executing _ | S_terminal _ -> false))
+  )
+
+(* the approved launch options of a [Create] *)
+let launch_options : type a. a action -> a -> string list option =
+ fun action approval ->
+  match action with
+  | Create _ -> Some approval.tokens
+  | Restart _ | Switch _ | Settings _ -> None
 
 let begin_execution t ~now ~id =
   let t = prune t ~now:(Instant.to_seconds now) in
   match find t id with
-  | Some ({ state = S_approved approval; _ } as r) ->
-      let r = { r with state = S_executing approval } in
-      let options =
-        match (r.request, approval) with
-        | Create _, Options_v1 o -> Some o.tokens
-        | _ -> None
-      in
-      ({ t with rows = Ids.add id r t.rows }, Some (view_of r, options))
-  | _ -> (t, None)
+  | Some (Row r) -> (
+      match r.state with
+      | S_approved approval ->
+          let row = Row { r with state = S_executing approval } in
+          (put t row, Some (view_of row, launch_options r.action approval))
+      | S_pending | S_claimed _ | S_executing _ | S_terminal _ -> (t, None))
+  | None -> (t, None)
 
 let finish t ~now ~id ?(result = `Null) ?error ?(detail = []) () =
   let now = Instant.to_seconds now in
   match find t id with
-  | Some ({ state = S_executing _; _ } as r) ->
+  | Some (Row ({ state = S_executing _; _ } as r)) ->
       let outcome, value =
         match error with
         | None -> (Out_completed, canonical result)
@@ -984,50 +1057,51 @@ let finish t ~now ~id ?(result = `Null) ?error ?(detail = []) () =
                    (List.remove_assoc "error" detail @ [ ("error", `String e) ]))
             )
       in
-      let r =
-        { r with state = S_terminal { outcome; at = now }; result = value }
+      let row =
+        Row { r with state = S_terminal { outcome; at = now }; result = value }
       in
-      let t = prune { t with rows = Ids.add id r t.rows } ~now in
+      let t = prune (put t row) ~now in
       (t, lookup t id)
-  | _ -> (t, None)
+  | Some _ | None -> (t, None)
+
+let unknown_after_restart =
+  `Assoc [ ("error", `String "Execution result unknown after restart") ]
 
 let reopen t ~now =
   let now = Instant.to_seconds now in
   let rows =
     Ids.map
-      (fun (r : row) ->
+      (fun (Row r) ->
         match r.state with
         | S_executing _ ->
-            {
-              r with
-              state = S_terminal { outcome = Out_unknown; at = now };
-              result =
-                `Assoc
-                  [
-                    ("error", `String "Execution result unknown after restart");
-                  ];
-            }
-        | _ -> r)
+            Row
+              {
+                r with
+                state = S_terminal { outcome = Out_unknown; at = now };
+                result = unknown_after_restart;
+              }
+        | S_pending | S_claimed _ | S_approved _ | S_terminal _ -> Row r)
       t.rows
   in
   prune { t with rows } ~now
 
 let raw_states t =
   Ids.fold
-    (fun id (r : row) acc ->
+    (fun id (Row r) acc ->
+      let approved, executing =
+        match r.action with
+        | Create _ -> ("approved_options_v1", "executing")
+        | Settings _ -> ("settings_approved", "settings_executing")
+        | Switch { binding = Some _; _ } ->
+            ("native_approved", "native_executing")
+        | Switch { binding = None; _ } | Restart _ -> ("approved", "executing")
+      in
       let name =
         match r.state with
         | S_pending -> "pending"
         | S_claimed _ -> "claimed"
-        | S_approved Plain -> "approved"
-        | S_approved (Options_v1 _) -> "approved_options_v1"
-        | S_approved Settings_ok -> "settings_approved"
-        | S_approved Native_ok -> "native_approved"
-        | S_executing Native_ok -> "native_executing"
-        | S_executing _ -> (
-            match r.request with
-            | Settings _ -> "settings_executing"
-            | _ -> "executing")
+        | S_approved _ -> approved
+        | S_executing _ -> executing
         | S_terminal { outcome = Out_rejected; _ } -> "rejected"
         | S_terminal { outcome = Out_completed; _ } -> "completed"
         | S_terminal { outcome = Out_failed; _ } -> "failed"

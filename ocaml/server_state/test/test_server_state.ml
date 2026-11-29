@@ -663,13 +663,16 @@ let replay_requests ~on_step case expected_log =
            Hashtbl.mem protected (R.Request_id.to_string id))
          ~max_terminal ())
   in
-  let target op =
+  let target_string op =
     match member "ref" op with `Int k -> rid k | _ -> str (member "id" op)
   in
-  let nonce = function
-    | `Assoc _ as j -> secret (int (member "ref" j))
-    | `String s -> s
-    | _ -> ""
+  let target op = R.Request_id.key (target_string op) in
+  let nonce j =
+    R.Lease_secret.key
+      (match j with
+      | `Assoc _ -> secret (int (member "ref" j))
+      | `String s -> s
+      | _ -> "")
   in
   List.iteri
     (fun index op ->
@@ -830,10 +833,10 @@ let replay_requests ~on_step case expected_log =
             store := R.reopen !store ~now:at;
             `Null
         | "protect" ->
-            Hashtbl.replace protected (target op) ();
+            Hashtbl.replace protected (target_string op) ();
             `Null
         | "unprotect" ->
-            Hashtbl.remove protected (target op);
+            Hashtbl.remove protected (target_string op);
             `Null
         | other -> failwith other
       in
@@ -976,7 +979,8 @@ let run_model ops =
           | Error _ -> ())
       | Claim r ->
           let st, g =
-            R.claim !store ~now:(at ()) ~id:(id_of r)
+            R.claim !store ~now:(at ())
+              ~id:(R.Request_id.key (id_of r))
               ~tab_nonce:
                 (Option.get (R.Tab_nonce.of_string (String.make 32 'a')))
               ~fresh:(Option.get (R.Lease_secret.of_token (secret n)))
@@ -996,20 +1000,27 @@ let run_model ops =
           in
           let before = R.raw_states !store in
           let st, v =
-            R.decide !store ~now:(at ()) ~id:(id_of r) ~approve
-              ~claim_nonce:secret ~approved_options:[ "--m" ]
-              ~options_revision:"rev" ()
+            R.decide !store ~now:(at ())
+              ~id:(R.Request_id.key (id_of r))
+              ~approve
+              ~claim_nonce:(R.Lease_secret.key secret)
+              ~approved_options:[ "--m" ] ~options_revision:"rev" ()
           in
           if (not right) && v <> None then fail "a wrong secret decided";
           if
             (not right)
             && R.raw_states st
-               <> R.raw_states (fst (R.status !store ~now:(at ()) ~id:"-"))
+               <> R.raw_states
+                    (fst
+                       (R.status !store ~now:(at ()) ~id:(R.Request_id.key "-")))
             && before <> []
           then ();
           store := st
       | Begin r ->
-          let st, res = R.begin_execution !store ~now:(at ()) ~id:(id_of r) in
+          let st, res =
+            R.begin_execution !store ~now:(at ())
+              ~id:(R.Request_id.key (id_of r))
+          in
           store := st;
           Option.iter
             (fun ((v : R.view), options) ->
@@ -1020,7 +1031,8 @@ let run_model ops =
             res
       | Finish (r, error) ->
           let st, _ =
-            R.finish !store ~now:(at ()) ~id:(id_of r)
+            R.finish !store ~now:(at ())
+              ~id:(R.Request_id.key (id_of r))
               ?error:(if error then Some "boom" else None)
               ()
           in
@@ -1063,6 +1075,7 @@ let test_requests_retention () =
   let now = ref 10. in
   let source = Option.get (R.Source.of_yojson (source_json 0)) in
   let id = rid 1 in
+  let key = R.Request_id.key id in
   (match
      R.create !store ~now:(instant !now)
        ~id:(Option.get (R.Request_id.of_token id))
@@ -1074,27 +1087,27 @@ let test_requests_retention () =
   | Error _ -> Alcotest.fail "create");
   let tab = Option.get (R.Tab_nonce.of_string (String.make 32 'a')) in
   let s, g =
-    R.claim !store ~now:(instant !now) ~id ~tab_nonce:tab
+    R.claim !store ~now:(instant !now) ~id:key ~tab_nonce:tab
       ~fresh:(Option.get (R.Lease_secret.of_token (secret 2)))
       ()
   in
   store := s;
   let g = Option.get g in
   let s, v =
-    R.decide !store ~now:(instant !now) ~id ~approve:true
-      ~claim_nonce:(R.Lease_secret.to_string g.claim_nonce)
+    R.decide !store ~now:(instant !now) ~id:key ~approve:true
+      ~claim_nonce:(R.Lease_secret.key (R.Lease_secret.to_string g.claim_nonce))
       ()
   in
   store := s;
   Alcotest.(check bool) "approved" true (v <> None);
-  let s, _ = R.begin_execution !store ~now:(instant !now) ~id in
+  let s, _ = R.begin_execution !store ~now:(instant !now) ~id:key in
   store := s;
   protected := [ id ];
-  let s, v = R.finish !store ~now:(instant !now) ~id ~error:"inspect" () in
+  let s, v = R.finish !store ~now:(instant !now) ~id:key ~error:"inspect" () in
   store := s;
   Alcotest.(check bool) "kept by the budget" true (v <> None);
   now := !now +. R.ttl +. 1.;
-  let _, v = R.status !store ~now:(instant !now) ~id in
+  let _, v = R.status !store ~now:(instant !now) ~id:key in
   Alcotest.(check (option string))
     "kept across expiry" (Some "failed")
     (Option.map (fun (v : R.view) -> R.state_to_string v.state) v)
@@ -1118,7 +1131,7 @@ let test_requests_quirks () =
   | _ -> Alcotest.fail "refused");
   Alcotest.(check int)
     "the expired row is untouched by a refusal" 1 (R.length s1);
-  let s2, _ = R.status s1 ~now:(instant 2000.) ~id:"x" in
+  let s2, _ = R.status s1 ~now:(instant 2000.) ~id:(R.Request_id.key "x") in
   Alcotest.(check int) "and pruned by a read" 0 (R.length s2);
   (* a duplicated key in a body is refused (Python keeps the last value) *)
   match
