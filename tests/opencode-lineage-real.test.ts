@@ -1120,6 +1120,11 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
             const key = path.parse(fenceFile).name;
             const checkpointPath = path.join(fences, key + ".checkpoint");
             assert.ok(fs.existsSync(checkpointPath));
+            const [fenced] = await ptyRequest(socket, {op: "list_bound"}) as {created: number}[];
+            const attachment = await ptyRequest(socket, {op: "attach_if", name: "oc-switch",
+              created: fenced!.created, size: "claim"}) as {ok: boolean; outcome?: string};
+            assert.deepEqual([attachment.ok, attachment.outcome], [false, "switch_input_fenced"],
+              "the verified target cannot receive terminal input before the lineage is saved");
             if (checkpointTargetExited) {
               const endpoint = `${mesh.base}/api/session-actions/sha256-${key}/recover-fence`;
               const abandon = () => page.request.post(endpoint, {
