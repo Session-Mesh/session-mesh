@@ -1043,7 +1043,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       await page.locator("#list .item[draggable][data-id=oc-switch]").click();
       const switchAccount = async (account: string) => {
         const dialog = page.locator("#dlg-account-switch");
-        const requestedByAgent = scenario === "agent request" && account === "target";
+        const requestedByAgent = (scenario === "agent request" || lostSourceRoute) && account === "target";
         if (requestedByAgent) {
           const environment = fs.readFileSync(`/proc/${before.agent.pid}/environ`, "utf8").split("\0");
           const prefix = "MESH_SESSION_TOKEN=";
@@ -1066,6 +1066,11 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           });
           assert.equal(approved.status(), 200, await approved.text());
           const {request: confirmed} = await approved.json();
+          if (lostSourceRoute) {
+            assert.equal(confirmed.state, "failed", JSON.stringify(confirmed));
+            assert.match(confirmed.result.error, /OpenCode must be idle with no pending items; nothing was stopped/);
+            return null;
+          }
           assert.equal(confirmed.state, "completed", JSON.stringify(confirmed));
         } else {
           await page.locator("#panes .pane.active .p-account").click();
@@ -1082,15 +1087,13 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
             const {request: current} = await response.json();
             assert.notEqual(current.state, "execution_unknown", JSON.stringify(current));
             if (current.state === "failed") {
-              assert.ok(occupied || lostReply || repair || staleCheckpoint || replacedTargetStore || lostSourceRoute, JSON.stringify(current));
+              assert.ok(occupied || lostReply || repair || staleCheckpoint || replacedTargetStore, JSON.stringify(current));
               if (lostReply || repair) {
                 assert.equal(current.result.code, "switch_fence_recovery");
                 assert.equal(current.result.target_copy_uncertain, lostReply);
                 assert.equal(current.result.retryable, false);
               } else if (staleCheckpoint) {
                 assert.match(current.result.error, /lineage could not be confirmed; nothing was stopped/);
-              } else if (lostSourceRoute) {
-                assert.match(current.result.error, /nothing was stopped/);
               } else if (replacedTargetStore) {
                 assert.equal(current.result.code, "profile-context-changed");
                 assert.equal(current.result.target_copy_remains, true);
@@ -1098,9 +1101,9 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
                 assert.match(current.result.error, /target OpenCode profile is in use/);
               }
             }
-            return current.state === (occupied || lostReply || repair || staleCheckpoint || replacedTargetStore || lostSourceRoute ? "failed" : "completed");
+            return current.state === (occupied || lostReply || repair || staleCheckpoint || replacedTargetStore ? "failed" : "completed");
           });
-          if (occupied || lostReply || staleCheckpoint || replacedTargetStore || lostSourceRoute) return null;
+          if (occupied || lostReply || staleCheckpoint || replacedTargetStore) return null;
           if (repair) {
             const checkpointBlocker = path.join(mesh.confDir, "opencode-lineage");
             assert.ok(fs.lstatSync(checkpointBlocker).isFile());
