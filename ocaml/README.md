@@ -133,7 +133,19 @@ Codex `-c` reading with a `tomllib`-compatible TOML parser, the installation's h
 table). The Python modules stay in use by the web server until the OCaml front server takes over the
 routes that call them; until then the two must change together. `tests/launch-args-parity.test.ts`
 and `tests/launch-settings-parity.test.ts` run both on the same generated cases and compare the
-results byte for byte; the unit tests run with `dune runtest launch`.
+results byte for byte; the unit tests run with `dune runtest launch`, and check the
+security-relevant answers against Python's, committed in `launch/test/args/python-vectors.json`.
+
+Requirements on the caller that will replace the Python routes:
+
+- Every `Error` of `Launch_resume.resume_argv`, `claude_args` and `opencode2_command` means "do not
+  launch": `Refused` is Python's `WeakerResume` and `opencode2_error` its `OpenCode2Refused`, both
+  HTTP 409 in `server.py`; `Strict_json` (a JSON option value Python reads and the strict decoder
+  refuses) and `Home_unknown` refuse the same way. No error has a fallback command.
+- The library builds argument words only. Removing the provider credentials and endpoints from the
+  agent's environment (`_PROFILE_PROVIDER_OVERRIDES`, carried in the account context's `unset` list
+  and written as `env -u` before the command) is still done by `server.py`; it moves with the
+  launch and resume routes, and that Python code is removed at their cutover.
 
 ## Generic libraries
 
