@@ -30,8 +30,10 @@ type loaded =
 module Write : sig
   type t
   (** What a transaction writes. Only the store builds one, from what was
-      loaded and what the operation produced, so the write-back owed by
-      {!Needs_upgrade} cannot be skipped by a backend or an operation. *)
+      loaded and what the operation produced, adding the write-back owed by
+      {!Needs_upgrade}; no operation or backend can build or alter that
+      decision (a backend is trusted to carry it out and to report what it
+      loaded). *)
 
   val state : t -> Board_state.t option
 end
