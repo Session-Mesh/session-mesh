@@ -1202,10 +1202,13 @@ nothing. The file has no size limit, and it must be strict JSON (RFC 8259): text
 an unquoted key, is moved aside like any unreadable store. If the helper is missing or
 incompatible, whiteboard requests answer 503. Stopping a session or discarding a restore offer
 still completes: it logs `whiteboard: board of <name> not removed` and leaves that board in the
-file. A restore needs the helper to move the board: without it the session is created but the
-offer and its board are kept; the page restore answers 500 and holds the offer for a while, the
-exact restore answers `completion-failed`, and repeating that request once the helper works moves
-the board. A `mesh-history` older than this
+file. A restore needs the helper to move the board. The page restore first reads the offered
+board through it: while the helper is missing, too old or failing, the restore is refused with
+`Whiteboard storage unavailable: nothing was restored and the offer is kept`, no session is
+created, and the offer and its board stay for a retry. If the helper fails after that read, the
+session is created, the offer and its board are kept, and the page restore answers 500 and holds
+the offer for a while. The exact restore creates the session, then answers `completion-failed`,
+and repeating that request once the helper works moves the board. A `mesh-history` older than this
 one treats `--board-store` as its history protocol; started as the server starts it, without
 `HOME`, it exits at once and opens nothing, but a wrapper that sets `HOME`, `MESH_CACHE_DIR` or
 `MESH_HISTORY_DB` lets it open the history database.
