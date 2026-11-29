@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test, harness, select, wire, type Sockets, type Writes} from '../checks/dictation-browser-fixture.ts';
+import {KNOWN_AGENT_TYPES} from '../static/known-sessions.ts';
 import type {Page} from 'playwright-core';
 import {waitFor} from './ptyhost-wire-lib.ts';
 
@@ -12,6 +13,7 @@ declare const inlineDictation: any;
 declare const active: any;
 declare const data: any;
 declare function addPane(name: string): any;
+declare function find(name: string): any;
 declare function setActive(pane: any): void;
 declare function refresh(): Promise<unknown>;
 
@@ -157,6 +159,37 @@ test('phone dictation stays editable until the corrected prompt is manually sent
     assert.equal(api.jobs[0]!.outcome, 'inserted');
   }, false, 'fr', {rows:24, cols:80}, {hasTouch:true, isMobile:true, viewport:{width:390,height:844}});
 });
+
+for (const backend of KNOWN_AGENT_TYPES) for (const phone of [false, true]) {
+  test(`header dictation works while ${backend} is busy on ${phone ? 'phone' : 'desktop'}`, async () => {
+    await harness(async (page, api, sockets, writes) => {
+      Object.assign(api.inventory.mesh[0]!.agent, {type: backend, status: 'busy'});
+      await page.evaluate(() => refresh());
+      await mode(sockets, 'A');
+      await page.waitForFunction(backend => find('A')?.agent?.type === backend && find('A')?.agent?.status === 'busy'
+        && active.conn.terminal.dictationMode.value === true, backend);
+      const mic = page.locator('.pane.active [data-act="dictate"]');
+      assert.equal(await mic.getAttribute('aria-disabled'), 'false', await mic.getAttribute('title') ?? '');
+      await hold(page); await finish(page, api, 'A', 'next message');
+      if (phone) {
+        const line = page.locator('#line-text');
+        assert.equal(await line.inputValue(), 'next message');
+        await line.fill('corrected message');
+        assert.deepEqual(payload(writes, 'A:0'), []);
+        await page.locator('#line button.primary').click();
+        const terminalInput = () => wire(writes, 'A:0').join('');
+        await waitFor('manual phone send', 5000, () => terminalInput().endsWith('\r'));
+        assert.equal(terminalInput(), '\x1b[200~corrected message\x1b[201~\r');
+        assert.equal(await line.inputValue(), '');
+      } else {
+        assert.deepEqual(payload(writes, 'A:0'), [Buffer.from('\x1b[200~next message\x1b[201~')]);
+      }
+      assert.equal(await page.evaluate(() => find('A')?.agent?.status), 'busy');
+    }, false, 'en', {rows: 24, cols: 80}, {
+      hasTouch: phone, isMobile: phone, viewport: {width: phone ? 390 : 1280, height: 844},
+    });
+  });
+}
 
 for (const backend of ['opencode', 'gemini', 'agy', 'copilot', 'vibe']) {
   test(`additional backend ${backend} receives the transcript without Enter`, async () => {

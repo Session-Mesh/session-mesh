@@ -665,8 +665,8 @@ new terminal output, the host omits the hint and the browser uses the pane's own
 Hold the microphone in a local terminal's header to record; release it to transcribe. The operator
 must first [enable the Whisper relay](operations.md#whisper-dictation), and the browser must allow
 microphone access in a secure context (HTTPS, or a browser-trusted local origin). The header
-microphone works with any detected foreground agent that reports an idle prompt and whose
-verified terminal supports bracketed paste. It does not depend on the agent's provider.
+microphone works with any detected foreground agent that is ready for input or working, provided
+its verified terminal supports bracketed paste. It does not depend on the agent's provider.
 A disabled microphone has an explanatory title and status message.
 
 - **Desktop:** the transcript is inserted into the original terminal prompt without Enter. Edit it
