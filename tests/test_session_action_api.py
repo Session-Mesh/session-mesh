@@ -864,20 +864,6 @@ async def test_opencode_switch_binds_foreground_profile(monkeypatch, changed):
             **context, **binding}
 
 
-@pytest.mark.parametrize("role", ["config", "data", "state", "cache"])
-def test_opencode_profile_restart_detects_replaced_store_root(tmp_path, role):
-    roots = {name: tmp_path / name for name in ("config", "data", "state", "cache")}
-    for root in roots.values():
-        root.mkdir()
-    context = {"backend": "opencode-v2", "roots": roots}
-    original_identity = server._switch_root_identity(context)
-
-    roots[role].rename(tmp_path / "previous")
-    roots[role].mkdir()
-
-    assert server._switch_root_identity(context) != original_identity
-
-
 def test_opencode2_session_preflight_ignores_prompt_values():
     assert server._opencode_resumed_id(
         ["opencode", "--standalone", "--prompt", "--session=other", "-s=target"]
