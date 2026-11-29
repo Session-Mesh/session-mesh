@@ -860,12 +860,13 @@ test('native completed summary remaps keepID on fork and imports; adapter refuse
 
 const replacedTargetRoots = new Map(["config", "data", "state", "cache"].map(role =>
   [`replaced target ${role}`, role]));
-for (const scenario of ["round trip", "round trip phone", "foreign resume reporter", "wrong resume profile", "wrong source profile", "source database override", "agent request", "missing profile lock", "occupied target", "busy during transfer", "lost carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", "lost source route", ...replacedTargetRoots.keys(), "independent conversations"])
+for (const scenario of ["round trip", "round trip phone", "foreign resume reporter", "wrong resume profile", "wrong source profile", "source database override", "agent request", "missing profile lock", "occupied target", "busy during transfer", "lost carry reply", "malformed carry reply", "checkpoint write refusal", "checkpoint target exited", "stale checkpoint", "lost source route", ...replacedTargetRoots.keys(), "independent conversations"])
 test(`OpenCode account switch reaches the native PTY from the browser (${scenario})`,
   {timeout: 90_000}, async t => {
   const phone = scenario === "round trip phone";
   const occupied = scenario === "occupied target";
-  const lostReply = scenario === "lost carry reply";
+  const malformedCarryReply = scenario === "malformed carry reply";
+  const uncertainCarry = scenario === "lost carry reply" || malformedCarryReply;
   const checkpointTargetExited = scenario === "checkpoint target exited";
   const checkpointFailure = scenario === "checkpoint write refusal" || checkpointTargetExited;
   const staleCheckpoint = scenario === "stale checkpoint";
@@ -903,16 +904,17 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
       fs.writeFileSync(shell, "#!/bin/sh\nexec /bin/bash --noprofile --norc \"$@\"\n", {mode: 0o700});
       where.env.SHELL = shell;
       where.env.PATH = bin + ":/usr/bin:/bin";
-      if (missingProfileLock || lostReply || checkpointFailure || replacedTargetStore || lostSourceRoute || busyDuringTransfer || foreignReporter || wrongResumeProfile || wrongSourceProfile) {
+      if (missingProfileLock || uncertainCarry || checkpointFailure || replacedTargetStore || lostSourceRoute || busyDuringTransfer || foreignReporter || wrongResumeProfile || wrongSourceProfile) {
         const helper = path.join(bin, "mesh-platform-fixture");
         const native = "'" + platform.replaceAll("'", "'\\''") + "'";
         const checkpoint = "'" + path.join(where.confDir, "opencode-lineage").replaceAll("'", "'\\''") + "'";
         const targetRoot = "'" + path.join(where.home, "target", replacedTargetStore ?? "data").replaceAll("'", "'\\''") + "'";
         // Complete the real transfer before injecting a transfer failure.
-        const afterCarry = lostReply ? [
+        const afterCarry = uncertainCarry ? [
           `  ${native} "$@" >/dev/null || exit "$?"`,
-          '  printf \'%s\\n\' \'{"code":"helper-unavailable","error":"fixture lost reply"}\'',
-          "  exit 1",
+          ...(malformedCarryReply
+            ? ['  printf \'%s\\n\' \'{"lineage":{}}\'', '  exit 0']
+            : ['  printf \'%s\\n\' \'{"code":"helper-unavailable","error":"fixture lost reply"}\'', '  exit 1']),
         ] : replacedTargetStore ? [
           `  ${native} "$@" || exit "$?"`,
           `  mv ${targetRoot} ${targetRoot}.original && mkdir -m 700 ${targetRoot}`,
@@ -1120,10 +1122,10 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
             const {request: current} = await response.json();
             assert.notEqual(current.state, "execution_unknown", JSON.stringify(current));
             if (current.state === "failed") {
-              assert.ok(occupied || lostReply || repair || staleCheckpoint || replacedTargetStore || busyDuringTransfer || wrongResumeProfile, JSON.stringify(current));
-              if (lostReply || repair) {
+              assert.ok(occupied || uncertainCarry || repair || staleCheckpoint || replacedTargetStore || busyDuringTransfer || wrongResumeProfile, JSON.stringify(current));
+              if (uncertainCarry || repair) {
                 assert.equal(current.result.code, "switch_fence_recovery");
-                assert.equal(current.result.target_copy_uncertain, lostReply);
+                assert.equal(current.result.target_copy_uncertain, uncertainCarry);
                 assert.equal(current.result.retryable, false);
               } else if (wrongResumeProfile) {
                 assert.equal(current.result.code, "switch_fence_recovery");
@@ -1141,9 +1143,9 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
                 assert.match(current.result.error, /target OpenCode profile is in use/);
               }
             }
-            return current.state === (occupied || lostReply || repair || staleCheckpoint || replacedTargetStore || busyDuringTransfer || wrongResumeProfile ? "failed" : "completed");
+            return current.state === (occupied || uncertainCarry || repair || staleCheckpoint || replacedTargetStore || busyDuringTransfer || wrongResumeProfile ? "failed" : "completed");
           });
-          if (occupied || lostReply || staleCheckpoint || replacedTargetStore || busyDuringTransfer || wrongResumeProfile) return null;
+          if (occupied || uncertainCarry || staleCheckpoint || replacedTargetStore || busyDuringTransfer || wrongResumeProfile) return null;
           if (repair) {
             const checkpointBlocker = path.join(mesh.confDir, "opencode-lineage");
             assert.ok(fs.lstatSync(checkpointBlocker).isFile());
@@ -1283,7 +1285,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         assert.equal(fs.existsSync(path.join(mesh.confDir, "opencode-transfer-receipts")), false);
         return;
       }
-      if (lostReply) {
+      if (uncertainCarry) {
         assert.equal(onTarget, null);
         const [after] = await ptyRequest(socket, {op: "list_bound"}) as (typeof bound & {created: number})[];
         const [currentShell] = await ptyRequest(socket, {op: "list"}) as {pid: number}[];
