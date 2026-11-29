@@ -13,7 +13,9 @@ module J = Launch_json
 module S = Launch_settings
 
 let temp () =
-  let base = Filename.concat (Filename.get_temp_dir_name ()) "launch-settings-test" in
+  let base =
+    Filename.concat (Filename.get_temp_dir_name ()) "launch-settings-test"
+  in
   let dir = Printf.sprintf "%s-%d-%d" base (Unix.getpid ()) (Random.bits ()) in
   Unix.mkdir dir 0o700;
   Unix.realpath dir
@@ -42,11 +44,16 @@ let fixture () =
   Unix.symlink "a" (Filename.concat home "alias");
   (t, home)
 
-let json text = match J.decode text with Ok v -> v | Error _ -> Alcotest.fail ("not JSON: " ^ text)
+let json text =
+  match J.decode text with
+  | Ok v -> v
+  | Error _ -> Alcotest.fail ("not JSON: " ^ text)
 
 let settings_text home roots agents v =
-  Printf.sprintf {|{"v": %s, "workspace_roots": [%s], "enabled_agents": [%s]}|} v
-    (String.concat ", " (List.map (fun r -> Printf.sprintf "%S" (Filename.concat home r)) roots))
+  Printf.sprintf {|{"v": %s, "workspace_roots": [%s], "enabled_agents": [%s]}|}
+    v
+    (String.concat ", "
+       (List.map (fun r -> Printf.sprintf "%S" (Filename.concat home r)) roots))
     (String.concat ", " (List.map (Printf.sprintf "%S") agents))
 
 let message = function Ok _ -> "ok" | Error e -> S.message e
@@ -65,7 +72,9 @@ let test_parse () =
   | Error e -> Alcotest.fail (S.message e));
   List.iter
     (fun (v, expected) ->
-      Alcotest.(check string) ("v " ^ v) expected (message (parse (settings_text home [ "a" ] [ "pi" ] v))))
+      Alcotest.(check string)
+        ("v " ^ v) expected
+        (message (parse (settings_text home [ "a" ] [ "pi" ] v))))
     [
       ("1.0", "ok");
       ("true", "ok");
@@ -74,7 +83,9 @@ let test_parse () =
     ];
   List.iter
     (fun (roots, agents, expected) ->
-      Alcotest.(check string) expected expected (message (parse (settings_text home roots agents "1"))))
+      Alcotest.(check string)
+        expected expected
+        (message (parse (settings_text home roots agents "1"))))
     [
       ([ "out" ], [ "pi" ], "workspace root is outside the Mesh home perimeter");
       ([ "missing" ], [ "pi" ], "workspace root is unavailable");
@@ -85,10 +96,13 @@ let test_parse () =
     ];
   Alcotest.(check string)
     "relative" "workspace root must be absolute"
-    (message (parse {|{"v": 1, "workspace_roots": ["a"], "enabled_agents": ["pi"]}|}));
+    (message
+       (parse {|{"v": 1, "workspace_roots": ["a"], "enabled_agents": ["pi"]}|}));
   Alcotest.(check string)
     "extra field" "launch settings must be exactly v1"
-    (message (parse {|{"v": 1, "workspace_roots": ["/"], "enabled_agents": ["pi"], "x": 1}|}))
+    (message
+       (parse
+          {|{"v": 1, "workspace_roots": ["/"], "enabled_agents": ["pi"], "x": 1}|}))
 
 let test_load_and_cwd () =
   let t, home = fixture () in
@@ -97,10 +111,17 @@ let test_load_and_cwd () =
   let env name = if name = S.env_name then Some file else None in
   (match S.load_with_revision ~env ~home with
   | Ok (settings, Some revision) ->
-      Alcotest.(check string) "revision" (S.revision_hex (S.revision_of (read file))) (S.revision_hex revision);
-      Alcotest.(check bool) "inside" true (S.allows_cwd settings (Filename.concat home "alias"));
+      Alcotest.(check string)
+        "revision"
+        (S.revision_hex (S.revision_of (read file)))
+        (S.revision_hex revision);
+      Alcotest.(check bool)
+        "inside" true
+        (S.allows_cwd settings (Filename.concat home "alias"));
       Alcotest.(check bool) "outside" false (S.allows_cwd settings home);
-      Alcotest.(check bool) "missing" false (S.allows_cwd settings (Filename.concat home "a/none"))
+      Alcotest.(check bool)
+        "missing" false
+        (S.allows_cwd settings (Filename.concat home "a/none"))
   | _ -> Alcotest.fail "load");
   (match S.load_with_revision ~env:(fun _ -> None) ~home with
   | Ok (settings, None) ->
@@ -134,9 +155,13 @@ let test_write_update () =
   let deny = [ Filename.concat home "secret" ] in
   Alcotest.(check string)
     "stale" "the settings changed since this page loaded"
-    (message (S.write_update ~env ~home ~deny ~agents ~roots ~expected:"x" ~applied));
+    (message
+       (S.write_update ~env ~home ~deny ~agents ~roots ~expected:"x" ~applied));
   Alcotest.(check string)
-    "protected" (Filename.concat home "secret" ^ ": this folder holds credentials or Mesh's own configuration and cannot be a work folder")
+    "protected"
+    (Filename.concat home "secret"
+    ^ ": this folder holds credentials or Mesh's own configuration and cannot \
+       be a work folder")
     (message
        (S.write_update ~env ~home ~deny ~agents
           ~roots:(json (Printf.sprintf "[%S]" (Filename.concat home "secret")))
@@ -144,26 +169,47 @@ let test_write_update () =
   Alcotest.(check string)
     "unknown agent" "unknown agent: {'a': [1, None, 1.5, 'x']}"
     (message
-       (S.write_update ~env ~home ~deny ~agents:(json {|[{"a": [1, null, 1.5, "x"]}]|}) ~roots
-          ~expected:hex ~applied));
-  (match S.write_update ~env ~home ~deny ~agents ~roots ~expected:hex ~applied with
+       (S.write_update ~env ~home ~deny
+          ~agents:(json {|[{"a": [1, null, 1.5, "x"]}]|})
+          ~roots ~expected:hex ~applied));
+  (match
+     S.write_update ~env ~home ~deny ~agents ~roots ~expected:hex ~applied
+   with
   | Ok (_, revision) ->
       let text = read file in
       Alcotest.(check string)
         "bytes"
         (Printf.sprintf
-           "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"%s/a\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"pi\"\n  ]\n}\n"
+           "{\n\
+           \  \"v\": 1,\n\
+           \  \"workspace_roots\": [\n\
+           \    \"%s/a\"\n\
+           \  ],\n\
+           \  \"enabled_agents\": [\n\
+           \    \"claude\",\n\
+           \    \"pi\"\n\
+           \  ]\n\
+            }\n"
            home)
         text;
       Alcotest.(check int) "mode kept" 0o640 (mode file);
-      Alcotest.(check string) "revision" (S.revision_hex (S.revision_of text)) (S.revision_hex revision)
+      Alcotest.(check string)
+        "revision"
+        (S.revision_hex (S.revision_of text))
+        (S.revision_hex revision)
   | Error e -> Alcotest.fail (S.message e));
   Alcotest.(check string)
-    "changed" "the settings file was edited outside Mesh; restart the server to apply it"
-    (message (S.write_update ~env ~home ~deny ~agents ~roots ~expected:hex ~applied));
+    "changed"
+    "the settings file was edited outside Mesh; restart the server to apply it"
+    (message
+       (S.write_update ~env ~home ~deny ~agents ~roots ~expected:hex ~applied));
   Alcotest.(check string)
-    "not configured" "MESH_LAUNCH_SETTINGS is not set: there is no settings file to edit"
-    (message (S.write_update ~env:(fun _ -> None) ~home ~deny ~agents ~roots ~expected:hex ~applied))
+    "not configured"
+    "MESH_LAUNCH_SETTINGS is not set: there is no settings file to edit"
+    (message
+       (S.write_update
+          ~env:(fun _ -> None)
+          ~home ~deny ~agents ~roots ~expected:hex ~applied))
 
 let test_recent_folders () =
   let t, _ = fixture () in
@@ -173,23 +219,53 @@ let test_recent_folders () =
   | Ok l -> Alcotest.(check (list string)) "first" [ "/b"; "/c" ] l
   | Error e -> Alcotest.fail (S.message e));
   Alcotest.(check int) "mode" 0o600 (mode file);
-  write file "{\"x\": [1.5, 1e20, \"\xc3\xa9\"], \"recent_folders\": [\"/z\"], \"v\": 1}";
+  write file
+    "{\"x\": [1.5, 1e20, \"\xc3\xa9\"], \"recent_folders\": [\"/z\"], \"v\": 1}";
   (match add [ "/1"; "/2"; "/3"; "/4"; "/5"; "/6"; "/7"; "/8" ] false with
-  | Ok l -> Alcotest.(check (list string)) "after" [ "/z"; "/1"; "/2"; "/3"; "/4"; "/5"; "/6"; "/7" ] l
+  | Ok l ->
+      Alcotest.(check (list string))
+        "after"
+        [ "/z"; "/1"; "/2"; "/3"; "/4"; "/5"; "/6"; "/7" ]
+        l
   | Error e -> Alcotest.fail (S.message e));
   Alcotest.(check string)
     "other keys kept"
-    "{\n  \"x\": [\n    1.5,\n    1e+20,\n    \"\xc3\xa9\"\n  ],\n  \"recent_folders\": [\n    \"/z\",\n    \"/1\",\n    \"/2\",\n    \"/3\",\n    \"/4\",\n    \"/5\",\n    \"/6\",\n    \"/7\"\n  ],\n  \"v\": 1\n}\n"
+    "{\n\
+    \  \"x\": [\n\
+    \    1.5,\n\
+    \    1e+20,\n\
+    \    \"\xc3\xa9\"\n\
+    \  ],\n\
+    \  \"recent_folders\": [\n\
+    \    \"/z\",\n\
+    \    \"/1\",\n\
+    \    \"/2\",\n\
+    \    \"/3\",\n\
+    \    \"/4\",\n\
+    \    \"/5\",\n\
+    \    \"/6\",\n\
+    \    \"/7\"\n\
+    \  ],\n\
+    \  \"v\": 1\n\
+     }\n"
     (read file);
   write file {|{"v": 2}|};
-  Alcotest.(check string) "other version" "settings.json: written by another version of Mesh" (message (add [ "/a" ] true));
+  Alcotest.(check string)
+    "other version" "settings.json: written by another version of Mesh"
+    (message (add [ "/a" ] true));
   Alcotest.(check string) "left as is" {|{"v": 2}|} (read file);
   write file "[]";
-  Alcotest.(check string) "not object" "settings.json: not a JSON object" (message (add [ "/a" ] true))
+  Alcotest.(check string)
+    "not object" "settings.json: not a JSON object"
+    (message (add [ "/a" ] true))
 
 let test_plain_folder () =
   List.iter
-    (fun (value, expected) -> Alcotest.(check bool) (String.escaped (if String.length value > 40 then String.sub value 0 40 else value)) expected (S.plain_folder value))
+    (fun (value, expected) ->
+      Alcotest.(check bool)
+        (String.escaped
+           (if String.length value > 40 then String.sub value 0 40 else value))
+        expected (S.plain_folder value))
     [
       ("/a/b", true);
       ("/", true);
@@ -199,7 +275,8 @@ let test_plain_folder () =
       ("a", false);
       ("/a\xc2\x85", false);
       ("/\xe2\x80\x8b", false);
-      ("/\xe2\x83\x81", false) (* U+20C1, assigned in Unicode 17.0, unassigned for Python *);
+      ("/\xe2\x83\x81", false)
+      (* U+20C1, assigned in Unicode 17.0, unassigned for Python *);
       ("/\xc3\xa9", true);
       ("/\xed\xa0\x80", false);
       ("/" ^ String.make 1023 'a', true);
@@ -210,14 +287,34 @@ let test_plain_folder () =
 let test_agent_options () =
   let t, _ = fixture () in
   let file = Filename.concat t "agent-launch-options.json" in
-  let write_options changes expected = S.write_agent_options file ~changes ~expected in
+  let write_options changes expected =
+    S.write_agent_options file ~changes ~expected
+  in
   let revision =
-    match write_options [ (Launch_agent.Preset.Pi, [ "--x" ]); (Launch_agent.Preset.Claude, [ "--model"; "o" ]) ] None with
+    match
+      write_options
+        [
+          (Launch_agent.Preset.Pi, [ "--x" ]);
+          (Launch_agent.Preset.Claude, [ "--model"; "o" ]);
+        ]
+        None
+    with
     | Ok (merged, r) ->
         Alcotest.(check int) "merged" 2 (List.length merged);
         Alcotest.(check string)
           "bytes"
-          "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"o\"\n    ],\n    \"pi\": [\n      \"--x\"\n    ]\n  }\n}\n"
+          "{\n\
+          \  \"v\": 1,\n\
+          \  \"options\": {\n\
+          \    \"claude\": [\n\
+          \      \"--model\",\n\
+          \      \"o\"\n\
+          \    ],\n\
+          \    \"pi\": [\n\
+          \      \"--x\"\n\
+          \    ]\n\
+          \  }\n\
+           }\n"
           (read file);
         Alcotest.(check int) "new mode" 0o600 (mode file);
         S.revision_hex r
@@ -231,7 +328,8 @@ let test_agent_options () =
   | Error e -> Alcotest.fail (S.message e));
   write file {|{"v": 1, "options": {"emacs": ["-q"]}}|};
   Alcotest.(check string)
-    "unknown preset" "agent-launch-options.json: 'emacs' is not a known agent preset"
+    "unknown preset"
+    "agent-launch-options.json: 'emacs' is not a known agent preset"
     (message (S.load_agent_options file));
   write file {|{"v": 1, "options": {"pi": ["a\nb"]}}|};
   Alcotest.(check string)
@@ -240,13 +338,15 @@ let test_agent_options () =
 
 let test_python_text () =
   List.iter
-    (fun (value, expected) -> Alcotest.(check string) expected expected (S.python_repr value))
+    (fun (value, expected) ->
+      Alcotest.(check string) expected expected (S.python_repr value))
     [
       ("a", "'a'");
       ("it's", "\"it's\"");
       ("'\"", "'\\'\"'");
       ("\t\x7f\xc2\x85\xc2\xa0\xc3\xa9", "'\\t\\x7f\\x85\\xa0\xc3\xa9'");
-      ("\xe2\x80\x8b\xf0\x9f\x98\x80\xf3\xa0\x80\x81", "'\\u200b\xf0\x9f\x98\x80\\U000e0001'");
+      ( "\xe2\x80\x8b\xf0\x9f\x98\x80\xf3\xa0\x80\x81",
+        "'\\u200b\xf0\x9f\x98\x80\\U000e0001'" );
     ];
   Alcotest.(check string) "normpath" "//a/c" (S.normpath "//a/./b/../c/");
   Alcotest.(check string) "normpath root" "/" (S.normpath "/../..");
@@ -255,17 +355,30 @@ let test_python_text () =
 let test_realpath () =
   let t, home = fixture () in
   let real = Result.get_ok in
-  Alcotest.(check string) "link" (Filename.concat home "a") (real (S.realpath ~strict:true (Filename.concat home "alias")));
-  Alcotest.(check string) "dotdot" home (real (S.realpath ~strict:true (Filename.concat home "alias/..")));
-  Alcotest.(check bool) "missing strict" true (Result.is_error (S.realpath ~strict:true (Filename.concat home "none")));
   Alcotest.(check string)
-    "missing lax" (Filename.concat home "none/x")
+    "link" (Filename.concat home "a")
+    (real (S.realpath ~strict:true (Filename.concat home "alias")));
+  Alcotest.(check string)
+    "dotdot" home
+    (real (S.realpath ~strict:true (Filename.concat home "alias/..")));
+  Alcotest.(check bool)
+    "missing strict" true
+    (Result.is_error (S.realpath ~strict:true (Filename.concat home "none")));
+  Alcotest.(check string)
+    "missing lax"
+    (Filename.concat home "none/x")
     (real (S.realpath ~strict:false (Filename.concat home "none/x")));
   write (Filename.concat t "f") "";
-  Alcotest.(check bool) "file then component" true (Result.is_error (S.realpath ~strict:true (Filename.concat t "f/..")));
+  Alcotest.(check bool)
+    "file then component" true
+    (Result.is_error (S.realpath ~strict:true (Filename.concat t "f/..")));
   Unix.symlink "loop" (Filename.concat t "loop");
-  Alcotest.(check bool) "loop strict" true (Result.is_error (S.realpath ~strict:true (Filename.concat t "loop")));
-  Alcotest.(check string) "loop lax" (Filename.concat t "loop") (real (S.realpath ~strict:false (Filename.concat t "loop")))
+  Alcotest.(check bool)
+    "loop strict" true
+    (Result.is_error (S.realpath ~strict:true (Filename.concat t "loop")));
+  Alcotest.(check string)
+    "loop lax" (Filename.concat t "loop")
+    (real (S.realpath ~strict:false (Filename.concat t "loop")))
 
 let () =
   Random.self_init ();

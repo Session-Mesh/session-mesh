@@ -24,7 +24,11 @@ type flag =
   | Mcp_config
   | Extension
 
-type value = Settings_json of string | Config_item of string | Mcp_json of string | Builtin_mcp
+type value =
+  | Settings_json of string
+  | Config_item of string
+  | Mcp_json of string
+  | Builtin_mcp
 
 type arg =
   | Program of Launch_agent.Agent.t

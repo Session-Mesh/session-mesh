@@ -7,25 +7,24 @@
 
 (** JSON for the launch libraries: one strict decoder at the boundary, and an
     encoder that writes the bytes Python's [json.dumps] writes for the same
-    value, so that a command line, a fingerprint or a settings file is byte
-    for byte what [resumeargs.py], [launchplan.py] and [launchsettings.py]
-    produce.
+    value, so that a command line, a fingerprint or a settings file is byte for
+    byte what [resumeargs.py], [launchplan.py] and [launchsettings.py] produce.
 
-    {b Decoder.} RFC 8259, closed: whitespace is [' '], [\t], [\n], [\r]
-    only; no comment, no [NaN]/[Infinity], no raw control character in a
-    string, valid UTF-8 only. It refuses, where Python's [json.loads] accepts:
+    {b Decoder.} RFC 8259, closed: whitespace is [' '], [\t], [\n], [\r] only;
+    no comment, no [NaN]/[Infinity], no raw control character in a string, valid
+    UTF-8 only. It refuses, where Python's [json.loads] accepts:
     - a duplicated object key ({!Duplicate_key}; Python keeps the last);
-    - an escaped lone surrogate ({!Lone_surrogate}; Python builds a string
-      that is not valid Unicode);
-    - an integer outside OCaml's 63-bit range ({!Integer_too_large}; Python
-      has big integers) and a number that overflows a float
-      ({!Float_overflow}; Python reads [inf]);
-    - nesting deeper than {!max_depth}.
-    Callers list what that refusal changes for their input.
+    - an escaped lone surrogate ({!Lone_surrogate}; Python builds a string that
+      is not valid Unicode);
+    - an integer outside OCaml's 63-bit range ({!Integer_too_large}; Python has
+      big integers) and a number that overflows a float ({!Float_overflow};
+      Python reads [inf]);
+    - nesting deeper than {!max_depth}. Callers list what that refusal changes
+      for their input.
 
-    {b Encoder.} [json.dumps] with [ensure_ascii] on or off, compact
-    separators [(",", ":")] or [indent=2], and optional [sort_keys]. Floats
-    are written as Python's [repr]. *)
+    {b Encoder.} [json.dumps] with [ensure_ascii] on or off, compact separators
+    [(",", ":")] or [indent=2], and optional [sort_keys]. Floats are written as
+    Python's [repr]. *)
 
 type t =
   | Null
@@ -61,9 +60,9 @@ val encode : ?sort_keys:bool -> ensure_ascii:bool -> layout -> t -> string
     sorts by code point, as Python does. *)
 
 val float_repr : float -> string
-(** Python's [repr] of a finite float: the shortest digits that read back
-    the same float, in positional notation for exponents [-4] to [15] and
-    scientific notation ([1e+16], [1.5e-05]) otherwise. *)
+(** Python's [repr] of a finite float: the shortest digits that read back the
+    same float, in positional notation for exponents [-4] to [15] and scientific
+    notation ([1e+16], [1.5e-05]) otherwise. *)
 
 val python_equal : t -> t -> bool
 (** Python's [==] on the values [json.loads] would build: [1 == 1.0 == True],

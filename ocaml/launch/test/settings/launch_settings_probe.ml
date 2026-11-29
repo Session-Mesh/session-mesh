@@ -17,18 +17,24 @@ module S = Launch_settings
 let field name = function J.Object f -> List.assoc_opt name f | _ -> None
 
 let str name case =
-  match field name case with Some (J.String s) -> s | _ -> failwith ("missing " ^ name)
+  match field name case with
+  | Some (J.String s) -> s
+  | _ -> failwith ("missing " ^ name)
 
-let str_opt name case = match field name case with Some (J.String s) -> Some s | _ -> None
+let str_opt name case =
+  match field name case with Some (J.String s) -> Some s | _ -> None
 
 let list name case = match field name case with Some (J.List l) -> l | _ -> []
 
 let unhex h =
-  String.init (String.length h / 2) (fun i -> Char.chr (int_of_string ("0x" ^ String.sub h (2 * i) 2)))
+  String.init
+    (String.length h / 2)
+    (fun i -> Char.chr (int_of_string ("0x" ^ String.sub h (2 * i) 2)))
 
 exception Strict
 
-let decoded text = match J.decode text with Ok v -> v | Error _ -> raise Strict
+let decoded text =
+  match J.decode text with Ok v -> v | Error _ -> raise Strict
 
 let error e =
   let kind =
@@ -43,7 +49,10 @@ let error e =
       ( "error",
         J.Object
           (("type", J.String kind)
-          :: (match e with S.Os_error _ -> [] | _ -> [ ("message", J.String (S.message e)) ])) );
+          ::
+          (match e with
+          | S.Os_error _ -> []
+          | _ -> [ ("message", J.String (S.message e)) ])) );
     ]
 
 let ok v = J.Object [ ("ok", v) ]
@@ -74,28 +83,36 @@ let options_result (options, revision) =
     ]
 
 let result f = match f () with Ok v -> ok v | Error e -> error e
-
 let env_of case name = if name = S.env_name then str_opt "env" case else None
-let strings name case = List.filter_map (function J.String s -> Some s | _ -> None) (list name case)
+
+let strings name case =
+  List.filter_map (function J.String s -> Some s | _ -> None) (list name case)
 
 let run case =
   let home () = str "home" case in
   match str "op" case with
   | "parse" ->
       let value = decoded (str "text" case) in
-      result (fun () -> Result.map (fun t -> settings_result (t, None)) (S.parse ~home:(home ()) value))
-  | "load" ->
-      result (fun () ->
-          Result.map settings_result (S.load_with_revision ~env:(env_of case) ~home:(home ())))
-  | "defaults" -> result (fun () -> S.defaults ~home:(home ()))
-  | "validate" ->
-      let agents = decoded (str "agents" case) and roots = decoded (str "roots" case) in
       result (fun () ->
           Result.map
             (fun t -> settings_result (t, None))
-            (S.validate_update ~home:(home ()) ~deny:(strings "deny" case) ~agents ~roots))
+            (S.parse ~home:(home ()) value))
+  | "load" ->
+      result (fun () ->
+          Result.map settings_result
+            (S.load_with_revision ~env:(env_of case) ~home:(home ())))
+  | "defaults" -> result (fun () -> S.defaults ~home:(home ()))
+  | "validate" ->
+      let agents = decoded (str "agents" case)
+      and roots = decoded (str "roots" case) in
+      result (fun () ->
+          Result.map
+            (fun t -> settings_result (t, None))
+            (S.validate_update ~home:(home ()) ~deny:(strings "deny" case)
+               ~agents ~roots))
   | "write_update" ->
-      let agents = decoded (str "agents" case) and roots = decoded (str "roots" case) in
+      let agents = decoded (str "agents" case)
+      and roots = decoded (str "roots" case) in
       let applied =
         match str_opt "applied" case with
         | None -> None
@@ -120,12 +137,16 @@ let run case =
       result (fun () ->
           Result.map
             (fun (t, r) -> settings_result (t, Some r))
-            (S.write_update ~env:(env_of case) ~home:(home ()) ~deny:(strings "deny" case) ~agents
-               ~roots ~expected ~applied))
+            (S.write_update ~env:(env_of case) ~home:(home ())
+               ~deny:(strings "deny" case) ~agents ~roots ~expected ~applied))
   | "allows" ->
       result (fun () ->
           Result.map
-            (fun t -> J.List (List.map (fun c -> J.Bool (S.allows_cwd t c)) (strings "cwds" case)))
+            (fun t ->
+              J.List
+                (List.map
+                   (fun c -> J.Bool (S.allows_cwd t c))
+                   (strings "cwds" case)))
             (S.load_from_env ~env:(env_of case) ~home:(home ())))
   | "plain_folder" -> ok (J.Bool (S.plain_folder (unhex (str "hex" case))))
   | "add_recent" ->
@@ -135,14 +156,18 @@ let run case =
           Result.map
             (fun l -> J.List (List.map (fun s -> J.String s) l))
             (S.add_recent_folders (str "file" case) folders ~newest))
-  | "options_load" -> result (fun () -> Result.map options_result (S.load_agent_options (str "file" case)))
+  | "options_load" ->
+      result (fun () ->
+          Result.map options_result (S.load_agent_options (str "file" case)))
   | "options_write" ->
       let changes =
         List.map
           (function
             | J.List [ J.String k; J.List tokens ] ->
                 ( Option.get (Launch_agent.Preset.of_string k),
-                  List.map (function J.String s -> s | _ -> assert false) tokens )
+                  List.map
+                    (function J.String s -> s | _ -> assert false)
+                    tokens )
             | _ -> assert false)
           (list "changes" case)
       in
@@ -158,17 +183,19 @@ let run case =
           Result.map
             (fun (o, r) -> options_result (o, Some r))
             (S.write_agent_options (str "file" case) ~changes ~expected))
-  | "revision" -> ok (J.String (S.revision_hex (S.revision_of (unhex (str "hex" case)))))
+  | "revision" ->
+      ok (J.String (S.revision_hex (S.revision_of (unhex (str "hex" case)))))
   | "repr" -> ok (J.String (S.python_repr (unhex (str "hex" case))))
   | "str" -> ok (J.String (S.python_str (decoded (str "text" case))))
   | "hidden_all" ->
       let hidden = ref [] in
       for c = 0x10FFFF downto 0 do
-        if c < 0xD800 || c > 0xDFFF then
+        if c < 0xD800 || c > 0xDFFF then (
           let b = Buffer.create 5 in
           Buffer.add_char b '/';
           Buffer.add_utf_8_uchar b (Uchar.of_int c);
-          if not (S.plain_folder (Buffer.contents b)) then hidden := J.Int c :: !hidden
+          if not (S.plain_folder (Buffer.contents b)) then
+            hidden := J.Int c :: !hidden)
       done;
       ok (J.List !hidden)
   | op -> failwith ("unknown op " ^ op)
@@ -180,7 +207,9 @@ let () =
       let out =
         match J.decode line with
         | Error _ -> failwith "bad case line"
-        | Ok case -> ( try run case with Strict -> J.Object [ ("strict_refused", J.Bool true) ])
+        | Ok case -> (
+            try run case
+            with Strict -> J.Object [ ("strict_refused", J.Bool true) ])
       in
       print_string (J.encode ~sort_keys:true ~ensure_ascii:true J.Compact out);
       print_char '\n'

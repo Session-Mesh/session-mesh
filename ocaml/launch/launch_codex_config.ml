@@ -12,7 +12,10 @@ exception Unsupported
 let mesh_server_names = [ "mesh-board"; "mesh-work" ]
 
 let loads text =
-  match T.loads text with Ok v -> Some v | Error T.Invalid -> None | Error T.Unsupported -> raise Unsupported
+  match T.loads text with
+  | Ok v -> Some v
+  | Error T.Invalid -> None
+  | Error T.Unsupported -> raise Unsupported
 
 (* _strict_dotted_key *)
 let strict_dotted_key key =
@@ -35,21 +38,34 @@ let dotted_key key = try Some (dotted_key_exn key) with Unsupported -> None
 
 let toml_value raw =
   match loads ("value = " ^ raw) with
-  | Some fields -> ( match List.assoc_opt "value" fields with Some v -> v | None -> raise Unsupported)
+  | Some fields -> (
+      match List.assoc_opt "value" fields with
+      | Some v -> v
+      | None -> raise Unsupported)
   | None -> T.String (Launch_text.strip raw)
 
 let is_cut_inside_quotes key =
-  strict_dotted_key key = None && (String.contains key '"' || String.contains key '\'')
+  strict_dotted_key key = None
+  && (String.contains key '"' || String.contains key '\'')
 
-type override = Root of (string * T.t) list | Server of string * string list option * T.t
+type override =
+  | Root of (string * T.t) list
+  | Server of string * string list option * T.t
 
 (* _codex_server_override *)
 let server_override value =
   let key, sep, raw = Launch_text.partition value '=' in
-  let path = if sep && not (is_cut_inside_quotes key) then dotted_key_exn key else [] in
+  let path =
+    if sep && not (is_cut_inside_quotes key) then dotted_key_exn key else []
+  in
   match path with
-  | "mcp_servers" :: [] -> ( match toml_value raw with T.Table fields -> Some (Root fields) | _ -> None)
-  | "mcp_servers" :: name :: rest -> Some (Server (name, (if rest = [] then None else Some rest), toml_value raw))
+  | "mcp_servers" :: [] -> (
+      match toml_value raw with
+      | T.Table fields -> Some (Root fields)
+      | _ -> None)
+  | "mcp_servers" :: name :: rest ->
+      Some
+        (Server (name, (if rest = [] then None else Some rest), toml_value raw))
   | _ -> None
 
 type token = { words : string list; head : string; separate : bool }
@@ -59,11 +75,14 @@ let attached_heads = [ "--config="; "-c="; "-c" ]
 let tokens argv =
   let rec go acc = function
     | [] -> List.rev acc
-    | (("-c" | "--config") as head) :: value :: rest -> go ({ words = [ head; value ]; head; separate = true } :: acc) rest
+    | (("-c" | "--config") as head) :: value :: rest ->
+        go ({ words = [ head; value ]; head; separate = true } :: acc) rest
     | arg :: rest ->
         let head =
           List.find_opt
-            (fun h -> String.starts_with ~prefix:h arg && String.length arg > String.length h)
+            (fun h ->
+              String.starts_with ~prefix:h arg
+              && String.length arg > String.length h)
             attached_heads
         in
         let head = Option.value head ~default:"" in
@@ -76,7 +95,9 @@ let value_of token =
   else if token.separate then Some (List.nth token.words 1)
   else
     let w = List.hd token.words in
-    Some (String.sub w (String.length token.head) (String.length w - String.length token.head))
+    Some
+      (String.sub w (String.length token.head)
+         (String.length w - String.length token.head))
 
 let items argv = List.map (fun t -> (t.words, value_of t)) (tokens argv)
 let raw_output_key = [ "tui"; "raw_output_mode" ]
@@ -87,18 +108,28 @@ let without_exn ~dotted argv keys =
     (fun (words, value) ->
       match value with
       | Some v when String.contains v '=' ->
-          if List.mem (dotted (Launch_text.before_equals v)) keys then [] else words
+          if List.mem (dotted (Launch_text.before_equals v)) keys then []
+          else words
       | _ -> words)
     (items argv)
 
 let without keys argv =
-  without_exn ~dotted:(fun k -> match dotted_key k with Some p -> p | None -> [ "\000unsupported" ]) argv keys
+  without_exn
+    ~dotted:(fun k ->
+      match dotted_key k with Some p -> p | None -> [ "\000unsupported" ])
+    argv keys
 
-let has_control_character v = String.exists (fun c -> Char.code c < 0x20 || Char.code c = 0x7f) v
+let has_control_character v =
+  String.exists (fun c -> Char.code c < 0x20 || Char.code c = 0x7f) v
 
 (* The board servers of a command (_codex_servers then _is_board_server). *)
-let is_string_list = function T.Array l -> List.for_all (function T.String _ -> true | _ -> false) l | _ -> false
-let approval_mode = function T.String ("prompt" | "writes") -> true | _ -> false
+let is_string_list = function
+  | T.Array l -> List.for_all (function T.String _ -> true | _ -> false) l
+  | _ -> false
+
+let approval_mode = function
+  | T.String ("prompt" | "writes") -> true
+  | _ -> false
 
 let limit key value =
   match key with
@@ -109,28 +140,37 @@ let limit key value =
 
 (* _user_board_limits(table) is not None *)
 let has_user_limits = function
-  | T.Table fields ->
+  | T.Table fields -> (
       List.exists (fun (k, v) -> limit k v) fields
-      || (match List.assoc_opt "tools" fields with
-         | Some (T.Table tools) ->
-             List.exists
-               (fun (_, tool) ->
-                 match tool with
-                 | T.Table tool -> ( match List.assoc_opt "approval_mode" tool with Some m -> approval_mode m | None -> false)
-                 | _ -> false)
-               tools
-         | _ -> false)
+      ||
+      match List.assoc_opt "tools" fields with
+      | Some (T.Table tools) ->
+          List.exists
+            (fun (_, tool) ->
+              match tool with
+              | T.Table tool -> (
+                  match List.assoc_opt "approval_mode" tool with
+                  | Some m -> approval_mode m
+                  | None -> false)
+              | _ -> false)
+            tools
+      | _ -> false)
   | _ -> false
 
 let starts_board_executable name command args =
   let executable = name ^ "-mcp" in
   match command with
-  | Some (T.String c) when Launch_text.is_abs c -> Launch_text.basename c = executable && args = T.Array []
+  | Some (T.String c) when Launch_text.is_abs c ->
+      Launch_text.basename c = executable && args = T.Array []
   | Some (T.String "opam") -> (
       match args with
-      | T.Array [ T.String "exec"; T.String switch; T.String "--"; T.String exe ] -> (
+      | T.Array
+          [ T.String "exec"; T.String switch; T.String "--"; T.String exe ] -> (
           exe = executable
-          && match Launch_text.drop_prefix ~prefix:"--switch=" switch with Some d -> Launch_text.is_abs d | None -> false)
+          &&
+          match Launch_text.drop_prefix ~prefix:"--switch=" switch with
+          | Some d -> Launch_text.is_abs d
+          | None -> false)
       | _ -> false)
   | _ -> false
 
@@ -140,55 +180,86 @@ let is_board_server name server =
   let get k = List.assoc_opt [ k ] server in
   String.length name > 6
   && String.ends_with ~suffix:"-board" name
-  && starts_board_executable name (get "command") (Option.value (get "args") ~default:(T.Array []))
-  && List.for_all (fun (k, _) -> List.mem k [ [ "command" ]; [ "args" ]; [ "env_vars" ] ]) server
+  && starts_board_executable name (get "command")
+       (Option.value (get "args") ~default:(T.Array []))
+  && List.for_all
+       (fun (k, _) -> List.mem k [ [ "command" ]; [ "args" ]; [ "env_vars" ] ])
+       server
   &&
   match get "env_vars" with
   | None -> true
   | Some (T.Array l) ->
-      List.exists (function T.String s -> String.ends_with ~suffix:"_SESSION_TOKEN" s | _ -> false) l
+      List.exists
+        (function
+          | T.String s -> String.ends_with ~suffix:"_SESSION_TOKEN" s
+          | _ -> false)
+        l
   | Some _ -> false
 
-let set k v assoc = if List.mem_assoc k assoc then List.map (fun (k', v') -> if k' = k then (k, v) else (k', v')) assoc else assoc @ [ (k, v) ]
+let set k v assoc =
+  if List.mem_assoc k assoc then
+    List.map (fun (k', v') -> if k' = k then (k, v) else (k', v')) assoc
+  else assoc @ [ (k, v) ]
 
 let servers overrides =
   List.fold_left
     (fun servers o ->
-      let tables, key = match o with Root fields -> (fields, None) | Server (name, key, value) -> ([ (name, value) ], key) in
+      let tables, key =
+        match o with
+        | Root fields -> (fields, None)
+        | Server (name, key, value) -> ([ (name, value) ], key)
+      in
       List.fold_left
         (fun servers (name, table) ->
           let server = Option.value (List.assoc_opt name servers) ~default:[] in
           let server =
             match (key, table) with
-            | Some k, _ -> set (match k with [ one ] -> [ one ] | k -> k) table server
-            | None, T.Table fields -> List.fold_left (fun s (k, v) -> set [ k ] v s) server fields
+            | Some k, _ ->
+                set (match k with [ one ] -> [ one ] | k -> k) table server
+            | None, T.Table fields ->
+                List.fold_left (fun s (k, v) -> set [ k ] v s) server fields
             | None, _ -> server
           in
           set name server servers)
         servers tables)
     [] overrides
 
-let rec nest key value = match key with [] -> value | k :: rest -> T.Table [ (k, nest rest value) ]
+let rec nest key value =
+  match key with [] -> value | k :: rest -> T.Table [ (k, nest rest value) ]
 
 let keep_token board = function
   | None -> true
   | Some (Server (name, key, value)) when List.mem name mesh_server_names -> (
-      match key with Some k -> has_user_limits (nest k value) | None -> has_user_limits value)
+      match key with
+      | Some k -> has_user_limits (nest k value)
+      | None -> has_user_limits value)
   | Some (Server (name, _, _)) -> not (List.mem name board)
   | Some (Root fields) ->
       let kept =
         List.filter
           (fun (server, table) ->
-            if List.mem server mesh_server_names then has_user_limits table else not (List.mem server board))
+            if List.mem server mesh_server_names then has_user_limits table
+            else not (List.mem server board))
           fields
       in
       kept <> [] || fields = []
 
 let strip_codex_board plain =
-  let toks = List.map (fun t -> (t, Option.bind (value_of t) server_override)) (tokens plain) in
+  let toks =
+    List.map
+      (fun t -> (t, Option.bind (value_of t) server_override))
+      (tokens plain)
+  in
   let composed = servers (List.filter_map snd toks) in
-  let board = List.filter_map (fun (name, server) -> if is_board_server name server then Some name else None) composed in
-  List.concat_map (fun (t, o) -> if keep_token board o then t.words else []) toks
+  let board =
+    List.filter_map
+      (fun (name, server) ->
+        if is_board_server name server then Some name else None)
+      composed
+  in
+  List.concat_map
+    (fun (t, o) -> if keep_token board o then t.words else [])
+    toks
 
 let without_free argv =
   try
@@ -196,9 +267,13 @@ let without_free argv =
       List.fold_left
         (fun (plain, unreadable) (words, value) ->
           match value with
-          | Some v when has_control_character v -> (plain, List.rev_append words unreadable)
+          | Some v when has_control_character v ->
+              (plain, List.rev_append words unreadable)
           | _ -> (List.rev_append words plain, unreadable))
         ([], []) (items argv)
     in
-    without_exn ~dotted:dotted_key_exn (strip_codex_board (List.rev plain)) free_keys @ List.rev unreadable
+    without_exn ~dotted:dotted_key_exn
+      (strip_codex_board (List.rev plain))
+      free_keys
+    @ List.rev unreadable
   with Unsupported -> argv

@@ -50,7 +50,8 @@ let split text =
           | None -> raise (Fail No_escaped_character)
           | Some c ->
               (match back with
-              | In_quote q when c <> '\\' && c <> q -> Buffer.add_char token '\\'
+              | In_quote q when c <> '\\' && c <> q ->
+                  Buffer.add_char token '\\'
               | In_quote _ | In_word -> ());
               Buffer.add_char token c;
               go (match back with In_word -> Word | In_quote q -> Quote q))
@@ -80,17 +81,16 @@ let split text =
   with Fail e -> Error e
 
 let safe = function
-  | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '@' | '%' | '+' | '=' | ':' | ','
-  | '.' | '/' | '-' ->
+  | 'a' .. 'z'
+  | 'A' .. 'Z'
+  | '0' .. '9'
+  | '_' | '@' | '%' | '+' | '=' | ':' | ',' | '.' | '/' | '-' ->
       true
   | _ -> false
 
 let quote s =
   if s = "" then "''"
   else if String.for_all safe s then s
-  else
-    "'"
-    ^ String.concat "'\"'\"'" (String.split_on_char '\'' s)
-    ^ "'"
+  else "'" ^ String.concat "'\"'\"'" (String.split_on_char '\'' s) ^ "'"
 
 let join words = String.concat " " (List.map quote words)

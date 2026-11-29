@@ -6,16 +6,16 @@
 (******************************************************************************)
 
 (** A command line as typed arguments, rendered to words once, by {!render}.
-    Every word comes either from Mesh (the program, its own flags and the
-    values it builds) or from the saved command ({!Saved}), copied as the
-    grammar kept it: no code adds a flag by building a string. *)
+    Every word comes either from Mesh (the program, its own flags and the values
+    it builds) or from the saved command ({!Saved}), copied as the grammar kept
+    it: no code adds a flag by building a string. *)
 
 type conversation
 (** The conversation a resume names. *)
 
 val conversation : string -> conversation option
-(** Any text without NUL ([resumeargs] does not check it; an argv cannot
-    carry NUL). *)
+(** Any text without NUL ([resumeargs] does not check it; an argv cannot carry
+    NUL). *)
 
 val conversation_text : conversation -> string
 

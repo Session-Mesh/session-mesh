@@ -5,13 +5,13 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(** [resumeargs.py]: the command that resumes a saved agent conversation,
-    and the Mesh-owned additions every Claude and Codex command carries.
+(** [resumeargs.py]: the command that resumes a saved agent conversation, and
+    the Mesh-owned additions every Claude and Codex command carries.
 
     {b Contract.} pre: the saved argv as recorded (a word list, never a shell
-    string). post: [Ok argv] keeps every restrictive option of the saved
-    command that Mesh could read, never carries the saved prompt, and starts
-    with the bare agent name (looked up on PATH; nothing of [argv.(0)] is run).
+    string). post: [Ok argv] keeps every restrictive option of the saved command
+    that Mesh could read, never carries the saved prompt, and starts with the
+    bare agent name (looked up on PATH; nothing of [argv.(0)] is run).
     violators: a saved command naming a restrictive option Mesh cannot read
     gives [Error (Refused (Weaker _))], never a command without it. *)
 
@@ -19,34 +19,40 @@ type install = Launch_install.t
 type fs = Launch_fs.t
 
 type error =
-  | Refused of Launch_grammar.error  (** [WeakerResume] (or a strict [ValueError]). *)
+  | Refused of Launch_grammar.error
+      (** [WeakerResume] (or a strict [ValueError]). *)
   | Home_unknown
       (** A [--settings ~user/...] whose user is unknown: Python raises
           [RuntimeError("Could not determine home directory.")]. *)
 
 val message : error -> string
 
-val claude_args : install -> fs -> string list -> (Launch_argv.arg list, error) result
-(** [claude_args(args)]: the words with one Mesh-merged [--settings]
-    (see the Python docstring: one valid [--settings] merged and emitted
-    inline; several, or one Mesh cannot merge, left untouched and no Mesh
-    hook). The user's settings JSON is decoded strictly
-    ({!Launch_json.decode}): a value Python's [json.loads] accepts and the
-    strict decoder refuses (duplicate key, lone surrogate, integer beyond 63
-    bits, [1e400], [NaN]) is "one Mesh cannot merge". *)
+val claude_args :
+  install -> fs -> string list -> (Launch_argv.arg list, error) result
+(** [claude_args(args)]: the words with one Mesh-merged [--settings] (see the
+    Python docstring: one valid [--settings] merged and emitted inline; several,
+    or one Mesh cannot merge, left untouched and no Mesh hook). The user's
+    settings JSON is decoded strictly ({!Launch_json.decode}): a value Python's
+    [json.loads] accepts and the strict decoder refuses (duplicate key, lone
+    surrogate, integer beyond 63 bits, [1e400], [NaN]) is "one Mesh cannot
+    merge". *)
 
 val claude_inline : install -> Launch_argv.arg list
 (** [CLAUDE_INLINE]: [claude_args()]. *)
 
 val codex_args : string list -> Launch_argv.arg list
-(** [codex_args(args)]: the words without any [tui.raw_output_mode] item
-    and without [--dangerously-bypass-hook-trust] (also where it is the value
-    of another option, as Python filters words), [--no-alt-screen] added when
+(** [codex_args(args)]: the words without any [tui.raw_output_mode] item and
+    without [--dangerously-bypass-hook-trust] (also where it is the value of
+    another option, as Python filters words), [--no-alt-screen] added when
     absent, then [-c tui.raw_output_mode=false --dangerously-bypass-hook-trust]
     at the end, always. *)
 
 val resume_argv :
-  install -> fs -> Launch_agent.Resumable.t -> string list -> Launch_argv.conversation ->
+  install ->
+  fs ->
+  Launch_agent.Resumable.t ->
+  string list ->
+  Launch_argv.conversation ->
   (Launch_argv.arg list, error) result
 (** [resume_argv(kind, argv, sid)]. *)
 
@@ -54,11 +60,15 @@ val without_copilot_mesh : fs -> string list -> string list
 (** [agentmcp.without_copilot_mesh]. A configuration is Mesh's only when it
     decodes strictly; a duplicated key makes it the user's (kept). *)
 
-type opencode2_error = Not_opencode | Model_on_fresh | Unknown_option of string
+type opencode2_error =
+  | Not_opencode
+  | Model_on_fresh
+  | Unknown_option of string
 
 val opencode2_message : opencode2_error -> string
 
-val opencode2_command : fresh:bool -> string list -> (string list, opencode2_error) result
+val opencode2_command :
+  fresh:bool -> string list -> (string list, opencode2_error) result
 (** [opencode2_command(words, fresh=...)]. *)
 
 val resumed_codex_id : string list -> string option
@@ -72,15 +82,19 @@ type profile_error =
   | Profile_refused of error
   | Bounded_profile
   | Not_admitted
-      (** {!Mesh_resume_profile.of_json} refused the profile Python would
-          build: its fingerprint is computed over Yojson's encoding, which
-          escapes U+007F where [json.dumps] does not, so an argument holding
-          DEL is refused here (never admitted with another fingerprint). *)
+      (** {!Mesh_resume_profile.of_json} refused the profile Python would build:
+          its fingerprint is computed over Yojson's encoding, which escapes
+          U+007F where [json.dumps] does not, so an argument holding DEL is
+          refused here (never admitted with another fingerprint). *)
 
 val profile_message : profile_error -> string
 
 val build_resume_profile :
-  install -> fs -> kind:Launch_json.t -> saved_argv:Launch_json.t -> conversation_id:Launch_json.t ->
+  install ->
+  fs ->
+  kind:Launch_json.t ->
+  saved_argv:Launch_json.t ->
+  conversation_id:Launch_json.t ->
   (Mesh_resume_profile.t * Launch_json.t, profile_error) result
 (** [build_resume_profile]: the admitted profile and the JSON object Python
     returns. Grants no launch authority. *)
@@ -96,6 +110,10 @@ type snapshot_error =
 val snapshot_message : snapshot_error -> string
 
 val build_resume_snapshot :
-  install -> fs -> launchers:Launch_json.t -> descriptors:Launch_json.t -> (Launch_json.t, snapshot_error) result
+  install ->
+  fs ->
+  launchers:Launch_json.t ->
+  descriptors:Launch_json.t ->
+  (Launch_json.t, snapshot_error) result
 (** [build_resume_snapshot]: pure but for the [--settings] read of a saved
     Claude command. *)

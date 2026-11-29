@@ -25,6 +25,7 @@ type category =
 val category : kind -> string -> category option
 val table : kind -> (string * category) list
 val restrictive : kind -> string list
+
 val subcommands : kind -> string list
 (** [GEMINI_SUBCOMMANDS], [agentcap.CODEX_SUBCOMMANDS]... ([[]] for Claude). *)
 
@@ -33,7 +34,9 @@ val category_name : category -> string
 
 (** Why a resume is refused. *)
 type cause =
-  | Option of string  (** An unread option (its name) or ["a word after the first positional"]. *)
+  | Option of string
+      (** An unread option (its name) or ["a word after the first positional"].
+      *)
   | Subcommand
   | Launcher
 
@@ -47,17 +50,19 @@ type strict =
 
 type error =
   | Weaker of { kind : kind; cause : cause; name : string }
-      (** [WeakerResume]: [name] is the restrictive option that would be lost. *)
+      (** [WeakerResume]: [name] is the restrictive option that would be lost.
+      *)
   | One_shot of one_shot  (** [WeakerResume]: nothing to resume. *)
   | Unparsable_shell  (** [WeakerResume]: a shell string [shlex] refuses. *)
-  | Strict of strict  (** [ValueError] of [build_resume_profile]'s strict reading. *)
+  | Strict of strict
+      (** [ValueError] of [build_resume_profile]'s strict reading. *)
 
 val message : error -> string
 (** [str(exc)], byte for byte. *)
 
 val restriction : kind -> string list -> string option
-(** [_restriction] (Codex words first without the configuration that
-    restricts nothing, {!Launch_codex_config.without_free}). *)
+(** [_restriction] (Codex words first without the configuration that restricts
+    nothing, {!Launch_codex_config.without_free}). *)
 
 val refuse_weaker : kind -> string list -> cause -> (unit, error) result
 (** [_refuse_weaker]. *)

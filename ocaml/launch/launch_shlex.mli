@@ -17,8 +17,8 @@ val split : string -> (string list, error) result
 (** [shlex.split(text)]: whitespace is space, [\t], [\r] and [\n]. *)
 
 val quote : string -> string
-(** [shlex.quote]: [''] for the empty word, the word itself when it holds
-    only [A-Za-z0-9_@%+=:,./-], else single quotes. *)
+(** [shlex.quote]: [''] for the empty word, the word itself when it holds only
+    [A-Za-z0-9_@%+=:,./-], else single quotes. *)
 
 val join : string list -> string
 (** [shlex.join]. *)

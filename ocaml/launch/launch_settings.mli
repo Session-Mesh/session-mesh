@@ -9,9 +9,9 @@
     and the integrated agent presets Mesh may launch, the per-preset launch
     options the owner stores, and the runner's recent folders.
 
-    Every result, message and written byte is the one [launchsettings.py]
-    gives for the same input (tests/launch-settings-parity.test.ts compares
-    them), except where noted:
+    Every result, message and written byte is the one [launchsettings.py] gives
+    for the same input (tests/launch-settings-parity.test.ts compares them),
+    except where noted:
 
     - JSON is decoded once by {!Launch_json.decode}, which refuses duplicated
       keys, escaped lone surrogates, integers beyond 63 bits, numbers that
@@ -19,18 +19,18 @@
       accepts them. Such a file is refused here with the message Python gives
       for a file that is not JSON ([... is not JSON], [...: not valid JSON]).
       This only refuses more.
-    - A resolved root whose path is not valid UTF-8 (a symbolic link to a
-      file name that is not UTF-8) is refused as [workspace root is
-      unavailable]; Python accepts it (surrogate-escaped). Refuses more.
-    - A path holding a NUL byte: Python raises [ValueError] from a few
-      places ([allows_cwd], reading [MESH_LAUNCH_SETTINGS]); here it is a
-      refusal ([false], [... is unavailable]).
+    - A resolved root whose path is not valid UTF-8 (a symbolic link to a file
+      name that is not UTF-8) is refused as [workspace root is unavailable];
+      Python accepts it (surrogate-escaped). Refuses more.
+    - A path holding a NUL byte: Python raises [ValueError] from a few places
+      ([allows_cwd], reading [MESH_LAUNCH_SETTINGS]); here it is a refusal
+      ([false], [... is unavailable]).
     - Errors of the file system that Python lets through as [OSError] (a home
       directory that does not resolve, a failed write) are {!Os_error}: their
       text is the system's, not Python's.
-    - Unicode categories are Python 3.14's (Unicode 16.0): Uucp has 17.0, and
-      a code point it dates after 16.0 counts as unassigned ([Cn]), as Python
-      sees it. A code point whose category itself changed in 17.0 may differ.
+    - Unicode categories are Python 3.14's (Unicode 16.0): Uucp has 17.0, and a
+      code point it dates after 16.0 counts as unassigned ([Cn]), as Python sees
+      it. A code point whose category itself changed in 17.0 may differ.
 
     {b Not ported}: the operator name ([_runner_text], [read_runner_settings],
     [write_runner_settings]). It needs Unicode NFC normalisation, which no
@@ -93,15 +93,15 @@ val message : error -> string
 (** [str(exc)] of the Python exception, byte for byte (but {!Os_error}). *)
 
 val conflict_code : conflict -> string
-(** [ConflictError.code]: [not-configured], [stale-revision] (both stale
-    kinds: the launch settings and the agent options say it in their own
-    words), [file-changed]. *)
+(** [ConflictError.code]: [not-configured], [stale-revision] (both stale kinds:
+    the launch settings and the agent options say it in their own words),
+    [file-changed]. *)
 
 (** {1 Paths as Python sees them} *)
 
 val pathlib : string -> string
-(** [str(Path(s))]: no empty or [.] component, no trailing slash, [//]
-    kept only as exactly two leading slashes. *)
+(** [str(Path(s))]: no empty or [.] component, no trailing slash, [//] kept only
+    as exactly two leading slashes. *)
 
 val normpath : string -> string
 (** [os.path.normpath]. *)
@@ -111,8 +111,8 @@ val abspath : string -> string
 
 val realpath : strict:bool -> string -> (string, string) result
 (** [os.path.realpath] of Python 3.14, with its [strict] rules (a missing
-    component, a loop, a non-directory before the last component). The error
-    is the system's message. *)
+    component, a loop, a non-directory before the last component). The error is
+    the system's message. *)
 
 val python_repr : string -> string
 (** [repr(str)] of a UTF-8 string, with Python's printable test. *)
@@ -135,11 +135,12 @@ val revision_of : string -> revision
 val revision_hex : revision -> string
 
 type t
-(** Settings loaded once: either legacy (no file: every agent, every
-    directory) or a validated v1 file. *)
+(** Settings loaded once: either legacy (no file: every agent, every directory)
+    or a validated v1 file. *)
 
 val configured : t -> bool
 val roots : t -> root list
+
 val enabled_agents : t -> Launch_agent.Preset.t list
 (** Sorted by name. *)
 
@@ -163,14 +164,17 @@ val env_name : string
 (** [MESH_LAUNCH_SETTINGS]. *)
 
 val load_with_revision :
-  env:(string -> string option) -> home:string -> (t * revision option, error) result
+  env:(string -> string option) ->
+  home:string ->
+  (t * revision option, error) result
 (** [None] revision and {!unconfigured} when the variable is unset. *)
 
-val load_from_env : env:(string -> string option) -> home:string -> (t, error) result
+val load_from_env :
+  env:(string -> string option) -> home:string -> (t, error) result
 
 val allows_cwd : t -> string -> bool
-(** Unconfigured: true. Else the directory must resolve and lie inside a
-    root; a path that does not resolve is refused. *)
+(** Unconfigured: true. Else the directory must resolve and lie inside a root; a
+    path that does not resolve is refused. *)
 
 val doctor : t -> string
 (** The line [python3 launchsettings.py] prints (without its newline). *)
@@ -183,13 +187,17 @@ type places
 val deny_places : string list -> places
 
 val protected : string -> string -> places -> bool
-(** [protected root resolved places]: the folder as typed or resolved is one
-    of the places or inside one. *)
+(** [protected root resolved places]: the folder as typed or resolved is one of
+    the places or inside one. *)
 
 (** {1 Owner edits} *)
 
 val validate_update :
-  home:string -> deny:string list -> agents:Launch_json.t -> roots:Launch_json.t -> (t, error) result
+  home:string ->
+  deny:string list ->
+  agents:Launch_json.t ->
+  roots:Launch_json.t ->
+  (t, error) result
 
 val write_update :
   env:(string -> string option) ->
@@ -208,27 +216,32 @@ val write_update :
 (** {1 Runner settings: the recent folders} *)
 
 val runner_settings_file : string
+
 val plain_folder : string -> bool
 (** An absolute, [normpath]-shaped path of at most 1024 bytes once written as
     JSON, with no control, format, surrogate, private-use, unassigned or
     separator character; text that is not UTF-8 is not one. *)
 
-val add_recent_folders : string -> string list -> newest:bool -> (string list, error) result
-(** Never repairs: a file that cannot be read whole, or of another version,
-    is an error and is left as it is. *)
+val add_recent_folders :
+  string -> string list -> newest:bool -> (string list, error) result
+(** Never repairs: a file that cannot be read whole, or of another version, is
+    an error and is left as it is. *)
 
 (** {1 Agent launch options} *)
 
 val agent_options_file : string
 
 type options = (Launch_agent.Preset.t * string list) list
-(** In the file's order; each list holds 1 to 32 tokens of 1 to 512 code
-    points, without newline, carriage return or NUL. *)
+(** In the file's order; each list holds 1 to 32 tokens of 1 to 512 code points,
+    without newline, carriage return or NUL. *)
 
 val parse_agent_options : Launch_json.t -> (options, error) result
 val load_agent_options : string -> (options * revision option, error) result
 
 val write_agent_options :
-  string -> changes:options -> expected:string option -> (options * revision, error) result
+  string ->
+  changes:options ->
+  expected:string option ->
+  (options * revision, error) result
 (** An empty token list removes the preset. [expected] must be the current
     revision ([None]: no file yet). *)

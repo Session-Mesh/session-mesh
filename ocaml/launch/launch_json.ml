@@ -100,8 +100,7 @@ let decode text =
         | 'u' ->
             let u = hex4 () in
             if u >= 0xD800 && u <= 0xDBFF then
-              if
-                !pos + 6 <= n && text.[!pos] = '\\' && text.[!pos + 1] = 'u'
+              if !pos + 6 <= n && text.[!pos] = '\\' && text.[!pos + 1] = 'u'
               then (
                 pos := !pos + 2;
                 let lo = hex4 () in
@@ -152,8 +151,7 @@ let decode text =
     let s = String.sub text start (!pos - start) in
     if !is_float then
       let f = float_of_string s in
-      if Float.is_finite f then Float f
-      else raise (Fail Float_overflow)
+      if Float.is_finite f then Float f else raise (Fail Float_overflow)
     else
       match int_of_string_opt s with
       | Some i -> Int i
@@ -356,8 +354,7 @@ let rec python_equal a b =
       | `I i, `I j -> i = j
       | `F f, `F g -> f = g
       | `I i, `F f | `F f, `I i ->
-          Float.is_integer f
-          && f >= -4611686018427387904.
+          Float.is_integer f && f >= -4611686018427387904.
           && f < 4611686018427387904.
           && int_of_float f = i)
   | Some _, None | None, Some _ -> false

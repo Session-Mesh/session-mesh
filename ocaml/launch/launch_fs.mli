@@ -5,27 +5,27 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(** The only files the command builders read: a Claude [--settings] path
-    named by a saved command, and the hooks file of a Copilot plugin
-    directory. A first-class module, so that tests pass a double. *)
+(** The only files the command builders read: a Claude [--settings] path named
+    by a saved command, and the hooks file of a Copilot plugin directory. A
+    first-class module, so that tests pass a double. *)
 
 type text =
   | Text of string  (** The whole file, valid UTF-8, within the bound. *)
   | Too_large
   | Unreadable  (** Missing, not a regular file, an I/O error, not UTF-8. *)
   | Home_unknown
-      (** [~user] that names no user: [Path.expanduser] raises
-          [RuntimeError], which nothing in [resumeargs.py] catches. *)
+      (** [~user] that names no user: [Path.expanduser] raises [RuntimeError],
+          which nothing in [resumeargs.py] catches. *)
 
 module type S = sig
   val read_bounded : string -> max_bytes:int -> text
-  (** [fsutil.read_bounded(path, max_bytes)] on [Path(path).expanduser()].
-      A FIFO or other special file is [Unreadable] without blocking (Python's
+  (** [fsutil.read_bounded(path, max_bytes)] on [Path(path).expanduser()]. A
+      FIFO or other special file is [Unreadable] without blocking (Python's
       [open] would block on a FIFO). *)
 
   val read_prefix : string -> max_bytes:int -> string option
-  (** [open(path, "rb").read(max_bytes)], [None] on [OSError]; a special
-      file is [None]. *)
+  (** [open(path, "rb").read(max_bytes)], [None] on [OSError]; a special file is
+      [None]. *)
 end
 
 type t = (module S)

@@ -11,7 +11,16 @@
 
 (** The nine launch presets of [launchplan._EXECUTABLES], in its order. *)
 module Preset : sig
-  type t = Claude | Codex | Codex_yolo | Opencode | Agy | Copilot | Gemini | Pi | Vibe
+  type t =
+    | Claude
+    | Codex
+    | Codex_yolo
+    | Opencode
+    | Agy
+    | Copilot
+    | Gemini
+    | Pi
+    | Vibe
 
   val all : t list
   (** In [launchplan.catalogue()] order. *)
@@ -36,8 +45,8 @@ end
 
 (** The seven agents whose saved command [resumeargs] can rebuild (the keys of
     its [_SPEC]). Pi has no resume grammar: [resumeargs.resume_argv("pi", ...)]
-    raises [KeyError] or, for an unread launcher with no word, falls through
-    to a Codex command; here it is not a value of this type. *)
+    raises [KeyError] or, for an unread launcher with no word, falls through to
+    a Codex command; here it is not a value of this type. *)
 module Resumable : sig
   type t = Claude | Codex | Opencode | Gemini | Agy | Copilot | Vibe
 

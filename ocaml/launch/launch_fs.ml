@@ -15,7 +15,10 @@ end
 type t = (module S)
 
 let leading_slashes p =
-  if String.starts_with ~prefix:"//" p && not (String.starts_with ~prefix:"///" p) then "//"
+  if
+    String.starts_with ~prefix:"//" p
+    && not (String.starts_with ~prefix:"///" p)
+  then "//"
   else if String.starts_with ~prefix:"/" p then "/"
   else ""
 
@@ -50,18 +53,25 @@ let normpath p =
 (* pathlib's expanduser: only a relative path whose first part starts with ~. *)
 let expanduser ~env p =
   let normalized = pathlib_str p in
-  if leading_slashes normalized <> "" || not (String.starts_with ~prefix:"~" normalized) then `Path normalized
+  if
+    leading_slashes normalized <> ""
+    || not (String.starts_with ~prefix:"~" normalized)
+  then `Path normalized
   else
     let first, rest =
       match String.index_opt normalized '/' with
-      | Some i -> (String.sub normalized 0 i, String.sub normalized i (String.length normalized - i))
+      | Some i ->
+          ( String.sub normalized 0 i,
+            String.sub normalized i (String.length normalized - i) )
       | None -> (normalized, "")
     in
     let home =
       if first = "~" then
         match env "HOME" with
         | Some h -> Some h
-        | None -> ( try Some (Unix.getpwuid (Unix.getuid ())).pw_dir with Not_found -> None)
+        | None -> (
+            try Some (Unix.getpwuid (Unix.getuid ())).pw_dir
+            with Not_found -> None)
       else
         let name = String.sub first 1 (String.length first - 1) in
         try Some (Unix.getpwnam name).pw_dir with Not_found -> None
@@ -70,21 +80,27 @@ let expanduser ~env p =
     | None -> `Unknown
     | Some h ->
         let rec rstrip s =
-          if String.length s > 0 && s.[String.length s - 1] = '/' then rstrip (String.sub s 0 (String.length s - 1)) else s
+          if String.length s > 0 && s.[String.length s - 1] = '/' then
+            rstrip (String.sub s 0 (String.length s - 1))
+          else s
         in
         let h = rstrip h in
         let h = if h = "" then "/" else h in
-        if String.starts_with ~prefix:"~" h then `Unknown else `Path (pathlib_str (h ^ rest))
+        if String.starts_with ~prefix:"~" h then `Unknown
+        else `Path (pathlib_str (h ^ rest))
 
 let with_regular path f =
-  match Unix.openfile path [ Unix.O_RDONLY; Unix.O_NONBLOCK; Unix.O_CLOEXEC ] 0 with
+  match
+    Unix.openfile path [ Unix.O_RDONLY; Unix.O_NONBLOCK; Unix.O_CLOEXEC ] 0
+  with
   | exception Unix.Unix_error _ -> None
   | fd ->
       Fun.protect
         ~finally:(fun () -> try Unix.close fd with Unix.Unix_error _ -> ())
         (fun () ->
           match Unix.fstat fd with
-          | { Unix.st_kind = Unix.S_REG; _ } -> ( try Some (f fd) with Unix.Unix_error _ -> None)
+          | { Unix.st_kind = Unix.S_REG; _ } -> (
+              try Some (f fd) with Unix.Unix_error _ -> None)
           | _ -> None
           | exception Unix.Unix_error _ -> None)
 
@@ -114,5 +130,6 @@ let real ~env : t =
               else if String.is_valid_utf_8 data then Text data
               else Unreadable)
 
-    let read_prefix path ~max_bytes = with_regular path (fun fd -> read_upto fd max_bytes)
+    let read_prefix path ~max_bytes =
+      with_regular path (fun fd -> read_upto fd max_bytes)
   end)
