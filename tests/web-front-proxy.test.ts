@@ -88,7 +88,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
     await t.test('the head: verbatim but the hop-by-hop fields; one request per backend connection', async () => {
       fresh();
       b.script = socket => socket.end(reply('ok'));
-      const request = auth('GET /static/a%20b/x.js?a=1&b=%20 HTTP/1.1\r\nHost: mesh.test\r\nX-One: 1\r\n'
+      const request = auth('GET /api/se%73sions?a=1&b=%20 HTTP/1.1\r\nHost: mesh.test\r\nX-One: 1\r\n'
         + 'Connection: keep-alive, X-Drop\r\nKeep-Alive: timeout=5\r\nTE: trailers\r\nX-Drop: secret\r\n'
         + 'Proxy-Connection: keep-alive\r\nX-Forwarded-Proto: https\r\nX-Forwarded-Host: mesh.test\r\n'
         + 'Cookie: a=1\r\nCookie: b=2\r\nX-Two: 2\r\n\r\n');
@@ -102,7 +102,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       assert.equal(parseResponse(parseResponse(again.data).rest).status, 200);
       assert.equal(b.connections.length, 3, 'each request on its own backend connection');
       const head = b.connections[0]!.data.toString('latin1');
-      assert.equal(head.split('\r\n')[0], 'GET /static/a%20b/x.js?a=1&b=%20 HTTP/1.1');
+      assert.equal(head.split('\r\n')[0], 'GET /api/se%73sions?a=1&b=%20 HTTP/1.1');
       assert.deepEqual(headFields(head.slice(0, head.indexOf('\r\n\r\n'))), [
         ['Authorization', `Bearer ${TOKEN}`], ['Host', 'mesh.test'], ['X-One', '1'], ['X-Forwarded-Proto', 'https'], ['X-Forwarded-Host', 'mesh.test'],
         ['Cookie', 'a=1'], ['Cookie', 'b=2'], ['X-Two', '2'], ['Connection', 'close']]);

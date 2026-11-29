@@ -50,6 +50,9 @@ type action =
           [api_logout_all] closes its own *)
   | Terminal of Auth.owner Auth.request
       (** [GET /ws/{name}]: served by the front ({!Front_terminal}) *)
+  | Static of string
+      (** [/static] and the public files under it: served by the front
+          ({!Static_files}); the decoded path *)
 
 val action : pass -> action
 
