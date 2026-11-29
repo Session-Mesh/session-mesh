@@ -64,7 +64,7 @@ let object_of_text text origin : settings =
   if String.length text >= 3 && String.sub text 0 3 = "\xef\xbb\xbf" then
     raise (Unreadable origin);
   match
-    Mesh_strict_json.decode ~duplicates:Keep_last ~max_bytes:max_int text
+    Mesh_strict_json.decode Settings_file ~max_bytes:max_int text
   with
   | Ok (`Assoc fields) -> fields
   | Ok _ | Error _ -> raise (Unreadable origin)

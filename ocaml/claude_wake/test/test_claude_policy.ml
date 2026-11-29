@@ -554,6 +554,41 @@ let test_verdict_reasons () =
       | Typed_notice Moves_project_root -> ()
       | Delivers_automatically | Typed_notice _ -> Alcotest.fail "root")
 
+(* Python's json.loads refuses an integer literal of more than 4300 digits (the
+   default limit of int(); the sign does not count), so a settings file holding
+   one is unreadable for Python: it must be unreadable here too, in every tier.
+   A long fraction or exponent is a float, which has no such limit. *)
+let test_long_integers () =
+  let digits = String.make 4301 '1' and fits = String.make 4300 '1' in
+  let with_number n = Printf.sprintf "{\"%s\":\"accept\",\"n\":%s}" key n in
+  List.iter
+    (fun (label, number, expected) ->
+      let text = with_number number in
+      with_world (fun w ->
+          user w text;
+          t ("user " ^ label) expected (delivers w []));
+      with_world (fun w ->
+          project_file w text;
+          t ("project " ^ label) expected (delivers w []));
+      with_world (fun w ->
+          project_file ~name:"settings.local.json" w text;
+          t ("local " ^ label) expected (delivers w []));
+      with_world (fun w ->
+          let file = Filename.concat w.root "cli.json" in
+          write file text;
+          t ("command file " ^ label) expected
+            (delivers w [ "--settings"; file ]));
+      with_world (fun w ->
+          t ("command inline " ^ label) expected (delivers ~settings:text w [])))
+    [
+      ("4301 digits", digits, false);
+      ("-4301 digits", "-" ^ digits, false);
+      ("4300 digits", fits, true);
+      ("-4300 digits", "-" ^ fits, true);
+      ("long fraction", "1." ^ digits, true);
+      ("long mantissa with exponent", digits ^ "e1", true);
+    ]
+
 let () =
   Alcotest.run "claude_policy"
     [
@@ -582,6 +617,8 @@ let () =
         [
           Alcotest.test_case "malformed" `Quick test_malformed;
           Alcotest.test_case "non-JSON settings" `Quick test_non_json_settings;
+          Alcotest.test_case "integers over 4300 digits" `Quick
+            test_long_integers;
           Alcotest.test_case "unopenable" `Quick test_unopenable;
           Alcotest.test_case "special files" `Quick test_special_files;
           Alcotest.test_case "symlink followed" `Quick test_symlink_followed;

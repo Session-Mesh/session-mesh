@@ -5,9 +5,15 @@
 (*                                                                            *)
 (******************************************************************************)
 
-type duplicates = Keep_last | Refuse
+type profile = Settings_file | Request_frame
+type error = Invalid of string | Lone_surrogate
+
+let error_message = function
+  | Invalid m -> "not JSON: " ^ m
+  | Lone_surrogate -> "a lone surrogate escape"
 
 let max_depth = Mesh_jsonl_value.default_limits.max_depth
+let max_integer_digits = 4300
 
 exception Bad of string
 
@@ -20,9 +26,11 @@ let is_hex = function
 let is_digit = function '0' .. '9' -> true | _ -> false
 
 (* Each function takes the index of the first byte to read and returns the
-   index after what it read. *)
-let check_exn ~duplicates text =
+   index after what it read. Returns whether a lone surrogate escape was read
+   (the grammar allows it; what a profile makes of it is the caller's). *)
+let check_exn profile text =
   let n = String.length text in
+  let lone = ref false in
   let peek i = if i < n then Some text.[i] else None in
   let rec ws i =
     match peek i with Some (' ' | '\t' | '\n' | '\r') -> ws (i + 1) | _ -> i
@@ -42,22 +50,32 @@ let check_exn ~duplicates text =
   in
   let number i =
     let i = if peek i = Some '-' then i + 1 else i in
+    let start = i in
     let i =
       match peek i with
       | Some '0' -> i + 1
       | Some '1' .. '9' -> digits i
       | _ -> fail i "invalid number"
     in
-    let i = if peek i = Some '.' then digits (i + 1) else i in
+    let integer_digits = i - start in
+    let i, fraction =
+      if peek i = Some '.' then (digits (i + 1), true) else (i, false)
+    in
     match peek i with
     | Some ('e' | 'E') ->
         let i = i + 1 in
         let i = match peek i with Some ('+' | '-') -> i + 1 | _ -> i in
         digits i
-    | _ -> i
+    | _ ->
+        (* json.loads reads an integer literal with int(), which refuses more
+           than 4300 digits by default; a float has no such limit. *)
+        if (not fraction) && integer_digits > max_integer_digits then
+          fail start "an integer of more than 4300 digits";
+        i
   in
   (* A string from its opening quote; [key] collects its UTF-16 code units
-     (each as two bytes) when it is an object key. *)
+     (each as two bytes) when it is an object key: a lone surrogate is kept as
+     its own unit, so two keys are the same only when their text is. *)
   let string ?key i =
     let add_unit u =
       match key with
@@ -114,8 +132,6 @@ let check_exn ~duplicates text =
                   && is_hex text.[i + 4]
                   && is_hex text.[i + 5]
                 then begin
-                  (* As Mesh_jsonl_value.decode will read it: a surrogate
-                     pair is one character, a lone surrogate is U+FFFD. *)
                   let unit_at j = int_of_string ("0x" ^ String.sub text j 4) in
                   let u = unit_at (i + 2) in
                   let low_next =
@@ -136,7 +152,8 @@ let check_exn ~duplicates text =
                     go (i + 12)
                   end
                   else begin
-                    add_unit (if u >= 0xD800 && u <= 0xDFFF then 0xFFFD else u);
+                    if u >= 0xD800 && u <= 0xDFFF then lone := true;
+                    add_unit u;
                     go (i + 6)
                   end
                 end
@@ -168,14 +185,17 @@ let check_exn ~duplicates text =
     if peek i = Some '}' then i + 1
     else
       let rec member i =
-        let key = Buffer.create 16 in
-        let j = string ~key (ws i) in
-        let k = Buffer.contents key in
-        (match duplicates with
-        | Keep_last -> ()
-        | Refuse ->
-            if Hashtbl.mem seen k then fail i "a duplicated key";
-            Hashtbl.add seen k ());
+        let j =
+          match profile with
+          | Settings_file -> string (ws i)
+          | Request_frame ->
+              let key = Buffer.create 16 in
+              let j = string ~key (ws i) in
+              let k = Buffer.contents key in
+              if Hashtbl.mem seen k then fail i "a duplicated key";
+              Hashtbl.add seen k ();
+              j
+        in
         let j = value depth (ws (expect (ws j) ':')) in
         let j = ws j in
         match peek j with
@@ -199,20 +219,24 @@ let check_exn ~duplicates text =
       element i
   in
   let i = ws (value 0 (ws 0)) in
-  if i <> n then fail i "data after the value"
+  if i <> n then fail i "data after the value";
+  !lone
 
-let check ~duplicates text =
-  match check_exn ~duplicates text with
-  | () -> Ok ()
-  | exception Bad m -> Error ("not JSON: " ^ m)
+let check profile text =
+  match check_exn profile text with
+  | exception Bad m -> Error (Invalid m)
+  | lone -> (
+      match profile with
+      | Request_frame when lone -> Error Lone_surrogate
+      | Request_frame | Settings_file -> Ok ())
 
-let decode ~duplicates ~max_bytes text =
-  if String.length text > max_bytes then Error "too large"
+let decode profile ~max_bytes text =
+  if String.length text > max_bytes then Error (Invalid "too large")
   else
-    match check ~duplicates text with
+    match check profile text with
     | Error _ as e -> e
     | Ok () -> (
         let limits = { Mesh_jsonl_value.default_limits with max_bytes } in
         match Mesh_jsonl_value.decode limits text with
         | Ok json -> Ok json
-        | Error e -> Error (Mesh_jsonl_value.error_message e))
+        | Error e -> Error (Invalid (Mesh_jsonl_value.error_message e)))

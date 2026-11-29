@@ -80,6 +80,10 @@ const JSON_SYNTAX: string[] = [
   '{"a":True}', '{"a":None}', '{"a":undefined}', '{"a":tru}', '{"a":nul}', '{"a":true}', '{"a":[true,false,null]}',
   '{"a" 1}', '{"a":1 "b":2}', '{1:2}', '{null:1}', '{"a":[1 2]}', '[]', '{}', '"s"', '1', '{"a":1,"a":2}',
   '{"a":"x"', '{"a":1', '[[[[]]]]', '{"a":[{"b":[{}]}]}',
+  // json.loads refuses an integer literal of more than 4300 digits (int()'s default limit; the sign does not count),
+  // not a float of any length.
+  `{"a":${'7'.repeat(4300)}}`, `{"a":${'7'.repeat(4301)}}`, `{"a":-${'7'.repeat(4300)}}`, `{"a":-${'7'.repeat(4301)}}`,
+  `[${'7'.repeat(4301)}]`, `{"a":${'7'.repeat(4301)}.5}`, `{"a":${'7'.repeat(4301)}e2}`, `{"a":0.${'7'.repeat(5000)}}`,
 ];
 
 const COMPUTE = `
@@ -140,6 +144,12 @@ import claudewake
 from pathlib import Path
 print(json.dumps([str(claudewake.socket_path(Path(data["dir"]), n)) for n in data["nonces"]]))`, {dir, nonces: NONCES});
     NONCES.forEach((nonce, i) => assert.deepEqual(native({op: 'socket-path', directory: dir, nonce}), {path: sockets[i]}));
+    // Only a directory checked private gets a path: a shared or a missing one gets none.
+    const shared = path.join(dir, 'shared');
+    fs.mkdirSync(shared, {mode: 0o755});
+    fs.chmodSync(shared, 0o755);
+    assert.deepEqual(native({op: 'socket-path', directory: shared, nonce: NONCES[0]}), {path: null});
+    assert.deepEqual(native({op: 'socket-path', directory: path.join(dir, 'missing'), nonce: NONCES[0]}), {path: null});
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }
@@ -154,7 +164,11 @@ test('the program refuses what is not a closed, well-typed request', () => {
     '{"op":"capability","agent":"claude","feature":"resume","agent":"codex"}',
     '{"op":"delivers","argv":["claude"],"cwd":"/","env":{"HOME":"/a","HOME":"/b"}}',
     '{"op":"delivers","argv":["claude"],"cwd":"/","env":{"HOME":"/a","\\u0048OME":"/b"}}',
-    '{op:"capability","agent":"claude","feature":"resume"}', '{"op":"capability","agent":"claude","feature":"resume",}']) {
+    '{op:"capability","agent":"claude","feature":"resume"}', '{"op":"capability","agent":"claude","feature":"resume",}',
+    // a lone surrogate (a byte that is not UTF-8, as json.dumps writes it) outside delivers and launch
+    '{"op":"socket-path","directory":"/tmp/x\\udcff","nonce":"' + 'a'.repeat(32) + '"}',
+    '{"op":"clear-socket","directory":"/tmp/x\\udcff","nonce":"' + 'a'.repeat(32) + '"}',
+    '{"op":"entry-args","agent":"claude","argv":["claude","\\ud800"]}']) {
     const result = spawnSync(program, args, {input: bad, encoding: 'utf8'});
     assert.equal(result.status, 2, bad);
     assert.equal(result.stdout, '', bad);
@@ -272,6 +286,31 @@ test('the policy answers like claudepolicy.delivers_automatically on generated s
       for (const [file, content] of Object.entries(files)) fs.writeFileSync(path.join(world, file), content);
       cases.push({argv: ['claude', ...extra], cwd: project, env: {HOME: path.join(world, 'home'), CLAUDE_CONFIG_DIR: config}, nonFinite: false});
     };
+    // An integer of more than 4300 digits, which json.loads refuses, in each tier: Python reads none of them.
+    const long = `{"${KEY}":"accept","n":${'9'.repeat(4301)}}`;
+    fixed('long-user', {'config/settings.json': long}, []);
+    fixed('long-project', {'project/.claude/settings.json': long}, []);
+    fixed('long-local', {'project/.claude/settings.local.json': long}, []);
+    fixed('long-file', {'cli.json': long}, ['--settings', path.join(root, 'long-file', 'cli.json')]);
+    fixed('long-inline', {}, ['--settings', long]);
+    fixed('fits', {'config/settings.json': `{"${KEY}":"accept","n":-${'9'.repeat(4300)}}`}, []);
+    // A session folder and a configuration directory whose names are not UTF-8, which refuse: Python carries each
+    // byte as a lone surrogate (surrogateescape), json.dumps writes it as \udcXX, and reads the real folder.
+    const bytesWorld = path.join(root, 'bytes');
+    const raw = (text: string, byte: number): Buffer => Buffer.concat([Buffer.from(text), Buffer.from([byte])]);
+    fs.mkdirSync(raw(path.join(bytesWorld, 'proj'), 0xff), {recursive: true});
+    fs.mkdirSync(Buffer.concat([raw(path.join(bytesWorld, 'proj'), 0xff), Buffer.from('/.claude')]));
+    fs.writeFileSync(Buffer.concat([raw(path.join(bytesWorld, 'proj'), 0xff), Buffer.from('/.claude/settings.json')]),
+      JSON.stringify({[KEY]: 'refuse'}));
+    fs.mkdirSync(raw(path.join(bytesWorld, 'cfg'), 0xfe));
+    fs.writeFileSync(Buffer.concat([raw(path.join(bytesWorld, 'cfg'), 0xfe), Buffer.from('/settings.json')]),
+      JSON.stringify({[KEY]: 'refuse'}));
+    fs.mkdirSync(path.join(bytesWorld, 'config'));
+    fs.mkdirSync(path.join(bytesWorld, 'plain'));
+    cases.push({argv: ['claude'], cwd: path.join(bytesWorld, 'proj\udcff'),
+      env: {HOME: path.join(bytesWorld, 'home'), CLAUDE_CONFIG_DIR: path.join(bytesWorld, 'config')}, nonFinite: false});
+    cases.push({argv: ['claude'], cwd: path.join(bytesWorld, 'plain'),
+      env: {HOME: path.join(bytesWorld, 'home'), CLAUDE_CONFIG_DIR: path.join(bytesWorld, 'cfg\udcfe')}, nonFinite: false});
     fixed('probe-command', {}, ['--settings', `{${KEY}:"accept"}`, '--permission-mode', 'bypassPermissions']);
     fixed('probe-user', {'config/settings.json': `{${KEY}: "accept"}`}, []);
     fixed('probe-project', {'project/.claude/settings.json': '{a: 1}'}, []);
@@ -291,6 +330,8 @@ print(json.dumps([claudepolicy.delivers_automatically(c["argv"], c["cwd"], c["en
     });
     assert.ok(compared > 300, `${compared} worlds compared`);
     assert.deepEqual(expected.slice(-3), [false, false, false], 'Python reads none of the probes');
+    assert.deepEqual(expected.slice(-11, -3), [false, false, false, false, false, true, false, false],
+      'Python reads no integer over 4300 digits, and the folders that are not UTF-8 refuse');
   } finally {
     fs.rmSync(root, {recursive: true, force: true});
   }

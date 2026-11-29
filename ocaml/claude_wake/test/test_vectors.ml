@@ -129,15 +129,27 @@ let test_json_syntax () =
       Alcotest.(check bool)
         ("finite implies accepted: " ^ String.escaped input)
         true ((not finite) || python);
-      let duplicates = Mesh_strict_json.Keep_last in
+      let profile = Mesh_strict_json.Settings_file in
       Alcotest.(check bool)
         (String.escaped input) finite
-        (Result.is_ok (Mesh_strict_json.check ~duplicates input));
+        (Result.is_ok (Mesh_strict_json.check profile input));
       Alcotest.(check bool)
         ("decode: " ^ String.escaped input)
         finite
         (Result.is_ok
-           (Mesh_strict_json.decode ~duplicates ~max_bytes:max_int input)))
+           (Mesh_strict_json.decode profile ~max_bytes:max_int input));
+      (* A request frame takes no more than a settings file, and never a lone
+         surrogate escape (the two vectors that hold one). *)
+      let frame = Mesh_strict_json.check Request_frame input in
+      Alcotest.(check bool)
+        ("frame within settings: " ^ String.escaped input)
+        true
+        (Result.is_error frame || finite);
+      if input = {|{"a":"\ud800"}|} || input = {|{"a":"\udc00x"}|} then
+        Alcotest.(check bool)
+          ("frame lone surrogate: " ^ input)
+          true
+          (frame = Error Mesh_strict_json.Lone_surrogate))
 
 let test_require_supported () =
   List.iter
