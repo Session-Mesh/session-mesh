@@ -36,6 +36,12 @@ export function processState(pid:number):string|null {
   return result.status===0?result.stdout.trim().slice(0,1)||null:null;
 }
 
+// The first port the system hands out for listen(0) and outgoing connections (Linux; elsewhere the IANA default).
+const EPHEMERAL_LOW=(()=>{
+  try{return Number(fs.readFileSync('/proc/sys/net/ipv4/ip_local_port_range','utf8').trim().split(/\s+/)[0])||49152;}
+  catch{return 49152;}
+})();
+
 interface FixtureOptions {childTempDepth?:number;workerEntry?:string;workerPreload?:string;whisperEnv?:NodeJS.ProcessEnv;startupWaitMs?:number;beforeSpawn?:(config:string)=>void;onSpawn?:(child:ChildProcess)=>void;sessions?:readonly string[]}
 export async function fixture(enabled=true,noNode=false,nodePath?:string,options:FixtureOptions={}){
   const root=process.cwd();
@@ -83,8 +89,21 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
     activeUpstream--;res.setHeader('Content-Type',response.type);res.end(response.body);
   });
   await new Promise<void>(r=>upstream.listen(0,'127.0.0.1',r));
-  // A free port is released before server.py binds it, so another listener can take it first: startup retries then.
-  const freePort=async()=>{const probe=net.createServer();await new Promise<void>(r=>probe.listen(0,'127.0.0.1',r));const free=(probe.address() as net.AddressInfo).port;await new Promise<void>(r=>probe.close(()=>r()));return free;};
+  // The server port is free when probed but released before server.py binds it. Taken below the ephemeral range,
+  // no listen(0) (such as another fixture's upstream) or outgoing connection can be given it meanwhile; startup still
+  // retries on another port when the address is in use.
+  const freePort=async()=>{
+    for(let attempt=0;attempt<20;attempt++){
+      const candidate=EPHEMERAL_LOW>11000?10000+Math.floor(Math.random()*(EPHEMERAL_LOW-10000)):0;
+      const probe=net.createServer();
+      const free=await new Promise<number|null>(resolve=>{
+        probe.once('error',()=>resolve(null));
+        probe.listen(candidate,'127.0.0.1',()=>resolve((probe.address() as net.AddressInfo).port));
+      });
+      if(free!==null){await new Promise<void>(r=>probe.close(()=>r()));return free;}
+    }
+    throw Error('server fixture found no free loopback port');
+  };
   let port=await freePort();
   const env:NodeJS.ProcessEnv={PATH:noNode?'/nonexistent':process.env.PATH,HOME:home,MESH_CONF_DIR:config,MESH_CACHE_DIR:path.join(directory,'cache'),XDG_CONFIG_HOME:path.join(home,'.config'),XDG_CACHE_HOME:path.join(home,'.cache'),XDG_DATA_HOME:path.join(home,'.local','share'),XDG_RUNTIME_DIR:run,TMPDIR:directory,MESH_HOST:'127.0.0.1',MESH_PORT:String(port),PYTHONDONTWRITEBYTECODE:'1'};
   if(enabled)env.MESH_WHISPER_URL=`http://127.0.0.1:${(upstream.address() as net.AddressInfo).port}/fixed`;
