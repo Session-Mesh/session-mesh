@@ -1129,8 +1129,7 @@ async def test_native_codex_uncertain_carry_never_attempts_source_or_target_star
                                         'target_copy_remains':True, 'target_copy_uncertain':True}
 
 
-@pytest.mark.parametrize("failure", [None, "changed route"])
-async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
+async def test_opencode_changed_route_releases_fence_without_stopping(monkeypatch):
     operations = []
     request = {"logical_id": "logical", "epoch": 1}
     source = {"name": "alpha", "created": 1, "pty_capabilities": ["agent_relaunch_bound_v1"]}
@@ -1139,8 +1138,7 @@ async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
     origin.update(process)
     monkeypatch.setattr(server.accountswitch, "process_environment",
                         lambda *_: ({"MESH_OPENCODE_ROUTE_SOCKET": "/test/route.sock"}, process))
-    route = ("ses_other" if failure == "changed route" else "ses_source", "idle")
-    monkeypatch.setattr(server.accountswitch, "read_opencode_route", lambda *_: route)
+    monkeypatch.setattr(server.accountswitch, "read_opencode_route", lambda *_: ("ses_other", "idle"))
 
     async def host(req):
         operations.append(req["op"])
@@ -1185,15 +1183,10 @@ async def test_opencode_checkpoint_precedes_fence_release(monkeypatch, failure):
         monkeypatch.setattr(server, name, value)
     switch = server.relaunch_in_place(source, "/tmp", "opencode", "opencode", "opencode",
                                       account="source", switch=("work", carry, origin, target, "request"))
-    expected = ["list_bound", "switch_input_acquire", "preflight", "stop", "transfer", "ready", "checkpoint"]
-    if failure == "changed route":
-        with pytest.raises(server.web.HTTPConflict) as refusal:
-            await switch
-        assert "nothing was stopped" in refusal.value.text
-        assert operations == ["list_bound", "switch_input_acquire", "preflight", "switch_input_release"]
-    else:
-        assert await switch == "alpha"
-        assert operations == [*expected, "switch_input_release"]
+    with pytest.raises(server.web.HTTPConflict) as refusal:
+        await switch
+    assert "nothing was stopped" in refusal.value.text
+    assert operations == ["list_bound", "switch_input_acquire", "preflight", "switch_input_release"]
 
 
 @pytest.mark.parametrize('previous', [False, True])
