@@ -12,6 +12,7 @@ depends: [
   "dune" {>= "3.24"}
   "mcp-kit" {> "0.2.0"}
   "cohttp"
+  "cohttp-eio" {with-test & >= "6.0"}
   "cohttp-lwt"
   "cohttp-lwt-unix"
   "lwt"
