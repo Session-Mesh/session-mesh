@@ -5,45 +5,26 @@
 // mesh-web (MESH_FRONT=1, on its Unix socket): both must answer the same status, fields and body.
 // Two servers with the same token, each in its own scratch home.
 import assert from 'node:assert/strict';
-import {type ChildProcess, spawn} from 'node:child_process';
+import {type ChildProcess} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {MESH_WEB, backendSocket, exchange, parseResponse, sleep, startFront, type Front, type Parsed} from './web-front-lib.ts';
+import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {MESH_WEB, exchange, parseResponse, startBackendPython, startFront, type Front, type Parsed} from './web-front-lib.ts';
 
-const PYTHON = process.env.MESH_PYTHON || 'python3';
-
-/** server.py with MESH_FRONT=1, once its Unix socket accepts. */
-async function startBackendPython(where: Scratch): Promise<ChildProcess> {
-  const socketPath = backendSocket(where.env.XDG_RUNTIME_DIR!, where.port);
-  let output = '';
-  const child = spawn(PYTHON, ['server.py'], {cwd: REPO, env: {...where.env, MESH_FRONT: '1'}, stdio: ['ignore', 'pipe', 'pipe']});
-  child.stdout!.on('data', chunk => { output += chunk; });
-  child.stderr!.on('data', chunk => { output += chunk; });
-  const connects = (): Promise<boolean> => new Promise(resolve => {
-    const s = net.connect(socketPath, () => { s.destroy(); resolve(true); });
-    s.on('error', () => resolve(false));
-  });
-  for (let attempt = 0; attempt < 400 && child.exitCode === null; attempt += 1) {
-    if (fs.existsSync(socketPath) && await connects()) {
-      assert.equal(fs.statSync(socketPath).mode & 0o777, 0o600, 'the backend socket is 0600');
-      return child;
-    }
-    await sleep(50);
-  }
-  child.kill('SIGKILL');
-  throw new Error(`server.py (MESH_FRONT=1) did not listen on ${socketPath}:\n${output}`);
-}
-
-// Fields that differ by construction: the date, and the connection management of each hop.
-const VOLATILE = new Set(['date', 'connection', 'keep-alive']);
+// Fields that differ by construction: the date, the connection management of each hop, and the name of
+// the program that answered (the front answers its refusals itself).
+const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 
 function normalise(response: Parsed, where: Scratch): {status: number; headers: [string, string][]; body: string} {
   const body = response.body.toString('latin1').replaceAll(where.scratch, '<scratch>').replaceAll(String(where.port), '<port>');
-  return {status: response.status, headers: response.headers.filter(([name]) => !VOLATILE.has(name)), body};
+  // by name (a stable sort keeps repeated fields such as Set-Cookie in their order): the order of
+  // different fields carries no meaning, and the front writes Content-Length where its loop does
+  const headers = response.headers.filter(([name]) => !VOLATILE.has(name))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return {status: response.status, headers, body};
 }
 
 type Case = {name: string; request: (token: string) => string | Buffer; head?: boolean; status?: true};
@@ -56,7 +37,7 @@ const cases: Case[] = [
   {name: 'login page', request: () => `GET /login HTTP/1.1\r\n${HOST}\r\n`},
   {name: 'login page, HEAD', request: () => `HEAD /login HTTP/1.1\r\n${HOST}\r\n`, head: true},
   {name: 'login page, range', request: () => `GET /login HTTP/1.1\r\n${HOST}Range: bytes=0-9\r\n\r\n`},
-  {name: 'login page, HTTP/1.0', request: () => 'GET /login HTTP/1.0\r\n\r\n'},
+  {name: 'login page, HTTP/1.0', request: () => `GET /login HTTP/1.0\r\n${HOST}\r\n`},
   {name: 'static file', request: () => `GET /static/login.css HTTP/1.1\r\n${HOST}\r\n`},
   {name: 'manifest', request: () => `GET /manifest.webmanifest HTTP/1.1\r\n${HOST}\r\n`},
   {name: 'service worker', request: () => `GET /sw.js HTTP/1.1\r\n${HOST}\r\n`},

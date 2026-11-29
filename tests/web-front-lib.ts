@@ -3,11 +3,12 @@
 
 // The OCaml front server (mesh-web) for Node tests: started on a free port with its own runtime
 // directory, and raw HTTP exchanges with it, byte for byte.
+import assert from 'node:assert/strict';
 import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import {REPO} from './mesh-server-lib.ts';
+import {REPO, type Scratch} from './mesh-server-lib.ts';
 
 export const MESH_WEB = process.env.MESH_WEB_CMD || path.join(REPO, 'ocaml/_build/default/web/mesh_web_main.exe');
 
@@ -30,7 +31,7 @@ export type Front = {child: ChildProcess; output: () => string; stop: () => Prom
 /** mesh-web with `env` (MESH_PORT and the runtime directory set by the caller), once it accepts on `port`. */
 export async function startFront(env: NodeJS.ProcessEnv, port: number, host = '127.0.0.1'): Promise<Front> {
   let output = '';
-  const child = spawn(MESH_WEB, [], {env, stdio: ['ignore', 'pipe', 'pipe']});
+  const child = spawn(MESH_WEB, [path.join(REPO, 'static')], {env, stdio: ['ignore', 'pipe', 'pipe']});
   child.stdout!.on('data', chunk => { output += chunk; });
   child.stderr!.on('data', chunk => { output += chunk; });
   const stop = async (): Promise<void> => {
@@ -125,4 +126,56 @@ export function runtimeDir(scratch: string): string {
   fs.mkdirSync(path.join(runtime, 'session-mesh'), {recursive: true, mode: 0o700});
   fs.chmodSync(runtime, 0o700);
   return runtime;
+}
+
+const PYTHON = process.env.MESH_PYTHON || 'python3';
+
+/** server.py with MESH_FRONT=1, once its Unix socket accepts. */
+export async function startBackendPython(where: Scratch): Promise<ChildProcess> {
+  const socketPath = backendSocket(where.env.XDG_RUNTIME_DIR!, where.port);
+  let output = '';
+  const child = spawn(PYTHON, ['server.py'], {cwd: REPO, env: {...where.env, MESH_FRONT: '1'}, stdio: ['ignore', 'pipe', 'pipe']});
+  child.stdout!.on('data', chunk => { output += chunk; });
+  child.stderr!.on('data', chunk => { output += chunk; });
+  const connects = (): Promise<boolean> => new Promise(resolve => {
+    const s = net.connect(socketPath, () => { s.destroy(); resolve(true); });
+    s.on('error', () => resolve(false));
+  });
+  for (let attempt = 0; attempt < 400 && child.exitCode === null; attempt += 1) {
+    if (fs.existsSync(socketPath) && await connects()) {
+      assert.equal(fs.statSync(socketPath).mode & 0o777, 0o600, 'the backend socket is 0600');
+      return child;
+    }
+    await sleep(50);
+  }
+  child.kill('SIGKILL');
+  throw new Error(`server.py (MESH_FRONT=1) did not listen on ${socketPath}:\n${output}`);
+}
+
+const frame = (kind: string, payload: string): Buffer => {
+  const body = Buffer.from(payload);
+  const head = Buffer.alloc(5);
+  head.write(kind, 0, 'latin1');
+  head.writeUInt32BE(body.length, 1);
+  return Buffer.concat([head, body]);
+};
+
+/** A PTY host that answers `list` with `listing()` and refuses every other request. */
+export function fakePtyHost(socketPath: string, listing: () => unknown[]): Promise<net.Server> {
+  const server = net.createServer(socket => {
+    socket.on('error', () => undefined);
+    let pending = Buffer.alloc(0);
+    socket.on('data', data => {
+      pending = Buffer.concat([pending, data]);
+      while (pending.length >= 5 && pending.length >= 5 + pending.readUInt32BE(1)) {
+        const body = pending.subarray(5, 5 + pending.readUInt32BE(1));
+        pending = pending.subarray(5 + body.length);
+        let request: Record<string, unknown> = {};
+        try { request = JSON.parse(body.toString('utf8')); } catch { /* refused below */ }
+        socket.end(frame('C', JSON.stringify(request.op === 'list' ? listing() : {ok: false, error: 'unsupported'})));
+      }
+    });
+  });
+  fs.mkdirSync(path.dirname(socketPath), {recursive: true, mode: 0o700});
+  return new Promise(resolve => server.listen(socketPath, () => resolve(server)));
 }

@@ -36,7 +36,11 @@ let to_response = function
   | Method_not_allowed allowed ->
       text 405 "Method Not Allowed"
         [
-          ("Allow", String.concat "," (List.map Http_method.to_string allowed));
+          ("Allow",
+            (* aiohttp: ",".join(sorted(allowed_methods)) *)
+            String.concat ","
+              (List.sort_uniq String.compare
+                 (List.map Http_method.to_string allowed)));
         ]
   | Service_unavailable -> text 503 "Service Unavailable" []
 

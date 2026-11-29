@@ -31,6 +31,6 @@ val to_response : t -> response
 (** {post} the status, headers and body aiohttp sends for the same refusal:
     [text/plain; charset=utf-8] body ["<status>: <reason>"]; [Location: /login]
     for {!Redirect_to_login}; [Allow] listing the methods for
-    {!Method_not_allowed}. *)
+    {!Method_not_allowed}, sorted and once each, as aiohttp joins its set. *)
 
 val equal : t -> t -> bool

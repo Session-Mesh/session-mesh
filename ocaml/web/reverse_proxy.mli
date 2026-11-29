@@ -53,14 +53,6 @@
     the response is pending ends the backend connection, as aiohttp cancels a
     handler whose client left. *)
 
-module Peer : sig
-  type t = Loopback | Remote
-
-  val of_sockaddr : Eio.Net.Sockaddr.stream -> t
-  (** 127.0.0.0/8, [::1] and their IPv4-mapped forms are [Loopback], as
-      [_from_loopback] reads them; anything else is [Remote]. *)
-end
-
 val max_backend_head : int
 (** 1 MiB. *)
 
@@ -68,11 +60,12 @@ val forward :
   net:_ Eio.Net.t ->
   clock:_ Eio.Time.clock ->
   backend:Front_env.Backend_socket.t ->
-  peer:Peer.t ->
+  pass:Front_auth.pass ->
   Ws_http.Connection.t ->
   Http.Request.t ->
   Ws_http.Body.t ->
   Ws_http.response_action
-(** {pre} the request is one {!Ws_http.run} parsed: its head and framing
-    checked. A target with a control character or a blank is answered
+(** {pre} the request is one {!Ws_http.run} parsed (its head and framing
+    checked) and {!Front_auth.admit} admitted (the [pass]; its peer is the one
+    the forwarded-field rule reads). A target with a control character or a blank is answered
     [400] here (the backend's parser refuses it too). *)

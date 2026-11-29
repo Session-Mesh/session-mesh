@@ -87,12 +87,16 @@ type t = {
   port : Port.t;
   host : Listen_host.t;
   backend : Backend_socket.t;
+  pty_socket : string;
+  conf_dir : string;
+  trust_proxy : bool;
 }
 
 type error =
   | Bad_port of string
   | Refused_host of Listen_host.refusal
   | No_runtime_dir of string
+  | Bad_conf_dir of string
 
 let error_message = function
   | Bad_port message -> message
@@ -101,7 +105,7 @@ let error_message = function
         "refusing MESH_HOST=%S: not a loopback address (127.0.0.0/8, ::1, \
          localhost); set MESH_ALLOW_NON_LOOPBACK=1 to override"
         host
-  | No_runtime_dir message -> message
+  | No_runtime_dir message | Bad_conf_dir message -> message
 
 let read ~getenv =
   let ( let* ) = Result.bind in
@@ -119,4 +123,15 @@ let read ~getenv =
     Mesh_platform.runtime_dir ~getenv ()
     |> Result.map_error (fun m -> No_runtime_dir m)
   in
-  Ok { port; host; backend = Backend_socket.make ~runtime_dir port }
+  let* conf_dir =
+    Mesh_paths.conf_dir getenv |> Result.map_error (fun m -> Bad_conf_dir m)
+  in
+  Ok
+    {
+      port;
+      host;
+      backend = Backend_socket.make ~runtime_dir port;
+      pty_socket = Mesh_platform.socket_path runtime_dir;
+      conf_dir;
+      trust_proxy = getenv "MESH_TRUST_PROXY" = Some "1";
+    }

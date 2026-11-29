@@ -1,0 +1,63 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(** Admission in the front, before anything reaches [server.py]: [auth_mw]
+    ({!Auth.Admit} with {!Legacy_owner}), then the route table
+    ({!Route_registry}) and the guard of the route's class ({!Dispatch}), every
+    route bound to the proxy.
+
+    [server.py] still runs [auth_mw] on what the front forwards: the check is
+    made twice, and the backend never relies on the front's. It learns nothing
+    from the front but the request itself, on a socket only this user can
+    open; no field says "admitted". What the front forwards carries no
+    credential the two could read differently: {!Request_view} refuses a
+    repeated [Host], and the admission treats a repeated [Authorization],
+    [Origin], [X-Forwarded-Host] or [X-Forwarded-Proto] as a failed check
+    (where aiohttp reads the first), so a request the front admits has one
+    reading. *)
+
+type t
+
+val create :
+  net:[> [ `Generic | `Unix ] Eio.Net.ty ] Eio.Resource.t ->
+  clock:_ Eio.Time.clock ->
+  static:Static_policy.root ->
+  Front_env.t ->
+  (t, string) result
+(** Reads the master token ([<conf dir>/token], as [load_token] checks it) and
+    opens the cookie generation ([<conf dir>/cookie-generation]). [server.py]
+    creates the token: the front starts after it.
+    {violators} a missing, unreadable, empty or short token.
+    {violates} [Error] with the reason. *)
+
+type pass
+(** A request the front admitted for the route it matches. Built only by
+    {!admit}; {!Reverse_proxy.forward} takes one, so an unadmitted request
+    cannot be forwarded. *)
+
+val peer : pass -> Front_peer.t
+
+type refused
+(** A refusal and the path it answers, for the policy of a [/static/] path. *)
+
+val refused_with : refused -> Refusal.t
+
+val admit : t -> peer:Front_peer.t -> Http.Request.t -> (pass, refused) result
+(** {post} [Ok] when [auth_mw] admits the request and the route it matches
+    accepts what it proved; otherwise the refusal [server.py] answers: 400 for
+    a target or method this library does not parse (stricter than aiohttp:
+    the absolute form, raw bytes outside visible ASCII, a malformed escape),
+    or for HTTP/1.0 without [Host]; 401 or 302 without a credential; 403 for a
+    foreign origin; 404 or 405 for no route; 503 when the PTY host's list,
+    needed for a session token, cannot be read (its own timeout: 5 s, as
+    [ptyhost.REQUEST_TIMEOUT]). *)
+
+val refusal : refused -> Ws_http.response_action
+(** The response of {!Refusal.to_response}, but the 503's text, which is
+    [server.py]'s for an unreachable PTY host, and with the
+    [Content-Security-Policy] of {!Static_policy.for_path} under [/static/],
+    as [static_page_policy] adds it to every response. *)
