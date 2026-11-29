@@ -27,6 +27,21 @@ async function darwinAccountHome(pid: number): Promise<string> {
   assert.fail('the running fixture did not open its account rollout');
 }
 
+/** The environment of the fake agent ``pid``. While it is inside its final exec, /proc/<pid>/environ reads empty (or,
+ * rarely, is refused with EACCES): wait for the environment the running fixture passes on, as darwinAccountHome
+ * waits for its rollout. */
+async function linuxEnvironment(pid: number): Promise<string[]> {
+  const deadline = performance.now() + 5000;
+  while (performance.now() < deadline) {
+    let env = '';
+    try { env = fs.readFileSync(`/proc/${pid}/environ`, 'utf8'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EACCES') throw error; }
+    if (env) return env.split('\0');
+    await sleep(20);
+  }
+  assert.fail(`agent process ${pid} kept an empty environment`);
+}
+
 const nativeCodexSwitch = ['linux', 'darwin'].includes(process.platform);
 
 describe('account switch requests', {skip: SKIP}, () => {
@@ -236,7 +251,7 @@ describe('account switch requests', {skip: SKIP}, () => {
       const pidOf = (name: string) => Number(fs.readFileSync(`${log}.${name}`, 'utf8').trim());
       const actualHome = async (pid: number) => {
         if (process.platform === 'darwin') return darwinAccountHome(pid);
-        const env = fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');
+        const env = await linuxEnvironment(pid);
         const homes = env.filter(item => item.startsWith('HOME='));
         const codexHomes = env.filter(item => item.startsWith('CODEX_HOME='));
         assert.equal(homes.length, 1, 'the running agent exposes one HOME');
@@ -489,22 +504,9 @@ describe('account switch requests', {skip: SKIP}, () => {
       codexSession('parallel-default'), codexSession('parallel-work', 'work'), codexSession('parallel-moving', 'travel'),
     ]);
     const pidOf = (name: string) => Number(fs.readFileSync(`${log}.${name}`, 'utf8').trim());
-    // While the fake is inside its final exec, /proc/<pid>/environ reads empty (or, rarely, is refused with EACCES):
-    // wait for the environment the running fixture passes on, as darwinAccountHome waits for its rollout.
-    const environment = async (pid: number) => {
-      const deadline = performance.now() + 5000;
-      while (performance.now() < deadline) {
-        let env = '';
-        try { env = fs.readFileSync(`/proc/${pid}/environ`, 'utf8'); }
-        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EACCES') throw error; }
-        if (env) return env.split('\0');
-        await sleep(20);
-      }
-      assert.fail(`codex process ${pid} kept an empty environment`);
-    };
     const actualHome = async (pid: number) => {
       if (process.platform === 'darwin') return darwinAccountHome(pid);
-      const env = await environment(pid);
+      const env = await linuxEnvironment(pid);
       const variable = env.find(item => item.startsWith('CODEX_HOME='));
       return variable ? variable.slice('CODEX_HOME='.length) : `${env.find(item => item.startsWith('HOME='))!.slice(5)}/.codex`;
     };
