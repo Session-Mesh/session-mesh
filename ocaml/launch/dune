@@ -6,4 +6,4 @@
 (library
  (name mesh_launch)
  (wrapped false)
- (libraries mesh_agent_codex mesh_resume_profile uucp digestif unix))
+ (libraries mesh_agent_codex mesh_resume_profile mesh_python_text uucp digestif yojson unix))
