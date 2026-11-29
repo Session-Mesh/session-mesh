@@ -41,6 +41,10 @@ function startBackend(socketPath: string): Promise<Backend> {
   return new Promise(resolve => backend.server.listen(socketPath, () => resolve(backend)));
 }
 
+// The owner's master token, written where mesh-web reads it: requests reach the backend only once admitted.
+const TOKEN = 'proxy-test-token-'.padEnd(43, 'x');
+const auth = (request: string): string => request.replace(/^([^\r\n]*\r\n)/, `$1Authorization: Bearer ${TOKEN}\r\n`);
+
 const reply = (body: string, extra = ''): string =>
   `HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n${extra}Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`;
 
@@ -61,13 +65,15 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
   const port = await freePort();
   const env = {PATH: process.env.PATH, HOME: scratch, XDG_RUNTIME_DIR: runtime, MESH_PORT: String(port),
     MESH_CONF_DIR: path.join(scratch, 'conf')};
+  fs.mkdirSync(env.MESH_CONF_DIR, {mode: 0o700});
+  fs.writeFileSync(path.join(env.MESH_CONF_DIR, 'token'), TOKEN + '\n', {mode: 0o600});
   let front: Front | undefined;
   let backend: Backend | undefined;
   try {
     front = await startFront(env, port);
 
     await t.test('no backend: 502 on a connection that stays usable', async () => {
-      const request = 'GET /a HTTP/1.1\r\nHost: h\r\n\r\n';
+      const request = auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n');
       const {data} = await exchange(port, request + request, {quiet: 500});
       const first = parseResponse(data);
       assert.equal(first.status, 502);
@@ -82,23 +88,23 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
     await t.test('the head: verbatim but the hop-by-hop fields; one request per backend connection', async () => {
       fresh();
       b.script = socket => socket.end(reply('ok'));
-      const request = 'GET /static/%2e%2e/x?a=1&b=%20 HTTP/1.1\r\nHost: mesh.test\r\nX-One: 1\r\n'
+      const request = auth('GET /static/a%20b/x.js?a=1&b=%20 HTTP/1.1\r\nHost: mesh.test\r\nX-One: 1\r\n'
         + 'Connection: keep-alive, X-Drop\r\nKeep-Alive: timeout=5\r\nTE: trailers\r\nX-Drop: secret\r\n'
         + 'Proxy-Connection: keep-alive\r\nX-Forwarded-Proto: https\r\nX-Forwarded-Host: mesh.test\r\n'
-        + 'Cookie: a=1\r\nCookie: b=2\r\nX-Two: 2\r\n\r\n';
+        + 'Cookie: a=1\r\nCookie: b=2\r\nX-Two: 2\r\n\r\n');
       const {data} = await exchange(port, request, {quiet: 500});
       const first = parseResponse(data);
       assert.equal(first.status, 200);
       assert.equal(first.body.toString(), 'ok');
       // a keep-alive connection carries several requests, each on its own backend connection
-      const plain = 'GET /k HTTP/1.1\r\nHost: h\r\n\r\n';
+      const plain = auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n');
       const again = await exchange(port, plain + plain, {quiet: 500});
       assert.equal(parseResponse(parseResponse(again.data).rest).status, 200);
       assert.equal(b.connections.length, 3, 'each request on its own backend connection');
       const head = b.connections[0]!.data.toString('latin1');
-      assert.equal(head.split('\r\n')[0], 'GET /static/%2e%2e/x?a=1&b=%20 HTTP/1.1');
+      assert.equal(head.split('\r\n')[0], 'GET /static/a%20b/x.js?a=1&b=%20 HTTP/1.1');
       assert.deepEqual(headFields(head.slice(0, head.indexOf('\r\n\r\n'))), [
-        ['Host', 'mesh.test'], ['X-One', '1'], ['X-Forwarded-Proto', 'https'], ['X-Forwarded-Host', 'mesh.test'],
+        ['Authorization', `Bearer ${TOKEN}`], ['Host', 'mesh.test'], ['X-One', '1'], ['X-Forwarded-Proto', 'https'], ['X-Forwarded-Host', 'mesh.test'],
         ['Cookie', 'a=1'], ['Cookie', 'b=2'], ['X-Two', '2'], ['Connection', 'close']]);
     });
 
@@ -114,11 +120,11 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
           }
         }, 10);
       };
-      await exchange(port, 'POST /p HTTP/1.1\r\nHost: h\r\nContent-Length: 11\r\n\r\nhello world', {quiet: 500});
+      await exchange(port, auth('POST /api/stat HTTP/1.1\r\nHost: h\r\nContent-Length: 11\r\n\r\nhello world'), {quiet: 500});
       const fixed = b.connections[0]!.data.toString('latin1');
       assert.match(fixed, /\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhello world$/);
       fresh();
-      await exchange(port, 'POST /p HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\nX-Trailer: t\r\n\r\n', {quiet: 500});
+      await exchange(port, auth('POST /api/stat HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\nX-Trailer: t\r\n\r\n'), {quiet: 500});
       const chunked = b.connections[0]!.data.toString('latin1');
       const body = chunked.slice(chunked.indexOf('\r\n\r\n') + 4);
       assert.match(chunked, /\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n/);
@@ -130,7 +136,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
     await t.test('a truncated chunked body never reaches the backend as complete', async () => {
       fresh();
       b.script = () => {};
-      await exchange(port, 'POST /p HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhel', {quiet: 300, end: true});
+      await exchange(port, auth('POST /api/stat HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhel'), {quiet: 300, end: true});
       await sleep(300);
       const sent = b.connections[0]!.data.toString('latin1');
       assert.ok(!sent.includes('\r\n0\r\n\r\n'), sent);
@@ -141,23 +147,23 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       fresh();
       b.script = socket => socket.end(reply('ok'));
       for (const smuggle of [
-        'POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: h\r\n\r\n',
-        'POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhelloGET /smuggled HTTP/1.1\r\nHost: h\r\n\r\n',
-        'POST / HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked, identity\r\n\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: h\r\n\r\n',
+        'POST /api/stat HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: h\r\n\r\n',
+        'POST /api/stat HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhelloGET /smuggled HTTP/1.1\r\nHost: h\r\n\r\n',
+        'POST /api/stat HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked, identity\r\n\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: h\r\n\r\n',
         'GET / HTTP/1.1\r\nHost: h\r\nX: a\nGET /smuggled HTTP/1.1\r\n\r\n',
         'GET / HTTP/1.1\r\nHost: h\r\n X-Folded: 1\r\n\r\n',
         'GET /\x01 HTTP/1.1\r\nHost: h\r\n\r\n',
         'GET / HTTP/1.1\r\nHost: h\r\nHost: i\r\n\r\n',
       ]) {
-        const {data} = await exchange(port, smuggle, {quiet: 500});
+        const {data} = await exchange(port, auth(smuggle), {quiet: 500});
         assert.equal(parseResponse(data).status, 400, JSON.stringify(smuggle));
       }
       assert.equal(b.connections.length, 0, 'nothing reached the backend');
       // a request inside a body stays body bytes
       const inner = 'GET /smuggled HTTP/1.1\r\nHost: h\r\n\r\n';
-      await exchange(port, `POST / HTTP/1.1\r\nHost: h\r\nContent-Length: ${inner.length}\r\n\r\n${inner}`, {quiet: 500});
+      await exchange(port, auth(`POST /api/stat HTTP/1.1\r\nHost: h\r\nContent-Length: ${inner.length}\r\n\r\n${inner}`), {quiet: 500});
       assert.equal(b.connections.length, 1);
-      assert.equal(b.connections[0]!.data.toString('latin1').split('\r\n')[0], 'POST / HTTP/1.1');
+      assert.equal(b.connections[0]!.data.toString('latin1').split('\r\n')[0], 'POST /api/stat HTTP/1.1');
     });
 
     await t.test('response streaming: each piece is relayed as it comes', async () => {
@@ -169,14 +175,14 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       };
       const started = Date.now();
       const first = await new Promise<number>((resolve, reject) => {
-        const s = net.connect({host: '127.0.0.1', port}, () => s.write('GET /events HTTP/1.1\r\nHost: h\r\n\r\n'));
+        const s = net.connect({host: '127.0.0.1', port}, () => s.write(auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n')));
         let seen = '';
         s.on('data', c => { seen += c; if (seen.includes('event 1')) { resolve(Date.now() - started); s.destroy(); } });
         s.on('error', reject);
       });
       assert.ok(first < 1000, `the first event came after ${first} ms`);
       fresh();
-      const {data} = await exchange(port, 'GET /events HTTP/1.1\r\nHost: h\r\n\r\n', {quiet: 2500});
+      const {data} = await exchange(port, auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n'), {quiet: 2500});
       const parsed = parseResponse(data);
       assert.equal(parsed.body.toString(), 'event 1event 2');
       assert.equal(parsed.headers.find(([n]) => n === 'transfer-encoding')?.[1], 'chunked');
@@ -185,11 +191,11 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
     await t.test('a backend that dies inside its body: the client sees a truncation', async () => {
       fresh();
       b.script = socket => { socket.write('HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\npartial'); setTimeout(() => socket.destroy(), 100); };
-      const fixed = await exchange(port, 'GET / HTTP/1.1\r\nHost: h\r\n\r\n', {quiet: 1500});
+      const fixed = await exchange(port, auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n'), {quiet: 1500});
       assert.equal(fixed.closed, true);
       assert.throws(() => parseResponse(fixed.data), /truncated body/);
       b.script = socket => { socket.write('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7\r\npartial\r\n'); setTimeout(() => socket.destroy(), 100); };
-      const chunked = await exchange(port, 'GET / HTTP/1.1\r\nHost: h\r\n\r\n', {quiet: 1500});
+      const chunked = await exchange(port, auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n'), {quiet: 1500});
       assert.equal(chunked.closed, true);
       assert.throws(() => parseResponse(chunked.data), /truncated chunked body/);
     });
@@ -197,14 +203,14 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
     await t.test('interim responses are skipped; HEAD and 304 have no body; HTTP/1.0 gets a close-delimited body', async () => {
       fresh();
       b.script = socket => socket.end('HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n' + reply('final'));
-      assert.equal(parseResponse((await exchange(port, 'GET / HTTP/1.1\r\nHost: h\r\n\r\n', {quiet: 500})).data).body.toString(), 'final');
+      assert.equal(parseResponse((await exchange(port, auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n'), {quiet: 500})).data).body.toString(), 'final');
       b.script = socket => socket.end('HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n');
-      const head = await exchange(port, 'HEAD / HTTP/1.1\r\nHost: h\r\n\r\nHEAD / HTTP/1.1\r\nHost: h\r\n\r\n', {quiet: 500});
+      const head = await exchange(port, auth('HEAD /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n').repeat(2), {quiet: 500});
       const one = parseResponse(head.data, true);
       assert.equal(one.headers.find(([n]) => n === 'content-length')?.[1], '100');
       assert.equal(parseResponse(one.rest, true).status, 200, 'the connection carried a second request');
       b.script = socket => socket.end('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n');
-      const old = await exchange(port, 'GET / HTTP/1.0\r\n\r\n', {quiet: 1000});
+      const old = await exchange(port, auth('GET /api/sessions HTTP/1.0\r\nHost: h\r\n\r\n'), {quiet: 1000});
       assert.equal(old.closed, true);
       const parsed = parseResponse(old.data);
       assert.equal(parsed.body.toString(), 'abc');
@@ -222,7 +228,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       };
       const result = await new Promise<string>((resolve, reject) => {
         const s = net.connect({host: '127.0.0.1', port}, () =>
-          s.write('GET /ws/x HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: k\r\n\r\nearly'));
+          s.write(auth('GET /ws/x HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: k\r\n\r\nearly')));
         let seen = '';
         s.on('data', c => {
           seen += c;
@@ -242,7 +248,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
     await t.test('a client that leaves ends the backend connection', async () => {
       fresh();
       b.script = socket => socket.write('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n');
-      const s = net.connect({host: '127.0.0.1', port}, () => s.write('GET /idle HTTP/1.1\r\nHost: h\r\n\r\n'));
+      const s = net.connect({host: '127.0.0.1', port}, () => s.write(auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n')));
       s.on('error', () => {});
       await sleep(300);
       assert.equal(b.connections[0]?.closed, false);
@@ -270,7 +276,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       let received = 0;
       let peak = 0;
       await new Promise<void>((resolve, reject) => {
-        const s = net.connect({host: '127.0.0.1', port}, () => s.write('GET /big HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n'));
+        const s = net.connect({host: '127.0.0.1', port}, () => s.write(auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n')));
         s.pause();
         setTimeout(() => {
           if (linux) peak = rss();
@@ -297,7 +303,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       for (const s of idle) s.destroy();
       await sleep(300);
       assert.equal(await accepts(port), true);
-      const {data} = await exchange(port, 'GET / HTTP/1.1\r\nHost: h\r\n\r\n', {quiet: 500});
+      const {data} = await exchange(port, auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n'), {quiet: 500});
       assert.equal(parseResponse(data).status, 200);
       assert.equal(front!.child.exitCode, null);
     });

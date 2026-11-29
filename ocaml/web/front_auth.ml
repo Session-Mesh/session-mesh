@@ -1,0 +1,175 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+module Admit = Auth.Admit (Legacy_owner)
+
+type t = {
+  static : Static_policy.root;
+  config : Auth.config;
+  owner : Legacy_owner.t;
+  table : unit Dispatch.table;
+  list_sessions :
+    unit -> (Session_token.Listed_session.t list, [ `Unavailable ]) result;
+}
+
+type pass = { peer : Front_peer.t }
+
+let peer p = p.peer
+
+(* ptyhost.REQUEST_TIMEOUT *)
+let list_timeout = 5.
+
+(* One entry of the list reply, as sessionauth reads it: a non-object, or a
+   name that is not a string, matches no token. *)
+let listed = function
+  | `Assoc fields -> (
+      match List.assoc_opt "name" fields with
+      | Some (`String name) ->
+          let nonce =
+            match List.assoc_opt "meta" fields with
+            | Some (`Assoc meta) -> (
+                match List.assoc_opt "nonce" meta with
+                | Some (`String n) -> Some n
+                | Some _ | None -> None)
+            | Some _ | None -> None
+          in
+          let created =
+            match List.assoc_opt "created" fields with
+            | Some (`Int n) -> Some (float_of_int n)
+            | Some (`Float f) -> Some f
+            | Some _ | None -> None
+          in
+          Some (Session_token.Listed_session.make ~name ~nonce ~created)
+      | Some _ | None -> None)
+  | _ -> None
+
+let list_sessions (module Pty : Term_session.PTY) ~clock () =
+  let ask () =
+    Eio.Switch.run @@ fun sw ->
+    match Pty.connect ~sw with
+    | Error `Host_unreachable -> Error `Unavailable
+    | Ok conn -> (
+        Fun.protect ~finally:(fun () -> Pty.close conn) @@ fun () ->
+        match
+          Pty.send conn { Mesh_wire.kind = 'C'; payload = Term_attach.listing_request }
+        with
+        | Error `Closed -> Error `Unavailable
+        | Ok () -> (
+            match Pty.recv conn with
+            | Ok { kind = 'C'; payload } -> (
+                match Term_json.decode payload with
+                | Ok (`List entries) -> Ok (List.filter_map listed entries)
+                | Ok _ | Error `Invalid -> Error `Unavailable)
+            | Ok _ | Error `Closed -> Error `Unavailable))
+  in
+  match Eio.Time.with_timeout clock list_timeout (fun () -> ask ()) with
+  | Ok sessions -> Ok sessions
+  | Error (`Timeout | `Unavailable) -> Error `Unavailable
+
+let read_token path =
+  match In_channel.with_open_bin path In_channel.input_all with
+  | exception Sys_error e -> Error (Printf.sprintf "cannot read %s: %s" path e)
+  | text -> (
+      match Master_token.of_file_text text with
+      | Ok token -> Ok token
+      | Error `Not_utf8 -> Error (path ^ ": the token is not UTF-8")
+      | Error `Empty -> Error (path ^ ": the token is empty")
+      | Error (`Too_short n) ->
+          Error (Printf.sprintf "%s: the token is too short (%d characters)" path n))
+
+let create ~net ~clock ~static (env : Front_env.t) =
+  let ( let* ) = Result.bind in
+  let* token = read_token (Filename.concat env.conf_dir "token") in
+  let generation =
+    Legacy_owner.Generation_cache.create
+      ~warn:(fun m -> prerr_endline ("mesh-web: " ^ m))
+      (Filename.concat env.conf_dir Mesh_generation.file_name)
+  in
+  let* table =
+    Dispatch.table
+      (List.map
+         (fun (Route.Route route) -> Dispatch.Bind (route, fun _ -> ()))
+         Route_registry.all)
+    |> Result.map_error (fun _ -> "the route table does not bind every route")
+  in
+  Ok
+    {
+      static;
+      config =
+        {
+          Auth.session_key = token;
+          proxy_trust =
+            (if env.trust_proxy then Origin.Trust_forwarded_host
+             else Origin.Keep_host_proxies_only);
+        };
+      owner = Legacy_owner.create token generation;
+      table;
+      list_sessions =
+        list_sessions (Term_session.unix_pty ~net env.pty_socket) ~clock;
+    }
+
+type refused = { refusal : Refusal.t; csp : string option }
+
+let refused_with r = r.refusal
+let bad_request = { refusal = Refusal.Bad_request; csp = None }
+
+let view t ~peer (request : Http.Request.t) =
+  let ( let* ) = Result.bind in
+  let* meth =
+    Http_method.of_string (Http.Method.to_string (Http.Request.meth request))
+    |> Result.map_error (fun `Bad_method -> bad_request)
+  in
+  let* target =
+    Request_target.parse (Http.Request.resource request)
+    |> Result.map_error (fun `Bad_target -> bad_request)
+  in
+  let csp = Static_policy.for_path t.static (Request_target.path target) in
+  let refuse r = { refusal = r; csp } in
+  let headers =
+    List.map
+      (fun (n, v) -> (n, String.trim v))
+      (Http.Header.to_list (Http.Request.headers request))
+  in
+  let* view =
+    Request_view.make ~meth ~target ~headers ~peer:(Front_peer.to_view peer)
+      ~scheme:Request_view.Http
+    |> Result.map_error (function
+         | `Missing_host | `Duplicate_host -> refuse Refusal.Bad_request)
+  in
+  Ok (view, refuse)
+
+let admit t ~peer request =
+  let ( let* ) = Result.bind in
+  let* view, refuse = view t ~peer request in
+  let* admitted =
+    Admit.decide t.config t.owner ~list_sessions:t.list_sessions view
+    |> Result.map_error refuse
+  in
+  let* () = Dispatch.dispatch t.table admitted |> Result.map_error refuse in
+  Ok { peer }
+
+let host_unreachable =
+  "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+
+let refusal { refusal = r; csp } : Ws_http.response_action =
+  let response = Refusal.to_response r in
+  let body =
+    match r with
+    | Refusal.Service_unavailable -> host_unreachable
+    | Refusal.Bad_request | Refusal.Unauthorized | Refusal.Redirect_to_login
+    | Refusal.Forbidden | Refusal.Not_found | Refusal.Method_not_allowed _ ->
+        response.body
+  in
+  let headers =
+    match csp with
+    | None -> response.headers
+    | Some policy -> response.headers @ [ ("Content-Security-Policy", policy) ]
+  in
+  Ws_http.respond
+    ~headers:(Http.Header.of_list headers)
+    ~status:(Http.Status.of_int response.status)
+    body

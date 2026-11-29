@@ -5,26 +5,6 @@
 (*                                                                            *)
 (******************************************************************************)
 
-module Peer = struct
-  type t = Loopback | Remote
-
-  let of_sockaddr : Eio.Net.Sockaddr.stream -> t = function
-    | `Unix _ -> Remote
-    | `Tcp (ip, _) ->
-        let raw = (ip :> string) in
-        let mapped_prefix = String.make 10 '\000' ^ "\255\255" in
-        let ipv6_loopback = String.make 15 '\000' ^ "\001" in
-        if String.length raw = 4 then
-          if raw.[0] = '\127' then Loopback else Remote
-        else if raw = ipv6_loopback then Loopback
-        else if
-          String.length raw = 16
-          && String.sub raw 0 12 = mapped_prefix
-          && raw.[12] = '\127'
-        then Loopback
-        else Remote
-end
-
 let max_backend_head = 1024 * 1024
 let piece = 64 * 1024
 let upgrade_linger = 10.
@@ -59,7 +39,7 @@ let target_ok target =
   target <> ""
   && String.for_all (fun c -> c > ' ' && c <> '\127') target
 
-let backend_head ~(peer : Peer.t) (request : Http.Request.t) =
+let backend_head ~(peer : Front_peer.t) (request : Http.Request.t) =
   let target = Http.Request.resource request in
   if not (target_ok target) then None
   else
@@ -68,8 +48,8 @@ let backend_head ~(peer : Peer.t) (request : Http.Request.t) =
     let listed = connection_tokens headers in
     let forwarded name =
       match peer with
-      | Peer.Loopback -> false
-      | Peer.Remote -> name = "x-forwarded-host" || name = "x-forwarded-proto"
+      | Front_peer.Loopback -> false
+      | Front_peer.Remote -> name = "x-forwarded-host" || name = "x-forwarded-proto"
     in
     let passed_as_is name =
       upgrade && (name = "connection" || name = "upgrade")
@@ -430,9 +410,9 @@ let exchange ~net ~clock ~backend ~connection ~request ~body (breq : backend_req
               Ws_http.Connection.drop connection;
               `Close))
 
-let forward ~net ~clock ~backend ~peer connection request body :
+let forward ~net ~clock ~backend ~pass connection request body :
     Ws_http.response_action =
-  match backend_head ~peer request with
+  match backend_head ~peer:(Front_auth.peer pass) request with
   | None -> Ws_http.respond ~status:`Bad_request "400: Bad Request"
   | Some breq ->
       `Stream

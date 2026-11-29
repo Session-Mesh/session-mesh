@@ -50,15 +50,20 @@ type t = {
   port : Port.t;
   host : Listen_host.t;
   backend : Backend_socket.t;
+  pty_socket : string;  (** the PTY host's socket, for its [list] *)
+  conf_dir : string;  (** [MESH_CONF_DIR], as [meshpaths.py] reads it *)
+  trust_proxy : bool;  (** [MESH_TRUST_PROXY=1] *)
 }
 
 type error =
   | Bad_port of string
   | Refused_host of Listen_host.refusal
   | No_runtime_dir of string
+  | Bad_conf_dir of string
 
 val error_message : error -> string
 
 val read : getenv:(string -> string option) -> (t, error) result
 (** [MESH_PORT] (default 7690), [MESH_HOST] (default 127.0.0.1), the runtime
-    directory as {!Mesh_platform.runtime_dir} resolves and validates it. *)
+    directory as {!Mesh_platform.runtime_dir} resolves and validates it, the
+    configuration directory as {!Mesh_paths.conf_dir}. *)

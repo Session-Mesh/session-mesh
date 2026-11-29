@@ -9,7 +9,21 @@
    MESH_PORT) and forwards every request to server.py started with
    MESH_FRONT=1, on its Unix socket. Opt-in: nothing starts it by default. *)
 
+let usage () =
+  prerr_endline "usage: mesh-web STATIC_DIR";
+  exit 2
+
 let () =
+  let static =
+    match Sys.argv with
+    | [| _; dir |] -> (
+        match Static_policy.root dir with
+        | Ok root -> root
+        | Error message ->
+            prerr_endline ("mesh-web: " ^ message);
+            exit 2)
+    | _ -> usage ()
+  in
   match Front_env.read ~getenv:Sys.getenv_opt with
   | Error e ->
       prerr_endline ("mesh-web: " ^ Front_env.error_message e);
@@ -43,10 +57,21 @@ let () =
       in
       Printf.printf "mesh-web on http://%s:%d, forwarding to %s\n%!" host port
         (Front_env.Backend_socket.path config.backend);
+      let auth =
+        match Front_auth.create ~net ~clock ~static config with
+        | Ok auth -> auth
+        | Error message ->
+            prerr_endline ("mesh-web: " ^ message);
+            exit 2
+      in
       let handler connection ((_, peer), _) request body =
-        Reverse_proxy.forward ~net ~clock ~backend:config.backend
-          ~peer:(Reverse_proxy.Peer.of_sockaddr peer)
-          connection request body
+        match
+          Front_auth.admit auth ~peer:(Front_peer.of_sockaddr peer) request
+        with
+        | Error refusal -> Front_auth.refusal refusal
+        | Ok pass ->
+            Reverse_proxy.forward ~net ~clock ~backend:config.backend ~pass
+              connection request body
       in
       Eio.Fiber.List.iter
         (fun socket ->
