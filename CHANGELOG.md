@@ -9,6 +9,8 @@ The entries of changes merged since the move to changelog fragments are the file
 [changelog.d/](changelog.d/) until the next release is cut; see
 [docs/changelog-fragments.md](docs/changelog-fragments.md).
 
+## 0.2.0
+
 - **The sessions filter stays in sight while you type on a phone.** Tapping the filter opens the
   soft keyboard, which shrinks the window's height and fires a resize; every resize closed the
   sessions sidebar, so the text went into a hidden field and the result showed only after
@@ -67,8 +69,8 @@ The entries of changes merged since the move to changelog fragments are the file
   questions. The browser reads it through `POST /api/work/v1`, which runs `work-read` with the web
   server's `HOME` and `WL_HOME`. The data is a local git repository, `WL_HOME` or else
   `~/worklog-data` (or an older `~/worklog`), created by an agent's first `work_*` call. Nothing is
-  written from the view, questions cannot be answered there yet, and `work_open_view` still answers
-  that the view is not available. The previous workspace stays behind the "Old view" button, and
+  written from the view except the owner's answers to questions (see the entries below), and
+  `work_open_view` still answers that the view is not available. The previous workspace stays behind the "Old view" button, and
   is shown once per page load when `work-read` is not installed. See
   [The Projects view and the project tracker](docs/features.md#the-projects-view-and-the-project-tracker).
 - **The session list is computed with less repeated work.** Each listing re-decoded every line of
@@ -206,6 +208,478 @@ The entries of changes merged since the move to changelog fragments are the file
   too). A release installed from its native programs links `app/bin/work-mcp` to its own. The
   agent guide gains a short "Track your work" section that says which system to use for what,
   checked against the server's real tool list. See [docs/work-mcp.md](docs/work-mcp.md#registration).
+- **Owner-only routes refuse any `Authorization` header, an empty one included.** A request
+  carrying the owner cookie and an empty or all-space `Authorization` header was accepted; it
+  granted nothing more, but the rule is that these routes take the owner's browser cookie and no
+  `Authorization` header of any kind. It is now `401`. See
+  [the HTTP routes](docs/backend-account-profiles.md#http-routes).
+- **Copy as shell command for every copy (opt-in).** A per-browser preference `copyAsShell` in the
+  client store, off by default (only `true` turns it on), makes `Ctrl+C`, `Ctrl+Shift+C`,
+  right-click, the phone "Copy" button and copy on select write what `Ctrl+Shift+X` writes: the
+  `\` continuations of a multi-line command, with the same conservative rules. When the rows cannot
+  be rebuilt from the terminal, the text is copied as it is. See
+  [Working in a terminal](docs/features.md#working-in-a-terminal).
+- **The New session dialog suggests folders in its own list, allowed work folders first.** The
+  "Folder" field is now an accessible combobox (`role="combobox"`, `aria-autocomplete="list"`,
+  `aria-activedescendant`) instead of a native `<datalist>`: the arrows move in the list, Enter or
+  Tab puts the chosen folder in the field without submitting, Escape closes the list before the
+  dialog, a tap opens it on a phone, and options are 44 px tall on touch screens. Its known folders
+  are the allowed work folders when they are configured (`GET /api/config`), then the 8 folders
+  this browser last started a session in (kept in the browser), the folders of the open sessions
+  and `GET /api/dirs`; a typed text ranks them by path prefix, folder-name prefix, substring, then
+  letters in order. The sub-folders of a typed path (`POST /api/ls`, as before) come first, and a
+  listing request for an older text is now aborted. When work folders are configured, a suggestion
+  outside them is left out, except a parent folder on the way to one. No server change: the
+  server still checks the folder when the session starts.
+- **Projects shows the open questions of agents and lets you answer them where you see them.** The
+  first screen lists the open questions, "Without a task" and "About a task"; each project has a
+  Questions tab grouped by task; both carry the answer form of the task sheet. The Projects button
+  shows how many questions are open. See
+  [The Projects view](docs/features.md#the-projects-view-and-the-project-tracker).
+- **The Sessions view shows which sessions have open questions.** A session with open questions
+  (asked by it, or about a task it works on or that task's project) shows "? n" on its row and a
+  "? n" button in its header, which opens the questions in Projects with their answer form. See
+  [The Projects view](docs/features.md#the-projects-view-and-the-project-tracker).
+- **Claude and Vibe sessions start with a reminder of their tracked tasks.** At the start or resume
+  of a session, a read-only hook adds one sentence with the ids of the tasks linked to the session
+  or its folder and the counts of its questions, never their text; it stops after 1.5 s and stays
+  silent on any failure. `MESH_PROJECT_HOOKS=0` turns it off. Which native hooks Mesh installs for
+  each agent, and their timeouts, now come from one table: see [Agent hooks](docs/agent-hooks.md).
+- **Links and documents in the Projects view.** A web address in a question, answer, note, blocker
+  or event, or in a task's links, opens in a new tab, and a document path such as
+  `~/notes/plan.html` opens the document in a panel beside the view (full screen on a phone).
+  HTML and SVG pages show their styles and inline diagrams, never their scripts. The panel shows
+  only what the document panel may show. See
+  [The Projects view](docs/features.md#the-projects-view-and-the-project-tracker).
+- **Task, project and question ids in a terminal are links.** An id such as `T-1a2b`, `P-5e6f` or
+  `N-0000abcd` printed in a terminal is a link when the tracker knows it: hovering shows its title,
+  and clicking opens the Projects view on the task's sheet, the project, or the question. Other text
+  stays text. See
+  [The Projects view](docs/features.md#the-projects-view-and-the-project-tracker).
+- **Answer an agent's question with one click, and correct an answer later.** When the agent gives
+  options, the answer form of the Projects view (task sheet, Questions tab, and the sheet of a
+  question about no task) shows them as buttons (one choice), checkboxes (every choice that
+  applies, for a question the agent marks `multi`) or Yes / No; Send confirms and free text stays
+  available. "Edit answer" records a correction as a new answer, and the earlier one stays in the
+  history. Ticked choices and an unsent correction come back with the other drafts when you return
+  to the view. Agents set the question kind with the new `kind` field of `work_ask`. See
+  [The Projects view](docs/features.md#the-projects-view-and-the-project-tracker). `work_ask` now
+  refuses a question whose options repeat one (`invalid_input`), since an answer names the options
+  it picks by their text.
+- **The New session dialog suggests the sub-folders of the allowed work folders, shares its recent
+  folders between devices, and completes with Tab.** `GET /api/dirs` now lists the allowed work
+  folders and their sub-folders (of `~/dev` when none is configured), keeping only folders a session
+  may start in once symbolic links are resolved, inside the home folder and not protected; it is
+  still a plain list of paths, at most 200 (one entry that cannot be examined, such as a symbolic
+  link loop, is left out alone), and stops reading folders once it has them. The 8 recent
+  folders are a runner setting (`recent_folders` in `settings.json`, read from `GET /api/config`,
+  bounded under `max_entries`) that the server records when the signed-in browser starts a session
+  in a folder `GET /api/dirs` could list; a `settings.json` that cannot be read whole is never
+  rewritten by that recording. A browser moves
+  the list it kept before once (`POST /api/dirs/recent`, owner cookie only, the folders `GET
+  /api/dirs` could list) and removes its copy, as signing out and the sign-in page do. The list also
+  opens when the field gets the focus. Tab completes as in a shell: it accepts the chosen
+  suggestion, else the first one that starts with the typed text, and announces it; it never puts a
+  fuzzy match in the field, and moves on when no suggestion starts with the text, when the field
+  already holds it, or when nothing was typed. See
+  [Starting and finding sessions](docs/features.md#starting-and-finding-sessions).
+- **"What's new" in the update banner shows the release notes in the page.** The notes of the
+  announced release are rendered like a Markdown document (tables, code, links, images). They come
+  from the releases list the PTY host already fetches, so showing them makes no request. Their
+  images are fetched by the web server from GitHub's hosts only, never by the browser. See
+  [Update notice](docs/operations.md#update-notice).
+- **Agents record their attempts on a task.** A new `mesh-work` tool, `work_attempt`, records the
+  end of a pass of work: success, failure (with a reason such as `ci_failure` or `review_nogo`) or
+  abandoned, with an optional short text and links. `work_get` and the Projects reader return each
+  task's attempt count, its consecutive failures and a flag at three in a row; the attempt number is
+  derived, never stored. `wl` still reads the tracker and ignores the new event with a warning. See
+  [Attempts](docs/work-mcp.md#attempts-our-extension).
+- **Account aliases: a session can run Claude or Codex under another account.** The operator
+  declares any number of aliases, up to 64, in `accounts.json` on the runner (an id, a label such
+  as "Atacama", a Claude configuration folder and/or a Codex home). New session then offers an
+  **Account** choice for Claude and Codex, sorted by label and remembered per device; the agent
+  runs with that alias's `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, without the default account's
+  credential variables, and the alias label is shown as a badge on the session's row and pane
+  header. The page only sends the alias id, never a folder; an alias without a folder for the
+  agent, or no longer declared, is refused rather than replaced by the default account; a restore
+  or an approved restart keeps the alias, and a restore looks for the conversation in its folder
+  only. Mesh never opens the login files kept in these folders and refuses them in `/view`. With
+  no `accounts.json`, nothing changes. See
+  [Account aliases](docs/operations.md#account-aliases-separate-claude-and-codex-accounts).
+- **An agent can tell which account alias its session runs under.** The `mesh-board` MCP server
+  has a read-only `session_accounts` tool: the alias of the calling session (or `default`), the
+  aliases declared on the runner with the agents each serves, and `switch_qualified`, false while
+  Mesh cannot move the session to another account. It returns ids and labels only, never a
+  folder, and takes no argument: the session and its agent kind come from the session token and
+  the launch. A refused session request now gives
+  the agent the server's reason instead of a bare HTTP status, so it can tell the owner why. See
+  [Ask for sessions](docs/agent-guide.md#ask-for-sessions).
+- **Change a live session's account from its terminal header.** A qualified Claude Code, Codex or
+  Pi session offers same-backend profiles with explicit transcript-disclosure confirmation.
+- **Native account-profile and consent foundations.** Add a versioned profile registry,
+  revision-checked confirmation rules and an atomic state store for account selection.
+- **An agent can ask to continue its conversation under another account.** When the owner asks
+  in the conversation (for example "switch to the travel account"), a Claude or Codex agent calls
+  the new `session_account_switch_request` tool of the `mesh-board` MCP server with the account id
+  or label. The Mesh server matches the name with `mesh-platform accounts resolve`, for the
+  session's own agent kind (the exact id, else one label ignoring case, never a prefix; a name
+  that is one account's id and another's label is ambiguous) and refuses an unknown, ambiguous
+  or unusable account with a code and the list of accounts. Nothing happens until the owner
+  approves it in one click; the dialog says that the whole conversation is copied to the other
+  account and sent to its provider. Mesh then stops the session, copies the conversation with
+  `mesh-platform accounts carry` and resumes it in a new session under that account; when the copy
+  fails, the conversation resumes under its own account and the request says why. A conversation
+  the listing only guesses is never carried. See [Ask for sessions](docs/agent-guide.md#ask-for-sessions).
+- **Codex sessions start with a reminder of their folder's tracked tasks.** Mesh passes its
+  read-only project context hook to every Codex it starts as a per-run `-c hooks.SessionStart`
+  override, without a token or session name; Codex runs it once you have answered "Trust all and
+  continue", once per Codex home (each account alias has its own). The hook reads its folder from
+  the JSON Codex writes on standard input, never a session from its environment. Mesh writes no
+  Codex file. `MESH_PROJECT_HOOKS=0` turns it off. See
+  [Codex hooks](docs/operations.md#codex-hooks-trust-once-per-codex-home).
+- **The web server serves the account profile and confirmation preference routes.** The owner's
+  browser lists the declared profiles (ids and labels, never a folder) and reads or edits the
+  global and per-pair confirmation preferences through `/api/accounts/profiles` and
+  `/api/accounts/consent*`, which run `mesh-profile` and return its answer with its own status. Only
+  the owner cookie is accepted, the profile lookup that returns folders has no route, and no route
+  switches an account; a session's switch request is still always put to the owner. Without
+  `mesh-profile` the routes answer 503, and beyond four running and eight waiting requests they
+  answer `503 busy`. See
+  [the HTTP routes](docs/backend-account-profiles.md#http-routes).
+- **Migrate account aliases to backend profiles.** Add the explicit `mesh-profile migrate`
+  command, use the registry for Claude/Codex account resolution and conversation carry,
+  and ship the profile helper in bundles and native-program installations. Migrated alias
+  IDs and backend-specific labels are preserved; migration does not copy credentials or
+  conversations, restart terminals, or qualify live account switching. Trimmed labels
+  must not newly collide with another account ID in the same backend, and the derived
+  conversation roots must fit the native 1024-byte path limit; shorten legacy paths
+  before migrating if necessary.
+- **An optional Whisper-compatible relay provides bounded transcription jobs.** Configure an
+  endpoint to enable authenticated, session-bound uploads, cancellation and result settlement.
+  Remote endpoints require HTTPS; loopback HTTP is supported. Worker failures disable dictation
+  without stopping the web server, and an unset language enables automatic language detection.
+  See [configuration](docs/operations.md#whisper-dictation).
+- **Hold the microphone in a local terminal header to dictate without automatic submission.**
+  Desktop transcripts enter the original prompt without Enter; phones stage an editable draft for
+  manual Send. Any detected foreground agent with a verified idle prompt and bracketed paste
+  can use it. Input and recovery remain bound to the original session incarnation. A disabled
+  microphone explains the cause in its tooltip and accessible status text.
+  See [Voice dictation](docs/features.md#voice-dictation).
+- **Dictate into the composer, with automatic sending available only by explicit opt-in.**
+  Transcripts remain editable by default. Automatic sending can execute commands in an inactive
+  session and applies only to new recordings made while enabled. Draft recovery retains the
+  original session binding, asks before replacing saved text, and never automatically retries
+  uncertain input. See [Voice dictation](docs/features.md#voice-dictation).
+- **Extra launch options per agent.** "New session" has an Options field for every agent preset;
+  tick "Make this the default" to keep it, or edit every agent in "Configuration". The options are
+  added to each new launch of that agent, including a session an agent asks for, whose confirmation
+  names them. Arguments that remove the agent's approvals and sandbox, or that pick a conversation,
+  are refused. See [Extra options per agent](docs/operations.md#extra-options-per-agent).
+- **A product has its own Board and Timeline.** A product's view in Projects now has three tabs:
+  Overview (its projects and child products, as before), Board and Timeline, which show every task
+  of the product and of its child products, each card with its project and the Timeline grouped
+  by project. Filters by project, status, priority, owner, tag and text apply to both tabs and are
+  kept with the view's place. The open columns add up to the product's count in the sidebar; a
+  product with more than 1000 tasks says its view is partial. See
+  [the Projects view](docs/features.md#the-projects-view-and-the-project-tracker).
+- **Accounts and confirmations settings.** Add a translated profile view and explicit,
+  revision-checked global and account-pair confirmation controls. This screen does not
+  launch agents or start account switches. It uses the existing owner-only account routes.
+- **Preview a task dependency in Projects.** Expand its read-only preview to see the title,
+  status and project while keeping the current task and any answer draft in place.
+- **See sessions recorded on a project's tasks.** The read-only list says when its source is
+  partial and does not infer whether a session is currently running.
+- **Agents can request model and reasoning settings from Deck.**
+  The `control` group shows available settings and lets Codex or Claude Code request a conversation
+  restart with selected settings. The owner reviews and approves the request in the page.
+- **Follow agent activity in sequence and relationship views.** Mesh records message and session
+  creation metadata and can optionally trace MCP calls to a local journal. See
+  [Agent flow](docs/agent-flow.md).
+- **Switch OpenCode accounts from the session header on Linux.** Supported OpenCode V2 sessions
+  can continue their conversation in the same terminal under another named account profile.
+- **Register account aliases from settings.** Add backend-qualified aliases for Claude Code,
+  Codex, OpenCode V2 and Pi using existing runner directories; sign in separately in the native CLI.
+- **Keep browser terminal input until the PTY host acknowledges it.** A negotiated terminal
+  attachment retains bounded input through uncertain delivery and asks for explicit review
+  before retrying; a switch-input fence can be acquired while these attachments remain open.
+  This protects transport bytes, not native agent editor or queued work.
+- **Selected account profiles apply to new Claude, Codex, OpenCode and Pi sessions.**
+  The runner validates each backend's roots and passes its selectors to both preflight and
+  launch. Restoring a profile session refuses an unknown or changed context revision.
+- **Pi sessions support named account profiles.** Mesh uses the selected configuration and history
+  for launch and restore. On Linux, switch between two named Pi profiles in the same terminal
+  when the native host and transfer helper support the operation.
+- **The French interface says "opérateur", and the Projects view can name you.** "Propriétaire"
+  becomes "opérateur" in French. An "Operator name" field in the Configuration dialog
+  (Appearance), kept by the runner for every device, turns "Waiting for an answer from the owner"
+  into "Waiting for an answer from Camille" and names you in answer provenance; empty keeps the
+  wording without a name. See [Configuration dialog](docs/features.md).
+- **The Projects timeline colours each bar by task status.** To do, in progress, waiting, blocked,
+  done and dropped each have their own colour and pattern (hatched, solid, dashed, end cap, hollow),
+  a legend line under the explanation lists them, and each bar is named with its status for screen
+  readers. See [The Projects view](docs/features.md#the-projects-view-and-the-project-tracker).
+- **The Projects view opens on the products again; its open questions are one folded line,
+  classified, and answered in context.** The entry screen no longer starts with every open
+  question and its answer form: a folded line "Pending questions n" sits above the products, and
+  the browser tab remembers whether it is unfolded, with the rest of the view's place.
+  Unfolded, it lists the questions by zone (the category of the product), product, project and
+  task, with counts, the oldest first, 20 at a time ("Show more questions" adds the next ones),
+  a project once under its own product; a row gives the whole text, a "Decision" cue when the
+  agent offered options, its age and asker, where it stands, the options and the assumption
+  (folded), and opens the task sheet at that question (or the project's Questions tab, the
+  sheet of a task in no project, or the question's own sheet), where the answer is given beside
+  the task's notes, blockers and events; Back returns to the list. Questions attached to no
+  task, or to one the tracker does not know, are grouped under "Without context" by the session
+  that asked them and answered on their own sheet. An answer whose sheet cannot be read again
+  says so, with "Try again", instead of announcing success. Leaving Projects and coming back, or
+  reloading the tab, reopens a sheet opened from the list with the answer typed there; signing
+  out forgets it, the unfolded line included. A new read-only `work-read open-questions` gives
+  every open question, oldest first, a page at a time and in full, with the true total;
+  `work-read resume` and it add a `context` to each question (task title, project, product,
+  category), and the `mesh-work` instructions and the agent guide ask agents to attach each
+  question to the task or project it concerns. See
+  [The Projects view and the project tracker](docs/features.md#the-projects-view-and-the-project-tracker).
+- **Claude can switch account profiles in place on macOS.** An approved switch on a bound
+  native PTY resumes the same conversation under the selected account and keeps the terminal.
+- **Codex can switch account profiles in place on macOS.** On a native PTY with an identified
+  account profile, an approved switch resumes the conversation under the selected account and
+  keeps the existing terminal.
+- **Pi can switch between named account profiles in place on macOS.** An approved switch on a
+  bound native PTY retains the terminal and resumes the conversation in the target profile.
+- **Projects lists its products and projects in the left sidebar.** While the Projects view is
+  shown, the sidebar holds a tree of zones, products and projects with their open tasks and open
+  questions; choosing a product shows its view, choosing a project opens it, and the arrow keys
+  move through the tree. The entry screen keeps the pending questions and an overview of the
+  products. The unfolded items are kept with the rest of the view's place for the tab; on a
+  phone the tree is in the drawer, which closes on a choice. See
+  [the Projects view](docs/features.md#the-projects-view-and-the-project-tracker).
+- **An account switch or an approved restart keeps the session's terminal.** Only the agent is
+  stopped (SIGHUP to its foreground job, SIGKILL after 3 s) and started again in the same shell,
+  under the same session name, with its output and every open tab or pane; the conversation is
+  copied to the other account in between, and a failed copy resumes it in that terminal under its
+  own account. The PTY host serves this through a new `stop_agent_if` operation, so it applies once
+  the PTY host is restarted. See
+  [Account aliases](docs/operations.md#account-aliases-separate-claude-and-codex-accounts).
+- **The device in use takes the terminal size by itself.** When several browsers show one
+  session, a click, a tap or a key in a terminal takes the size for that device, with no banner;
+  so do its focus or its page shown again, but only while its window has the focus and right after
+  a person's action on that page. A device that only stays
+  open, or is resized, takes nothing, so two devices do not fight. The banner "Terminal sized by
+  another device" and its button remain as an opt-in: Configuration, Terminal, "Terminal size with
+  several devices", per browser. See [Working in a terminal](docs/features.md#working-in-a-terminal).
+- **Recorded task sessions are easier to read.** Task details label the branch and repository when
+  available and explain that current activity is unknown. See [Projects](docs/features.md#the-projects-view-and-the-project-tracker).
+- **The Deck MCP groups its existing operations into four tools.** Call `whiteboard`, `demo`,
+  `mail` or `session` with an action. Call a group with no arguments to see its actions and schemas.
+  See the [Deck MCP migration guide](docs/deck-mcp-migration.md) for the new call and permission
+  names.
+- **Approve agent messages in Mesh before waking the recipient.** Sending a message or reply
+  brings up its approval in Mesh. Refusing does not wake the agent; allowing tells the agent
+  it can read without asking again. Each inbox entry shows whether approval is for one read
+  or applies to future messages from that exact sender to that recipient.
+- **`mesh-open` is now a native executable.** Linux and macOS releases include the command. For a
+  source checkout, run `scripts/bootstrap.sh --install-only` in the selected opam switch, then
+  rerun the installer. Connection and timeout errors now use the native HTTP client's diagnostics.
+  See [Upgrading a source install](docs/operations.md#upgrading-a-source-install).
+- **Mesh-launched Codex sessions run enabled hooks without the startup trust prompt.** This applies
+  to fresh and resumed sessions. Codex CLI 0.135.0 or later is required for the option to skip
+  the startup prompt.
+- **Default Mesh account aliases are visible on Codex and Claude sessions.** The badge indicates
+  the alias recorded by Mesh; it does not verify the account currently signed in to the agent.
+- **Cached terminal restoration waits for confirmation.** If its original session changes or its
+  attachment closes before identity confirmation, the pane stays detached until explicitly selected.
+- **Unsent composer drafts survive page caching.** A cached page retains the text for review,
+  without keeping its retired delivery binding or sending it automatically after restoration.
+- **Clipboard reads keep their original terminal.** A clipboard result is discarded if its pane,
+  connection or session changes while the read is pending, rather than pasting into a replacement.
+  Clipboard pastes wait through terminal replay and keep their place ahead of keys typed after
+  the paste action.
+- **Ended terminals release pending phone submissions.** Text still waiting for replay moves into
+  its original session's recovery display without sending text or Enter. It remains read-only
+  until explicitly discarded, even if another session is selected.
+- **Reconnecting terminals avoid duplicate initial size claims.** A later release by another
+  device still transfers sizing normally, even when the dimensions have not changed.
+- **Limited terminals have a touch keyboard path.** An explicit live-keyboard action allows
+  immediate typing after replay, without sending the saved phone draft or enabling deferred input.
+- **Pending cached terminals keep their original identity.** A second page-cache suspension or
+  temporarily unknown session incarnation no longer loses an unchanged pane's pending restoration.
+  Explicit selection and replacement sessions never inherit that restoration or its old focus.
+- **A waiting phone paste stays a paste.** Direct writing retains a held insertion's original
+  type when the input queue clears. A refused retry keeps the text and does not send Enter.
+- **Cached terminals respect newer focus choices.** A terminal returning from the page cache no
+  longer steals focus from a control chosen while its session list or socket was connecting.
+- **Terminal reconnects distinguish replacement sessions from retained views.** An active pane can
+  reconnect when its session is restarted under the same name. A view restored from the browser's
+  back/forward cache stays detached if its original session was replaced, until explicitly selected.
+  Pending input remains bound to its original session incarnation. After replay it is sent only
+  while that incarnation remains bound; a replacement incarnation does not receive it.
+  An account switch or in-place agent restart also retires input retained for the previous
+  incarnation.
+  When an older native host remains running during an upgrade, live terminals stay accessible
+  in a clearly marked limited mode without restarting their programs. Automatic resizing and
+  captured or delayed input stay disabled until the connected host confirms their guarantees;
+  an explicit resize remains available.
+- **Restoring or ignoring more than 50 lost sessions works.** The restore bar sends the names in
+  batches of at most 50, one after the other, instead of one request the server refused; a
+  failed batch keeps the results of the earlier ones and leaves its sessions offered.
+- **The Sessions button no longer re-reads the open questions on every click, and a question
+  about a task in no project opens the Projects entry screen.** The "? n" marker is refreshed
+  only when the Projects view is left; its button for a task without a project used to lead to a
+  screen saying the task has no project view. See
+  [The Projects view](docs/features.md#the-projects-view-and-the-project-tracker).
+- **The Projects view has a way back inside a project, and an answered question stops showing as
+  open everywhere at once.** The task sheet's button names the tab it returns to, and `Esc` and the
+  browser's Back (a phone's back gesture) go up one level: sheet, tab, first screen. An answer
+  given in the Projects view leaves the sessions' "? n" markers and the Projects count at once,
+  instead of after leaving Projects or the next minute's read. See
+  [The Projects view](docs/features.md#the-projects-view-and-the-project-tracker).
+- **The Projects view comes back as the owner left it, unsent answers included.** Leaving
+  Projects (the Sessions button, a session, `Esc`, a link) and coming back, or
+  reloading the tab, shows the same project, tab, task sheet and scroll, read again, with every
+  answer typed but not yet sent, in any sheet or tab. The drafts stay in the
+  browser tab only (`sessionStorage`, bounded), are never sent until the answer is, and are
+  removed once it is recorded, when the field is emptied, and when the browser signs out or its
+  credential is refused. See
+  [The Projects view](docs/features.md#the-projects-view-and-the-project-tracker).
+- **A phone beside a desktop on the same session no longer repeats Claude Code's footer.** One
+  browser now owns the terminal size: the first to open the session, or the last to press "Take
+  the size back". The others show the terminal at that size, clipped, with that button, instead
+  of resizing it at each focus (a phone narrower than the desktop kept up to 31 copies of the
+  footer in its scrollback). The PTY host decides and tells each browser the size and its owner;
+  `mesh-attach` and older pages keep taking the size as before. The symbol "⏵" of Claude Code's
+  footer, missing from Android's fonts, now comes from a bundled Noto Sans Symbols 2 (OFL-1.1),
+  loaded only when the terminal shows such a symbol. See
+  [Working in a terminal](docs/features.md#working-in-a-terminal).
+- **Two agents starting the project tracker at the same moment no longer break it.** The first
+  `work_*` call creates the data repository; its `taxonomy.yaml` is now written whole before it
+  appears, so another agent's call never reads it empty. A creation that fails, on a full disk
+  for example, no longer leaves an empty `taxonomy.yaml` that made every later call fail with
+  "taxonomy.yaml cannot be read".
+- **In French, the retry button of the session status line reads « Réessayer maintenant ».** It
+  read « Réessayer », like the button that reloads the tracker when the Projects view cannot read
+  it; with the terminal host silent both were on screen, and a screen reader announced two buttons
+  with the same name for different actions. The English labels already differed.
+- **Concurrent first uses of the backend profile store no longer fail at random.** When several
+  `mesh-profile` processes opened a new store at once, about one round of eight in a hundred
+  answered `backend-store-unavailable`: the switch to the WAL journal was refused at once while
+  another process held the write lock. It is now retried within the store's 5 s busy budget, and
+  the retried statement no longer keeps the connection open after it closes.
+- **OpenCode 2 configuration probes use a private server.** Mesh reads the location-scoped
+  configuration API instead of passing an unsupported flag to `debug config`, preserving disabled
+  MCP servers without contacting the shared background service.
+- **Restarting an agent in its own terminal is more robust.** When the agent is the session's own
+  program, the session is replaced by a new one as before instead of the request failing. When the
+  PTY host cannot stop the agent alone otherwise (it shares the shell's process group without job
+  control, or the host cannot see what holds the terminal), another program holds the terminal, or
+  the agent runs in the background, nothing is stopped and the request says what to do, so an
+  agent that ignores the hang-up never keeps running beside the new one. A restarted Claude
+  listens on its wake socket again (the stopped one's socket file is removed first), a line half
+  typed at the prompt during the stop is erased instead of being joined to the launch command (in
+  an emacs-mode shell), and a slow stop (up to 15 s) is waited for, with an accurate message if it
+  still comes too late. See
+  [Account aliases](docs/operations.md#account-aliases-separate-claude-and-codex-accounts).
+- **A renamed session keeps its name when its agent restarts.** An account switch or an approved
+  restart gave the session a new incarnation (in the same terminal) or a replacement session, and
+  the name, folder and place in the list, bound to the previous incarnation, were dropped by the
+  next listing; a later PTY host restart then offered the session back under its generated name.
+  They now move to the incarnation that continues the session. See
+  [Account aliases](docs/operations.md#account-aliases-separate-claude-and-codex-accounts).
+- **The diff viewer shows mode changes and keeps the loaded lines.** A file whose mode changed (made
+  executable with `chmod`, created or deleted with a mode) shows it beside its name, even without a
+  change in the content; switching a fully loaded file from "split" to "unified" no longer hides
+  lines behind "show more"; and a watched reload loads again every file a deep reading position
+  needs. See [Documents beside the terminals](docs/features.md#documents-beside-the-terminals).
+- **The account routes relay only the data shape the helper gives.** A `profiles.list` reply
+  whose `configured` or `enabled` is not a boolean, whose `registry_revision` is not null or a
+  digest, or whose profile has an unknown backend or a malformed id is now refused with
+  `503 backend-helper-unavailable`, as are consent pairs with an id the helper would refuse, two
+  equal accounts or two backends. See
+  [the HTTP routes](docs/backend-account-profiles.md#http-routes).
+- **Account creation recovery shows readable confirmation controls.** Pending creations and saved
+  confirmations have English and French labels, including confirmation removal.
+- **Terminal input recovery.** Use the host's incarnation-bound v2 input attachment when
+  available. Retain uncertain input for review, and warn before closing or reloading a
+  pane with an unfinished terminal draft.
+- **Saved terminals open before a slow session list completes.** A cached, incarnation-bound ACK
+  capability permits an early attachment without selecting raw input from an unverified cache.
+- **Terminal input review survives session replacement.** A new incarnation gets a fresh
+  input attachment without replaying retained bytes from the previous one. Pending input
+  blocks automatic page reload, and closing its pane requires an explicit decision.
+  An unfinished draft already sent to the terminal also holds reload and warns on close.
+- **Projects keeps its views up to date.** Boards, timelines, navigation and open task sheets
+  refresh as the tracker changes while preserving drafts, focus and navigation. The view reports
+  unavailable updates and waits while an answer is being edited.
+- **Projects explains when its reader is unavailable.** Retry in place or open the old view
+  temporarily; that choice does not overwrite the saved view preference.
+- **Typing no longer moves the terminal while input acknowledgements are pending.** The review
+  banner still shows when input is refused or delivery is uncertain.
+- **Retained terminal input stays safe after an uncertain delivery.** Discarding an unconfirmed
+  frame no longer permits another frame to reuse its sequence.
+- **Keep terminal sessions when diagnostic output fails.** A full or unavailable error log no
+  longer stops the PTY host while it is reporting an error.
+- **Keep the terminal when switching Claude or Codex native profiles on Linux.** An approved
+  switch carries the conversation to the selected account and resumes it in the same session;
+  stale profile or process identities are refused.
+- **Unreadable conversation names are preserved.** Session operations can continue without
+  overwriting a registry that cannot be read. See [Operations](docs/operations.md).
+- **Keep the terminal steady while typing beside an old draft.** Routine input no longer
+  makes the draft review panel resize on each acknowledgement. An old attachment with no
+  retained bytes is recorded locally without its text, then removed from active warnings.
+  Unsent text returns to the editor when the same terminal reconnects. Text from a replaced
+  session stays available in read-only review.
+- **A restored browser tab waits for your selection if its terminal moved.** Later inventory
+  updates leave the pane detached until you choose a terminal.
+- **Process discovery prioritizes Mesh sessions on busy hosts.** When the process
+  inventory reaches its size limit, managed sessions get priority for command
+  and working directory details.
+- **Phone typing stays recoverable while a terminal is catching up.** Direct
+  input that cannot be sent safely is kept for review under its original session.
+- **OpenCode 2 checks the selected conversation before resuming.** Prompt text is ignored when
+  finding the session selector, and commands with multiple selectors are refused.
+- **A silent terminal resize no longer changes the size hint for older replay bytes.** The host
+  omits the hint until it reads output at the current size.
+- **Linux test terminals stay out of the external sessions list.** Mesh ignores isolated
+  PTY hosts started by the test harness while continuing to list other external terminals.
+- **Mobile navigation and session refresh.** In direct input, arrow keys reach the agent
+  after any text still being composed. The session list retries timeouts automatically.
+- **Session list.** Refreshes retry in the background without a manual retry button.
+- **Account badges are easier to distinguish.** Named accounts use distinct colors in the session
+  list, and pinned live sessions show the same account badge as their regular rows.
+- **Account creation can recover after an interrupted response.** The account settings preserve
+  pending requests and offer recovery without silently repeating a creation.
+- **Configuration stays readable during startup.** It opens in English if translations are delayed
+  or unavailable.
+- **A conversation carried to another account resumes there, for Codex as for Claude.** Tried
+  with codex-cli 0.170.0 and Claude Code 2.1.330 on throwaway accounts: the Codex rollout alone,
+  and the Claude transcript alone, are enough for the agent to send the earlier turns. The first
+  launch of an account in a folder it never opened asks whether to trust that folder; see
+  [Account aliases](docs/operations.md#account-aliases-separate-claude-and-codex-accounts).
+- **`mesh-platform accounts carry` copies one conversation between account folders.** It takes
+  `accounts.json`, the agent (`claude` or `codex`), the conversation id and two accounts (alias
+  ids or `default`), checks both folders as `accounts prepare` does, and copies only that
+  conversation (Claude: its transcript and its own folder; Codex: its rollout file only), never a
+  login file, a link, a hard link or a file other users can write. For Codex, resuming from the
+  rollout alone under the other `CODEX_HOME` was verified afterwards (see the next fragment).
+  A carry is bounded (5000 files, 2 GiB) and refused when the target's disk would keep less than
+  512 MiB free (checked, not reserved); two
+  carries of the same conversation into the same account never run together; the lock is between
+  processes only (a caller runs one process per carry, or adds its own mutex; nothing is
+  guaranteed on NFS, FUSE or SMB); files left by a killed carry are cleaned up by the next one. A
+  copy already in the target is replaced only when it is an earlier part of the same conversation,
+  never when it differs, and a failed copy leaves the target as it was (a target folder it created
+  is removed again) or names what it could not undo. Nothing calls it yet: it prepares switching a
+  session to another account.
+- **Account aliases are read through one resolver.** `mesh-platform accounts list` and
+  `accounts prepare` now go through `Mesh_account_resolver`, which answers which accounts exist
+  and where the account (backend, id) lives; their output is unchanged byte for byte. The new
+  `mesh-platform accounts resolve FILE claude|codex NAME` finds an account of one backend by its
+  exact id, else by its label ignoring ASCII case; it never accepts a prefix, never an account of
+  another backend, and refuses an ambiguous name with the candidates, including a name that is
+  one account's id and another account's label. Its error messages name no folder.
+- **A maintainer can publish a second nightly on the same day.** A manual run of `nightly.yml`
+  with `force` tags `v<next minor>.0-nightly.<YYYYMMDD>.<N>` once that day's nightly is released,
+  with the same CI gate and attestations. See
+  [Nightly pre-releases](docs/development.md#nightly-pre-releases).
 
 ## 0.1.2
 
