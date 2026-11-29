@@ -1,0 +1,441 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+module Peer = struct
+  type t = Loopback | Remote
+
+  let of_sockaddr : Eio.Net.Sockaddr.stream -> t = function
+    | `Unix _ -> Remote
+    | `Tcp (ip, _) ->
+        let raw = (ip :> string) in
+        let mapped_prefix = String.make 10 '\000' ^ "\255\255" in
+        let ipv6_loopback = String.make 15 '\000' ^ "\001" in
+        if String.length raw = 4 then
+          if raw.[0] = '\127' then Loopback else Remote
+        else if raw = ipv6_loopback then Loopback
+        else if
+          String.length raw = 16
+          && String.sub raw 0 12 = mapped_prefix
+          && raw.[12] = '\127'
+        then Loopback
+        else Remote
+end
+
+let max_backend_head = 1024 * 1024
+let piece = 64 * 1024
+let upgrade_linger = 10.
+
+(* ------------------------------------------------------------- request *)
+
+let hop_by_hop =
+  [
+    "connection";
+    "keep-alive";
+    "proxy-connection";
+    "te";
+    "trailer";
+    "transfer-encoding";
+    "upgrade";
+    "content-length";
+  ]
+
+let connection_tokens headers =
+  Http.Header.get_multi headers "connection"
+  |> List.concat_map (String.split_on_char ',')
+  |> List.map (fun t -> String.lowercase_ascii (String.trim t))
+  |> List.filter (( <> ) "")
+
+type request_body = No_body | Length of string | Chunked of string
+
+(* The head written to the backend. Built only by [backend_head], which
+   applies the forwarded-field rule to the client's peer. *)
+type backend_request = { head : string; body : request_body; upgrade : bool }
+
+let target_ok target =
+  target <> ""
+  && String.for_all (fun c -> c > ' ' && c <> '\127') target
+
+let backend_head ~(peer : Peer.t) (request : Http.Request.t) =
+  let target = Http.Request.resource request in
+  if not (target_ok target) then None
+  else
+    let headers = Http.Request.headers request in
+    let upgrade = Http.Header.mem headers "upgrade" in
+    let listed = connection_tokens headers in
+    let forwarded name =
+      match peer with
+      | Peer.Loopback -> false
+      | Peer.Remote -> name = "x-forwarded-host" || name = "x-forwarded-proto"
+    in
+    let passed_as_is name =
+      upgrade && (name = "connection" || name = "upgrade")
+    in
+    let keep (name, _) =
+      let name = String.lowercase_ascii name in
+      passed_as_is name
+      || not (List.mem name hop_by_hop || List.mem name listed || forwarded name)
+    in
+    let body =
+      match
+        ( Http.Header.get_multi headers "transfer-encoding",
+          Http.Header.get headers "content-length" )
+      with
+      | te :: _, _ -> Chunked te
+      | [], Some n -> Length (String.trim n)
+      | [], None -> No_body
+    in
+    let b = Buffer.create 1024 in
+    Buffer.add_string b (Http.Method.to_string (Http.Request.meth request));
+    Buffer.add_char b ' ';
+    Buffer.add_string b target;
+    Buffer.add_string b
+      (match Http.Request.version request with
+      | `HTTP_1_0 -> " HTTP/1.0\r\n"
+      | `HTTP_1_1 | `Other _ -> " HTTP/1.1\r\n");
+    let field name value =
+      Buffer.add_string b name;
+      Buffer.add_string b ": ";
+      Buffer.add_string b value;
+      Buffer.add_string b "\r\n"
+    in
+    List.iter
+      (fun ((name, value) as h) -> if keep h then field name value)
+      (Http.Header.to_list headers);
+    (match body with
+    | No_body -> ()
+    | Length n -> field "Content-Length" n
+    | Chunked te -> field "Transfer-Encoding" te);
+    if not upgrade then field "Connection" "close";
+    Buffer.add_string b "\r\n";
+    Some { head = Buffer.contents b; body; upgrade }
+
+(* ------------------------------------------------------------ response *)
+
+type framing = Empty | Fixed of int | Chunked_body | Until_close
+
+type response_head = {
+  status : int;
+  reason : string;
+  fields : (string * string) list;
+}
+
+exception Backend_failed
+
+let line br =
+  match Eio.Buf_read.line br with
+  | l -> l
+  | exception (End_of_file | Eio.Buf_read.Buffer_limit_exceeded) ->
+      raise Backend_failed
+
+let parse_status l =
+  let n = String.length l in
+  if n >= 12 && String.sub l 0 7 = "HTTP/1." && l.[8] = ' ' then
+    match int_of_string_opt (String.sub l 9 3) with
+    | Some status when status >= 100 && status <= 599 && (n = 12 || l.[12] = ' ')
+      ->
+        Some (status, if n > 13 then String.sub l 13 (n - 13) else "")
+    | Some _ | None -> None
+  else None
+
+let rec read_fields br acc count =
+  match line br with
+  | "" -> List.rev acc
+  | l -> (
+      if count > 1000 then raise Backend_failed;
+      match String.index_opt l ':' with
+      | None | Some 0 -> raise Backend_failed
+      | Some i ->
+          let name = String.sub l 0 i in
+          let value = String.trim (String.sub l (i + 1) (String.length l - i - 1)) in
+          read_fields br ((name, value) :: acc) (count + 1))
+
+(* The final head: 1xx other than 101 skipped. *)
+let rec read_head br =
+  match parse_status (line br) with
+  | None -> raise Backend_failed
+  | Some (status, reason) ->
+      let fields = read_fields br [] 0 in
+      if status >= 100 && status < 200 && status <> 101 then read_head br
+      else { status; reason; fields }
+
+let field_values fields name =
+  List.filter_map
+    (fun (n, v) -> if String.lowercase_ascii n = name then Some v else None)
+    fields
+
+let response_framing ~meth head =
+  if
+    meth = `HEAD || head.status = 204 || head.status = 304
+    || (head.status >= 100 && head.status < 200)
+  then Empty
+  else
+    match
+      (field_values head.fields "transfer-encoding",
+       field_values head.fields "content-length")
+    with
+    | _ :: _, _ -> Chunked_body
+    | [], n :: _ -> (
+        match int_of_string_opt (String.trim n) with
+        | Some n when n >= 0 -> if n = 0 then Empty else Fixed n
+        | Some _ | None -> raise Backend_failed)
+    | [], [] -> Until_close
+
+(* ----------------------------------------------------------- transfer *)
+
+let take_piece br limit =
+  Eio.Buf_read.ensure br 1;
+  let view = Eio.Buf_read.peek br in
+  let n = min limit (min piece (Cstruct.length view)) in
+  let s = Cstruct.to_string ~off:0 ~len:n view in
+  Eio.Buf_read.consume br n;
+  s
+
+let send output s =
+  Eio.Buf_write.string output s;
+  Eio.Buf_write.flush output
+
+let send_chunk output s =
+  Eio.Buf_write.string output (Printf.sprintf "%x\r\n" (String.length s));
+  Eio.Buf_write.string output s;
+  Eio.Buf_write.string output "\r\n";
+  Eio.Buf_write.flush output
+
+(* [n] bytes of the backend's body to [emit]; the backend's end of input
+   before them is its failure. *)
+let rec copy_exact br n emit =
+  if n > 0 then
+    match take_piece br n with
+    | s ->
+        emit s;
+        copy_exact br (n - String.length s) emit
+    | exception End_of_file -> raise Backend_failed
+
+let rec copy_chunked br emit =
+  let size_line = line br in
+  let size =
+    let hex =
+      match String.index_opt size_line ';' with
+      | Some i -> String.sub size_line 0 i
+      | None -> size_line
+    in
+    let hex = String.trim hex in
+    if
+      hex = "" || String.length hex > 15
+      || not
+           (String.for_all
+              (function '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' -> true | _ -> false)
+              hex)
+    then raise Backend_failed
+    else int_of_string ("0x" ^ hex)
+  in
+  if size = 0 then
+    (* trailers, not passed on *)
+    let rec trailers () = if line br <> "" then trailers () in
+    trailers ()
+  else (
+    copy_exact br size emit;
+    if line br <> "" then raise Backend_failed;
+    copy_chunked br emit)
+
+let rec copy_until_close br emit =
+  match take_piece br max_int with
+  | s ->
+      emit s;
+      copy_until_close br emit
+  | exception End_of_file -> ()
+
+let response_hop_by_hop =
+  [
+    "connection";
+    "keep-alive";
+    "proxy-connection";
+    "te";
+    "trailer";
+    "transfer-encoding";
+    "upgrade";
+  ]
+
+let status_line head =
+  Printf.sprintf "HTTP/1.1 %d %s\r\n" head.status head.reason
+
+let fields_text fields =
+  String.concat "" (List.map (fun (n, v) -> n ^ ": " ^ v ^ "\r\n") fields)
+
+let bad_gateway ~(request : Http.Request.t) output =
+  let keep_alive = Http.Request.is_keep_alive request in
+  send output
+    (Printf.sprintf
+       "HTTP/1.1 502 Bad Gateway\r\n\
+        Content-Type: text/plain; charset=utf-8\r\n\
+        Content-Length: 16\r\n\
+        Connection: %s\r\n\
+        \r\n\
+        %s"
+       (if keep_alive then "keep-alive" else "close")
+       (if Http.Request.meth request = `HEAD then "" else "502: Bad Gateway"));
+  if keep_alive then `Reusable else `Close
+
+(* The response's head and body to the client; [`Reusable] when it ended
+   where its framing says and the connection may carry another request. *)
+let relay_response ~(request : Http.Request.t) br output head =
+  let meth = Http.Request.meth request in
+  let framing = response_framing ~meth head in
+  let http_1_1 = Http.Request.version request = `HTTP_1_1 in
+  let chunk_out =
+    match framing with
+    | Chunked_body | Until_close -> http_1_1
+    | Empty | Fixed _ -> false
+  in
+  let keep_alive =
+    Http.Request.is_keep_alive request
+    &&
+    match framing with
+    | Chunked_body | Until_close -> chunk_out
+    | Empty | Fixed _ -> true
+  in
+  let fields =
+    List.filter
+      (fun (n, _) ->
+        not (List.mem (String.lowercase_ascii n) response_hop_by_hop))
+      head.fields
+  in
+  let fields =
+    fields
+    @ (if chunk_out then [ ("Transfer-Encoding", "chunked") ] else [])
+    @ [ ("Connection", if keep_alive then "keep-alive" else "close") ]
+  in
+  Eio.Buf_write.string output (status_line head);
+  Eio.Buf_write.string output (fields_text fields);
+  Eio.Buf_write.string output "\r\n";
+  Eio.Buf_write.flush output;
+  let emit = if chunk_out then send_chunk output else send output in
+  (match framing with
+  | Empty -> ()
+  | Fixed n -> copy_exact br n emit
+  | Chunked_body -> copy_chunked br emit
+  | Until_close -> copy_until_close br emit);
+  if chunk_out then send output "0\r\n\r\n";
+  if keep_alive then `Reusable else `Close
+
+(* Bytes both ways after a 101, until both sides end. *)
+let tunnel ~clock connection input output backend br head =
+  Eio.Buf_write.string output (status_line head);
+  Eio.Buf_write.string output (fields_text head.fields);
+  Eio.Buf_write.string output "\r\n";
+  Eio.Buf_write.flush output;
+  let backend_done, ended = Eio.Promise.create () in
+  let client_to_backend () =
+    let rec loop () =
+      let s = take_piece input max_int in
+      Eio.Flow.copy_string s backend;
+      loop ()
+    in
+    match loop () with
+    | () -> ()
+    | exception End_of_file -> (
+        try Eio.Flow.shutdown backend `Send with Eio.Io _ -> ())
+    | exception Eio.Io _ -> ()
+  in
+  let backend_to_client () =
+    (match copy_until_close br (send output) with
+    | () -> Ws_http.Connection.shutdown connection `Send
+    | exception Eio.Io _ -> Ws_http.Connection.drop connection);
+    Eio.Promise.resolve ended ()
+  in
+  Eio.Fiber.both
+    (fun () ->
+      Eio.Fiber.first client_to_backend (fun () ->
+          Eio.Promise.await backend_done;
+          Eio.Time.sleep clock upgrade_linger))
+    backend_to_client;
+  `Close
+
+(* -------------------------------------------------------------- forward *)
+
+(* The request's body to the backend, framed again. Ws_http read it before
+   the handler, up to its max_body. *)
+exception Client_body_failed
+
+let pump body backend framing =
+  match Ws_http.Body.read body with
+  | Error (`Too_large | `Malformed | `Incomplete) -> raise Client_body_failed
+  | Ok data -> (
+      let n = String.length data in
+      match framing with
+      | Chunked _ ->
+          if n > 0 then
+            Eio.Flow.copy_string (Printf.sprintf "%x\r\n%s\r\n" n data) backend;
+          Eio.Flow.copy_string "0\r\n\r\n" backend
+      | Length _ | No_body -> Eio.Flow.copy_string data backend)
+
+type pumped = Sent | Backend_stopped_reading | Client_body_broken
+
+let exchange ~net ~clock ~backend ~connection ~request ~body (breq : backend_request)
+    input output =
+  Eio.Switch.run @@ fun sw ->
+  match
+    Eio.Net.connect ~sw net (`Unix (Front_env.Backend_socket.path backend))
+  with
+  | exception Eio.Io _ -> bad_gateway ~request output
+  | socket -> (
+      match Eio.Flow.copy_string breq.head socket with
+      | exception Eio.Io _ -> bad_gateway ~request output
+      | () -> (
+          let pumped, resolve = Eio.Promise.create () in
+          Eio.Fiber.fork_daemon ~sw (fun () ->
+              let result =
+                match pump body socket breq.body with
+                | () -> Sent
+                | exception Client_body_failed -> Client_body_broken
+                | exception Eio.Io _ -> Backend_stopped_reading
+              in
+              Eio.Promise.resolve resolve result;
+              `Stop_daemon);
+          let br = Eio.Buf_read.of_flow ~max_size:max_backend_head socket in
+          (* the client broke its body, or left once it had sent it *)
+          let watch () =
+            match Eio.Promise.await pumped with
+            | Client_body_broken -> `Client_gone
+            | Sent | Backend_stopped_reading -> (
+                match Eio.Buf_read.ensure input 1 with
+                | () -> Eio.Fiber.await_cancel ()
+                | exception End_of_file -> `Client_gone)
+          in
+          let respond () =
+            match read_head br with
+            | exception Backend_failed -> `Answer (bad_gateway ~request output)
+            | exception Eio.Io _ -> `Answer (bad_gateway ~request output)
+            | head when head.status = 101 && breq.upgrade ->
+                `Upgrade head
+            | head -> (
+                match relay_response ~request br output head with
+                | ending -> `Answer ending
+                | exception (Backend_failed | Eio.Io _) -> `Client_gone)
+          in
+          match Eio.Fiber.first respond watch with
+          | `Answer ending -> ending
+          | `Upgrade head ->
+              (* the relay reads the input: the body must be over *)
+              (match Eio.Promise.await pumped with
+              | Sent | Backend_stopped_reading ->
+                  tunnel ~clock connection input output socket br head
+              | Client_body_broken ->
+                  Ws_http.Connection.drop connection;
+                  `Close)
+          | `Client_gone ->
+              Ws_http.Connection.drop connection;
+              `Close))
+
+let forward ~net ~clock ~backend ~peer connection request body :
+    Ws_http.response_action =
+  match backend_head ~peer request with
+  | None -> Ws_http.respond ~status:`Bad_request "400: Bad Request"
+  | Some breq ->
+      `Stream
+        (fun input output ->
+          exchange ~net ~clock ~backend ~connection ~request ~body breq input
+            output)

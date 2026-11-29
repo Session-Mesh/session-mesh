@@ -107,6 +107,8 @@ type limits = {
   max_name : int;  (** bytes *)
 }
 
+type stream_end = [ `Reusable | `Close ]
+
 type response_action =
   [ `Expert of Http.Response.t * (Eio.Buf_read.t -> Eio.Buf_write.t -> unit)
     (** the head is written, not flushed; then the connection is the function's
@@ -114,7 +116,16 @@ type response_action =
   | `Response of Http.Response.t * string
     (** the head with [content-length] (none for 1xx, 204 and 304), without
         [transfer-encoding], and, unless set, [connection] after the request's
-        keep-alive; the body, but not for HEAD, 1xx, 204 and 304 *) ]
+        keep-alive; the body, but not for HEAD, 1xx, 204 and 304 *)
+  | `Stream of Eio.Buf_read.t -> Eio.Buf_write.t -> stream_end
+    (** the function writes the whole response, head and body, with its own
+        framing, flushing as it goes; [`Reusable] when the response ended
+        where its framing says, so the next request may be read (after the
+        request's unread body, as for [`Response]); [`Close] ends the
+        connection after a flush. The input is the connection's: the
+        function may read it only once the request's body is finished (to
+        see the peer's end of input, or to relay an upgraded connection
+        before returning [`Close]). *) ]
 
 (** The body of a request, read up to [max_body] (+ 1) bytes before the handler
     runs: a body malformed within them is answered with 400 and the handler
