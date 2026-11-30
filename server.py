@@ -300,6 +300,19 @@ BOARD_CSP = ("default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 
 STATIC_CSP = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox"
 
 
+# The type of a /static file, whatever the interpreter: aiohttp guesses it from Python's built-in
+# table, which has no .ttf or .woff2 before Python 3.14 (application/octet-stream) and gives .js
+# application/javascript and .md nothing before 3.12. These are the 3.14 types, the ones the
+# OCaml front server (ocaml/web/mime_table.ml) serves.
+STATIC_TYPES = {".js": "text/javascript", ".mjs": "text/javascript", ".md": "text/markdown",
+                ".ttf": "font/ttf", ".woff2": "font/woff2"}
+_static_mimetypes = getattr(aiohttp.web_fileresponse, "CONTENT_TYPES", None)
+if _static_mimetypes is None:  # aiohttp before 3.10 guesses with the module table
+    import mimetypes as _static_mimetypes
+for _ext, _type in STATIC_TYPES.items():
+    _static_mimetypes.add_type(_type, _ext)
+
+
 def static_policy(path):
     """The policy of the file a /static URL resolves to, whatever its spelling: a trailing slash
     or a dot segment still reaches the same file, so the policy follows the file, not the URL."""
