@@ -38,7 +38,7 @@ let refusal_json (r : Refusal.t) : Yojson.Safe.t =
 let urls =
   cases "pure.json" "urls" (fun c ->
       let got : Yojson.Safe.t =
-        match Project_issues.Repository.of_source (member "source" c) with
+        match Project_issues.Repository.of_source (Yojson.Safe.from_string (expand (Yojson.Safe.to_string (member "source" c)))) with
         | Ok r ->
             `List
               [

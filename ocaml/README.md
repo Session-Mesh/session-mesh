@@ -281,6 +281,26 @@ The same executable serves two more stores, one request per invocation on stdin:
   `.mesh-sqlite-prefix` marker). Any other non-empty directory (a home, `~/.local`) is refused and
   left untouched; the script only replaces the three files it installs.
 
+## Libraries: project_reads and work_api
+
+`project_reads/` (`mesh_project_reads`) and `work_api/` (`mesh_work_api`) are libraries only (not wired
+yet: `server.py` still serves these routes). They are the ports of the owner's read-only project routes:
+
+| Library | What it is |
+|---|---|
+| `Project_artifacts` | `projectartifacts.py`: the request check, the native source scope, the board and pipeline selectors, artifact discovery and the reply of `POST /api/projects/artifacts/v1`. |
+| `Project_issues` | `projectissues.py`: the request check, the pinned `github.com`/`gitlab.com` source, the issue projection and the reply of `POST /api/projects/issues/v1`. |
+| `Portfolio` | `portfolio.py`: the session inventory, the closed contracts of the two observers, the bounded process runner and the diff selectors of `GET /api/portfolio/diff/{selector}`. |
+| `Cli_runner` | `Reader.run`: a program in its own process group, bounded output, killed on every path out. |
+| `Mesh_work_api` | `work_program`, `work_child_env`, `api_work` and `api_projects` of `server.py`, and the lookup of the work programs (`fsutil.helper_command`). |
+
+Each reader takes the native host and the producer as values (`Project_native.host`, `Cli_runner.t`), so a
+test double is a function. The vectors in `project_reads/test/vectors` and `work_api/test/vectors` hold what
+the Python modules answer; `tests/project-reads-differential.test.ts` runs them through Python (it needs
+`MESH_PYTHON`, a Python with aiohttp; `MESH_WRITE_VECTORS=1` rewrites the expected values from Python), and
+`dune test project_reads work_api` runs the same files through OCaml. The Python modules and their tests are
+removed when the route group is cut over to the OCaml server.
+
 ## mesh-board-mcp
 
 The server reaches only the mesh of its own session: `@self` routes under
