@@ -100,10 +100,6 @@ async function observe(where: Scratch, request: string, head: boolean): Promise<
 }
 
 test('mesh-web admits and refuses as auth_mw on every route', {timeout: 900_000}, async t => {
-  if (!fs.existsSync(MESH_WEB)) {
-    t.skip(`${MESH_WEB} is not built (dune build ./web/mesh_web_main.exe in ocaml/)`);
-    return;
-  }
   const direct = await scratchHome('front-auth-direct-');
   const behind = await scratchHome('front-auth-behind-');
   const listing = [{name: NAME, created: 1_700_000_000.5, meta: {nonce: NONCE}}];

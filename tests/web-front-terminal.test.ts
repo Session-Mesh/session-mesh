@@ -48,11 +48,7 @@ async function openTerminal(port: number, token: string, credential = `Authoriza
   return {socket, closed, frames: () => frames};
 }
 
-test('the front closes its terminal sockets on logout-all and on stop', {timeout: 120_000}, async t => {
-  if (!fs.existsSync(MESH_WEB)) {
-    t.skip(`${MESH_WEB} is not built (dune build ./web/mesh_web_main.exe in ocaml/)`);
-    return;
-  }
+test('the front closes its terminal sockets on logout-all and on stop', {timeout: 120_000}, async () => {
   const where = await scratchHome('front-terminal-');
   const hostOptions: HostOptions = {};
   const host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => [], hostOptions);

@@ -69,10 +69,6 @@ const cases: Case[] = [
 ];
 
 test('server.py behind mesh-web answers as server.py on its port', {timeout: 300_000}, async t => {
-  if (!fs.existsSync(MESH_WEB)) {
-    t.skip(`${MESH_WEB} is not built (dune build ./web/mesh_web_main.exe in ocaml/)`);
-    return;
-  }
   const direct = await scratchHome('front-direct-');
   const behind = await scratchHome('front-behind-');
   let python: ChildProcess | undefined;

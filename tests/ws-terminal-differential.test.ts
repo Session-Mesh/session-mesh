@@ -446,13 +446,9 @@ test('ws_term and its OCaml port agree on every scenario', {timeout: 600_000}, a
 
 // The front server: the same scenarios through mesh-web's own /ws/<name> (its admission, then the
 // websocket libraries), with no server.py behind it: the terminal socket never reaches the backend.
-const MESH_WEB = process.env.MESH_WEB_CMD || path.join(REPO, 'ocaml/_build/default/web/mesh_web_main.exe');
+const MESH_WEB = nativeProbe('MESH_WEB_CMD');
 
-test('ws_term and mesh-web agree on every scenario', {timeout: 600_000}, async t => {
-  if (!fs.existsSync(MESH_WEB)) {
-    t.skip(`${MESH_WEB} is not built (dune build ./web/mesh_web_main.exe in ocaml/)`);
-    return;
-  }
+test('ws_term and mesh-web agree on every scenario', {timeout: 600_000}, async () => {
   await differential('ws-front-differential-', async where => {
     const port = await freePort();
     const child = spawn(MESH_WEB, [path.join(REPO, 'static')], {env: {...where.env, MESH_PORT: String(port)},

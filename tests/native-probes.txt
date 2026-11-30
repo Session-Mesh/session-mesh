@@ -14,3 +14,4 @@
 # The list may be empty: nothing is built and nothing is set.
 MESH_TERM_RELAY_CMD websocket/test/term_relay_server.exe
 MESH_HISTORY_PROBE history/test/history_probe.exe
+MESH_WEB_CMD web/mesh_web_main.exe
