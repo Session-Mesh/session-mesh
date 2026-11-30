@@ -39,6 +39,7 @@ type t =
   | Http of http
   | Cancelled
   | Crash of string
+  | Os_error of string
   | Whole_session_only of string
   | Accounts_unavailable of { message : string; code : string option }
   | Switch_undone of {
@@ -67,20 +68,20 @@ let unavailable t = http ~text:t Service_unavailable
 
 let is_http = function
   | Http _ -> true
-  | Cancelled | Crash _ | Whole_session_only _ | Accounts_unavailable _ | Switch_undone _ | Recovery_failed _
+  | Cancelled | Crash _ | Os_error _ | Whole_session_only _ | Accounts_unavailable _ | Switch_undone _ | Recovery_failed _
   | Target_start_unconfirmed _ | Fence_recovery_required _ | Account_context_changed ->
       false
 
 let is_service_unavailable = function
   | Http { status = Service_unavailable; _ } -> true
   | Http { status = Bad_request | Forbidden | Not_found | Conflict | Internal_server_error; _ }
-  | Cancelled | Crash _ | Whole_session_only _ | Accounts_unavailable _ | Switch_undone _ | Recovery_failed _
+  | Cancelled | Crash _ | Os_error _ | Whole_session_only _ | Accounts_unavailable _ | Switch_undone _ | Recovery_failed _
   | Target_start_unconfirmed _ | Fence_recovery_required _ | Account_context_changed ->
       false
 
 let http_text = function
   | Http h -> Some (text_of h)
-  | Cancelled | Crash _ | Whole_session_only _ | Accounts_unavailable _ | Switch_undone _ | Recovery_failed _
+  | Cancelled | Crash _ | Os_error _ | Whole_session_only _ | Accounts_unavailable _ | Switch_undone _ | Recovery_failed _
   | Target_start_unconfirmed _ | Fence_recovery_required _ | Account_context_changed ->
       None
 
@@ -124,6 +125,7 @@ let message = function
   | Http h -> text_of h
   | Cancelled -> ""
   | Crash m -> m
+  | Os_error m -> m
   | Whole_session_only r -> r
   | Accounts_unavailable { message; _ } -> message
   | Switch_undone { reason; _ } -> reason
@@ -143,7 +145,7 @@ let to_json : t -> Yojson.Safe.t = function
   | Http h ->
       `Assoc [ ("error", `String (class_name h.cls)); ("status", `Int (code h.status)); ("text", `String (text_of h)) ]
   | Cancelled -> `Assoc [ ("error", `String "cancelled") ]
-  | Crash _ -> `Assoc [ ("error", `String "crash") ]
+  | Crash _ | Os_error _ -> `Assoc [ ("error", `String "crash") ]
   | Whole_session_only r -> `Assoc [ ("error", `String "whole_session_only"); ("reason", `String r) ]
   | Accounts_unavailable { message; code } ->
       `Assoc

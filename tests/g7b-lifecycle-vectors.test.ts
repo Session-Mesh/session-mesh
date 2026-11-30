@@ -27,11 +27,14 @@ const skip = spawnSync(PYTHON, ['-I', '-c', 'import aiohttp'], {encoding: 'utf8'
 
 const DRIVER = String.raw`
 import asyncio, contextlib, copy, io, types
-import server, ptyhost, sessiontoken, accountswitch, claudewake, organize
-from aiohttp import web
+import server, ptyhost, sessiontoken, accountswitch, claudewake, organize, respawn, board, opens, fsutil
+from unittest import mock
+from aiohttp import web, streams
+from aiohttp.test_utils import make_mocked_request
 
 TRACE = []
 S = {}
+ORIGINAL = {}
 CLOCK = [0.0]
 
 def rec(*items):
@@ -139,7 +142,7 @@ def install():
     async def prepared_launch(known_agent, command, cwd, context=None):
         rec("prepared_launch", known_agent, command, cwd, context)
         got = out(stub("prepared_launch"))
-        if not got:
+        if not isinstance(got, list) or len(got) != 3:
             return command, None, None
         c, notice, vibe = got
         return c, notice, (server.VibeLaunch(*vibe) if vibe else None)
@@ -184,7 +187,8 @@ def install():
                             "default_context_revision": default_context_revision, "fresh": fresh,
                             "standby_phase": standby_phase is not None})
         return out(stub("new_session")) or base
-    server.new_session = new_session
+    ORIGINAL["new_session"] = server.new_session
+    ORIGINAL["stub_new_session"] = new_session
 
     def save_fence(request_id, fence):
         rec("save_fence", request_id, fence)
@@ -199,6 +203,160 @@ def install():
         except Exception as exc:
             raise OSError("changed") from exc
     server._legacy_verify_directory = verify_directory
+
+def install_session():
+    server.LAUNCH_SETTINGS = types.SimpleNamespace(allows_cwd=lambda cwd: not cwd.startswith("/outside"))
+
+    def validate_default_restore(agent, revision):
+        rec("validate_default_restore", agent, revision)
+        return out(stub("validate_default_restore"))
+    server._validate_default_restore = validate_default_restore
+
+    async def managed_launch_context(ref):
+        rec("managed_launch_context", ref)
+        return out(stub("managed_launch_context"))
+    server._managed_launch_context = managed_launch_context
+
+    def simple(name, suffix):
+        def run(command):
+            rec(name, command)
+            got = out(stub(name))
+            return got if isinstance(got, str) else command + suffix
+        return run
+    codex = simple("codex_hook_trust", "")
+    async def codex_hook_trust(command):
+        return codex(command)
+    server._prepare_codex_hook_trust = codex_hook_trust
+    gemini = simple("gemini_command", " --gem")
+    async def gemini_command(command):
+        return gemini(command)
+    server._gemini_command = gemini_command
+    server._copilot_command = simple("copilot_command", " --cop")
+    server._profile_environ = lambda context, agent: {"ctx": context["id"]}
+
+    async def pi_runtime(environ=None):
+        rec("pi_runtime", (environ or {}).get("ctx"))
+        got = out(stub("pi_runtime"))
+        return "runtime" if got is None else got
+    server._pi_runtime = pi_runtime
+
+    def pi_command(command, runtime, session_dir=None):
+        rec("pi_command", command, runtime, session_dir)
+        got = out(stub("pi_command"))
+        return got if isinstance(got, str) else command + " --pi"
+    server._pi_command = pi_command
+
+    async def opencode_command(command, cwd="/", environ=None, *, fresh=False, require_v2=False, profile=None,
+                               require_lock=False):
+        rec("opencode_command", command, cwd, (environ or {}).get("ctx") if environ else None, fresh)
+        got = out(stub("opencode_command"))
+        if isinstance(got, list) and len(got) == 2 and isinstance(got[0], str):
+            return got[0], got[1] if isinstance(got[1], str) else None
+        return command + " --oc", None
+    server._opencode_command = opencode_command
+
+    async def prepare_vibe(command, cwd):
+        rec("prepare_vibe", command, cwd)
+        got = out(stub("prepare_vibe"))
+        if isinstance(got, list) and len(got) == 2 and isinstance(got[0], str):
+            return server.VibeLaunch(got[0], got[1] if isinstance(got[1], str) else None)
+        return server.VibeLaunch(command + " --vibe", None)
+    server._prepare_vibe = prepare_vibe
+
+    sessiontoken.issue = lambda name, nonce: f"tok:{name}:{nonce}"
+    server._mesh_reach_env = lambda: {"MESH_PORT": "39673"}
+
+    def claim_identity(session, agent, sid, source, evidence, *, live=None, required=False, fill_only=False):
+        rec("claim_identity", session, agent, sid, evidence, live)
+        return out(stub("claim_identity"))
+    respawn.claim_identity = claim_identity
+
+    def forget_identity(session):
+        rec("forget_identity", session)
+        return out(stub("forget_identity"))
+    respawn.forget_identity = forget_identity
+
+    server._describe_with_hooks = lambda listed, *a, **k: {"mesh": listed, "external": []}
+
+    def observe_names(mesh, project=True):
+        rec("observe_names", mesh)
+        return out(stub("observe_names"))
+    server._observe_names = observe_names
+
+    def conversation_optional(op, **kw):
+        rec("close_conversation", kw["name"], kw["created"])
+        return out(stub("close_conversation"))
+    fsutil.conversation_optional = conversation_optional
+
+    def forget_live(name, created=None):
+        rec("forget_killed", name, created)
+        return out(stub("forget_killed"))
+    respawn.forget_live = forget_live
+    board.remove = lambda name, created: None
+    opens.discard_board_open = lambda *a, **k: None
+    opens.discard_demo_scene_open = lambda *a, **k: None
+
+    def organize_apply(op, live):
+        rec("organize_apply", op, live)
+        o = stub("organize_apply")
+        if "raise" in o and isinstance(o["raise"], dict) and o["raise"].get("http") == 400:
+            raise ValueError(o["raise"].get("text") or "400: Bad Request")
+        return out(o)
+    organize.apply = organize_apply
+    organize.clean = lambda t: t.strip(" \t\n\r") if isinstance(t, str) else ""
+
+    def rename_folder(old, new):
+        rec("rename_folder", old, new)
+        return out(stub("rename_folder"))
+    respawn.rename_folder = rename_folder
+
+async def mk(method, path, body, match_info=None):
+    loop = asyncio.get_running_loop()
+    payload = streams.StreamReader(mock.Mock(_reading_paused=False), 2**16, loop=loop)
+    if body:
+        payload.feed_data(body.encode("utf-8"))
+    payload.feed_eof()
+    app = web.Application()
+    app["organisation_lock"] = asyncio.Lock()
+    app["restore_lock"] = asyncio.Lock()
+    app["recent_conversations"] = {}
+    return make_mocked_request(method, path, headers={"Host": "h.test"}, payload=payload, app=app,
+                               match_info=match_info or {})
+
+async def handler(fn, request):
+    try:
+        resp = await fn(request)
+    except web.HTTPException as exc:
+        return {"status": exc.status, "text": exc.text}
+    except asyncio.CancelledError:
+        return {"error": "cancelled"}
+    except Exception:   # noqa: BLE001  aiohttp's answer to an unhandled error
+        return {"status": 500, "text": "500 Internal Server Error\n\nServer got itself in trouble"}
+    return {"status": resp.status, "body": json.loads(resp.text),
+            "no_store": resp.headers.get("Cache-Control") == "no-store"}
+
+async def run_session(c):
+    a = c["args"]
+    fn = c["fn"]
+    if fn == "new_session":
+        vibe = a.get("vibe")
+        conv = a.get("conversation")
+        opencode = a.get("opencode")
+        return await server.new_session(
+            a["base"], a["cwd"], a.get("command"), a.get("agent"), a.get("known_agent"), keep=a.get("keep", 32),
+            pi_runtime=a.get("pi_runtime"), notice=a.get("notice"),
+            vibe=server.VibeLaunch(*vibe) if vibe else None, opencode=tuple(opencode) if opencode else None,
+            exact=bool(a.get("exact")), nonce=a.get("nonce"), conversation=tuple(conv) if conv else None,
+            account=a.get("account"), account_env=a.get("account_env"), account_revision=a.get("account_revision"),
+            default_context_revision=a.get("default_context_revision"), fresh=bool(a.get("fresh")),
+            standby_phase=S.get("phase"), managed_profile=a.get("managed_profile"))
+    if fn == "kill":
+        request = await mk("POST", "/api/kill/" + a["name"], a["body"], {"name": a["name"]})
+        return await handler(server.api_kill, request)
+    if fn == "organize":
+        request = await mk("POST", "/api/organize", a["body"])
+        return await handler(server.api_organize, request)
+    raise RuntimeError("unknown fn")
 
 def err(exc):
     if isinstance(exc, web.HTTPException):
@@ -247,8 +405,6 @@ def switch_of(args):
         return out(stub("carry"))
     return (sw.get("target"), carry)
 
-ORIGINAL = {}
-
 async def run_relaunch(c):
     ORIGINAL.setdefault("relaunch", server._relaunch_in_place)
     server._relaunch_in_place = ORIGINAL["relaunch"]
@@ -288,7 +444,8 @@ async def run_relaunch(c):
         return await server._settings_process_binding(source, a["agent"])
     raise RuntimeError("unknown fn")
 
-RUNNERS = {"relaunch": run_relaunch}
+RUNNERS = {"relaunch": run_relaunch, "session": run_session}
+HANDLERS = ("kill", "organize")
 
 async def run_case(section, c):
     TRACE.clear()
@@ -300,20 +457,27 @@ async def run_case(section, c):
     if c.get("phase"):
         phase = {"effect_started": False, "directory": None, "identity": None}
         token = server._LEGACY_SWITCH_PHASE.set(phase)
+    S["phase"] = phase
+    server.new_session = ORIGINAL["stub_new_session" if section == "relaunch" else "new_session"]
+    key = "result"
     try:
-        result = {"ok": await RUNNERS[section](c)}
+        if c["fn"] in HANDLERS:
+            key, result = "reply", await RUNNERS[section](c)
+        else:
+            result = {"ok": await RUNNERS[section](c)}
     except BaseException as exc:   # noqa: BLE001  every outcome is data here
         result = err(exc)
     finally:
         if token is not None:
             server._LEGACY_SWITCH_PHASE.reset(token)
-    o = {"trace": copy.deepcopy(TRACE), "result": result}
+    o = {"trace": copy.deepcopy(TRACE), key: result}
     if phase is not None:
         o["phase"] = phase["effect_started"]
     return o
 
 def main():
     install()
+    install_session()
     results = []
     with contextlib.redirect_stdout(io.StringIO()):
         for c in INPUT["cases"]:
@@ -416,8 +580,11 @@ function mutations(base: Case, r: Rng, count: number): Case[] {
         const name = r.pick(stubNames);
         const q = c.stubs[name] as unknown[];
         // A context is a non-empty dict or None: a falsy or non-dict context is not a value the resolver returns.
-        const leaves = name.endsWith('_context') ? STUB_LEAVES.filter((l) => !['{"ok":{}}', '{"ok":"other"}'].includes(JSON.stringify(l)))
-          : STUB_LEAVES;
+        // UnboundDefault (a ValueError) is raised by accountswitch.default_context only.
+        const excluded = [...(name.endsWith('_context') ? ['{"ok":{}}', '{"ok":"other"}'] : []),
+          ...(['switch_profile_context', 'managed_launch_context'].includes(name) ? ['{"ok":null}'] : []),
+          ...(name === 'default_context' ? [] : ['{"raise":"unbound"}'])];
+        const leaves = STUB_LEAVES.filter((l) => !excluded.includes(JSON.stringify(l)));
         q[r.int(q.length + 1)] = clone(r.pick(leaves));
         for (let k = 0; k < q.length; k++) if (q[k] === undefined) q[k] = {ok: null};
       }
@@ -540,7 +707,90 @@ function relaunchCases(): Case[] {
   return bases.flatMap((b) => mutations(b, r, b.fn === 'settings_process_binding' ? 0 : 14));
 }
 
-const SECTIONS: Record<string, () => Case[]> = {relaunch: relaunchCases};
+// ------------------------------------------------------------------- new session, kill, organize
+
+const UUID = '0b5e9a3c-4c1e-4f7a-9d2b-1a2b3c4d5e6f';
+
+function sessionCases(): Case[] {
+  const r = rng(7302);
+  const bases: Case[] = [];
+  const free = listed({name: 'other', created: 1, meta: {nonce: 'x'}});
+  const launch = (name: string, args: object, stubs: Record<string, unknown[]>, host: unknown[], extra: object = {}) =>
+    bases.push({name, fn: 'new_session', args: {base: 'w-proj', cwd: '/w', command: null, agent: null,
+      known_agent: null, ...args}, host, stubs: {new_nonce: [{ok: 'n-new'}], ...stubs}, ...extra});
+  launch('new/shell', {}, {}, [free, ok()]);
+  launch('new/taken', {base: 'other'}, {}, [free, ok()]);
+  launch('new/odd-base', {base: ' é a//b-- ', keep: 3}, {}, [free, ok()]);
+  launch('new/long', {base: 'x'.repeat(60), keep: 48}, {}, [listed({name: 'x'.repeat(48)}, {name: `${'x'.repeat(46)}-2`}), ok()]);
+  launch('new/exact', {base: 'other', exact: true}, {}, [free, ok()]);
+  launch('new/outside', {cwd: '/outside/x'}, {}, [free]);
+  for (const agent of ['claude', 'codex', 'pi', 'opencode', 'gemini', 'copilot', 'vibe', 'agy']) {
+    launch(`new/${agent}`, {command: `${agent} --go`, agent, known_agent: agent},
+      {claude_launch_command: [{ok: 'wake claude'}], account_environment: [{ok: {}}]}, [free, ok()]);
+  }
+  launch('new/gemini-home', {cwd: '/home/user', command: 'gemini', agent: 'gemini', known_agent: 'gemini'}, {}, [free, ok()]);
+  launch('new/account', {command: 'codex', agent: 'codex', known_agent: 'codex', account: 'work'},
+    {profile_launch_context: [{ok: null}], account_environment: [{ok: {CODEX_HOME: '/acc/work'}}]}, [free, ok()]);
+  launch('new/context', {command: 'pi', agent: 'pi', known_agent: 'pi', account: 'work', account_revision: 'a'.repeat(64)},
+    {profile_launch_context: [{ok: {...CTX, roots: {history: '/acc/work/pi'}}}, {ok: null}]}, [free, ok()]);
+  launch('new/default-context', {command: 'claude --resume x', agent: 'claude', known_agent: 'claude',
+    default_context_revision: 'b'.repeat(64)}, {validate_default_restore: [{ok: null}, {ok: null}],
+    switch_profile_context: [{ok: DEFAULT_CTX}]}, [free, ok()]);
+  launch('new/default-account-conflict', {account: 'work', default_context_revision: 'b'.repeat(64)}, {}, [free]);
+  launch('new/managed', {known_agent: 'codex', agent: 'codex', managed_profile: {backend: 'codex', id: 'm1', context_revision: 'c'.repeat(64)}},
+    {managed_launch_context: [{ok: {id: 'm1', executable: '/opt/codex x', context_revision: 'c'.repeat(64), env: {CODEX_HOME: '/m'}}},
+      {ok: {id: 'm1', executable: '/opt/codex x', context_revision: 'c'.repeat(64), env: {CODEX_HOME: '/m'}}}]}, [free, ok()]);
+  launch('new/managed-refused', {known_agent: 'claude', managed_profile: {}}, {}, [free]);
+  launch('new/prepared', {command: 'opencode', agent: 'opencode', known_agent: 'opencode', opencode: ['opencode --prepared', 'note'],
+    pi_runtime: null}, {}, [free, ok()]);
+  launch('new/prepared-context', {command: 'pi', agent: 'pi', known_agent: 'pi', pi_runtime: 'rt', account: 'work'},
+    {profile_launch_context: [{ok: CTX}]}, [free, ok()]);
+  launch('new/vibe-prepared', {command: 'vibe', agent: 'vibe', known_agent: 'vibe', vibe: ['vibe --h', 'hooks-2']}, {}, [free, ok()]);
+  launch('new/standby', {nonce: 'n-standby', keep: 48, agent: 'claude', known_agent: 'claude', account_env: {}}, {},
+    [free, {fail: 'not_sent'}], {phase: true, defaults: {legacy_check: {ok: null}}});
+  launch('new/standby-conversation', {conversation: ['claude', UUID, 'launch:session_id']}, {}, [free],
+    {phase: true, defaults: {legacy_check: {ok: null}}});
+  for (const state of ['active', 'held', 'contested', null]) {
+    launch(`new/claimed-${state}`, {command: 'claude', agent: 'claude', known_agent: 'claude',
+      conversation: ['claude', UUID, 'launch:session_id']}, {claim_identity: [{ok: state}], forget_identity: [{ok: null}]},
+    [free, listed({name: 'other', created: 1, meta: {nonce: 'x'}}, {name: 'p', created: 2, meta: {}}), ok()]);
+  }
+  launch('new/claim-oserror', {command: 'codex', agent: 'codex', known_agent: 'codex', conversation: ['codex', UUID, 'e:1']},
+    {claim_identity: [{raise: 'oserror'}], forget_identity: [{raise: 'oserror'}]}, [free, free]);
+  launch('new/claim-bad-id', {command: 'codex', agent: 'codex', known_agent: 'codex', conversation: ['codex', 'nope', 'e:1']},
+    {}, [free, ok()]);
+  launch('new/claim-opencode', {command: 'opencode', agent: 'opencode', known_agent: 'opencode',
+    conversation: ['opencode', 'ses_abcdefgh12', 'e:1']}, {claim_identity: [{ok: 'active'}]}, [free, free, {fail: 'bad_reply'}]);
+  // kill
+  const kill = (name: string, n: string, body: string, host: unknown[], stubs: Record<string, unknown[]> = {}) =>
+    bases.push({name, fn: 'kill', args: {name: n, body}, host, stubs: {observe_names: [{ok: null}],
+      close_conversation: [{ok: null}], forget_killed: [{ok: null}], ...stubs}});
+  const live = listed({name: 'w', created: 10.5}, {name: 'v', created: 3});
+  kill('kill/ok', 'w', '{"created": 10.5}', [live, ok()]);
+  kill('kill/int', 'v', '{"created": 3.0}', [live, ok()]);
+  for (const body of ['', 'x', '[]', '{"created": true}', '{"created": "1"}', '{"created": NaN}', '{"created": 1e400}',
+    '{"created": 10.5, "created": 4}', '{}', 'null']) kill(`kill/body ${body}`, 'w', body, [live, ok()]);
+  kill('kill/bad-name', 'a b', '{"created": 1}', []);
+  kill('kill/missing', 'w', '{"created": 11}', [live]);
+  kill('kill/refused', 'w', '{"created": 10.5}', [live, refused()]);
+  kill('kill/old-host', 'w', '{"created": 10.5}', [live, {reply: {error: 'unknown op'}}]);
+  kill('kill/close-fails', 'w', '{"created": 10.5}', [live, ok()], {close_conversation: [{raise: 'oserror'}]});
+  // organize
+  const org = (name: string, body: string, stubs: Record<string, unknown[]>, host: unknown[] = [live]) =>
+    bases.push({name, fn: 'organize', args: {body}, host, stubs});
+  org('org/rename', '{"op": "rename", "id": "w", "label": "L"}', {organize_apply: [{ok: {sessions: []}}]});
+  org('org/refused', '{"op": "nope"}', {organize_apply: [{raise: {http: 400, text: 'unknown op'}}]});
+  org('org/folder', '{"op": "folder-rename", "old": " A ", "new": "B"}', {organize_apply: [{ok: {folders: ['B']}}],
+    rename_folder: [{ok: null}]});
+  org('org/folder-rollback', '{"op": "folder-rename", "old": "A", "new": "B"}', {organize_apply: [{ok: {}}, {ok: {}}],
+    rename_folder: [{raise: 'oserror'}]});
+  org('org/folder-rollback-fails', '{"op": "folder-rename", "old": "A", "new": "B"}',
+    {organize_apply: [{ok: {}}, {raise: {http: 400, text: 'x'}}], rename_folder: [{raise: 'oserror'}]});
+  org('org/not-object', '[1]', {});
+  return bases.flatMap((b) => mutations(b, r, 10));
+}
+
+const SECTIONS: Record<string, () => Case[]> = {relaunch: relaunchCases, session: sessionCases};
 
 describe('g7b lifecycle vectors (Python server.py vs ocaml/g7b)', {skip}, () => {
   for (const [section, make] of Object.entries(SECTIONS)) {

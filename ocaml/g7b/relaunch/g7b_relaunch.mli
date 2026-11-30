@@ -129,8 +129,9 @@ module type ENV = sig
   val profile_command : string -> context -> string -> string
   val with_account : string -> json -> string
 
-  val arrangement_of : string -> json -> json option
-  (** [_arrangement_of]: [None] also when it cannot be read (logged). *)
+  val arrangement_of : string -> json -> json option G7b_error.r
+  (** [_arrangement_of]: [Ok None] also when it cannot be read (logged); a
+      cancellation propagates. *)
 
   val organize_carry : source:string * json -> target:string * json -> json option -> unit G7b_error.r
   (** [organize.carry]; a [Crash] ([OSError], [ValueError]) or an HTTP

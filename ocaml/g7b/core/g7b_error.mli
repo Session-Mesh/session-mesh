@@ -41,6 +41,7 @@ type t =
   | Crash of string
       (** Any other [Exception] ([ValueError], [KeyError], an [OSError] that
           escapes...). *)
+  | Os_error of string  (** An [OSError] (a file, a lock): some clauses catch it alone. *)
   | Whole_session_only of string  (** [WholeSessionOnly]: nothing was signalled. *)
   | Accounts_unavailable of { message : string; code : string option }
   | Switch_undone of {

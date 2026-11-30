@@ -78,7 +78,10 @@ module Env = struct
 
   let arrangement_of name created =
     record [ `String "arrangement_of"; `String name; created ];
-    match outcome (stub "arrangement_of") with Ok `Null | Error _ -> None | Ok a -> Some a
+    match outcome (stub "arrangement_of") with
+    | Error Cancelled -> Error G7b_error.Cancelled
+    | Ok `Null | Error _ -> Ok None
+    | Ok a -> Ok (Some a)
 
   let organize_carry ~source:(n, c) ~target:(n', c') saved =
     record
