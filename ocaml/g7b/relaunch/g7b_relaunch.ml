@@ -112,6 +112,21 @@ end
 
 type legacy_switch = { target : string option; carry : unit -> unit G7b_error.r }
 
+type native_carry =
+  | Carry of (unit -> unit G7b_error.r)
+  | Carry_fenced of (acquired Fence.t -> (json * json) G7b_error.r)
+
+type 'context native_switch = {
+  target : string option;
+  carry : native_carry;
+  source_context : 'context;
+  target_context : 'context;
+  request_id : string;
+  operator : bool;
+}
+
+type 'context switch = Legacy of legacy_switch | Native of 'context native_switch
+
 (* ---- pure parts ---- *)
 
 let capabilities source =
@@ -541,7 +556,7 @@ module Make (E : ENV) = struct
     let* () = gemini_home known_agent cwd in
     let name = str_field source "name" in
     let created = G7b_py.item source "created" in
-    let target = match switch with Some s -> s.target | None -> account in
+    let target = match switch with Some (s : legacy_switch) -> s.target | None -> account in
     let* context = E.restart_profile_context ~source ~account ~known_agent ~switch:(Option.is_some switch) in
     let* account_env =
       match context with Some c -> Ok (E.context_env c) | None -> E.account_environment target known_agent
@@ -580,7 +595,7 @@ module Make (E : ENV) = struct
       match switch with
       | None -> Ok ()
       | Some s -> (
-          match s.carry () with
+          match (s : legacy_switch).carry () with
           | Error (Accounts_unavailable { message; code }) ->
               E.log (Printf.sprintf "account switch of %s undone: %s" name message);
               if carry_copy_uncertain code then Error (recovery_failed ~name ~failure_code:code ~message ())
@@ -681,7 +696,7 @@ module Make (E : ENV) = struct
   let replace_with_new_session ?phase ?switch ?settings_guard ~old_name ~old_created ~base ~cwd ~command ~agent
       ~known_agent ~account ~source () =
     guard @@ fun () ->
-    let target = match switch with Some s -> s.target | None -> account in
+    let target = match switch with Some (s : legacy_switch) -> s.target | None -> account in
     let* context = E.restart_profile_context ~source ~account ~known_agent ~switch:(Option.is_some switch) in
     let* () =
       match (context, account) with
@@ -772,7 +787,7 @@ module Make (E : ENV) = struct
       match switch with
       | None -> Ok ()
       | Some s -> (
-          match s.carry () with
+          match (s : legacy_switch).carry () with
           | Error (Accounts_unavailable { message; code }) -> (
               E.log (Printf.sprintf "account switch of %s undone: %s" old_name message);
               if carry_copy_uncertain code then

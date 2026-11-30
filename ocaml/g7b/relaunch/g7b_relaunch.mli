@@ -156,6 +156,31 @@ type legacy_switch = { target : string option; carry : unit -> unit G7b_error.r 
 (** [switch = (target, carry)] of a legacy account switch; [target]: [None]
     for the default account. *)
 
+(** How the conversation is carried by a native account switch ([switch[1]]),
+    run once the source stopped: claude, codex and pi copy it between the two
+    profile folders; OpenCode's transfer takes the acquired fence and answers
+    the transfer request and the native id of the conversation it created. *)
+type native_carry =
+  | Carry of (unit -> unit G7b_error.r)
+  | Carry_fenced of (acquired Fence.t -> (json * json) G7b_error.r)
+
+(** A native account switch (server.py's six-element [switch] tuple): the
+    request id its fence evidence is keyed by and both bound profile contexts
+    are fields, so a native switch without them cannot be built (the Python
+    checks the tuple's length at run time). *)
+type 'context native_switch = {
+  target : string option;  (** The target account; [None] for the default one. *)
+  carry : native_carry;
+  source_context : 'context;
+  target_context : 'context;
+  request_id : string;
+  operator : bool;  (** [initiator == "operator"]: the idle state is checked again before the stop. *)
+}
+
+(** The [switch] argument of [replace_session]: a legacy switch (one copy
+    between account folders, no fence) or a native one. *)
+type 'context switch = Legacy of legacy_switch | Native of 'context native_switch
+
 module Make (E : ENV) : sig
   val stop_agent :
     ?phase:G7b_launch.Phase.t ->
