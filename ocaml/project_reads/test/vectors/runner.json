@@ -1,0 +1,710 @@
+{
+ "cases": [
+  {
+   "name": "object",
+   "script": "printf '{\"a\":1,\"b\":[true,null,\"é\"]}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "ok": {
+     "a": 1,
+     "b": [
+      true,
+      null,
+      "é"
+     ]
+    }
+   }
+  },
+  {
+   "name": "object with whitespace",
+   "script": "printf '  \\n {\"a\":1}\\n\\n '",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "ok": {
+     "a": 1
+    }
+   }
+  },
+  {
+   "name": "array refused by default",
+   "script": "printf '[]'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "array allowed",
+   "script": "printf '[{\"a\":1}]'",
+   "args": [],
+   "allow_list": true,
+   "expect": {
+    "ok": [
+     {
+      "a": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "object allowed with list option",
+   "script": "printf '{\"a\":1}'",
+   "args": [],
+   "allow_list": true,
+   "expect": {
+    "ok": {
+     "a": 1
+    }
+   }
+  },
+  {
+   "name": "scalar",
+   "script": "printf '3'",
+   "args": [],
+   "allow_list": true,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "string",
+   "script": "printf '\"x\"'",
+   "args": [],
+   "allow_list": true,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "null",
+   "script": "printf 'null'",
+   "args": [],
+   "allow_list": true,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "empty output",
+   "script": "printf ''",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "not json",
+   "script": "echo '{not JSON}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "truncated json",
+   "script": "printf '{\"a\":'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "trailing garbage",
+   "script": "printf '{\"a\":1} x'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "two documents",
+   "script": "printf '{\"a\":1}{\"b\":2}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "duplicate key",
+   "script": "printf '{\"a\":1,\"a\":2}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "nested duplicate key",
+   "script": "printf '{\"x\":[{\"a\":1,\"a\":2}]}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "invalid utf-8",
+   "script": "printf '{\"a\":\"\\377\"}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "bom",
+   "script": "printf '\\357\\273\\277{\"a\":1}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-invalid"
+    ]
+   }
+  },
+  {
+   "name": "float",
+   "script": "printf '{\"a\":1.5,\"b\":-0.25}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "ok": {
+     "a": 1.5,
+     "b": -0.25
+    }
+   }
+  },
+  {
+   "name": "deep nesting 100",
+   "script": "printf '{\"a\":'; head -c 100 /dev/zero | tr '\\0' '['; head -c 100 /dev/zero | tr '\\0' ']'; printf '}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "ok": {
+     "a": [
+      [
+       [
+        [
+         [
+          [
+           [
+            [
+             [
+              [
+               [
+                [
+                 [
+                  [
+                   [
+                    [
+                     [
+                      [
+                       [
+                        [
+                         [
+                          [
+                           [
+                            [
+                             [
+                              [
+                               [
+                                [
+                                 [
+                                  [
+                                   [
+                                    [
+                                     [
+                                      [
+                                       [
+                                        [
+                                         [
+                                          [
+                                           [
+                                            [
+                                             [
+                                              [
+                                               [
+                                                [
+                                                 [
+                                                  [
+                                                   [
+                                                    [
+                                                     [
+                                                      [
+                                                       [
+                                                        [
+                                                         [
+                                                          [
+                                                           [
+                                                            [
+                                                             [
+                                                              [
+                                                               [
+                                                                [
+                                                                 [
+                                                                  [
+                                                                   [
+                                                                    [
+                                                                     [
+                                                                      [
+                                                                       [
+                                                                        [
+                                                                         [
+                                                                          [
+                                                                           [
+                                                                            [
+                                                                             [
+                                                                              [
+                                                                               [
+                                                                                [
+                                                                                 [
+                                                                                  [
+                                                                                   [
+                                                                                    [
+                                                                                     [
+                                                                                      [
+                                                                                       [
+                                                                                        [
+                                                                                         [
+                                                                                          [
+                                                                                           [
+                                                                                            [
+                                                                                             [
+                                                                                              [
+                                                                                               [
+                                                                                                [
+                                                                                                 [
+                                                                                                  [
+                                                                                                   [
+                                                                                                    [
+                                                                                                     [
+                                                                                                      [
+                                                                                                       [
+                                                                                                        []
+                                                                                                       ]
+                                                                                                      ]
+                                                                                                     ]
+                                                                                                    ]
+                                                                                                   ]
+                                                                                                  ]
+                                                                                                 ]
+                                                                                                ]
+                                                                                               ]
+                                                                                              ]
+                                                                                             ]
+                                                                                            ]
+                                                                                           ]
+                                                                                          ]
+                                                                                         ]
+                                                                                        ]
+                                                                                       ]
+                                                                                      ]
+                                                                                     ]
+                                                                                    ]
+                                                                                   ]
+                                                                                  ]
+                                                                                 ]
+                                                                                ]
+                                                                               ]
+                                                                              ]
+                                                                             ]
+                                                                            ]
+                                                                           ]
+                                                                          ]
+                                                                         ]
+                                                                        ]
+                                                                       ]
+                                                                      ]
+                                                                     ]
+                                                                    ]
+                                                                   ]
+                                                                  ]
+                                                                 ]
+                                                                ]
+                                                               ]
+                                                              ]
+                                                             ]
+                                                            ]
+                                                           ]
+                                                          ]
+                                                         ]
+                                                        ]
+                                                       ]
+                                                      ]
+                                                     ]
+                                                    ]
+                                                   ]
+                                                  ]
+                                                 ]
+                                                ]
+                                               ]
+                                              ]
+                                             ]
+                                            ]
+                                           ]
+                                          ]
+                                         ]
+                                        ]
+                                       ]
+                                      ]
+                                     ]
+                                    ]
+                                   ]
+                                  ]
+                                 ]
+                                ]
+                               ]
+                              ]
+                             ]
+                            ]
+                           ]
+                          ]
+                         ]
+                        ]
+                       ]
+                      ]
+                     ]
+                    ]
+                   ]
+                  ]
+                 ]
+                ]
+               ]
+              ]
+             ]
+            ]
+           ]
+          ]
+         ]
+        ]
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "exit 1",
+   "script": "echo '{\"a\":1}'; exit 1",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "unavailable",
+     "producer-refused"
+    ]
+   }
+  },
+  {
+   "name": "exit 2 with stderr",
+   "script": "echo 'secret path' >&2; exit 2",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "unavailable",
+     "producer-refused"
+    ]
+   }
+  },
+  {
+   "name": "exit 0 with stderr",
+   "script": "echo 'warning' >&2; printf '{\"a\":1}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "ok": {
+     "a": 1
+    }
+   }
+  },
+  {
+   "name": "killed by a signal",
+   "script": "kill -9 $$",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "unavailable",
+     "producer-refused"
+    ]
+   }
+  },
+  {
+   "name": "stdout exactly 2 MiB",
+   "script": "printf '{\"p\":\"'; head -c 2097144 /dev/zero | tr '\\0' x; printf '\"}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "ok": {
+     "p": "$long:2097144:792b9a5f7edd"
+    }
+   }
+  },
+  {
+   "name": "stdout 2 MiB plus one",
+   "script": "printf '{\"p\":\"'; head -c 2097145 /dev/zero | tr '\\0' x; printf '\"}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-output-limit"
+    ]
+   }
+  },
+  {
+   "name": "stdout far over",
+   "script": "head -c 3000000 /dev/zero | tr '\\0' x",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-output-limit"
+    ]
+   }
+  },
+  {
+   "name": "stderr exactly 8192",
+   "script": "head -c 8192 /dev/zero | tr '\\0' e >&2; printf '{\"a\":1}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "ok": {
+     "a": 1
+    }
+   }
+  },
+  {
+   "name": "stderr 8193",
+   "script": "head -c 8193 /dev/zero | tr '\\0' e >&2; printf '{\"a\":1}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-output-limit"
+    ]
+   }
+  },
+  {
+   "name": "stderr over and exit 1",
+   "script": "head -c 9000 /dev/zero | tr '\\0' e >&2; exit 1",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "failed",
+     "producer-output-limit"
+    ]
+   }
+  },
+  {
+   "name": "arguments",
+   "script": "if [ \"$#\" = 4 ] && [ \"$1\" = view ] && [ \"$2\" = \"/a b\" ] && [ \"$4\" = 'é \"q\"' ]; then printf '{\"ok\":true}'; else printf '{\"ok\":false}'; fi",
+   "args": [
+    "view",
+    "/a b",
+    "--task",
+    "é \"q\""
+   ],
+   "allow_list": false,
+   "expect": {
+    "ok": {
+     "ok": true
+    }
+   }
+  },
+  {
+   "name": "empty argument",
+   "script": "printf '{\"n\":%s}' \"$#\"",
+   "args": [
+    "",
+    "x"
+   ],
+   "allow_list": false,
+   "expect": {
+    "ok": {
+     "n": 2
+    }
+   }
+  },
+  {
+   "name": "exit code 0 after output then signal-free",
+   "script": "printf '{\"a\":1}'; exit 0",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "ok": {
+     "a": 1
+    }
+   }
+  },
+  {
+   "name": "output after a short sleep",
+   "script": "sleep 0.2; printf '{\"late\":true}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "ok": {
+     "late": true
+    }
+   }
+  },
+  {
+   "name": "descendant outliving the leader",
+   "script": "(sleep 30 >/dev/null 2>&1 &) ; printf '{\"a\":1}'",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "ok": {
+     "a": 1
+    }
+   }
+  }
+ ],
+ "raws": [
+  {
+   "name": "executable none",
+   "executable": null,
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "roster-runtime-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "executable empty",
+   "executable": "",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "roster-runtime-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "executable relative",
+   "executable": "bin/x.sh",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "roster-runtime-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "executable dot relative",
+   "executable": "./x.sh",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "roster-runtime-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "executable missing",
+   "executable": "$ROOT/missing",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "roster-runtime-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "executable is a directory",
+   "executable": "$ROOT/bin",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "roster-runtime-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "executable not executable",
+   "executable": "$ROOT/plain",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "roster-runtime-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "executable is a shell without a shebang",
+   "executable": "$ROOT/noshebang",
+   "args": [],
+   "allow_list": false,
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "roster-runtime-unavailable"
+    ]
+   }
+  }
+ ]
+}
