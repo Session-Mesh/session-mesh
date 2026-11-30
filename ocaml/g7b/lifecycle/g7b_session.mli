@@ -98,7 +98,9 @@ module type KILL_ENV = sig
   (** [fsutil.conversation_optional("close", ...)]. *)
 
   val forget_killed : string -> json -> unit G7b_error.r
-  (** [respawn.forget_live], [board.remove], the board signals and opens. *)
+  (** [respawn.forget_live], [board.remove], the board signals and opens.
+      Run after the close whatever its outcome (the [finally] of [api_kill]);
+      a board store failure is logged and not returned ([_forget_board]). *)
 
   val organize_apply : json -> json -> json G7b_error.r
   (** [organize.apply]; a [ValueError] is [Error (Http 400)] with its text. *)
@@ -115,5 +117,6 @@ module Make_routes (H : G7b_host.HOST) (K : KILL_ENV) : sig
       never by name alone. *)
 
   val organize : body:string -> G7b_body.reply G7b_error.r
-  (** [api_organize] (run under the organisation lock by the caller). *)
+  (** [api_organize]; it takes the organisation lock itself
+      ([K.with_organisation_lock]), so the caller must not hold it. *)
 end

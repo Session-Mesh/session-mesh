@@ -261,7 +261,10 @@ module Make (E : ENV) = struct
     let* command =
       step "pi"
         (fun c ->
-          let* runtime = match pi_runtime with Some r -> Ok r | None -> E.pi_runtime context in
+          (* [pi_runtime or ...]: a falsy prepared runtime is discovered again *)
+          let* runtime =
+            match pi_runtime with Some r when G7b_py.truthy r -> Ok r | Some _ | None -> E.pi_runtime context
+          in
           E.pi_command c runtime (Option.map E.context_history_root context))
         command
     in
