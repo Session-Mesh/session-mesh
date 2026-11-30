@@ -39,8 +39,13 @@ let digits s = String.for_all (function '0' .. '9' -> true | _ -> false) s
    comparison with a file size then treats alike. *)
 let big_int s =
   if s = "" then None
-  else if String.length s > 18 then Some max_int
-  else Some (int_of_string s)
+  else
+    (* the length that counts is that of the value: leading zeroes dropped *)
+    let n = String.length s in
+    let rec first i = if i < n - 1 && s.[i] = '0' then first (i + 1) else i in
+    let start = first 0 in
+    let s = String.sub s start (n - start) in
+    if String.length s > 18 then Some max_int else Some (int_of_string s)
 
 let parse_range = function
   | None -> Whole
@@ -499,6 +504,33 @@ let file_response ~fs request ~csp path =
 let pathlib_segments name =
   String.split_on_char '/' name |> List.filter (fun s -> s <> "" && s <> ".")
 
+(* posixpath.realpath(strict=False) of [base] (already resolved) joined with
+   [segments]: each name that resolves is resolved, a symbolic link that does
+   not is followed through its target, any other name is kept as written;
+   ".." goes up from what was resolved so far. Links are followed at most 40
+   times; beyond, the rest is kept as written (the file's own stat then
+   fails). *)
+let lenient_realpath base segments =
+  let join dir name = if dir = "/" then "/" ^ name else dir ^ "/" ^ name in
+  let split p = String.split_on_char '/' p in
+  let rec walk ~links cur = function
+    | [] -> cur
+    | ("" | ".") :: rest -> walk ~links cur rest
+    | ".." :: rest -> walk ~links (Filename.dirname cur) rest
+    | name :: rest -> (
+        let candidate = join cur name in
+        match Unix.realpath candidate with
+        | resolved -> walk ~links resolved rest
+        | exception Unix.Unix_error _ -> (
+            match Unix.readlink candidate with
+            | target when links < 40 ->
+                let from = if String.starts_with ~prefix:"/" target then "/" else cur in
+                walk ~links:(links + 1) from (split target @ rest)
+            | _ -> String.concat "/" (candidate :: rest)
+            | exception Unix.Unix_error _ -> walk ~links candidate rest))
+  in
+  walk ~links:0 base segments
+
 let serve ~fs ~root request ~path =
   let csp =
     match Static_policy.for_path root path with
@@ -525,6 +557,10 @@ let serve ~fs ~root request ~path =
         | { kind = File_stat.Regular | File_stat.Other; _ }
         | (exception Unix.Unix_error _) ->
             file_response ~fs request ~csp resolved)
-    | exception Unix.Unix_error _ ->
-        (* realpath(strict=False) keeps the name; the file's own stat answers *)
-        file_response ~fs request ~csp joined
+    | exception Unix.Unix_error _ -> (
+        (* realpath(strict=False): what exists is resolved, the rest kept as
+           named; the result is checked against the root as above, before any
+           .br or .gz sibling is looked for. *)
+        match lenient_realpath dir (pathlib_segments name) with
+        | resolved when not (inside resolved) -> text_refusal request ~csp 404
+        | resolved -> file_response ~fs request ~csp resolved)
