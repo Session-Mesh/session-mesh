@@ -235,6 +235,18 @@ generation is read, created, repaired and raised as `cookiegen.py` does (`lib/me
 The library `mesh_cli` (`mesh_paths`, `mesh_generation`, `mesh_local_http`, `mesh_python_text`) is
 shared by the native command-line programs.
 
+## History index libraries (`history/`)
+
+Ports of `history.py` and `history_db.py` as libraries, with no server wiring and no process of
+their own. `mesh_history_index` holds the readers of the eight agents' transcripts (one function per
+line shape, `Bad_line` where Python raises), the incremental parse with its byte cursor, the cache
+(`history.json`, version 5, readable by either implementation), listing and detail, delete, and the
+command and result handling of the literal search. `mesh_history_db_sync` keeps the `mesh-history`
+database in step through a `TRANSPORT` (one request object in, one reply out; the in-process
+protocol, a child process or a test double). The two do not depend on each other: the index calls
+the database through a `mirror` record and the database reads the index through a `view` record.
+`tests/history-ocaml-differential.test.ts` compares both with the Python modules.
+
 ## mesh-history
 
 One process, one request per input line, one response per line; the protocol is documented in
