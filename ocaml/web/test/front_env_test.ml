@@ -93,6 +93,29 @@ let test_peer () =
     "a Unix peer is not loopback" true
     (Front_peer.of_sockaddr (`Unix "/x") = Front_peer.Remote)
 
+(* The per-peer cap: the socket's address, an IPv4-mapped one as IPv4;
+   loopback not capped. *)
+let test_cap_key () =
+  let key raw = Front_peer.cap_key (`Tcp (Eio.Net.Ipaddr.of_raw raw, 1)) in
+  let check name raw expected =
+    Alcotest.(check (option string)) name expected (key raw)
+  in
+  check "127.0.0.1" "\127\000\000\001" None;
+  check "::1" (String.make 15 '\000' ^ "\001") None;
+  check "::ffff:127.0.0.2"
+    (String.make 10 '\000' ^ "\255\255\127\000\000\002")
+    None;
+  check "10.0.0.1" "\010\000\000\001" (Some "\010\000\000\001");
+  check "::ffff:10.0.0.1"
+    (String.make 10 '\000' ^ "\255\255\010\000\000\001")
+    (Some "\010\000\000\001");
+  check "::2"
+    (String.make 15 '\000' ^ "\002")
+    (Some (String.make 15 '\000' ^ "\002"));
+  Alcotest.(check (option string))
+    "a Unix peer" None
+    (Front_peer.cap_key (`Unix "/x"))
+
 (* CONTENT_TYPES.guess_file_type and parse_http_date of aiohttp 3.14 on
    Python 3.14 (python3 -I). *)
 let test_content_type () =
@@ -165,6 +188,7 @@ let () =
           Alcotest.test_case "listen host" `Quick test_listen_host;
           Alcotest.test_case "port" `Quick test_port;
           Alcotest.test_case "peer" `Quick test_peer;
+          Alcotest.test_case "per-peer cap key" `Quick test_cap_key;
         ] );
       ( "static",
         [

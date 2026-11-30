@@ -9,6 +9,9 @@ module Connection = struct
   type t = {
     socket : [ `Generic ] Eio.Net.stream_socket_ty Eio.Resource.t;
     mutable dropped : bool;
+    mutable proven : bool;
+    mutable on_promote : unit -> unit;
+        (** leaves the unproven pool; set by [run] *)
   }
 
   let shutdown t command =
@@ -19,10 +22,21 @@ module Connection = struct
 
   let drop t = shutdown t `All
   let dropped t = t.dropped
+
+  let promote t =
+    if not t.proven then (
+      t.proven <- true;
+      let leave = t.on_promote in
+      t.on_promote <- ignore;
+      leave ())
+
+  let proven t = t.proven
 end
 
 type limits = {
   max_connections : int;
+  reserved : int;
+  max_unproven_per_peer : int;
   head_timeout : float;
   keep_alive_timeout : float;
   linger_timeout : float;
@@ -37,6 +51,8 @@ type limits = {
 let default_limits =
   {
     max_connections = 256;
+    reserved = 0;
+    max_unproven_per_peer = max_int;
     head_timeout = 30.;
     keep_alive_timeout = 75.;
     linger_timeout = 10.;
@@ -871,36 +887,145 @@ let serve_connection ~clock ~limits ~body_mode connection conn input output
   in
   next ~first:true
 
-let run ~clock ?(limits = default_limits) ?(body_mode = fun _ -> Buffered) ?stop
-    ~on_error socket handler =
-  Eio.Net.run_server socket ~max_connections:limits.max_connections ?stop
-    ~on_error (fun socket peer ->
-      Eio.Switch.run @@ fun sw ->
-      let connection =
-        {
-          Connection.socket :> [ `Generic ] Eio.Net.stream_socket_ty
-                               Eio.Resource.t;
-          dropped = false;
-        }
-      in
-      let input = Eio.Buf_read.of_flow ~max_size:(head_max limits) socket in
-      let conn =
-        ((sw, peer), (Cohttp.Connection.create () [@ocaml.warning "-3"]))
-      in
-      try
-        Eio.Buf_write.with_flow socket @@ fun output ->
-        serve_connection ~clock ~limits ~body_mode connection conn input output
-          handler;
-        (* the last response, then a FIN, before the socket is closed with
-           unread input (which resets it) *)
-        Eio.Buf_write.flush output;
-        Connection.shutdown connection `Send
-      with
-      | Eio.Io _ when Connection.dropped connection ->
-          (* the writer of a dropped connection failed on its pending bytes *)
-          ()
-      | Eio.Io (Eio.Net.E (Connection_reset _), _) -> ()
-      | Eio.Buf_read.Buffer_limit_exceeded | End_of_file | Bad_body -> ())
+(* The connections of one [run]. At most [max_connections] at a time (the
+   others wait in the listen backlog). The unproven ones, which no handler
+   promoted, at most [max_connections - reserved]: a new connection drops
+   the oldest unproven one when they are that many, so connections nobody
+   proved cannot keep a promoted one out. At most [max_unproven_per_peer]
+   unproven ones per capped peer: beyond, a new one is closed at once. *)
+type pool = {
+  mutable total : int;
+  freed : Eio.Condition.t;
+  unproven : (int, Connection.t * string option) Hashtbl.t;
+  order : int Queue.t;  (** unproven ids, oldest first; stale ones skipped *)
+  per_peer : (string, int) Hashtbl.t;  (** unproven connections per peer *)
+  mutable next_id : int;
+}
+
+let peer_count pool key =
+  Option.value ~default:0 (Hashtbl.find_opt pool.per_peer key)
+
+let leave_unproven pool id =
+  match Hashtbl.find_opt pool.unproven id with
+  | None -> ()
+  | Some (_, key) ->
+      Hashtbl.remove pool.unproven id;
+      Option.iter
+        (fun k ->
+          match peer_count pool k with
+          | n when n <= 1 -> Hashtbl.remove pool.per_peer k
+          | n -> Hashtbl.replace pool.per_peer k (n - 1))
+        key
+
+let rec evict_oldest pool =
+  match Queue.take_opt pool.order with
+  | None -> ()
+  | Some id -> (
+      match Hashtbl.find_opt pool.unproven id with
+      | None -> evict_oldest pool
+      | Some (connection, _) ->
+          leave_unproven pool id;
+          Connection.drop connection)
+
+(* The ids of connections that ended or were promoted are left in [order]
+   until an eviction meets them: compacted when they dominate. *)
+let compact pool =
+  if Queue.length pool.order > (2 * Hashtbl.length pool.unproven) + 64 then (
+    let live = Queue.create () in
+    Queue.iter
+      (fun id -> if Hashtbl.mem pool.unproven id then Queue.add id live)
+      pool.order;
+    Queue.clear pool.order;
+    Queue.transfer live pool.order)
+
+let serve_socket ~clock ~limits ~body_mode handler socket peer connection =
+  Eio.Switch.run @@ fun sw ->
+  let input = Eio.Buf_read.of_flow ~max_size:(head_max limits) socket in
+  let conn =
+    ((sw, peer), (Cohttp.Connection.create () [@ocaml.warning "-3"]))
+  in
+  try
+    Eio.Buf_write.with_flow socket @@ fun output ->
+    serve_connection ~clock ~limits ~body_mode connection conn input output
+      handler;
+    (* the last response, then a FIN, before the socket is closed with unread
+       input (which resets it) *)
+    Eio.Buf_write.flush output;
+    Connection.shutdown connection `Send
+  with
+  | Eio.Io _ when Connection.dropped connection ->
+      (* the writer of a dropped connection failed on its pending bytes *)
+      ()
+  | Eio.Io (Eio.Net.E (Connection_reset _), _) -> ()
+  | Eio.Buf_read.Buffer_limit_exceeded | End_of_file | Bad_body -> ()
+
+let run ~clock ?(limits = default_limits) ?(body_mode = fun _ -> Buffered)
+    ?(peer_key = fun _ -> None) ?stop ~on_error socket handler =
+  let pool =
+    {
+      total = 0;
+      freed = Eio.Condition.create ();
+      unproven = Hashtbl.create 64;
+      order = Queue.create ();
+      per_peer = Hashtbl.create 64;
+      next_id = 0;
+    }
+  in
+  let unproven_cap = max 1 (limits.max_connections - limits.reserved) in
+  let admit flow peer =
+    let key = peer_key peer in
+    match key with
+    | Some k when peer_count pool k >= limits.max_unproven_per_peer ->
+        (* closed at once, without a response *)
+        ()
+    | Some _ | None ->
+        if Hashtbl.length pool.unproven >= unproven_cap then evict_oldest pool;
+        compact pool;
+        let id = pool.next_id in
+        pool.next_id <- id + 1;
+        let connection =
+          {
+            Connection.socket =
+              (flow :> [ `Generic ] Eio.Net.stream_socket_ty Eio.Resource.t);
+            dropped = false;
+            proven = false;
+            on_promote = (fun () -> leave_unproven pool id);
+          }
+        in
+        Hashtbl.replace pool.unproven id (connection, key);
+        Option.iter
+          (fun k -> Hashtbl.replace pool.per_peer k (peer_count pool k + 1))
+          key;
+        Queue.add id pool.order;
+        Fun.protect
+          ~finally:(fun () -> leave_unproven pool id)
+          (fun () ->
+            serve_socket ~clock ~limits ~body_mode handler flow peer connection)
+  in
+  Eio.Switch.run @@ fun sw ->
+  let rec accept () =
+    while pool.total >= limits.max_connections do
+      Eio.Condition.await_no_mutex pool.freed
+    done;
+    pool.total <- pool.total + 1;
+    (match
+       Eio.Net.accept_fork ~sw socket ~on_error (fun flow peer ->
+           Fun.protect
+             ~finally:(fun () ->
+               pool.total <- pool.total - 1;
+               Eio.Condition.broadcast pool.freed)
+             (fun () -> admit flow peer))
+     with
+    | () -> ()
+    | exception e ->
+        (* the accept failed: no connection was forked *)
+        pool.total <- pool.total - 1;
+        raise e);
+    accept ()
+  in
+  match stop with
+  | None -> accept ()
+  | Some stop -> Eio.Fiber.first (fun () -> Eio.Promise.await stop) accept
 
 let websocket ?(on_end = ignore) ~clock config connection key app :
     response_action =

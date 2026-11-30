@@ -82,6 +82,9 @@ let () =
         with
         | Error refusal -> Front_auth.refusal refusal
         | Ok pass -> (
+            Option.iter
+              (fun owner -> Front_auth.promote owner connection)
+              (Front_auth.owner pass);
             match Front_auth.action pass with
             | Front_auth.Forward -> forward connection request body pass
             | Front_auth.Forward_then_revoke_sockets ->
@@ -99,14 +102,24 @@ let () =
          (client, backend or PTY host, a file), so the cap follows the
          descriptor limit, raised to its hard bound; the head is due within
          10 s and an idle keep-alive connection ends after 15 s (aiohttp: no
-         head bound, 75 s). Shared by every listening address. *)
+         head bound, 75 s). Shared by every listening address. A quarter of
+         the places is reserved to connections that proved the owner
+         (Front_auth.promote): the oldest unproven connection is dropped to
+         make room, so a flood of connections that prove nothing does not
+         keep the owner out. A remote address holds at most 32 unproven
+         connections; loopback is not capped (tailscale serve). *)
       let nofile = File_stat.raise_nofile () in
+      let max_connections =
+        max 64 ((nofile - 64) / (3 * List.length sockets))
+      in
       let limits =
         {
           Ws_http.default_limits with
-          max_connections = max 64 ((nofile - 64) / (3 * List.length sockets));
+          max_connections;
           head_timeout = 10.;
           keep_alive_timeout = 15.;
+          reserved = max_connections / 4;
+          max_unproven_per_peer = 32;
         }
       in
       (* SIGTERM: close every terminal socket with 1012, as close_sockets does,
@@ -124,6 +137,7 @@ let () =
           Eio.Fiber.List.iter
             (fun socket ->
               Ws_http.run ~clock ~limits ~body_mode:Reverse_proxy.body_mode
+                ~peer_key:Front_peer.cap_key
                 ~on_error:(fun exn ->
                   prerr_endline ("mesh-web: " ^ Printexc.to_string exn))
                 socket handler)
