@@ -38,5 +38,10 @@ val timeout : float
 val request :
   (module Term_session.PTY) -> clock:_ Eio.Time.clock -> json -> outcome
 
+val exchange :
+  (module Term_session.PTY) -> clock:_ Eio.Time.clock -> json -> json option
+(** [ptyhost.request] itself, unjudged: the decoded reply, [None] for every
+    failure {!request} calls [Unreachable]. *)
+
 val judge : json -> outcome
 (** [server.host]'s judgement of a decoded reply (for the tests). *)

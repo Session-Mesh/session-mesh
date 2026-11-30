@@ -234,6 +234,23 @@ For each request, `mesh-web`:
 
 `server.py` checks every forwarded request again. It trusts no header from the front.
 
+Groups G4 and G7a, the routes the front answers (`G4_routes`, `G7a_routes`, with `Py_request` for
+what aiohttp's handlers read: the query, `float()`):
+
+- agent mail that only reads: `GET /api/agent-mail/@self/peers`, `GET /api/agent-mail/consent` and
+  `GET /api/agent-mail/messages` (`agent_mail`, under the `flock` of `agent-mail.json.lock`). They
+  change no entry: as Python's reads do, they only set an unreadable file aside or upgrade a
+  legacy one. The entries' only writer stays `server.py`: the other mail routes write it in step with its wake
+  dispatcher, prune under its in-process hold or read its in-process wake state, and stay
+  forwarded, as do the Pi wake stream and its acknowledgement;
+- `GET /api/update/notes`, `GET /api/update/image` (`mesh-platform update-image`) and
+  `GET /api/flow/events` (`mesh-history --flow-read`).
+
+`GET /api/sessions` and `POST /api/event` stay forwarded: the event state is in `server.py`'s
+memory, and its wake dispatcher, push notifier and listing read it. The push routes stay forwarded
+too: `webpush.py` guards `push.json` and `vapid.pem` with an in-process lock only, and its notifier
+writes `push.json`; they move with the notifier at the final cutover (one owner per state).
+
 Tests:
 
 - `dune runtest web`.
@@ -242,6 +259,8 @@ Tests:
   - `tests/web-front-differential.test.ts`;
   - `tests/web-front-auth-differential.test.ts`, every route with refused and admitted
     credentials;
+  - `tests/web-front-g4-g7a-differential.test.ts`, the G4 and G7a routes answered by the front
+    and by `server.py` on the same files (vectors in `tests/web-front-g4-g7a-vectors.json`);
   - `tests/web-front-static.test.ts`, every file under `static/`, conditional requests and
     ranges;
   - `tests/web-front-terminal.test.ts`;

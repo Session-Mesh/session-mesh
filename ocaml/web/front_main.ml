@@ -14,6 +14,33 @@ let usage () =
   prerr_endline "usage: mesh-web STATIC_DIR";
   exit 2
 
+(* Groups G4 and G7a: the routes the front answers (G4_routes, G7a_routes). *)
+let native_g4_g7a ~net ~clock ~mgr ~install_dir (config : Front_env.t) =
+  let pty = Term_session.unix_pty ~net config.pty_socket in
+  let mail =
+    Mesh_agent_mail.create
+      {
+        Mesh_agent_mail.file = Filename.concat config.conf_dir "agent-mail.json";
+        now = Unix.gettimeofday;
+        token = Mesh_agent_mail.default_token;
+        (* the front never prunes: these routes only read the mailbox *)
+        offers = (fun () -> None);
+      }
+  in
+  G4_routes.routes
+    {
+      G4_routes.host = (fun body -> Host_request.request pty ~clock body);
+      mail;
+      blocking = (fun f -> Eio_unix.run_in_systhread ~label:"agent-mail" f);
+    }
+  @ G7a_routes.routes
+      (G7a_routes.real_backends ~clock ~mgr ~pty ~getenv:Sys.getenv_opt
+         ~install_dir ~conf_dir:config.conf_dir
+         ~proxy_trust:
+           (if config.trust_proxy then
+              Mesh_server_auth.Origin.Trust_forwarded_host
+            else Mesh_server_auth.Origin.Keep_host_proxies_only))
+
 let run ~native_events () =
   let static =
     match Sys.argv with
@@ -139,6 +166,7 @@ let run ~native_events () =
                  | Host_request.Refused _ | Host_request.Unreachable -> None
                  | Host_request.Refused_not_text ->
                      failwith "a PTY host refusal that is not text"))
+        @ native_g4_g7a ~net ~clock ~mgr ~install_dir config
       in
       let auth =
         match Front_auth.create ~net ~clock ~static ~native config with
