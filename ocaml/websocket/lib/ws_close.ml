@@ -50,6 +50,7 @@ let of_payload p =
   match String.length p with
   | 0 -> Ok No_status
   | 1 -> Error Protocol_error
+  | n when n > 125 -> Error Protocol_error
   | n ->
       let code = String.get_uint16_be p 0 in
       let reason = String.sub p 2 (n - 2) in

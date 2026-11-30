@@ -52,4 +52,12 @@ let () =
           (Http.Request.headers request)
       with
       | Ok key -> Ws_http.websocket ~clock config connection key echo
-      | Error _ -> Ws_http.respond ~status:`Bad_request "WebSocket expected")
+      | Error Unsupported_version ->
+          (* RFC 6455, section 4.4: the version the server supports *)
+          Ws_http.respond
+            ~headers:(Http.Header.of_list [ ("Sec-WebSocket-Version", "13") ])
+            ~status:`Bad_request "WebSocket version 13 expected"
+      | Error
+          ( Not_get | Not_http_1_1 | No_websocket_upgrade
+          | No_connection_upgrade | Invalid_key ) ->
+          Ws_http.respond ~status:`Bad_request "WebSocket expected")

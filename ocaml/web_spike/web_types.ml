@@ -64,9 +64,10 @@ end
 module Geometry = struct
   type t = { rows : int; cols : int }
 
-  (* Python's int(): optional sign, decimal digits (underscores between them
-     are accepted by both). OCaml's own prefixes (0x, 0o, 0b) are refused
-     before int_of_string sees them. Unicode digits and spaces, which Python
+  (* Python's int(): optional sign, decimal digits, single underscores
+     between them (Python refuses two in a row, OCaml would take them).
+     OCaml's own prefixes (0x, 0o, 0b) are refused before int_of_string sees
+     them. Unicode digits and spaces, which Python
      also takes, are a known divergence for shared vectors to settle. *)
   let decimal s =
     let body =
@@ -78,6 +79,12 @@ module Geometry = struct
     && String.for_all (function '0' .. '9' | '_' -> true | _ -> false) body
     && body.[0] <> '_'
     && body.[String.length body - 1] <> '_'
+    &&
+    let rec no_double i =
+      i + 1 >= String.length body
+      || ((body.[i] <> '_' || body.[i + 1] <> '_') && no_double (i + 1))
+    in
+    no_double 0
 
   let param value default =
     match value with

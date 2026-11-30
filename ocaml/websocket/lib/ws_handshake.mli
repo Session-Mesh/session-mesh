@@ -9,10 +9,14 @@
 
     {!check} is the only constructor of a {!Client_key.t}: it returns one only
     for a request that is a valid upgrade; the 101 response is built from that
-    key, so a response cannot be written for a request that was not checked. No
-    extension and no subprotocol is ever accepted: the response names neither,
-    so a client that offered [permessage-deflate] does not get it (section 9.1).
-*)
+    key, so a response cannot be written without some request having been
+    checked. A key proves the form of the upgrade request it came from, and
+    nothing else: it is not bound to that request or its connection (the caller
+    answers each request with the key from its own {!check}), and it says
+    nothing of the Origin or the authentication, which the caller checks where
+    the route needs them. No extension and no subprotocol is ever accepted: the
+    response names neither, so a client that offered [permessage-deflate] does
+    not get it (section 9.1). *)
 
 module Client_key : sig
   type t

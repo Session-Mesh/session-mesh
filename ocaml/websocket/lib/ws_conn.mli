@@ -56,8 +56,11 @@ val receive : t -> (incoming, ending) result
 (** The next data message; pings are answered and pongs consumed inside. *)
 
 val send : t -> Ws_frame.Out.data Ws_frame.Out.t -> (unit, ending) result
-(** Queue one frame. Blocks while the queue is full (backpressure). [Error] once
-    the connection is ending: the frame is not sent. *)
+(** Queue one frame. Blocks while the queue is full (backpressure). [Error] when
+    the connection was already ending at the call: the frame is not sent. When
+    it ends during the call, [Error] does not tell whether the frame was queued,
+    and so sent before the close frame, or not: the caller cannot decide from it
+    to send the frame again. *)
 
 val ending : t -> ending option
 

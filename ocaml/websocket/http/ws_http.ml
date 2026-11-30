@@ -467,38 +467,33 @@ module Body = struct
     limits : limits;
     chunked : bool;
     head_fields : int;  (** field lines in the head, for the trailers' bound *)
-    within : float -> (unit -> unit) -> bool;
-        (** runs within so many seconds: [false] on timeout *)
+    within_deadline : (unit -> unit) -> bool;
+        (** runs until the body's deadline, [body_timeout] after the head:
+            [false] when it passes first *)
     data : Buffer.t;  (** what was read of the body *)
     mutable phase : phase;
     mutable failure : error option;
   }
 
-  (* At most [Cstruct.length buf] bytes of the body; [0] at its end. *)
-  let rec fill t buf =
+  (* Reads the framing up to the next payload byte or the end of the body,
+     without consuming any payload. *)
+  let rec settle t =
     match t.phase with
-    | Done -> 0
+    | Done -> `Done
     | Data 0 ->
         t.phase <- (if t.chunked then Crlf else Done);
-        fill t buf
-    | Data left ->
-        Eio.Buf_read.ensure t.input 1;
-        let view = Eio.Buf_read.peek t.input in
-        let n = min left (min (Cstruct.length view) (Cstruct.length buf)) in
-        Cstruct.blit view 0 buf 0 n;
-        Eio.Buf_read.consume t.input n;
-        t.phase <- Data (left - n);
-        n
+        settle t
+    | Data left -> `Data left
     | Size ->
         (match chunk_size (crlf_line t.input ~max:t.limits.max_field) with
         | 0 -> t.phase <- Trailers 0
         | n -> t.phase <- Data n);
-        fill t buf
+        settle t
     | Crlf ->
         (* a line of at most 0 bytes: anything but CRLF is [Bad_body] *)
         let (_ : string) = crlf_line t.input ~max:0 in
         t.phase <- Size;
-        fill t buf
+        settle t
     | Trailers n -> (
         (* a trailer line is at most [max_field] bytes, and the head's and
            the trailers' fields at most [max_headers]: within aiohttp's
@@ -506,7 +501,7 @@ module Body = struct
         let line = crlf_line t.input ~max:t.limits.max_field in
         if line = "" then (
           t.phase <- Done;
-          fill t buf)
+          settle t)
         else if t.head_fields + n + 1 > t.limits.max_headers then raise Bad_body
         else
           let get = String.get line in
@@ -516,11 +511,26 @@ module Body = struct
                    (List.exists (name_is get ~from:0 ~colon) forbidden_trailers)
             ->
               t.phase <- Trailers (n + 1);
-              fill t buf
+              settle t
           | Some _ | None -> raise Bad_body)
 
+  (* At most [Cstruct.length buf] bytes of the body; [0] only at its end, so
+     [buf] is never empty. *)
+  let fill t buf =
+    if Cstruct.length buf = 0 then invalid_arg "Ws_http.Body.fill";
+    match settle t with
+    | `Done -> 0
+    | `Data left ->
+        Eio.Buf_read.ensure t.input 1;
+        let view = Eio.Buf_read.peek t.input in
+        let n = min left (min (Cstruct.length view) (Cstruct.length buf)) in
+        Cstruct.blit view 0 buf 0 n;
+        Eio.Buf_read.consume t.input n;
+        t.phase <- Data (left - n);
+        n
+
   (* Reads into [data] until the end of the body or more than [max] bytes,
-     within [body_timeout]. *)
+     before the body's deadline. *)
   let load t ~max =
     let buf = Cstruct.create 65536 in
     let rec loop () =
@@ -534,12 +544,17 @@ module Body = struct
             Buffer.add_string t.data (Cstruct.to_string ~len:n buf);
             loop ()
     in
-    match t.within t.limits.body_timeout loop with
-    | true -> if t.phase = Done then Ok () else Error `Too_large
-    | false -> Error `Incomplete
-    | exception (Bad_body | Eio.Buf_read.Buffer_limit_exceeded) ->
-        Error `Malformed
-    | exception End_of_file -> Error `Incomplete
+    let result () = if t.phase = Done then Ok () else Error `Too_large in
+    (* nothing left to read: no deadline, a handler may read a body that was
+       complete before it ran whenever it likes *)
+    if t.phase = Done || Buffer.length t.data > max then result ()
+    else
+      match t.within_deadline loop with
+      | true -> result ()
+      | false -> Error `Incomplete
+      | exception (Bad_body | Eio.Buf_read.Buffer_limit_exceeded) ->
+          Error `Malformed
+      | exception End_of_file -> Error `Incomplete
 
   let read ?max t =
     let max = Option.value max ~default:t.limits.max_body in
@@ -556,15 +571,18 @@ module Body = struct
     (match result with Error e -> t.failure <- Some e | Ok _ -> ());
     result
 
-  (* Reads and discards the rest, at most [max_drain] bytes: [true] when the
-     body ended where its framing says. *)
+  (* Reads and discards the rest, at most [max_drain] bytes of payload (its
+     framing is read past the bound, to find the end): [true] when the body
+     ended where its framing says. *)
   let drain t =
     let buf = Cstruct.create 4096 in
-    let rec loop total =
-      total <= t.limits.max_drain
-      && match fill t buf with 0 -> true | n -> loop (total + n)
+    let rec loop left =
+      match settle t with
+      | `Done -> true
+      | `Data _ when left = 0 -> false
+      | `Data _ -> loop (left - fill t (Cstruct.sub buf 0 (min 4096 left)))
     in
-    try loop 0 with Bad_body | End_of_file -> false
+    try loop t.limits.max_drain with Bad_body | End_of_file -> false
 end
 
 (* ------------------------------------------------------------ connection *)
@@ -579,13 +597,36 @@ type response_action =
 let respond ?(headers = Http.Header.init ()) ~status body : response_action =
   `Response (Http.Response.make ~status ~headers (), body)
 
-(* cohttp-eio's [respond_string]: the length, and [connection] from the
-   request unless the handler set it; no body in the answer to HEAD. *)
+(* A [close] token in a [Connection] field, in any case. *)
+let says_close headers =
+  List.exists
+    (fun v ->
+      List.exists
+        (fun token -> String.lowercase_ascii (String.trim token) = "close")
+        (String.split_on_char ',' v))
+    (Http.Header.get_multi headers "connection")
+
+(* aiohttp's [should_remove_content_length] and [must_be_empty_body]: no
+   length and no body for 1xx, 204 and 304. *)
+let without_body status =
+  let code = Http.Status.to_int status in
+  (code >= 100 && code < 200) || code = 204 || code = 304
+
+(* cohttp-eio's [respond_string]: the length (no [Transfer-Encoding]: the
+   string is the whole body), and [connection] from the request unless the
+   handler set it; no body in the answer to HEAD, nor length or body for the
+   statuses of [without_body]. Returns whether the connection may carry
+   another request: neither the request nor the response closes it. *)
 let write_response request (response : Http.Response.t) body output =
-  let headers = Http.Response.headers response in
+  let status = Http.Response.status response in
   let headers =
-    Http.Header.replace headers "content-length"
-      (string_of_int (String.length body))
+    Http.Header.remove (Http.Response.headers response) "transfer-encoding"
+  in
+  let headers =
+    if without_body status then Http.Header.remove headers "content-length"
+    else
+      Http.Header.replace headers "content-length"
+        (string_of_int (String.length body))
   in
   let headers =
     match Http.Header.get headers "connection" with
@@ -597,11 +638,12 @@ let write_response request (response : Http.Response.t) body output =
   Response_io.write_header
     (Http.Response.make
        ~version:(Http.Response.version response)
-       ~status:(Http.Response.status response)
-       ~headers ())
+       ~status ~headers ())
     output;
-  if Http.Request.meth request <> `HEAD then Eio.Buf_write.string output body;
-  Eio.Buf_write.flush output
+  if Http.Request.meth request <> `HEAD && not (without_body status) then
+    Eio.Buf_write.string output body;
+  Eio.Buf_write.flush output;
+  Http.Request.is_keep_alive request && not (says_close headers)
 
 let bad_request output =
   Eio.Buf_write.string output
@@ -626,8 +668,11 @@ let serve_connection ~clock ~limits connection conn input output handler =
     | Ok r -> r
     | Error `Timeout -> `Timeout
   in
-  let within seconds f =
-    match Eio.Time.with_timeout clock seconds (fun () -> Ok (f ())) with
+  let until deadline f =
+    let left = deadline -. Eio.Time.now clock in
+    left > 0.
+    &&
+    match Eio.Time.with_timeout clock left (fun () -> Ok (f ())) with
     | Ok () -> true
     | Error `Timeout -> false
   in
@@ -660,13 +705,14 @@ let serve_connection ~clock ~limits connection conn input output handler =
                 with
                 | None -> bad_request output
                 | Some framing -> (
+                    let deadline = Eio.Time.now clock +. limits.body_timeout in
                     let body =
                       {
                         Body.input;
                         limits;
                         chunked = framing = Chunked;
                         head_fields = st.lines - 1;
-                        within;
+                        within_deadline = until deadline;
                         data = Buffer.create 0;
                         phase =
                           (match framing with
@@ -679,10 +725,12 @@ let serve_connection ~clock ~limits connection conn input output handler =
                     (* a response, then the rest of the body skipped and the
                        next request, unless the connection ends *)
                     let answer response text =
-                      write_response request response text output;
+                      let keep_alive =
+                        write_response request response text output
+                      in
                       if
                         (not (Connection.dropped connection))
-                        && Http.Request.is_keep_alive request
+                        && keep_alive
                         && timed limits.linger_timeout (fun () ->
                                if Body.drain body then `Drained
                                else `Not_drained)
@@ -714,6 +762,11 @@ let serve_connection ~clock ~limits connection conn input output handler =
                             | Some `Too_large, _ ->
                                 status `Request_entity_too_large
                                   "Request Entity Too Large"
+                            | None, `Expert _ when body.phase <> Done ->
+                                (* the new protocol's bytes start after the
+                                   request: an upgrade with body bytes still
+                                   unread would read them as its own *)
+                                bad_request output
                             | None, `Expert (response, k) ->
                                 (* an upgrade: the connection is the
                                    handler's, and never read for another

@@ -33,7 +33,12 @@ type assembling = { kind : data_kind; buf : Buffer.t; mutable utf8 : Ws_utf8.t }
 
 type target =
   | To_message of { fin : bool }  (** a data frame, into [message] *)
-  | To_control of { kind : control_kind; buf : Buffer.t }
+  | To_control of {
+      kind : control_kind;
+      buf : Buffer.t;
+      mutable reason : Ws_utf8.t;
+          (** a close frame's reason checked so far, after the code *)
+    }
 
 type phase =
   | Header of Buffer.t  (** bytes of the header read so far, at most 14 *)
@@ -95,11 +100,14 @@ let declared_length h =
       if n < 126 then raise (Refuse Protocol_error);
       n
   | 127 ->
-      (* An unsigned 64-bit length. OCaml's int has 63 bits, so a length of
-         2^62 or more (one of the two top bits set) would wrap: it is larger
-         than any message bound, so 1009, as aiohttp answers (it does not
-         refuse the top bit). Below 2^62 the value is exact. *)
-      if Char.code (Buffer.nth h 2) land 0xc0 <> 0 then
+      (* A 64-bit length whose most significant bit must be 0 (section 5.2):
+         with it set, the frame is malformed, 1002 (aiohttp answers 1009).
+         OCaml's int has 63 bits, so a length of 2^62 or more would wrap: it
+         is larger than any message bound, so 1009, as aiohttp answers. Below
+         2^62 the value is exact. *)
+      if Char.code (Buffer.nth h 2) land 0x80 <> 0 then
+        raise (Refuse Protocol_error);
+      if Char.code (Buffer.nth h 2) land 0x40 <> 0 then
         raise (Refuse Message_too_big);
       let n = ref 0 in
       for i = 2 to 9 do
@@ -120,7 +128,8 @@ let start_payload d h =
   let mask = Buffer.sub h (Buffer.length h - 4) 4 in
   let target =
     match kind with
-    | Control kind -> To_control { kind; buf = Buffer.create len }
+    | Control kind ->
+        To_control { kind; buf = Buffer.create len; reason = Ws_utf8.start }
     | Data _ | Continuation ->
         if len > d.max_message - buffered d then raise (Refuse Message_too_big);
         (match kind with
@@ -149,7 +158,7 @@ let finish_control kind payload =
 (* The current frame's payload is complete. *)
 let finish_frame d target out =
   match target with
-  | To_control { kind; buf } ->
+  | To_control { kind; buf; _ } ->
       Message (finish_control kind (Buffer.contents buf)) :: out
   | To_message { fin = false } -> out
   | To_message { fin = true } -> (
@@ -175,7 +184,28 @@ let unmask_into buf mask ~index s ~off ~len =
 
 let take_payload d target mask ~index s ~off ~len =
   match target with
-  | To_control { buf; _ } -> unmask_into buf mask ~index s ~off ~len
+  | To_control c -> (
+      let start = Buffer.length c.buf in
+      unmask_into c.buf mask ~index s ~off ~len;
+      match c.kind with
+      | Ping_kind | Pong_kind -> ()
+      | Close_kind -> (
+          (* the code as soon as its two bytes are in, then the reason byte
+             by byte; [finish_control] checks the whole payload again *)
+          let now = Buffer.length c.buf in
+          (if start < 2 && now >= 2 then
+             match Ws_close.of_payload (Buffer.sub c.buf 0 2) with
+             | Error code -> raise (Refuse code)
+             | Ok _ -> ());
+          let from = max start 2 in
+          if now > from then
+            match
+              Ws_utf8.feed c.reason
+                (Buffer.sub c.buf from (now - from))
+                ~off:0 ~len:(now - from)
+            with
+            | Ok st -> c.reason <- st
+            | Error `Invalid -> raise (Refuse Invalid_payload)))
   | To_message _ -> (
       match d.message with
       | None -> assert false

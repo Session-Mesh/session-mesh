@@ -37,6 +37,7 @@ type received =
 
 val of_payload : string -> (received, t) result
 (** {post [Error Protocol_error] for a payload of one byte or a code that may
-    not be sent (below 1000, 1004..1006, 1015..2999, 5000 and above);
-    [Error Invalid_payload] for a reason that is not UTF-8.} The payload of a
-    control frame is at most 125 bytes, checked by the frame reader. *)
+    not be sent (below 1000, 1004..1006, 1015..2999, 5000 and above), or a
+    payload of more than 125 bytes (the bound of a control frame, which the
+    frame reader also checks from the header); [Error Invalid_payload] for a
+    reason that is not UTF-8.} *)

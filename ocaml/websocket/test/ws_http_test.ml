@@ -20,6 +20,7 @@ type env = {
   port : int;  (** the default limits, but [max_drain] *)
   short_port : int;  (** short timeouts *)
   capped_port : int;  (** short timeouts, one connection at a time *)
+  slow_body_port : int;  (** short timeouts, but a body_timeout of 2 s *)
 }
 
 module Body_api = Ws_http.Body
@@ -31,12 +32,38 @@ let starts_with prefix s =
   String.length s >= String.length prefix
   && String.sub s 0 (String.length prefix) = prefix
 
-(* [/read...] reads the body; [/drop...] drops its connection; any other
-   path ignores the body, like most of the web server's handlers. *)
+(* The [/upgrade] connections the server handed to the handler's function. *)
+let upgraded = ref []
+
+(* [/read...] reads the body; [/drop...] drops its connection; [/upgrade]
+   answers with a 101 and takes the connection; [/te], [/nocontent],
+   [/notmodified] and [/close...] set a header or the status of their
+   response; any other path ignores the
+   body, like most of the web server's handlers. *)
 let handler connection _conn request body =
   let path = Http.Request.resource request in
   invoked := path :: !invoked;
-  if starts_with "/read" path then
+  let with_header name value =
+    Ws_http.respond
+      ~headers:(Http.Header.of_list [ (name, value) ])
+      ~status:`OK
+      ("path=" ^ path ^ "\n")
+  in
+  if path = "/upgrade" then
+    `Expert
+      ( Http.Response.make ~status:`Switching_protocols (),
+        fun _input output ->
+          upgraded := path :: !upgraded;
+          Eio.Buf_write.string output "upgraded\n";
+          Eio.Buf_write.flush output )
+  else if path = "/te" then with_header "Transfer-Encoding" "chunked"
+  else if path = "/nocontent" then
+    Ws_http.respond ~status:`No_content "not sent"
+  else if path = "/notmodified" then
+    Ws_http.respond ~status:`Not_modified "not sent"
+  else if path = "/close" then with_header "Connection" "Close"
+  else if path = "/closelist" then with_header "Connection" "x, close"
+  else if starts_with "/read" path then
     let max =
       if starts_with "/readbig" path then Some 1_000_000
       else if starts_with "/readsmall" path then Some 10
@@ -125,7 +152,7 @@ let parse out ended =
 
 (* Everything the server writes until it ends the connection or stays
    silent for [quiet] seconds. *)
-let read_all env flow ~quiet =
+let read_raw env flow ~quiet =
   let buf = Buffer.create 1024 and chunk = Cstruct.create 65536 in
   let rec loop () =
     match
@@ -140,16 +167,25 @@ let read_all env flow ~quiet =
     | exception Eio.Io (Eio.Net.E (Connection_reset _), _) -> true
   in
   let ended = loop () in
-  parse (Buffer.contents buf) ended
+  (Buffer.contents buf, ended)
 
-let exchange ?(port = fun env -> env.port) ?(quiet = 0.3) env bytes =
+let read_all env flow ~quiet =
+  let out, ended = read_raw env flow ~quiet in
+  parse out ended
+
+(* The bytes the server wrote, and whether it ended the connection. *)
+let exchange_raw ?(port = fun env -> env.port) ?(quiet = 0.3) env bytes =
   Eio.Switch.run @@ fun sw ->
   let flow =
     Eio.Net.connect ~sw env.net (`Tcp (Eio.Net.Ipaddr.V4.loopback, port env))
   in
   (* a server that refused early may have closed before all is sent *)
   (try Eio.Flow.copy_string bytes flow with Eio.Io _ -> ());
-  read_all env flow ~quiet
+  read_raw env flow ~quiet
+
+let exchange ?port ?quiet env bytes =
+  let out, ended = exchange_raw ?port ?quiet env bytes in
+  parse out ended
 
 let on_short env = env.short_port
 
@@ -274,7 +310,9 @@ let body_refusals =
 let test_body_refused env () =
   List.iter
     (fun (label, bytes) ->
-      check outcome label refused (exchange env (bytes ^ third)))
+      invoked := [];
+      check outcome label refused (exchange env (bytes ^ third));
+      check Alcotest.(list string) (label ^ ": handler calls") [] !invoked)
     body_refusals
 
 (* ---------------------------------------------------------------- bounds *)
@@ -684,6 +722,133 @@ let test_body_read_errors env () =
           (Printf.sprintf "7d0\r\n%s\r\nzz\r\n" (String.make 2000 'x'))
        ^ next))
 
+(* A chunked body malformed beyond max_body, ignored by the handler: its
+   response is sent, then the skipping of the rest finds the error and ends
+   the connection ([/next] is never read). *)
+let test_malformed_after_prefetch env () =
+  invoked := [];
+  check outcome "malformed after max_body, body ignored"
+    { (served [ "/first" ]) with ended = true }
+    (exchange env ~port:on_short ~quiet:2.0
+       (post [ chunked ]
+          (Printf.sprintf "7d0\r\n%s\r\nzz\r\n" (String.make 2000 'x'))
+       ^ next));
+  check Alcotest.(list string) "handler calls" [ "/first" ] !invoked
+
+(* One deadline for the body, body_timeout (2 s here) after its head: a
+   handler that reads beyond max_body gets what is left of it, not a new
+   body_timeout. The prefetch ends at 1.2 s, the rest comes at 2.6 s. *)
+let test_body_deadline env () =
+  let o, dt =
+    elapsed env (fun () ->
+        Eio.Switch.run @@ fun sw ->
+        let flow =
+          Eio.Net.connect ~sw env.net
+            (`Tcp (Eio.Net.Ipaddr.V4.loopback, env.slow_body_port))
+        in
+        let send s = try Eio.Flow.copy_string s flow with Eio.Io _ -> () in
+        send
+          (read_post ~path:"/readbig"
+             [ "Content-Length: 5000\r\n" ]
+             (String.make 1000 'x'));
+        Eio.Time.sleep env.clock 1.2;
+        send (String.make 100 'x');
+        Eio.Time.sleep env.clock 1.4;
+        send (String.make 3900 'x' ^ next);
+        read_all env flow ~quiet:1.5)
+  in
+  expect_ended_within env "body after its deadline" 3.5 (o, dt);
+  check Alcotest.(list int) "no response" [] o.statuses
+
+(* RFC 9110, section 7.8: the WebSocket bytes follow the request, so the 101
+   is written only once the request's body has been read to its end. A body
+   left unread (beyond max_body here) gets 400 and the end of the connection,
+   and the upgraded connection is never run. *)
+let test_upgrade_framing env () =
+  let upgrade ?(meth = "GET") headers body =
+    meth ^ " /upgrade HTTP/1.1\r\nHost: x\r\n" ^ String.concat "" headers
+    ^ "\r\n" ^ body
+  in
+  let switched = { statuses = [ 101 ]; paths = []; ended = true } in
+  let case label expected expected_upgraded bytes =
+    upgraded := [];
+    check outcome label expected (exchange env ~port:on_short ~quiet:1.0 bytes);
+    check
+      Alcotest.(list string)
+      (label ^ ": upgraded") expected_upgraded !upgraded
+  in
+  case "no body" switched [ "/upgrade" ] (upgrade [] "");
+  case "body read before the handler" switched [ "/upgrade" ]
+    (upgrade ~meth:"POST" [ "Content-Length: 10\r\n" ] (String.make 10 'x'));
+  case "chunked body read before the handler" switched [ "/upgrade" ]
+    (upgrade ~meth:"POST" [ chunked ] "a\r\n0123456789\r\n0\r\n\r\n");
+  case "body beyond max_body" refused []
+    (upgrade ~meth:"POST" [ "Content-Length: 5000\r\n" ] (String.make 5000 'x'));
+  case "chunked body beyond max_body" refused []
+    (upgrade ~meth:"POST" [ chunked ]
+       (Printf.sprintf "7d0\r\n%s\r\n0\r\n\r\n" (String.make 2000 'x')))
+
+let contains out s =
+  let n = String.length out and p = String.length s in
+  let rec go i = i + p <= n && (String.sub out i p = s || go (i + 1)) in
+  go 0
+
+(* The first response of [out]: up to the second status line. *)
+let first_response out =
+  let rec go i =
+    if i + 9 > String.length out then out
+    else if String.sub out i 9 = "HTTP/1.1 " then String.sub out 0 i
+    else go (i + 1)
+  in
+  go 1
+
+let has_field out name = contains (String.lowercase_ascii out) ("\n" ^ name)
+
+(* A [`Response] is framed by its length alone: a [Transfer-Encoding] the
+   handler set is not sent with it; a 204 has neither a length nor a body
+   (as aiohttp's [should_remove_content_length] and [must_be_empty_body]). *)
+let test_response_framing env () =
+  (* every case is run; the failure lists all those that differ *)
+  let wrong = ref [] in
+  let expect label ok = if not ok then wrong := label :: !wrong in
+  let out, _ = exchange_raw env (get ~target:"/te" "" ^ next) in
+  expect "Transfer-Encoding not sent" (not (has_field out "transfer-encoding:"));
+  expect "after a handler's Transfer-Encoding"
+    (parse out false = served [ "/te"; "/next" ]);
+  List.iter
+    (fun (target, status) ->
+      let out, _ = exchange_raw env (get ~target "" ^ next) in
+      let first = first_response out in
+      let label what = Printf.sprintf "%d %s" status what in
+      expect
+        (label "without content-length")
+        (not (has_field first "content-length:"));
+      expect
+        (label "without transfer-encoding")
+        (not (has_field first "transfer-encoding:"));
+      expect (label "without a body") (not (contains first "not sent"));
+      expect
+        (label "then the next request")
+        (parse out false
+        = { statuses = [ status; 200 ]; paths = [ "/next" ]; ended = false }))
+    [ ("/nocontent", 204); ("/notmodified", 304) ];
+  if !wrong <> [] then
+    Alcotest.failf "response framing:\n  %s"
+      (String.concat "\n  " (List.rev !wrong))
+
+(* A response with [Connection: close] ends the connection: the request
+   pipelined after it is never handed to the handler. *)
+let test_response_close env () =
+  check_all "Connection: close in the response"
+    [ ("/close", "/close"); ("/closelist", "/closelist") ]
+    { statuses = [ 200 ]; paths = [ "the target" ]; ended = true }
+    (fun target ->
+      invoked := [];
+      let o = exchange env ~quiet:2.0 (get ~target "" ^ next) in
+      if o = { (served [ target ]) with ended = true } && !invoked = [ target ]
+      then { o with paths = [ "the target" ] }
+      else o)
+
 (* ----------------------------------------------------------- connection *)
 
 (* A handler that drops its connection: [/next], already buffered, is never
@@ -833,7 +998,10 @@ let () =
   let port = serve ~sw ~net ~clock generous in
   let short_port = serve ~sw ~net ~clock short in
   let capped_port = serve ~sw ~net ~clock { short with max_connections = 1 } in
-  let env = { net; clock; port; short_port; capped_port } in
+  let slow_body_port =
+    serve ~sw ~net ~clock { short with body_timeout = 2.0 }
+  in
+  let env = { net; clock; port; short_port; capped_port; slow_body_port } in
   let case name f = Alcotest.test_case name `Quick (f env) in
   Alcotest.run "ws_http"
     [
@@ -857,6 +1025,14 @@ let () =
           case "timeout" test_body_timeout;
           case "read beyond max_body" test_body_read_beyond;
           case "read errors" test_body_read_errors;
+          case "malformed after max_body" test_malformed_after_prefetch;
+          case "one deadline" test_body_deadline;
+        ] );
+      ( "response",
+        [
+          case "upgrade after the body" test_upgrade_framing;
+          case "framing" test_response_framing;
+          case "Connection: close" test_response_close;
         ] );
       ( "connection",
         [
