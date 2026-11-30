@@ -8,6 +8,7 @@
 // received; every message the browser received, in order (text compared as JSON values); every
 // frame the host received after the attachment; the close code. Divergences that refuse where
 // Python accepts are listed in ocaml/README.md ("Libraries: websocket") and kept out of the scenarios.
+// The same scenarios run against the front server, mesh-web, which serves /ws/<name> itself.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {spawn, type ChildProcess} from 'node:child_process';
@@ -16,7 +17,7 @@ import net from 'node:net';
 import path from 'node:path';
 import {test} from 'node:test';
 import {encode} from './ptyhost-wire-lib.ts';
-import {REPO, freePort, removeScratch, runServer, scratchHome, stopServer} from './mesh-server-lib.ts';
+import {REPO, freePort, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 
 const RELAY = nativeProbe('MESH_TERM_RELAY_CMD');
@@ -386,8 +387,11 @@ const scenarios: Scenario[] = [
 
 // ------------------------------------------------------------------ the run
 
-test('ws_term and its OCaml port agree on every scenario', {timeout: 600_000}, async () => {
-  const where = await scratchHome('ws-differential-');
+type Started = {child: ChildProcess; port: number};
+
+/** Every scenario against server.py and against an OCaml server `start` runs with the same token, host and config. */
+async function differential(prefix: string, start: (where: Scratch, sock: string) => Promise<Started>): Promise<void> {
+  const where = await scratchHome(prefix);
   const sock = path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock');
   const {host, server} = await startHost(sock);
   let python: ChildProcess | undefined;
@@ -397,17 +401,12 @@ test('ws_term and its OCaml port agree on every scenario', {timeout: 600_000}, a
     python = started.child;
     assert.equal(started.result.listened, true, started.result.output);
     const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
-    const port = await freePort();
-    ocaml = spawn(RELAY, [String(port), path.join(where.confDir, 'token'), sock], {stdio: ['ignore', 'pipe', 'pipe']});
-    let relayOutput = '';
-    ocaml.stdout!.on('data', c => { relayOutput += c; });
-    ocaml.stderr!.on('data', c => { relayOutput += c; });
-    for (let i = 0; i < 200 && !relayOutput.includes('listening'); i += 1) await sleep(20);
-    assert.ok(relayOutput.includes('listening'), relayOutput);
+    const other = await start(where, sock);
+    ocaml = other.child;
     const failures: string[] = [];
     for (const s of scenarios) {
       const expected = await observe(where.port, token, host, s);
-      const actual = await observe(port, token, host, s);
+      const actual = await observe(other.port, token, host, s);
       try { assert.deepEqual(actual, expected); }
       catch { failures.push(`${s.name}:\n  python ${JSON.stringify(expected)}\n  ocaml  ${JSON.stringify(actual)}`); }
     }
@@ -419,4 +418,39 @@ test('ws_term and its OCaml port agree on every scenario', {timeout: 600_000}, a
     await new Promise<void>(resolve => server.close(() => resolve()));
     removeScratch(where.scratch);
   }
+}
+
+async function waitFor(child: ChildProcess, marker: string): Promise<void> {
+  let output = '';
+  child.stdout!.on('data', c => { output += c; });
+  child.stderr!.on('data', c => { output += c; });
+  for (let i = 0; i < 200 && !output.includes(marker); i += 1) await sleep(20);
+  assert.ok(output.includes(marker), output);
+}
+
+test('ws_term and its OCaml port agree on every scenario', {timeout: 600_000}, async () => {
+  await differential('ws-differential-', async (where, sock) => {
+    const port = await freePort();
+    const child = spawn(RELAY, [String(port), path.join(where.confDir, 'token'), sock], {stdio: ['ignore', 'pipe', 'pipe']});
+    await waitFor(child, 'listening');
+    return {child, port};
+  });
+});
+
+// The front server: the same scenarios through mesh-web's own /ws/<name> (its admission, then the
+// websocket libraries), with no server.py behind it: the terminal socket never reaches the backend.
+const MESH_WEB = process.env.MESH_WEB_CMD || path.join(REPO, 'ocaml/_build/default/web/mesh_web_main.exe');
+
+test('ws_term and mesh-web agree on every scenario', {timeout: 600_000}, async t => {
+  if (!fs.existsSync(MESH_WEB)) {
+    t.skip(`${MESH_WEB} is not built (dune build ./web/mesh_web_main.exe in ocaml/)`);
+    return;
+  }
+  await differential('ws-front-differential-', async where => {
+    const port = await freePort();
+    const child = spawn(MESH_WEB, [path.join(REPO, 'static')], {env: {...where.env, MESH_PORT: String(port)},
+      stdio: ['ignore', 'pipe', 'pipe']});
+    await waitFor(child, 'mesh-web on');
+    return {child, port};
+  });
 });

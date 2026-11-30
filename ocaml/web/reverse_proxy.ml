@@ -354,7 +354,7 @@ let pump body backend framing =
 
 type pumped = Sent | Backend_stopped_reading | Client_body_broken
 
-let exchange ~net ~clock ~backend ~connection ~request ~body (breq : backend_request)
+let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body (breq : backend_request)
     input output =
   Eio.Switch.run @@ fun sw ->
   match
@@ -390,8 +390,10 @@ let exchange ~net ~clock ~backend ~connection ~request ~body (breq : backend_req
             | exception Backend_failed -> `Answer (bad_gateway ~request output)
             | exception Eio.Io _ -> `Answer (bad_gateway ~request output)
             | head when head.status = 101 && breq.upgrade ->
+                on_status head.status;
                 `Upgrade head
             | head -> (
+                on_status head.status;
                 match relay_response ~request br output head with
                 | ending -> `Answer ending
                 | exception (Backend_failed | Eio.Io _) -> `Client_gone)
@@ -410,12 +412,12 @@ let exchange ~net ~clock ~backend ~connection ~request ~body (breq : backend_req
               Ws_http.Connection.drop connection;
               `Close))
 
-let forward ~net ~clock ~backend ~pass connection request body :
+let forward ?(on_status = ignore) ~net ~clock ~backend ~pass connection request body :
     Ws_http.response_action =
   match backend_head ~peer:(Front_auth.peer pass) request with
   | None -> Ws_http.respond ~status:`Bad_request "400: Bad Request"
   | Some breq ->
       `Stream
         (fun input output ->
-          exchange ~net ~clock ~backend ~connection ~request ~body breq input
+          exchange ~on_status ~net ~clock ~backend ~connection ~request ~body breq input
             output)

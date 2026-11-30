@@ -11,14 +11,31 @@ type t = {
   static : Static_policy.root;
   config : Auth.config;
   owner : Legacy_owner.t;
-  table : unit Dispatch.table;
+  table : action Dispatch.table;
   list_sessions :
     unit -> (Session_token.Listed_session.t list, [ `Unavailable ]) result;
 }
 
-type pass = { peer : Front_peer.t }
+and action =
+  | Forward
+  | Forward_then_revoke_sockets
+  | Terminal of Auth.owner Auth.request
+
+type pass = { peer : Front_peer.t; action : action }
 
 let peer p = p.peer
+let action p = p.action
+let proxy_trust t = t.config.proxy_trust
+
+module Owner_admission = struct
+  type nonrec credential = { auth : t; request : Auth.owner Auth.request }
+  type proof = unit
+
+  let recheck { auth; request } =
+    match Legacy_owner.prove auth.owner (Auth.view request) with
+    | Some _ -> Ok ()
+    | None -> Error `Revoked
+end
 
 (* ptyhost.REQUEST_TIMEOUT *)
 let list_timeout = 5.
@@ -89,11 +106,22 @@ let create ~net ~clock ~static (env : Front_env.t) =
       ~warn:(fun m -> prerr_endline ("mesh-web: " ^ m))
       (Filename.concat env.conf_dir Mesh_generation.file_name)
   in
+  let own =
+    [
+      Route.id Route_registry.get_ws_name;
+      Route.id Route_registry.post_api_logout_all;
+    ]
+  in
   let* table =
     Dispatch.table
-      (List.map
-         (fun (Route.Route route) -> Dispatch.Bind (route, fun _ -> ()))
-         Route_registry.all)
+      (Dispatch.Bind (Route_registry.get_ws_name, fun r -> Terminal r)
+      :: Dispatch.Bind
+           (Route_registry.post_api_logout_all, fun _ -> Forward_then_revoke_sockets)
+      :: List.filter_map
+           (fun (Route.Route route) ->
+             if List.mem (Route.id route) own then None
+             else Some (Dispatch.Bind (route, fun _ -> Forward)))
+           Route_registry.all)
     |> Result.map_error (fun _ -> "the route table does not bind every route")
   in
   Ok
@@ -149,8 +177,8 @@ let admit t ~peer request =
     Admit.decide t.config t.owner ~list_sessions:t.list_sessions view
     |> Result.map_error refuse
   in
-  let* () = Dispatch.dispatch t.table admitted |> Result.map_error refuse in
-  Ok { peer }
+  let* action = Dispatch.dispatch t.table admitted |> Result.map_error refuse in
+  Ok { peer; action }
 
 let host_unreachable =
   "ptyhost is not responding (systemctl --user start session-mesh-pty)"
