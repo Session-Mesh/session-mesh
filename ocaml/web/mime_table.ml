@@ -9,8 +9,10 @@
    (web_fileresponse.CONTENT_TYPES: Python 3.14's built-in defaults, its
    encodings map emptied, application/gzip, x-brotli, x-bzip2, x-compress and
    x-xz added), extension to type. Generated from Python 3.14.9 and
-   aiohttp 3.14; tests/web-front-static.test.ts compares every file under
-   static/ with the real server. *)
+   aiohttp 3.14. Older interpreters lack some of these types (.ttf and .woff2
+   before 3.14, .md and text/javascript before 3.12): server.py registers the
+   ones static/ uses (STATIC_TYPES), so tests/web-front-static.test.ts compares
+   every file under static/ with the real server on any of them. *)
 
 let types =
   [
