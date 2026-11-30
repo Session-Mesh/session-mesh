@@ -1,0 +1,10 @@
+; Web Push (RFC 8030) for the owner's browsers: payload encryption (RFC 8291,
+; aes128gcm), VAPID (RFC 8292), the subscription records of push.json and the
+; send loop over an HTTP transport argument. A library only: no server wiring,
+; no clock and no randomness of its own (both are arguments). Port of
+; webpush.py; that module is removed at the G7a cutover (ocaml/README.md,
+; "Library: webpush").
+
+(library
+ (name mesh_webpush)
+ (libraries mesh_py_json mesh_jsonl yojson digestif mirage-crypto mirage-crypto-ec base64 unix))

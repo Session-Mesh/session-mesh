@@ -39,6 +39,9 @@
   digestif
   ; Constant-time comparison of credentials (server_auth).
   eqaf
+  ; Web Push (webpush/): AES-GCM and P-256 ECDH/ECDSA.
+  mirage-crypto
+  mirage-crypto-ec
   base64
   cstruct
   yojson

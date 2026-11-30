@@ -19,6 +19,8 @@ depends: [
   "uri"
   "digestif"
   "eqaf"
+  "mirage-crypto"
+  "mirage-crypto-ec"
   "base64"
   "cstruct"
   "yojson"

@@ -1,0 +1,9 @@
+; Differential tests: the vectors of vectors/ are produced by discover.py
+; (tests/discover-vectors.test.ts regenerates and compares them), plus the
+; PTY-host source over a test double.
+
+(test
+ (name test_discover)
+ (libraries mesh_discover alcotest yojson)
+ (deps
+  (glob_files vectors/*.json)))

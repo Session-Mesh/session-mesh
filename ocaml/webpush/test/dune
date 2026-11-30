@@ -1,0 +1,8 @@
+; Differential tests: vectors/webpush.json is produced by webpush.py
+; (tests/webpush-vectors.test.ts regenerates and compares it). Deterministic.
+
+(test
+ (name test_webpush)
+ (libraries mesh_webpush unix alcotest yojson mirage-crypto-ec digestif)
+ (deps
+  (glob_files vectors/*.json)))

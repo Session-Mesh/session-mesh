@@ -314,6 +314,62 @@ protocol-profile diagnostic: it describes the three wire profiles the server sup
 outputs each receives. It is not derived from a client-provided name or version, grants no
 capability, and exposes no board or session identity.
 
+## Libraries: webpush, session_state and discover (G7a)
+
+Three libraries (`webpush/`, `session_state/`, `discover/`, plus `py_json/`, Python's `json.dumps`) port the pure cores
+of `webpush.py`, of two state machines of `server.py` and of `discover.py` ahead of the OCaml front server, so that
+the cutover of the group "session state and notifications" (`/api/sessions`, `/api/event`, `/api/flow/events`,
+`/api/push/*`) only has to wire them. None does I/O except `Webpush.Files` (two files, atomic write, mode 0600); time
+and randomness are arguments; no module keeps global state. Python removed at: the G7a cutover (`webpush.py`, the
+two state machines of `server.py` and `discover.py`, with their tests).
+
+| Library, module | Python | What it holds |
+|---|---|---|
+| `mesh_webpush`, `Webpush` | `webpush.py` | RFC 8291 encryption (`Encrypt`, padding buckets), VAPID JWT and the key file (`Vapid`, `Vapid_key`), the endpoint allowlist (`Endpoint`), subscription parsing (`Subscription`), the `push.json` records (`Subs`: bounded to 20, `detail` flag), the send loop over an HTTP transport argument (`Deliver.Make`), the answer buttons (`Actions`, `deliveries`). |
+| `mesh_session_state`, `Hook_event` | `_event_body`, `_event_record` | The v0 envelope of `POST /api/event`. |
+| `Event_state` | `EventState` | The winning event per token incarnation: ordering, token bucket, deduplication, foreign events, Pi sequences, idle evidence, the shadow comparison. |
+| `Reported_state` | `_apply_reported_state`, `_apply_copilot_hooks` | What the hooks reported, applied to a described mesh. |
+| `Sessions_state` | `SessionsState` | Generations, marks, removals and the exact text of `GET /api/sessions`; membership, the round's host bookkeeping and the wait condition. The asyncio events, the host reads and the listing stay with the caller. |
+| `mesh_discover`, `Process_table` | `discover.py` (`/proc`, host rows) | The process table, `/proc/<pid>/stat`, the PTY host's rows and facts, and `SOURCE`/`HOST`: the PTY host is an argument of `Host_source`, which breaks the `ptyhost` / `discover` import cycle. |
+| `Agents` | `is_agent`, `session_agent`, `foreground`, id rules, `drop_duplicate_guessed_ids` | Which process of a terminal is an agent, and the conversation ids accepted. |
+| `Transcript` | `_claude_transcript`, `_codex_rollout` and helpers | What a Claude transcript and a Codex rollout say of the conversation, from lines read by the caller. |
+
+Types that make a state unrepresentable: `Webpush.Endpoint.t` is built only by the allowlist, so `Deliver` cannot POST
+elsewhere; `Subscription.t` holds canonical base64url keys of 65 and 16 bytes; `Hook_event.t` is private and built only
+by `of_body`, so an event in the state always has its date within bounds, a valid id and a bounded detail;
+`Event_state.Incarnation.t` pairs the name with the token's nonce; `Agents.kind` is closed and matched exhaustively.
+What is only checked at run time: the shape of a `Sessions_state` row (an object with a name), the `SOURCE` contract,
+the JSON of a described mesh.
+
+Not stricter than Python, except where listed. Differences on inputs the server can meet:
+
+- webpush: a `p256dh` or `auth` that is a JSON list or object is refused (Python decodes the `repr` of a list holding the
+  base64 text); the ECDSA signature uses the deterministic nonce of RFC 6979 and is not blinded (Python's nonce is random;
+  both verify); the VAPID PEM must be the PKCS8 form that `cryptography` writes for P-256 (another encoding that
+  `cryptography` reads is `Unreadable_key`, and the file is never replaced); an empty port (`https://host:`) is accepted
+  as Python 3.11 and later does; the base64 decoder follows CPython 3.14 for padding inside the text (3.11 and 3.12 stop
+  at the first complete padded group; the vectors keep `=` to the end of the text, where all agree); `send_all` sends one
+  subscription after the other where Python gathers them (the outcomes do not depend on the order).
+- hook events: nesting past 512 levels is refused (Python's limit is its stack); an escaped lone surrogate reads as
+  U+FFFD where Python keeps it, so a `detail` holding one is accepted here where Python's `.encode` refuses it (laxer,
+  and the value is stored valid); `NaN`, `Infinity` and `-Infinity` are refused by a pre-scan of the text (Python's
+  `parse_constant`), anywhere outside a string; `expose` raises on an entry without a name, as Python's `KeyError` does.
+- discover: `Proc_stat.parse` returns `Error` on a malformed line where `read_stat` lets `ValueError` escape; a Claude
+  user text block whose `text` is not a string is skipped where Python raises `TypeError`; a line nested past 1000
+  levels is skipped (Python 3.12 and later parse deeper); `int()` of non-ASCII digits is not reproduced.
+
+`dune runtest ocaml/webpush ocaml/session_state ocaml/discover` replays the vectors of each `test/vectors`, which the
+real Python modules produced (`server.py` with its clocks and its random token replaced, `webpush.py`, `discover.py`);
+`tests/webpush-vectors.test.ts`, `tests/session-state-vectors.test.ts` and `tests/discover-vectors.test.ts` regenerate
+them with `python3 -I` from a scratch directory and compare them with the committed files (`MESH_WRITE_VECTORS=1`
+rewrites them). The ECDSA signatures of the VAPID vectors are random in Python: the OCaml test verifies them instead of
+comparing them.
+
+Not ported: the codex rollout matching (`_CodexView`, neighbours, open rollouts), the Pi, OpenCode, Gemini, Agy,
+Copilot and Vibe `*_info` readers (files and SQLite), the transcript tail and parse caches, the rollout meta file,
+`describe` and `external_sessions`, the listing itself (`_listing`, `_list_sessions`), `api_event`'s PTY-host effects,
+the push watcher's loop, and the routes.
+
 ## Dependencies and pins
 
 The dependencies are declared in `dune-project`; `session_mesh.opam` is generated from it.
@@ -323,6 +379,7 @@ The dependencies are declared in `dune-project`; `session_mesh.opam` is generate
 - **`mesh-board-mcp` and `mesh-read`:** `mcp-kit` newer than 0.2.0; `mesh-board-mcp` also uses
   `cohttp-lwt-unix` (with `cohttp`, `cohttp-lwt`, `lwt`, `uri`) and, for demo scenes, `uutf` and
   `uucp`.
+- **`webpush/`:** `mirage-crypto` and `mirage-crypto-ec` (AES-GCM, P-256 ECDH and ECDSA), `digestif` (HMAC), `base64`.
 - **Libraries checked by the tests:** `base64` (demo artifacts).
 - **Tests only:** `alcotest`, `qcheck-core`, `quint-connect` 0.3.0 or later (the opam package that installs the `ocaml-quint-connect` library).
 

@@ -1,0 +1,8 @@
+; Differential tests: the vectors of vectors/ are produced by server.py
+; (tests/session-state-vectors.test.ts regenerates and compares them).
+
+(test
+ (name test_session_state)
+ (libraries mesh_session_state mesh_py_json alcotest yojson)
+ (deps
+  (glob_files vectors/*.json)))
