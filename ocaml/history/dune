@@ -6,6 +6,7 @@
  (wrapped false)
  (modules
   mesh_history_py
+  mesh_history_word
   mesh_history_state
   mesh_history_readers
   mesh_history_opencode

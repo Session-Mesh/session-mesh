@@ -228,6 +228,16 @@ let str_field j k =
 
 let int_field j k = match field j k with Some (`Int i) -> Some i | _ -> None
 
+(* A total the Python reader stored after adding a float (3.0) is read back as
+   the integer it equals. *)
+let total_field j k =
+  match field j k with
+  | Some (`Int i) -> Some i
+  | Some (`Float f) when Float.is_integer f && Float.abs f < 9007199254740992.
+    ->
+      Some (int_of_float f)
+  | _ -> None
+
 let float_opt = function
   | `Null -> Some None
   | `Float f -> Some (Some f)
@@ -243,7 +253,7 @@ let state_of_json j =
     | _ -> None
   in
   let s_ k = Option.value ~default:"" (str_field j k) in
-  let i_ k = Option.value ~default:0 (int_field j k) in
+  let i_ k = Option.value ~default:0 (total_field j k) in
   let* started = float_opt (Option.value ~default:`Null (field j "started")) in
   let* updated = float_opt (Option.value ~default:`Null (field j "updated")) in
   let models =

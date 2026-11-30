@@ -192,6 +192,23 @@ let test_cache_is_private_and_reloaded () =
       ignore (I.refresh third);
       Alcotest.(check int) "reindexed" 1 (List.length (items third)))
 
+let test_cache_parents_are_created () =
+  with_home (fun h ->
+      ignore (put_claude h);
+      let nested =
+        { h with cache = Filename.concat h.dir "no/such/parents/cache" }
+      in
+      let idx = I.create (env nested) in
+      Alcotest.(check bool) "refresh" true (I.refresh idx);
+      let file = Filename.concat nested.cache "history.json" in
+      Alcotest.(check bool) "written" true (Sys.file_exists file);
+      Alcotest.(check int)
+        "file 0600" 0o600
+        ((Unix.stat file).Unix.st_perm land 0o777);
+      Alcotest.(check int)
+        "dir 0700" 0o700
+        ((Unix.stat nested.cache).Unix.st_perm land 0o777))
+
 let test_cache_write_failure_does_not_break_refresh () =
   with_home (fun h ->
       ignore (put_claude h);
@@ -388,15 +405,30 @@ module Fake = struct
     mutable locked : bool;
     mutable sessions : sql list list;
     mutable msgs : msg list;
+    mutable opened : int;
+    mutable closed : int;
   }
 
-  let db = { present = true; locked = false; sessions = []; msgs = [] }
+  let db =
+    {
+      present = true;
+      locked = false;
+      sessions = [];
+      msgs = [];
+      opened = 0;
+      closed = 0;
+    }
 
   type t = unit
 
-  let open_ () = if db.present then Some () else None
+  let open_ () =
+    if db.present then (
+      db.opened <- db.opened + 1;
+      Some ())
+    else None
+
   let file_exists () = db.present
-  let close () = ()
+  let close () = db.closed <- db.closed + 1
 
   let session_rows () = function
     | Session_v1 -> if db.locked then raise Sql_error else Some db.sessions
@@ -522,6 +554,65 @@ let test_opencode_store_gone_or_locked () =
         "a store that is gone empties them" 0
         (List.length (items idx)));
   Fake.db.present <- true
+
+let oc_session ?(updated = Int 2) () =
+  [ Text "ses_abcdefgh1234"; Text "/w"; Text "t"; Text "1"; Int 1; updated ]
+
+let test_opencode_store_is_closed_when_a_callback_raises () =
+  let module Oc = Mesh_history_opencode.Make (Fake) in
+  Fake.db.present <- true;
+  Fake.db.locked <- false;
+  Fake.db.sessions <- [ oc_session () ];
+  Fake.db.msgs <- [ fst (oc_message 1 "" "user") ];
+  let opened = Fake.db.opened and closed = Fake.db.closed in
+  (match
+     Oc.sync ~now:2000. ~known:[] ~broken:(Hashtbl.create 1)
+       ~seen:(Hashtbl.create 1)
+       ~put:(fun _ _ -> failwith "put")
+       ~rand:(fun () -> 1)
+   with
+  | exception Failure _ -> ()
+  | _ -> Alcotest.fail "the callback failure reaches the caller");
+  Alcotest.(check int) "opened once" 1 (Fake.db.opened - opened);
+  Alcotest.(check int) "closed once" 1 (Fake.db.closed - closed)
+
+let test_opencode_search_checks_cancellation_before_opening () =
+  let module Oc = Mesh_history_opencode.Make (Fake) in
+  Fake.db.present <- true;
+  let opened = Fake.db.opened in
+  Alcotest.(check (list string))
+    "cancelled" []
+    (Oc.search "abc" ~cancelled:(fun () -> true) ~known:(fun _ -> true));
+  Alcotest.(check (list string))
+    "empty query" []
+    (Oc.search "" ~cancelled:(fun () -> false) ~known:(fun _ -> true));
+  Alcotest.(check int) "the store was not opened" 0 (Fake.db.opened - opened)
+
+let test_opencode_change_key_of_odd_dates () =
+  let key updated =
+    match
+      typed_row
+        [ Text "ses_abcdefgh1234"; Text "/w"; Null; Null; Int 1; updated ]
+    with
+    | Some r -> (r.key, r.updated)
+    | None -> Alcotest.fail "row"
+  in
+  (* a BLOB date keeps its bytes in the key (repr of the bytes) and shows no date *)
+  let k1, u1 = key (Blob "ab") and k2, _ = key (Blob "ac") in
+  Alcotest.(check bool)
+    "distinct blobs, distinct keys" false (Stamp.equal k1 k2);
+  Alcotest.(check bool)
+    "blob key is the bytes repr" true (k1 = Stamp.Repr "b'ab'");
+  Alcotest.(check bool) "no displayed date" true (u1 = None);
+  Alcotest.(check bool)
+    "escapes" true
+    (fst (key (Blob "a'\n\x01")) = Stamp.Repr "b\"a'\\n\\x01\"");
+  (* an integer beyond 1e17 is not a date, like a float of that size *)
+  let k, u = key (Int 100_000_000_000_000_000) in
+  Alcotest.(check bool) "out-of-range int: no date" true (u = None);
+  Alcotest.(check bool)
+    "out-of-range int: repr key" true
+    (k = Stamp.Repr "100000000000000000")
 
 (* ---- the database layer over the real protocol, in process *)
 
@@ -721,6 +812,8 @@ let () =
           Alcotest.test_case "malformed lines" `Quick
             test_malformed_lines_are_skipped;
           Alcotest.test_case "cache" `Quick test_cache_is_private_and_reloaded;
+          Alcotest.test_case "cache parents" `Quick
+            test_cache_parents_are_created;
           Alcotest.test_case "cache write failure" `Quick
             test_cache_write_failure_does_not_break_refresh;
           Alcotest.test_case "listing deltas" `Quick test_listing_deltas;
@@ -735,6 +828,12 @@ let () =
             test_opencode_settles_the_newest_message_only_when_idle;
           Alcotest.test_case "store gone or locked" `Quick
             test_opencode_store_gone_or_locked;
+          Alcotest.test_case "store closed when a callback raises" `Quick
+            test_opencode_store_is_closed_when_a_callback_raises;
+          Alcotest.test_case "search: cancellation before open" `Quick
+            test_opencode_search_checks_cancellation_before_opening;
+          Alcotest.test_case "change key of odd dates" `Quick
+            test_opencode_change_key_of_odd_dates;
         ] );
       ( "db",
         [

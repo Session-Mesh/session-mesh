@@ -13,7 +13,12 @@
 
 open Mesh_history_state
 
-type sql = Null | Int of int | Float of float | Text of string | Blob
+type sql =
+  | Null
+  | Int of int
+  | Float of float
+  | Text of string
+  | Blob of string
 
 exception Sql_error
 (** Any SQLite failure ([sqlite3.Error]). *)

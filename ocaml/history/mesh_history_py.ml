@@ -233,16 +233,23 @@ let fromisoformat_timestamp raw =
                   | _ -> (om, 0))
               | _ -> (0, 0)
           in
-          (* fractional offset seconds *)
+          (* fractional offset seconds, kept in microseconds *)
+          let omicro = ref 0 in
           if peek () = Some '.' then (
             incr pos;
             let start = !pos in
             while !pos < n && is_digit s.[!pos] do
               incr pos
             done;
-            if !pos = start then raise Invalid);
+            if !pos = start then raise Invalid;
+            let frac = String.sub s start (!pos - start) in
+            let frac6 =
+              if String.length frac >= 6 then String.sub frac 0 6
+              else frac ^ String.make (6 - String.length frac) '0'
+            in
+            omicro := int_of_string frac6);
           if oh > 23 || om > 59 || os > 59 then raise Invalid;
-          let total = (oh * 3600) + (om * 60) + os in
+          let total = (((oh * 3600) + (om * 60) + os) * 1_000_000) + !omicro in
           offset := Some (if sign = '-' then -total else total)
       | Some _ -> raise Invalid);
     if !pos <> n then raise Invalid;
@@ -250,7 +257,7 @@ let fromisoformat_timestamp raw =
     let secs = (days * 86400) + (!hour * 3600) + (!minute * 60) + !second in
     match !offset with
     | Some off ->
-        let total_us = ((secs - off) * 1_000_000) + !micro in
+        let total_us = (secs * 1_000_000) - off + !micro in
         Some (float_of_int total_us /. 1e6)
     | None ->
         (* naive: local time, as datetime.timestamp() reads it *)
