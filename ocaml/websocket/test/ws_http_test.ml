@@ -93,7 +93,12 @@ let handler connection _conn request body =
       ~status:`OK
       ("path=" ^ path ^ "\n")
   in
-  if starts_with "/expert" path then expert_handler ()
+  if starts_with "/value" path then
+    Ws_http.respond ~status:`OK
+      (Printf.sprintf "path=%s v=[%s]\n" path
+         (String.concat "|"
+            (Http.Header.get_multi (Http.Request.headers request) "x-v")))
+  else if starts_with "/expert" path then expert_handler ()
   else if starts_with "/stream" path then stream_handler path body
   else if path = "/upgrade" then
     `Expert
@@ -907,6 +912,14 @@ let length n = Printf.sprintf "Content-Length: %d\r\n" n
 
 (* A streamed body is not bounded by max_body (1024 here) but by the mode's
    [max] (4096), and the connection goes on after it. *)
+(* Field values reach the handler as aiohttp reads them: leading blanks
+   removed, trailing ones kept (cohttp trims both). *)
+let test_raw_values env () =
+  check outcome "trailing blanks kept"
+    (served [ "/value v=[a b \t|c ]" ])
+    (exchange env
+       "GET /value HTTP/1.1\r\nHost: x\r\nX-V:  a b \t\r\nX-V:c \r\n\r\n")
+
 let test_streamed_beyond env () =
   check outcome "3000 bytes"
     (served [ "/stream len=3000"; "/next" ])
@@ -1187,6 +1200,7 @@ let () =
           case "read errors" test_body_read_errors;
           case "malformed after max_body" test_malformed_after_prefetch;
           case "one deadline" test_body_deadline;
+          case "raw field values" test_raw_values;
         ] );
       ( "response",
         [

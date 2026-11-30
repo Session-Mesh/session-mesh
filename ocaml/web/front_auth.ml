@@ -177,11 +177,10 @@ let view t ~peer (request : Http.Request.t) =
   in
   let csp = Static_policy.for_path t.static (Request_target.path target) in
   let refuse r = { refusal = r; csp } in
-  let headers =
-    List.map
-      (fun (n, v) -> (n, String.trim v))
-      (Http.Header.to_list (Http.Request.headers request))
-  in
+  (* the values as aiohttp hands them to server.py (Ws_http: leading blanks
+     removed, trailing ones kept): a credential or an origin with a trailing
+     blank is compared with it, as authed() and same_origin() do *)
+  let headers = Http.Header.to_list (Http.Request.headers request) in
   let* view =
     Request_view.make ~meth ~target ~headers ~peer:(Front_peer.to_view peer)
       ~scheme:Request_view.Http

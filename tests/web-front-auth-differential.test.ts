@@ -45,11 +45,22 @@ const writes = (r: Route): boolean => r.method !== 'GET';
 function variants(token: string): Variant[] {
   const live = sessionToken(token, NAME, NONCE);
   const dead = sessionToken(token, NAME, 'cd'.repeat(16));
+  const cookie = crypto.createHmac('sha256', token).update('session-mesh').digest('hex');
   return [
     {name: 'no credential', headers: '', when: r => !(writes(r) && r.auth === 'public')},
     {name: 'HEAD, no credential', headers: '', method: 'HEAD', when: r => r.head},
     {name: 'wrong bearer', headers: 'Authorization: Bearer nope\r\n', when: () => true},
     {name: 'bearer with a lower-case scheme', headers: `Authorization: bearer ${token}\r\n`, when: r => r.auth !== 'public' && r.auth !== 'signed_link'},
+    // the token is compared exactly as authed() reads it: the value after "Bearer ", as the parser hands it
+    {name: 'bearer with a trailing space', headers: `Authorization: Bearer ${token} \r\n`, when: r => !writes(r) && r.auth !== 'public'},
+    {name: 'bearer with a trailing tab', headers: `Authorization: Bearer ${token}\t\r\n`, when: r => !writes(r) && r.auth !== 'public'},
+    {name: 'bearer with two spaces after the scheme', headers: `Authorization: Bearer  ${token}\r\n`, when: r => !writes(r) && r.auth !== 'public'},
+    {name: 'bearer with a space inside the token', headers: `Authorization: Bearer ${token.slice(0, 10)} ${token.slice(10)}\r\n`, when: r => !writes(r) && r.auth !== 'public'},
+    {name: 'owner cookie with a trailing space', headers: `Cookie: mesh_auth=${cookie} \r\n`, when: r => !writes(r) && r.auth !== 'public'},
+    {name: 'owner cookie, then a space and another cookie', headers: `Cookie: mesh_auth=${cookie} ; other=1\r\n`, when: r => !writes(r) && r.auth !== 'public'},
+    {name: 'live session token with a trailing space', headers: `Authorization: MeshSession ${live} \r\n`,
+      when: r => !writes(r) && r.auth !== 'public' && r.auth !== 'signed_link' && !r.pattern.includes('pi-wakes')},
+    {name: 'bearer, own origin with a trailing space', headers: `Authorization: Bearer ${token}\r\nOrigin: http://mesh.test \r\n`, when: r => writes(r) && r.auth !== 'public'},
     {name: 'stale cookie', headers: `Cookie: mesh_auth=${'0'.repeat(64)}\r\n`, when: r => r.auth !== 'public' && r.auth !== 'signed_link'},
     {name: 'forged session token', headers: `Authorization: MeshSession ms1.${NAME}.${NONCE}.${'0'.repeat(64)}\r\n`, when: () => true},
     {name: 'dead session token', headers: `Authorization: MeshSession ${dead}\r\n`, when: r => r.auth !== 'public' && r.auth !== 'signed_link'},
@@ -135,6 +146,9 @@ test('mesh-web admits and refuses as auth_mw on every route', {timeout: 900_000}
       ['dot segment under static', '/static/../server.py']] as const) {
       for (const headers of ['', `Authorization: Bearer ${token}\r\n`])
         jobs.push([`${label} ${headers ? 'bearer' : 'none'}`, `GET ${target} HTTP/1.1\r\nHost: mesh.test\r\n${headers}Connection: close\r\n\r\n`, false]);
+    // a Host with a trailing blank, as each reads it
+    for (const [label, target] of [['host with a trailing space', '/api/sessions'], ['host with a trailing space, page', '/']] as const)
+      jobs.push([label, `GET ${target} HTTP/1.1\r\nHost: mesh.test \r\nAuthorization: Bearer ${token}\r\nConnection: close\r\n\r\n`, false]);
     }
     for (let i = 0; i < jobs.length; i += 8) await Promise.all(jobs.slice(i, i + 8).map(([l, r, h]) => run(l, r, h)));
     t.diagnostic(`${compared} requests compared`);
@@ -151,8 +165,9 @@ test('mesh-web admits and refuses as auth_mw on every route', {timeout: 900_000}
         const python = pythonSaid.get(label) as Outcome;
         if (alone.status === 502) {
           admitted += 1;
-          // a false allow: auth_mw refused it (401, or 302 to the login page), the front forwarded it
-          if (python.status === 401 || python.location === '/login') wrong.push(`${label}: admitted, python ${JSON.stringify(python)}`);
+          // a false allow: auth_mw refused it (401, 302 to the login page, or 403 for an origin), the
+          // front forwarded it
+          if (python.status === 401 || python.location === '/login' || (python.status === 403 && /origin/.test(label))) wrong.push(`${label}: admitted, python ${JSON.stringify(python)}`);
         } else {
           refused += 1;
           try { assert.deepEqual(alone, python); } catch { wrong.push(`${label}: front alone ${JSON.stringify(alone)}, python ${JSON.stringify(python)}`); }

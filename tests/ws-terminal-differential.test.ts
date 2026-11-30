@@ -28,6 +28,7 @@ type Scenario = {
   query: string;
   path?: string;
   upgrade?: boolean;                 // false: a plain GET, no upgrade headers
+  blank?: [string, string];          // [field name, text appended to its value] (a trailing blank)
   reply?: string | null;             // the attach reply's C payload; null: never answer
   listing?: unknown;                 // the answer to {"op": "list"}
   down?: HostFrame[];                // sent by the host right after its reply
@@ -129,7 +130,7 @@ async function observe(port: number, token: string, host: Host, s: Scenario): Pr
   });
   const upgrade = s.upgrade === false ? [] : [
     'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13',
-    `Sec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}`];
+    `Sec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}`].map(field => s.blank && field.startsWith(s.blank[0] + ':') ? field + s.blank[1] : field);
   socket.write([`GET ${s.path ?? '/ws/x'}${s.query ? '?' + s.query : ''} HTTP/1.1`, `Host: 127.0.0.1:${port}`,
     `Authorization: Bearer ${token}`, ...upgrade, '', ''].join('\r\n'));
   let buffer = Buffer.alloc(0);
@@ -346,6 +347,12 @@ const scenarios: Scenario[] = [
   {name: 'malformed reply', query: '', reply: '{"ok": tru'},
   {name: 'geometry in the request', query: 'rows=50&cols=200', reply: reply(), down: [['D', 'x']]},
   {name: 'geometry clamped', query: 'rows=1&cols=5000', reply: reply()},
+  // aiohttp keeps a trailing blank in a value
+  {name: 'Upgrade with a trailing space', query: '', reply: reply(), blank: ['Upgrade', ' ']},
+  {name: 'Upgrade with a trailing tab', query: '', reply: reply(), blank: ['Upgrade', '\t']},
+  {name: 'Connection with a trailing space', query: '', reply: reply(), blank: ['Connection', ' ']},
+  {name: 'Sec-WebSocket-Version with a trailing space', query: '', reply: reply(), blank: ['Sec-WebSocket-Version', ' ']},
+  {name: 'Sec-WebSocket-Version with a trailing tab', query: '', reply: reply(), blank: ['Sec-WebSocket-Version', '\t']},
   {name: 'replay geometry', query: 'replay_geometry=1', reply: reply({replay_geometry: {rows: 33, cols: 99}})},
   {name: 'replay geometry partial', query: 'replay_geometry=1', reply: reply({replay_geometry: {rows: 33}})},
   {name: 'replay geometry not an object', query: 'replay_geometry=1', reply: reply({replay_geometry: [1, 2]})},

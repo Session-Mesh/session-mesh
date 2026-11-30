@@ -86,6 +86,11 @@ test('mesh-web serves /static as server.py does', {timeout: 600_000}, async t =>
       ['range reversed', 'Range: bytes=3-1\r\n'],
       ['range empty', 'Range: bytes=-\r\n'],
       ['range two', 'Range: bytes=0-1,3-4\r\n'],
+      // values with a trailing blank, which aiohttp keeps
+      ['range 0-3, trailing space', 'Range: bytes=0-3 \r\n'],
+      ['If-None-Match, same, trailing space', `If-None-Match: ${etag} \r\n`],
+      ['If-None-Match, same, trailing tab', `If-None-Match: ${etag}\t\r\n`],
+      ['If-Modified-Since, same, trailing space', `If-Modified-Since: ${modified} \r\n`],
       ['range other unit', 'Range: items=0-3\r\n'],
       ['range with If-Range past', 'Range: bytes=0-3\r\nIf-Range: Sun, 06 Nov 1994 08:49:37 GMT\r\n'],
       ['range with If-Range future', 'Range: bytes=0-3\r\nIf-Range: Sun, 06 Nov 2094 08:49:37 GMT\r\n'],

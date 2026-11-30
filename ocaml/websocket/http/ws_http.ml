@@ -228,13 +228,15 @@ let name_is get ~from ~colon name =
    before the head is complete, so the positions stay valid. [expect] and
    [transfer_encoding] are the raw values (leading blanks removed, trailing
    ones kept) of the first [Expect] and the last [Transfer-Encoding]: cohttp
-   trims them, aiohttp does not. *)
+   trims them, aiohttp does not. [fields] are every field line so, latest
+   first. *)
 type scan = {
   mutable pos : int;
   mutable lines : int;
   mutable skip : int;  (** bytes of empty lines before the request line *)
   mutable expect : string option;
   mutable transfer_encoding : string option;
+  mutable fields : (string * string) list;
 }
 
 type head = Complete | Need_more | Refused
@@ -275,6 +277,9 @@ let rec scan_head l st view =
           | None -> Refused
           | Some (colon, v0) ->
               let value () = Cstruct.to_string ~off:v0 ~len:(until - v0) view in
+              st.fields <-
+                (Cstruct.to_string ~off:from ~len:(colon - from) view, value ())
+                :: st.fields;
               if name_is get ~from ~colon "expect" && st.expect = None then
                 st.expect <- Some (value ());
               if name_is get ~from ~colon "transfer-encoding" then
@@ -284,7 +289,14 @@ let rec scan_head l st view =
 (* Until the whole head is buffered and checked. *)
 let await_head l input =
   let st =
-    { pos = 0; lines = 0; skip = 0; expect = None; transfer_encoding = None }
+    {
+      pos = 0;
+      lines = 0;
+      skip = 0;
+      expect = None;
+      transfer_encoding = None;
+      fields = [];
+    }
   in
   let rec loop () =
     match scan_head l st (Eio.Buf_read.peek input) with
@@ -750,6 +762,16 @@ let serve_connection ~clock ~limits ~body_mode connection conn input output
             | `Eof -> ()
             | `Invalid _ -> bad_request output
             | `Ok request -> (
+                (* the field values as aiohttp reads them: leading blanks
+                   removed, trailing ones kept (cohttp trims both), so a
+                   credential or an origin is compared as server.py does *)
+                let request =
+                  {
+                    request with
+                    Http.Request.headers =
+                      Http.Header.of_list (List.rev st.fields);
+                  }
+                in
                 match
                   framing request ~transfer_encoding:st.transfer_encoding
                 with
