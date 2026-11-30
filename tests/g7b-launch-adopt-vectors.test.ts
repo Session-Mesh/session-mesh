@@ -8,7 +8,7 @@
 // which `dune runtest ocaml/g7b` replays through the OCaml code. Regenerate with MESH_WRITE_VECTORS=1.
 import crypto from 'node:crypto';
 import {describe, test} from 'node:test';
-import {type Case, check, clone, listed, mutations, python, rng, skip, UUID} from './g7b-vectors-lib.ts';
+import {type Case, check, clone, listed, mutations, python, reached, rng, skip, UUID} from './g7b-vectors-lib.ts';
 
 const EXTENSION = String.raw`
 import os as _real_os, pathlib as _pathlib, shlex as _shlex, signal as _signal
@@ -401,8 +401,8 @@ const SECTIONS: Record<string, () => Case[]> = {adopt: () => [...newCases(), ...
 describe('g7b new, adopt and rebind vectors (Python server.py vs ocaml/g7b)', {skip}, () => {
   for (const [section, make] of Object.entries(SECTIONS)) {
     test(`${section}: the Python's traces and outcomes are the committed vectors`, () => {
-      const cases = make();
-      check(`${section}.json`, cases, python(section, cases, EXTENSION));
+      const [cases, expected] = reached(make(), python(section, make(), EXTENSION));
+      check(`${section}.json`, cases, expected);
     });
   }
 });
