@@ -10,8 +10,8 @@
  (libraries mesh_project_reads yojson unix digestif alcotest))
 
 (tests
- (names test_pure test_artifacts test_issues test_routes test_runner)
- (modules test_pure test_artifacts test_issues test_routes test_runner scenario str_find)
+ (names test_pure test_artifacts test_issues test_routes test_runner test_portfolio)
+ (modules test_pure test_artifacts test_issues test_routes test_runner test_portfolio scenario str_find)
  (libraries
   mesh_project_reads
   project_reads_vectors
