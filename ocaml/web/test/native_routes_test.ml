@@ -1,0 +1,270 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(* The native routes of the front: which registry routes it answers itself
+   (written out here, not taken from the code that declares them), that every
+   other route is still forwarded, and the pieces the handlers share: the
+   PTY host request and aiohttp's error bodies. *)
+
+let unused _ = Alcotest.fail "a backend was called"
+
+let g1 =
+  G1_routes.routes
+    {
+      G1_routes.work = (fun _ ~body:_ -> unused ());
+      project_host = unused;
+      artifacts = (fun ~body:_ ~disconnected:_ -> unused ());
+      issues = (fun ~body:_ ~disconnected:_ -> unused ());
+    }
+
+(* The cutover list of group G1. GET /api/portfolio/diff/{selector} is not in
+   it: its selectors are signed with server.py's per-process key. *)
+let cutover =
+  [
+    "POST /api/projects/v1";
+    "POST /api/work/v1";
+    "POST /api/projects/artifacts/v1";
+    "POST /api/projects/issues/v1";
+  ]
+
+let own =
+  [
+    ("GET /ws/{name}", Front_auth.Terminal_socket);
+    ("POST /api/logout-all", Front_auth.Forwarded_then_revoke_sockets);
+  ]
+
+let dispositions native =
+  match Front_auth.dispositions ~native with
+  | Ok d -> d
+  | Error e -> Alcotest.fail e
+
+let registry_ids =
+  List.map (fun (Route.Route r) -> Route.id r) Route_registry.all
+
+let sort = List.sort compare
+
+let every_route_once () =
+  let d = dispositions g1 in
+  Alcotest.(check (list string))
+    "each registry route exactly once" (sort registry_ids)
+    (sort (List.map fst d))
+
+let native_set () =
+  let d = dispositions g1 in
+  let native =
+    List.filter_map
+      (fun (id, k) -> if k = Front_auth.Native_route then Some id else None)
+      d
+  in
+  Alcotest.(check (list string))
+    "native routes = the cutover list" (sort cutover) (sort native);
+  Alcotest.(check (list string))
+    "declared in registry order" cutover
+    (List.map Route_handler.id g1)
+
+let rest_forwarded () =
+  let d = dispositions g1 in
+  List.iter
+    (fun (id, k) ->
+      match List.assoc_opt id own with
+      | Some expected -> Alcotest.(check bool) id true (k = expected)
+      | None ->
+          if List.mem id cutover then ()
+          else
+            Alcotest.(check bool)
+              (id ^ " is forwarded or a static file")
+              true
+              (k = Front_auth.Forwarded || k = Front_auth.Static_file))
+    d;
+  Alcotest.(check bool)
+    "the diff route stays forwarded" true
+    (List.assoc "GET /api/portfolio/diff/{selector}" d = Front_auth.Forwarded)
+
+let none_native () =
+  let d = dispositions [] in
+  Alcotest.(check bool)
+    "without native routes nothing is native" true
+    (List.for_all (fun (_, k) -> k <> Front_auth.Native_route) d)
+
+let refused_twice () =
+  (match Front_auth.dispositions ~native:(g1 @ [ List.hd g1 ]) with
+  | Ok _ -> Alcotest.fail "a route declared native twice built a table"
+  | Error _ -> ());
+  let ws =
+    Route_handler.Native
+      (Route_registry.get_ws_name, fun _ _ -> Ws_http.respond ~status:`OK "")
+  in
+  match Front_auth.dispositions ~native:[ ws ] with
+  | Ok _ ->
+      Alcotest.fail "a route of the front's own declared native built a table"
+  | Error _ -> ()
+
+(* server.host's judgement of a reply *)
+let judge () =
+  let check name expected reply =
+    let got =
+      match Host_request.judge (Yojson.Safe.from_string reply) with
+      | Host_request.Reply _ -> "reply"
+      | Host_request.Refused t -> "refused:" ^ t
+      | Host_request.Refused_not_text -> "type-error"
+      | Host_request.Unreachable -> "unreachable"
+    in
+    Alcotest.(check string) name expected got
+  in
+  check "no error" "reply" {|{"ok": true}|};
+  check "empty error is false" "reply" {|{"error": ""}|};
+  check "error null" "reply" {|{"error": null}|};
+  check "error zero" "reply" {|{"error": 0}|};
+  check "error text" "refused:bad op" {|{"error": "bad op"}|};
+  check "last duplicate wins" "refused:b" {|{"error": "a", "error": "b"}|};
+  check "last duplicate false" "reply" {|{"error": "a", "error": ""}|};
+  check "error number" "type-error" {|{"error": 5}|};
+  check "error list" "type-error" {|{"error": ["x"]}|};
+  check "error true" "type-error" {|{"error": true}|};
+  check "a list" "reply" {|[{"error": "x"}]|}
+
+(* A PTY host double: what [recv] answers, and what was sent. *)
+let fake ?(connect = true) answer sent : (module Term_session.PTY) =
+  (module struct
+    type conn = unit
+
+    let connect ~sw:_ = if connect then Ok () else Error `Host_unreachable
+
+    let send () (f : Mesh_wire.frame) =
+      sent := Some f;
+      Ok ()
+
+    let recv () = answer ()
+    let close () = ()
+  end)
+
+let request () =
+  Eio_main.run @@ fun env ->
+  let clock = Eio.Stdenv.clock env in
+  let run ?connect answer =
+    let sent = ref None in
+    let outcome =
+      Host_request.request
+        (fake ?connect answer sent)
+        ~clock
+        (`Assoc [ ("op", `String "\xc3\xa9") ])
+    in
+    (outcome, !sent)
+  in
+  let is_unreachable name (o, _) =
+    Alcotest.(check bool)
+      name true
+      (match o with Host_request.Unreachable -> true | _ -> false)
+  in
+  (match
+     run (fun () -> Ok { Mesh_wire.kind = 'C'; payload = {|{"x": 1}|} })
+   with
+  | Host_request.Reply (`Assoc [ ("x", `Int 1) ]), Some f ->
+      Alcotest.(check char) "a C frame" 'C' f.kind;
+      Alcotest.(check string)
+        "json.dumps of the request" {|{"op": "\u00e9"}|} f.payload
+  | _ -> Alcotest.fail "the reply");
+  is_unreachable "no host" (run ~connect:false (fun () -> Alcotest.fail "recv"));
+  is_unreachable "closed" (run (fun () -> Error `Closed));
+  is_unreachable "another kind"
+    (run (fun () -> Ok { Mesh_wire.kind = 'D'; payload = "{}" }));
+  is_unreachable "not JSON"
+    (run (fun () -> Ok { Mesh_wire.kind = 'C'; payload = "{" }));
+  is_unreachable "not UTF-8"
+    (run (fun () -> Ok { Mesh_wire.kind = 'C'; payload = "\"\xff\"" }))
+
+let request_timeout () =
+  Eio_main.run @@ fun env ->
+  let clock = Eio.Stdenv.clock env in
+  let mock = Eio_mock.Clock.make () in
+  ignore clock;
+  let sent = ref None in
+  let pty = fake (fun () -> Eio.Fiber.await_cancel ()) sent in
+  Eio.Fiber.both
+    (fun () ->
+      match Host_request.request pty ~clock:mock (`Assoc []) with
+      | Host_request.Unreachable -> ()
+      | _ -> Alcotest.fail "a host that does not answer")
+    (fun () ->
+      Eio.Fiber.yield ();
+      Eio_mock.Clock.advance mock)
+
+let errors () =
+  let req headers =
+    Http.Request.make ~meth:`POST
+      ~headers:(Http.Header.of_list headers)
+      "/api/work/v1"
+  in
+  let check name (status, ct, body) (r : Json_api.reply) =
+    Alcotest.(check (triple int string string))
+      name (status, ct, body)
+      (r.status, r.content_type, r.body)
+  in
+  let plain = "text/plain; charset=utf-8" in
+  check "401"
+    (401, plain, "401: Unauthorized")
+    (Json_api.error ~request:(req []) Json_api.Unauthorized);
+  check "413"
+    (413, plain, "Maximum request body size 131072 exceeded.")
+    (Json_api.error ~request:(req [])
+       (Json_api.Entity_too_large { max_size = 131072 }));
+  check "400"
+    (400, plain, "Invalid project request")
+    (Json_api.error ~request:(req [])
+       (Json_api.Bad_request "Invalid project request"));
+  check "500"
+    (500, plain, "500 Internal Server Error\n\nServer got itself in trouble")
+    (Json_api.error ~request:(req []) Json_api.Internal_server_error);
+  check "500 for a browser"
+    ( 500,
+      "text/html; charset=utf-8",
+      "<html><head><title>500 Internal Server Error</title></head><body>\n\
+       <h1>500 Internal Server Error</h1>\n\
+       Server got itself in trouble\n\
+       </body></html>\n" )
+    (Json_api.error
+       ~request:(req [ ("Accept", "text/html,*/*") ])
+       Json_api.Internal_server_error)
+
+let decode () =
+  let ok text =
+    match Json_api.decode_object ~max_bytes:64 text with
+    | Ok _ -> true
+    | Error `Invalid -> false
+  in
+  Alcotest.(check bool) "an object" true (ok {|{"a": 1}|});
+  Alcotest.(check bool) "a list" false (ok "[]");
+  Alcotest.(check bool)
+    "over the bound" false
+    (ok (Printf.sprintf {|{"a": "%s"}|} (String.make 80 'x')));
+  Alcotest.(check bool) "not UTF-8" false (ok "{\"a\": \"\xff\"}");
+  Alcotest.(check bool) "comment" false (ok {|{"a": 1} // x|})
+
+let () =
+  Alcotest.run "native_routes"
+    [
+      ( "table",
+        [
+          Alcotest.test_case "every registry route once" `Quick every_route_once;
+          Alcotest.test_case "native set is the cutover list" `Quick native_set;
+          Alcotest.test_case "the rest is forwarded" `Quick rest_forwarded;
+          Alcotest.test_case "no native route by default" `Quick none_native;
+          Alcotest.test_case "a route bound twice is refused" `Quick
+            refused_twice;
+        ] );
+      ( "host request",
+        [
+          Alcotest.test_case "judgement" `Quick judge;
+          Alcotest.test_case "exchange" `Quick request;
+          Alcotest.test_case "timeout" `Quick request_timeout;
+        ] );
+      ( "json api",
+        [
+          Alcotest.test_case "errors" `Quick errors;
+          Alcotest.test_case "decode" `Quick decode;
+        ] );
+    ]

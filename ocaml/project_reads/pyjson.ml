@@ -143,6 +143,16 @@ let wire_string s =
   Buffer.add_char b '"';
   Buffer.contents b
 
+(* A number or a literal as json.dumps writes it: allow_nan is true by
+   default, so the non-finite floats are NaN, Infinity and -Infinity (which
+   Yojson refuses to write). *)
+let scalar (v : json) =
+  match v with
+  | `Float f when Float.is_nan f -> "NaN"
+  | `Float f when f = Float.infinity -> "Infinity"
+  | `Float f when f = Float.neg_infinity -> "-Infinity"
+  | other -> Yojson.Safe.to_string other
+
 let rec wire_into b (v : json) =
   match v with
   | `String s -> Buffer.add_string b (wire_string s)
@@ -164,7 +174,7 @@ let rec wire_into b (v : json) =
           wire_into b value)
         fields;
       Buffer.add_char b '}'
-  | other -> Buffer.add_string b (Yojson.Safe.to_string other)
+  | other -> Buffer.add_string b (scalar other)
 
 let wire v =
   let b = Buffer.create 256 in
@@ -221,7 +231,7 @@ let rec dumps_into b (v : json) =
           dumps_into b value)
         fields;
       Buffer.add_char b '}'
-  | other -> Buffer.add_string b (Yojson.Safe.to_string other)
+  | other -> Buffer.add_string b (scalar other)
 
 let dumps_default v =
   let b = Buffer.create 256 in

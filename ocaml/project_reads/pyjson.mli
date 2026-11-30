@@ -87,7 +87,8 @@ val wire_string : string -> string
 val dumps_default : json -> string
 (** [json.dumps(value)]: [", "] and [": "] separators, every non-ASCII
     character escaped ([\uXXXX], surrogate pairs above the BMP), as
-    [aiohttp.web.json_response] writes. *)
+    [aiohttp.web.json_response] writes. Non-finite floats are [NaN],
+    [Infinity] and [-Infinity], as [allow_nan] writes them. *)
 
 (** {1 Decoding} *)
 

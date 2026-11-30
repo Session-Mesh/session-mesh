@@ -219,7 +219,15 @@ For each request, `mesh-web`:
 3. Serves what it owns:
    - `/ws/<name>` with the websocket libraries (`Front_terminal`);
    - `/static` as aiohttp's `add_static` and `FileResponse` do (`Static_files`), with the
-     Content-Security-Policy of each file.
+     Content-Security-Policy of each file;
+   - the native routes (`Route_handler`): a handler typed by its route's auth class, given the
+     proof the admission built, so it never sees an unadmitted request. Their requests and replies
+     go through `Json_api` (the body read once under the route's own bound, aiohttp's error
+     bodies). Group G1 (`G1_routes`): `POST /api/work/v1` (`work_api`), `POST /api/projects/v1`,
+     `POST /api/projects/artifacts/v1` and `POST /api/projects/issues/v1` (`project_reads`, with
+     the PTY host request of `Host_request`). `GET /api/portfolio/diff/{selector}` stays
+     forwarded: its selectors are signed with a key only `server.py` holds. The work programs are
+     looked up as `server.py` looks them up, from the directory that holds `STATIC_DIR`.
 4. Forwards everything else to `server.py` over the socket (`Reverse_proxy`). Each request uses
    its own backend connection, the request is written again from what was parsed, and the
    response streams in bounded pieces.
@@ -237,6 +245,9 @@ Tests:
   - `tests/web-front-static.test.ts`, every file under `static/`, conditional requests and
     ranges;
   - `tests/web-front-terminal.test.ts`;
+  - `tests/web-front-g1-differential.test.ts`, the G1 routes answered by the front with no
+    `server.py` behind it, against `server.py` on its port (vectors in
+    `tests/web-front-g1-vectors.json`);
   - the scenarios of `tests/ws-terminal-differential.test.ts`.
 
 ## Library: claude_wake

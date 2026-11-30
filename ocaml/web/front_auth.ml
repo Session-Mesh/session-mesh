@@ -22,6 +22,7 @@ and action =
   | Forward_then_revoke_sockets
   | Terminal of Auth.owner Auth.request
   | Static of string
+  | Native of Route_handler.t
 
 type pass = {
   peer : Front_peer.t;
@@ -119,14 +120,16 @@ let read_token path =
             (Printf.sprintf "%s: the token is too short (%d characters)" path n)
       )
 
-let create ~net ~clock ~static (env : Front_env.t) =
-  let ( let* ) = Result.bind in
-  let* token = read_token (Filename.concat env.conf_dir "token") in
-  let generation =
-    Legacy_owner.Generation_cache.create
-      ~warn:(fun m -> prerr_endline ("mesh-web: " ^ m))
-      (Filename.concat env.conf_dir Mesh_generation.file_name)
-  in
+type disposition =
+  | Forwarded
+  | Forwarded_then_revoke_sockets
+  | Terminal_socket
+  | Static_file
+  | Native_route
+
+(* Every registry route, bound once: the front's own routes, the native
+   ones, and the proxy for the rest. *)
+let bindings ~native =
   let static_path r = Static (Request_view.path (Auth.view r)) in
   let public_static =
     Route_registry.
@@ -140,25 +143,53 @@ let create ~net ~clock ~static (env : Front_env.t) =
   in
   let own =
     [
-      Dispatch.Bind (Route_registry.get_ws_name, fun r -> Terminal r);
-      Dispatch.Bind
-        ( Route_registry.post_api_logout_all,
-          fun _ -> Forward_then_revoke_sockets );
-      Dispatch.Bind (Route_registry.static_static, static_path);
+      ( Dispatch.Bind (Route_registry.get_ws_name, fun r -> Terminal r),
+        Terminal_socket );
+      ( Dispatch.Bind
+          ( Route_registry.post_api_logout_all,
+            fun _ -> Forward_then_revoke_sockets ),
+        Forwarded_then_revoke_sockets );
+      (Dispatch.Bind (Route_registry.static_static, static_path), Static_file);
     ]
-    @ List.map (fun route -> Dispatch.Bind (route, static_path)) public_static
+    @ List.map
+        (fun route -> (Dispatch.Bind (route, static_path), Static_file))
+        public_static
+    @ List.map
+        (fun route ->
+          (Route_handler.binding route (fun h -> Native h), Native_route))
+        native
   in
   let own_ids =
-    List.map (fun (Dispatch.Bind (route, _)) -> Route.id route) own
+    List.map (fun (Dispatch.Bind (route, _), _) -> Route.id route) own
+  in
+  own
+  @ List.filter_map
+      (fun (Route.Route route) ->
+        if List.mem (Route.id route) own_ids then None
+        else Some (Dispatch.Bind (route, fun _ -> Forward), Forwarded))
+      Route_registry.all
+
+let dispositions ~native =
+  let pairs = bindings ~native in
+  match Dispatch.table (List.map fst pairs) with
+  | Error _ -> Error "the route table does not bind every route"
+  | Ok (_ : action Dispatch.table) ->
+      Ok
+        (List.map
+           (fun (Dispatch.Bind (route, _), disposition) ->
+             (Route.id route, disposition))
+           pairs)
+
+let create ~net ~clock ~static ~native (env : Front_env.t) =
+  let ( let* ) = Result.bind in
+  let* token = read_token (Filename.concat env.conf_dir "token") in
+  let generation =
+    Legacy_owner.Generation_cache.create
+      ~warn:(fun m -> prerr_endline ("mesh-web: " ^ m))
+      (Filename.concat env.conf_dir Mesh_generation.file_name)
   in
   let* table =
-    Dispatch.table
-      (own
-      @ List.filter_map
-          (fun (Route.Route route) ->
-            if List.mem (Route.id route) own_ids then None
-            else Some (Dispatch.Bind (route, fun _ -> Forward)))
-          Route_registry.all)
+    Dispatch.table (List.map fst (bindings ~native))
     |> Result.map_error (fun _ -> "the route table does not bind every route")
   in
   Ok

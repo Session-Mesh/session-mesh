@@ -3,3 +3,22 @@
  (modules front_env_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front mesh_server_auth alcotest eio))
+
+(test
+ (name native_routes_test)
+ (modules native_routes_test)
+ (flags
+  (:standard -open Mesh_server_auth))
+ (build_if %{lib-available:cohttp-eio})
+ (libraries
+  mesh_web_front
+  mesh_server_auth
+  mesh_terminal_session
+  mesh_websocket_http
+  mesh_wire
+  alcotest
+  eio
+  eio_main
+  eio.mock
+  http
+  yojson))

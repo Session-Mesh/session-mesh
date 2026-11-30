@@ -153,7 +153,8 @@ let error status code message =
     Mesh_project_reads.Pyjson.dumps_default
       (`Assoc [ ("error", `Assoc [ ("code", `String code); ("message", `String message) ]) ])
   in
-  { status; content_type = "application/json"; cache_control = Some "no-store"; body }
+  (* web.json_response *)
+  { status; content_type = "application/json; charset=utf-8"; cache_control = Some "no-store"; body }
 
 let exit_status = function 0 -> 200 | 2 -> 400 | 3 -> 404 | 8 -> 409 | _ -> 502
 
@@ -289,7 +290,7 @@ module Projects = struct
 
   let relay ~host ~body =
     if String.length body > body_max then
-      Rejected (text 413 (Printf.sprintf "Maximum request body size %d exceeded, actual body size %d" body_max (String.length body)))
+      Rejected (text 413 (Printf.sprintf "Maximum request body size %d exceeded." body_max))
     else
       match Mesh_jsonl_value.decode (limits body_max) body with
       | Error _ -> Rejected (text 400 "Invalid project request")
@@ -302,7 +303,7 @@ module Projects = struct
                   Reply
                     {
                       status = 200;
-                      content_type = "application/json";
+                      content_type = "application/json; charset=utf-8";
                       cache_control = Some "no-store";
                       body = Mesh_project_reads.Pyjson.dumps_default reply;
                     })

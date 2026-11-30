@@ -448,7 +448,7 @@ let text_reply status body = { status; content_type = "text/plain; charset=utf-8
 
 let handle t ~body ~disconnected =
   if String.length body > 8192 then
-    text_reply 413 (Printf.sprintf "Maximum request body size 8192 exceeded, actual body size %d" (String.length body))
+    text_reply 413 "Maximum request body size 8192 exceeded."
   else
     match Pyjson.decode_unique ~max_bytes:8192 body with
     | Error _ -> text_reply 400 "Invalid project issue request"

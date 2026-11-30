@@ -10,6 +10,9 @@
 open Vec
 module W = Mesh_work_api
 
+(* aiohttp's [response.content_type]: the value without its parameters *)
+let mime v = match String.index_opt v ';' with Some i -> String.sub v 0 i | None -> v
+
 let program_name = function Ok p -> `String (W.program_name p) | Error W.Unauthorized -> `Int 401 | Error Unsupported_media_type -> `Int 415
 
 let caller_of c =
@@ -89,7 +92,7 @@ let relays =
                 `Assoc
                   [
                     ("status", `Int r.status);
-                    ("content_type", `String r.content_type);
+                    ("content_type", `String (mime r.content_type));
                     ("cache", match r.cache_control with Some c -> `String c | None -> `Null);
                     ("body", `String (if String.length r.body < 5000 then r.body else Printf.sprintf "$long:%d" (String.length r.body)));
                   ]
@@ -116,7 +119,7 @@ let projects =
             `Assoc
               ([
                  ("status", `Int r.status);
-                 ("content_type", `String r.content_type);
+                 ("content_type", `String (mime r.content_type));
                  ("cache", match r.cache_control with Some c -> `String c | None -> `Null);
                  ("body", parsed);
                  ("host_calls", calls ());

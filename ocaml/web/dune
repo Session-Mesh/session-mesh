@@ -13,7 +13,11 @@
   mime_table
   file_stat
   static_files
+  route_handler
+  json_api
+  host_request
   front_auth
+  g1_routes
   front_terminal
   reverse_proxy)
  (foreign_stubs
@@ -29,6 +33,10 @@
   mesh_websocket_http
   mesh_terminal_ws
   mesh_terminal_session
+  mesh_jsonl
+  mesh_work_api
+  mesh_project_reads
+  yojson
   cohttp-eio
   http
   eio
