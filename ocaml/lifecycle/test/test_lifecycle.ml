@@ -22,15 +22,20 @@ let list j = match j with `List l -> l | `Null -> [] | _ -> failwith "list expec
 let string j = match j with `String s -> s | _ -> failwith "string expected"
 let float j = U.to_number j
 
-(* Numbers as floats and objects with sorted keys: the two implementations differ in neither. *)
-let rec normal : json -> json = function
-  | `Int i -> `Float (float_of_int i)
-  | `Assoc pairs -> `Assoc (List.sort compare (List.map (fun (k, v) -> (k, normal v)) pairs))
-  | `List items -> `List (List.map normal items)
-  | other -> other
+(* Equal JSON values whatever the key order, numbers by exact value: [1] and
+   [1.0] are the same, [9007199254740993] and [9007199254740992] are not. *)
+let rec same_json (a : json) (b : json) =
+  match (a, b) with
+  | (`Int _ | `Intlit _ | `Float _), (`Int _ | `Intlit _ | `Float _) -> Lifecycle_py.equal a b
+  | `Assoc xs, `Assoc ys ->
+      let sort l = List.sort (fun (k, _) (k', _) -> String.compare k k') l in
+      let xs = sort xs and ys = sort ys in
+      List.length xs = List.length ys && List.for_all2 (fun (k, v) (k', v') -> String.equal k k' && same_json v v') xs ys
+  | `List xs, `List ys -> List.length xs = List.length ys && List.for_all2 same_json xs ys
+  | _ -> a = b
 
 let same ?(what = "") (expected : json) (actual : json) =
-  if normal expected <> normal actual then
+  if not (same_json expected actual) then
     Alcotest.failf "%s\nexpected %s\nactual   %s" what (Yojson.Safe.to_string expected) (Yojson.Safe.to_string actual)
 
 (* A file's content: compared as JSON when both parse, else as text. *)
@@ -375,7 +380,7 @@ let test_organize () =
                     in
                     (`Assoc [ ("ok", O.view_to_json view) ], events)
                 | Error (`Refused e) -> (`Assoc [ ("error", `String (O.error_message e)) ], [])
-                | Error (`Write_failed e) -> Alcotest.failf "%s: write failed %s" what e)
+                | Error (`Write_failed e | `View_failed (_, e)) -> Alcotest.failf "%s: write failed %s" what e)
             | "view" -> (
                 let read_at = match member "read_at" step with `Null -> None | r -> Some (float r) in
                 match Org.view store ~prune:(U.to_bool (member "prune" step)) ?read_at live with
@@ -591,11 +596,45 @@ let entry raw = Option.get (R.valid_entry (Yojson.Safe.from_string raw))
 let test_units () =
   (* Python raises KeyError on an entry without an "agent" key; the port drops the entry. *)
   Alcotest.(check bool) "no agent key" true (R.valid_entry (`Assoc [ ("name", `String "a"); ("cwd", `String "/"); ("created", `Int 1) ]) = None);
-  (* An integer too large for a float is not a number (math.isfinite raises OverflowError). *)
-  Alcotest.(check bool) "intlit created" true
-    (R.valid_entry
-       (`Assoc [ ("name", `String "a"); ("cwd", `String "/"); ("created", `Intlit "100000000000000000000000"); ("agent", `Null) ])
-    = None);
+  (* An integer too large for a float is not a number (math.isfinite raises OverflowError); one beyond an OCaml
+     int but within float range is. *)
+  let created c = R.valid_entry (`Assoc [ ("name", `String "a"); ("cwd", `String "/"); ("created", c); ("agent", `Null) ]) in
+  Alcotest.(check bool) "intlit beyond float" true (created (`Intlit ("1" ^ String.make 400 '0')) = None);
+  Alcotest.(check bool) "intlit within float" true (created (`Intlit "100000000000000000000000") <> None);
+  (* A rename is saved, then the final view's pruning write fails (an absent entry's carry expired between the two
+     reads of the clock): Python has recorded the rename event by then, so the event comes back with the failure. *)
+  let module Failing_second = struct
+    include Mem_mesh
+
+    let writes = ref 0
+
+    let write t s =
+      incr writes;
+      if !writes = 1 then Mem_mesh.write t s else Error "disk full"
+  end in
+  let module Ticking = struct
+    let calls = ref 0
+
+    let now () =
+      incr calls;
+      if !calls = 1 then 1000. else 2000.
+  end in
+  let module Org2 = O.Make (Failing_second) (Ticking) in
+  let initial =
+    Printf.sprintf {|{"folders":[],"sessions":{"a":{"created":1},"ghost":{"created":5,"bound_at":%.1f}},"order":[]}|}
+      (1500. -. Org2.carry_grace)
+  in
+  let store = { Mem_mesh.file = Some initial; aside = 0 } in
+  (match Org2.apply store (`Assoc [ ("op", `String "rename"); ("id", `String "a"); ("label", `String "new") ]) [ ("a", `Int 1) ] with
+  | Error (`View_failed (Some ev, _)) -> Alcotest.(check string) "event kept" "new" ev.r_new
+  | _ -> Alcotest.fail "the saved rename's event was dropped");
+  Alcotest.(check bool) "rename saved" true
+    (match store.file with
+    | Some t -> Lifecycle_py.(get (get (get (Option.get (decode t)) "sessions") "a") "label") = `String "new"
+    | None -> false);
+  (* A file the writer can produce is read back whatever its size (json.loads has no bound): 64 MiB and more. *)
+  let big = "\"" ^ String.make ((64 * 1024 * 1024) + 16) 'a' ^ "\"" in
+  Alcotest.(check bool) "above 64 MiB" true (Lifecycle_py.decode big <> None);
   (* The restore intent: begin, bind, withdraw only along the typed path, against the file. *)
   let e = entry {|{"name":"a","cwd":"/","created":1,"agent":null,"lost_at":5}|} in
   let file = ref (Some (Yojson.Safe.to_string (`Assoc [ ("lost", `List [ R.entry_to_json e ]) ]))) in
@@ -672,11 +711,37 @@ let test_units () =
   let d2 = M.Witness.observe d1.after_write_ok ~disk:[] (listed []) ~recovery:`Null ~now:20. in
   Alcotest.(check int) "one stop" 1 (match d2.write with Some l -> List.length l | None -> 0)
 
+(* Python's == and < between ints, floats and booleans: exact values, never the int rounded to a float. *)
+let test_numbers () =
+  let v = vector "numbers.json" in
+  let texts = List.map string (list (member "texts" v)) in
+  let values = List.map (fun t -> Option.get (Lifecycle_py.decode t)) texts in
+  let label j = let t = List.nth texts j in if String.length t > 40 then String.sub t 0 40 ^ "..." else t in
+  let row name i = List.nth (list (member name v)) i in
+  List.iteri
+    (fun i a ->
+      let what = label i in
+      Alcotest.(check bool) (what ^ " number") (U.to_bool (row "number" i)) (Lifecycle_py.is_number a);
+      Alcotest.(check bool) (what ^ " plain") (U.to_bool (row "plain" i)) (Lifecycle_py.is_plain_number a);
+      List.iteri
+        (fun j b ->
+          let what = what ^ " / " ^ label j in
+          Alcotest.(check bool) (what ^ " ==") (U.to_bool (List.nth (list (row "eq" i)) j)) (Lifecycle_py.equal a b);
+          let lt = U.to_bool (List.nth (list (row "lt" i)) j) in
+          Alcotest.(check bool) (what ^ " <") lt (Lifecycle_py.gt b a);
+          (* The sorts' order, over the values respawn and management accept. *)
+          if Lifecycle_py.is_number a && Lifecycle_py.is_number b then
+            Alcotest.(check int) (what ^ " compare_num") (if lt then -1 else if Lifecycle_py.equal a b then 0 else 1)
+              (Lifecycle_py.compare_num a b))
+        values)
+    values
+
 let () =
   Alcotest.run "lifecycle"
     [
       ( "python vectors",
         [
+          Alcotest.test_case "python numbers" `Quick test_numbers;
           Alcotest.test_case "organize.clean" `Quick test_clean;
           Alcotest.test_case "respawn entries" `Quick test_entries;
           Alcotest.test_case "respawn record" `Quick test_record;

@@ -104,7 +104,7 @@ type live = (string * json) list
 let listed_of live name = match List.assoc_opt name live with Some `Null | None -> None | Some c -> Some c
 
 let later created than =
-  Py.is_plain_number created && Py.is_plain_number than && Py.to_float created > Py.to_float than
+  Py.is_plain_number created && Py.is_plain_number than && Py.gt created than
 
 let kept_entry (entry : json) listed ~read_at =
   let created = Py.get entry "created" in
@@ -113,7 +113,7 @@ let kept_entry (entry : json) listed ~read_at =
   | Some l when later l created -> false
   | _ -> (
       match Py.get entry "bound_at" with
-      | b when Py.is_plain_number b -> Py.to_float b > read_at
+      | b when Py.is_plain_number b -> Py.gt b (`Float read_at)
       | _ -> false)
 
 let order_names order = List.filter_map (function `String s -> Some s | _ -> None) order
@@ -462,5 +462,7 @@ module Make (S : STORE) (C : CLOCK) = struct
         match applied with
         | Error e -> Error e
         | Ok event -> (
-            match view s live with Ok v -> Ok (v, event) | Error e -> Error (`Write_failed e)))
+            (* Python records the event before this view, whose pruning write may still fail: the change is
+               saved, so the event is kept with that failure. *)
+            match view s live with Ok v -> Ok (v, event) | Error e -> Error (`View_failed (event, e))))
 end
