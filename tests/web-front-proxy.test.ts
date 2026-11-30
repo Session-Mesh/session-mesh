@@ -56,10 +56,6 @@ function headFields(head: string): [string, string][] {
 }
 
 test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, async t => {
-  if (!fs.existsSync(MESH_WEB)) {
-    t.skip(`${MESH_WEB} is not built (dune build ./web/mesh_web_main.exe in ocaml/)`);
-    return;
-  }
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'front-proxy-'));
   const runtime = runtimeDir(scratch);
   const port = await freePort();

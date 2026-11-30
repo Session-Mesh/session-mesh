@@ -33,10 +33,6 @@ function files(dir: string, prefix = ''): string[] {
 }
 
 test('mesh-web serves /static as server.py does', {timeout: 600_000}, async t => {
-  if (!fs.existsSync(MESH_WEB)) {
-    t.skip(`${MESH_WEB} is not built (dune build ./web/mesh_web_main.exe in ocaml/)`);
-    return;
-  }
   const direct = await scratchHome('front-static-direct-');
   let python: ChildProcess | undefined;
   let front: Front | undefined;

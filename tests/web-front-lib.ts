@@ -9,8 +9,9 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import {REPO, type Scratch} from './mesh-server-lib.ts';
+import {nativeProbe} from './native-probe.ts';
 
-export const MESH_WEB = process.env.MESH_WEB_CMD || path.join(REPO, 'ocaml/_build/default/web/mesh_web_main.exe');
+export const MESH_WEB = nativeProbe('MESH_WEB_CMD');
 
 export const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
