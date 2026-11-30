@@ -28,7 +28,9 @@ let write_ops = [ "answer" ]
 
 type refusal = Unauthorized | Unsupported_media_type
 
-let limits max_bytes = { Mesh_jsonl_value.max_bytes; max_depth = 128; invalid_utf8 = Reject }
+(* A body is at most 16 KiB, so a depth bound of 20000 never refuses one: Python's [json.loads] has none
+   that a body of that size can reach. *)
+let limits max_bytes = { Mesh_jsonl_value.max_bytes; max_depth = 20_000; invalid_utf8 = Reject }
 
 let is_write body =
   match Mesh_jsonl_value.decode (limits (String.length body + 1)) body with
@@ -147,7 +149,10 @@ let create ~clock ~mgr installation =
 type outcome = Reply of reply | Refused of refusal | Internal_error
 
 let error status code message =
-  let body = Yojson.Safe.to_string (`Assoc [ ("error", `Assoc [ ("code", `String code); ("message", `String message) ]) ]) in
+  let body =
+    Mesh_project_reads.Pyjson.dumps_default
+      (`Assoc [ ("error", `Assoc [ ("code", `String code); ("message", `String message) ]) ])
+  in
   { status; content_type = "application/json"; cache_control = Some "no-store"; body }
 
 let exit_status = function 0 -> 200 | 2 -> 400 | 3 -> 404 | 8 -> 409 | _ -> 502
@@ -279,7 +284,7 @@ module Projects = struct
                       status = 200;
                       content_type = "application/json";
                       cache_control = Some "no-store";
-                      body = Yojson.Safe.to_string reply;
+                      body = Mesh_project_reads.Pyjson.dumps_default reply;
                     })
           | _ -> Rejected (text 400 "Unsupported project operation"))
       | Ok _ -> Rejected (text 400 "Unsupported project operation")

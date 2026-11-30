@@ -1,0 +1,20 @@
+; Tests of the work relay. The vectors in vectors/ are also run through the
+; Python relay by tests/project-reads-differential.test.ts. Fake programs are
+; /bin/sh scripts in a temporary directory; no port, no network and no user
+; configuration is used.
+
+(test
+ (name test_work)
+ (modules test_work)
+ (libraries
+  mesh_work_api
+  mesh_project_reads
+  project_reads_vectors
+  alcotest
+  yojson
+  unix
+  eio
+  eio_main
+  eio.unix)
+ (deps
+  (glob_files vectors/*.json)))

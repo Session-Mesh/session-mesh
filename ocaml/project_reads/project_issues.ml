@@ -461,7 +461,7 @@ let handle t ~body ~disconnected =
             | outcome ->
                 let wire = Pyjson.wire (reply q outcome) in
                 let wire =
-                  if String.length wire > max_bytes then Pyjson.wire (reply q (Refused (Refusal.v Unavailable Issue_result_capacity)))
+                  if String.length wire > max_bytes then Pyjson.dumps_default (reply q (Refused (Refusal.v Unavailable Issue_result_capacity)))
                   else wire
                 in
                 { status = 200; content_type = "application/json"; cache_control = Some "no-store"; body = wire }))

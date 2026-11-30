@@ -554,3 +554,123 @@ describe('portfolio: inventory, observers and diff selectors', {skip}, () => {
     test(section, () => check(file, section, results[section]));
   }
 });
+
+// The work relay of server.py (work_program, work_child_env, api_work, api_projects) and the lookup of the
+// work programs, with fake programs under /bin/sh and a scripted project host.
+const WORK = `
+import re
+import server
+import fsutil
+from aiohttp import web, streams
+from aiohttp.test_utils import make_mocked_request
+from unittest import mock
+
+def request_of(case, data, path="/api/work/v1"):
+    headers = {}
+    if case.get("authorization"):
+        headers["Authorization"] = "Bearer x"
+    if case.get("content_type") is not None:
+        headers["Content-Type"] = case["content_type"]
+    payload = streams.StreamReader(mock.Mock(), 2 ** 16, loop=asyncio.get_running_loop())
+    payload.feed_data(data)
+    payload.feed_eof()
+    server.has_owner_cookie = lambda request: case.get("cookie", True)
+    return make_mocked_request("POST", path, headers=headers, payload=payload)
+
+def programs():
+    async def main():
+        out = []
+        for case in V["programs"]:
+            request = request_of(case, b"")
+            try:
+                out.append(server.work_program(request, expand(case["body"]).encode()))
+            except web.HTTPException as error:
+                out.append(error.status)
+        return out
+    return asyncio.run(main())
+
+def envs():
+    out = []
+    for case in V["envs"]:
+        os.environ.clear()
+        os.environ.update(case["environ"])
+        out.append(server.work_child_env())
+    return out
+
+def helpers(root):
+    out = []
+    for case in V["helpers"]:
+        shutil_root = os.path.join(root, "case%d" % len(out))
+        os.makedirs(shutil_root)
+        apply_fs(shutil_root, case["fs"])
+        os.environ.clear()
+        os.environ.update({k: v.replace("$ROOT", shutil_root) for k, v in case["environ"].items()})
+        try:
+            found = fsutil.helper_command(case["program"])
+            out.append(found.replace(shutil_root, "$ROOT") if found else found)
+        except ValueError:
+            out.append("error")
+    return out
+
+def relays(root):
+    async def one(case, index):
+        base = os.path.join(root, "relay%d" % index)
+        os.makedirs(os.path.join(base, "bin"))
+        for name in ("read", "write"):
+            if case.get(name) is not None:
+                path = os.path.join(base, "bin", "work-" + name)
+                pathlib.Path(path).write_text("#!/bin/sh\\n" + case[name] + "\\n")
+                pathlib.Path(path).chmod(int(case.get("mode", "755"), 8))
+        os.environ.clear()
+        os.environ.update(case.get("env", {}))
+        os.environ["MESH_BIN_DIR"] = case.get("env_bin", os.path.join(base, "bin"))
+        text = os.environ.get("MESH_WORK_READ_TIMEOUT", "5").strip()
+        server.WORK_TIMEOUT = (float(text) if re.fullmatch(r"\\d{1,5}(\\.\\d+)?", text) else 0) or 5.0
+        data = expand(case["body"]).encode()
+        request = request_of(case, data)
+        try:
+            response = await server.api_work(request)
+        except web.HTTPException as error:
+            return {"status": error.status, "text": error.text}
+        except ValueError:
+            return {"status": 500}
+        return {"status": response.status, "content_type": response.content_type, "cache": response.headers.get("Cache-Control"),
+                "body": response.body.decode("utf-8", "replace") if len(response.body) < 5000 else "$long:%d" % len(response.body)}
+    async def main():
+        return [await one(case, i) for i, case in enumerate(V["relays"])]
+    return asyncio.run(main())
+
+def projects():
+    async def one(case):
+        seen = []
+        async def host(body):
+            seen.append(body)
+            if "http" in case:
+                raise web.HTTPServiceUnavailable(text=case["http"])
+            return case.get("reply")
+        server.host = host
+        request = request_of(case, expand(case["body"]).encode(), "/api/projects/v1")
+        try:
+            response = await server.api_projects(request)
+        except web.HTTPException as error:
+            return {"status": error.status, "text": None if error.status == 413 else error.text, "host_calls": len(seen)}
+        out = {"status": response.status, "content_type": response.content_type, "cache": response.headers.get("Cache-Control"),
+               "body": json.loads(response.body), "host_calls": len(seen)}
+        if case.get("echo"):
+            out["host_received"] = seen[0]
+        return out
+    async def main():
+        return [await one(case) for case in V["projects"]]
+    return asyncio.run(main())
+
+root = fresh_root()
+emit({"programs": programs(), "envs": envs(), "helpers": helpers(root), "relays": relays(root), "projects": projects()})
+`;
+
+describe('the work relay and the project host relay', {skip}, () => {
+  const file = path.join(WORK_VECTORS, 'work.json');
+  const results = skip ? {} as any : python(WORK, file);
+  for (const section of ['programs', 'envs', 'helpers', 'relays', 'projects']) {
+    test(section, () => check(file, section, results[section]));
+  }
+});

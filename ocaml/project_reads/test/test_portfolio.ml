@@ -168,9 +168,74 @@ let selectors =
             ("ops", `List ops);
           ]))
 
+(* Where the port differs from Python on purpose (listed in the pull request). *)
+let extra =
+  let run_script script =
+    Eio_main.run @@ fun env ->
+    with_root (fun root ->
+        write_observer root "gitwright-worktree-observe" "script" (Some script);
+        let cwd = Option.get (P.Cwd.of_json (`String "/x")) in
+        let observer = P.process_observer ~mgr:(Eio.Stdenv.process_mgr env) ~clock:(Eio.Stdenv.clock env) in
+        observer.run ~executable:(P.observer_path root) cwd)
+  in
+  let attach_one () =
+    let store = P.Store.create ~key:"k" ~random in
+    let inv = P.observed_inventory (`List [ `Assoc [ ("name", `String "a"); ("created", `Int 1); ("cwd", `String "/d") ] ]) ~listed:true ~observed_at:1.5 in
+    let inv = { inv with worktrees = P.Worktrees_observed { observed_at = 1.5; rows = [ (Option.get (P.Cwd.of_json (`String "/d")), P.Observed []) ] } } in
+    let inv = P.Store.attach store inv ~now:10.5 in
+    match inv.mesh_sessions with
+    | Mesh_observed { directories = [ { diff_selector = Some s; _ } ]; _ } -> (store, (s :> string))
+    | _ -> Alcotest.fail "no selector"
+  in
+  let live = `List [ `Assoc [ ("name", `String "a"); ("created", `Int 1); ("cwd", `String "/d") ] ] in
+  [
+    Alcotest.test_case "an observer output over the limit is unavailable, however it is written" `Quick (fun () ->
+        Alcotest.(check bool) "unavailable" true
+          (run_script "head -c 262145 /dev/zero | tr '\\0' ' '" = P.Unavailable);
+        Alcotest.(check bool) "in two writes" true
+          (run_script "head -c 100000 /dev/zero | tr '\\0' ' '; sleep 0.2; printf '{\"state\":\"not-a-repository\"}'" = P.Not_a_repository));
+    Alcotest.test_case "an observer that hangs is unavailable after its budget" `Slow (fun () ->
+        Alcotest.(check bool) "unavailable" true (run_script "sleep 30" = P.Unavailable));
+    Alcotest.test_case "a contextual diff over the limit is unavailable" `Quick (fun () ->
+        Eio_main.run @@ fun env ->
+        with_root (fun root ->
+            write_observer root "gitwright-contextual-diff" "script" (Some "head -c 262145 /dev/zero | tr '\\0' x");
+            let r =
+              P.run_contextual_diff ~mgr:(Eio.Stdenv.process_mgr env) ~clock:(Eio.Stdenv.clock env)
+                ~gate:(Eio.Semaphore.make 2) ~executable:(P.contextual_diff_path root)
+                (Option.get (P.Cwd.of_json (`String "/x")))
+            in
+            Alcotest.(check bool) "unavailable" true (r = P.Diff_unavailable)));
+    Alcotest.test_case "a selector is accepted with its padded or unpadded MAC only" `Quick (fun () ->
+        let store, sel = attach_one () in
+        let ok s = P.Store.revalidate store s ~live ~now:11.5 <> None in
+        Alcotest.(check bool) "canonical" true (ok sel);
+        Alcotest.(check bool) "padded" true (ok (sel ^ "="));
+        let n = String.length sel in
+        Alcotest.(check bool) "junk inside" false (ok (String.sub sel 0 (n - 3) ^ "!!!" ^ String.sub sel (n - 3) 3));
+        Alcotest.(check bool) "newline" false (ok (sel ^ "\n"));
+        Alcotest.(check bool) "whitespace" false (ok (String.sub sel 0 (n - 1) ^ " " ^ String.sub sel (n - 1) 1)));
+    Alcotest.test_case "an escaped lone surrogate in an observer path is read as U+FFFD" `Quick (fun () ->
+        match P.parse_observer_output {|{"state":"observed","worktrees":[{"path":"/a\ud800","head":null,"branch":null,"detached":false,"bare":false}]}|} with
+        | P.Observed [ w ] -> Alcotest.(check string) "path" "/a\xef\xbf\xbd" w.path
+        | _ -> Alcotest.fail "not observed");
+    Alcotest.test_case "a lone surrogate anywhere in a diff is invalid" `Quick (fun () ->
+        Alcotest.(check bool) "invalid" true
+          (P.parse_contextual_diff_output {|{"state":"clean","x":"\ud800"}|} = P.Diff_invalid_output));
+    Alcotest.test_case "a number that is not finite or not a number is no session" `Quick (fun () ->
+        let inv =
+          P.observed_inventory
+            (Yojson.Safe.from_string {|[{"name":"a","created":NaN,"cwd":"/x"},{"name":"b","created":"1","cwd":"/x"},{"name":"c","created":Infinity,"cwd":"/x"}]|})
+            ~listed:true ~observed_at:1.5
+        in
+        match inv.mesh_sessions with
+        | Mesh_observed { directories = []; unlocated = [] } -> ()
+        | _ -> Alcotest.fail "kept");
+  ]
+
 let () =
   Alcotest.run "portfolio"
     [
       ("inventories", inventories); ("observer", observer); ("diff", diff); ("collects", collects);
-      ("diff runs", diff_runs); ("selectors", selectors);
+      ("diff runs", diff_runs); ("selectors", selectors); ("divergences", extra);
     ]
