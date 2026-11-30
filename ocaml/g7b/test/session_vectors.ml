@@ -119,6 +119,8 @@ module K = struct
 
   let organize_clean v = match v with `String s -> `String (String.trim s) | _ -> `String ""
 
+  let with_organisation_lock f = with_lock "organisation" f
+
   let rename_folder old_ new_ =
     record [ `String "rename_folder"; old_; new_ ];
     unit_of (stub "rename_folder")

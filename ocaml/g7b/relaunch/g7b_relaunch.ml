@@ -43,7 +43,7 @@ module Fence = struct
 end
 
 module Forgettable = struct
-  type t = unit
+  type t = Released | Never_acquired
 end
 
 module Stop_state = struct
@@ -364,7 +364,7 @@ module Make (E : ENV) = struct
         | Error Cancelled -> Error Cancelled
         | Error _ -> required "Release outcome uncertain"
         | Ok reply ->
-            if G7b_py.ok_true reply then Ok ()
+            if G7b_py.ok_true reply then Ok Forgettable.Released
             else
               let reason = if G7b_py.is_dict reply then G7b_py.get_or_null reply "reason" else `Null in
               if G7b_py.eq reason (`String "fence_mismatch") then
@@ -422,7 +422,7 @@ module Make (E : ENV) = struct
                 (`Assoc (("op", `String "switch_input_acquire") :: Yojson.Safe.Util.to_assoc (Fence.to_json fence)))
             with
             | Error (Http { cls = Host_not_reached; _ } as e) ->
-                forget_fence ~request_id ();
+                forget_fence ~request_id Forgettable.Never_acquired;
                 Error e
             | Error Cancelled -> Error Cancelled
             | Error _ -> uncertain ()
@@ -431,14 +431,14 @@ module Make (E : ENV) = struct
                   uncertain ()
                 else
                   let reason = safe_reason (G7b_py.get reply "reason") in
-                  forget_fence ~request_id ();
+                  forget_fence ~request_id Forgettable.Never_acquired;
                   Error
                     (conflict (Printf.sprintf "Session input is not quiescent (%s); nothing was stopped" reason))
             | Ok _ -> (
                 let fence = Fence.acquired fence in
                 match inner fence state with
                 | Error (Switch_undone u) ->
-                    let* () =
+                    let* released =
                       with_outcome
                         {
                           phase = "source_restart_accepted";
@@ -448,13 +448,13 @@ module Make (E : ENV) = struct
                         }
                         (release_fence fence)
                     in
-                    forget_fence ~request_id ();
+                    forget_fence ~request_id released;
                     Error (Switch_undone u)
                 | Error Cancelled -> Error Cancelled
                 | Error exc ->
                     if (not state.started) || state.refused then
-                      let* () = with_outcome not_stopped (release_fence fence) in
-                      forget_fence ~request_id ();
+                      let* released = with_outcome not_stopped (release_fence fence) in
+                      forget_fence ~request_id released;
                       Error exc
                     else
                       let outcome =
@@ -485,7 +485,7 @@ module Make (E : ENV) = struct
                         (Fence_recovery_required
                            { fence = Fence.to_json fence; message = "Switch outcome requires inspection"; outcome })
                 | Ok result ->
-                    let* () =
+                    let* released =
                       with_outcome
                         {
                           phase = "target_start_accepted";
@@ -495,7 +495,7 @@ module Make (E : ENV) = struct
                         }
                         (release_fence fence)
                     in
-                    forget_fence ~request_id ();
+                    forget_fence ~request_id released;
                     Ok result))
         | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `List _ | `Assoc _ ->
             Error (conflict "Session identity unavailable; nothing was stopped"))

@@ -55,6 +55,7 @@ module type ENV = sig
   val purge_board : string -> unit
   val organize_view_folders : json -> json G7b_error.r
   val organize_apply : json -> json -> unit G7b_error.r
+  val with_lock : [ `Restore | `Organisation ] -> (unit -> 'a G7b_error.r) -> 'a G7b_error.r
   val log : string -> unit
 end
 
@@ -326,6 +327,7 @@ module Make (E : ENV) = struct
             else []))
 
   let restore_one st running name =
+    E.with_lock `Organisation @@ fun () ->
     let* entry = E.lost_entry name in
     match entry with
     | None -> Ok (fail_json "Not found, already restored or folder gone")
@@ -602,8 +604,10 @@ module Make (E : ENV) = struct
   let restore_exact st expected =
     guard @@ fun () ->
     let name = G7b_py.to_str expected.%{"name"} in
+    E.with_lock `Restore @@ fun () ->
     let* data = E.sessions () in
     let* running = running_conversations data in
+    E.with_lock `Organisation @@ fun () ->
     let* entry = E.lost_entry name in
     match entry with
     | None -> Ok (result "not-found" "not-started" "Not found, already restored or folder gone" [])
@@ -643,6 +647,7 @@ module Make (E : ENV) = struct
       Ok (G7b_body.json (`Assoc [ ("results", `Assoc [ (G7b_py.to_str (G7b_py.item expected "name"), r) ]) ]))
     else
       let* names = names_of body in
+      E.with_lock `Restore @@ fun () ->
       let* data = E.sessions () in
       let* running = running_conversations data in
       let running = ref (running @ recent_conversations st @ E.resuming_conversations ()) in
@@ -666,14 +671,18 @@ module Make (E : ENV) = struct
     let* body = G7b_body.json_object body in
     let* names = names_of body in
     let* entries =
-      List.fold_left
-        (fun acc name ->
-          let* l = acc in
-          let* e = E.lost_entry name in
-          Ok (l @ [ e ]))
-        (Ok []) names
+      E.with_lock `Organisation @@ fun () ->
+      let* entries =
+        List.fold_left
+          (fun acc name ->
+            let* l = acc in
+            let* e = E.lost_entry name in
+            Ok (l @ [ e ]))
+          (Ok []) names
+      in
+      let* () = E.drop_lost names ~required:false in
+      Ok entries
     in
-    let* () = E.drop_lost names ~required:false in
     let* () =
       List.fold_left
         (fun acc entry ->

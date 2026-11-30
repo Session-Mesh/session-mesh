@@ -9,22 +9,19 @@ open G7b_error
 
 type json = Yojson.Safe.t
 
-module Executing = struct
-  type t = json
-end
-
-let executing_of_json j = j
-
 type finish = Failed of { error : string; detail : json option } | Done of json
 
 module type ENV = sig
   include G7b_host.HOST
 
-  val begin_execution : string -> Executing.t option G7b_error.r
+  type executing
+
+  val executing_json : executing -> json
+  val begin_execution : string -> executing option G7b_error.r
   val status : string -> json G7b_error.r
   val finish : string -> finish -> json G7b_error.r
   val new_nonce : unit -> string
-  val execute : Executing.t -> create_nonce:string option -> json G7b_error.r
+  val execute : executing -> create_nonce:string option -> json G7b_error.r
   val flow_record : json -> unit G7b_error.r
   val log : string -> unit
 end
@@ -221,7 +218,7 @@ module Make (E : ENV) = struct
     match item with
     | None -> E.status request_id
     | Some executing -> (
-        let item = (executing :> json) in
+        let item = E.executing_json executing in
         let* action = guard (fun () -> Ok (G7b_py.item item "action")) in
         let is_create = G7b_py.eq action (`String "create") in
         let create_nonce = if is_create then Some (E.new_nonce ()) else None in

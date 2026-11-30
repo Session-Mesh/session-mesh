@@ -423,16 +423,30 @@ def install_restore():
         return got if isinstance(got, dict) and "folders" in got and got["folders"] is not None else {"folders": []}
     organize.view = view
 
+class Lock:
+    """A lock that records its acquisitions and releases in the trace."""
+    def __init__(self, name):
+        self.name, self.lock = name, asyncio.Lock()
+    async def __aenter__(self):
+        await self.lock.acquire()
+        rec("lock", self.name)
+    async def __aexit__(self, *exc):
+        rec("unlock", self.name)
+        self.lock.release()
+
 async def mk(method, path, body, match_info=None):
     loop = asyncio.get_running_loop()
     payload = streams.StreamReader(mock.Mock(_reading_paused=False), 2**16, loop=loop)
     if body:
         payload.feed_data(body.encode("utf-8"))
     payload.feed_eof()
-    app = web.Application()
-    app["organisation_lock"] = asyncio.Lock()
-    app["restore_lock"] = asyncio.Lock()
-    app["recent_conversations"] = {}
+    app = S.get("app")
+    if app is None:
+        app = web.Application()
+        app["organisation_lock"] = Lock("organisation")
+        app["restore_lock"] = Lock("restore")
+        app["recent_conversations"] = {}
+        S["app"] = app
     return make_mocked_request(method, path, headers={"Host": "h.test"}, payload=payload, app=app,
                                match_info=match_info or {})
 
@@ -563,9 +577,14 @@ async def run_restore(c):
     server.HIST_RESUMING.clear()
     server.HIST_RESUMING.update(("claude", sid) for sid in c.get("resuming", []))
     server.HELD_OFFERS.clear()
-    request = await mk("POST", "/api/restore", a["body"])
     fn = {"restore": server.api_restore, "discard": server.api_restore_discard}[c["fn"]]
-    return await handler(fn, request)
+    if "steps" in c:   # several requests on one server: the held offers and recent conversations carry over
+        replies = []
+        for step in c["steps"]:
+            CLOCK[0] += step.get("advance", 0)
+            replies.append(await handler(fn, await mk("POST", "/api/restore", step["body"])))
+        return replies
+    return await handler(fn, await mk("POST", "/api/restore", a["body"]))
 
 class Requests:
     def begin_execution(self, request_id):
@@ -600,7 +619,7 @@ HANDLERS = ("kill", "organize", "restore", "discard")
 async def run_case(section, c):
     TRACE.clear()
     CLOCK[0] = 0.0
-    S.update(case=c, host=copy.deepcopy(c.get("host", [])),
+    S.update(case=c, app=None, host=copy.deepcopy(c.get("host", [])),
              stubs={k: copy.deepcopy(v) for k, v in c.get("stubs", {}).items()}, defaults=c.get("defaults", {}))
     phase = None
     token = None
@@ -714,9 +733,34 @@ const STUB_LEAVES: unknown[] = [
   {ok: null}, {ok: {}}, {ok: 'other'},
 ];
 
+const SWEEP_LEAVES: unknown[] = [{fail: 'cancelled'}, {fail: 'not_sent'}, {fail: 'unreachable'}, {fail: 'bad_reply'},
+  {reply: {ok: false}}];
+const CRITICAL = new Set(['replace/plain', 'replace/switch', 'replace/switch-undone', 'inplace/plain', 'inplace/switch',
+  'fence/ok/stop', 'fence/refused/stop', 'fence/drain', 'exact/ok', 'exact/marked', 'page/ok', 'page/uncertain',
+  'new/claimed-active', 'kill/ok']);
+
+/** Every host request of a critical base case failed in each way, and every effect cancelled, one at a time. */
+function sweep(base: Case): Case[] {
+  if (!CRITICAL.has(base.name)) return [];
+  const out: Case[] = [];
+  base.host.forEach((_, at) => SWEEP_LEAVES.forEach((leaf, k) => {
+    const c = clone(base);
+    c.name = `${base.name}/sweep-host${at}-${k}`;
+    c.host[at] = clone(leaf);
+    out.push(c);
+  }));
+  for (const name of Object.keys(base.stubs)) {
+    const c = clone(base);
+    c.name = `${base.name}/sweep-cancel-${name}`;
+    (c.stubs[name] as unknown[])[0] = {raise: 'cancelled'};
+    out.push(c);
+  }
+  return out;
+}
+
 /** The cases a base case gives: itself, then seeded mutations of its host script and of its stubs. */
 function mutations(base: Case, r: Rng, count: number): Case[] {
-  const out: Case[] = [base];
+  const out: Case[] = [base, ...sweep(base)];
   const stubNames = Object.keys(base.stubs);
   for (let i = 0; i < count; i++) {
     const c = clone(base);
@@ -1017,6 +1061,22 @@ function restoreCases(): Case[] {
   page('exact/bad-body', {names: ['w'], expected: exp, more: 1}, {}, []);
   page('exact/bad-names', {names: ['v'], expected: exp}, {}, []);
   page('exact/bad-expected', {names: ['w'], expected: 5}, {}, []);
+  // several requests on one server: an offer held after an unknown outcome, a conversation just restored
+  const steps = (name: string, bodies: [object, number][], stubs: Record<string, unknown[]>, host: unknown[], extra: object = {}) =>
+    bases.push({name, fn: 'restore', args: {}, steps: bodies.map(([b, advance]) => ({body: JSON.stringify(b), advance})),
+      host, stubs: {sessions: [], ...stubs}, ...extra});
+  const three = [{ok: entry()}, {ok: entry()}, {ok: entry()}];
+  steps('steps/held', [[{names: ['w']}, 0], [{names: ['w']}, 1], [{names: ['w']}, 121]],
+    {lost_entry: clone(three), new_session: [{raise: {http: 503, class: 'creation_uncertain', text: 'u'}}, {ok: 'w'}],
+      transfer_mail: [{ok: true}], organize_view: [{ok: {folders: []}}]}, [listed(live()), listed(live()), listed(live())]);
+  steps('steps/recent', [[{names: ['w']}, 0], [{names: ['v']}, 60], [{names: ['v']}, 61]],
+    {lost_entry: [{ok: entry()}, {ok: entry({name: 'v'})}, {ok: entry({name: 'v'})}], new_session: [{ok: 'w'}, {ok: 'v'}],
+      transfer_mail: [{ok: true}, {ok: true}], organize_view: [{ok: {folders: []}}, {ok: {folders: []}}]},
+    [listed(live()), listed(live()), listed(live()), listed(live({name: 'v'})), listed(live({name: 'v'})), listed(live({name: 'v'}))]);
+  steps('steps/exact-after-uncertain', [[{names: ['w']}, 0], [{names: ['w'], expected: exp}, 5], [{names: ['w'], expected: exp}, 200]],
+    {lost_entry: clone(three), new_session: [{raise: {http: 503, class: 'creation_uncertain', text: 'u'}}, {ok: 'w'}],
+      new_nonce: [{ok: 'n-new'}], begin_restoring: [{ok: null}], transfer_mail: [{ok: true}], organize_view: [{ok: {folders: []}}]},
+    [listed(), listed(), listed(live()), listed(live())]);
   // discard
   bases.push({name: 'discard/ok', fn: 'discard', args: {body: JSON.stringify({names: ['w', 'v']})}, host: [],
     stubs: {lost_entry: [{ok: entry()}, {ok: null}], drop_lost: [{ok: null}], board_remove: [{ok: null}]}});

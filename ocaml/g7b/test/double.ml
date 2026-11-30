@@ -146,3 +146,7 @@ let result_json (r : (json, G7b_error.t) result) =
 let vibe_of = function
   | `List [ `String c; h ] -> Some { G7b_launch.vibe_command = c; hooks = (match h with `String s -> Some s | _ -> None) }
   | _ -> None
+
+let with_lock name f =
+  record [ `String "lock"; `String name ];
+  Fun.protect ~finally:(fun () -> record [ `String "unlock"; `String name ]) f

@@ -11,9 +11,13 @@ module A = G7b_session_actions
 module Env = struct
   include Host
 
+  type executing = json
+
+  let executing_json i = i
+
   let begin_execution id =
     record [ `String "begin_execution"; `String id ];
-    Result.map (function `Null -> None | i -> Some (A.executing_of_json i)) (outcome (stub "begin_execution"))
+    Result.map (function `Null -> None | i -> Some i) (outcome (stub "begin_execution"))
 
   let status id =
     record [ `String "status"; `String id ];
@@ -32,8 +36,8 @@ module Env = struct
 
   let new_nonce = Relaunch_vectors.Env.new_nonce
 
-  let execute (item : A.Executing.t) ~create_nonce =
-    record [ `String "execute"; field (item :> json) "id"; str_opt create_nonce ];
+  let execute item ~create_nonce =
+    record [ `String "execute"; field item "id"; str_opt create_nonce ];
     outcome (stub "execute")
 
   let flow_record r =
