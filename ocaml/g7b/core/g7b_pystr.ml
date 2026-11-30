@@ -39,11 +39,35 @@ let strip s =
     let i, _, _ = cps.(!a) and j, l, _ = cps.(!b) in
     String.sub s i (j + l - i)
 
+(* Python 3.12's character database is Unicode 15.0 (unicodedata.unidata_version):
+   a code point assigned later is unassigned (Cn) there. *)
+let assigned_in_python u =
+  Uchar.is_valid u
+  &&
+  match Uucp.Age.age (Uchar.of_int u) with
+  | `Version (major, minor) -> major < 15 || (major = 15 && minor = 0)
+  | `Unassigned -> false
+
+(* [str.isprintable] of one character: false for the categories Cc, Cf, Cs,
+   Co, Cn, Zl, Zp and Zs, the space excepted. *)
 let printable u =
-  not
-    (u < 0x20 || (u >= 0x7f && u <= 0xa0) || u = 0xad || u = 0x1680 || (u >= 0x2000 && u <= 0x200f)
-    || (u >= 0x2028 && u <= 0x202f) || (u >= 0x205f && u <= 0x206f) || u = 0x3000 || u = 0xfeff
-    || (u >= 0xd800 && u <= 0xdfff))
+  u = 0x20
+  || assigned_in_python u
+     &&
+     match Uucp.Gc.general_category (Uchar.of_int u) with
+     | `Cc | `Cf | `Cs | `Co | `Cn | `Zl | `Zp | `Zs -> false
+     | `Ll | `Lm | `Lo | `Lt | `Lu | `Mc | `Me | `Mn | `Nd | `Nl | `No | `Pc | `Pd | `Pe | `Pf | `Pi | `Po
+     | `Ps | `Sc | `Sk | `Sm | `So ->
+         true
+
+(* The decimal value of a character (Unicode category Nd), as [int()] reads it. *)
+let decimal u =
+  if u >= 0x30 && u <= 0x39 then Some (u - 0x30)
+  else if u < 0x80 || not (assigned_in_python u) then None
+  else
+    match (Uucp.Num.numeric_type (Uchar.of_int u), Uucp.Num.numeric_value (Uchar.of_int u)) with
+    | `De, `Nums [ `Num n ] -> Some (Int64.to_int n)
+    | (`De | `Di | `None | `Nu), (`NaN | `Nums _) -> None
 
 let repr_string s =
   let quote = if String.contains s '\'' && not (String.contains s '"') then '"' else '\'' in
@@ -79,7 +103,23 @@ let path_name p =
   | last :: _ -> last
   | [] -> ""
 
-let int_of_string s =
+(* [int(s)] first maps every Unicode whitespace to a space and every decimal
+   digit to its ASCII digit; any other non-ASCII character is refused. *)
+let ascii_decimal s =
+  let b = Buffer.create (String.length s) in
+  let ok =
+    List.for_all
+      (fun (i, n, u) ->
+        if is_space u then (Buffer.add_char b ' '; true)
+        else
+          match decimal u with
+          | Some d -> Buffer.add_char b (Char.chr (0x30 + d)); true
+          | None -> if u < 0x80 && n = 1 then (Buffer.add_char b s.[i]; true) else false)
+      (decode s)
+  in
+  if ok then Some (Buffer.contents b) else None
+
+let ascii_int_of_string s =
   let s = strip s in
   let n = String.length s in
   let start = if n > 0 && (s.[0] = '+' || s.[0] = '-') then 1 else 0 in
@@ -103,6 +143,8 @@ let int_of_string s =
     in
     let text = (if start = 1 && s.[0] = '-' && digits <> "0" then "-" else "") ^ digits in
     match int_of_string_opt text with Some i -> Some (`Int i) | None -> Some (`Intlit text)
+
+let int_of_string s = Option.bind (ascii_decimal s) ascii_int_of_string
 
 let ascii_string s =
   let b = Buffer.create (String.length s + 2) in
