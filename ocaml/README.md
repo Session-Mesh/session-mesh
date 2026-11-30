@@ -211,6 +211,21 @@ not wired into the web server and not shipped in the release bundles yet. See
 and 300 Codex sessions). `Mesh_python_text` is a library of its own (`mesh_python_text`) so that it
 does not link cohttp.
 
+## Library: lifecycle
+
+`lifecycle/` is a library only (`mesh_lifecycle`, no program, not yet called): the pure cores of
+four web-server modules that are still Python. `Respawn_snapshot` is the sessions snapshot of
+`respawn.py` (entry validation, the restart rule, offers, the exact-restore precondition, the restore
+intent, folder renames) and the respawn side of the identity registry, built on `mesh_identity`.
+`Organize_core` is `organize.py` (labels, folders and order in `mesh.json`), `Management_ledger` is
+`management.py` (the witnessed-stop ledger) and `Account_context` is the default-account binding of
+`accountswitch.py` (procfs reads and the OpenCode report checks; no socket). Files, clocks and procfs
+are functor arguments with in-memory doubles in the tests. The Python modules stay in use until the
+front server replaces their callers. `dune runtest lifecycle` replays the vectors of
+`lifecycle/test/vectors`, which `tests/lifecycle-vectors.test.ts` regenerates from the Python modules
+and compares (`MESH_WRITE_VECTORS=1` rewrites them), and checks that the fixtures of
+`lifecycle/test/negative` do not compile.
+
 ## work-write
 
 `work_write/` holds the `work_write` library and the program `work-write`, the one write path of
