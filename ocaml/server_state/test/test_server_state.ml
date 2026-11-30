@@ -59,10 +59,17 @@ let check_json ~what expected actual =
       (Y.to_string (printable expected))
       (Y.to_string (printable actual))
 
-(* the "$float" marker of the vectors *)
+(* the "$float" and "$pairs" (an object with repeated keys) markers of the
+   vectors *)
 let rec special (j : Y.t) : Y.t =
   match j with
   | `Assoc [ ("$float", `String s) ] -> `Float (float_of_string s)
+  | `Assoc [ ("$pairs", `List ps) ] ->
+      `Assoc
+        (List.map
+           (function
+             | `List [ `String k; v ] -> (k, special v) | _ -> failwith "$pairs")
+           ps)
   | `Assoc l -> `Assoc (List.map (fun (k, v) -> (k, special v)) l)
   | `List l -> `List (List.map special l)
   | j -> j
@@ -271,11 +278,39 @@ let test_notify_quirks () =
   in
   (* a status "?" is first sight again: Python stores "?" for "never seen" *)
   let _, w = run N.empty 0. "?" in
-  let _, w = run w 1. "busy" in
-  let events, _ = run w 100. "idle" in
+  let events, _ = run w 1. "waiting" in
   Alcotest.(check int)
-    "busy after a '?' status is first sight: nothing announced" 0
+    "waiting after a '?' status is first sight: nothing announced" 0
     (List.length events);
+  (* control: the same waiting after a known status is announced *)
+  let _, w = run N.empty 0. "busy" in
+  let events, _ = run w 1. "waiting" in
+  Alcotest.(check int) "waiting after busy is announced" 1 (List.length events);
+  (* an empty label falls through on a typed session as on a decoded one
+     (Python's [or] chain) *)
+  let typed status : N.session =
+    {
+      id = N.Session_id.of_string "t";
+      label = Some "";
+      name = Some "";
+      agent =
+        {
+          status = Some status;
+          said = None;
+          waiting_for = None;
+          title = Some "Build";
+          name = Some "Worker";
+          kind = N.Claude;
+        };
+    }
+  in
+  let _, w = N.changes N.empty ~now:(instant 0.) [ typed N.Busy ] in
+  (match N.changes w ~now:(instant 1.) [ typed N.Waiting ] with
+  | [ e ], _ ->
+      Alcotest.(check (pair string string))
+        "labels of a typed session with an empty label" ("Worker", "Build")
+        (e.label, e.full_label)
+  | _ -> Alcotest.fail "one waiting event expected");
   (* an agent object with no field is skipped, like a session without agent *)
   Alcotest.(check int)
     "empty agent skipped" 0
@@ -367,7 +402,13 @@ let test_signal_detail () =
       (List.map
          (fun (r : Signal_bus.reference) ->
            let kind, n = signal_at r in
-           `List [ `String r.id; `String kind; n ])
+           (* the sign too: JSON keeps no sign on a zero read back by Node *)
+           let negative =
+             match r.at with
+             | Signal_bus.At_int i -> i < 0
+             | Signal_bus.At_float f -> Float.sign_bit f
+           in
+           `List [ `String r.id; `String kind; n; `Bool negative ])
          (B.snapshot bus))
   in
   ignore
@@ -794,7 +835,7 @@ let replay_requests ~on_step case expected_log =
                 | j, _ -> j))
         | "finish" ->
             let detail =
-              match member "detail" op with `Assoc l -> l | _ -> []
+              match special (member "detail" op) with `Assoc l -> l | _ -> []
             in
             let error =
               match member "error" op with `String s -> Some s | _ -> None
@@ -952,6 +993,11 @@ let run_model ops =
     (fun op ->
       incr counter;
       let n = !counter in
+      let kept =
+        List.filter
+          (fun (id, s) -> Hashtbl.mem protected id && is_terminal_state s)
+          (R.raw_states !store)
+      in
       (match op with
       | Create (s, action) -> (
           let body =
@@ -1007,6 +1053,7 @@ let run_model ops =
               ~approved_options:[ "--m" ] ~options_revision:"rev" ()
           in
           if (not right) && v <> None then fail "a wrong secret decided";
+          (* a wrong secret changes nothing but the pruning every call does *)
           if
             (not right)
             && R.raw_states st
@@ -1014,7 +1061,7 @@ let run_model ops =
                     (fst
                        (R.status !store ~now:(at ()) ~id:(R.Request_id.key "-")))
             && before <> []
-          then ();
+          then fail "a wrong secret changed a request";
           store := st
       | Begin r ->
           let st, res =
@@ -1049,11 +1096,12 @@ let run_model ops =
           then fail "an execution survived a restart"
       | Protect r -> Hashtbl.replace protected (id_of r) ());
       if R.active_count !store > R.max_active then fail "active quota exceeded";
-      (* a protected terminal row that was present stays: check through status *)
-      Hashtbl.iter
-        (fun id () ->
-          match List.assoc_opt id (R.raw_states !store) with _ -> ())
-        protected)
+      (* a protected terminal row present before the operation stays, unchanged *)
+      List.iter
+        (fun (id, s) ->
+          if List.assoc_opt id (R.raw_states !store) <> Some s then
+            fail ("a protected terminal row was lost: " ^ id))
+        kept)
     ops;
   !ok
 

@@ -378,7 +378,7 @@ The port is stricter than Python in these places, all on inputs the server itsel
 
 - an integer of 2^62 or more in magnitude is refused (a source's `created`, a binding's `agent_pid`, a signal's
   `version` or `at`), where Python takes any size;
-- a duplicated JSON key is refused, where Python keeps the last value;
+- a key repeated in a decoded object of fixed fields is refused, where Python keeps the last value (free-form content, a source's nested values and the `detail` of `finish`, keeps the last value as Python does);
 - in a notification listing, a field of an unexpected type (a numeric label or status) refuses the whole listing,
   where Python takes it as it comes;
 - a `discard_if` predicate that raises removes nothing, where Python keeps the removals made before the exception.
@@ -388,7 +388,7 @@ Python compares a request's source in two ways, and the port keeps both. The per
 text: NaN matches NaN, `2` differs from `2.0`. `own` and the pending-switch rule use Python `==`: `2` equals `2.0`, and
 NaN equals nothing.
 
-`dune runtest ocaml/server_state` replays the vectors of `server_state/test/vectors`, which the real Python modules
+`dune runtest server_state` replays the vectors of `server_state/test/vectors`, which the real Python modules
 produced, and runs model-based properties over random event sequences. The `-timing`, `-detail` and `-authority`
 vector files hold scenarios written at the exact boundaries: lease renewal, expiry at equality, quotas, eviction order,
 duplicate ids, the settle and spacing delays.

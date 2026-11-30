@@ -192,15 +192,21 @@ let first_some a b = match a with Some _ -> a | None -> b
 (* Python truthiness of an optional string: "" is false *)
 let truthy = function Some "" -> None | s -> s
 
+(* Python's [or] chain: an empty label falls through, also on a session built
+   in OCaml rather than decoded *)
 let plain_label (s : session) =
-  match first_some s.label (first_some s.agent.name s.name) with
+  match
+    first_some (truthy s.label)
+      (first_some (truthy s.agent.name) (truthy s.name))
+  with
   | Some l -> l
   | None -> "session"
 
 let full_label (s : session) =
   match
-    first_some s.label
-      (first_some s.agent.title (first_some s.agent.name s.name))
+    first_some (truthy s.label)
+      (first_some (truthy s.agent.title)
+         (first_some (truthy s.agent.name) (truthy s.name)))
   with
   | Some l -> l
   | None -> "session"

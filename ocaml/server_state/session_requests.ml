@@ -103,12 +103,22 @@ end
 
 (* -------------------------------------------------------------------- JSON *)
 
+(* Keys sorted, as [json.dumps(sort_keys=True)] writes them, and one entry per
+   key: a repeated key keeps its last value, as the Python dict built from the
+   same pairs does ([json.loads], [{**detail, "error": error}]). *)
 let rec canonical : Yojson.Safe.t -> Yojson.Safe.t = function
   | `Assoc l ->
+      let rec last_wins = function
+        | (k, _) :: ((k', _) :: _ as rest) when String.equal k k' ->
+            last_wins rest
+        | kv :: rest -> kv :: last_wins rest
+        | [] -> []
+      in
       `Assoc
-        (List.sort
-           (fun (a, _) (b, _) -> String.compare a b)
-           (List.map (fun (k, v) -> (k, canonical v)) l))
+        (last_wins
+           (List.stable_sort
+              (fun (a, _) (b, _) -> String.compare a b)
+              (List.map (fun (k, v) -> (k, canonical v)) l)))
   | `List l -> `List (List.map canonical l)
   | j -> j
 
