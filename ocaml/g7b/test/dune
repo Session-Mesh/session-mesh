@@ -4,7 +4,7 @@
 
 (test
  (name test_g7b)
- (modules test_g7b double relaunch_vectors native_vectors session_vectors restore_vectors action_vectors adopt_vectors)
+ (modules test_g7b double relaunch_vectors native_vectors session_vectors restore_vectors action_vectors adopt_vectors switch_vectors)
  (libraries mesh_g7b_core mesh_g7b_relaunch mesh_g7b_lifecycle mesh_g7b_restore mesh_g7b_session_actions digestif yojson)
  (deps
   (glob_files vectors/*.json)))
