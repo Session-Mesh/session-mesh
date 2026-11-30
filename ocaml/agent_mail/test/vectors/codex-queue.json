@@ -1,0 +1,1231 @@
+{
+ "kind": "codex",
+ "scenarios": [
+  {
+   "name": "accepted-once-and-never-repeated",
+   "ops": [
+    {
+     "call": "create"
+    },
+    {
+     "call": "set",
+     "verify": {
+      "beta": "0e6c0000-1111-4222-8333-444444444444"
+     }
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "state"
+    },
+    {
+     "call": "unconfirmed"
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "damaged": false,
+      "pending": false
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": [
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ]
+     ]
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": [
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ]
+     ]
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {
+       "00000000000000000000000000000001": {
+        "name": "beta",
+        "created": 2,
+        "at": 100,
+        "state": "queued"
+       }
+      },
+      "doubt": []
+     }
+    },
+    {
+     "ok": []
+    }
+   ]
+  },
+  {
+   "name": "failed-run-stays-unconfirmed-until-inbox-read",
+   "ops": [
+    {
+     "call": "create"
+    },
+    {
+     "call": "set",
+     "verify": {
+      "beta": "0e6c0000-1111-4222-8333-444444444444"
+     },
+     "run": [
+      false
+     ]
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "unconfirmed"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "read_inbox",
+     "name": "beta",
+     "created": 2
+    },
+    {
+     "call": "unconfirmed"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "state"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "damaged": false,
+      "pending": false
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": [
+      [
+       "beta",
+       2
+      ]
+     ]
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": [
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ]
+     ]
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": []
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": [
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ]
+     ]
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {
+       "00000000000000000000000000000001": {
+        "name": "beta",
+        "created": 2,
+        "at": 100,
+        "state": "queued"
+       }
+      },
+      "doubt": []
+     }
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "refusals-before-any-run",
+   "ops": [
+    {
+     "call": "create"
+    },
+    {
+     "call": "set",
+     "verify": {
+      "beta": "0e6c0000-1111-4222-8333-444444444444"
+     }
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#2",
+     "thread": "not-a-uuid"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#3",
+     "thread": 5.5
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#4",
+     "thread": "0e6c0000-1111-4222-8333-555555555555"
+    },
+    {
+     "call": "post",
+     "name": "gamma",
+     "created": 2,
+     "notification_id": "#5",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "set",
+     "exe": null
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#6",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "state"
+    },
+    {
+     "call": "unconfirmed"
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "damaged": false,
+      "pending": false
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "stale_incarnation"
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "stale_incarnation"
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "stale_incarnation"
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "stale_incarnation"
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "stale_incarnation"
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "codex_unavailable"
+     }
+    },
+    {
+     "ok": []
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": []
+    }
+   ]
+  },
+  {
+   "name": "state-bound-forgets-only-queued-attempts",
+   "ops": [
+    {
+     "call": "create",
+     "limit": 2
+    },
+    {
+     "call": "set",
+     "verify": {
+      "beta": "0e6c0000-1111-4222-8333-444444444444"
+     }
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#2",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#3",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "state"
+    },
+    {
+     "call": "set",
+     "run": [
+      false,
+      false
+     ]
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#4",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#5",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#6",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "unconfirmed"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "logs"
+    },
+    {
+     "call": "state"
+    },
+    {
+     "call": "read_inbox",
+     "name": "beta",
+     "created": 2
+    },
+    {
+     "call": "unconfirmed"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#6",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "state"
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "damaged": false,
+      "pending": false
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {
+       "00000000000000000000000000000002": {
+        "name": "beta",
+        "created": 2,
+        "at": 101,
+        "state": "queued"
+       },
+       "00000000000000000000000000000003": {
+        "name": "beta",
+        "created": 2,
+        "at": 102,
+        "state": "queued"
+       }
+      },
+      "doubt": []
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "state_full"
+     }
+    },
+    {
+     "ok": [
+      [
+       "beta",
+       2
+      ]
+     ]
+    },
+    {
+     "ok": [
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ],
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ],
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ],
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ],
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ]
+     ]
+    },
+    {
+     "ok": 1
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {
+       "00000000000000000000000000000004": {
+        "name": "beta",
+        "created": 2,
+        "at": 103,
+        "state": "unconfirmed"
+       },
+       "00000000000000000000000000000005": {
+        "name": "beta",
+        "created": 2,
+        "at": 104,
+        "state": "unconfirmed"
+       }
+      },
+      "doubt": []
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": [
+      [
+       "beta",
+       2
+      ]
+     ]
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "state_full"
+     }
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {
+       "00000000000000000000000000000004": {
+        "name": "beta",
+        "created": 2,
+        "at": 103,
+        "state": "cleared"
+       },
+       "00000000000000000000000000000005": {
+        "name": "beta",
+        "created": 2,
+        "at": 104,
+        "state": "cleared"
+       }
+      },
+      "doubt": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "damaged-file-is-set-aside-and-everything-withheld",
+   "ops": [
+    {
+     "call": "write_file",
+     "text": "{not json"
+    },
+    {
+     "call": "create"
+    },
+    {
+     "call": "files"
+    },
+    {
+     "call": "logs"
+    },
+    {
+     "call": "state"
+    },
+    {
+     "call": "set",
+     "verify": {
+      "beta": "0e6c0000-1111-4222-8333-444444444444"
+     }
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "unconfirmed"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "retain",
+     "live": [
+      [
+       "beta",
+       2
+      ]
+     ]
+    },
+    {
+     "call": "state"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "gamma",
+     "created": 3,
+     "notification_id": "#2",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "unconfirmed"
+    },
+    {
+     "call": "create"
+    },
+    {
+     "call": "state"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#3",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "delta",
+     "created": 4,
+     "notification_id": "#4",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    }
+   ],
+   "expect": [
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "damaged": false,
+      "pending": true
+     }
+    },
+    {
+     "ok": [
+      "codex-queue.json",
+      "codex-queue.json.damaged-N"
+     ]
+    },
+    {
+     "ok": 1
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {},
+      "doubt": [],
+      "all_in_doubt": true
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": [
+      [
+       "beta",
+       2
+      ]
+     ]
+    },
+    {
+     "ok": []
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {},
+      "doubt": [
+       [
+        "beta",
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "stale_incarnation"
+     }
+    },
+    {
+     "ok": []
+    },
+    {
+     "ok": [
+      [
+       "beta",
+       2
+      ]
+     ]
+    },
+    {
+     "ok": {
+      "damaged": false,
+      "pending": false
+     }
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {},
+      "doubt": [
+       [
+        "beta",
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "stale_incarnation"
+     }
+    }
+   ]
+  },
+  {
+   "name": "retain-forgets-gone-incarnations",
+   "ops": [
+    {
+     "call": "create"
+    },
+    {
+     "call": "set",
+     "verify": {
+      "beta": "0e6c0000-1111-4222-8333-444444444444",
+      "gamma": "0e6c0000-1111-4222-8333-555555555555"
+     }
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "gamma",
+     "created": 3,
+     "notification_id": "#2",
+     "thread": "0e6c0000-1111-4222-8333-555555555555"
+    },
+    {
+     "call": "retain",
+     "live": [
+      [
+       "beta",
+       2
+      ]
+     ]
+    },
+    {
+     "call": "state"
+    },
+    {
+     "call": "retain",
+     "live": []
+    },
+    {
+     "call": "state"
+    },
+    {
+     "call": "unconfirmed"
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "damaged": false,
+      "pending": false
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {
+       "00000000000000000000000000000001": {
+        "name": "beta",
+        "created": 2,
+        "at": 100,
+        "state": "queued"
+       }
+      },
+      "doubt": []
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {},
+      "doubt": []
+     }
+    },
+    {
+     "ok": []
+    }
+   ]
+  },
+  {
+   "name": "invalid-state-files-are-damaged",
+   "ops": [
+    {
+     "call": "write_file",
+     "text": "{\"entries\":{\"1\":{\"name\":\"beta\"}}}"
+    },
+    {
+     "call": "create"
+    },
+    {
+     "call": "files"
+    },
+    {
+     "call": "state"
+    },
+    {
+     "call": "write_file",
+     "text": "{\"version\":1,\"entries\":{},\"doubt\":[[\"beta\",\"x\"]]}"
+    },
+    {
+     "call": "create"
+    },
+    {
+     "call": "files"
+    },
+    {
+     "call": "write_file",
+     "text": "{\"version\":1,\"entries\":{},\"doubt\":[[\"beta\",2]],\"all_in_doubt\":\"yes\"}"
+    },
+    {
+     "call": "create"
+    },
+    {
+     "call": "files"
+    }
+   ],
+   "expect": [
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "damaged": false,
+      "pending": true
+     }
+    },
+    {
+     "ok": [
+      "codex-queue.json",
+      "codex-queue.json.damaged-N"
+     ]
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {},
+      "doubt": [],
+      "all_in_doubt": true
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "damaged": false,
+      "pending": true
+     }
+    },
+    {
+     "ok": [
+      "codex-queue.json",
+      "codex-queue.json.damaged-N",
+      "codex-queue.json.damaged-N"
+     ]
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "damaged": false,
+      "pending": true
+     }
+    },
+    {
+     "ok": [
+      "codex-queue.json",
+      "codex-queue.json.damaged-N",
+      "codex-queue.json.damaged-N",
+      "codex-queue.json.damaged-N"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "existing-entries-are-honoured",
+   "ops": [
+    {
+     "call": "write_file",
+     "text": "{\"version\":1,\"entries\":{\"00000000000000000000000000000001\":{\"name\":\"beta\",\"created\":2,\"at\":5,\"state\":\"started\"},\"00000000000000000000000000000002\":{\"name\":\"beta\",\"created\":2,\"at\":6,\"state\":\"queued\"},\"00000000000000000000000000000003\":{\"name\":\"gamma\",\"created\":3,\"at\":7,\"state\":\"cleared\"},\"00000000000000000000000000000004\":{\"name\":\"delta\",\"created\":4,\"at\":8,\"state\":\"unconfirmed\"}},\"doubt\":[[\"gamma\",3]]}"
+    },
+    {
+     "call": "create"
+    },
+    {
+     "call": "unconfirmed"
+    },
+    {
+     "call": "set",
+     "verify": {
+      "beta": "0e6c0000-1111-4222-8333-444444444444",
+      "gamma": "0e6c0000-1111-4222-8333-444444444444"
+     }
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#2",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "gamma",
+     "created": 3,
+     "notification_id": "#3",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "gamma",
+     "created": 3,
+     "notification_id": "#9",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "state"
+    }
+   ],
+   "expect": [
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "damaged": false,
+      "pending": false
+     }
+    },
+    {
+     "ok": [
+      [
+       "beta",
+       2
+      ],
+      [
+       "delta",
+       4
+      ]
+     ]
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": []
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {
+       "00000000000000000000000000000001": {
+        "name": "beta",
+        "created": 2,
+        "at": 5,
+        "state": "started"
+       },
+       "00000000000000000000000000000002": {
+        "name": "beta",
+        "created": 2,
+        "at": 6,
+        "state": "queued"
+       },
+       "00000000000000000000000000000003": {
+        "name": "gamma",
+        "created": 3,
+        "at": 7,
+        "state": "cleared"
+       },
+       "00000000000000000000000000000004": {
+        "name": "delta",
+        "created": 4,
+        "at": 8,
+        "state": "unconfirmed"
+       }
+      },
+      "doubt": [
+       [
+        "gamma",
+        3
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "disabled-queue-neither-reads-nor-writes",
+   "ops": [
+    {
+     "call": "write_file",
+     "text": "{not json"
+    },
+    {
+     "call": "create",
+     "enabled": false
+    },
+    {
+     "call": "files"
+    },
+    {
+     "call": "unconfirmed"
+    },
+    {
+     "call": "state"
+    }
+   ],
+   "expect": [
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "damaged": false,
+      "pending": false
+     }
+    },
+    {
+     "ok": [
+      "codex-queue.json"
+     ]
+    },
+    {
+     "ok": []
+    },
+    {
+     "ok": {
+      "raw": "{not json"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,2859 @@
+{
+ "kind": "dispatch",
+ "scenarios": [
+  {
+   "name": "dispatcher-wakes-only-after-owner-consent",
+   "ops": [
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "refused",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 3
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "decide",
+     "request_id": "#3",
+     "decision": "no",
+     "now": 4
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "once",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 5
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "decide",
+     "request_id": "#6",
+     "decision": "yes",
+     "now": 6
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "always",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 7
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "decide",
+     "request_id": "#10",
+     "decision": "always",
+     "now": 8
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "trusted",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 9
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "revoke",
+     "policy_id": "#11"
+    },
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "pending again",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 10
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 3,
+      "seq": 1
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": []
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000003",
+      "message_id": "00000000000000000000000000000002",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 3,
+      "state": "pending",
+      "decision": "no"
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": []
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000005",
+      "conversation_id": "00000000000000000000000000000004",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 5,
+      "seq": 2
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": []
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000006",
+      "message_id": "00000000000000000000000000000005",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 5,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000007",
+        "count": 1,
+        "through_seq": 2
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": []
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000009",
+      "conversation_id": "00000000000000000000000000000008",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 7,
+      "seq": 3
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": []
+     }
+    },
+    {
+     "ok": {
+      "id": "0000000000000000000000000000000a",
+      "message_id": "00000000000000000000000000000009",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 7,
+      "state": "pending",
+      "decision": "always",
+      "policy": {
+       "id": "0000000000000000000000000000000b",
+       "source": {
+        "id": "alpha",
+        "created": 1,
+        "agent": "codex"
+       },
+       "target": {
+        "id": "beta",
+        "created": 2,
+        "agent": "claude"
+       },
+       "created": 8
+      }
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "0000000000000000000000000000000c",
+        "count": 1,
+        "through_seq": 3
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "id": "0000000000000000000000000000000e",
+      "conversation_id": "0000000000000000000000000000000d",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 9,
+      "seq": 4
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "0000000000000000000000000000000f",
+        "count": 1,
+        "through_seq": 4
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": []
+     }
+    },
+    {
+     "ok": {
+      "id": "0000000000000000000000000000000b",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 8
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000013",
+      "conversation_id": "00000000000000000000000000000012",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 10,
+      "seq": 5
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "retry-durable-generation-marks-only-acceptance",
+   "ops": [
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "one",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 3
+    },
+    {
+     "call": "decide",
+     "request_id": "#3",
+     "decision": "yes",
+     "now": 3.5
+    },
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "two",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 4
+    },
+    {
+     "call": "decide",
+     "request_id": "#7",
+     "decision": "yes",
+     "now": 4.5
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": [
+      {
+       "ok": false,
+       "reason": "human_dirty"
+      }
+     ]
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "claim_wake",
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ]
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 3,
+      "seq": 1
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000003",
+      "message_id": "00000000000000000000000000000002",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 3,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000006",
+      "conversation_id": "00000000000000000000000000000005",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 4,
+      "seq": 2
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000007",
+      "message_id": "00000000000000000000000000000006",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 4,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "outcome": "readiness-deferred",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 2,
+        "through_seq": 2
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 2,
+        "through_seq": 2
+       }
+      ]
+     }
+    },
+    {
+     "ok": null
+    }
+   ]
+  },
+  {
+   "name": "host-idempotence-is-delivery",
+   "ops": [
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "work",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 3
+    },
+    {
+     "call": "decide",
+     "request_id": "#3",
+     "decision": "yes",
+     "now": 3.5
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": [
+      {
+       "ok": true,
+       "accepted": false,
+       "reason": "already_notified"
+      }
+     ]
+    },
+    {
+     "call": "claim_wake",
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ]
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 3,
+      "seq": 1
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000003",
+      "message_id": "00000000000000000000000000000002",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 3,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       }
+      ]
+     }
+    },
+    {
+     "ok": null
+    }
+   ]
+  },
+  {
+   "name": "old-host-keeps-wake-dormant-then-delivers",
+   "ops": [
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "work",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 3
+    },
+    {
+     "call": "decide",
+     "request_id": "#3",
+     "decision": "yes",
+     "now": 3.5
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "claim_wake",
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ]
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 3,
+      "seq": 1
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000003",
+      "message_id": "00000000000000000000000000000002",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 3,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "outcome": "transport-deferred",
+      "requests": []
+     }
+    },
+    {
+     "ok": {
+      "outcome": "transport-deferred",
+      "requests": []
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       }
+      ]
+     }
+    },
+    {
+     "ok": null
+    }
+   ]
+  },
+  {
+   "name": "mixed-capabilities-notify-only-capable",
+   "ops": [
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "to beta",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      }
+     ],
+     "now": 1
+    },
+    {
+     "call": "decide",
+     "request_id": "#3",
+     "decision": "yes",
+     "now": 1.5
+    },
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "gamma",
+      "created": 3,
+      "agent": "codex"
+     },
+     "kind": "message",
+     "text": "to gamma",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      }
+     ],
+     "now": 2
+    },
+    {
+     "call": "decide",
+     "request_id": "#7",
+     "decision": "yes",
+     "now": 2.5
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 1,
+      "seq": 1
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000003",
+      "message_id": "00000000000000000000000000000002",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 1,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000006",
+      "conversation_id": "00000000000000000000000000000005",
+      "target": {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      },
+      "kind": "message",
+      "created": 2,
+      "seq": 2
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000007",
+      "message_id": "00000000000000000000000000000006",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      },
+      "created": 2,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "outcome": "transport-deferred",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "gamma",
+        "created": 3,
+        "agent": "codex",
+        "notification_id": "00000000000000000000000000000008",
+        "count": 1,
+        "through_seq": 2
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "unconfirmed-keeps-the-wake-claimed",
+   "ops": [
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "work",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 3
+    },
+    {
+     "call": "decide",
+     "request_id": "#3",
+     "decision": "yes",
+     "now": 3.5
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": [
+      {
+       "ok": false,
+       "reason": "unconfirmed"
+      }
+     ]
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": [
+      {
+       "ok": true,
+       "accepted": true
+      }
+     ]
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 3,
+      "seq": 1
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000003",
+      "message_id": "00000000000000000000000000000002",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 3,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "refusal-reasons-and-outcome-precedence",
+   "ops": [
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "to beta",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      }
+     ],
+     "now": 1
+    },
+    {
+     "call": "decide",
+     "request_id": "#3",
+     "decision": "yes",
+     "now": 1.5
+    },
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "gamma",
+      "created": 3,
+      "agent": "codex"
+     },
+     "kind": "message",
+     "text": "to gamma",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      }
+     ],
+     "now": 2
+    },
+    {
+     "call": "decide",
+     "request_id": "#7",
+     "decision": "yes",
+     "now": 2.5
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex",
+       "wake_capable": true
+      }
+     ],
+     "replies": [
+      {
+       "reason": "not_confirmed"
+      },
+      {
+       "ok": false,
+       "reason": "nope"
+      }
+     ]
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex",
+       "wake_capable": true
+      }
+     ],
+     "replies": [
+      "fail",
+      {
+       "ok": false,
+       "reason": "not_idle"
+      }
+     ]
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex",
+       "wake_capable": true
+      }
+     ],
+     "replies": [
+      {
+       "ok": false,
+       "reason": "not_idle"
+      },
+      {
+       "ok": false
+      }
+     ]
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex",
+       "wake_capable": true
+      }
+     ],
+     "replies": [
+      {
+       "ok": false,
+       "reason": "input_refused"
+      },
+      {
+       "ok": false,
+       "reason": "stale_incarnation"
+      }
+     ]
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex",
+       "wake_capable": true
+      }
+     ],
+     "replies": [
+      {
+       "ok": 1,
+       "accepted": true
+      },
+      {
+       "ok": 0,
+       "accepted": true
+      }
+     ]
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex",
+       "wake_capable": true
+      }
+     ],
+     "replies": [
+      {
+       "ok": true,
+       "accepted": 1
+      },
+      {
+       "ok": true,
+       "reason": "already_notified"
+      }
+     ]
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 1,
+      "seq": 1
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000003",
+      "message_id": "00000000000000000000000000000002",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 1,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000006",
+      "conversation_id": "00000000000000000000000000000005",
+      "target": {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      },
+      "kind": "message",
+      "created": 2,
+      "seq": 2
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000007",
+      "message_id": "00000000000000000000000000000006",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      },
+      "created": 2,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "outcome": "transport-deferred",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       },
+       {
+        "op": "notify_if",
+        "name": "gamma",
+        "created": 3,
+        "agent": "codex",
+        "notification_id": "00000000000000000000000000000008",
+        "count": 1,
+        "through_seq": 2
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "transport-deferred",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       },
+       {
+        "op": "notify_if",
+        "name": "gamma",
+        "created": 3,
+        "agent": "codex",
+        "notification_id": "00000000000000000000000000000008",
+        "count": 1,
+        "through_seq": 2
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "transport-deferred",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       },
+       {
+        "op": "notify_if",
+        "name": "gamma",
+        "created": 3,
+        "agent": "codex",
+        "notification_id": "00000000000000000000000000000008",
+        "count": 1,
+        "through_seq": 2
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "readiness-deferred",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       },
+       {
+        "op": "notify_if",
+        "name": "gamma",
+        "created": 3,
+        "agent": "codex",
+        "notification_id": "00000000000000000000000000000008",
+        "count": 1,
+        "through_seq": 2
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "transport-deferred",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       },
+       {
+        "op": "notify_if",
+        "name": "gamma",
+        "created": 3,
+        "agent": "codex",
+        "notification_id": "00000000000000000000000000000008",
+        "count": 1,
+        "through_seq": 2
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "transport-deferred",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "gamma",
+        "created": 3,
+        "agent": "codex",
+        "notification_id": "00000000000000000000000000000008",
+        "count": 1,
+        "through_seq": 2
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "gamma",
+        "created": 3,
+        "agent": "codex",
+        "notification_id": "00000000000000000000000000000008",
+        "count": 1,
+        "through_seq": 2
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "unsupported-targets-skipped-and-extras-copied",
+   "ops": [
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "to beta",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      }
+     ],
+     "now": 1
+    },
+    {
+     "call": "decide",
+     "request_id": "#3",
+     "decision": "yes",
+     "now": 1.5
+    },
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "gamma",
+      "created": 3,
+      "agent": "codex"
+     },
+     "kind": "message",
+     "text": "to gamma",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      }
+     ],
+     "now": 2
+    },
+    {
+     "call": "decide",
+     "request_id": "#7",
+     "decision": "yes",
+     "now": 2.5
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true,
+       "wake_unsupported": true
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex",
+       "wake_capable": true,
+       "idle_since": 12.5,
+       "wake_socket": "/run/s",
+       "wake_codex": "0e6c0000-1111-4222-8333-444444444444",
+       "idle_generation": 3,
+       "zzz": 1
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "claim_wake",
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      }
+     ]
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      },
+      {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 1,
+      "seq": 1
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000003",
+      "message_id": "00000000000000000000000000000002",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 1,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000006",
+      "conversation_id": "00000000000000000000000000000005",
+      "target": {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      },
+      "kind": "message",
+      "created": 2,
+      "seq": 2
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000007",
+      "message_id": "00000000000000000000000000000006",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "gamma",
+       "created": 3,
+       "agent": "codex"
+      },
+      "created": 2,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "gamma",
+        "created": 3,
+        "agent": "codex",
+        "notification_id": "00000000000000000000000000000008",
+        "count": 1,
+        "through_seq": 2,
+        "idle_since": 12.5,
+        "wake_socket": "/run/s",
+        "wake_codex": "0e6c0000-1111-4222-8333-444444444444",
+        "idle_generation": 3
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "notification_id": "00000000000000000000000000000004",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "state": "claimed",
+      "seqs": [
+       1
+      ],
+      "from_seq": 1,
+      "through_seq": 1,
+      "count": 1
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "two-generations-in-one-pass",
+   "ops": [
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "one",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 1
+    },
+    {
+     "call": "decide",
+     "request_id": "#3",
+     "decision": "yes",
+     "now": 1.5
+    },
+    {
+     "call": "claim_wake",
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ]
+    },
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "two",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 2
+    },
+    {
+     "call": "decide",
+     "request_id": "#7",
+     "decision": "yes",
+     "now": 2.5
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "claim_wake",
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ]
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 1,
+      "seq": 1
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000003",
+      "message_id": "00000000000000000000000000000002",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 1,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "notification_id": "00000000000000000000000000000004",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "state": "claimed",
+      "seqs": [
+       1
+      ],
+      "from_seq": 1,
+      "through_seq": 1,
+      "count": 1
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000006",
+      "conversation_id": "00000000000000000000000000000005",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 2,
+      "seq": 2
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000007",
+      "message_id": "00000000000000000000000000000006",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 2,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       },
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000008",
+        "count": 1,
+        "through_seq": 2
+       }
+      ]
+     }
+    },
+    {
+     "ok": null
+    }
+   ]
+  },
+  {
+   "name": "claim-removed-by-ack-before-dispatch",
+   "ops": [
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "one",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 1
+    },
+    {
+     "call": "decide",
+     "request_id": "#3",
+     "decision": "yes",
+     "now": 1.5
+    },
+    {
+     "call": "acknowledge",
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "ids": [
+      "#2"
+     ],
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ]
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 1,
+      "seq": 1
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000003",
+      "message_id": "00000000000000000000000000000002",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 1,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": [
+      "00000000000000000000000000000002"
+     ]
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "retry-schedule-from-source",
+   "ops": [
+    {
+     "call": "plan",
+     "retry_seconds": 1,
+     "max_retry_seconds": 60,
+     "retry": 1,
+     "outcome": "transport-deferred"
+    },
+    {
+     "call": "plan",
+     "retry_seconds": 1,
+     "max_retry_seconds": 60,
+     "retry": 32,
+     "outcome": "transport-deferred"
+    },
+    {
+     "call": "plan",
+     "retry_seconds": 1,
+     "max_retry_seconds": 60,
+     "retry": 50,
+     "outcome": "transport-deferred"
+    },
+    {
+     "call": "plan",
+     "retry_seconds": 0.5,
+     "max_retry_seconds": 0.1,
+     "retry": 0.5,
+     "outcome": "transport-deferred"
+    },
+    {
+     "call": "plan",
+     "retry_seconds": 1,
+     "max_retry_seconds": 60,
+     "retry": 8,
+     "outcome": "readiness-deferred"
+    },
+    {
+     "call": "plan",
+     "retry_seconds": 2,
+     "max_retry_seconds": 60,
+     "retry": 8,
+     "outcome": "delivered"
+    },
+    {
+     "call": "plan",
+     "retry_seconds": 0.25,
+     "max_retry_seconds": 2,
+     "retry": 1,
+     "outcome": "transport-deferred"
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "wait": [
+       "deadline",
+       1
+      ],
+      "retry": 2,
+      "rerun": true
+     }
+    },
+    {
+     "ok": {
+      "wait": [
+       "deadline",
+       32
+      ],
+      "retry": 60,
+      "rerun": true
+     }
+    },
+    {
+     "ok": {
+      "wait": [
+       "deadline",
+       50
+      ],
+      "retry": 60,
+      "rerun": true
+     }
+    },
+    {
+     "ok": {
+      "wait": [
+       "deadline",
+       0.5
+      ],
+      "retry": 0.5,
+      "rerun": true
+     }
+    },
+    {
+     "ok": {
+      "wait": [
+       "trigger_up_to",
+       1
+      ],
+      "retry": 1,
+      "rerun": true
+     }
+    },
+    {
+     "ok": {
+      "wait": [
+       "trigger"
+      ],
+      "retry": 2,
+      "rerun": false
+     }
+    },
+    {
+     "ok": {
+      "wait": [
+       "deadline",
+       1
+      ],
+      "retry": 2,
+      "rerun": true
+     }
+    }
+   ]
+  }
+ ]
+}

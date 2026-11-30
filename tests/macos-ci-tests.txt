@@ -23,6 +23,7 @@ tests/agentcap-history.test.ts
 tests/agent-guide-copy.test.ts
 tests/agent-mail-live-list.test.ts
 tests/agent-mail-policy-pair.test.ts
+tests/agent-mail-vectors.test.ts
 tests/backend-profile-launch-http.test.ts
 tests/backport-register-replay.test.ts
 tests/backport-register-workflow.test.ts

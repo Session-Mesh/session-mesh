@@ -1,0 +1,724 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+open Mesh_mail_ids
+module Mail = Mesh_agent_mail
+module Wake = Mesh_agent_wake
+module Pi = Mesh_pi_wake
+
+(* ---- JSON helpers ---- *)
+
+let rec norm = function
+  | `Int i -> `Float (float_of_int i)
+  | `Intlit s -> `Float (float_of_string s)
+  | `Assoc l ->
+      `Assoc (List.sort compare (List.map (fun (k, v) -> (k, norm v)) l))
+  | `List l -> `List (List.map norm l)
+  | other -> other
+
+let show = Yojson.Safe.to_string
+let hex n = Printf.sprintf "%032x" n
+
+let rec sub = function
+  | `String s
+    when String.length s >= 2
+         && s.[0] = '#'
+         && String.for_all
+              (fun c -> c >= '0' && c <= '9')
+              (String.sub s 1 (String.length s - 1)) ->
+      `String (hex (int_of_string (String.sub s 1 (String.length s - 1))))
+  | `List l -> `List (List.map sub l)
+  | `Assoc l -> `Assoc (List.map (fun (k, v) -> (k, sub v)) l)
+  | other -> other
+
+let member k = function
+  | `Assoc l -> ( match List.assoc_opt k l with Some v -> v | None -> `Null)
+  | _ -> `Null
+
+let mem k j = match j with `Assoc l -> List.mem_assoc k l | _ -> false
+let to_list = function `List l -> l | _ -> []
+
+let to_float = function
+  | `Int i -> float_of_int i
+  | `Float f -> f
+  | _ -> failwith "number"
+
+let opt_float j k =
+  match member k j with `Null -> None | v -> Some (to_float v)
+
+let str = function `String s -> s | _ -> failwith "string"
+
+let ident j =
+  match Identity.of_json j with
+  | Some i -> i
+  | None -> failwith ("identity " ^ show j)
+
+let live j = Mail.Live.of_json_list (to_list j)
+let ok j = `Assoc [ ("ok", j) ]
+let error s = `Assoc [ ("error", `String s) ]
+
+let tmpdir () =
+  let d = Filename.temp_file "agent-mail-test" "" in
+  Sys.remove d;
+  Unix.mkdir d 0o700;
+  d
+
+let slurp path = In_channel.with_open_bin path In_channel.input_all
+
+let read_json path =
+  match
+    Mesh_jsonl_value.decode Mesh_jsonl_value.default_limits (slurp path)
+  with
+  | Ok j -> j
+  | Error _ -> failwith ("vector file " ^ path)
+
+let list_dir d = List.sort compare (Array.to_list (Sys.readdir d))
+
+(* "x.corrupt-123" -> "x.corrupt-N", likewise for the other marker. *)
+let normalise name marker =
+  let n = String.length name and m = String.length marker in
+  let rec find i =
+    if i + m > n then None
+    else if String.sub name i m = marker then Some i
+    else find (i + 1)
+  in
+  match find 0 with
+  | None -> name
+  | Some i ->
+      let j = ref (i + m) in
+      while !j < n && name.[!j] >= '0' && name.[!j] <= '9' do
+        incr j
+      done;
+      if !j = i + m then name
+      else String.sub name 0 (i + m) ^ "N" ^ String.sub name !j (n - !j)
+
+(* ---- mail ---- *)
+
+let error_json = function
+  | Mail.Invalid_request _ -> error "invalid"
+  | Not_live -> error "not_live"
+  | Not_found -> error "not_found"
+  | Full -> error "full"
+  | Storage _ -> error "storage"
+  | Consent_pending r ->
+      `Assoc
+        [
+          ("error", `String "consent_pending");
+          ("request", Mail.Json.consent_request r);
+        ]
+  | Not_claimed -> error "not_claimed"
+
+let res f = function Ok v -> ok (f v) | Error e -> error_json e
+
+let make_mail root =
+  let counter = ref 0 in
+  let offers = ref (Some []) in
+  let token () =
+    incr counter;
+    match Hex32.of_string (hex !counter) with
+    | Some h -> h
+    | None -> assert false
+  in
+  let file = Filename.concat (Filename.concat root "conf") "agent-mail.json" in
+  let mail =
+    Mail.create
+      {
+        Mail.file;
+        now = (fun () -> 1000.0);
+        token;
+        offers = (fun () -> !offers);
+      }
+  in
+  (mail, file, offers, token)
+
+let write_file file text =
+  Mesh_mail_fs.mkdir_p (Filename.dirname file);
+  Out_channel.with_open_bin file (fun oc -> output_string oc text)
+
+let mail_op (mail, file, offers, _token) op =
+  let live_ = live (member "live" op) in
+  let now = opt_float op "now" in
+  let t = member "target" op and s = member "source" op in
+  match str (member "call" op) with
+  | "send" ->
+      res Mail.Json.receipt
+        (Mail.Agent.send mail ~source:(ident s) ~target:(ident t)
+           ~kind:(str (member "kind" op))
+           ~text:(str (member "text" op))
+           ~live:live_ ?now ())
+  | "reply" ->
+      res Mail.Json.receipt
+        (Mail.Agent.reply mail ~target:(ident t)
+           ~reply_to:(str (member "reply_to" op))
+           ~kind:(str (member "kind" op))
+           ~text:(str (member "text" op))
+           ~live:live_ ?now ())
+  | "read" ->
+      res Mail.Json.message_view
+        (Mail.Agent.read mail ~target:(ident t)
+           ~message_id:(str (member "message_id" op))
+           ~live:live_ ?now ())
+  | "inbox" ->
+      res
+        (fun l -> `List (List.map Mail.Json.inbox_entry l))
+        (Mail.Agent.inbox mail ~target:(ident t) ~live:live_)
+  | "peers" ->
+      res
+        (fun l -> `List (List.map Identity.to_json l))
+        (Mail.Agent.peers mail ~source:(ident s) ~live:live_)
+  | "acknowledge" ->
+      res
+        (fun l -> `List (List.map (fun s -> `String s) l))
+        (Mail.Agent.acknowledge mail ~target:(ident t)
+           ~ids:(List.map str (to_list (member "ids" op)))
+           ~live:live_)
+  | "claim_wake" ->
+      res
+        (function Some w -> Mail.Json.wake w | None -> `Null)
+        (Mail.Dispatch.claim_wake mail ~target:(ident t) ~live:live_)
+  | "mark_injected" ->
+      res Mail.Json.wake
+        (Mail.Dispatch.mark_injected mail ~target:(ident t)
+           ~notification_id:(str (member "notification_id" op))
+           ~live:live_)
+  | "decide" ->
+      res Mail.Json.decided
+        (Mail.Owner.decide mail
+           ~request_id:(str (member "request_id" op))
+           ~decision:(str (member "decision" op))
+           ?now ())
+  | "revoke" ->
+      res Mail.Json.policy
+        (Mail.Owner.revoke mail ~policy_id:(str (member "policy_id" op)))
+  | "projection" ->
+      res Mail.Json.projection (Mail.Owner.consent_projection mail)
+  | "overview" ->
+      res
+        (fun l -> `List (List.map Mail.Json.overview l))
+        (Mail.Owner.overview mail ~live:live_)
+  | "mailbox" ->
+      res Mail.Json.mailbox
+        (Mail.Owner.mailbox mail
+           ~identity:(ident (member "identity" op))
+           ~live:live_)
+  | "transfer" ->
+      res
+        (fun b -> `Bool b)
+        (Mail.Maintenance.transfer_incarnation mail
+           ~old_:(ident (member "old" op))
+           ~new_:(ident (member "new" op)))
+  | "recover" ->
+      let digest =
+        match str (member "digest" op) with
+        | "$file" -> Digestif.SHA256.(to_hex (digest_string (slurp file)))
+        | d -> d
+      in
+      res
+        (fun (c, m) -> `Assoc [ ("completed", `Int c); ("messages", `Int m) ])
+        (Mail.Maintenance.recover_legacy_wakes mail
+           ~notification_ids:(List.map str (to_list (member "ids" op)))
+           ~expected_digest:digest
+           ~acknowledge_manual_handling:(member "ack" op = `Bool true))
+  | "hold" ->
+      Mail.Maintenance.hold_pruning mail;
+      ok `Null
+  | "release" ->
+      Mail.Maintenance.release_pruning mail;
+      ok `Null
+  | "offers" ->
+      (offers :=
+         match member "value" op with
+         | `Null -> None
+         | v -> Some (List.map ident (to_list v)));
+      ok `Null
+  | "write_file" ->
+      write_file file (show (member "json" op));
+      ok `Null
+  | "state" -> if Sys.file_exists file then ok (read_json file) else ok `Null
+  | "files" ->
+      ok
+        (`List
+           (List.map
+              (fun n -> `String (normalise n "corrupt-"))
+              (List.filter
+                 (fun n -> n <> "agent-mail.json.lock")
+                 (list_dir (Filename.dirname file)))))
+  | c -> failwith ("unknown call " ^ c)
+
+let run_mail ops =
+  let m = make_mail (tmpdir ()) in
+  List.map (fun op -> mail_op m (sub op)) ops
+
+(* ---- dispatcher ---- *)
+
+let outcome_string = function
+  | Wake.Delivered -> "delivered"
+  | Readiness_deferred -> "readiness-deferred"
+  | Transport_deferred -> "transport-deferred"
+
+let wait_json = function
+  | Wake.Dispatcher.Sleep_until_deadline d ->
+      `List [ `String "deadline"; `Float d ]
+  | Wait_trigger_up_to d -> `List [ `String "trigger_up_to"; `Float d ]
+  | Wait_trigger -> `List [ `String "trigger" ]
+
+let run_dispatch ops =
+  let ((mail, _, _, _) as m) = make_mail (tmpdir ()) in
+  List.map
+    (fun op ->
+      let op = sub op in
+      match str (member "call" op) with
+      | "dispatch" ->
+          let replies = ref (to_list (member "replies" op)) in
+          let requests = ref [] in
+          let notify req =
+            requests := Wake.request_to_json req :: !requests;
+            let r =
+              match !replies with
+              | [] -> `Assoc [ ("ok", `Bool true); ("accepted", `Bool true) ]
+              | r :: tl ->
+                  replies := tl;
+                  r
+            in
+            if r = `String "fail" then Error `Transport_failure
+            else
+              match Wake.reply_of_json r with
+              | Some reply -> Ok reply
+              | None -> Error `Transport_failure
+          in
+          let targets =
+            match Wake.targets_of_json (to_list (member "targets" op)) with
+            | Ok t -> t
+            | Error `Malformed -> failwith "targets"
+          in
+          let outcome =
+            match Wake.Dispatcher.dispatch_once mail ~notify targets with
+            | Ok o -> outcome_string o
+            | Error _ -> "error"
+          in
+          ok
+            (`Assoc
+               [
+                 ("outcome", `String outcome);
+                 ("requests", `List (List.rev !requests));
+               ])
+      | "plan" ->
+          let cfg =
+            Wake.Dispatcher.config
+              ~retry_seconds:(to_float (member "retry_seconds" op))
+              ~max_retry_seconds:(to_float (member "max_retry_seconds" op))
+          in
+          let outcome =
+            match str (member "outcome" op) with
+            | "transport-deferred" -> Wake.Transport_deferred
+            | "readiness-deferred" -> Readiness_deferred
+            | _ -> Delivered
+          in
+          let n =
+            Wake.Dispatcher.next cfg
+              ~retry:(to_float (member "retry" op))
+              outcome
+          in
+          ok
+            (`Assoc
+               [
+                 ("wait", wait_json n.wait);
+                 ("retry", `Float n.retry);
+                 ("rerun", `Bool n.rerun);
+               ])
+      | "send" | "decide" | "claim_wake" | "revoke" | "acknowledge" -> (
+          match mail_op m op with
+          | `Assoc
+              [
+                ( "error",
+                  `String
+                    ("not_live" | "invalid" | "not_found" | "full" | "storage")
+                );
+              ] ->
+              error "mail"
+          | other -> other)
+      | c -> failwith ("unknown call " ^ c))
+    ops
+
+(* ---- Codex queue ---- *)
+
+let run_codex ops =
+  let root = tmpdir () in
+  let state_path = Filename.concat root "codex-queue.json" in
+  let clock = ref 99.0 in
+  let verify_map = ref []
+  and run_queue = ref []
+  and exe = ref (Some "/usr/bin/codex") in
+  let runs = ref [] and logs = ref 0 in
+  let queue = ref None in
+  let get () = Option.get !queue in
+  let make op =
+    let limit =
+      match member "limit" op with
+      | `Null -> None
+      | v -> Some (int_of_float (to_float v))
+    in
+    let enabled = match member "enabled" op with `Bool b -> b | _ -> true in
+    let deps =
+      {
+        Wake.Codex_queue.path = state_path;
+        base_environment =
+          (fun () -> [ ("PATH", "/usr/bin"); ("HOME", "/h"); ("MESH_X", "no") ]);
+        verify =
+          (fun ~name ~created:_ ->
+            List.assoc_opt (Name.to_string name) !verify_map);
+        run =
+          (fun ~binary ~thread ~environment:_ ->
+            runs := `List [ `String binary; `String thread ] :: !runs;
+            match !run_queue with
+            | [] -> true
+            | b :: tl ->
+                run_queue := tl;
+                b);
+        which_codex = (fun ~path:_ -> !exe);
+        clock =
+          (fun () ->
+            clock := !clock +. 1.0;
+            !clock);
+        log = (fun _ -> incr logs);
+      }
+    in
+    queue := Some (Wake.Codex_queue.create ~enabled ?limit deps)
+  in
+  List.map
+    (fun op ->
+      let op = sub op in
+      match str (member "call" op) with
+      | "write_file" ->
+          write_file state_path (str (member "text" op));
+          ok `Null
+      | "create" ->
+          make op;
+          ok
+            (`Assoc
+               [
+                 ("damaged", `Bool (Wake.Codex_queue.is_damaged (get ())));
+                 ("pending", `Bool (Wake.Codex_queue.doubt_pending (get ())));
+               ])
+      | "set" ->
+          (match member "verify" op with
+          | `Assoc l -> verify_map := List.map (fun (k, v) -> (k, str v)) l
+          | _ -> ());
+          (match member "run" op with
+          | `List l -> run_queue := List.map (fun b -> b = `Bool true) l
+          | _ -> ());
+          (if mem "exe" op then
+             exe := match member "exe" op with `String s -> Some s | _ -> None);
+          ok `Null
+      | "retain" ->
+          Wake.Codex_queue.retain (get ())
+            (List.map
+               (fun p ->
+                 match to_list p with
+                 | [ n; c ] -> (str n, to_float c)
+                 | _ -> failwith "live")
+               (to_list (member "live" op)));
+          ok `Null
+      | "post" ->
+          let thread =
+            match member "thread" op with `String s -> Some s | _ -> None
+          in
+          let name = Option.get (Name.of_string (str (member "name" op))) in
+          let created =
+            Option.get (Stamp.of_float (to_float (member "created" op)))
+          in
+          let request =
+            {
+              Wake.name;
+              created;
+              agent = "codex";
+              notification_id =
+                Option.get (Hex32.of_string (str (member "notification_id" op)));
+              count = 1;
+              through_seq = 1;
+              extras = [];
+            }
+          in
+          let r = Wake.Codex_queue.post (get ()) request ~thread in
+          ok (Wake.reply_to_json r)
+      | "unconfirmed" ->
+          ok
+            (`List
+               (List.map
+                  (fun (n, c) -> `List [ `String n; `Float c ])
+                  (List.sort compare (Wake.Codex_queue.unconfirmed (get ())))))
+      | "read_inbox" ->
+          Wake.Codex_queue.note_inbox_read (get ())
+            ~name:(str (member "name" op))
+            ~created:(to_float (member "created" op));
+          ok `Null
+      | "state" ->
+          if Sys.file_exists state_path then
+            let text = slurp state_path in
+            match
+              Mesh_jsonl_value.decode Mesh_jsonl_value.default_limits text
+            with
+            | Ok j -> ok j
+            | Error _ -> ok (`Assoc [ ("raw", `String text) ])
+          else ok `Null
+      | "files" ->
+          ok
+            (`List
+               (List.map
+                  (fun n -> `String (normalise n "damaged-"))
+                  (list_dir root)))
+      | "runs" -> ok (`List (List.rev !runs))
+      | "logs" -> ok (`Int !logs)
+      | c -> failwith ("unknown call " ^ c))
+    ops
+
+(* ---- Pi wake ---- *)
+
+let run_pi ops =
+  let changes = ref 0 in
+  let t = Pi.create ~changed:(fun () -> incr changes) in
+  let now = ref 0.0 in
+  (* what the stream task would have written: per connection, its lines and whether it ended *)
+  let streams :
+      ( string * float,
+        Pi.connection * Yojson.Safe.t list ref * bool ref * int ref * bool ref
+      )
+      Hashtbl.t =
+    Hashtbl.create 4
+  in
+  let drain () =
+    Hashtbl.iter
+      (fun _ (c, lines, ended, _, _) ->
+        if not !ended then
+          match Pi.take c with
+          | None -> ()
+          | Some (Pi.Notice { notification_id; count }) ->
+              lines :=
+                !lines
+                @ [
+                    `Assoc
+                      [
+                        ( "notification_id",
+                          `String (Hex32.to_string notification_id) );
+                        ("count", `Int count);
+                      ];
+                  ]
+          | Some Pi.Close ->
+              ended := true;
+              Pi.disconnect t c)
+      streams
+  in
+  let key i = (str (member "id" i), to_float (member "created" i)) in
+  let ident_of i =
+    Option.get
+      (Identity.make
+         ~name:(Option.get (Name.of_string (str (member "id" i))))
+         ~created:(Option.get (Stamp.of_float (to_float (member "created" i))))
+         ~agent:"pi")
+  in
+  let results =
+    List.map
+      (fun op ->
+        let op = sub op in
+        let id = member "identity" op in
+        let r =
+          match str (member "call" op) with
+          | "connect" -> (
+              match Pi.connect t (ident_of id) with
+              | Ok c ->
+                  Hashtbl.replace streams (key id)
+                    ( c,
+                      ref [ `Assoc [ ("ready", `Bool true) ] ],
+                      ref false,
+                      ref 0,
+                      ref false );
+                  `String "connected"
+              | Error `Closing -> `String "closing"
+              | Error `Already_connected -> `String "already_connected")
+          | "take" ->
+              drain ();
+              let _, lines, ended, seen, _ = Hashtbl.find streams (key id) in
+              let fresh = List.filteri (fun i _ -> i >= !seen) !lines in
+              seen := List.length !lines;
+              `Assoc [ ("lines", `List fresh); ("ended", `Bool !ended) ]
+          | "disconnect" ->
+              let c, _, ended, _, _ = Hashtbl.find streams (key id) in
+              ended := true;
+              Pi.disconnect t c;
+              `Null
+          | "close" ->
+              Pi.close t;
+              `Null
+          | "notify" -> (
+              let name = Option.get (Name.of_string (str (member "name" op))) in
+              let created =
+                Option.get (Stamp.of_float (to_float (member "created" op)))
+              in
+              match
+                Pi.notify t ~now:!now ~name ~created
+                  ~notification_id:
+                    (Option.get
+                       (Hex32.of_string (str (member "notification_id" op))))
+                  ~count:(int_of_float (to_float (member "count" op)))
+              with
+              | Pi.Not_connected ->
+                  `Assoc [ ("reason", `String "not_connected") ]
+              | Not_confirmed -> `Assoc [ ("reason", `String "not_confirmed") ]
+              | Accepted ->
+                  `Assoc [ ("ok", `Bool true); ("accepted", `Bool true) ])
+          | "ack" ->
+              `Bool
+                (Pi.acknowledge t ~now:!now (ident_of id)
+                   (Option.get
+                      (Hex32.of_string (str (member "notification_id" op)))))
+          | "expire" ->
+              now := !now +. Pi.ttl_seconds +. 1.0;
+              `Null
+          | "connected" -> `Bool (Pi.connected t (ident_of id))
+          | "changes" -> `Int !changes
+          | c -> failwith ("unknown call " ^ c)
+        in
+        (* the consumer task runs, and the timers fire *)
+        drain ();
+        Pi.sweep t ~now:!now;
+        ok r)
+      ops
+  in
+  results
+
+(* ---- running the vector files ---- *)
+
+let scenarios file =
+  let doc = read_json file in
+  let runner =
+    match str (member "kind" doc) with
+    | "mail" -> run_mail
+    | "dispatch" -> run_dispatch
+    | "codex" -> run_codex
+    | "pi" -> run_pi
+    | k -> failwith k
+  in
+  List.map
+    (fun sc ->
+      let name = str (member "name" sc) in
+      ( name,
+        `Quick,
+        fun () ->
+          let ops = to_list (member "ops" sc)
+          and expect = to_list (member "expect" sc) in
+          let got = runner ops in
+          Alcotest.(check int)
+            (name ^ ": results") (List.length expect) (List.length got);
+          List.iteri
+            (fun i (e, g) ->
+              if norm e <> norm g then
+                Alcotest.failf "%s, op %d (%s):\nexpected %s\ngot      %s" name
+                  i
+                  (show (List.nth ops i))
+                  (show e) (show g))
+            (List.combine expect got) ))
+    (to_list (member "scenarios" doc))
+
+let alpha =
+  ident
+    (`Assoc
+       [
+         ("id", `String "alpha");
+         ("created", `Float 1.0);
+         ("agent", `String "codex");
+       ])
+
+let beta =
+  ident
+    (`Assoc
+       [
+         ("id", `String "beta");
+         ("created", `Float 2.0);
+         ("agent", `String "claude");
+       ])
+
+let test_private_files () =
+  let root = tmpdir () in
+  let mail, file, _, _ = make_mail root in
+  ignore
+    (Mail.Agent.send mail ~source:alpha ~target:beta ~kind:"message" ~text:"x"
+       ~live:[ alpha; beta ] ());
+  let mode p = (Unix.stat p).Unix.st_perm in
+  Alcotest.(check int) "file 0600" 0o600 (mode file);
+  Alcotest.(check int) "dir 0700" 0o700 (mode (Filename.dirname file));
+  Alcotest.(check (list string))
+    "no temporary file left"
+    [ "agent-mail.json"; "agent-mail.json.lock" ]
+    (list_dir (Filename.dirname file))
+
+let test_storage_unavailable () =
+  let root = tmpdir () in
+  let mail, file, _, _ = make_mail root in
+  Mesh_mail_fs.mkdir_p (Filename.dirname file);
+  Unix.chmod (Filename.dirname file) 0o500;
+  Fun.protect
+    ~finally:(fun () -> Unix.chmod (Filename.dirname file) 0o700)
+    (fun () ->
+      if Unix.geteuid () <> 0 then
+        match
+          Mail.Agent.send mail ~source:alpha ~target:beta ~kind:"message"
+            ~text:"x" ~live:[ alpha; beta ] ()
+        with
+        | Error (Mail.Storage _) -> ()
+        | _ -> Alcotest.fail "expected a storage error")
+
+let test_default_token () =
+  let a = Mail.default_token () and b = Mail.default_token () in
+  Alcotest.(check bool)
+    "32 hex digits, distinct" true
+    (String.length (Hex32.to_string a) = 32 && not (Hex32.equal a b))
+
+let test_smart_constructors () =
+  Alcotest.(check bool)
+    "upper-case hex refused" true
+    (Hex32.of_string (String.uppercase_ascii (hex 255)) = None);
+  Alcotest.(check bool)
+    "name of 49 characters refused" true
+    (Name.of_string (String.make 49 'a') = None);
+  Alcotest.(check bool)
+    "NaN is not a stamp" true
+    (Stamp.of_float nan = None && Stamp.of_json (`Float infinity) = None);
+  Alcotest.(check bool)
+    "integer stamp equals its float" true
+    (Stamp.equal
+       (Option.get (Stamp.of_json (`Int 2)))
+       (Option.get (Stamp.of_float 2.0)));
+  Alcotest.(check bool)
+    "text of 8193 bytes refused" true
+    (Text.of_string (String.make 8193 'a') = None);
+  Alcotest.(check bool)
+    "invalid UTF-8 text refused" true
+    (Text.of_string "\xff" = None);
+  Alcotest.(check bool)
+    "identity with an extra key refused" true
+    (Identity.of_json
+       (`Assoc
+          [
+            ("id", `String "a");
+            ("created", `Int 1);
+            ("agent", `String "x");
+            ("nonce", `Null);
+          ])
+    = None)
+
+let () =
+  Alcotest.run "agent_mail"
+    (( "properties",
+       [
+         ("private files", `Quick, test_private_files);
+         ("storage unavailable", `Quick, test_storage_unavailable);
+         ("default token", `Quick, test_default_token);
+         ("smart constructors", `Quick, test_smart_constructors);
+       ] )
+    :: List.map
+         (fun f -> ("vectors " ^ f, scenarios (Filename.concat "vectors" f)))
+         [ "mail.json"; "dispatch.json"; "codex-queue.json"; "pi-wake.json" ])
