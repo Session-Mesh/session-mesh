@@ -23,6 +23,9 @@ type env = {
   slow_body_port : int;  (** short timeouts, but a body_timeout of 2 s *)
   streamed_port : int;
       (** short timeouts; [/stream...] bodies streamed, at most [stream_max] *)
+  pool_port : int;  (** three places, one reserved *)
+  peer_port : int;  (** every connection one peer, two unproven at most *)
+  sw : Eio.Switch.t;
 }
 
 module Body_api = Ws_http.Body
@@ -93,7 +96,10 @@ let handler connection _conn request body =
       ~status:`OK
       ("path=" ^ path ^ "\n")
   in
-  if starts_with "/value" path then
+  if starts_with "/promote" path then (
+    Ws_http.Connection.promote connection;
+    Ws_http.respond ~status:`OK ("path=" ^ path ^ "\n"))
+  else if starts_with "/value" path then
     Ws_http.respond ~status:`OK
       (Printf.sprintf "path=%s v=[%s]\n" path
          (String.concat "|"
@@ -144,7 +150,7 @@ let short =
     max_drain;
   }
 
-let serve ?body_mode ~sw ~net ~clock limits =
+let serve ?body_mode ?peer_key ~sw ~net ~clock limits =
   let socket =
     Eio.Net.listen ~sw ~reuse_addr:true ~backlog:16 net
       (`Tcp (Eio.Net.Ipaddr.V4.loopback, 0))
@@ -155,7 +161,7 @@ let serve ?body_mode ~sw ~net ~clock limits =
     | `Unix _ -> assert false
   in
   Eio.Fiber.fork_daemon ~sw (fun () ->
-      Ws_http.run ~clock ~limits ?body_mode socket
+      Ws_http.run ~clock ~limits ?body_mode ?peer_key socket
         ~on_error:(fun e ->
           Printf.eprintf "server: %s\n%!" (Printexc.to_string e))
         handler);
@@ -1013,6 +1019,107 @@ let test_expert_unread_body env () =
            \r\n"
        ^ String.make 20 'x' ^ "HELLO"))
 
+(* ----------------------------------------------------------------- pool *)
+
+(* A connection that sent nothing and waits (the generous head timeout). *)
+let idle env port =
+  let sw_ref = ref None in
+  let ready, set_ready = Eio.Promise.create () in
+  let finished, finish = Eio.Promise.create () in
+  let ended = ref false in
+  Eio.Fiber.fork_daemon ~sw:env.sw (fun () ->
+      Eio.Switch.run (fun sw ->
+          sw_ref := Some sw;
+          let flow =
+            Eio.Net.connect ~sw env.net
+              (`Tcp (Eio.Net.Ipaddr.V4.loopback, port))
+          in
+          Eio.Promise.resolve set_ready ();
+          let buf = Cstruct.create 16 in
+          Eio.Fiber.first
+            (fun () ->
+              (try
+                 while true do
+                   ignore (Eio.Flow.single_read flow buf)
+                 done
+               with End_of_file | Eio.Io _ -> ());
+              ended := true)
+            (fun () -> Eio.Promise.await finished));
+      `Stop_daemon);
+  Eio.Promise.await ready;
+  (* let the server register it *)
+  Eio.Time.sleep env.clock 0.05;
+  (ended, fun () -> Eio.Promise.resolve finish ())
+
+let two_requests path =
+  Printf.sprintf
+    "GET %s HTTP/1.1\r\nHost: x\r\n\r\nGET /again HTTP/1.1\r\nHost: x\r\n\r\n"
+    path
+
+(* Three places, one reserved: unproven connections that hold every place do
+   not keep out a new one that proves itself on its first request; the oldest
+   unproven one is dropped for it. Before, it waited in the backlog for a
+   head timeout. *)
+let test_reserved env () =
+  let a = idle env env.pool_port in
+  let b = idle env env.pool_port in
+  let c = idle env env.pool_port in
+  let o =
+    exchange env
+      ~port:(fun env -> env.pool_port)
+      ~quiet:0.5 (two_requests "/promote")
+  in
+  check outcome "served, and kept for a second request"
+    (served [ "/promote"; "/again" ])
+    o;
+  check
+    Alcotest.(list bool)
+    "the oldest unproven ones were dropped" [ true; true; false ]
+    (List.map (fun (ended, _) -> !ended) [ a; b; c ]);
+  List.iter (fun (_, close) -> close ()) [ a; b; c ]
+
+(* A connection that does not prove itself takes the place of the oldest
+   unproven one too, but is never kept beyond the unproven places. *)
+let test_unproven_evicted env () =
+  let a = idle env env.pool_port in
+  let b = idle env env.pool_port in
+  let o =
+    exchange env
+      ~port:(fun env -> env.pool_port)
+      ~quiet:0.5 (two_requests "/plain")
+  in
+  check outcome "served" (served [ "/plain"; "/again" ]) o;
+  check Alcotest.bool "the oldest dropped" true !(fst a);
+  check Alcotest.bool "the second kept" false !(fst b);
+  List.iter (fun (_, close) -> close ()) [ a; b ]
+
+(* At most two unproven connections per capped peer: a third is closed at
+   once without a response; a promoted one no longer counts. *)
+let test_per_peer env () =
+  let a = idle env env.peer_port in
+  let b = idle env env.peer_port in
+  check outcome "third: closed at once"
+    { statuses = []; paths = []; ended = true }
+    (exchange env
+       ~port:(fun env -> env.peer_port)
+       ~quiet:0.5 (get ~target:"/h" ""));
+  List.iter (fun (_, close) -> close ()) [ a; b ];
+  Eio.Time.sleep env.clock 0.1;
+  (* a promoted connection leaves the count *)
+  Eio.Switch.run @@ fun sw ->
+  let promoted =
+    Eio.Net.connect ~sw env.net
+      (`Tcp (Eio.Net.Ipaddr.V4.loopback, env.peer_port))
+  in
+  Eio.Flow.copy_string (get ~target:"/promote" "") promoted;
+  Eio.Time.sleep env.clock 0.1;
+  let c = idle env env.peer_port in
+  check outcome "a second unproven one, beside a promoted one" (served [ "/h" ])
+    (exchange env
+       ~port:(fun env -> env.peer_port)
+       ~quiet:0.3 (get ~target:"/h" ""));
+  (snd c) ()
+
 (* ----------------------------------------------------------- connection *)
 
 (* A handler that drops its connection: [/next], already buffered, is never
@@ -1172,8 +1279,27 @@ let () =
           Ws_http.Streamed { max = stream_max }
         else Ws_http.Buffered)
   in
+  let pool_port =
+    serve ~sw ~net ~clock { generous with max_connections = 3; reserved = 1 }
+  in
+  let peer_port =
+    serve ~sw ~net ~clock
+      ~peer_key:(fun _ -> Some "peer")
+      { generous with max_unproven_per_peer = 2 }
+  in
   let env =
-    { net; clock; port; short_port; capped_port; slow_body_port; streamed_port }
+    {
+      net;
+      clock;
+      port;
+      short_port;
+      capped_port;
+      slow_body_port;
+      streamed_port;
+      pool_port;
+      peer_port;
+      sw;
+    }
   in
   let case name f = Alcotest.test_case name `Quick (f env) in
   Alcotest.run "ws_http"
@@ -1216,6 +1342,12 @@ let () =
           case "malformed" test_streamed_malformed;
           case "piece timeout" test_streamed_timeout;
           case "upgrade with an unread body" test_expert_unread_body;
+        ] );
+      ( "pool",
+        [
+          case "reserved places" test_reserved;
+          case "unproven dropped" test_unproven_evicted;
+          case "per peer" test_per_peer;
         ] );
       ( "connection",
         [

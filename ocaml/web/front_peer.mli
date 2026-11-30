@@ -15,3 +15,10 @@ val of_sockaddr : Eio.Net.Sockaddr.stream -> t
     [_from_loopback] reads them; anything else is [Remote]. *)
 
 val to_view : t -> Request_view.peer
+
+val cap_key : Eio.Net.Sockaddr.stream -> string option
+(** The address an unproven connection counts for in the per-peer cap
+    ({!Ws_http.run}'s [peer_key]): the socket's IP address (an IPv4-mapped one
+    as its IPv4 address), never a forwarded field; [None] for a [Loopback] peer,
+    not capped: behind [tailscale serve] every client is 127.0.0.1. Loopback
+    connections still count in the unproven pool. *)

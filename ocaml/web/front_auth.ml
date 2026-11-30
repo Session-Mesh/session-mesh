@@ -31,6 +31,10 @@ type pass = {
 
 let peer p = p.peer
 let owner p = p.owner
+
+let promote (_ : Auth.owner Auth.request) connection =
+  Ws_http.Connection.promote connection
+
 let action p = p.action
 let proxy_trust t = t.config.proxy_trust
 

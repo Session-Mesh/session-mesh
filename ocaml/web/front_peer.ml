@@ -27,3 +27,14 @@ let of_sockaddr : Eio.Net.Sockaddr.stream -> t = function
 let to_view = function
   | Loopback -> Request_view.Loopback
   | Remote -> Request_view.Remote
+
+let cap_key (address : Eio.Net.Sockaddr.stream) =
+  match (of_sockaddr address, address) with
+  | Loopback, _ | Remote, `Unix _ -> None
+  | Remote, `Tcp (ip, _) -> (
+      (* an IPv4-mapped address counts as its IPv4 address *)
+      let raw = (ip :> string) in
+      match String.length raw with
+      | 16 when String.sub raw 0 12 = mapped_prefix ->
+          Some (String.sub raw 12 4)
+      | _ -> Some raw)

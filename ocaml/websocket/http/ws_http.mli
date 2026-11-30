@@ -75,8 +75,16 @@
       {!Body.read} together). The handler and an upgraded connection run without
       the head and keep-alive timeouts. A timeout ends the connection without a
       response.
-    - {b Connections.} At most [max_connections] at a time: [Eio.Net.run_server]
-      accepts no more until one ends (they wait in the listen backlog).
+    - {b Connections.} At most [max_connections] at a time: no more is accepted
+      until one ends (they wait in the listen backlog). A connection is unproven
+      until a handler {!Connection.promote}s it. At most
+      [max_connections - reserved] unproven connections: a new connection drops
+      the oldest unproven one when they are that many, so the [reserved] places
+      are left to promoted connections and a flood of connections that prove
+      nothing cannot keep a promoted one, nor a new one that proves itself on
+      its first request, out. At most [max_unproven_per_peer] unproven
+      connections per peer that [peer_key] names: beyond, a new one is closed at
+      once, without a response.
     - {b Upgrade.} After an [`Expert] response the connection is the handler's
       and no further request is read on it. The new protocol's bytes follow the
       request, so an [`Expert] response to a request whose body was not read to
@@ -96,10 +104,19 @@ module Connection : sig
   (** [shutdown t `All]. *)
 
   val dropped : t -> bool
+
+  val promote : t -> unit
+  (** The handler proved who is on this connection (the front: the owner): it
+      leaves the unproven pool for good, is never dropped to make room, and no
+      longer counts for its peer. Idempotent. *)
+
+  val proven : t -> bool
 end
 
 type limits = {
   max_connections : int;
+  reserved : int;  (** places only promoted connections can take *)
+  max_unproven_per_peer : int;
   head_timeout : float;  (** seconds *)
   keep_alive_timeout : float;  (** seconds *)
   linger_timeout : float;  (** seconds *)
@@ -185,6 +202,8 @@ val default_limits : limits
       one for its lifetime, and its PTY host connection a second descriptor: at
       most 512 descriptors for them, under the usual soft limit of 1024. Beyond
       it, connections wait in the listen backlog.
+    - [reserved = 0], [max_unproven_per_peer = max_int]: no place is reserved,
+      no peer is capped.
     - [head_timeout = 30.]: aiohttp has none (a connection that sent nothing, or
       only a request line, stayed open more than 20 s in a measurement).
     - [keep_alive_timeout = 75.]: [web.run_app]'s [keepalive_timeout].
@@ -203,6 +222,7 @@ val run :
   clock:_ Eio.Time.clock ->
   ?limits:limits ->
   ?body_mode:(Http.Request.t -> body_mode) ->
+  ?peer_key:(Eio.Net.Sockaddr.stream -> string option) ->
   ?stop:'a Eio.Promise.t ->
   on_error:(exn -> unit) ->
   _ Eio.Net.listening_socket ->
@@ -214,8 +234,10 @@ val run :
   'a
 (** [limits] defaults to {!default_limits}, [body_mode] to [Buffered] for every
     request (an [`Expert] response needs the body read to its end: see Upgrade
-    above). A dropped connection's output errors are not reported to
-    [on_error], nor a peer's reset or a malformed body. *)
+    above), [peer_key] (the peer a connection counts for in
+    [max_unproven_per_peer], [None] for a peer that is not capped) to [None]. A
+    dropped connection's output errors are not reported to [on_error], nor a
+    peer's reset or a malformed body. *)
 
 val websocket :
   ?on_end:(Ws_conn.ending -> unit) ->

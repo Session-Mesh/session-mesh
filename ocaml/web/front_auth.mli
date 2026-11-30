@@ -45,6 +45,12 @@ val owner : pass -> Auth.owner Auth.request option
     whatever the route's class; [None] for a session token or a request without
     a credential. *)
 
+val promote : Auth.owner Auth.request -> Ws_http.Connection.t -> unit
+(** {!Ws_http.Connection.promote}: the connection carried a request that proved
+    the owner, so it may hold one of the places reserved to promoted
+    connections. Only the owner's proof promotes: a session token or no
+    credential does not. *)
+
 (** What the front does with an admitted request, chosen by its route. *)
 type action =
   | Forward  (** every route not migrated yet *)
