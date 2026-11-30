@@ -124,29 +124,6 @@ the test checks the OCaml against them. `test/header_limit_test.ml` shows that
 
 The state is `agent-mail.json` (version 4, same file and same BSD `flock` as Python). Python removed at: G4 cutover. Until then Python is the only writer; at the cutover the OCaml front server becomes the only one, and `agentmail.py`, `agentwake.py` and `piwake.py` are deleted in the same change (never both writing). Its tests run with `dune runtest agent_mail`; the vectors in `agent_mail/test/vectors` are also run through the Python modules by `tests/agent-mail-vectors.test.ts`, which records their results (`UPDATE_VECTORS=1`).
 
-## Library: launch
-
-`launch/` is a library only (`mesh_launch`, no program): the command lines Mesh builds to start and
-resume agents (`resumeargs.py`, `launchplan.py`), the launch settings and agent options files
-(`launchsettings.py`), and the parts of `agentcap.py` and `agentmcp.py` they read (entry points, the
-Codex `-c` reading with a `tomllib`-compatible TOML parser, the installation's helpers and hook
-table). The Python modules stay in use by the web server until the OCaml front server takes over the
-routes that call them; until then the two must change together. `tests/launch-args-parity.test.ts`
-and `tests/launch-settings-parity.test.ts` run both on the same generated cases and compare the
-results byte for byte; the unit tests run with `dune runtest launch`, and check the
-security-relevant answers against Python's, committed in `launch/test/args/python-vectors.json`.
-
-Requirements on the caller that will replace the Python routes:
-
-- Every `Error` of `Launch_resume.resume_argv`, `claude_args` and `opencode2_command` means "do not
-  launch": `Refused` is Python's `WeakerResume` and `opencode2_error` its `OpenCode2Refused`, both
-  HTTP 409 in `server.py`; `Strict_json` (a JSON option value Python reads and the strict decoder
-  refuses) and `Home_unknown` refuse the same way. No error has a fallback command.
-- The library builds argument words only. Removing the provider credentials and endpoints from the
-  agent's environment (`_PROFILE_PROVIDER_OVERRIDES`, carried in the account context's `unset` list
-  and written as `env -u` before the command) is still done by `server.py`; it moves with the
-  launch and resume routes, and that Python code is removed at their cutover.
-
 ## Generic libraries
 
 `generic/` holds small libraries that know nothing of sessions or agents. They have no program
@@ -293,6 +270,29 @@ the checks did not pass. `view_stubs.c` adds what OCaml's `Unix` lacks: `open` w
 macOS's `F_GETPATH` and `st_mtime_ns`. `dune runtest view` runs its alcotest suite (swaps between
 the checks and the open, restarts, damaged stores); `tests/view-core-differential.test.ts` runs
 the same operations through the Python modules and `view/test/view_probe.exe`.
+
+## Library: launch
+
+`launch/` is a library only (`mesh_launch`, no program): the command lines Mesh builds to start and
+resume agents (`resumeargs.py`, `launchplan.py`), the launch settings and agent options files
+(`launchsettings.py`), and the parts of `agentcap.py` and `agentmcp.py` they read (entry points, the
+Codex `-c` reading with a `tomllib`-compatible TOML parser, the installation's helpers and hook
+table). The Python modules stay in use by the web server until the OCaml front server takes over the
+routes that call them; until then the two must change together. `tests/launch-args-parity.test.ts`
+and `tests/launch-settings-parity.test.ts` run both on the same generated cases and compare the
+results byte for byte; the unit tests run with `dune runtest launch`, and check the
+security-relevant answers against Python's, committed in `launch/test/args/python-vectors.json`.
+
+Requirements on the caller that will replace the Python routes:
+
+- Every `Error` of `Launch_resume.resume_argv`, `claude_args` and `opencode2_command` means "do not
+  launch": `Refused` is Python's `WeakerResume` and `opencode2_error` its `OpenCode2Refused`, both
+  HTTP 409 in `server.py`; `Strict_json` (a JSON option value Python reads and the strict decoder
+  refuses) and `Home_unknown` refuse the same way. No error has a fallback command.
+- The library builds argument words only. Removing the provider credentials and endpoints from the
+  agent's environment (`_PROFILE_PROVIDER_OVERRIDES`, carried in the account context's `unset` list
+  and written as `env -u` before the command) is still done by `server.py`; it moves with the
+  launch and resume routes, and that Python code is removed at their cutover.
 
 ## mesh-sessions
 
