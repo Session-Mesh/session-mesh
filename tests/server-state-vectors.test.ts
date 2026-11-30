@@ -4,7 +4,7 @@
 // Differential vectors of the OCaml library `mesh_server_state` (ocaml/server_state): the scenarios below are
 // generated from a fixed seed, run through the real Python modules (notify.py, signalbus.py, wakestate.py,
 // sessionrequests.py) with `python3 -I` from a scratch directory, and compared with the vectors committed in
-// ocaml/server_state/test/vectors, which `dune runtest ocaml/server_state` replays through the OCaml code. So the two
+// ocaml/server_state/test/vectors, which `dune runtest server_state` (from `ocaml/`) replays through the OCaml code. So the two
 // implementations cannot drift apart. Regenerate the committed files with MESH_WRITE_VECTORS=1.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -29,6 +29,8 @@ INPUT = json.load(sys.stdin)
 def special(x):
     if isinstance(x, dict) and set(x) == {"$float"}:
         return float(x["$float"])
+    if isinstance(x, dict) and set(x) == {"$pairs"}:
+        return {k: special(v) for k, v in x["$pairs"]}
     if isinstance(x, dict):
         return {k: special(v) for k, v in x.items()}
     if isinstance(x, list):
@@ -147,11 +149,11 @@ function signalVector() {
     };
     if (r.chance(0.3)) {
       const m = r.int(18);
-      if (m === 0) e.v = r.pick([1, false, true, 0.0, '0', null]);
+      if (m === 0) e.v = r.pick([1, false, true, {$float: '0.0'}, '0', null]);
       if (m === 1) e.type = r.pick(['board.changed', null, 3]);
       if (m === 2) e.source = r.pick(['other', 4, null]);
       if (m === 3) e.object.kind = r.pick(['doc', null]);
-      if (m === 4) e.object.version = r.pick([-1, true, false, 1.5, 2.0, '3', null]);
+      if (m === 4) e.object.version = r.pick([-1, true, false, 1.5, {$float: '2.0'}, '3', null]);
       if (m === 5) e.at = r.pick([true, false, '1', null, {$float: 'nan'}, {$float: 'inf'}, {$float: '-inf'}]);
       if (m === 6) e.extra = 1;
       if (m === 7) delete e.at;
@@ -378,7 +380,7 @@ for case in INPUT["cases"]:
             elif kind == "begin":
                 result = requests.begin_execution(target(op))
             elif kind == "finish":
-                result = requests.finish(target(op), result=op["result"], error=op["error"], detail=op["detail"])
+                result = requests.finish(target(op), result=op["result"], error=op["error"], detail=special(op["detail"]))
             elif kind == "pending":
                 result = requests.pending()
             elif kind == "approved":
@@ -614,14 +616,15 @@ function signalDetailVector() {
   const input = {ops: [
     {publish: envelope('c', 5)}, {publish: envelope('a', {$float: '5.0'})}, {publish: envelope('b', 2.5)},
     {publish: envelope('d', -3)}, {publish: envelope('e', {$float: '-0.0'})}, {publish: envelope('f', 0)},
+    {publish: envelope('g', {$float: '0.0'})},
     {discard_if: ['a']}, {publish: envelope('c', {$float: '7.0'})}, {discard_if: ['zz']}, {discard_if: ['b', 'c']},
   ]};
   const expected = python(`
-import signalbus
+import math, signalbus
 registry = signalbus.Registry(256)
 log = []
 def view():
-    return [[r["object"]["id"], type(r["at"]).__name__, r["at"]] for r in registry.snapshot()]
+    return [[r["object"]["id"], type(r["at"]).__name__, r["at"], math.copysign(1, r["at"]) < 0] for r in registry.snapshot()]
 for op in INPUT["ops"]:
     if "publish" in op:
         registry.publish(special(op["publish"]), identity=None)
@@ -692,6 +695,16 @@ function requestsAuthorityVector() {
     {maxTerminal: 256, ops: [restart(src('s0')), {op: 'advance', dt: 900}, restart(src('s1'), {idRef: 0}), {op: 'status', ref: 0}]},
     {maxTerminal: 256, ops: [...repeat(16, () => restart(src('s2'))), restart(src('s2'), {idRef: 3}), restart(src('s3'), {idRef: 3}),
       switchTo(src('s4')), switchTo(src('s4', 1))]},
+    // a repeated key inside the source or in a failure's detail keeps its last value, as a Python dict does
+    {maxTerminal: 256, ops: [
+      restart({...src('k'), meta: {$pairs: [['region', 'east'], ['z', 1], ['region', 'west']]}, tags: [{$pairs: [['a', 1], ['a', 2]]}]}),
+      {op: 'own', ref: 0, source: {...src('k'), meta: {region: 'west', z: 1}, tags: [{a: 2}]}},
+      {op: 'own', ref: 0, source: {...src('k'), meta: {region: 'east', z: 1}, tags: [{a: 2}]}}]},
+    {maxTerminal: 256, ops: [
+      restart(src('k')), claim(0, A), decide(0, true, {ref: 1}), {op: 'begin', ref: 0},
+      {op: 'finish', ref: 0, error: 'boom', result: null,
+        detail: {$pairs: [['error', 'first'], ['rolled_back', true], ['error', 'second'], ['rolled_back', false]]}},
+      {op: 'status', ref: 0}]},
   ];
   const input = {cases};
   return {input, expected: python(REQUESTS_PROBE, input)};

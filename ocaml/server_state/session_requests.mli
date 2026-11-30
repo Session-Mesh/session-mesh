@@ -116,11 +116,12 @@ module Source : sig
   (** [None] unless an object with a string [id], a number [created] and a
       string [agent]. Stricter than Python, which takes the dict the server
       built: a [created] integer of 2{^62} or more in magnitude is refused, as
-      is a duplicated key. *)
+      is a duplicated top-level key. A key repeated inside a nested object
+      keeps its last value, as in the dict [json.loads] builds. *)
   val agent : t -> string
 
   val to_yojson : t -> Yojson.Safe.t
-  (** Keys sorted, as stored. *)
+  (** Keys sorted and unique, as stored. *)
 end
 
 type error =
@@ -303,7 +304,9 @@ val finish :
   unit ->
   t * view option
 (** Executing rows only: [Completed] with [result] or, with [error], [Failed]
-    with [{...detail, "error": error}]. No pruning before the transition (as in
+    with [{...detail, "error": error}] (one entry per key: a key repeated in
+    [detail] keeps its last value, and [error] replaces any in [detail]). No
+    pruning before the transition (as in
     Python), pruning after. *)
 
 val reopen : t -> now:Instant.t -> t
