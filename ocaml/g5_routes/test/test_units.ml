@@ -1,3 +1,10 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
 (* What the vectors cannot carry: Secure cookies (the mocked requests are
    plain HTTP), the shapes of the alias answer, and the accounts the types
    refuse to build. *)
