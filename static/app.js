@@ -608,6 +608,7 @@ function logObsoleteInput(name, created) {
 
 // How long a confirmed attachment may still deliver the receipt of an earlier write.
 const RECEIPT_GRACE_MS = 3000;
+const RETAINED_RETRY_MS = 1000;
 // Typing on a halted actor opens a fresh one at most this often.
 const HALTED_RECONNECT_MS = 5000;
 function canRebindRetainedAck(entry) {
@@ -1150,9 +1151,18 @@ class Pane {
     return false;
   }
 
+  // One timer at most re-runs the resolution while a never-sent copy waits for a busy editor.
+  retryRetainedInputLater() {
+    if (this.retainedRetryTimer) return;
+    this.retainedRetryTimer = setTimeout(() => {
+      this.retainedRetryTimer = null;
+      if (this.el?.isConnected) this.resolveRetainedInput();
+    }, RETAINED_RETRY_MS);
+  }
+
   resolveRetainedInput() {
     const c = this.conn;
-    let unsent = false, changed = false;
+    let unsent = false, changed = false, waitingForEditor = false;
     // A session or incarnation is gone only when an observed listing says so.
     const gone = (name, created) => {
       if (!listingObserved()) return false;
@@ -1185,7 +1195,10 @@ class Pane {
         if (!input.attached) {
           // The socket is down and will reconnect: the resumed actor decides.
           if (!c.terminal?.isOpen()) { this.unresolvedSince.delete(input); continue; }
-          // An open socket that has not confirmed this actor gets the same grace.
+          // An open socket that has not confirmed this actor: a copy never sent waits for the
+          // confirmation (or the refusal, which halts the actor); only a possibly delivered
+          // write gets the grace for a late receipt.
+          if (!input.deliveryUncertain) continue;
           if (!this.waitedForReceipt(input)) continue;
         } else if (input.deliveryUncertain) {
           // A resumed actor can still receive the receipt of its earlier write.
@@ -1193,8 +1206,10 @@ class Pane {
         } else if (input.editableRetainedText) {
           // Never sent: move it back into the editor of this same actor.
           if (active !== this) continue;
-          restoreOldInputToEditor(this);
+          const restored = restoreOldInputToEditor(this);
           if (!input.pendingBytes) { changed = true; continue; }
+          // The editor is busy: this never-sent copy stays for a later pass.
+          if (restored === "busy") { waitingForEditor = true; continue; }
         }
       } else if (!current && !input.deliveryUncertain && !gone(name, created)) {
         // Never sent, for a session that is still there: kept until the pane returns to it.
@@ -1206,6 +1221,8 @@ class Pane {
       if (current) this.autoReconnectInputs.add(input);
       if (this.dropRetainedInput(entry)) { changed = true; if (!uncertain) unsent = true; }
     }
+    if (waitingForEditor) this.retryRetainedInputLater();
+    else { clearTimeout(this.retainedRetryTimer); this.retainedRetryTimer = null; }
     // Editor drafts kept for a session or incarnation that is gone have nowhere to return.
     for (const [key, draft] of [...(this.recoveredLineDrafts || [])]) {
       if (!gone(draft.name, draft.created)) continue;
@@ -8715,31 +8732,35 @@ function openCompose(preset = "", fromRecovery = false) {
   cdlg.showModal(); renderComposeStatus(); ctext.focus(); return true;
 }
 
-// Move only unsent text into the editor for the same verified input actor.
+// Move only unsent text into the editor for the same verified input actor. Returns
+// "restored", "busy" (the copy may still be restored once the editor or terminal is free)
+// or "never" (it can not be restored here).
 function restoreOldInputToEditor(pane) {
   const c = pane.conn;
-  if (active !== pane || !c?.terminal?.isOpen() || !c.terminal.isBound(c.name, c.created) ||
-      lineDirect || linePending || lineRecovery) return;
+  if (active !== pane || !c) return "never";
+  if (!c.terminal?.isOpen() || !c.terminal.isBound(c.name, c.created) ||
+      lineDirect || linePending || lineRecovery) return "busy";
   const key = `${c.name}\0${c.created}`;
   const entry = pane.inputAcks.get(key);
-  if (!entry || entry.input !== pane.inputAck || entry.lease !== pane.inputLease) return;
+  if (!entry || entry.input !== pane.inputAck || entry.lease !== pane.inputLease) return "never";
   const text = entry.input.editableRetainedText;
   // Control sequences and invalid UTF-8 cannot safely be reconstructed as text.
-  if (!text || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffd]/.test(text)) return;
+  if (!text || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffd]/.test(text)) return "never";
   if (touch) {
-    if (line.value || recoveredLineTarget || $("#line").hidden) return;
+    if (line.value || recoveredLineTarget || $("#line").hidden) return "busy";
     line.value = text;
     recoveredLineTarget = { pane, name: c.name, created: c.created, entry };
     fitLine();
   } else {
-    if (cdlg.open || composeRecovery.length || pickerGate.pending || pane.recoveredComposeDraft) return;
-    if (!openCompose(text, true)) return;
+    if (cdlg.open || composeRecovery.length || pickerGate.pending || pane.recoveredComposeDraft) return "busy";
+    if (!openCompose(text, true)) return "busy";
     pane.recoveredComposeDraft = { name: c.name, created: c.created, text, entry };
     pane.recoveredComposeOwner = composeOwner;
   }
   entry.input.discard();
   pane.renderRetainedInput();
   renderReloadStatus();
+  return "restored";
 }
 function releaseDiscardedEditorDraft(target, entry = target?.entry) {
   if (!target || !entry) return;

@@ -7,6 +7,7 @@ import {TerminalMesh, skip, withoutSince} from './terminal-browser-lib.ts';
 declare const find: (name: string) => {created: number; provisional: boolean; pty_capabilities: string[]};
 declare const syncPanesWithListing: (observed: boolean) => void;
 declare function saveRecoveredLine(): void;
+declare const cdlg: HTMLDialogElement;
 declare function restoreSavedLine(pane: typeof active): void;
 declare const active: {
   conn: {ws: WebSocket & {announce: (cap?: object) => void; receipt: (ack: object) => void}} | null;
@@ -471,6 +472,57 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.locator('#compose-text').fill('');
     await page.evaluate(() => document.querySelector<HTMLDialogElement>('#dlg-compose')!.close());
     await page.waitForFunction(() => !active.inputLease.dirty);
+    await page.context().close();
+  });
+
+  test('unsent input waits for a busy editor and is restored once it is free, never sent', async () => {
+    const page = await open();
+    await page.locator('#list .item[data-id="v2-terminal"]').click();
+    await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
+    await page.evaluate(() => {
+      const socket = window.__v2Sockets.at(-1)!;
+      socket.announce();
+      socket.close();
+      active.send('UNSENT TEXT');
+    });
+    await page.waitForFunction(() => window.__v2Sockets.length === 2 && active?.conn?.ws?.readyState === WebSocket.OPEN);
+    // The composer is already open on another text when the resumed actor is confirmed.
+    await page.evaluate(() => {
+      document.querySelector<HTMLTextAreaElement>('#compose-text')!.value = 'OTHER DRAFT';
+      cdlg.showModal();
+      window.__v2Sockets.at(-1)!.announce();
+    });
+    await page.waitForTimeout(1500);
+    assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 11, 'the never-sent copy is kept');
+    assert.equal(await page.locator('#compose-text').inputValue(), 'OTHER DRAFT', 'the other draft is untouched');
+    assert.doesNotMatch(await page.locator('#flash').textContent() ?? '', /was not sent/);
+    await page.evaluate(() => { document.querySelector<HTMLTextAreaElement>('#compose-text')!.value = ''; cdlg.close(); });
+    await page.locator('#dlg-compose[open]').waitFor({timeout: 5000});
+    assert.equal(await page.locator('#compose-text').inputValue(), 'UNSENT TEXT');
+    assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 0);
+    assert.equal(await page.evaluate(() => window.__v2Frames.filter(frame => frame.kind === 'binary').length), 0,
+      'nothing was sent');
+    assert.equal(await page.evaluate(() => (active as unknown as {retainedRetryTimer: unknown}).retainedRetryTimer), null,
+      'no retry timer is left behind');
+    await page.locator('#compose-text').fill('');
+    await page.evaluate(() => cdlg.close());
+    await page.waitForFunction(() => !active.inputLease.dirty);
+    await page.context().close();
+  });
+
+  test('a copy never sent by an actor still awaiting its capability is not dropped by the receipt grace', async () => {
+    const page = await open();
+    await page.locator('#list .item[data-id="v2-terminal"]').click();
+    await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
+    await page.evaluate(() => active.send('SLOW HOST'));
+    await page.waitForTimeout(3400);   // longer than the 3 s receipt grace, shorter than the 5 s capability timeout
+    assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 9, 'still retained');
+    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 1, 'no fresh actor was opened');
+    assert.doesNotMatch(await page.locator('#flash').textContent() ?? '', /was not sent/);
+    await page.evaluate(() => window.__v2Sockets.at(-1)!.announce());
+    // The capability then arrives: the unadmitted copy is dropped by the usual path, never sent.
+    await page.waitForFunction(() => active.inputAck.pendingBytes === 0);
+    assert.equal(await page.evaluate(() => window.__v2Frames.filter(frame => frame.kind === 'binary').length), 0);
     await page.context().close();
   });
 
