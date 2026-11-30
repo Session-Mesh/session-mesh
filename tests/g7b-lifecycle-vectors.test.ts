@@ -5,7 +5,7 @@
 // are generated from fixed seeds, run through the real Python code of server.py with `python3 -I` from a scratch
 // directory, and compared with the vectors committed in ocaml/g7b/test/vectors, which `dune runtest ocaml/g7b`
 // replays through the OCaml code. Regenerate the committed files with MESH_WRITE_VECTORS=1. The Python interpreter
-// is MESH_PYTHON (python3 by default) and must have the server's dependencies (aiohttp).
+// is MESH_PYTHON (python3 by default) and must have the aiohttp version pinned in requirements-dev.txt.
 //
 // Each case scripts the PTY host (one outcome per request: a reply, or a transport failure) and every other effect
 // (account contexts, launch preparation, the fence files, the organisation, the clock); the Python driver replaces
@@ -22,8 +22,16 @@ const REPO = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(REPO, 'ocaml', 'g7b', 'test', 'vectors');
 const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const PYTHON = process.env.MESH_PYTHON || 'python3';
-const skip = spawnSync(PYTHON, ['-I', '-c', 'import aiohttp'], {encoding: 'utf8'}).status === 0 || WRITE
-  ? false : `${PYTHON} lacks aiohttp (set MESH_PYTHON)`;
+// The vectors depend on the aiohttp version (its request size limit is `>` from 3.14 on, `>=` before): the
+// comparison and the regeneration both require the version pinned in requirements-dev.txt.
+const AIOHTTP = /^aiohttp==(\S+)$/m.exec(fs.readFileSync(path.join(REPO, 'requirements-dev.txt'), 'utf8'))?.[1];
+const probe = spawnSync(PYTHON, ['-I', '-c', 'import aiohttp; print(aiohttp.__version__)'], {encoding: 'utf8'});
+const found = probe.status === 0 ? probe.stdout.trim() : undefined;
+const prerequisite = found === undefined ? `${PYTHON} lacks aiohttp (set MESH_PYTHON)`
+  : found !== AIOHTTP ? `${PYTHON} has aiohttp ${found}; the vectors need aiohttp ${AIOHTTP} (requirements-dev.txt; set MESH_PYTHON)`
+  : undefined;
+if (WRITE && prerequisite) throw new Error(`MESH_WRITE_VECTORS=1: ${prerequisite}`);
+const skip = prerequisite ?? false;
 
 const DRIVER = String.raw`
 import asyncio, contextlib, copy, io, types
@@ -679,7 +687,7 @@ import json, os, sys
 sys.path.insert(0, ${JSON.stringify(REPO)})
 INPUT = json.load(sys.stdin)
 ${DRIVER}`], {
-      cwd: scratch, input: JSON.stringify({section, cases}), encoding: 'utf8', maxBuffer: 1 << 28,
+      cwd: scratch, input: serialize({section, cases}), encoding: 'utf8', maxBuffer: 1 << 28,
       env: {PATH: process.env.PATH, HOME: scratch, TMPDIR: scratch, MESH_CONF_DIR: path.join(scratch, 'conf'),
         MESH_CACHE_DIR: path.join(scratch, 'cache'), MESH_PORT: '39673'},
     });
@@ -705,15 +713,34 @@ function rng(seed: number) {
 }
 type Rng = ReturnType<typeof rng>;
 
+/** A JSON float JavaScript cannot keep apart from the integer: [FLOAT_ONE] is written out as `1.0`. */
+const FLOAT_ONE = '__float_1.0__';
+const serialize = (v: unknown) => JSON.stringify(v).replaceAll(JSON.stringify(FLOAT_ONE), '1.0');
+
+/** A `sweep-cancel-<effect>` case whose base never reaches that effect tests nothing: it is left out. */
+function reached(cases: Case[], expected: any[]): [Case[], any[]] {
+  const traces = new Map(cases.map((c, i) => [c.name, expected[i]?.trace as unknown[][] | undefined]));
+  const keep = cases.map((c) => {
+    const m = /^(.*)\/sweep-cancel-([a-z_]+)$/.exec(c.name);
+    if (!m) return true;
+    const base = traces.get(m[1]);
+    assert.ok(base, `no trace for the base of ${c.name}`);
+    return base.some((entry) => entry[0] === m[2]);
+  });
+  return [cases.filter((_, i) => keep[i]), expected.filter((_, i) => keep[i])];
+}
+
 function check(name: string, cases: unknown[], expected: unknown[]) {
   const file = path.join(DIR, name);
   const vector = {cases, expected};
   if (WRITE) {
     fs.mkdirSync(DIR, {recursive: true});
-    fs.writeFileSync(file, `${JSON.stringify(vector)}\n`);
+    fs.writeFileSync(file, `${serialize(vector)}\n`);
     return;
   }
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(vector)), JSON.parse(fs.readFileSync(file, 'utf8')));
+  const committed = fs.readFileSync(file, 'utf8');
+  assert.deepStrictEqual(JSON.parse(serialize(vector)), JSON.parse(committed));
+  assert.equal(`${serialize(vector)}\n`, committed);   // the floats written out as 1.0 included
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -903,7 +930,7 @@ function relaunchCases(): Case[] {
     bases.push({name: `binding/${JSON.stringify(agent)}`, fn: 'settings_process_binding', args: {source: source(), agent},
       host: [proc()], stubs: {}});
   }
-  for (const reply of [proc({version: 1.0}), proc({version: true}), proc({complete: 1}), proc({errors: ['x']}),
+  for (const reply of [proc({version: FLOAT_ONE}), proc({version: true}), proc({complete: 1}), proc({errors: ['x']}),
     proc({processes: [{pid: 77, sid: 4242, incarnation: '0'}]}), proc({processes: [{pid: 77, sid: 4242, incarnation: '9'.repeat(19)}]}),
     proc({processes: [{pid: 77, sid: 4242, incarnation: '9223372036854775807'}]}), proc({processes: [{pid: 77, sid: 1, incarnation: '1'}]}),
     proc({processes: []})]) {
@@ -1005,6 +1032,23 @@ function sessionCases(): Case[] {
   org('org/folder-rollback-fails', '{"op": "folder-rename", "old": "A", "new": "B"}',
     {organize_apply: [{ok: {}}, {raise: {http: 400, text: 'x'}}], rename_folder: [{raise: 'oserror'}]});
   org('org/not-object', '[1]', {});
+  // a falsy prepared Pi runtime is discovered again (`pi_runtime or ...`), but still conflicts with a context
+  // (`is not None`)
+  const plain = (name: string, args: object, stubs: Record<string, unknown[]>, host: unknown[]) =>
+    sized.push({name, fn: 'new_session', args: {base: 'w-proj', cwd: '/w', command: null, agent: null, known_agent: null,
+      ...args}, host, stubs: {new_nonce: [{ok: 'n-new'}], ...stubs}});
+  for (const runtime of [[], '']) {
+    plain(`new/pi-runtime-falsy ${JSON.stringify(runtime)}`, {command: 'pi', agent: 'pi', known_agent: 'pi',
+      pi_runtime: runtime}, {pi_runtime: [{ok: 'discovered'}]}, [free, ok()]);
+    plain(`new/pi-runtime-falsy-context ${JSON.stringify(runtime)}`, {command: 'pi', agent: 'pi', known_agent: 'pi',
+      pi_runtime: runtime, account: 'work'}, {profile_launch_context: [{ok: CTX}]}, [free, ok()]);
+  }
+  // a final refusal of the claimed launch drops its record: that cleanup succeeds, or is cancelled
+  for (const forget of [{ok: null}, {raise: 'cancelled'}, {raise: 'oserror'}]) {
+    plain(`new/claimed-refused forget ${JSON.stringify(forget)}`, {command: 'claude', agent: 'claude',
+      known_agent: 'claude', conversation: ['claude', UUID, 'launch:session_id']},
+    {claim_identity: [{ok: 'active'}], forget_identity: [forget]}, [free, free, {reply: {error: 'boom'}}]);
+  }
   return [...bases.flatMap((b) => mutations(b, r, 10)), ...sized];
 }
 
@@ -1156,8 +1200,8 @@ const SECTIONS: Record<string, () => Case[]> = {relaunch: relaunchCases, session
 describe('g7b lifecycle vectors (Python server.py vs ocaml/g7b)', {skip}, () => {
   for (const [section, make] of Object.entries(SECTIONS)) {
     test(`${section}: the Python's traces and outcomes are the committed vectors`, () => {
-      const cases = make();
-      check(`${section}.json`, cases, python(section, cases));
+      const [cases, expected] = reached(make(), python(section, make()));
+      check(`${section}.json`, cases, expected);
     });
   }
 });
