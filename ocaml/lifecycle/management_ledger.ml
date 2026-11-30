@@ -48,13 +48,9 @@ let status_name = function
   | Idle -> "idle"
   | Unknown_status -> "unknown"
 
-module Name = struct
-  type t = string
+module Name = Respawn_snapshot.Name
 
-  let ok = function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '-' -> true | _ -> false
-  let of_string s = if Py.fullmatch_class ok ~min:1 ~max:48 s then Some s else None
-  let of_json = function `String s -> of_string s | _ -> None
-end
+let name_of_json = function `String s -> Name.of_string s | _ -> None
 
 type stop = {
   name : Name.t;
@@ -90,7 +86,7 @@ let opt f = function Some v -> f v | None -> `Null
 let row_to_json r : json =
   `Assoc
     [
-      ("name", opt (fun n -> `String n) r.r_name);
+      ("name", opt (fun (n : Name.t) -> `String (n :> string)) r.r_name);
       ("created", opt Fun.id r.r_created);
       ( "source",
         `String
@@ -127,7 +123,8 @@ let projection_to_json p : json =
 
 (* ------------------------------------------------------------ entries *)
 
-let same_key (n1, c1) (n2, c2) = String.equal n1 n2 && Py.equal c1 c2
+let ns (n : Name.t) = (n :> string)
+let same_key (n1, c1) (n2, c2) = String.equal (ns n1) (ns n2) && Py.equal c1 c2
 let key_of_stop s = (s.name, s.created)
 let key_of_live l = (l.l_name, l.l_created)
 let mem_key k keys = List.exists (same_key k) keys
@@ -139,7 +136,7 @@ let live_of (session : json) =
   match session with
   | `Assoc _ -> (
       let created = Py.get session "created" in
-      match Name.of_json (Py.get session "name") with
+      match name_of_json (Py.get session "name") with
       | Some name when Py.is_number created ->
           Some
             {
@@ -155,7 +152,7 @@ let stop_of (raw : json) =
   match raw with
   | `Assoc _ -> (
       let created = Py.get raw "created" and observed = Py.get raw "observed_stopped_at" in
-      match Name.of_json (Py.get raw "name") with
+      match name_of_json (Py.get raw "name") with
       | Some name when Py.is_number created && Py.is_number observed ->
           Some
             {
@@ -177,7 +174,7 @@ let stop_to_json s : json =
       ("agent_type", `String (agent_type_name s.agent_type));
       ("created", s.created);
       ("last_observed_agent_status", `String (status_name s.last_status));
-      ("name", `String s.name);
+      ("name", `String (s.name :> string));
       ("observed_stopped_at", s.observed_stopped_at);
     ]
 
@@ -209,7 +206,7 @@ let recovery_of now (raw : json) =
   match raw with
   | `Assoc _ -> (
       let created = Py.get raw "created" and lost_at = Py.get raw "lost_at" in
-      match Name.of_json (Py.get raw "name") with
+      match name_of_json (Py.get raw "name") with
       | Some name
         when Py.is_number created && Py.is_number lost_at
              && 0. <= now -. Py.to_float lost_at
@@ -247,7 +244,7 @@ let recoveries (values : json) now =
            lexi
              [
                lazy (Float.compare (neg a.v_created) (neg b.v_created));
-               lazy (String.compare a.v_name b.v_name);
+               lazy (String.compare (ns a.v_name) (ns b.v_name));
                lazy (Float.compare (neg a.lost_at) (neg b.lost_at));
              ])
          selected)
@@ -257,7 +254,7 @@ let recoveries (values : json) now =
       lexi
         [
           lazy (Float.compare (neg a.lost_at) (neg b.lost_at));
-          lazy (String.compare a.v_name b.v_name);
+          lazy (String.compare (ns a.v_name) (ns b.v_name));
           lazy (Float.compare (c a.v_created) (c b.v_created));
         ])
     bounded
@@ -400,6 +397,7 @@ end
 module type STORE = sig
   type t
 
+  val with_lock : t -> (unit -> 'a) -> 'a
   val read : t -> string option
   val write : t -> string -> (unit, string) result
 end
@@ -415,6 +413,7 @@ module Make (S : STORE) = struct
     | Some text -> ( match Py.decode text with Some raw -> stops_of_json raw | None -> [])
 
   let snapshot (type a) t (listing : a listing) ~recovery ~now =
+    S.with_lock t.store @@ fun () ->
     match listing with
     | Unavailable -> Witness.unavailable t.state ~disk:(disk t) listing ~recovery ~now
     | Listed _ ->

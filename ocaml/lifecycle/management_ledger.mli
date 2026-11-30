@@ -24,12 +24,7 @@ val keep_seconds : int
 type agent_type = Claude | Codex | Opencode | Copilot | Gemini | Pi | Unknown_agent
 type status = Busy | Waiting | Shell | Idle | Unknown_status
 
-module Name : sig
-  type t = private string
-  (** [[A-Za-z0-9_-]{1,48}]. *)
-
-  val of_string : string -> t option
-end
+module Name = Respawn_snapshot.Name
 
 type stop = {
   name : Name.t;
@@ -106,6 +101,9 @@ end
 (** The ledger file, as the store a deployment gives. *)
 module type STORE = sig
   type t
+
+  val with_lock : t -> (unit -> 'a) -> 'a
+  (** Serialises one snapshot within the process (Python's [_lock]). *)
 
   val read : t -> string option
   (** The content; [None] when there is none or it cannot be read. *)

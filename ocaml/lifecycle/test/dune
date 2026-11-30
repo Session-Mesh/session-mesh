@@ -27,11 +27,13 @@
    %{cmi:../respawn_snapshot}:%{cmi:../../identity/mesh_identity}:%{lib:yojson:yojson.cmi}
    negative/control.ml
    negative/bind_unmarked.ml
-   "Respawn_snapshot.Restore.unmarked is not compatible with type R.Restore.intent"
+   "Respawn_snapshot.Restore.unmarked is not compatible with type Respawn_snapshot.Restore.intent"
    negative/withdraw_bound.ml
-   "Respawn_snapshot.Restore.bound is not compatible with type R.Restore.intent"
+   "Respawn_snapshot.Restore.bound is not compatible with type Respawn_snapshot.Restore.intent"
    negative/forged_offer.ml
-   "but an expression was expected of type R.Restore.unmarked R.Restore.offer"
+   "but an expression was expected of type Respawn_snapshot.Restore.unmarked Respawn_snapshot.Restore.offer"
+   negative/forged_intent.ml
+   "Unbound value R.Restore.begin_"
    negative/forged_entry.ml
    "Cannot create values of the private type R.entry"
    negative/witness_unavailable.ml

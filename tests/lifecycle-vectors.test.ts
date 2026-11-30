@@ -187,6 +187,9 @@ import respawn, time
 respawn.FILE = __import__("pathlib").Path(SCRATCH) / "conf" / "sessions-snapshot.json"
 respawn.time.monotonic = lambda: 0.0
 respawn.usable = lambda e: not e["cwd"].startswith("/gone")
+real_write = respawn.fsutil.atomic_write
+def failing(*a, **k):
+    raise OSError("refused")
 out = []
 for case in INPUT:
     for p in (respawn.FILE, respawn.identity_file()):
@@ -199,12 +202,15 @@ for case in INPUT:
     for step in case["steps"]:
         seen = None if step.get("seen") is None else {tuple(k) for k in step["seen"]}
         nonces = {tuple(k): v for k, v in step.get("nonces", [])}
-        offers, durable = respawn.record(step["mesh"], True, step["now"], step.get("host"), nonces, seen, 0.0)
+        respawn.fsutil.atomic_write = failing if step.get("fail") else real_write
+        respawn.time.time = lambda now=step["now"]: now     # the first-run migration reads the clock
+        offers, durable = respawn.record(step["mesh"], not step.get("unlisted"), step["now"], step.get("host"), nonces, seen, 0.0)
+        respawn.fsutil.atomic_write = real_write
         reg = respawn.identity_file()
         steps.append({
             "restorable": offers, "durable": durable,
-            "file": json.loads(respawn.FILE.read_text()) if respawn.FILE.exists() else None,
-            "registry": json.loads(reg.read_text()) if reg.exists() else None,
+            "file": respawn.FILE.read_text() if respawn.FILE.exists() else None,
+            "registry": reg.read_text() if reg.exists() else None,
             "management_lost": respawn.management_lost(step["now"]),
             "provisional": [[k[0], k[1], v] for k, v in respawn.provisional().items()],
             "mail_offers": respawn.mail_offers(step["now"]),
@@ -228,12 +234,20 @@ describe('respawn record', () => {
         now += r.pick([1, 10, 100, 86400, 14 * 86400 + 1, 13 * 86400 + 100, 30]);
         const mesh = r.chance(0.15) ? [] : Array.from({length: r.int(4)}, () => rawSession(r));
         const step: Record<string, unknown> = {mesh, now, host: r.pick(['1:100', '1:100', '2:200', null, 'bad'])};
+        if (r.chance(0.1)) step.fail = true;
+        if (r.chance(0.05)) step.unlisted = true;
         if (r.chance(0.2)) step.seen = [...mesh.map((s: any) => [s.name, s.created]), ...(r.chance(0.5) ? [['b', 2]] : [])];
         if (r.chance(0.3)) step.nonces = mesh.filter(() => r.chance(0.5)).map((s: any) => [[s.name, s.created], r.pick(['0'.repeat(32), 'e'.repeat(32)])]);
         steps.push(step);
       }
       const initial = r.chance(0.2) ? r.pick([{version: 1, host: '1:100', live: [rawEntry(r), rawEntry(r)], lost: [rawEntry(r)]}, 'not json', [1]]) : null;
       cases.push({initial, steps});
+    }
+    // The caps: more sessions than the snapshot keeps offers for, lost at once by a host restart.
+    for (const count of [199, 200, 205]) {
+      const live = Array.from({length: count}, (_, i) => ({...lostEntry(`s${i}`, 1 + (i % 7)), lost_at: null}));
+      cases.push({initial: {version: 1, host: '1:100', live, lost: []},
+        steps: [{mesh: [], now: 5000, host: '2:200'}, {mesh: [], now: 5000 + 13 * 86400, host: '2:200'}]});
     }
     // One hooked agent seen again and again: which conversation the snapshot keeps (_keep_hooked_conversation).
     for (let c = 0; c < 80; c++) {
@@ -261,12 +275,16 @@ const RESTORE_PROBE = `
 import respawn
 respawn.FILE = __import__("pathlib").Path(SCRATCH) / "conf" / "sessions-snapshot.json"
 respawn.usable = lambda e: not e["cwd"].startswith("/gone")
+real_write = respawn.fsutil.atomic_write
+def failing(*a, **k):
+    raise OSError("refused")
 out = []
 for case in INPUT:
     respawn.FILE.parent.mkdir(parents=True, exist_ok=True)
     respawn.FILE.write_text(json.dumps(case["initial"]))
     results = []
     for op in case["ops"]:
+        respawn.fsutil.atomic_write = failing if op.get("fail") else real_write
         try:
             kind = op["op"]
             if kind == "begin":
@@ -287,7 +305,10 @@ for case in INPUT:
             res = "ok"
         except LookupError:
             res = "lookup"
-        results.append({"result": res, "file": json.loads(respawn.FILE.read_text())})
+        except OSError:
+            res = "oserror"
+        respawn.fsutil.atomic_write = real_write
+        results.append({"result": res, "file": respawn.FILE.read_text()})
     out.append(results)
 print(json.dumps(out))
 `;
@@ -301,7 +322,7 @@ describe('respawn restore', () => {
   test('intent, drop, forget, folder rename and rebind match Python', () => {
     const r = rng(4);
     const cases = [];
-    for (let c = 0; c < 60; c++) {
+    for (let c = 0; c < 200; c++) {
       const lost = [lostEntry('a', 1, {account: 'work'}), lostEntry('b', 2), lostEntry('c', 3, {account: 'home'})];
       const live = [lostEntry('a', 1), lostEntry('d', 4)].map((e) => ({...e, lost_at: null}));
       const phase: Record<string, string> = {a: 'none', b: 'none', c: 'none'};
@@ -312,27 +333,29 @@ describe('respawn restore', () => {
         const created = ({a: 1, b: 2, c: 3} as any)[name];
         const nonce = r.pick(['0'.repeat(32), 'e'.repeat(32)]);
         const kind = r.pick(['begin', 'bind', 'clear', 'drop', 'forget', 'rename', 'rebind']);
+        const fail = r.chance(0.15);
+        const ok = !fail;
         if (kind === 'begin' && phase[name] === 'none') {
-          ops.push({op: 'begin', name, created, nonce});
-          if (present[name]) phase[name] = 'intent';
+          ops.push({op: 'begin', name, created, nonce, fail});
+          if (present[name] && ok) phase[name] = 'intent';
         } else if (kind === 'bind' && phase[name] === 'intent') {
-          ops.push({op: 'bind', name, created, nonce: 'n/a', session_created: r.pick([7, 8.5])});
-          if (present[name]) phase[name] = 'bound';
+          ops.push({op: 'bind', name, created, nonce: 'n/a', session_created: r.pick([7, 8.5]), fail});
+          if (present[name] && ok) phase[name] = 'bound';
         } else if (kind === 'clear' && phase[name] === 'intent') {
-          ops.push({op: 'clear', name, created});
-          if (present[name]) phase[name] = 'none';
+          ops.push({op: 'clear', name, created, fail});
+          if (present[name] && ok) phase[name] = 'none';
         } else if (kind === 'drop') {
           const names = r.pick([[name], [name, 'zz'], []]);
           const required = r.chance(0.5);
-          ops.push({op: 'drop', names, required});
-          if (!required || names.every((n: string) => present[n])) for (const n of names) present[n] = false;
+          ops.push({op: 'drop', names, required, fail});
+          if (ok && (!required || names.every((n: string) => present[n]))) for (const n of names) present[n] = false;
         } else if (kind === 'forget') {
-          ops.push({op: 'forget', name: r.pick(['a', 'd', 'q']), created: r.pick([1, 4, 9, null])});
+          ops.push({op: 'forget', name: r.pick(['a', 'd', 'q']), created: r.pick([1, 4, 9, null]), fail});
         } else if (kind === 'rename') {
-          ops.push({op: 'rename', old: r.pick(['F', 'G', ' F ', '']), new: r.pick(['G', 'F', '', 'H'])});
+          ops.push({op: 'rename', old: r.pick(['F', 'G', ' F ', '']), new: r.pick(['G', 'F', '', 'H']), fail});
         } else if (kind === 'rebind') {
           ops.push({op: 'rebind', expected: {name, created, agent_kind: 'claude', resume_id: r.chance(0.8) ? SIDS[0] : null,
-            cwd: '/tmp/' + name}, account: 'work', revision: HEX64});
+            cwd: '/tmp/' + name}, account: 'work', revision: HEX64, fail});
         }
       }
       cases.push({initial: {version: 1, host: null, live, lost}, ops});
@@ -368,7 +391,7 @@ for case in INPUT:
         state = respawn.claim_identity(claim["session"], claim["agent"], claim["id"], claim["source"], claim["evidence"],
                                        live=claim.get("live"), fill_only=claim.get("fill_only", False))
         reg = respawn.identity_file()
-        steps.append({"state": state, "registry": json.loads(reg.read_text()) if reg.exists() else None,
+        steps.append({"state": state, "registry": reg.read_text() if reg.exists() else None,
                       "resolved": [respawn.resolved_identity(e, respawn.identities()) for e in respawn._load()["lost"]]})
     out.append(steps)
 print(json.dumps(out))
@@ -555,6 +578,16 @@ describe('management', () => {
           {name: 'old', created: 1, observed_stopped_at: 1}, 'junk']}),
         'not json', JSON.stringify({observed_stops: 'x'})]) : null;
       cases.push({initial, steps});
+    }
+    // The caps: more witnessed stops, and more recoveries, than the ledger keeps.
+    for (const count of [199, 200, 205]) {
+      const mesh = Array.from({length: count}, (_, i) => ({name: `s${i}`, created: 1 + (i % 5), known_agent: 'codex'}));
+      const recovery = Array.from({length: count}, (_, i) => ({name: `r${i}`, created: 1 + (i % 3), lost_at: 2_000_000 - i}));
+      cases.push({initial: null, steps: [
+        {mesh, external: [], listed: true, recovery: [], now: 2_000_000, order: 1},
+        {mesh: [], external: [], listed: true, recovery: [], now: 2_000_010, order: 2},
+        {mesh: [], external: [], listed: true, recovery, now: 2_000_020, order: 3},
+        {mesh: [], external: [], listed: false, recovery, now: 2_000_030}]});
     }
     check('management.json', {input: cases, output: python(MANAGEMENT_PROBE, cases)});
   });
