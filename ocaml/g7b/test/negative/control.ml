@@ -1,3 +1,10 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
 (* The proofs used as intended: read, never built. *)
 let created (s : G7b_relaunch.Stopped.t) = s.created
 let fence_id (f : G7b_relaunch.acquired G7b_relaunch.Fence.t) = G7b_relaunch.Fence.fence_id f
