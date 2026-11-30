@@ -8,7 +8,7 @@
 // it was given, as the relaunch library does. Paths under the scratch configuration directory, the transfer's
 // temporary runtime and the home folder are written <conf>, <rt> and <home>.
 import {describe, test} from 'node:test';
-import {CAPS, type Case, check, clone, CTX, listed, mutations, python, rng, skip, UUID} from './g7b-vectors-lib.ts';
+import {CAPS, type Case, check, clone, CTX, listed, mutations, python, reached, rng, skip, UUID} from './g7b-vectors-lib.ts';
 
 const EXTENSION = String.raw`
 import os, re, sessionrequests, launchplan, agentmcp
@@ -685,11 +685,11 @@ function routeCases(): Case[] {
 
 describe('g7b session-action vectors (Python server.py vs ocaml/g7b)', {skip}, () => {
   test('switch: the Python\'s traces and outcomes are the committed vectors', () => {
-    const c = cases();
-    check('switch.json', c, python('switch', c, EXTENSION));
+    const [c, expected] = reached(cases(), python('switch', cases(), EXTENSION));
+    check('switch.json', c, expected);
   });
   test('routes: the Python\'s traces and replies are the committed vectors', () => {
-    const c = routeCases();
-    check('action_routes.json', c, python('routes', c, EXTENSION));
+    const [c, expected] = reached(routeCases(), python('routes', routeCases(), EXTENSION));
+    check('action_routes.json', c, expected);
   });
 });

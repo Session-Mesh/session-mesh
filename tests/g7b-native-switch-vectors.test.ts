@@ -7,7 +7,7 @@
 // (OpenCode: the composer's report verified, its lineage epoch saved), or the source resumed. The PTY host and every
 // other effect are scripted (tests/g7b-vectors-lib.ts); the vectors are ocaml/g7b/test/vectors/native.json.
 import {describe, test} from 'node:test';
-import {type Case, check, clone, listed, mutations, ok, python, refused, rng, skip, source, UUID} from './g7b-vectors-lib.ts';
+import {type Case, check, clone, listed, mutations, ok, python, reached, refused, rng, skip, source, UUID} from './g7b-vectors-lib.ts';
 
 const EXTENSION = String.raw`
 def install_native():
@@ -197,7 +197,7 @@ function nativeCases(): Case[] {
 
 describe('g7b native switch vectors (Python server.py vs ocaml/g7b)', {skip}, () => {
   test('native: the Python\'s traces and outcomes are the committed vectors', () => {
-    const cases = nativeCases();
-    check('native.json', cases, python('native', cases, EXTENSION));
+    const [cases, expected] = reached(nativeCases(), python('native', nativeCases(), EXTENSION));
+    check('native.json', cases, expected);
   });
 });
