@@ -18,6 +18,8 @@
   host_request
   front_auth
   g1_routes
+  g2_routes
+  g6_routes
   front_terminal
   reverse_proxy)
  (foreign_stubs
@@ -36,6 +38,8 @@
   mesh_jsonl
   mesh_work_api
   mesh_project_reads
+  mesh_board_store
+  mesh_demo_store
   yojson
   cohttp-eio
   http

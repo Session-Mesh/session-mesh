@@ -21,14 +21,92 @@ let g1 =
       issues = (fun ~body:_ ~disconnected:_ -> unused ());
     }
 
+let assets =
+  match Demo_render.Assets.make ~js:"" ~css:"" with
+  | Ok a -> a
+  | Error `Embeds_a_closing_tag -> assert false
+
+let g2 =
+  G2_routes.routes
+    {
+      G2_routes.host = unused;
+      board = unused;
+      demo =
+        Demo_file_backend.of_scenes_path
+          (Option.get (Board_ids.Store_path.of_string "/nonexistent/d.json"));
+      assets = Some assets;
+      new_id = unused;
+      blocking = (fun f -> f ());
+    }
+
+let g6 =
+  G6_routes.routes { G6_routes.home = unused; blocking = (fun f -> f ()) }
+
+let all_native = g1 @ g2 @ g6
+
 (* The cutover list of group G1. GET /api/portfolio/diff/{selector} is not in
    it: its selectors are signed with server.py's per-process key. *)
-let cutover =
+let cutover_g1 =
   [
     "POST /api/projects/v1";
     "POST /api/work/v1";
     "POST /api/projects/artifacts/v1";
     "POST /api/projects/issues/v1";
+  ]
+
+(* Group G2: the whiteboard reads and the demo scene store routes. *)
+let cutover_g2 =
+  [
+    "GET /api/board/@self";
+    "GET /api/board/@self/revisions";
+    "GET /api/board/@self/revision";
+    "GET /api/board/@self/revision/diff";
+    "GET /api/board/@self/latest-change";
+    "GET /api/demo-scene/@self";
+    "GET /api/demo-scene/@self/revisions";
+    "PUT /api/demo-scene/@self";
+    "GET /api/demo-scene/@self/catalog";
+    "POST /api/demo-scene/@self/catalog";
+    "GET /api/demo-scene/@self/selected";
+    "PUT /api/demo-scene/@self/selected";
+    "GET /api/demo-scene/@self/selected/revisions";
+    "POST /api/demo-scene/@self/selected/restore";
+    "GET /api/demo-scene/{name}/catalog";
+    "GET /api/demo-scene/{name}/selected";
+    "GET /api/demo-scene/{name}/selected/revisions";
+    "POST /api/demo-scene/{name}/selected/restore";
+    "GET /api/demo-scene/{name}";
+    "GET /demo-scene/{name}/{demo_id}/{version}";
+    "GET /demo-scene/{name}/{version}";
+    "GET /api/board/{name}/revisions";
+    "GET /api/board/{name}/revision";
+    "GET /api/board/{name}/revision/diff";
+    "GET /api/board/{name}";
+  ]
+
+(* Group G6: the documents list. *)
+let cutover_g6 = [ "GET /api/docs" ]
+let cutover = cutover_g1 @ cutover_g2 @ cutover_g6
+
+(* Kept forwarded on purpose: the board writes and the open requests publish to
+   server.py's signal registry and open queue; the History routes use its
+   index, locks and session listing. *)
+let kept_forwarded =
+  [
+    "GET /api/portfolio/diff/{selector}";
+    "PUT /api/board/@self";
+    "PUT /api/board/{name}";
+    "POST /api/board/@self/revision/restore";
+    "POST /api/board/{name}/revision/restore";
+    "POST /api/board/@self/open";
+    "POST /api/board/@self/refresh";
+    "POST /api/demo-scene/@self/open";
+    "POST /api/demo-scene/@self/open-named";
+    "GET /api/history";
+    "GET /api/history/search";
+    "POST /api/history/resume";
+    "GET /api/history/{agent}/{sid}";
+    "DELETE /api/history/{agent}/{sid}";
   ]
 
 let own =
@@ -48,13 +126,13 @@ let registry_ids =
 let sort = List.sort compare
 
 let every_route_once () =
-  let d = dispositions g1 in
+  let d = dispositions all_native in
   Alcotest.(check (list string))
     "each registry route exactly once" (sort registry_ids)
     (sort (List.map fst d))
 
 let native_set () =
-  let d = dispositions g1 in
+  let d = dispositions all_native in
   let native =
     List.filter_map
       (fun (id, k) -> if k = Front_auth.Native_route then Some id else None)
@@ -63,11 +141,11 @@ let native_set () =
   Alcotest.(check (list string))
     "native routes = the cutover list" (sort cutover) (sort native);
   Alcotest.(check (list string))
-    "declared in registry order" cutover
-    (List.map Route_handler.id g1)
+    "declared in this order" cutover
+    (List.map Route_handler.id all_native)
 
 let rest_forwarded () =
-  let d = dispositions g1 in
+  let d = dispositions all_native in
   List.iter
     (fun (id, k) ->
       match List.assoc_opt id own with
@@ -80,9 +158,12 @@ let rest_forwarded () =
               true
               (k = Front_auth.Forwarded || k = Front_auth.Static_file))
     d;
-  Alcotest.(check bool)
-    "the diff route stays forwarded" true
-    (List.assoc "GET /api/portfolio/diff/{selector}" d = Front_auth.Forwarded)
+  List.iter
+    (fun id ->
+      Alcotest.(check bool)
+        (id ^ " stays forwarded") true
+        (List.assoc id d = Front_auth.Forwarded))
+    kept_forwarded
 
 let none_native () =
   let d = dispositions [] in
@@ -91,7 +172,7 @@ let none_native () =
     (List.for_all (fun (_, k) -> k <> Front_auth.Native_route) d)
 
 let refused_twice () =
-  (match Front_auth.dispositions ~native:(g1 @ [ List.hd g1 ]) with
+  (match Front_auth.dispositions ~native:(all_native @ [ List.hd g2 ]) with
   | Ok _ -> Alcotest.fail "a route declared native twice built a table"
   | Error _ -> ());
   let ws =
@@ -324,6 +405,42 @@ let stream_raises () =
     "a 500 page for a browser" true
     (starts_with "HTTP/1.1 500 " html
     && contains "<h1>500 Internal Server Error</h1>" html)
+(* Python's int(str) on the inputs the vectors send *)
+let python_int () =
+  let check text expected =
+    Alcotest.(check (option int))
+      (Printf.sprintf "int(%S)" text)
+      expected
+      (G2_routes.python_int text)
+  in
+  check "12" (Some 12);
+  check " 12\t" (Some 12);
+  check "+3" (Some 3);
+  check "-3" (Some (-3));
+  check "1_000" (Some 1000);
+  check "1__0" None;
+  check "_1" None;
+  check "1_" None;
+  check "" None;
+  check "-" None;
+  check "1.0" None;
+  check "0x10" None;
+  check "99999999999999999999999" (Some max_int);
+  check "-99999999999999999999999" (Some min_int);
+  Alcotest.(check bool) "NAME_RE" true (G2_routes.valid_name "a-B_9");
+  Alcotest.(check bool)
+    "NAME_RE length" false
+    (G2_routes.valid_name (String.make 49 'a'));
+  Alcotest.(check bool) "NAME_RE escape" false (G2_routes.valid_name "a%2Fb")
+
+(* json.dumps of paths, a byte that is not UTF-8 escaped as surrogateescape
+   decodes it *)
+let json_strings () =
+  Alcotest.(check string)
+    "json.dumps" {|["/a/\u00e9\"x\"", "/b/\udcff\ud83d\ude00\u007f"]|}
+    (G6_routes.json_strings
+       [ "/a/\xc3\xa9\"x\""; "/b/\xff\xf0\x9f\x98\x80\x7f" ]);
+  Alcotest.(check string) "empty" "[]" (G6_routes.json_strings [])
 
 let () =
   Alcotest.run "native_routes"
@@ -342,6 +459,11 @@ let () =
           Alcotest.test_case "judgement" `Quick judge;
           Alcotest.test_case "exchange" `Quick request;
           Alcotest.test_case "timeout" `Quick request_timeout;
+        ] );
+      ( "arguments",
+        [
+          Alcotest.test_case "int and names" `Quick python_int;
+          Alcotest.test_case "document paths" `Quick json_strings;
         ] );
       ( "json api",
         [

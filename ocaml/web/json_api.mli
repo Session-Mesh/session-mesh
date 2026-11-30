@@ -89,7 +89,9 @@ val error : request:Http.Request.t -> error -> reply
     the request's [Accept] (HTML when it holds [text/html]) and closes the
     connection, as [handle_error] does. *)
 
-val respond : reply -> Ws_http.response_action
+val respond : ?extra:(string * string) list -> reply -> Ws_http.response_action
+(** [extra]: more response fields after the reply's own (a frame's security
+    policy, the demo sandbox flags). *)
 
 val respond_watching :
   request:Http.Request.t ->
