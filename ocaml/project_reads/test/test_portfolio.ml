@@ -189,6 +189,30 @@ let extra =
   in
   let live = `List [ `Assoc [ ("name", `String "a"); ("created", `Int 1); ("cwd", `String "/d") ] ] in
   [
+    Alcotest.test_case "a repeated nonce moves to the end of the capacity order" `Quick (fun () ->
+        (* nonces: 0..255 fill the table, 0 repeats, then a new one: Python drops 1, not 0 *)
+        let sequence = ref (List.init 256 Fun.id @ [ 0; 256 ]) in
+        let random n =
+          match !sequence with
+          | i :: rest ->
+              sequence := rest;
+              Printf.sprintf "%0*d" n i
+          | [] -> Alcotest.fail "random exhausted"
+        in
+        let store = P.Store.create ~key:"k" ~random in
+        let live = `List [ `Assoc [ ("name", `String "a"); ("created", `Int 1); ("cwd", `String "/d") ] ] in
+        let issue () =
+          let inv = P.observed_inventory live ~listed:true ~observed_at:1.5 in
+          let inv = { inv with worktrees = P.Worktrees_observed { observed_at = 1.5; rows = [ (Option.get (P.Cwd.of_json (`String "/d")), P.Observed []) ] } } in
+          match (P.Store.attach store inv ~now:10.5).mesh_sessions with
+          | Mesh_observed { directories = [ { diff_selector = Some s; _ } ]; _ } -> (s :> string)
+          | _ -> Alcotest.fail "no selector"
+        in
+        let selectors = Array.init 258 (fun _ -> issue ()) in
+        let alive i = P.Store.revalidate store selectors.(i) ~live ~now:11. <> None in
+        Alcotest.(check bool) "the repeated nonce is kept" true (alive 256);
+        Alcotest.(check bool) "the oldest other nonce is dropped" false (alive 1);
+        Alcotest.(check bool) "the newest is kept" true (alive 257));
     Alcotest.test_case "an observer output over the limit is unavailable, however it is written" `Quick (fun () ->
         Alcotest.(check bool) "unavailable" true
           (run_script "head -c 262145 /dev/zero | tr '\\0' ' '" = P.Unavailable);
