@@ -120,7 +120,12 @@ async function observe(port: number, token: string, host: Host, s: Scenario): Pr
   host.frames = [];
   const socket = net.connect(port, '127.0.0.1');
   socket.on('error', () => undefined);
-  await new Promise(resolve => socket.once('connect', resolve));
+  // a server that is gone fails the scenario at once, not at the test's timeout
+  await new Promise<void>((resolve, reject) => {
+    const failed = (error: Error) => { socket.destroy(); reject(error); };
+    socket.once('error', failed);
+    socket.once('connect', () => { socket.off('error', failed); resolve(); });
+  });
   const upgrade = s.upgrade === false ? [] : [
     'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13',
     `Sec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}`];

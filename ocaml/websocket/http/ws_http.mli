@@ -42,14 +42,22 @@
       ignored when empty, answered with [100 Continue] before the body is read
       when it is [100-continue] in any case, and answered with 417 otherwise,
       without calling the handler; the connection then goes on.
-    - {b Body.} Read before the handler, up to [max_body] (+ 1) bytes within
-      [body_timeout]: a malformed body gets the 400 above, an incomplete one
-      ends the connection without a response. Handlers read it with
-      {!Body.read}.
+    - {b Body.} Read before the handler, up to [max_body] (+ 1) bytes (not after
+      a 417): a body malformed within them gets the 400 above before any
+      handler, an incomplete one ends the connection without a response.
+      Handlers read it with {!Body.read}. A chunked body malformed beyond them
+      is found by the handler's {!Body.read} (then the 400 whatever the handler
+      answers), or, when the handler does not read it, after its response by the
+      skipping below, which ends the connection.
     - {b Unread body.} After a [`Response], what is left of the body is read and
-      discarded, at most [max_drain] bytes within [linger_timeout], before the
-      next request is read. A larger or slower body, or a malformed chunked
-      body, ends the connection.
+      discarded, at most [max_drain] bytes of payload within [linger_timeout],
+      before the next request is read. A larger or slower body, or a malformed
+      chunked body, ends the connection.
+    - {b Responses.} A [`Response] is framed by its length alone: a
+      [Transfer-Encoding] the handler set is not sent; a 1xx, 204 or 304 has no
+      [Content-Length] and no body (as aiohttp). A [Connection] field of the
+      response with a [close] token (any case) ends the connection after it, as
+      one of the request does.
     - {b Bounds of the head.} At most [max_headers] field lines; a target and a
       field value of at most [max_field] bytes; a field name of at most
       [max_name] bytes. Beyond them: 400, then the end of the connection. The
@@ -59,12 +67,17 @@
       bytes sent slowly do not move). Between requests, the next one's first
       byte must come within [keep_alive_timeout], and its head within
       [head_timeout] after it; the body [body_timeout] after its head (one
-      deadline too). The handler and an upgraded connection run without the head
-      and keep-alive timeouts. A timeout ends the connection without a response.
+      deadline too, for the read before the handler and the handler's
+      {!Body.read} together). The handler and an upgraded connection run without
+      the head and keep-alive timeouts. A timeout ends the connection without a
+      response.
     - {b Connections.} At most [max_connections] at a time: [Eio.Net.run_server]
       accepts no more until one ends (they wait in the listen backlog).
     - {b Upgrade.} After an [`Expert] response the connection is the handler's
-      and no further request is read on it.
+      and no further request is read on it. The new protocol's bytes follow the
+      request, so an [`Expert] response to a request whose body was not read to
+      its end (beyond [max_body], unread by the handler) is not written: 400 and
+      the end of the connection instead, its function never runs.
     - Each request gets the {!Connection.t} it came on, whose {!Connection.drop}
       shuts the socket down (the pending output is abandoned). *)
 
@@ -97,13 +110,15 @@ type limits = {
 type response_action =
   [ `Expert of Http.Response.t * (Eio.Buf_read.t -> Eio.Buf_write.t -> unit)
     (** the head is written, not flushed; then the connection is the function's
-    *)
+        (only after a body read to its end: see Upgrade above) *)
   | `Response of Http.Response.t * string
-    (** the head with [content-length] and, unless set, [connection] after the
-        request's keep-alive; the body, but not for HEAD *) ]
+    (** the head with [content-length] (none for 1xx, 204 and 304), without
+        [transfer-encoding], and, unless set, [connection] after the request's
+        keep-alive; the body, but not for HEAD, 1xx, 204 and 304 *) ]
 
-(** The body of a request, read up to [max_body] before the handler runs (a
-    malformed one is answered with 400 and the handler never runs). *)
+(** The body of a request, read up to [max_body] (+ 1) bytes before the handler
+    runs: a body malformed within them is answered with 400 and the handler
+    never runs; beyond them, see Body above. *)
 module Body : sig
   type t
 
@@ -114,8 +129,9 @@ module Body : sig
       (** not complete within [body_timeout], or the end of input *) ]
 
   val read : ?max:int -> t -> (string, error) result
-  (** The whole body, at most [max] bytes ([max_body] by default), within
-      [body_timeout] for what was not read before the handler. Idempotent.
+  (** The whole body, at most [max] bytes ([max_body] by default), before the
+      body's deadline ([body_timeout] after the head) for what was not read
+      before the handler. Idempotent.
       {post after [Error e], whatever response the handler returns, the
       server answers [`Too_large] with 413 (then skips the rest of the body
       as after any response), [`Malformed] with 400 and the end of the
@@ -137,8 +153,8 @@ val default_limits : limits
     - [linger_timeout = 10.]: aiohttp's [lingering_time].
     - [body_timeout = 30.]: aiohttp has none.
     - [max_body = 1 MiB]: the server's [client_max_size] ([BODY_MAX]).
-    - [max_drain = 1 MiB]: aiohttp reads an unread body without a size bound for
-      [lingering_time].
+    - [max_drain = 1 MiB] of payload: aiohttp reads an unread body without a
+      size bound for [lingering_time].
     - [max_headers = 128], [max_field = 8190]: aiohttp's [max_headers] (Host
       included), and its [max_line_size] and [max_field_size] for the target and
       a value.

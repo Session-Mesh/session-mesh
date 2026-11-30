@@ -281,25 +281,25 @@ let test_refused_from_header () =
   | [ Failed Message_too_big ] -> ()
   | _ -> Alcotest.fail "70001 bytes declared against a bound of 70000"
 
-(* A 64-bit length is unsigned (RFC 6455, section 5.2): 2^62 and more do not
-   fit in OCaml's int, and aiohttp answers 1009 for all of them, whatever the
-   top bit. *)
+(* A 64-bit length has its top bit clear (RFC 6455, section 5.2): with it
+   set, the frame is malformed, 1002 (aiohttp answers 1009). 2^62 to
+   2^63 - 1 do not fit in OCaml's int and are beyond any bound: 1009. *)
 let test_lengths_beyond_int () =
   List.iter
-    (fun (label, len64) ->
+    (fun (label, len64, code) ->
       List.iter
         (fun opcode ->
           let d = Ws_frame.decoder ~max_message:(4 * 1024 * 1024) in
           let header = raw_header ~opcode ~len64 () in
           match Ws_frame.feed d header ~off:0 ~len:(String.length header) with
-          | [ Failed c ] -> check Alcotest.int label 1009 (Ws_close.to_int c)
+          | [ Failed c ] -> check Alcotest.int label code (Ws_close.to_int c)
           | _ -> Alcotest.failf "%s: not refused" label)
         [ 1; 2 ])
     [
-      ("2^62", Int64.shift_left 1L 62);
-      ("2^63 - 1", Int64.max_int);
-      ("2^63", Int64.min_int);
-      ("2^64 - 1", -1L);
+      ("2^62", Int64.shift_left 1L 62, 1009);
+      ("2^63 - 1", Int64.max_int, 1009);
+      ("2^63", Int64.min_int, 1002);
+      ("2^64 - 1", -1L, 1002);
     ]
 
 (* Invalid text is refused at the first bad byte, before the frame ends. *)
@@ -311,6 +311,39 @@ let test_text_fails_fast () =
   match Ws_frame.feed d f ~off:0 ~len:20 with
   | [ Failed Invalid_payload ] -> ()
   | _ -> Alcotest.fail "the invalid byte is in the first 20 bytes"
+
+(* An invalid close reason is refused at its first bad byte too, and a code
+   that may not be sent before it. *)
+let test_close_reason_fails_fast () =
+  List.iter
+    (fun (label, payload, expected) ->
+      let d = Ws_frame.decoder ~max_message:1000 in
+      let f = client_frame ~mask:m ~opcode:8 payload in
+      (* the header (6 bytes), the code and the first byte of the reason *)
+      match Ws_frame.feed d f ~off:0 ~len:9 with
+      | [ Failed c ] -> check Alcotest.int label expected (Ws_close.to_int c)
+      | _ -> Alcotest.failf "%s: not refused before the frame's end" label)
+    [
+      ("invalid reason", "\x03\xe8\xff" ^ String.make 50 'z', 1007);
+      ("code that may not be sent", "\x03\xedz" ^ String.make 50 'z', 1002);
+      ( "code that may not be sent, invalid reason",
+        "\x03\xed\xff" ^ String.make 50 'z',
+        1002 );
+    ]
+
+(* Ws_close.of_payload bounds the payload of a control frame itself. *)
+let test_close_payload_bound () =
+  let payload n = "\x03\xe8" ^ String.make n 'a' in
+  (match Ws_close.of_payload (payload 123) with
+  | Ok (Status { code = 1000; reason }) ->
+      check Alcotest.int "reason of 123 bytes" 123 (String.length reason)
+  | Ok _ | Error _ -> Alcotest.fail "reason of 123 bytes refused");
+  (match Ws_close.of_payload (payload 124) with
+  | Error Protocol_error -> ()
+  | Ok _ | Error _ -> Alcotest.fail "reason of 124 bytes accepted");
+  match Ws_close.of_payload "" with
+  | Ok No_status -> ()
+  | Ok _ | Error _ -> Alcotest.fail "empty payload"
 
 let test_close_codes () =
   List.iter
@@ -486,6 +519,10 @@ let () =
             test_lengths_beyond_int;
           Alcotest.test_case "text fails fast" `Quick test_text_fails_fast;
           Alcotest.test_case "close codes" `Quick test_close_codes;
+          Alcotest.test_case "close reason fails fast" `Quick
+            test_close_reason_fails_fast;
+          Alcotest.test_case "close payload bound" `Quick
+            test_close_payload_bound;
         ] );
       ("encoder", [ Alcotest.test_case "server frames" `Quick test_encoder ]);
       ( "handshake",

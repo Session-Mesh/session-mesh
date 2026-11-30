@@ -383,6 +383,25 @@ let test_relay () =
   check Alcotest.string "v2 receipt without reason" "skip"
     (down v2 'C'
        {|{"input_ack":false,"seq":2,"created":1730000000.25,"slot":3,"generation":7}|});
+  (* a receipt is UTF-8 text or skipped: the host's bytes that are not UTF-8
+     are refused by the decoder, an escaped lone surrogate read as U+FFFD *)
+  let receipt reason =
+    Term_relay.downstream v2
+      {
+        kind = 'C';
+        payload =
+          {|{"input_ack":false,"seq":2,"created":1730000000.25,"slot":3,"generation":7,"reason":"|}
+          ^ reason ^ {|"}|};
+      }
+  in
+  (match receipt "\xff" with
+  | Skip -> ()
+  | Binary _ | Text _ | End -> Alcotest.fail "reason not UTF-8 passed on");
+  (match receipt {|\ud800|} with
+  | Text t ->
+      check Alcotest.bool "lone surrogate: UTF-8 text" true
+        (String.is_valid_utf_8 t)
+  | Binary _ | Skip | End -> Alcotest.fail "lone surrogate receipt");
   let v1 =
     binding
       ("input_ack=1&input_ack_id=" ^ ack_id ^ "&input_ack_created=1730000000.25")

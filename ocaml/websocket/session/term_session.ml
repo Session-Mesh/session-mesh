@@ -163,10 +163,16 @@ module Make (Pty : PTY) (Admission : ADMISSION) = struct
         let revoked, unregister = register proof in
         Ok (Live { host; binding; ws; revoked; unregister })
 
+  (* [Error code]: the connection is ending, or the text is not UTF-8 (a
+     host string is refused by [Term_json.decode] when it is not, so this
+     fails closed on what should not happen) *)
   let send_text ws text =
     match Ws_frame.Out.text text with
-    | Ok frame -> Ws_conn.send ws frame
-    | Error `Invalid_utf8 -> Ok () (* our own JSON is UTF-8 *)
+    | Ok frame -> (
+        match Ws_conn.send ws frame with
+        | Ok () -> Ok ()
+        | Error _ -> Error Ws_close.Normal)
+    | Error `Invalid_utf8 -> Error Ws_close.Internal_error
 
   let relay ~wake (Live { host; binding; ws; revoked; unregister }) =
     let downstream () =
@@ -182,7 +188,7 @@ module Make (Pty : PTY) (Admission : ADMISSION) = struct
             | Text text -> (
                 match send_text ws text with
                 | Ok () -> frames ()
-                | Error _ -> Normal)
+                | Error code -> code)
             | Skip -> frames ()
             | End -> Normal)
       in
@@ -191,7 +197,7 @@ module Make (Pty : PTY) (Admission : ADMISSION) = struct
         | text :: rest -> (
             match send_text ws text with
             | Ok () -> preamble rest
-            | Error _ -> Normal)
+            | Error code -> code)
       in
       preamble (Term_attach.preamble binding)
     in
@@ -208,7 +214,7 @@ module Make (Pty : PTY) (Admission : ADMISSION) = struct
           match u.reply with
           | None -> k ()
           | Some text -> (
-              match send_text ws text with Ok () -> k () | Error _ -> Normal))
+              match send_text ws text with Ok () -> k () | Error code -> code))
     in
     let upstream () =
       let rec loop () =

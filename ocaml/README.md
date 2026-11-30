@@ -61,17 +61,26 @@ strings: Python's `int()` takes them); `true` where Python compares it equal to 
 acknowledged-input receipt's `created`); a `created` query value written with non-ASCII digits or
 blanks; a `Sec-WebSocket-Version` other than 13 (aiohttp also takes 7 and 8); a
 `Sec-WebSocket-Key` that is not canonical base64; a repeated `Upgrade` or `Sec-WebSocket-Key`
-header; a frame length not in its shortest encoding.
+header; a frame length not in its shortest encoding. A 64-bit frame length with its most significant
+bit set is refused with 1002 (RFC 6455, section 5.2), where aiohttp answers 1009.
 
 The HTTP loop (`Ws_http`) answers as aiohttp 3.14 (its C parser) does on malformed request lines,
-heads, chunked bodies and trailers (400, then the end of the connection, before any handler: the
-body is read before the handler runs, up to 1 MiB), answers `Expect` as aiohttp does (100
-Continue or 417), and gives handlers `Ws_http.Body.read`, bounded at 1 MiB by default (413
-beyond, as aiohttp's `client_max_size`) and by a 30 s deadline. Stricter: a head not complete 30 s
+heads, chunked bodies and trailers (400, then the end of the connection, before any handler, for
+what is found in the first 1 MiB + 1 byte of the body, read before the handler runs; a chunked body
+malformed beyond them is found by the handler's read, then 400 whatever it answers, or, when the
+handler ignores the body, after its response, which then ends the connection), answers `Expect` as
+aiohttp does (100 Continue or 417, after which the body is not read before the answer), and gives
+handlers `Ws_http.Body.read`, bounded at 1 MiB by default (413 beyond, as aiohttp's
+`client_max_size`) and by the body's deadline, 30 s after its head. A response is framed by its
+length alone, without the length and the body for 1xx, 204 and 304 (as aiohttp), and a response
+with `Connection: close` ends the connection. Stricter: a head not complete 30 s
 after the accept, or a body not complete 30 s after its head, ends the connection (aiohttp has
 neither timeout; both end an idle keep-alive connection after 75 s); at most 256 connections are
-served at a time (the others wait); an unread body larger than 2 MiB ends the connection after
-the answer (aiohttp reads it for up to 10 s); a field name is at most 1024 bytes; a trailer line
+served at a time (the others wait); an unread body larger than its first 1 MiB + 1 byte and 1 MiB
+more (1 MiB after a 417) ends the connection after the answer (aiohttp reads it for up to 10 s); an
+upgrade (101) is never written while the request's body is not read to its end (400 and the end of
+the connection instead), and a body read to its end is not passed to the WebSocket (aiohttp 3.14
+writes the 101 and reads every byte after the head, a body included, as WebSocket frames); a field name is at most 1024 bytes; a trailer line
 is at most 8190 bytes and the head's and the trailers' fields at most 128 together (aiohttp:
 slightly more); `CONNECT` is refused (aiohttp answers 404, or never for some targets); more than
 64 bytes of empty lines before a request, two spaces after the method, an empty coding in
