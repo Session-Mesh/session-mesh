@@ -232,9 +232,8 @@ module Restore : sig
   val intent_nonce : intent offer -> Nonce.t
   val bound_nonce : bound offer -> Nonce.t
 
-  val begin_ : state -> unmarked offer -> Nonce.t -> (state * intent offer, [ `No_such_offer ]) result
-  val bind : state -> intent offer -> created:json -> (state * bound offer, [ `No_such_offer ]) result
-  val withdraw : state -> intent offer -> (state, [ `No_such_offer ]) result
+  (* The transitions are {!Make.begin_restoring}, {!Make.bind_restoring} and
+     {!Make.withdraw_restoring}: an intent exists only once written durably. *)
 
   val session_of : json list -> [ `Intent of intent offer | `Bound of bound offer ] -> json option
   (** The listed session the marker designates: same name, the marker's
@@ -331,6 +330,9 @@ end
 module type STORE = sig
   type t
 
+  val with_lock : t -> (unit -> 'a) -> 'a
+  (** Serialises read-modify-write within the process (Python's [_lock]). *)
+
   val read : t -> [ `Missing | `Unreadable | `Text of string ]
 
   val write_best_effort : t -> string -> bool
@@ -340,12 +342,18 @@ module type STORE = sig
   (** With a sync of the directory. *)
 end
 
+(** What the PTY host answered to a list. *)
+type host_answer = No_answer | Answered of { mesh : json list; seen : (json * json) list option; host : json }
+
 module Make (S : STORE) : sig
+  val current : S.t -> state
   val restorable : S.t -> usable:usable -> Mesh_identity.registry -> json list
 
-  val record :
-    S.t -> mesh:json list -> ?seen:(json * json) list -> now:float -> host:json -> unit -> state * bool
-  (** The new snapshot and whether the file holds it. *)
+  val record : S.t -> host_answer -> now:float -> state * bool
+  (** The snapshot after the listing and whether the file holds it. While
+      the host does not answer nothing is written and [false] is returned:
+      an empty answer from a failed list must not turn sessions into
+      offers. *)
 
   val drop_lost : S.t -> string list -> required:bool -> (unit, [ `No_such_offer | `Write_failed of string ]) result
   val forget_live : S.t -> string -> json option -> unit
@@ -360,4 +368,13 @@ module Make (S : STORE) : sig
     S.t -> Restore.intent Restore.offer -> created:json -> (Restore.bound Restore.offer, [ `No_such_offer | `Write_failed of string ]) result
 
   val withdraw_restoring : S.t -> Restore.intent Restore.offer -> (unit, [ `No_such_offer | `Write_failed of string ]) result
+
+  val rebind_offer :
+    S.t ->
+    usable:usable ->
+    expected ->
+    original:entry ->
+    Account.t ->
+    Revision.t ->
+    (unit, [ `Offer_changed | `Write_failed of string ]) result
 end

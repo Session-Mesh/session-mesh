@@ -41,8 +41,6 @@ let same_file ?(what = "") (expected : json) (actual : string option) =
       match (Lifecycle_py.decode e, Lifecycle_py.decode a) with
       | Some x, Some y -> same ~what x y
       | _ -> Alcotest.(check string) what e a)
-  | (`Assoc _ as e), Some a -> (
-      match Lifecycle_py.decode a with Some y -> same ~what e y | None -> Alcotest.failf "%s: unreadable" what)
   | _ -> Alcotest.failf "%s: file presence differs" what
 
 let opt f = function Some v -> f v | None -> `Null
@@ -94,15 +92,42 @@ let registry_read text =
       let registry, writable, dropped = R.Registry_update.decode t in
       R.Registry_update.Read { registry; writable; dropped }
 
-(* update_identities against an in-memory file: the registry it holds after the change. *)
+(* Every write of the in-memory files below fails while this is set (Python's atomic_write raising). *)
+let failing = ref false
+
+(* update_identities against an in-memory file: the registry it holds after the change (on a failed
+   write, the one it held before). *)
 let update_registry file ~migrated change =
   match R.Registry_update.decide (registry_read !file) ~migrated change with
   | R.Registry_update.Keep r | R.Registry_update.Refuse_newer r -> r
-  | R.Registry_update.Write { after; _ } ->
-      file := Some (Yojson.Safe.to_string (I.to_json after));
-      after
+  | R.Registry_update.Write { before; after } ->
+      if !failing then before
+      else (
+        file := Some (Yojson.Safe.to_string (I.to_json after));
+        after)
 
 let source_of file = match file with None -> `Missing | Some t -> `Text t
+
+module Mem_snapshot = struct
+  type t = string option ref
+
+  let with_lock _ f = f ()
+  let read t = match !t with None -> `Missing | Some s -> `Text s
+
+  let write_best_effort t s =
+    if !failing then false
+    else (
+      t := Some s;
+      true)
+
+  let write_required t s =
+    if !failing then Error "refused"
+    else (
+      t := Some s;
+      Ok ())
+end
+
+module Snap = R.Make (Mem_snapshot)
 
 let test_record () =
   let v = vector "respawn-record.json" in
@@ -116,16 +141,25 @@ let test_record () =
           let mesh = list (member "mesh" step) and now = float (member "now" step) in
           let seen = match member "seen" step with `Null -> None | s -> Some (pairs s) in
           let nonces = nonces (member "nonces" step) in
-          let old = R.load (source_of !file) in
-          let next = R.record old ~mesh ?seen ~now ~host:(member "host" step) () in
-          if not (R.state_equal next old) then file := Some (Yojson.Safe.to_string (R.state_to_json next));
-          let seen = match seen with Some s -> s | None -> List.map (fun s -> (member "name" s, member "created" s)) mesh in
-          let _listed, change = R.record_change ~mesh ~nonces ~seen ~after:next ~now ~read_at:now in
-          let registry = update_registry registry_file ~migrated:(fun () -> R.migrated_identities old ~now) change in
-          same ~what:(what "restorable") (member "restorable" exp) (`List (R.public ~usable registry next.lost));
+          failing := member "fail" step = `Bool true;
+          let old = Snap.current file in
+          let restorable, durable =
+            if member "unlisted" step = `Bool true then (
+              let _, durable = Snap.record file R.No_answer ~now in
+              ([], durable))
+            else
+              let next, durable = Snap.record file (R.Answered { mesh; seen; host = member "host" step }) ~now in
+              let seen = match seen with Some s -> s | None -> List.map (fun s -> (member "name" s, member "created" s)) mesh in
+              let _listed, change = R.record_change ~mesh ~nonces ~seen ~after:next ~now ~read_at:now in
+              let registry = update_registry registry_file ~migrated:(fun () -> R.migrated_identities old ~now) change in
+              (R.public ~usable registry next.lost, durable)
+          in
+          failing := false;
+          same ~what:(what "restorable") (member "restorable" exp) (`List restorable);
+          same ~what:(what "durable") (member "durable" exp) (`Bool durable);
           same_file ~what:(what "file") (member "file" exp) !file;
           same_file ~what:(what "registry") (member "registry" exp) !registry_file;
-          let s = R.load (source_of !file) in
+          let s = Snap.current file in
           same ~what:(what "management_lost") (member "management_lost" exp) (`List (R.management_lost s ~now));
           same ~what:(what "provisional") (member "provisional" exp)
             (`List (List.map (fun ((n, c), v) -> `List [ `String n; c; v ]) (R.provisional s)));
@@ -140,22 +174,6 @@ let test_record () =
 
 (* --------------------------------------------------------- respawn restore *)
 
-module Mem_snapshot = struct
-  type t = string option ref
-
-  let read t = match !t with None -> `Missing | Some s -> `Text s
-
-  let write_best_effort t s =
-    t := Some s;
-    true
-
-  let write_required t s =
-    t := Some s;
-    Ok ()
-end
-
-module Snap = R.Make (Mem_snapshot)
-
 let test_restore () =
   let v = vector "respawn-restore.json" in
   List.iteri
@@ -164,7 +182,7 @@ let test_restore () =
       let initial = R.load (Mem_snapshot.read file) in
       let intents = Hashtbl.create 4 in
       let find name created =
-        let s = R.load (Mem_snapshot.read file) in
+        let s = Snap.current file in
         let pick (st : R.state) =
           List.find_opt (fun (e : R.entry) -> (e.name :> string) = name && Lifecycle_py.equal e.created created) st.lost
         in
@@ -173,7 +191,10 @@ let test_restore () =
       List.iteri
         (fun oi (op, exp) ->
           let what = Printf.sprintf "case %d op %d" ci oi in
-          let result r = match r with Ok () -> "ok" | Error `No_such_offer -> "lookup" | Error (`Write_failed _) -> "write" in
+          let result r =
+            match r with Ok () -> "ok" | Error `No_such_offer -> "lookup" | Error (`Write_failed _) -> "oserror"
+          in
+          failing := member "fail" op = `Bool true;
           let res =
             match string (member "op" op) with
             | "begin" -> (
@@ -205,25 +226,25 @@ let test_restore () =
                 Snap.forget_live file (string (member "name" op))
                   (match member "created" op with `Null -> None | c -> Some c);
                 "ok"
-            | "rename" -> (
-                match Snap.rename_folder file ~old_name:(string (member "old" op)) ~new_name:(string (member "new" op)) with
-                | Ok () -> "ok"
-                | Error _ -> "write")
+            | "rename" ->
+                result
+                  (Result.map_error
+                     (fun e -> `Write_failed e)
+                     (Snap.rename_folder file ~old_name:(string (member "old" op)) ~new_name:(string (member "new" op))))
             | "rebind" -> (
-                let s = R.load (Mem_snapshot.read file) in
                 let x = Result.get_ok (R.parse_expected (member "expected" op)) in
-                match R.lost_entry ~usable s (x.e_name :> string) with
+                match R.lost_entry ~usable (Snap.current file) (x.e_name :> string) with
                 | None -> "lookup"
                 | Some original -> (
                     let account = Option.get (R.Account.of_string (string (member "account" op))) in
                     let revision = Option.get (R.Revision.of_string (string (member "revision" op))) in
-                    match R.rebind_offer ~usable s x ~original account revision with
+                    match Snap.rebind_offer file ~usable x ~original account revision with
+                    | Ok () -> "ok"
                     | Error `Offer_changed -> "lookup"
-                    | Ok next ->
-                        if not (R.state_equal next s) then file := Some (Yojson.Safe.to_string (R.state_to_json next));
-                        "ok"))
+                    | Error (`Write_failed _) -> "oserror"))
             | other -> Alcotest.failf "unknown op %s" other
           in
+          failing := false;
           Alcotest.(check string) what (string (member "result" exp)) res;
           same_file ~what (member "file" exp) !file)
         (List.combine (list (member "ops" case)) (list expected)))
@@ -385,6 +406,8 @@ let test_organize () =
 
 module Mem_ledger = struct
   type t = { mutable file : string option; mutable fail : bool }
+
+  let with_lock _ f = f ()
 
   let read t = t.file
 
@@ -599,6 +622,7 @@ let test_units () =
   let module Refusing = struct
     type t = unit
 
+    let with_lock () f = f ()
     let read () = `Text (Yojson.Safe.to_string (`Assoc [ ("lost", `List [ R.entry_to_json e ]) ]))
     let write_best_effort () _ = false
     let write_required () _ = Error "read-only"

@@ -932,54 +932,73 @@ end
 module type STORE = sig
   type t
 
+  val with_lock : t -> (unit -> 'a) -> 'a
   val read : t -> [ `Missing | `Unreadable | `Text of string ]
   val write_best_effort : t -> string -> bool
   val write_required : t -> string -> (unit, string) result
 end
 
+type host_answer = No_answer | Answered of { mesh : json list; seen : (json * json) list option; host : json }
+
 module Make (S : STORE) = struct
   let text s = Yojson.Safe.pretty_to_string (state_to_json s)
-  let current t = load (S.read t)
+  let locked t f = S.with_lock t f
+  let current t = locked t (fun () -> load (S.read t))
   let restorable t ~usable registry = public ~usable registry (current t).lost
 
-  let record t ~mesh ?seen ~now ~host () =
-    let old = current t in
-    let next = record old ~mesh ?seen ~now ~host () in
-    (next, state_equal next old || S.write_best_effort t (text next))
+  let record t answer ~now =
+    match answer with
+    | No_answer -> (current t, false)
+    | Answered { mesh; seen; host } ->
+        locked t (fun () ->
+            let old = load (S.read t) in
+            let next = record old ~mesh ?seen ~now ~host () in
+            (next, state_equal next old || S.write_best_effort t (text next)))
 
   let required t old next =
     if state_equal old next then Ok () else Result.map_error (fun e -> `Write_failed e) (S.write_required t (text next))
 
   let drop_lost t names ~required:req =
-    let old = current t in
-    match drop_lost old names ~required:req with
-    | Error `No_such_offer -> Error `No_such_offer
-    | Ok next ->
-        if req then required t old next
-        else (
-          if not (state_equal old next) then ignore (S.write_best_effort t (text next));
-          Ok ())
+    locked t (fun () ->
+        let old = load (S.read t) in
+        match drop_lost old names ~required:req with
+        | Error `No_such_offer -> Error `No_such_offer
+        | Ok next ->
+            if req then required t old next
+            else (
+              if not (state_equal old next) then ignore (S.write_best_effort t (text next));
+              Ok ()))
 
   let forget_live t name created =
-    let old = current t in
-    let next = forget_live old name created in
-    if not (state_equal old next) then ignore (S.write_best_effort t (text next))
+    locked t (fun () ->
+        let old = load (S.read t) in
+        let next = forget_live old name created in
+        if not (state_equal old next) then ignore (S.write_best_effort t (text next)))
 
   let rename_folder t ~old_name ~new_name =
-    let old = current t in
-    match rename_folder old ~old_name ~new_name with
-    | None -> Ok ()
-    | Some next -> Result.map_error (function `Write_failed e -> e) (required t old next)
+    locked t (fun () ->
+        let old = load (S.read t) in
+        match rename_folder old ~old_name ~new_name with
+        | None -> Ok ()
+        | Some next -> Result.map_error (function `Write_failed e -> e) (required t old next))
 
   let transition t f =
-    let old = current t in
-    match f old with
-    | Error `No_such_offer -> Error `No_such_offer
-    | Ok (next, offer) -> Result.map (fun () -> offer) (required t old next)
+    locked t (fun () ->
+        let old = load (S.read t) in
+        match f old with
+        | Error `No_such_offer -> Error `No_such_offer
+        | Ok (next, offer) -> Result.map (fun () -> offer) (required t old next))
 
   let begin_restoring t offer nonce = transition t (fun s -> Restore.begin_ s offer nonce)
   let bind_restoring t offer ~created = transition t (fun s -> Restore.bind s offer ~created)
 
   let withdraw_restoring t offer =
     transition t (fun s -> Result.map (fun s -> (s, ())) (Restore.withdraw s offer))
+
+  let rebind_offer t ~usable x ~original account revision =
+    locked t (fun () ->
+        let old = load (S.read t) in
+        match rebind_offer ~usable old x ~original account revision with
+        | Error `Offer_changed -> Error `Offer_changed
+        | Ok next -> required t old next)
 end
