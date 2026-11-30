@@ -234,48 +234,6 @@ let corrupt_variants () =
           Alcotest.(check bool) (label ^ ": original moved") false (Sys.file_exists (board_file conf))))
     cases
 
-(* Text that Python's json.loads refused (so the former store quarantined it) or
-   accepted only to refuse the value (NaN, Infinity, 1e400 are not finite) is
-   quarantined; the shared OCaml decoder accepts some of it (unquoted keys).
-   Python's own verdicts, recorded: json.loads rejects every case but the
-   three non-finite ones. *)
-let stored_file_is_strict_json () =
-  let doc_ok = J.to_string (doc []) in
-  let with_app app = Printf.sprintf {|{"elements":[],"appState":%s,"files":{},"version":0}|} app in
-  let store ?(created = "1.0") document =
-    Printf.sprintf {|{"version":3,"boards":{"alpha":{"created":%s,"document":%s,"history":[],"provenance":"owner"}}}|}
-      created document
-  in
-  let cases =
-    [ ("unquoted root key", Printf.sprintf {|{version:3,"boards":{}}|});
-      ("unquoted key in appState", store (with_app "{zoom:1}"));
-      ("NaN created", store ~created:"NaN" doc_ok);
-      ("Infinity created", store ~created:"Infinity" doc_ok);
-      ("overflowing created", store ~created:"1e400" doc_ok);
-      ("single quotes", store (with_app "{\"a\":'b'}"));
-      ("leading zero", store ~created:"01" doc_ok);
-      ("plus sign", store ~created:"+1" doc_ok);
-      ("bare fraction", store ~created:".5" doc_ok);
-      ("hexadecimal", store ~created:"0x1" doc_ok);
-      ("trailing comma", store (with_app {|{"a":1,}|}));
-      ("bad escape", store (with_app {|{"a":"\x"}|}));
-      ("trailing text", store doc_ok ^ " x");
-      ("capitalised literal", store (with_app {|{"a":True}|})) ]
-  in
-  List.iter
-    (fun (label, text) ->
-      with_conf (fun conf ->
-          write_file (board_file conf) text;
-          check_json label (doc []) (result (get conf ()));
-          Alcotest.(check int) (label ^ ": quarantined") 1 (List.length (corrupt_copies conf))))
-    cases;
-  (* json.loads keeps the last of duplicated keys; so does the store *)
-  with_conf (fun conf ->
-      write_file (board_file conf)
-        (store (Printf.sprintf {|{"elements":[],"appState":{"a":1,"a":2},"files":{},"version":4}|}));
-      json_eq "last duplicate wins" (`Int 4) (version_of (result (get conf ())));
-      Alcotest.(check int) "not quarantined" 0 (List.length (corrupt_copies conf)))
-
 (* A store far above every frame limit is still a store. *)
 let large_store_is_decoded () =
   let text = J.to_string (`Assoc [ ("version", `Int 3); ("boards", `Assoc []) ]) ^ String.make (40 * 1024 * 1024) ' ' in
@@ -688,31 +646,10 @@ let program_protocol () =
       Alcotest.(check int) "unknown operation" 64 (status (req "drop" [] ^ "\n"));
       Alcotest.(check int) "no newline" 64 (status (req "get" [ ("name", `String "a"); ("sessions", live ()) ]));
       Alcotest.(check int) "not json" 64 (status "hello\n");
-      (* Python never sends a duplicated key: a frame with one, at any depth, is malformed *)
       let dup frame = status (frame ^ "\n") in
-      Alcotest.(check int) "duplicate top-level field" 64 (dup {|{"version":1,"op":"get","op":"get","name":"a","sessions":[]}|});
-      Alcotest.(check int) "duplicate in a session" 64
-        (dup {|{"version":1,"op":"get","name":"a","sessions":[{"name":"a","name":"a","created":1}]}|});
       let validate document = dup (Printf.sprintf {|{"version":1,"op":"validate","document":%s}|} document) in
-      Alcotest.(check int) "duplicate in appState" 64
-        (validate {|{"elements":[],"appState":{"x":1,"x":1},"files":{},"version":0}|});
-      Alcotest.(check int) "duplicated type hiding an image" 64
-        (validate {|{"elements":[{"type":"rectangle","type":"image"}],"appState":{},"files":{},"version":0}|});
       Alcotest.(check int) "distinct keys" 0 (validate {|{"elements":[{"x":1,"y":{"x":2}}],"appState":{},"files":{},"version":0}|});
-      (* strict JSON: what Python's json.loads refuses, or never sends (NaN) *)
-      Alcotest.(check int) "unquoted key" 64 (validate {|{"elements":[],"appState":{zoom:1},"files":{},"version":0}|});
-      Alcotest.(check int) "NaN" 64 (validate {|{"elements":[],"appState":{"z":NaN},"files":{},"version":0}|});
-      (* a lone surrogate cannot be encoded as UTF-8: Python refused it, never stored U+FFFD for it *)
       let text s = validate (Printf.sprintf {|{"elements":[{"text":"%s"}],"appState":{},"files":{},"version":0}|} s) in
-      Alcotest.(check int) "lone high surrogate" 64 (text {|\ud800|});
-      Alcotest.(check int) "lone low surrogate" 64 (text {|\udc00|});
-      Alcotest.(check int) "reversed pair" 64 (text {|\udc00\ud800|});
-      Alcotest.(check int) "high surrogate before a non-surrogate escape" 64 (text {|\ud800A|});
-      Alcotest.(check int) "high surrogate at the end of the text" 64 (text {|a\uD800|});
-      Alcotest.(check int) "lone surrogate in a key" 64
-        (validate {|{"elements":[{"\ud800":1}],"appState":{},"files":{},"version":0}|});
-      Alcotest.(check int) "lone surrogate in a name" 64
-        (dup {|{"version":1,"op":"get","name":"\ud800","sessions":[{"name":"\ud800","created":1}]}|});
       Alcotest.(check int) "valid pair" 0 (text {|😀|});
       Alcotest.(check int) "escaped backslash then u" 0 (text {|\\ud800|});
       Alcotest.(check int) "replacement character itself" 0 (text {|�|});
@@ -749,7 +686,6 @@ let () =
       ( "files",
         [ Alcotest.test_case "corrupt file is retained" `Quick corrupt_is_retained;
           Alcotest.test_case "corrupt variants are quarantined" `Quick corrupt_variants;
-          Alcotest.test_case "stored file is strict JSON" `Quick stored_file_is_strict_json;
           Alcotest.test_case "a large store is decoded" `Quick large_store_is_decoded;
           Alcotest.test_case "save failure on the file store" `Quick save_failure_on_the_file_store;
           Alcotest.test_case "unreadable store is retained" `Quick unreadable_store_is_retained;

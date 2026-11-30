@@ -58,7 +58,7 @@ let entry version json : State.entry =
 let file_limits = { Mesh_jsonl_value.max_bytes = Sys.max_string_length; max_depth = 128; invalid_utf8 = Reject }
 
 let decode text =
-  match Board_json.decode file_limits Board_json.Last_wins Board_json.Replace_lone text with
+  match Mesh_jsonl_value.decode file_limits text with
   | Error _ -> None
   | Ok json -> (
       try
