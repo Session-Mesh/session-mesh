@@ -121,6 +121,14 @@ module type ENV = sig
   val task_running_hashed : string -> bool  (** a task whose id's SHA-256 is this hex *)
 
   val with_recovery_lock : (unit -> 'a G7b_error.r) -> 'a G7b_error.r
+  (** [async with session_action_recovery_lock] around [asyncio.shield] of the
+      recovery task, as [api_session_action_recover_fence]: the body runs to its
+      end under the lock even when the caller is cancelled (a browser that
+      disconnects after the host released the fence still gets the evidence
+      deleted), and only then does the caller see its cancellation. A
+      connected caller gets the body's result. The adapter provides this
+      shield; the vectors, which cancel effects and never the caller, do not
+      exercise it. *)
 
   val read_bounded : string -> (string, [ `Missing | `Error ]) result G7b_error.r
   (** [fsutil.read_bounded(path, 4096)]: [`Missing] for [FileNotFoundError],
