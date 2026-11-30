@@ -207,9 +207,15 @@ let rec node count ~interactive depth raw =
 (* The version, apart from the rest. *)
 type version = Version of int | Huge of string
 
+let valid_natural s =
+  let n = String.length s in
+  n > 0 && String.for_all (fun c -> c >= '0' && c <= '9') s && (n = 1 || s.[0] <> '0')
+
 let version = function
   | `Int i when i >= 0 -> Version i
-  | `Intlit s when String.length s > 0 && s.[0] <> '-' -> Huge s
+  | `Intlit s when valid_natural s -> (
+      (* Yojson uses [Intlit] only for an integer too large for [int], but [of_json] takes any tree. *)
+      match int_of_string_opt s with Some i -> Version i | None -> Huge s)
   | _ -> bad ()
 
 let body_of_json raw =
@@ -315,6 +321,8 @@ let to_string t = Demo_json.to_string ~ascii:false (to_json t)
 (* ---- the boundaries ---- *)
 
 let size_ok json = String.length (Demo_json.to_string ~ascii:false json) <= max_bytes
+
+let within_limit t = size_ok (to_json t)
 
 let of_json_checked raw : (Proposal.t, error) result =
   match body_of_json raw with

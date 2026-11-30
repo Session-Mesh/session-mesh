@@ -66,6 +66,9 @@ val make : Revision.next -> body -> t
 (** The body is one a decoder built (they are the only source of values of the
     private {!body}). *)
 
+val within_limit : t -> bool
+(** [within_limit t]: the encoded scene is at most {!max_bytes}. {!make} does not check it: a successor revision can add a digit. *)
+
 (** What a client proposes. The version it states is what it saw: it is never
     the version stored. *)
 module Proposal : sig

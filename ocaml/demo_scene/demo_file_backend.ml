@@ -119,12 +119,15 @@ let write tx file text =
         Filename.open_temp_file ~mode:[ Open_binary ] ~perms:0o600 ~temp_dir:(Filename.dirname p) ("." ^ Filename.basename p ^ ".") ""
       in
       tmp := Some name;
-      let fd = Unix.descr_of_out_channel out in
-      output_string out text;
-      flush out;
-      Unix.fsync fd;
-      Unix.fchmod fd 0o600;
-      close_out out;
+      Fun.protect
+        ~finally:(fun () -> close_out_noerr out)
+        (fun () ->
+          let fd = Unix.descr_of_out_channel out in
+          output_string out text;
+          flush out;
+          Unix.fsync fd;
+          Unix.fchmod fd 0o600;
+          close_out out);
       Unix.rename name p;
       Ok ()
     with Unix.Unix_error _ | Sys_error _ ->

@@ -104,7 +104,10 @@ let cas_seen seen ~current =
   match (seen : Demo_scene.Proposal.seen) with
   | Beyond _ -> Error (Conflict Version)
   | Seen expected -> (
-      match Revision.advance expected ~current with Ok next -> Ok next | Error `Stale -> Error (Conflict Version))
+      match Revision.advance expected ~current with
+      | Ok _ when Revision.to_int current = max_int -> Error Capacity (* the successor would wrap to a negative revision *)
+      | Ok next -> Ok next
+      | Error `Stale -> Error (Conflict Version))
 
 let cas (p : Demo_scene.Proposal.t) ~current = cas_seen p.seen ~current
 
@@ -112,6 +115,13 @@ let member live name =
   match Board_state.Live.resolve live name with
   | Some m -> Ok (Board_state.Live.identity m)
   | None -> Error Not_live
+
+(* A revision is stored under the same size limit as a submitted scene, and its
+   number can add a digit: a scene at the limit must not be saved as a file
+   that the next read refuses. *)
+let make_checked next body =
+  let scene = Demo_scene.make next body in
+  if Demo_scene.within_limit scene then Ok scene else Error (Invalid (Scene Too_large))
 
 let append history scene =
   match History.append history scene with
@@ -176,7 +186,7 @@ module Make (B : BACKEND) = struct
           || (fresh && match catalog with Some c -> List.length c.demos >= max_demos_per_session | None -> false)
         then Error Capacity
         else
-          let saved = Demo_scene.make next proposal.body in
+          let* saved = make_checked next proposal.body in
           let* history = append history saved in
           let* () = save_scenes tx (Scenes.set scenes k { name = id.name; created = id.created; history }) in
           Ok saved)
@@ -219,7 +229,7 @@ module Make (B : BACKEND) = struct
         else
           let rec fresh () = let d = new_id () in if List.mem_assoc d demos then fresh () else d in
           let demo = fresh () in
-          let saved = Demo_scene.make next proposal.body in
+          let* saved = make_checked next proposal.body in
           let history = Option.get (History.of_list ~first_is_one:true [ saved ]) in
           let* () =
             save_catalogs tx
@@ -268,7 +278,7 @@ module Make (B : BACKEND) = struct
                 let* next = cas proposal ~current:(History.latest h).version in
                 if History.length h >= History.limit then Error Capacity
                 else
-                  let saved = Demo_scene.make next proposal.body in
+                  let* saved = make_checked next proposal.body in
                   let* h = append h saved in
                   let* () = save_catalogs tx (Catalogs.set catalogs k (with_demo c demo h)) in
                   Ok saved)
@@ -304,7 +314,7 @@ module Make (B : BACKEND) = struct
                     | Some restored ->
                         if History.length h >= History.limit then Error Capacity
                         else
-                          let saved = Demo_scene.make next restored.body in
+                          let* saved = make_checked next restored.body in
                           let* h = append h saved in
                           let* () = save_catalogs tx (Catalogs.set catalogs k (with_demo c demo h)) in
                           Ok saved)))

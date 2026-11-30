@@ -56,7 +56,7 @@ let status = function
 let small_object limit keys text =
   if String.length text > limit then Error `Too_large
   else
-    match Mesh_jsonl_value.decode { Mesh_jsonl_value.max_bytes = limit; max_depth = 128; invalid_utf8 = Reject } text with
+    match Mesh_jsonl_value.decode { Mesh_jsonl_value.max_bytes = limit; max_depth = 128; invalid_utf8 = Reject } (Demo_json.strip_bom text) with
     | Ok (`Assoc l as json) when Board_json.exact_object keys json <> None -> Ok l
     | Ok _ | Error _ -> Error `Invalid
 

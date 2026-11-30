@@ -33,6 +33,18 @@ let scratch =
   d
 
 let () = Unix.chdir scratch
+
+(* Removes a tree without following links; a mode 000 directory is opened first. *)
+let rec remove_tree path =
+  match Unix.lstat path with
+  | exception Unix.Unix_error _ -> ()
+  | { st_kind = Unix.S_DIR; _ } ->
+      (try Unix.chmod path 0o700 with Unix.Unix_error _ -> ());
+      Array.iter (fun f -> remove_tree (Filename.concat path f)) (try Sys.readdir path with Sys_error _ -> [||]);
+      (try Unix.rmdir path with Unix.Unix_error _ -> ())
+  | _ -> ( try Unix.unlink path with Unix.Unix_error _ -> ())
+
+let () = at_exit (fun () -> Unix.chdir "/"; remove_tree scratch)
 let counter = ref 0
 
 let fresh_dir () =
@@ -139,11 +151,17 @@ let python_finish (pid, req, out) =
 
 let python ~conf request = python_finish (python_start ~conf request)
 
-(* numbers compare as floats, objects as sets of keys *)
+(* Integers compare exactly. Only [created] is a number that Python reads as
+   an int or a float, and compares as a float; objects compare as sets of keys. *)
 let rec normal : J.t -> J.t = function
-  | `Int i -> `Float (float_of_int i)
-  | `Intlit s -> `Float (float_of_string s)
-  | `Assoc l -> `Assoc (List.sort (fun (a, _) (b, _) -> compare a b) (List.map (fun (k, v) -> (k, normal v)) l))
+  | `Assoc l ->
+      let field (k, v) =
+        match (k, v) with
+        | "created", `Int i -> (k, `Float (float_of_int i))
+        | "created", `Intlit s -> (k, `Float (float_of_string s))
+        | _ -> (k, normal v)
+      in
+      `Assoc (List.sort (fun (a, _) (b, _) -> compare a b) (List.map field l))
   | `List l -> `List (List.map normal l)
   | j -> j
 
@@ -243,7 +261,9 @@ let check_float_repr () =
     let f = Int64.float_of_bits bits in
     if Float.is_finite f then f else 1.5)
   and times = List.init 1000 (fun _ -> 1.7e9 +. Random.State.float st 1e8) in
-  let floats = edge @ random @ times in
+  (* every power of two: the rounding interval below it is half as wide *)
+  let powers = List.init 2098 (fun i -> Float.ldexp 1. (i - 1074)) in
+  let floats = edge @ powers @ random @ times in
   let floats = List.filter Float.is_finite floats in
   let py = python ~conf:(fresh_dir ()) (`Assoc [ ("kind", `String "float"); ("floats", `List (List.map (fun f -> `Float f) floats)) ]) in
   List.iter2
@@ -820,6 +840,87 @@ let check_types () =
   Alcotest.(check bool) "open body too large" true (Demo_call.Open_named.of_body (String.make 129 ' ') = Error `Too_large);
   Alcotest.(check bool) "scene body too large" true (Demo_scene.Submitted.of_body (String.make 65537 ' ') = Error Body_too_large)
 
+(* ---- review follow-ups: boundaries of the revision and of the size ---- *)
+
+let check_float_spellings () =
+  (* the closest decimal does not read back for these; Python's repr takes its neighbour *)
+  Alcotest.(check string) "2^-24" "5.960464477539063e-08" (Demo_json.float_repr (Float.ldexp 1. (-24)));
+  Alcotest.(check string) "2^89" "6.189700196426902e+26" (Demo_json.float_repr (Float.ldexp 1. 89));
+  Alcotest.(check string) "timestamp" "1764500000.5" (Demo_json.float_repr 1764500000.5);
+  Alcotest.(check string) "persisted key" {|["alpha",6.189700196426902e+26]|}
+    (Demo_state.key_string (Demo_state.key (Option.get (Name.of_string "alpha")) (Option.get (Created.of_float (Float.ldexp 1. 89)))))
+
+let check_bodies () =
+  let bom = "\xef\xbb\xbf" in
+  Alcotest.(check bool) "restore body with a BOM" true
+    (match Demo_call.Restore.of_body (bom ^ {|{"demo_id":"x","version":1,"expected_version":2}|}) with Ok { demo_id = "x"; _ } -> true | _ -> false);
+  Alcotest.(check bool) "open body with a BOM" true (Demo_call.Open_named.of_body (bom ^ {|{"demo_id":"abc"}|}) = Ok "abc");
+  Alcotest.(check bool) "the limit counts the BOM" true (Demo_call.Open_named.of_body (bom ^ String.make 126 ' ') = Error `Too_large);
+  let scene v = `Assoc [ ("format", `String "mesh-scene-v0"); ("version", v); ("title", `String "x"); ("theme", `String "dark"); ("nodes", `List []) ] in
+  let seen = function Ok { Demo_scene.Proposal.seen = Seen _; _ } -> true | _ -> false in
+  Alcotest.(check bool) "Intlit 0 is a revision" true (seen (Demo_scene.of_json (scene (`Intlit "0"))));
+  Alcotest.(check bool) "Intlit 1.0 refused" true (Demo_scene.of_json (scene (`Intlit "1.0")) = Error Invalid);
+  Alcotest.(check bool) "Intlit 007 refused" true (Demo_scene.of_json (scene (`Intlit "007")) = Error Invalid);
+  Alcotest.(check bool) "Intlit empty refused" true (Demo_scene.of_json (scene (`Intlit "")) = Error Invalid);
+  Alcotest.(check bool) "a huge integer is beyond" true
+    (match Demo_scene.of_json (scene (`Intlit "123456789012345678901234567890")) with Ok { seen = Beyond _; _ } -> true | _ -> false)
+
+(* A stored scene at [version], padded to [size] bytes once encoded. *)
+let sized_scene ~version ~size =
+  let build pad =
+    let t k = text (String.make k 'a') in
+    let group n = card (List.init n (fun _ -> t 2000)) in
+    v0 ~version [ group 11; group 11; card (List.init 10 (fun _ -> t 2000) @ [ t pad ]) ]
+  in
+  let base = String.length (Demo_json.to_string ~ascii:false (build 1)) in
+  build (1 + size - base)
+
+let boundary_store ~entry =
+  let dir = fresh_dir () in
+  write_file (Filename.concat dir "demo-scenes.json") (scenes_text (J.to_string entry));
+  Unix.chmod (Filename.concat dir "demo-scenes.json") 0o600;
+  (dir, Demo_file_backend.of_scenes_path (Option.get (Store_path.of_string (Filename.concat dir "demo-scenes.json"))))
+
+let entry_of scene = `Assoc [ ("name", `String "alpha"); ("created", `Float (snd a)); ("revisions", `List [ scene ]) ]
+
+let replace_result backend scene =
+  match ml_run backend (`Assoc [ ("op", `String "replace"); n "alpha"; sess [ a ]; ("scene", scene) ]) with
+  | `Assoc [ ("ok", _) ] -> "ok"
+  | `Assoc (("err", `String e) :: _) -> e
+  | _ -> Alcotest.fail "replace"
+
+let check_boundaries () =
+  (* a successor revision can add a digit: 65 536 bytes at revision 9, 65 537 at revision 10 *)
+  let at_limit = sized_scene ~version:9 ~size:65536 and under = sized_scene ~version:9 ~size:65535 in
+  Alcotest.(check int) "size of the fixture" 65536 (String.length (Demo_json.to_string ~ascii:false at_limit));
+  let dir, backend = boundary_store ~entry:(entry_of at_limit) in
+  let file = Filename.concat dir "demo-scenes.json" in
+  let before = read_file file in
+  Alcotest.(check string) "successor over the limit" "ValueError" (replace_result backend at_limit);
+  Alcotest.(check string) "file unchanged" before (read_file file);
+  let _, backend = boundary_store ~entry:(entry_of under) in
+  Alcotest.(check string) "successor at the limit" "ok" (replace_result backend under);
+  (* the same, through the named demos: the restore of a stored revision *)
+  let history = List.init 8 (fun i -> v0 ~version:(i + 1) []) @ [ sized_scene ~version:9 ~size:65536 ] in
+  let catalog =
+    Printf.sprintf {|{"format":1,"catalogs":{"[\"alpha\",%s]":{"name":"alpha","created":%s,"demos":{"%032x":%s}}}}|}
+      (Demo_json.float_repr (snd a)) (Demo_json.float_repr (snd a)) 1 (J.to_string (`List history))
+  in
+  let dir = fresh_dir () in
+  write_file (Filename.concat dir "demo-catalogs.json") catalog;
+  Unix.chmod (Filename.concat dir "demo-catalogs.json") 0o600;
+  let backend = Demo_file_backend.of_scenes_path (Option.get (Store_path.of_string (Filename.concat dir "demo-scenes.json"))) in
+  let update scene = match ml_run backend (`Assoc [ ("op", `String "update_demo"); n "alpha"; sess [ a ]; ("demo_id", id_of_counter 1); ("scene", scene) ]) with
+    | `Assoc [ ("ok", _) ] -> "ok" | `Assoc (("err", `String e) :: _) -> e | _ -> Alcotest.fail "update" in
+  Alcotest.(check string) "demo successor over the limit" "ValueError" (update (sized_scene ~version:9 ~size:65536));
+  (* the revision type: the successor of the largest integer would wrap *)
+  let top = Int.max_int in
+  let _, backend = boundary_store ~entry:(entry_of (v0 ~version:top [])) in
+  Alcotest.(check string) "successor of max_int" "CapacityError" (replace_result backend (v0 ~version:top []));
+  let _, backend = boundary_store ~entry:(entry_of (v0 ~version:(top - 1) [])) in
+  Alcotest.(check string) "successor to max_int" "ok" (replace_result backend (v0 ~version:(top - 1) []));
+  Alcotest.(check string) "and no further" "CapacityError" (replace_result backend (v0 ~version:top []))
+
 (* the session is checked before and after the call *)
 let check_guard () =
   let id n = { Board_state.Identity.name = Option.get (Name.of_string n); created = Option.get (Created.of_float 5.) } in
@@ -864,4 +965,7 @@ let () =
                 ignore (check_scenario ~expect:(if List.mem label [ "valid scenes file"; "valid catalog"; "scenes: created as an integer"; "scenes: duplicate key"; "scenes: format true"; "scenes: format 1.0"; "scenes: single revision at 7" ] then [ "ok" ] else [ "StorageError" ]) label steps);
                 Array.iter (fun d -> restore_perms (Filename.concat scratch d)) (Sys.readdir scratch)))
           storage_scenarios );
-      ("types", [ Alcotest.test_case "typed invariants" `Quick check_types; Alcotest.test_case "session guard" `Quick check_guard ]) ]
+      ("types", [ Alcotest.test_case "typed invariants" `Quick check_types; Alcotest.test_case "session guard" `Quick check_guard;
+                         Alcotest.test_case "float spellings" `Quick check_float_spellings;
+                         Alcotest.test_case "bodies: BOM, Intlit" `Quick check_bodies;
+                         Alcotest.test_case "revision and size boundaries" `Quick check_boundaries ]) ]
