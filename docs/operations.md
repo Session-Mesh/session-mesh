@@ -1198,8 +1198,8 @@ the same `MESH_MESH_HISTORY_CMD` override and the same descriptor requirement. I
 exclusive lock on `board.json.lock` (the lock earlier versions took), writes a replacement
 atomically with mode 0600, and moves a store it cannot read aside as `board.json.corrupt-<time>`
 rather than overwriting it; when that copy cannot be kept it reports a storage error and writes
-nothing. The file has no size limit, and it must be strict JSON (RFC 8259): text that is not, such as
-an unquoted key, is moved aside like any unreadable store. If the helper is missing or
+nothing. The file has no size limit, and text that does not decode into a board store is moved aside like
+any unreadable store. If the helper is missing or
 incompatible, whiteboard requests answer 503. Stopping a session or discarding a restore offer
 still completes: it logs `whiteboard: board of <name> not removed` and leaves that board in the
 file. A restore needs the helper to move the board. The page restore first reads the offered
