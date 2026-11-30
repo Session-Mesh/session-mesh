@@ -12,5 +12,6 @@
 # from tests/native-probe.ts, which fails, never skips, when the program is not there.
 #
 # The list may be empty: nothing is built and nothing is set.
+MESH_VIEW_PROBE view/test/view_probe.exe
 MESH_TERM_RELAY_CMD websocket/test/term_relay_server.exe
 MESH_HISTORY_PROBE history/test/history_probe.exe
