@@ -516,6 +516,7 @@ The dependencies are declared in `dune-project`; `session_mesh.opam` is generate
   `cohttp-lwt-unix` (with `cohttp`, `cohttp-lwt`, `lwt`, `uri`) and, for demo scenes, `uutf` and
   `uucp`.
 - **`webpush/`:** `mirage-crypto` and `mirage-crypto-ec` (AES-GCM, P-256 ECDH and ECDSA), `digestif` (HMAC), `base64`.
+- **`project_reads` and `work_api`:** `eio` and `eio_main`, `digestif` (source digests and diff-selector MACs), `base64`, `ptime` (the `observed_at` of an issue page).
 - **Libraries checked by the tests:** `base64` (demo artifacts).
 - **Tests only:** `alcotest`, `qcheck-core`, `quint-connect` 0.3.0 or later (the opam package that installs the `ocaml-quint-connect` library).
 

@@ -219,6 +219,16 @@ let extra =
         match P.parse_observer_output {|{"state":"observed","worktrees":[{"path":"/a\ud800","head":null,"branch":null,"detached":false,"bare":false}]}|} with
         | P.Observed [ w ] -> Alcotest.(check string) "path" "/a\xef\xbf\xbd" w.path
         | _ -> Alcotest.fail "not observed");
+    Alcotest.test_case "a created time compares by value across integer and float" `Quick (fun () ->
+        let store = P.Store.create ~key:"k" ~random in
+        let inv = P.observed_inventory (`List [ `Assoc [ ("name", `String "a"); ("created", `Float 7.); ("cwd", `String "/d") ] ]) ~listed:true ~observed_at:1.5 in
+        let inv = { inv with worktrees = P.Worktrees_observed { observed_at = 1.5; rows = [ (Option.get (P.Cwd.of_json (`String "/d")), P.Observed []) ] } } in
+        let inv = P.Store.attach store inv ~now:10.5 in
+        let sel = match inv.mesh_sessions with Mesh_observed { directories = [ { diff_selector = Some s; _ } ]; _ } -> (s :> string) | _ -> Alcotest.fail "no selector" in
+        let live created = `List [ `Assoc [ ("name", `String "a"); ("created", created); ("cwd", `String "/d") ] ] in
+        Alcotest.(check bool) "int 7" true (P.Store.revalidate store sel ~live:(live (`Int 7)) ~now:11.5 <> None);
+        Alcotest.(check bool) "float 7" true (P.Store.revalidate store sel ~live:(live (`Float 7.)) ~now:11.5 <> None);
+        Alcotest.(check bool) "int 8" false (P.Store.revalidate store sel ~live:(live (`Int 8)) ~now:11.5 <> None));
     Alcotest.test_case "a lone surrogate anywhere in a diff is invalid" `Quick (fun () ->
         Alcotest.(check bool) "invalid" true
           (P.parse_contextual_diff_output {|{"state":"clean","x":"\ud800"}|} = P.Diff_invalid_output));

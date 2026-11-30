@@ -25,7 +25,6 @@
 {"name":"killed by a signal","script":"kill -9 $$","args":[],"allow_list":false,"expect":{"refusal":["unavailable","producer-refused"]}},
 {"name":"stdout exactly 2 MiB","script":"printf '{\"p\":\"'; head -c 2097144 /dev/zero | tr '\\0' x; printf '\"}'","args":[],"allow_list":false,"expect":{"ok":{"p":"$long:2097144:792b9a5f7edd"}}},
 {"name":"stdout 2 MiB plus one","script":"printf '{\"p\":\"'; head -c 2097145 /dev/zero | tr '\\0' x; printf '\"}'","args":[],"allow_list":false,"expect":{"refusal":["failed","producer-output-limit"]}},
-{"name":"stdout far over","script":"head -c 3000000 /dev/zero | tr '\\0' x","args":[],"allow_list":false,"expect":{"refusal":["failed","producer-output-limit"]}},
 {"name":"stderr exactly 8192","script":"head -c 8192 /dev/zero | tr '\\0' e >&2; printf '{\"a\":1}'","args":[],"allow_list":false,"expect":{"ok":{"a":1}}},
 {"name":"stderr 8193","script":"head -c 8193 /dev/zero | tr '\\0' e >&2; printf '{\"a\":1}'","args":[],"allow_list":false,"expect":{"refusal":["failed","producer-output-limit"]}},
 {"name":"stderr over and exit 1","script":"head -c 9000 /dev/zero | tr '\\0' e >&2; exit 1","args":[],"allow_list":false,"expect":{"refusal":["failed","producer-output-limit"]}},

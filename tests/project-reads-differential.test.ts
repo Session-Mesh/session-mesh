@@ -171,6 +171,8 @@ class Scripted:
                 source = pa.producer_source(self.subst(root), task)
                 self.digests.setdefault(source["id"], "$source[%d]" % len(self.digests))
                 return source
+            if set(v) == {"$float"}:
+                return float(v["$float"])
             if set(v) == {"$pad"}:
                 n, unit = v["$pad"]
                 return unit * n

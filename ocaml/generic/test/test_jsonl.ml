@@ -389,6 +389,18 @@ let test_decode () =
   Alcotest.(check (result string reject)) "encode" (Ok {|"a\nb"|})
     (Result.map_error ignore (Value.encode ~max_bytes:10 (`String "a\nb")))
 
+let test_no_duplicates () =
+  let decode = Value.decode_no_duplicates Value.default_limits in
+  let ok text = Result.is_ok (decode text) and invalid text = match decode text with Error (Value.Invalid _) -> true | _ -> false in
+  Alcotest.(check bool) "plain" true (ok {|{"a":1,"b":[{"c":2}]}|});
+  Alcotest.(check bool) "same key in two objects" true (ok {|{"a":{"k":1},"b":{"k":2}}|});
+  Alcotest.(check bool) "duplicate" true (invalid {|{"a":1,"a":2}|});
+  Alcotest.(check bool) "nested duplicate" true (invalid {|{"x":[{"a":1,"a":2}]}|});
+  Alcotest.(check bool) "decode keeps the last" true
+    (Value.decode Value.default_limits {|{"a":1,"a":2}|} = Ok (`Assoc [ ("a", `Int 2) ]));
+  Alcotest.(check bool) "still bounded" true
+    (Value.decode_no_duplicates { Value.default_limits with max_bytes = 4 } {|{"a":1}|} = Error Value.Too_large)
+
 let () =
   Alcotest.run "mesh_jsonl"
     [
@@ -410,5 +422,6 @@ let () =
           Alcotest.test_case "syntax parity with Python" `Quick test_python_syntax_parity;
           Alcotest.test_case "object keys and depth" `Quick test_object_keys_and_depth;
           Alcotest.test_case "round trip (property)" `Quick test_round_trip_property;
+          Alcotest.test_case "duplicate keys refused" `Quick test_no_duplicates;
         ] );
     ]
