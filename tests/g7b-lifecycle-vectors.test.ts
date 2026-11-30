@@ -47,6 +47,7 @@ def stub(name):
     return S["defaults"].get(name, {"ok": None})
 
 HTTP = {400: web.HTTPBadRequest, 403: web.HTTPForbidden, 404: web.HTTPNotFound, 409: web.HTTPConflict,
+        413: lambda text=None: web.HTTPRequestEntityTooLarge(1, 2, text=text),
         500: web.HTTPInternalServerError, 503: web.HTTPServiceUnavailable}
 CLASSES = {"creation_uncertain": server.CreationUncertain, "host_not_reached": server.HostNotReached,
            "gemini_settings_refused": server.GeminiSettingsRefused}
@@ -462,6 +463,11 @@ async def handler(fn, request):
     return {"status": resp.status, "body": json.loads(resp.text),
             "no_store": resp.headers.get("Cache-Control") == "no-store"}
 
+def body_of(a):
+    """args.body, padded with spaces to args.pad_to bytes (bodies around BODY_MAX are not written out)."""
+    body = a.get("body") or ""
+    return body + " " * max(0, a.get("pad_to", 0) - len(body))
+
 async def run_session(c):
     a = c["args"]
     fn = c["fn"]
@@ -478,10 +484,10 @@ async def run_session(c):
             default_context_revision=a.get("default_context_revision"), fresh=bool(a.get("fresh")),
             standby_phase=S.get("phase"), managed_profile=a.get("managed_profile"))
     if fn == "kill":
-        request = await mk("POST", "/api/kill/" + a["name"], a["body"], {"name": a["name"]})
+        request = await mk("POST", "/api/kill/" + a["name"], body_of(a), {"name": a["name"]})
         return await handler(server.api_kill, request)
     if fn == "organize":
-        request = await mk("POST", "/api/organize", a["body"])
+        request = await mk("POST", "/api/organize", body_of(a))
         return await handler(server.api_organize, request)
     raise RuntimeError("unknown fn")
 
@@ -584,7 +590,7 @@ async def run_restore(c):
             CLOCK[0] += step.get("advance", 0)
             replies.append(await handler(fn, await mk("POST", "/api/restore", step["body"])))
         return replies
-    return await handler(fn, await mk("POST", "/api/restore", a["body"]))
+    return await handler(fn, await mk("POST", "/api/restore", body_of(a)))
 
 class Requests:
     def begin_execution(self, request_id):
@@ -966,6 +972,16 @@ function sessionCases(): Case[] {
   for (const body of ['', 'x', '[]', '{"created": true}', '{"created": "1"}', '{"created": NaN}', '{"created": 1e400}',
     '{"created": 10.5, "created": 4}', '{}', 'null']) kill(`kill/body ${body}`, 'w', body, [live, ok()]);
   kill('kill/bad-name', 'a b', '{"created": 1}', []);
+  // around BODY_MAX (client_max_size): aiohttp answers 413 above it, before any decoding
+  const MIB = 1024 * 1024;
+  const sized: Case[] = [];   // outside the seeded mutations: the other cases stay as they were
+  for (const size of [MIB - 1, MIB, MIB + 1]) {
+    sized.push({name: `kill/size ${size}`, fn: 'kill', args: {name: 'w', body: '{"created": 10.5}', pad_to: size},
+      host: [live, ok()], stubs: {observe_names: [{ok: null}], close_conversation: [{ok: null}], forget_killed: [{ok: null}]}});
+    sized.push({name: `kill/size-bad-name ${size}`, fn: 'kill', args: {name: 'a b', body: '{}', pad_to: size}, host: [], stubs: {}});
+    sized.push({name: `org/size ${size}`, fn: 'organize', args: {body: '{"op": "rename", "id": "w", "label": "L"}', pad_to: size},
+      host: [live], stubs: {organize_apply: [{ok: {sessions: []}}]}});
+  }
   kill('kill/missing', 'w', '{"created": 11}', [live]);
   kill('kill/refused', 'w', '{"created": 10.5}', [live, refused()]);
   kill('kill/old-host', 'w', '{"created": 10.5}', [live, {reply: {error: 'unknown op'}}]);
@@ -982,7 +998,7 @@ function sessionCases(): Case[] {
   org('org/folder-rollback-fails', '{"op": "folder-rename", "old": "A", "new": "B"}',
     {organize_apply: [{ok: {}}, {raise: {http: 400, text: 'x'}}], rename_folder: [{raise: 'oserror'}]});
   org('org/not-object', '[1]', {});
-  return bases.flatMap((b) => mutations(b, r, 10));
+  return [...bases.flatMap((b) => mutations(b, r, 10)), ...sized];
 }
 
 // ------------------------------------------------------------------- restore
@@ -1028,6 +1044,10 @@ function restoreCases(): Case[] {
     [listed(live()), listed(live()), listed(live())]);
   for (const body of ['', '[]', '{"names": "w"}', '{"names": ["a b"]}', `{"names": ${JSON.stringify(Array(51).fill('w'))}}`,
     '{"names": [1]}', '{"names": []}']) page(`page/body ${body.slice(0, 20)}`, body, {}, []);
+  const sized: Case[] = [];
+  for (const size of [1024 * 1024 - 1, 1024 * 1024, 1024 * 1024 + 1]) {
+    sized.push({name: `page/size ${size}`, fn: 'restore', args: {body: '{"names": []}', pad_to: size}, host: [], stubs: {}});
+  }
   // the guarded path
   const exp = {name: 'w', created: 50.5, agent_kind: 'claude', resume_id: UUID, cwd: '/w'};
   const exact = (name: string, expected: object, stubs: Record<string, unknown[]>, host: unknown[], extra: object = {}) =>
@@ -1080,7 +1100,7 @@ function restoreCases(): Case[] {
   // discard
   bases.push({name: 'discard/ok', fn: 'discard', args: {body: JSON.stringify({names: ['w', 'v']})}, host: [],
     stubs: {lost_entry: [{ok: entry()}, {ok: null}], drop_lost: [{ok: null}], board_remove: [{ok: null}]}});
-  return bases.flatMap((b) => mutations(b, r, 10));
+  return [...bases.flatMap((b) => mutations(b, r, 10)), ...sized];
 }
 
 // ------------------------------------------------------------------- session actions: the execution boundary
