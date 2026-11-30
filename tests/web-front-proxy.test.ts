@@ -217,6 +217,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       assert.equal(parsed.headers.find(([n]) => n === 'transfer-encoding'), undefined);
     });
 
+    // /ws/<name> is the front's own (web-front-terminal); any other route an upgrade reaches is tunnelled
     await t.test('upgrade: the 101 and the bytes both ways', {timeout: 10_000}, async () => {
       fresh();
       b.script = (socket, head, received) => {
@@ -228,7 +229,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       };
       const result = await new Promise<string>((resolve, reject) => {
         const s = net.connect({host: '127.0.0.1', port}, () =>
-          s.write(auth('GET /ws/x HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: k\r\n\r\nearly')));
+          s.write(auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: k\r\n\r\nearly')));
         let seen = '';
         s.on('data', c => {
           seen += c;

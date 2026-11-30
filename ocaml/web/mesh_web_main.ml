@@ -64,19 +64,47 @@ let () =
             prerr_endline ("mesh-web: " ^ message);
             exit 2
       in
-      let handler connection ((_, peer), _) request body =
+      let terminals =
+        Front_terminal.create ~clock
+          ~pty:(Term_session.unix_pty ~net config.pty_socket)
+          auth
+      in
+      let forward ?on_status connection request body pass =
+        Reverse_proxy.forward ?on_status ~net ~clock ~backend:config.backend
+          ~pass connection request body
+      in
+      let handler connection ((sw, peer), _) request body =
         match
           Front_auth.admit auth ~peer:(Front_peer.of_sockaddr peer) request
         with
         | Error refusal -> Front_auth.refusal refusal
-        | Ok pass ->
-            Reverse_proxy.forward ~net ~clock ~backend:config.backend ~pass
-              connection request body
+        | Ok pass -> (
+            match Front_auth.action pass with
+            | Front_auth.Forward -> forward connection request body pass
+            | Front_auth.Forward_then_revoke_sockets ->
+                (* api_logout_all closes server.py's sockets; these are ours *)
+                forward connection request body pass ~on_status:(fun status ->
+                    if status >= 200 && status < 300 then
+                      Front_terminal.revoke_all terminals Term_session.Logout)
+            | Front_auth.Terminal owner ->
+                Front_terminal.handle terminals ~sw connection request owner)
       in
-      Eio.Fiber.List.iter
-        (fun socket ->
-          Ws_http.run ~clock
-            ~on_error:(fun exn ->
-              prerr_endline ("mesh-web: " ^ Printexc.to_string exn))
-            socket handler)
-        sockets
+      (* SIGTERM: close every terminal socket with 1012, as close_sockets does,
+         then stop. *)
+      let stopping = Eio.Condition.create () in
+      Sys.set_signal Sys.sigterm
+        (Sys.Signal_handle (fun _ -> Eio.Condition.broadcast stopping));
+      Eio.Fiber.first
+        (fun () ->
+          Eio.Condition.await_no_mutex stopping;
+          Front_terminal.revoke_all terminals Term_session.Restart;
+          (* the close frames, then the end *)
+          Eio.Time.sleep clock 0.5)
+        (fun () ->
+          Eio.Fiber.List.iter
+            (fun socket ->
+              Ws_http.run ~clock
+                ~on_error:(fun exn ->
+                  prerr_endline ("mesh-web: " ^ Printexc.to_string exn))
+                socket handler)
+            sockets)

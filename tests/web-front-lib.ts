@@ -160,18 +160,22 @@ const frame = (kind: string, payload: string): Buffer => {
   return Buffer.concat([head, body]);
 };
 
-/** A PTY host that answers `list` with `listing()` and refuses every other request. */
+/** A PTY host that answers `list` with `listing()`, accepts every `attach` (and then holds the
+ * connection, sending nothing), and refuses every other request. */
 export function fakePtyHost(socketPath: string, listing: () => unknown[]): Promise<net.Server> {
   const server = net.createServer(socket => {
     socket.on('error', () => undefined);
     let pending = Buffer.alloc(0);
+    let attached = false;
     socket.on('data', data => {
+      if (attached) return;   // the relay's frames: nothing to answer
       pending = Buffer.concat([pending, data]);
       while (pending.length >= 5 && pending.length >= 5 + pending.readUInt32BE(1)) {
         const body = pending.subarray(5, 5 + pending.readUInt32BE(1));
         pending = pending.subarray(5 + body.length);
         let request: Record<string, unknown> = {};
         try { request = JSON.parse(body.toString('utf8')); } catch { /* refused below */ }
+        if (request.op === 'attach') { attached = true; socket.write(frame('C', JSON.stringify({ok: true}))); return; }
         socket.end(frame('C', JSON.stringify(request.op === 'list' ? listing() : {ok: false, error: 'unsupported'})));
       }
     });

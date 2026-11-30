@@ -57,6 +57,7 @@ val max_backend_head : int
 (** 1 MiB. *)
 
 val forward :
+  ?on_status:(int -> unit) ->
   net:_ Eio.Net.t ->
   clock:_ Eio.Time.clock ->
   backend:Front_env.Backend_socket.t ->
@@ -68,4 +69,5 @@ val forward :
 (** {pre} the request is one {!Ws_http.run} parsed (its head and framing
     checked) and {!Front_auth.admit} admitted (the [pass]; its peer is the one
     the forwarded-field rule reads). A target with a control character or a blank is answered
-    [400] here (the backend's parser refuses it too). *)
+    [400] here (the backend's parser refuses it too). [on_status] receives
+    the status of the backend's final head, before it is relayed. *)

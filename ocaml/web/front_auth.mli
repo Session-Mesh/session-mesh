@@ -41,6 +41,32 @@ type pass
 
 val peer : pass -> Front_peer.t
 
+(** What the front does with an admitted request, chosen by its route. *)
+type action =
+  | Forward  (** every route not migrated yet *)
+  | Forward_then_revoke_sockets
+      (** [POST /api/logout-all]: forwarded; once [server.py] answers 2xx,
+          the front's terminal sockets are closed with 1008, as
+          [api_logout_all] closes its own *)
+  | Terminal of Auth.owner Auth.request
+      (** [GET /ws/{name}]: served by the front ({!Front_terminal}) *)
+
+val action : pass -> action
+
+(** The re-check of [ws_term] after the 101, as {!Term_session.ADMISSION}. *)
+module Owner_admission : sig
+  type nonrec credential = { auth : t; request : Auth.owner Auth.request }
+
+  type proof
+  (** Built only by {!recheck}. *)
+
+  val recheck : credential -> (proof, [ `Revoked ]) result
+  (** [authed(request)] again on the same request, against the cookie generation
+      on disk now. Does not yield. *)
+end
+
+val proxy_trust : t -> Origin.proxy_trust
+
 type refused
 (** A refusal and the path it answers, for the policy of a [/static/] path. *)
 

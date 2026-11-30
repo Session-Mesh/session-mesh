@@ -6,7 +6,7 @@
  (name mesh_web_front)
  (optional)
  (wrapped false)
- (modules front_env front_peer static_policy front_auth reverse_proxy)
+ (modules front_env front_peer static_policy front_auth front_terminal reverse_proxy)
  (flags
   (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a -open Mesh_server_auth))
  (libraries
@@ -30,4 +30,11 @@
  (modules mesh_web_main)
  (flags
   (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
- (libraries mesh_web_front mesh_websocket_http eio eio_main unix))
+ (libraries
+  mesh_web_front
+  mesh_server_auth
+  mesh_websocket_http
+  mesh_terminal_session
+  eio
+  eio_main
+  unix))
