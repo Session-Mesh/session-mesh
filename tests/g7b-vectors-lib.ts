@@ -44,6 +44,7 @@ def rec(*items):
     TRACE.append(copy.deepcopy(list(items)))
 
 def stub(name):
+    S["consumed"].add(name)
     q = S["stubs"].get(name)
     if q:
         return q.pop(0)
@@ -476,7 +477,10 @@ async def handler(fn, request):
     try:
         resp = await fn(request)
     except web.HTTPException as exc:
-        return {"status": exc.status, "text": exc.text}
+        o = {"status": exc.status, "text": exc.text}
+        if exc.content_type == "application/json":   # a refusal whose text is a JSON body
+            o["json"] = True
+        return o
     except asyncio.CancelledError:
         return {"error": "cancelled"}
     except Exception:   # noqa: BLE001  aiohttp's answer to an unhandled error
@@ -647,7 +651,8 @@ async def run_case(section, c):
     TRACE.clear()
     CLOCK[0] = 0.0
     S.update(case=c, app=None, host=copy.deepcopy(c.get("host", [])),
-             stubs={k: copy.deepcopy(v) for k, v in c.get("stubs", {}).items()}, defaults=c.get("defaults", {}))
+             stubs={k: copy.deepcopy(v) for k, v in c.get("stubs", {}).items()}, defaults=c.get("defaults", {}),
+             consumed=set())
     phase = None
     token = None
     if c.get("phase"):
@@ -666,7 +671,8 @@ async def run_case(section, c):
     finally:
         if token is not None:
             server._LEGACY_SWITCH_PHASE.reset(token)
-    o = {"trace": copy.deepcopy(TRACE), key: result}
+    # the stubs the case read: not part of the vector (reached() takes it out)
+    o = {"trace": copy.deepcopy(TRACE), key: result, "consumed": sorted(S["consumed"])}
     if phase is not None:
         o["phase"] = phase["effect_started"]
     return o
@@ -729,17 +735,18 @@ export const rawNumber = (text: string) => `__number_${text}__`;
 const serialize = (v: unknown) => JSON.stringify(v).replaceAll(JSON.stringify(FLOAT_ONE), '1.0')
   .replace(/"__number_(-?[0-9]+(?:\.[0-9]+)?)__"/g, '$1');
 
-/** A `sweep-cancel-<effect>` case whose base never reaches that effect tests nothing: it is left out. */
+/** A `sweep-cancel-<effect>` case whose base never reads that effect's stub tests nothing: it is left out. */
 export function reached(cases: Case[], expected: any[]): [Case[], any[]] {
-  const traces = new Map(cases.map((c, i) => [c.name, expected[i]?.trace as unknown[][] | undefined]));
+  const consumed = new Map(cases.map((c, i) => [c.name, expected[i]?.consumed as string[] | undefined]));
   const keep = cases.map((c) => {
     const m = /^(.*)\/sweep-cancel-([a-z_]+)$/.exec(c.name);
     if (!m) return true;
-    const base = traces.get(m[1]);
-    assert.ok(base, `no trace for the base of ${c.name}`);
-    return base.some((entry) => entry[0] === m[2]);
+    const base = consumed.get(m[1]);
+    assert.ok(base, `no stub record for the base of ${c.name}`);
+    return base.includes(m[2]);
   });
-  return [cases.filter((_, i) => keep[i]), expected.filter((_, i) => keep[i])];
+  const vector = expected.map(({consumed: _, ...o}) => o);
+  return [cases.filter((_, i) => keep[i]), vector.filter((_, i) => keep[i])];
 }
 
 export function check(name: string, cases: unknown[], expected: unknown[]) {

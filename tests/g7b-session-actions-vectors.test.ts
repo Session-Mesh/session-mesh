@@ -7,6 +7,7 @@
 // its stub records its arguments and, when the case says so, runs the settings guard and the legacy or native carry
 // it was given, as the relaunch library does. Paths under the scratch configuration directory, the transfer's
 // temporary runtime and the home folder are written <conf>, <rt> and <home>.
+import {createHash} from 'node:crypto';
 import {describe, test} from 'node:test';
 import {CAPS, type Case, check, clone, CTX, listed, mutations, python, reached, rng, skip, UUID} from './g7b-vectors-lib.ts';
 
@@ -118,7 +119,11 @@ def install_switch():
             if not binary and SNAP["binary"] > SNAP["helper"]:
                 pass
             elif not binary and SNAP["binary"] >= 1:
-                SNAP["cond"].wait_for(lambda: SNAP["binary"] > SNAP["helper"], timeout=2)
+                # An expired wait must not hand the helper the binary's reply: the run stops instead.
+                if not SNAP["cond"].wait_for(lambda: SNAP["binary"] > SNAP["helper"], timeout=30):
+                    REAL_SYS.stderr.write("helper_snapshot: the binary's snapshot never came\n")
+                    REAL_SYS.stderr.flush()
+                    os._exit(70)
             SNAP["binary" if binary else "helper"] += 1
             SNAP["cond"].notify_all()
             rec("helper_snapshot", path, kw.get("max_bytes"))
@@ -607,7 +612,7 @@ function routeCases(): Case[] {
   rec_('recover/orphan', release, {read_bounded: [{ok: JSON.stringify(saved)}, {raise: 'missing'}], unlink: [{ok: null}, {ok: null}]},
     [bound, {reply: {ok: true}}], {}, {request_id: `sha256-${'a'.repeat(64)}`});
   rec_('recover/orphan-running', release, {}, [], {tasks: {'req-9': false}},
-    {request_id: 'sha256-a2d9d5d1d5b5f9bdcf1ad06d6d3c4f7f20c1b1c9c5e4d1f0a2b3c4d5e6f70819'});
+    {request_id: `sha256-${createHash('sha256').update('req-9').digest('hex')}`});
   rec_('recover/running', release, {}, [], {tasks: {'req-1': false}});
   rec_('recover/done-task', release, {status: [{ok: null}], read_bounded: [{raise: 'missing'}]}, [], {tasks: {'req-1': true}});
   rec_('recover/not-switch', release, {status: [{ok: full()}]}, []);
@@ -680,6 +685,10 @@ function routeCases(): Case[] {
   st('status/agent', {status: [{ok: full({action: 'switch_account', switch_binding: {}})}]});
   st('status/other', {status: [{ok: full()}]});
   st('status/query', {}, {query: [['x', '1']]});
+  // a coded refusal of the switch request: its text is a JSON body, sent as application/json
+  route('request/switch-unknown-account', 'act_request', {body: JSON.stringify({action: 'switch_account', account: 'zz'})},
+    [listed(raw())], {...agentCtx, accounts_program: [{raise: {accounts: 'x', code: 'account_unknown'}}]},
+    {projection: [{id: 'work', label: 'Work', claude: true, codex: false}]});
   return [...bases.flatMap((b) => mutations(b, r, 5, ROUTE_CRITICAL))];
 }
 

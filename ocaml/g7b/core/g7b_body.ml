@@ -29,7 +29,11 @@ let reply_json = function
   | Ok r ->
       `Assoc [ ("status", `Int r.status); ("body", r.body); ("no_store", `Bool r.no_store) ]
   | Error (G7b_error.Http h) ->
-      `Assoc [ ("status", `Int (G7b_error.code h.status)); ("text", `String (G7b_error.text_of h)) ]
+      `Assoc
+        ([ ("status", `Int (G7b_error.code h.status)); ("text", `String (G7b_error.text_of h)) ]
+        @ match h.cls with
+          | Json_refusal -> [ ("json", `Bool true) ]
+          | Plain | Host_not_reached | Host_bad_reply | Creation_uncertain | Gemini_settings_refused -> [])
   | Error G7b_error.Cancelled -> `Assoc [ ("error", `String "cancelled") ]
   | Error _ -> `Assoc [ ("status", `Int 500); ("text", `String "500 Internal Server Error\n\nServer got itself in trouble") ]
 

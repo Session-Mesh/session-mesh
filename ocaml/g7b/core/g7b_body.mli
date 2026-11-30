@@ -33,7 +33,7 @@ val json_object : string -> Yojson.Safe.t G7b_error.r
 val reply_json : reply G7b_error.r -> Yojson.Safe.t
 (** What the differential vectors compare: the status and the JSON body, or
     the status and the text of an error (500 and aiohttp's text for an
-    unhandled exception). *)
+    unhandled exception), with [json] for a refusal sent as [application/json]. *)
 
 val valid_name : string -> bool
 (** [NAME_RE]: [[A-Za-z0-9_-]{1,48}]. *)
