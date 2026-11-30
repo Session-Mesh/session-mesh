@@ -7,7 +7,7 @@
 // (OpenCode: the composer's report verified, its lineage epoch saved), or the source resumed. The PTY host and every
 // other effect are scripted (tests/g7b-vectors-lib.ts); the vectors are ocaml/g7b/test/vectors/native.json.
 import {describe, test} from 'node:test';
-import {type Case, check, clone, listed, mutations, ok, python, reached, refused, rng, skip, source, UUID} from './g7b-vectors-lib.ts';
+import {type Case, check, clone, listed, mutations, ok, python, rawNumber, reached, refused, rng, skip, source, UUID} from './g7b-vectors-lib.ts';
 
 const EXTENSION = String.raw`
 def install_native():
@@ -192,6 +192,10 @@ function nativeCases(): Case[] {
     args: {source: source({pty_capabilities: []})}});
   add('replace/native-whole-session', 'claude', [bound, ok(), refused('no_shell'), ok()], pre('claude'), {fn: 'replace_session'});
   add('replace/native-opencode', 'opencode', clone(ocHost), oc(), {fn: 'replace_session'});
+  // Python compares an int and a float by exact value: 2^53 + 1 is not the float 2^53, so the bound row is not the source.
+  add('native/created-exact', 'claude', [listed({name: 'w-claude', created: rawNumber('9007199254740992.0'),
+    creation_receipt: 'rcpt-1'}), ok(), stopOk, ok(), ok()], pre('claude'),
+  {args: {source: source({created: rawNumber('9007199254740993')})}});
   return bases.flatMap((b) => mutations(b, r, 12, critical));
 }
 

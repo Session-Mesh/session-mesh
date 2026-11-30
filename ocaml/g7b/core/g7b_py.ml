@@ -9,13 +9,6 @@ type t = Yojson.Safe.t
 
 exception Crash of string
 
-let number = function
-  | `Bool b -> Some (if b then 1. else 0.)
-  | `Int i -> Some (float_of_int i)
-  | `Float f -> Some f
-  | `Intlit s -> float_of_string_opt s
-  | `Null | `String _ | `List _ | `Assoc _ -> None
-
 let last_binding k l =
   List.fold_left (fun acc (key, v) -> if String.equal key k then Some v else acc) None l
 
@@ -26,13 +19,9 @@ let rec eq (a : t) (b : t) =
   | `Null, `Null -> true
   | `String x, `String y -> String.equal x y
   | `Intlit x, `Intlit y -> String.equal x y
-  | (`Bool _ | `Int _ | `Float _ | `Intlit _), (`Bool _ | `Int _ | `Float _ | `Intlit _) -> (
-      match (a, b) with
-      | `Int x, `Int y -> x = y
-      | _ -> (
-          match (number a, number b) with
-          | Some x, Some y -> Float.equal x y && not (Float.is_nan x)
-          | (None | Some _), _ -> false))
+  | (`Bool _ | `Int _ | `Float _ | `Intlit _), (`Bool _ | `Int _ | `Float _ | `Intlit _) ->
+      (* by exact value, an int never rounded to a float *)
+      Lifecycle_py.py_compare a b = Some 0
   | `List xs, `List ys -> List.length xs = List.length ys && List.for_all2 eq xs ys
   | `Assoc xs, `Assoc ys ->
       let kx = keys xs and ky = keys ys in
