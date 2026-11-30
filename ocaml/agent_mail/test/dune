@@ -1,0 +1,8 @@
+; The shared vectors (tests/agent-mail-vectors.test.ts runs the same files through the Python modules),
+; and the properties that have no Python counterpart.
+
+(test
+ (name test_agent_mail)
+ (libraries mesh_agent_mail mesh_jsonl alcotest yojson unix digestif)
+ (deps
+  (glob_files vectors/*.json)))

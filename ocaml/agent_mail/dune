@@ -1,0 +1,15 @@
+; Agent mail (agentmail.py), the wake dispatcher (agentwake.py) and the pure core
+; of the Pi wake transport (piwake.py), as typed libraries. No server wiring and
+; no subprocess: the PTY notifier, the Codex process runner and the clock are
+; arguments. Python removed at: G4 cutover.
+
+(library
+ (name mesh_agent_mail)
+ (wrapped false)
+ (modules
+  mesh_mail_fs
+  mesh_mail_ids
+  mesh_agent_mail
+  mesh_agent_wake
+  mesh_pi_wake)
+ (libraries yojson unix threads.posix digestif mesh_jsonl mesh_worklog))

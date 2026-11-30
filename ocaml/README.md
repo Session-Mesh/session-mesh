@@ -114,6 +114,12 @@ Python modules and by the real `auth_mw` behind an aiohttp server. `test/python-
 the test checks the OCaml against them. `test/header_limit_test.ml` shows that
 `Cohttp_eio.Server.run` does not bound the size of a request's header block.
 
+## Library: agent_mail
+
+`agent_mail/` is a library only (`mesh_agent_mail`), the port of `agentmail.py` (the durable inboxes, owner consent, wake generations), `agentwake.py` (the wake dispatcher and the Codex `queue` wake state) and the pure core of `piwake.py` (the Pi wake connections). It starts no process and opens no socket: the PTY notifier, the process runner and the clocks are arguments. Its types (`Hex32`, `Name`, `Stamp`, `Identity`, `Text`) are built only by checking constructors, and the operations are split by authority (`Agent`, `Owner`, `Dispatch`, `Maintenance`).
+
+The state is `agent-mail.json` (version 4, same file and same BSD `flock` as Python). Python removed at: G4 cutover. Until then Python is the only writer; at the cutover the OCaml front server becomes the only one, and `agentmail.py`, `agentwake.py` and `piwake.py` are deleted in the same change (never both writing). Its tests run with `dune runtest agent_mail`; the vectors in `agent_mail/test/vectors` are also run through the Python modules by `tests/agent-mail-vectors.test.ts`, which records their results (`UPDATE_VECTORS=1`).
+
 ## Generic libraries
 
 `generic/` holds small libraries that know nothing of sessions or agents. They have no program
