@@ -221,9 +221,9 @@ let ws_headers =
     ("Sec-WebSocket-Key", client_key);
   ]
 
-let upgrade ~sw env ?(headers = bearer @ ws_headers) path =
+let upgrade ~sw env ?(meth = "GET") ?(headers = bearer @ ws_headers) path =
   let flow = connect ~sw env in
-  send_head flow env "GET" path headers;
+  send_head flow env meth path headers;
   let r = Eio.Buf_read.of_flow ~max_size:(64 * 1024 * 1024) flow in
   let code, hs = read_head r in
   (flow, r, code, hs)
@@ -416,6 +416,10 @@ let test_ws_refusals env () =
        "/ws/a");
   Alcotest.(check int) "invalid name" 403 (status "/ws/a.b");
   Alcotest.(check int) "not an upgrade" 400 (status ~headers:bearer "/ws/a");
+  (let flow, _, code, _ = upgrade ~sw env ~meth:"HEAD" "/ws/missing" in
+   Eio.Flow.close flow;
+   (* 400, not the 404 an attachment attempt would give. *)
+   Alcotest.(check int) "HEAD is not an upgrade" 400 code);
   Alcotest.(check int) "attach refused" 404 (status "/ws/missing");
   Alcotest.(check int) "reply with an outcome" 404 (status "/ws/outcome");
   Alcotest.(check int) "host never answers" 404 (status "/ws/silent")
@@ -473,7 +477,13 @@ let test_ws_protocol_errors env () =
   Buffer.add_int64_be b (Int64.of_int (5 * 1024 * 1024));
   Buffer.add_string b "\x00\x00\x00\x00";
   Eio.Flow.copy_string (Buffer.contents b) flow;
-  expect_close r Message_too_big;
+  (match
+     Eio.Time.with_timeout env.clock 5.0 (fun () ->
+         Ok (expect_close r Message_too_big))
+   with
+  | Ok () -> ()
+  | Error `Timeout ->
+      Alcotest.fail "the oversized frame header was not refused on its own");
   let flow, r, _, _ = upgrade ~sw env "/ws/zeta" in
   ignore (read_server_frame r);
   send_client flow ~opcode:1 "\xff\xfe";
@@ -520,7 +530,7 @@ let test_logout_all env () =
    a half-written frame, so the client sees the end of the stream. *)
 let test_logout_while_blocked env () =
   Eio.Switch.run @@ fun sw ->
-  let _, r, code, _ = upgrade ~sw env "/ws/flood-revoked" in
+  let flow, r, code, _ = upgrade ~sw env "/ws/flood-revoked" in
   Alcotest.(check int) "101" 101 code;
   ignore (read_server_frame r);
   Eio.Time.sleep env.clock 0.3;
@@ -528,10 +538,15 @@ let test_logout_while_blocked env () =
   Alcotest.(check int) "logout-all" 200 code;
   Alcotest.(check int) "unregistered" 0 (env.live_sockets ());
   expect_event env "end:flood-revoked";
+  (* Raw bytes until the end of the stream or a reset: a frame-parser failure
+     is not proof that the connection ended, and a partial last frame is fine. *)
   let rec drain () =
-    match read_server_frame r with
-    | _ -> drain ()
-    | exception (End_of_file | Eio.Io _ | Failure _) -> ()
+    match Eio.Buf_read.at_end_of_input r with
+    | true -> ()
+    | false ->
+        Eio.Buf_read.consume r (Eio.Buf_read.buffered_bytes r);
+        drain ()
+    | exception Eio.Io (Eio.Net.E (Eio.Net.Connection_reset _), _) -> ()
   in
   match Eio.Time.with_timeout env.clock 5.0 (fun () -> Ok (drain ())) with
   | Ok () -> ()
@@ -548,7 +563,16 @@ let test_restart env () =
   expect_close r Restart;
   Alcotest.(check int) "unregistered" 0 (env.live_sockets ())
 
-(* An independent client: Node's WebSocket (undici), when node is on PATH. *)
+(* An independent client: Node's WebSocket (undici), when node is on PATH and
+   provides it (Node 22 does; older ones need a flag). *)
+let node_has_websocket _env proc node =
+  match
+    Eio.Process.parse_out proc Eio.Buf_read.take_all
+      [ node; "-e"; "console.log(typeof WebSocket)" ]
+  with
+  | out -> String.trim out = "function"
+  | exception _ -> false
+
 let test_node_interop env proc () =
   let node =
     String.split_on_char ':' (Option.value (Sys.getenv_opt "PATH") ~default:"")
@@ -557,6 +581,8 @@ let test_node_interop env proc () =
   in
   match node with
   | None -> print_endline "node not found: interop check skipped"
+  | Some node when not (node_has_websocket env proc node) ->
+      print_endline "node has no WebSocket: interop check skipped"
   | Some node ->
       let script =
         {|const [port, token] = process.argv.slice(1);
