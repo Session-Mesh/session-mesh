@@ -48,7 +48,9 @@ val supported : env:(string * string) list -> bool
 (** Whether the [claude] first on the session's [PATH] answers [--version] with
     [X.Y.Z (Claude Code)] at least {!min_version}. The check runs with no
     standard input, from [/], within 3 seconds; at the deadline the process
-    group it leads (it runs under setsid) is killed. *)
+    group it leads (it runs under setsid) is killed. As Python's subprocess, a
+    bare [claude] (found in an empty [PATH] entry) is executed, from [/], under
+    each entry of the session's [PATH] in turn. *)
 
 type board_entry =
   | Board_entry_present

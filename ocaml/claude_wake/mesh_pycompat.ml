@@ -92,38 +92,44 @@ let expanduser ~environ path =
         let r = rstrip_slashes home ^ rest in
         if r = "" then "/" else r
 
-(* posixpath._joinrealpath, strict=False. *)
+(* posixpath.split: (head, tail) *)
+let split_last p =
+  match String.rindex_opt p '/' with
+  | None -> ("", p)
+  | Some i ->
+      let head = String.sub p 0 (i + 1)
+      and tail = String.sub p (i + 1) (String.length p - i - 1) in
+      let stripped = rstrip_slashes head in
+      ((if stripped = "" then head else stripped), tail)
+
+(* posixpath._joinrealpath, strict=False. The rest of the path is an offset
+   into [rest]: no copy of the remaining suffix per component. *)
 let realpath path =
   let path = if is_absolute path then path else join (Sys.getcwd ()) path in
   let seen : (string, string option) Hashtbl.t = Hashtbl.create 8 in
-  let split_last p =
-    (* posixpath.split: (head, tail) *)
-    match String.rindex_opt p '/' with
-    | None -> ("", p)
-    | Some i ->
-        let head = String.sub p 0 (i + 1)
-        and tail = String.sub p (i + 1) (String.length p - i - 1) in
-        let stripped = rstrip_slashes head in
-        ((if stripped = "" then head else stripped), tail)
-  in
   let rec joinreal base rest =
     let base = ref base
-    and rest = ref rest
+    and pos = ref 0
     and ok = ref true
     and result = ref None in
-    if is_absolute !rest then begin
-      rest := String.sub !rest 1 (String.length !rest - 1);
+    let len = String.length rest in
+    if is_absolute rest then begin
+      pos := 1;
       base := "/"
     end;
-    while !result = None && !rest <> "" do
-      let name, tail =
-        match String.index_opt !rest '/' with
+    let remaining () = String.sub rest !pos (len - !pos) in
+    while !result = None && !pos < len do
+      let name =
+        match String.index_from_opt rest !pos '/' with
         | Some i ->
-            ( String.sub !rest 0 i,
-              String.sub !rest (i + 1) (String.length !rest - i - 1) )
-        | None -> (!rest, "")
+            let name = String.sub rest !pos (i - !pos) in
+            pos := i + 1;
+            name
+        | None ->
+            let name = String.sub rest !pos (len - !pos) in
+            pos := len;
+            name
       in
-      rest := tail;
       if name = "" || name = "." then ()
       else if name = ".." then begin
         if !base <> "" then begin
@@ -147,13 +153,13 @@ let realpath path =
         else
           match Hashtbl.find_opt seen newpath with
           | Some (Some p) -> base := p
-          | Some None -> result := Some (join newpath !rest, false)
+          | Some None -> result := Some (join newpath (remaining ()), false)
           | None ->
               Hashtbl.replace seen newpath None;
               let target = Unix.readlink newpath in
               let p, good = joinreal !base target in
               base := p;
-              if not good then result := Some (join p !rest, false)
+              if not good then result := Some (join p (remaining ()), false)
               else Hashtbl.replace seen newpath (Some p)
       end
     done;
@@ -310,10 +316,18 @@ let which ~path name =
         with Unix.Unix_error _ -> false)
     | exception Unix.Unix_error _ -> false
   in
-  let rec first = function
+  let rec first name = function
     | [] -> None
     | dir :: rest ->
         let file = join dir name in
-        if executable file then Some file else first rest
+        if executable file then Some file else first name rest
   in
-  first (String.split_on_char ':' path)
+  (* shutil.which (3.12): a name with a directory part is checked as
+     the join of [os.path.split(name)], never searched on PATH; an empty
+     PATH finds nothing, while an empty entry of a non-empty one is the
+     working directory. *)
+  if String.contains name '/' then
+    let dir, base = split_last name in
+    first base [ dir ]
+  else if path = "" then None
+  else first name (String.split_on_char ':' path)
