@@ -23,6 +23,11 @@
     - nesting deeper than {!max_depth}. Callers list what that refusal changes
       for their input.
 
+    Python raises on a text that is not JSON wherever the syntax error is, so
+    {!Syntax} wins over every refusal above but {!Too_deep}: a duplicated key,
+    a [NaN] or invalid UTF-8 in a string followed by a syntax error is
+    {!Syntax}.
+
     {b Encoder.} [json.dumps] with [ensure_ascii] on or off, compact separators
     [(",", ":")] or [indent=2], and optional [sort_keys]. Floats are written as
     Python's [repr]. *)
@@ -48,7 +53,7 @@ type error =
   | Too_deep
 
 val max_depth : int
-(** 512 nested arrays and objects. *)
+(** 512 nested arrays and objects; a scalar inside them adds no level. *)
 
 val decode : string -> (t, error) result
 (** Never raises. *)
@@ -73,7 +78,8 @@ val encode : ?sort_keys:bool -> ensure_ascii:bool -> layout -> t -> string
 
 val float_repr : float -> string
 (** Python's [repr] of a finite float: the shortest digits that read back the
-    same float, in positional notation for exponents [-4] to [15] and scientific
+    same float (the closest such digits, which below a power of two are not
+    always the closest decimal of that length), in positional notation for exponents [-4] to [15] and scientific
     notation ([1e+16], [1.5e-05]) otherwise. *)
 
 val python_equal : t -> t -> bool

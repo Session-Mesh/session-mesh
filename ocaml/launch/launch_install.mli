@@ -8,9 +8,10 @@
 (** What [agentmcp.py] works out at import time and the command builders put
     into every Claude and Codex command: the event helper, the hook table of
     [agent-hooks.json], the project context hook, and the installed MCP bridges.
-    Python reads these from the process environment and the disk once; here they
-    are one value, built once by {!load} (or by a test), and passed to every
-    builder. *)
+    Python works out the paths from the process environment once, at import;
+    here they are one value, built once by {!load}, and passed to every builder.
+    Whether a helper is installed (executable) is checked at each {!servers} and
+    {!project_hooks} call, as Python checks it at each build. *)
 
 type t
 
@@ -22,6 +23,9 @@ type hook = {
 type error =
   | Relative_bin_dir  (** [MESH_BIN_DIR] is set and not absolute. *)
   | Bad_hook_table of string  (** [agent-hooks.json] lacks what is read. *)
+  | Switch_unresolved of string
+      (** [Path(...).resolve()] of the opam switch or of [source_dir] raised: a
+          symbolic link loop, a NUL, links nested too deep. *)
 
 val error_message : error -> string
 

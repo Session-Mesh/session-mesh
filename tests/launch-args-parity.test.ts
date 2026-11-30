@@ -14,7 +14,8 @@
 // the project context switch off.
 //
 // Both sides run in a scratch directory outside the repository with a fictional HOME. The OCaml side is the
-// probe ocaml/launch/test/args/launch_args_probe.exe (built by `dune build`); the test is skipped without it.
+// probe ocaml/launch/test/args/launch_args_probe.exe (MESH_LAUNCH_ARGS_PROBE, tests/native-probes.txt); the test
+// fails without it.
 //
 // Known divergences are asserted, not ignored:
 // - strict JSON: a Claude settings value or a Copilot board configuration that Python's json.loads accepts and
@@ -30,13 +31,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
+import {nativeProbe} from './native-probe.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const PROBE = process.env.MESH_LAUNCH_ARGS_PROBE || path.join(REPO, 'ocaml/_build/default/launch/test/args/launch_args_probe.exe');
+const PROBE = nativeProbe('MESH_LAUNCH_ARGS_PROBE');
 const PYTHON = process.env.MESH_PYTHON || 'python3';
-// MESH_REQUIRE_LAUNCH_PROBES=1 (a job that builds the probe): a missing probe fails instead of skipping.
-if (process.env.MESH_REQUIRE_LAUNCH_PROBES === '1' && !fs.existsSync(PROBE)) throw new Error(`the OCaml probe is missing: ${PROBE}`);
-const skip = fs.existsSync(PROBE) ? false : `the OCaml probe is not built (${PROBE})`;
 const PER_KIND = Number(process.env.MESH_LAUNCH_ARGS_CASES || 1500);
 
 const DRIVER = `
@@ -109,6 +108,17 @@ def run(c):
             return {"error": "recursion"}
     if op == "tables":
         return tables()
+    if op == "float_repr":
+        import struct
+        return repr(struct.unpack(">d", bytes.fromhex(c["hex"]))[0])
+    if op == "json_reads":
+        try:
+            json.loads(c["text"])
+            return "ok"
+        except ValueError:
+            return "error"
+        except RecursionError:
+            return "recursion"
     if op == "profile":
         try:
             return {"ok": resumeargs.build_resume_profile(c["kind"], c["savedArgv"], c["conversationId"])}
@@ -183,6 +193,8 @@ const LOADER_ENVS: Record<string, NodeJS.ProcessEnv> = {
   prefix: {OPAM_SWITCH_PREFIX: path.join(T, 'prefix')},
   switch_abs: {MESH_OPAM_SWITCH: path.join(T, 'sw-link')},
   switch_opam: {MESH_OPAM_SWITCH: path.join(T, 'sw2') + '/'},
+  // A symbolic link then ..: resolved in file system order (the link's parent), not lexically.
+  switch_link_up: {MESH_OPAM_SWITCH: path.join(T, 'sw3-link') + '/..'},
   switch_named: {MESH_OPAM_SWITCH: 'named', OPAMROOT: path.join(T, 'root')},
   switch_home: {MESH_OPAM_SWITCH: 'named', MESH_PROJECT_HOOKS: 'no'},
   empty_values: {MESH_BIN_DIR: '', MESH_OPAM_SWITCH: '', OPAM_SWITCH_PREFIX: ''},
@@ -198,6 +210,9 @@ function setupLoaders(): void {
   fs.symlinkSync(path.join(T, 'sw'), path.join(T, 'sw-link'));
   exe(path.join(T, 'sw2', '_opam', 'bin'), ['mesh-board-mcp', 'work-read', 'work-mcp']);
   exe(path.join(T, 'sw2', 'bin'), ['mesh-board-mcp']);
+  exe(path.join(T, 'deep', 'sw3', 'bin'), ['mesh-board-mcp', 'work-mcp']);
+  fs.mkdirSync(path.join(T, 'deep', 'sw3', 'inner'), {recursive: true});
+  fs.symlinkSync(path.join(T, 'deep', 'sw3', 'inner'), path.join(T, 'sw3-link'));
   exe(path.join(T, 'root', 'named', 'bin'), ['mesh-board-mcp']);
   exe(path.join(HOME, '.opam', 'named', 'bin'), ['mesh-board-mcp', 'work-read']);
   fs.writeFileSync(path.join(HOME, '.opam', 'named', 'bin', 'work-mcp'), 'not executable\n', {mode: 0o644});
@@ -539,6 +554,9 @@ function cases(tables: Tables, extra: string[][], named: Record<string, string[]
     add({op: 'resume', kind: 'codex', argv: ['codex', ...g.args('codex').filter(w => !w.startsWith('--z')), '--zz', ...words], sid: SID});
   }
   for (let i = 0; i < 4000; i++) add({op: 'toml', text: g.tomlDoc()}, 'toml');
+  // Prefixed integers up to OCaml's max_int (2^62 - 1) are read, compared exactly.
+  for (const text of ['x=0x1000000000000000', 'x=0x3FFFFFFFFFFFFFFF', 'x=0x0003fff_ffff_ffff_ffff', 'x=0o377777777777777777777',
+    `x=0b1${'1'.repeat(61)}`, 'x=-0x1']) add({op: 'toml', text});
   // Fixed cases for each declared divergence and rare error.
   add({op: 'claude_args', args: ['--settings', '~nosuchuser-zz/x.json']});
   add({op: 'resume', kind: 'claude', argv: ['claude', '--settings=~nosuchuser-zz/x.json'], sid: SID});
@@ -586,10 +604,52 @@ function cases(tables: Tables, extra: string[][], named: Record<string, string[]
     add({op: 'resume', kind: 'copilot', argv: ['copilot', '--additional-mcp-config', value], sid: SID}, 'strict');
     add({op: 'resume', kind: 'copilot', argv: ['copilot', `--additional-mcp-config=${value}`, '--deny-tool', 'shell'], sid: SID}, 'strict');
   }
+  // The same values before a syntax error: Python's json.loads raises, and both keep the words (compared exactly).
+  for (const value of ['{"a":1,"a"}', '{"a":1,"a":2 x}', '{"n":NaN,}', '{"n":1e400 1}', '{"n":4611686018427387904',
+    '{"s":"\\ud800"]', '{"s":"\\ud800\\u0041",']) {
+    add({op: 'claude_args', args: ['--model', 'opus', '--settings', value]});
+    add({op: 'resume', kind: 'claude', argv: ['claude', '--settings', value], sid: SID});
+  }
+  for (const value of ['{"mcpServers":{"mesh-board":{"t":NaN}}} x', '{"mcpServers":{"mesh-board":{},"mesh-board":{}}']) {
+    add({op: 'resume', kind: 'copilot', argv: ['copilot', '--additional-mcp-config', value], sid: SID});
+  }
+  // repr(float) for every power of two (the rounding interval below one is asymmetric) and random bit patterns.
+  const bits = new DataView(new ArrayBuffer(8));
+  const floatHex = (f: number): string => { bits.setFloat64(0, f); return Buffer.from(bits.buffer).toString('hex'); };
+  for (let e = -1074; e <= 1023; e++) add({op: 'float_repr', hex: floatHex(2 ** e)});
+  const fr = rng(335);
+  for (let i = 0; i < 3000; i++) {
+    bits.setUint32(0, Math.floor(fr() * 2 ** 32));
+    bits.setUint32(4, Math.floor(fr() * 2 ** 32));
+    if (Number.isFinite(bits.getFloat64(0))) add({op: 'float_repr', hex: Buffer.from(bits.buffer).toString('hex')});
+  }
+  // json.loads against the strict decoder: 'error' (Python raises) exactly when OCaml finds a syntax error.
+  const jr = rng(8259);
+  const jpick = <T,>(l: T[]): T => l[Math.floor(jr() * l.length)];
+  const scalars = ['1', '-0', '"a"', 'NaN', '-Infinity', 'Infinity', '-NaN', '1e400', '-1e400', '1.', '1e5',
+    '123456789012345678901234567890', '4611686018427387903', '4611686018427387904', '"\\ud800"', '"\\udc00x"',
+    '"\\ud800\\u0041"', '"\\ud800\\ud800"', '"\\ud800\\uzzzz"', '"\\ud83d\\ude00"', 'null', 'true', '[]', '{}'];
+  const jvalue = (depth: number): string => {
+    if (depth > 2 || jr() < 0.4) return jpick(scalars);
+    if (jr() < 0.5) return `[${Array.from({length: Math.floor(jr() * 3)}, () => jvalue(depth + 1)).join(',')}]`;
+    return `{${Array.from({length: Math.floor(jr() * 3)}, () => `"${jpick(['a', 'b'])}":${jvalue(depth + 1)}`).join(',')}}`;
+  };
+  for (let i = 0; i < 3000; i++) {
+    let text = jvalue(0);
+    const damage = jr();
+    if (damage < 0.15) text += jpick([' x', ',', '}', ']', ' 1']);
+    else if (damage < 0.3) text = text.slice(0, Math.floor(jr() * text.length));
+    else if (damage < 0.4) text = text.replace(':', '');
+    add({op: 'json_reads', text}, 'jsonreads');
+  }
+  for (const n of [512, 513]) {
+    add({op: 'json_reads', text: '['.repeat(n) + '0' + ']'.repeat(n)}, 'jsonreads');
+    add({op: 'json_reads', text: '{"k":'.repeat(n) + '0' + '}'.repeat(n)}, 'jsonreads');
+  }
   return {cases: out, tags};
 }
 
-test('resumeargs and launchplan: the OCaml port answers byte for byte as Python', {skip}, () => {
+test('resumeargs and launchplan: the OCaml port answers byte for byte as Python', () => {
   setup();
   const extra = harvested().filter(l => l.length > 0 && l.length < 40);
   const tableLines = run(PYTHON, ['-I', '-c', DRIVER], [{op: 'tables'}], ENVS.bare);
@@ -613,15 +673,23 @@ test('resumeargs and launchplan: the OCaml port answers byte for byte as Python'
         counts[outcome] = (counts[outcome] || 0) + 1;
       }
       if (py[i].includes('python_error')) counts.python_error = (counts.python_error || 0) + 1;
-      if (py[i] === ml[i]) return;
-      const p = JSON.parse(py[i]);
-      const m = JSON.parse(ml[i]);
       if (tags[i] === 'strict') {
+        // Refused even when the output equals Python's.
+        const m = JSON.parse(ml[i]);
         assert.ok(m && typeof m === 'object' && !Array.isArray(m) && typeof m.refused === 'string',
           `strict JSON must refuse: ${ml[i]}`);
         counts.strict_divergence = (counts.strict_divergence || 0) + 1;
         return;
       }
+      if (tags[i] === 'jsonreads') {
+        const outcome = `jsonreads:${JSON.parse(py[i])}:${JSON.parse(ml[i])}`;
+        counts[outcome] = (counts[outcome] || 0) + 1;
+      }
+      if (py[i] === ml[i]) return;
+      const p = JSON.parse(py[i]);
+      const m = JSON.parse(ml[i]);
+      // Python reads the text, the strict decoder refuses it; or nesting beyond 512 (Python's limit is higher).
+      if (tags[i] === 'jsonreads' && ((p === 'ok' && m === 'strict') || m === 'deep')) return;
       if (tags[i] === 'del' && m.error === 'resume profile not admitted' && p.ok) {
         counts.del_divergence = (counts.del_divergence || 0) + 1;
         return;
@@ -645,7 +713,14 @@ test('resumeargs and launchplan: the OCaml port answers byte for byte as Python'
     const py = run(PYTHON, ['-I', '-c', DRIVER], LOADER_CASES, env);
     const ml = run(PROBE, [REPO], LOADER_CASES, env);
     LOADER_CASES.forEach((c, i) => assert.equal(ml[i], py[i], `${envName}: ${JSON.stringify(c)}`));
+    if (envName === 'switch_link_up') {
+      assert.ok(py.some(line => line.includes(path.join(T, 'deep', 'sw3', 'bin', 'mesh-board-mcp'))),
+        'the switch behind the link is the one used');
+    }
     counts[`loader:${envName}`] = LOADER_CASES.length;
   }
+  // The JSON cases met both sides of the line: text Python reads that the decoder refuses, and malformed text.
+  assert.ok((counts['jsonreads:ok:strict'] ?? 0) > 100 && (counts['jsonreads:error:error'] ?? 0) > 100
+    && (counts['jsonreads:ok:ok'] ?? 0) > 100, JSON.stringify(counts));
   console.log(JSON.stringify({cases: all.length, environments: Object.keys(ENVS).length, counts}));
 });
