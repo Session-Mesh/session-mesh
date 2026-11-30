@@ -76,6 +76,14 @@ function python(driver: string, vectorFile: string, extraEnv: Record<string, str
   return JSON.parse(output.trim().split('\n').at(-1)!);
 }
 
+/** One line per case: the vectors are data, and the diff of a changed case stays readable. */
+function format(document: Record<string, unknown>): string {
+  const entries = Object.entries(document).map(([key, value]) => Array.isArray(value)
+    ? `${JSON.stringify(key)}: [\n${value.map(item => JSON.stringify(item)).join(',\n')}\n]`
+    : `${JSON.stringify(key)}: ${JSON.stringify(value)}`);
+  return `{\n${entries.join(',\n')}\n}\n`;
+}
+
 /** Compare Python's answers with the vectors' expected values, or rewrite those. */
 function check(file: string, section: string, results: any[]) {
   const document = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -83,7 +91,7 @@ function check(file: string, section: string, results: any[]) {
   assert.equal(results.length, cases.length);
   if (WRITE) {
     cases.forEach((c: any, i: number) => { c.expect = results[i]; });
-    fs.writeFileSync(file, JSON.stringify(document, null, 1) + '\n');
+    fs.writeFileSync(file, format(document));
     return;
   }
   cases.forEach((c: any, i: number) => assert.deepEqual(results[i], c.expect, c.name ?? JSON.stringify(c).slice(0, 80)));
@@ -457,4 +465,92 @@ describe('the public program runner', {skip}, () => {
   const results = skip ? {} as any : python(RUNNER, file);
   test('programs', () => check(file, 'cases', results.cases));
   test('executables', () => check(file, 'raws', results.raws));
+});
+
+const PORTFOLIO = `
+import base64
+import portfolio
+
+def inventory_of(case):
+    return portfolio.observed_inventory(case["sessions"], listed=case.get("listed", True), observed_at=case.get("observed_at", 1.5))
+
+def mutate(selector, op):
+    kind, arg = op.get("mutate"), op.get("arg")
+    if kind == "suffix":
+        return selector + arg
+    if kind == "prefix":
+        return arg + selector
+    nonce, mac = selector.split(".")
+    if kind == "nonce":
+        return arg + "." + mac
+    if kind == "mac":
+        return nonce + "." + arg
+    if kind == "truncate":
+        return selector[:-arg]
+    return selector
+
+def write_observer(root, name, mode, script=None):
+    bin_dir = os.path.join(root, "_opam", "bin")
+    os.makedirs(bin_dir, exist_ok=True)
+    path = os.path.join(bin_dir, name)
+    pathlib.Path(path).write_text("#!/bin/sh\\n" + (script or "printf '{}'") + "\\n")
+    pathlib.Path(path).chmod(0o755 if mode == "script" else 0o644)
+
+async def collect(case):
+    inv = inventory_of(case)
+    root = fresh_root()
+    if case["results"] is None:
+        runner = None
+        if case.get("installed") in ("plain", "script"):
+            write_observer(root, "gitwright-worktree-observe", case["installed"], case.get("script"))
+    else:
+        async def runner(executable, cwd):
+            result = case["results"].get(cwd, case["results"].get("default"))
+            if result == "raise":
+                raise RuntimeError("observer failed")
+            return result
+    await portfolio.collect_worktrees(inv, root=root, observed_at=case["observed_at"], runner=runner)
+    return inv["worktrees"]
+
+async def run_diffs():
+    root = fresh_root()
+    out = []
+    for i, case in enumerate(V["diffRuns"]):
+        write_observer(root, "gitwright-contextual-diff", "script", case["script"])
+        out.append(await portfolio._run_contextual_diff(portfolio.contextual_diff_path(root), "/cwd with space"))
+    return out
+
+def selectors(case):
+    portfolio._diff_selectors.clear()
+    key = case["key"].encode()
+    inv = portfolio.observed_inventory(case["sessions"], listed=True, observed_at=1.5)
+    inv["worktrees"] = {"state": "observed", "directories": [{"cwd": c, "state": "observed"} for c in case["observed"]]}
+    portfolio.attach_diff_selectors(inv, key=key, now=case["now"])
+    issued = [row["diff_selector"] for row in inv["mesh_sessions"]["directories"] if "diff_selector" in row]
+    out = {"issued": len(issued), "shapes": sorted({(len(x), x.count(".")) for x in issued}), "ops": []}
+    for op in case["ops"]:
+        selector = op["literal"] if "literal" in op else mutate(issued[op["issued"]], op)
+        live = case["sessions"] if op.get("live") == "sessions" else op.get("live", [])
+        got = portfolio.revalidate_diff_selector(selector, live, key=key, now=op.get("now", case["now"]))
+        entry = {"cwd": got}
+        if op.get("check") == "opaque":
+            entry["leaks"] = any(w in issued[0] for w in ("/only/observed", "diff"))
+        out["ops"].append(entry)
+    return out
+
+res = {"inventories": [inventory_of(c) for c in V["inventories"]],
+       "observer": [portfolio.parse_observer_output(c["raw"]) for c in V["observer"]],
+       "diff": [portfolio.parse_contextual_diff_output(c["raw"]) for c in V["diff"]],
+       "collects": [asyncio.run(collect(c)) for c in V["collects"]],
+       "diffRuns": asyncio.run(run_diffs()),
+       "selectors": [selectors(c) for c in V["selectors"]]}
+emit(res)
+`;
+
+describe('portfolio: inventory, observers and diff selectors', {skip}, () => {
+  const file = path.join(VECTORS, 'portfolio.json');
+  const results = skip ? {} as any : python(PORTFOLIO, file);
+  for (const section of ['inventories', 'observer', 'diff', 'collects', 'diffRuns', 'selectors']) {
+    test(section, () => check(file, section, results[section]));
+  }
 });
