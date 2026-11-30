@@ -132,6 +132,63 @@ let wire v =
   wire_into b v;
   Buffer.contents b
 
+let ascii_string s =
+  let b = Buffer.create (String.length s + 2) in
+  Buffer.add_char b '"';
+  let n = String.length s in
+  let i = ref 0 in
+  let u16 code = Buffer.add_string b (Printf.sprintf "\\u%04x" code) in
+  while !i < n do
+    let d = String.get_utf_8_uchar s !i in
+    let len = Uchar.utf_decode_length d and u = Uchar.to_int (Uchar.utf_decode_uchar d) in
+    (match u with
+    | 0x22 -> Buffer.add_string b "\\\""
+    | 0x5c -> Buffer.add_string b "\\\\"
+    | 0x0a -> Buffer.add_string b "\\n"
+    | 0x0d -> Buffer.add_string b "\\r"
+    | 0x09 -> Buffer.add_string b "\\t"
+    | 0x08 -> Buffer.add_string b "\\b"
+    | 0x0c -> Buffer.add_string b "\\f"
+    | u when u < 0x20 || u = 0x7f -> u16 u
+    | u when u < 0x80 -> Buffer.add_char b (Char.chr u)
+    | u when u < 0x10000 -> u16 u
+    | u ->
+        let v = u - 0x10000 in
+        u16 (0xd800 lor (v lsr 10));
+        u16 (0xdc00 lor (v land 0x3ff)));
+    i := !i + len
+  done;
+  Buffer.add_char b '"';
+  Buffer.contents b
+
+let rec dumps_into b (v : json) =
+  match v with
+  | `String s -> Buffer.add_string b (ascii_string s)
+  | `List items ->
+      Buffer.add_char b '[';
+      List.iteri
+        (fun i item ->
+          if i > 0 then Buffer.add_string b ", ";
+          dumps_into b item)
+        items;
+      Buffer.add_char b ']'
+  | `Assoc fields ->
+      Buffer.add_char b '{';
+      List.iteri
+        (fun i (key, value) ->
+          if i > 0 then Buffer.add_string b ", ";
+          Buffer.add_string b (ascii_string key);
+          Buffer.add_string b ": ";
+          dumps_into b value)
+        fields;
+      Buffer.add_char b '}'
+  | other -> Buffer.add_string b (Yojson.Safe.to_string other)
+
+let dumps_default v =
+  let b = Buffer.create 256 in
+  dumps_into b v;
+  Buffer.contents b
+
 type decode_error = Too_large | Invalid
 
 let limits max_bytes =

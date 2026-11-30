@@ -78,6 +78,11 @@ val wire_string : string -> string
 (** One JSON string, escaped as that call does ([\u00XX] in lower case for the
     control characters without a short form, DEL and non-ASCII kept). *)
 
+val dumps_default : json -> string
+(** [json.dumps(value)]: [", "] and [": "] separators, every non-ASCII
+    character escaped ([\uXXXX], surrogate pairs above the BMP), as
+    [aiohttp.web.json_response] writes. *)
+
 (** {1 Decoding} *)
 
 type decode_error = Too_large | Invalid

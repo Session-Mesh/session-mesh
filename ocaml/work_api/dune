@@ -9,4 +9,4 @@
 
 (library
  (name mesh_work_api)
- (libraries eio eio.unix unix yojson mesh_jsonl))
+ (libraries eio eio.unix unix yojson mesh_jsonl mesh_project_reads))

@@ -89,6 +89,9 @@ val create : clock:_ Eio.Time.clock -> mgr:_ Eio_unix.Process.mgr -> installatio
 val body_max : int
 (** 16384. *)
 
+val timeout_of : (string -> string option) -> float
+(** The deadline of a read from [MESH_WORK_READ_TIMEOUT]: [\d{1,5}(\.\d+)?], else (or zero) 5 seconds. *)
+
 type outcome = Reply of reply | Refused of refusal | Internal_error
 
 val relay : t -> caller -> body:string -> outcome
