@@ -87,6 +87,15 @@ let python_int s =
   if not ok then None
   else
     let plain = String.concat "" (String.split_on_char '_' digits) in
+    (* leading zeroes do not make a value large *)
+    let plain =
+      let n = String.length plain in
+      let rec first i =
+        if i < n - 1 && plain.[i] = '0' then first (i + 1) else i
+      in
+      let start = first 0 in
+      String.sub plain start (n - start)
+    in
     (* a value too long for an int is clamped like a large one *)
     let value =
       if String.length plain > 18 then Some max_int else int_of_string_opt plain

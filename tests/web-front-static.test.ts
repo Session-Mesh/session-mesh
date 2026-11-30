@@ -82,6 +82,10 @@ test('mesh-web serves /static as server.py does', {timeout: 600_000}, async t =>
       ['range reversed', 'Range: bytes=3-1\r\n'],
       ['range empty', 'Range: bytes=-\r\n'],
       ['range two', 'Range: bytes=0-1,3-4\r\n'],
+      // int() reads these by their value, not by their length
+      ['range zero-padded start', 'Range: bytes=0000000000000000000-\r\n'],
+      ['range zero-padded both', 'Range: bytes=0000000000000000001-0000000000000000004\r\n'],
+      ['range zero-padded tail', 'Range: bytes=-0000000000000000010\r\n'],
       // values with a trailing blank, which aiohttp keeps
       ['range 0-3, trailing space', 'Range: bytes=0-3 \r\n'],
       ['If-None-Match, same, trailing space', `If-None-Match: ${etag} \r\n`],
@@ -117,6 +121,27 @@ test('mesh-web serves /static as server.py does', {timeout: 600_000}, async t =>
     }
     t.diagnostic(`${cases.length} requests compared`);
     assert.deepEqual(failures, [], failures.join('\n'));
+
+    // A static root of its own: aiohttp resolves the name (strict=False: a missing last name
+    // is kept) and answers 404 when the result leaves the root, before looking for a .gz or
+    // .br sibling. Here export/ links outside the root, where only report.txt.gz exists.
+    const own = path.join(direct.scratch, 'own-static');
+    const outside = path.join(direct.scratch, 'outside');
+    fs.mkdirSync(own);
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'report.txt.gz'), 'outside the root');
+    fs.writeFileSync(path.join(own, 'inside.txt.gz'), 'inside the root');
+    fs.symlinkSync(outside, path.join(own, 'export'));
+    await front.stop();
+    front = await startFront({...direct.env, MESH_PORT: String(frontWhere.port)}, frontWhere.port, '127.0.0.1', [], own);
+    const gzip = bearer + 'Accept-Encoding: gzip\r\n';
+    const escaped = parseResponse((await exchange(frontWhere.port, get('/static/export/report.txt', gzip))).data, false);
+    assert.equal(escaped.status, 404);
+    assert.equal(escaped.body.toString('latin1'), '404: Not Found');
+    const kept = parseResponse((await exchange(frontWhere.port, get('/static/inside.txt', gzip))).data, false);
+    assert.equal(kept.status, 200);
+    assert.equal(kept.headers.find(([n]) => n === 'content-encoding')?.[1], 'gzip');
+    assert.equal(kept.body.toString('latin1'), 'inside the root');
   } finally {
     await front?.stop();
     if (python) await stopServer(python);

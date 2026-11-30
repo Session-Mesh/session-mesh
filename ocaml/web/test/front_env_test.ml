@@ -178,6 +178,29 @@ let test_ranges () =
       (Some "bytes=0-1,3-4", "unsatisfiable");
       (Some "items=0-3", "unsatisfiable");
       (Some "bytes= 0-3", "unsatisfiable");
+      (* aiohttp's int(): leading zeroes do not make a value large *)
+      (Some "bytes=0000000000000000000-", "0-");
+      (Some "bytes=0000000000000000005-0000000000000000009", "5-10");
+      (Some "bytes=-0000000000000000010", "-10");
+      (Some "bytes=0-1000000000000000000000", "0-" ^ string_of_int max_int);
+    ]
+
+(* _int_param(value, 7) in server.py (python3 -I) *)
+let test_int_param () =
+  List.iter
+    (fun (value, expected) ->
+      Alcotest.(check int)
+        value expected
+        (Front_terminal.int_param (Some value) 7))
+    [
+      ("0000000000000000000040", 40);
+      ("-0000000000000000000005", 2);
+      ("0_000_000_000_000_000_000_500", 500);
+      ("00000000000000000000000", 2);
+      ("1000000000000000000000", 1000);
+      ("+000000000000000000000999", 999);
+      (" 0000000000000000000000077 ", 77);
+      ("40", 40);
     ]
 
 let () =
@@ -196,4 +219,6 @@ let () =
           Alcotest.test_case "dates" `Quick test_dates;
           Alcotest.test_case "ranges" `Quick test_ranges;
         ] );
+      ( "terminal",
+        [ Alcotest.test_case "int_param" `Quick test_int_param ] );
     ]

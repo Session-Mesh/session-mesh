@@ -30,10 +30,11 @@ export function accepts(port: number, host = '127.0.0.1'): Promise<boolean> {
 export type Front = {child: ChildProcess; output: () => string; stop: () => Promise<void>};
 
 /** mesh-web with `env` (MESH_PORT and the runtime directory set by the caller), once it accepts on `port`. */
-export async function startFront(env: NodeJS.ProcessEnv, port: number, host = '127.0.0.1', wrap: string[] = []): Promise<Front> {
+export async function startFront(env: NodeJS.ProcessEnv, port: number, host = '127.0.0.1', wrap: string[] = [],
+  staticDir = path.join(REPO, 'static')): Promise<Front> {
   let output = '';
   // [wrap]: a command that runs mesh-web (prlimit, to give it a small descriptor limit)
-  const [command, ...args] = [...wrap, MESH_WEB, path.join(REPO, 'static')];
+  const [command, ...args] = [...wrap, MESH_WEB, staticDir];
   const child = spawn(command!, args, {env, stdio: ['ignore', 'pipe', 'pipe']});
   child.stdout!.on('data', chunk => { output += chunk; });
   child.stderr!.on('data', chunk => { output += chunk; });
