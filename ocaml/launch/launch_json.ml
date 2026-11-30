@@ -42,6 +42,11 @@ let decode text =
   let n = String.length text in
   let pos = ref 0 in
   let fail () = raise (Fail (Syntax !pos)) in
+  (* An error Python's json.loads may read past (every one but Syntax and
+     Too_deep) is recorded and the parse goes on: Python refuses a text that
+     is not JSON further on, so a syntax error anywhere wins. *)
+  let deferred = ref None in
+  let defer e = if !deferred = None then deferred := Some e in
   let peek () = if !pos < n then Some text.[!pos] else None in
   let skip_ws () =
     while
@@ -109,9 +114,12 @@ let decode text =
                   Buffer.add_utf_8_uchar b
                     (Uchar.of_int
                        (0x10000 + ((u - 0xD800) lsl 10) + (lo - 0xDC00)))
-                else raise (Fail Lone_surrogate))
-              else raise (Fail Lone_surrogate)
-            else if u >= 0xDC00 && u <= 0xDFFF then raise (Fail Lone_surrogate)
+                else (
+                  (* Python reads the second escape on its own *)
+                  defer Lone_surrogate;
+                  pos := !pos - 6))
+              else defer Lone_surrogate
+            else if u >= 0xDC00 && u <= 0xDFFF then defer Lone_surrogate
             else Buffer.add_utf_8_uchar b (Uchar.of_int u)
         | _ -> fail ());
         loop ())
@@ -135,13 +143,13 @@ let decode text =
       let l = String.length word in
       !pos + l <= n && String.sub text !pos l = word
     in
-    if at "NaN" || at "Infinity" then raise (Fail Non_finite) else fail ()
+    let word = if at "NaN" then 3 else if at "Infinity" then 8 else fail () in
+    pos := !pos + word;
+    defer Non_finite;
+    Float 0.
   in
-  let number () =
-    let start = !pos in
-    if peek () = Some '-' then incr pos;
+  let number_body start =
     (match peek () with
-    | Some 'I' -> non_finite ()
     | Some '0' -> incr pos
     | Some '1' .. '9' -> digits ()
     | _ -> fail ());
@@ -160,32 +168,47 @@ let decode text =
     let s = String.sub text start (!pos - start) in
     if !is_float then
       let f = float_of_string s in
-      if Float.is_finite f then Float f else raise (Fail Float_overflow)
+      if Float.is_finite f then Float f
+      else (
+        defer Float_overflow;
+        Float 0.)
     else
       match int_of_string_opt s with
       | Some i -> Int i
-      | None -> raise (Fail Integer_too_large)
+      | None ->
+          defer Integer_too_large;
+          Int 0
   in
+  let number () =
+    let start = !pos in
+    if peek () = Some '-' then incr pos;
+    if peek () = Some 'I' then non_finite () else number_body start
+  in
+  (* [depth] counts the arrays and objects around the value, this one
+     included when it is one; a scalar adds no level. *)
   let rec value depth =
-    if depth > max_depth then raise (Fail Too_deep);
+    let enter () = if depth > max_depth then raise (Fail Too_deep) in
     skip_ws ();
     match peek () with
     | Some '{' ->
+        enter ();
         incr pos;
         skip_ws ();
         if peek () = Some '}' then (
           incr pos;
           Object [])
         else
+          let seen = Hashtbl.create 8 in
           let rec members acc =
             skip_ws ();
             let k = string_ () in
-            if List.mem_assoc k acc then raise (Fail (Duplicate_key k));
+            let duplicate = Hashtbl.mem seen k in
+            if duplicate then defer (Duplicate_key k) else Hashtbl.add seen k ();
             skip_ws ();
             expect ':';
             let v = value (depth + 1) in
             skip_ws ();
-            let acc = (k, v) :: acc in
+            let acc = if duplicate then acc else (k, v) :: acc in
             match peek () with
             | Some ',' ->
                 incr pos;
@@ -197,6 +220,7 @@ let decode text =
           in
           members []
     | Some '[' ->
+        enter ();
         incr pos;
         skip_ws ();
         if peek () = Some ']' then (
@@ -224,13 +248,18 @@ let decode text =
     | Some ('N' | 'I') -> non_finite ()
     | _ -> fail ()
   in
-  if not (valid_utf8 text) then Error Invalid_utf8
-  else
-    try
-      let v = value 1 in
-      skip_ws ();
-      if !pos <> n then Error (Syntax !pos) else Ok v
-    with Fail e -> Error e
+  match
+    let v = value 1 in
+    skip_ws ();
+    if !pos <> n then fail () else v
+  with
+  | exception Fail e -> Error e
+  | v -> (
+      if
+        (* invalid UTF-8 only inside strings here: elsewhere it is Syntax *)
+        not (valid_utf8 text)
+      then Error Invalid_utf8
+      else match !deferred with Some e -> Error e | None -> Ok v)
 
 let python_may_read = function
   | Syntax _ -> false
@@ -252,21 +281,57 @@ let error_message = function
 let float_repr x =
   if x = 0. then if 1. /. x < 0. then "-0.0" else "0.0"
   else
+    (* The shortest digit string that reads back as [x]. Printf gives the
+       closest decimal at each length, but below a power of two the interval
+       that reads back as [x] is asymmetric, and a neighbouring decimal can
+       read back where the closest one does not: Python's repr takes it. *)
+    let ax = Float.abs x in
+    let reads_back digits exponent =
+      float_of_string
+        (Printf.sprintf "%se%d" digits (exponent - String.length digits + 1))
+      = ax
+    in
+    (* [digits] plus or minus one in its last place, with the exponent of its
+       first digit. *)
+    let step digits exponent delta =
+      let b = Bytes.of_string digits in
+      let rec go i =
+        if i < 0 then false
+        else
+          let c = Char.code (Bytes.get b i) - 48 + delta in
+          if c >= 0 && c <= 9 then (
+            Bytes.set b i (Char.chr (c + 48));
+            true)
+          else (
+            Bytes.set b i (if delta > 0 then '0' else '9');
+            go (i - 1))
+      in
+      if not (go (Bytes.length b - 1)) then None
+      else
+        let d = Bytes.to_string b in
+        if delta > 0 && d.[0] = '0' then Some ("1" ^ d, exponent + 1)
+        else if delta < 0 && d.[0] = '0' then
+          Some (String.sub d 1 (String.length d - 1) ^ "9", exponent - 1)
+        else Some (d, exponent)
+    in
     let rec shortest p =
-      let s = Printf.sprintf "%.*e" (p - 1) x in
-      if p >= 17 || float_of_string s = x then s else shortest (p + 1)
+      let s = Printf.sprintf "%.*e" p ax in
+      let epos = String.index s 'e' in
+      let digits =
+        String.concat "" (String.split_on_char '.' (String.sub s 0 epos))
+      in
+      let exponent =
+        int_of_string (String.sub s (epos + 1) (String.length s - epos - 1))
+      in
+      let near = List.filter_map (step digits exponent) [ 1; -1 ] in
+      match
+        List.find_opt (fun (d, e) -> reads_back d e) ((digits, exponent) :: near)
+      with
+      | Some found -> found
+      | None -> if p >= 16 then (digits, exponent) else shortest (p + 1)
     in
-    let s = shortest 1 in
-    let neg = s.[0] = '-' in
-    let s = if neg then String.sub s 1 (String.length s - 1) else s in
-    let epos = String.index s 'e' in
-    let mantissa = String.sub s 0 epos in
-    let exponent =
-      int_of_string
-        (let e = String.sub s (epos + 1) (String.length s - epos - 1) in
-         if e.[0] = '+' then String.sub e 1 (String.length e - 1) else e)
-    in
-    let digits = String.concat "" (String.split_on_char '.' mantissa) in
+    let digits, exponent = shortest 0 in
+    let neg = x < 0. in
     let digits =
       let l = ref (String.length digits) in
       while !l > 1 && digits.[!l - 1] = '0' do

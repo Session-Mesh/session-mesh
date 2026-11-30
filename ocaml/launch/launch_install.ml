@@ -21,18 +21,25 @@ type t = {
   claude_state_events : string list;
   claude_timeout : J.t;
   codex_timeout : string;
+  reader : string option;
+      (** The project context hook's program; [None] when the switch is off. *)
   project_hooks : (Launch_agent.Agent.t * hook list) list;
-  board : string option;
-  work : string option;
+      (** The hooks when [reader] is executable. *)
+  board : string;
+  work : string;
   codex_env_vars : string list;
   work_env_vars : string list;
 }
 
-type error = Relative_bin_dir | Bad_hook_table of string
+type error =
+  | Relative_bin_dir
+  | Bad_hook_table of string
+  | Switch_unresolved of string
 
 let error_message = function
   | Relative_bin_dir -> "MESH_BIN_DIR must be an absolute directory"
   | Bad_hook_table what -> "agent-hooks.json: " ^ what
+  | Switch_unresolved what -> what
 
 exception Bad of string
 
@@ -60,22 +67,20 @@ let is_executable p =
   | () -> true
   | exception Unix.Unix_error _ -> false
 
-(* os.path.realpath(p, strict=False): the longest existing prefix resolved,
-   the rest appended and normalised. *)
+exception Unresolved of string
+
+(* Path(p).resolve() of Python 3.12 (not strict): components in file system
+   order, so a symbolic link is followed before a [..] after it; a loop, a NUL
+   or a chain too deep is the error Python raises at import. *)
 let realpath p =
-  let p = Launch_fs.normpath p in
-  let rec go prefix rest =
-    match Unix.realpath prefix with
-    | real -> Launch_fs.normpath (String.concat "/" (real :: rest))
-    | exception Unix.Unix_error _ -> (
-        match String.rindex_opt prefix '/' with
-        | Some 0 | None -> p
-        | Some i ->
-            go (String.sub prefix 0 i)
-              (String.sub prefix (i + 1) (String.length prefix - i - 1) :: rest)
-        )
-  in
-  go p []
+  match Launch_settings.realpath ~strict:false (Launch_fs.pathlib_str p) with
+  | Error message -> raise (Unresolved message)
+  | Ok real -> (
+      let real = Launch_fs.pathlib_str real in
+      match Unix.stat real with
+      | exception Unix.Unix_error (Unix.ELOOP, _, _) ->
+          raise (Unresolved ("Symlink loop from " ^ real))
+      | _ | (exception Unix.Unix_error _) -> real)
 
 let truthy = function Some s when s <> "" -> Some s | _ -> None
 
@@ -182,7 +187,7 @@ let load ~env ~source_dir ~hooks =
         in
         let reader = mesh_executable (str (get "program" project)) in
         let project_hooks agent =
-          if switch_off || not (is_executable reader) then []
+          if switch_off then []
           else
             let name = Launch_agent.Agent.to_string agent in
             let inject = get "inject" (source name) in
@@ -208,10 +213,11 @@ let load ~env ~source_dir ~hooks =
               | J.Int i -> string_of_int i
               | J.Float f -> J.float_repr f
               | _ -> raise (Bad "timeout"));
+            reader = (if switch_off then None else Some reader);
             project_hooks =
               List.map (fun a -> (a, project_hooks a)) Launch_agent.Agent.all;
-            board = (if is_executable board then Some board else None);
-            work = (if is_executable work then Some work else None);
+            board;
+            work;
             codex_env_vars =
               ([ "MESH_SESSION_TOKEN"; "MESH_PORT"; "MESH_RUNNER_DEMO_CAP" ]
               @ (if abs_env "MESH_MCP_TRACE_JOURNAL" then
@@ -228,35 +234,42 @@ let load ~env ~source_dir ~hooks =
                 [ "MESH_MCP_TRACE_JOURNAL" ]
               else []);
           }
-      with Bad what -> Error (Bad_hook_table what))
+      with
+      | Bad what -> Error (Bad_hook_table what)
+      | Unresolved what -> Error (Switch_unresolved what))
 
 let event_helper t = t.event_helper
 let claude_state_events t = t.claude_state_events
 let claude_timeout t = t.claude_timeout
 let codex_timeout t = t.codex_timeout
 
+(* Executability is checked at each call, as agentmcp.py checks it at each
+   build: a helper installed after [load] is used from the next command on. *)
 let project_hooks t agent =
-  try List.assoc agent t.project_hooks with Not_found -> []
+  match t.reader with
+  | Some reader when is_executable reader -> (
+      try List.assoc agent t.project_hooks with Not_found -> [])
+  | Some _ | None -> []
 
 let servers t agent =
-  match t.board with
-  | None -> []
-  | Some board ->
-      {
-        name = "mesh-board";
-        command = board;
-        env = [];
-        env_names = t.codex_env_vars;
-      }
-      ::
-      (match t.work with
-      | Some work ->
-          [
-            {
-              name = "mesh-work";
-              command = work;
-              env = [ ("WL_AGENT", Launch_agent.Agent.to_string agent) ];
-              env_names = t.work_env_vars;
-            };
-          ]
-      | None -> [])
+  if not (is_executable t.board) then []
+  else
+    let board = t.board in
+    {
+      name = "mesh-board";
+      command = board;
+      env = [];
+      env_names = t.codex_env_vars;
+    }
+    ::
+    (if is_executable t.work then
+       let work = t.work in
+       [
+         {
+           name = "mesh-work";
+           command = work;
+           env = [ ("WL_AGENT", Launch_agent.Agent.to_string agent) ];
+           env_names = t.work_env_vars;
+         };
+       ]
+     else [])

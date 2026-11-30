@@ -179,6 +179,21 @@ let run install fs case =
       | Ok json -> J.Object [ ("ok", json) ]
       | Error e ->
           J.Object [ ("error", J.String (Launch_resume.snapshot_message e)) ])
+  | "float_repr" ->
+      J.String
+        (J.float_repr
+           (Int64.float_of_bits
+              (Int64.of_string ("0x" ^ str (field "hex" case)))))
+  | "json_reads" ->
+      J.String
+        (match J.decode (str (field "text" case)) with
+        | Ok _ -> "ok"
+        | Error (J.Syntax _) -> "error"
+        | Error J.Too_deep -> "deep"
+        | Error
+            ( J.Invalid_utf8 | J.Duplicate_key _ | J.Lone_surrogate
+            | J.Integer_too_large | J.Float_overflow | J.Non_finite ) ->
+            "strict")
   | op -> failwith ("unknown op " ^ op)
 
 let () =

@@ -189,11 +189,25 @@ let test_claude_settings () =
       {| {"n":-Infinity}|};
       {|{"s":"\ud800"}|};
     ];
-  (* Text Python cannot read either: no Mesh hook, the words untouched. *)
-  Alcotest.(check (result words string))
-    "not JSON: untouched"
-    (Ok [ "--settings"; "{bad" ])
-    (claude [ "--settings"; "{bad" ])
+  (* Text Python cannot read either: no Mesh hook, the words untouched. This
+     holds when a value the strict decoder refuses comes before the syntax
+     error: Python's json.loads raises at the syntax error all the same. *)
+  List.iter
+    (fun value ->
+      Alcotest.(check (result words string))
+        ("not JSON: untouched: " ^ value)
+        (Ok [ "--settings"; value ])
+        (claude [ "--settings"; value ]))
+    [
+      "{bad";
+      {|{"a":1,"a"}|};
+      {|{"a":1,"a":2 x}|};
+      {|{"n":NaN,}|};
+      {|{"n":1e400 1}|};
+      {|{"n":4611686018427387904|};
+      {|{"s":"\ud800"]|};
+      {|{"s":"\ud800A",|};
+    ]
 
 (* Copilot's board configuration: a value Python's json.loads reads as Mesh's
    own (and removes, resuming as [copilot --resume=<id>]) but the strict
@@ -229,9 +243,156 @@ let test_copilot_strict () =
          "copilot"; "--resume=" ^ sid; "--additional-mcp-config"; "@/w/mcp.json";
        ])
     (resume Copilot (board "@/w/mcp.json"));
-  ok "not JSON: kept"
-    (Ok [ "copilot"; "--resume=" ^ sid; "--additional-mcp-config"; "{bad" ])
-    (resume Copilot (board "{bad"))
+  List.iter
+    (fun value ->
+      ok
+        ("not JSON: kept: " ^ value)
+        (Ok [ "copilot"; "--resume=" ^ sid; "--additional-mcp-config"; value ])
+        (resume Copilot (board value)))
+    [
+      "{bad";
+      {|{"mcpServers":{"mesh-board":{"t":NaN}}} x|};
+      {|{"mcpServers":{"mesh-board":{},"mesh-board":{}}|};
+    ]
+
+(* agentmcp.py: an absolute MESH_OPAM_SWITCH is Path.resolve()d, a symbolic
+   link followed before the [..] after it; whether a helper is installed is
+   checked at each build, not once at load. *)
+let test_install () =
+  let t = Unix.realpath (temp_dir ()) in
+  let mkdir p = Unix.mkdir p 0o700 in
+  List.iter mkdir
+    [
+      t ^ "/opt";
+      t ^ "/opt/switches";
+      t ^ "/opt/switches/current";
+      t ^ "/opt/switches/bin";
+      t ^ "/bin";
+    ];
+  Unix.symlink (t ^ "/opt/switches/current") (t ^ "/alias");
+  let executable path =
+    let oc = open_out path in
+    output_string oc "#!/bin/sh\n";
+    close_out oc;
+    Unix.chmod path 0o755
+  in
+  executable (t ^ "/opt/switches/bin/mesh-board-mcp");
+  let load env =
+    match Launch_install.load ~env ~source_dir:"/nonexistent" ~hooks with
+    | Ok i -> i
+    | Error e -> Alcotest.fail (Launch_install.error_message e)
+  in
+  let commands i =
+    List.map
+      (fun (s : Launch_install.server) -> s.command)
+      (Launch_install.servers i Claude)
+  in
+  let switched =
+    load (function "MESH_OPAM_SWITCH" -> Some (t ^ "/alias/..") | _ -> None)
+  in
+  Alcotest.(check words)
+    "link before .."
+    [ t ^ "/opt/switches/bin/mesh-board-mcp" ]
+    (commands switched);
+  let bin = t ^ "/bin" in
+  let later = load (function "MESH_BIN_DIR" -> Some bin | _ -> None) in
+  Alcotest.(check words) "nothing installed yet" [] (commands later);
+  Alcotest.(check int)
+    "no project hook yet" 0
+    (List.length (Launch_install.project_hooks later Claude));
+  List.iter
+    (fun n -> executable (bin ^ "/" ^ n))
+    [ "mesh-board-mcp"; "work-mcp"; "work-read" ];
+  Alcotest.(check words)
+    "installed after load"
+    [ bin ^ "/mesh-board-mcp"; bin ^ "/work-mcp" ]
+    (commands later);
+  Alcotest.(check int)
+    "project hook after load" 1
+    (List.length (Launch_install.project_hooks later Claude))
+
+(* The decoder against Python 3.12's json.loads: [Syntax] exactly when Python
+   raises; the strict refusals only for text Python reads. Nesting counts
+   arrays and objects, not the scalar inside. *)
+let test_json_decode () =
+  let kind text =
+    match J.decode text with
+    | Ok _ -> "ok"
+    | Error (J.Syntax _) -> "syntax"
+    | Error (J.Duplicate_key _) -> "duplicate"
+    | Error J.Lone_surrogate -> "surrogate"
+    | Error J.Non_finite -> "non-finite"
+    | Error J.Float_overflow -> "overflow"
+    | Error J.Integer_too_large -> "integer"
+    | Error J.Too_deep -> "deep"
+    | Error J.Invalid_utf8 -> "utf8"
+  in
+  let nested_objects n =
+    String.concat "" (List.init n (fun _ -> {|{"k":|}))
+    ^ "0" ^ String.make n '}'
+  in
+  List.iter
+    (fun (text, expected) -> Alcotest.(check string) text expected (kind text))
+    [
+      ({|{"a":1,"a":2}|}, "duplicate");
+      ({|{"a":1,"a"}|}, "syntax");
+      ({|{"a":1,"a":2 x}|}, "syntax");
+      ({|[NaN]|}, "non-finite");
+      ({|[-Infinity, Infinity]|}, "non-finite");
+      ({|[-NaN]|}, "syntax");
+      ({|[NaN x]|}, "syntax");
+      ({|[1e400]|}, "overflow");
+      ({|[1e400,]|}, "syntax");
+      ({|[123456789012345678901234567890]|}, "integer");
+      ({|["\ud800"]|}, "surrogate");
+      ({|["\udc00"]|}, "surrogate");
+      ({|["\ud800A"]|}, "surrogate");
+      ({|["\ud800\uzzzz"]|}, "syntax");
+      ({|["\ud800"|}, "syntax");
+      ({|["😀"]|}, "ok");
+      ("[\"\xff\"]", "utf8");
+      ("[\"\xff\" x]", "syntax");
+      (String.make 512 '[' ^ "0" ^ String.make 512 ']', "ok");
+      (String.make 512 '[' ^ String.make 512 ']', "ok");
+      (String.make 513 '[' ^ String.make 513 ']', "deep");
+      (nested_objects 512, "ok");
+      (nested_objects 513, "deep");
+    ];
+  (* repr(math.ldexp(1, e)) of Python 3.12: below a power of two the closest
+     decimal at a length may not read back where a neighbour does. *)
+  List.iter
+    (fun (e, s) ->
+      Alcotest.(check string) s s (J.float_repr (Float.ldexp 1. e)))
+    [
+      (-24, "5.960464477539063e-08");
+      (-1074, "5e-324");
+      (-1022, "2.2250738585072014e-308");
+      (1023, "8.98846567431158e+307");
+      (60, "1.152921504606847e+18");
+      (-100, "7.888609052210118e-31");
+      (200, "1.6069380442589903e+60");
+    ];
+  (* tomllib integers in base 16, 8 and 2 fit up to OCaml's max_int
+     (2^62 - 1); beyond, Unsupported (-1 here). *)
+  let toml text =
+    match Launch_toml.loads text with
+    | Ok [ ("x", Launch_toml.Int i) ] -> Some i
+    | Ok _ | Error Launch_toml.Invalid -> None
+    | Error Launch_toml.Unsupported -> Some (-1)
+  in
+  List.iter
+    (fun (text, expected) ->
+      Alcotest.(check (option int)) text (Some expected) (toml text))
+    [
+      ("x=0x1000000000000000", 1 lsl 60);
+      ("x=0x3FFFFFFFFFFFFFFF", max_int);
+      ("x=0x0003fff_ffff_ffff_ffff", max_int);
+      ("x=0x4000000000000000", -1);
+      ("x=0o377777777777777777777", max_int);
+      ("x=0o400000000000000000000", -1);
+      ("x=0b1" ^ String.make 61 '1', max_int);
+      ("x=0b1" ^ String.make 62 '0', -1);
+    ]
 
 (* python-vectors.json: cases of the parity test's driver with Python's answer
    (resumeargs.py, launchplan.py run under [python3 -I] with an empty helper
@@ -401,6 +562,9 @@ let () =
           Alcotest.test_case "resume vectors" `Quick test_resume;
           Alcotest.test_case "claude settings" `Quick test_claude_settings;
           Alcotest.test_case "copilot strict JSON" `Quick test_copilot_strict;
+          Alcotest.test_case "JSON, floats, TOML integers" `Quick
+            test_json_decode;
+          Alcotest.test_case "installation" `Quick test_install;
           Alcotest.test_case "python vectors" `Quick test_python_vectors;
         ] );
       ( "codex table",

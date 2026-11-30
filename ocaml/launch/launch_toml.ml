@@ -455,7 +455,8 @@ let parse (src : string) =
         in
         let prefix = match base with 16 -> "0x" | 2 -> "0b" | _ -> "0o" in
         let v =
-          (* every digit string fits when it has at most 62 significant bits *)
+          (* the value fits OCaml's int when it has at most 62 significant
+             bits: those of its first digit, then [bits] per digit *)
           let rec strip s =
             if String.length s > 1 && s.[0] = '0' then
               strip (String.sub s 1 (String.length s - 1))
@@ -463,7 +464,11 @@ let parse (src : string) =
           in
           let s = strip body in
           let bits = match base with 16 -> 4 | 2 -> 1 | _ -> 3 in
-          if String.length s * bits > 62 then (
+          let first =
+            let rec width d = if d = 0 then 0 else 1 + width (d lsr 1) in
+            width (int_of_string ("0x" ^ String.make 1 s.[0]))
+          in
+          if first + ((String.length s - 1) * bits) > 62 then (
             overflow := true;
             0)
           else int_of_string (prefix ^ s)

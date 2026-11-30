@@ -15,5 +15,7 @@
 MESH_CLAUDE_WAKE_CMD bin/mesh_claude_wake_main.exe
 MESH_VIEW_PROBE view/test/view_probe.exe
 MESH_TERM_RELAY_CMD websocket/test/term_relay_server.exe
+MESH_LAUNCH_ARGS_PROBE launch/test/args/launch_args_probe.exe
+MESH_LAUNCH_SETTINGS_PROBE launch/test/settings/launch_settings_probe.exe
 MESH_HISTORY_PROBE history/test/history_probe.exe
 MESH_WEB_CMD web/mesh_web_main.exe
