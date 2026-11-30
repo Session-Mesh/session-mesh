@@ -20,6 +20,7 @@ export type ConfigElements = Readonly<{ dialog: HTMLDialogElement; body: HTMLEle
 export type ConfigPorts = Readonly<{
   t: ConfigTranslate; load: ConfigLoad; copy: (text: string) => Promise<boolean>;
   onLoad?: (value: unknown) => void;
+  pageVersion?: () => string;   // the version this page was loaded with (its client-version meta)
   elevate: LaunchPorts["elevate"]; revoke: LaunchPorts["revoke"]; save: LaunchPorts["save"];
   saveOptions: LaunchPorts["saveOptions"];
   saveSettings: OperatorNamePorts["saveSettings"];
@@ -68,10 +69,17 @@ function pathsSection(ctx: Context, paths: Record<string, unknown>): Section {
   ] };
 }
 
-function versionSection(ctx: Context, version: Record<string, unknown>): Section {
+function versionSection(ctx: Context, version: Record<string, unknown>, page: string): Section {
   const { t, unknown, plain } = ctx, installName = text(version.install_name);
+  const release = text(version.release), revision = text(version.revision), served = text(version.client);
+  const releaseText = release === "development" ? t("config.development") : release ?? unknown;
+  // The page announces the version it was loaded with; the server, the one it serves now.
+  const pageText = page === "" ? unknown : served === null ? page
+    : page === served ? `${page} — ${t("config.page.current")}` : `${page} — ${t("config.page.stale", { server: served })}`;
   return { id: "version", title: t("config.version"), rows: [
-    plain(t("config.client"), text(version.client) ?? unknown, t("config.hint.derived")),
+    plain(t("config.release"), releaseText, t("config.hint.derived")),
+    plain(t("config.revision"), revision ?? unknown, t("config.hint.derived")),
+    plain(t("config.page"), pageText, t("config.hint.page")),
     plain(t("config.installName"), installName ?? unknown, t("config.hint.derived")),
   ] };
 }
@@ -133,7 +141,7 @@ function notificationsSection(ctx: Context, notify: Record<string, unknown>, lan
   ] };
 }
 
-export function buildSections(raw: unknown, t: ConfigTranslate, language: string): Section[] {
+export function buildSections(raw: unknown, t: ConfigTranslate, language: string, pageVersion = ""): Section[] {
   const root = record(raw);
   const unknown = t("config.unknown");
   const ctx: Context = { t, unknown,
@@ -142,7 +150,7 @@ export function buildSections(raw: unknown, t: ConfigTranslate, language: string
     env: (variable) => variable };
   const agents = Array.isArray(root.agents) ? root.agents.map(record) : [];
   return [
-    pathsSection(ctx, record(root.paths)), versionSection(ctx, record(root.version)), hostSection(ctx, record(root.host)),
+    pathsSection(ctx, record(root.paths)), versionSection(ctx, record(root.version), pageVersion), hostSection(ctx, record(root.host)),
     agentsSection(ctx, agents), networkSection(ctx, record(root.network), record(root.launch)),
     notificationsSection(ctx, record(root.notifications), language),
   ];
@@ -257,7 +265,7 @@ export class ConfigPanel {
     const { t, elevate, revoke, save, saveOptions, saveSettings } = this.ports;
     this.editor = new LaunchEditor(dialog.ownerDocument, parseLaunch(raw.launch), parseElevation(raw.elevation),
       { t, elevate, revoke, save, saveOptions, reload: (next) => { void this.load(next); } }, notice);
-    const cards = this.render(buildSections(result.value, t, this.language()));
+    const cards = this.render(buildSections(result.value, t, this.language(), this.ports.pageVersion?.() ?? ""));
     this.operator = new OperatorNameCard(dialog.ownerDocument, raw, { t, elevate, revoke, saveSettings });
     this.shell = new SettingsShell(dialog.ownerDocument, { nav: t("config.nav"), back: t("config.back") },
       this.layout(cards, this.editor.element, this.operator.element), this.selected);

@@ -79,6 +79,9 @@ describe('GET /api/config', () => {
     assert.match(report.version.client, /^[0-9a-f]{12}$/);
     assert.equal(report.version.install_name, path.basename(report.paths.install_dir));
     assert.equal(report.version.commit, undefined, 'no git internals are read');
+    // The test server runs from a source checkout, not from an installed bundle.
+    assert.equal(report.version.release, 'development');
+    assert.equal(report.version.revision, null);
     assert.equal(report.host.running, true);
     assert.equal(report.host.kind, 'native');
     assert.equal(report.host.version, null, 'no binary is run to learn a version');
