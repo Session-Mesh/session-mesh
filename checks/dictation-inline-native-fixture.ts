@@ -340,7 +340,7 @@ export async function waitRetired(f: NativeFixture): Promise<void> {
   }, {name: f.name, created: f.created});
 }
 export async function record(f: NativeFixture, text: string, options: {gesture?: 'Space' | 'Enter' | 'pointer'; beforeResult?: () => Promise<void>} = {}): Promise<void> {
-  const count = f.upstream.calls, answers = f.uploadAnswers.length;
+  const count = f.upstream.calls, answers = f.uploadAnswers.length, uploadsBefore = f.uploads.length;
   const recordedChunks = await f.page.evaluate(() => (window as any).recordedChunks as number);
   const mic = f.page.locator('.pane.active [data-act="dictate"]');
   await f.page.waitForFunction(({name, created}) => {
@@ -368,7 +368,7 @@ export async function record(f: NativeFixture, text: string, options: {gesture?:
   else await f.page.keyboard.up(gesture);
   await f.wait('real worker reaches fake HTTP upstream', () => f.upstream.calls === count + 1).catch((error: Error) => {
     // Tell a browser that never uploaded from a relay that refused the upload.
-    throw new Error(`${error.message} (browser uploads: ${f.uploads.length - count}; relay answers: ${JSON.stringify(f.uploadAnswers.slice(answers))})`,
+    throw new Error(`${error.message} (browser uploads: ${f.uploads.length - uploadsBefore}; relay answers: ${JSON.stringify(f.uploadAnswers.slice(answers))})`,
       {cause: error});
   });
   assert.equal(await f.page.evaluate(() => (window as any).micStreams.length > 0 && (window as any).micStreams.every((s: MediaStream) =>
