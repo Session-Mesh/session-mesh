@@ -92,7 +92,9 @@ let session_of_json (value : json) =
 
 let by_name_created a b =
   match String.compare a.name b.name with
-  | 0 -> Float.compare (Number.to_float a.created) (Number.to_float b.created)
+  | 0 ->
+      Pyjson.compare_numbers (Number.to_json a.created) (Number.to_json b.created)
+        ~approx:(Number.to_float a.created, Number.to_float b.created)
   | c -> c
 
 let observed_inventory (mesh : json) ~listed ~observed_at =

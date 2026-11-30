@@ -107,6 +107,11 @@ let pyjson =
         Alcotest.(check bool) "1 != 2" false (eq (`Int 1) (`Int 2));
         Alcotest.(check bool) "1 != '1'" false (eq (`Int 1) (`String "1"));
         Alcotest.(check bool) "None != 0" false (eq `Null (`Int 0));
+        Alcotest.(check bool) "int and float are not rounded" false (eq (`Intlit "9223372036854775809") (`Float 9223372036854775808.0));
+        Alcotest.(check bool) "exact large int and float" true (eq (`Intlit "9223372036854775808") (`Float 9223372036854775808.0));
+        Alcotest.(check bool) "63-bit int and big int" false (eq (`Int 4611686018427387903) (`Intlit "4611686018427387904"));
+        Alcotest.(check bool) "-0.0 == 0" true (eq (`Float (-0.0)) (`Int 0));
+        Alcotest.(check bool) "1.5 != 1" false (eq (`Float 1.5) (`Int 1));
         Alcotest.(check bool) "big ints" true (eq (`Intlit "18446744073709551615") (`Intlit "18446744073709551615"));
         Alcotest.(check bool) "big ints differ" false (eq (`Intlit "18446744073709551615") (`Intlit "18446744073709551616"));
         Alcotest.(check bool) "object order" true (eq (`Assoc [ ("a", `Int 1); ("b", `Int 2) ]) (`Assoc [ ("b", `Float 2.); ("a", `Bool true) ]));

@@ -16,18 +16,57 @@ let to_float : json -> float option = function
   | `Bool b -> Some (if b then 1. else 0.)
   | _ -> None
 
+(* Python compares an int and a float by their exact values: an integer is
+   never rounded to a double first. *)
+let exact_decimal : json -> string option = function
+  | `Int i -> Some (string_of_int i)
+  | `Intlit s -> Some s
+  | `Bool b -> Some (if b then "1" else "0")
+  | _ -> None
+
+let float_decimal f =
+  if Float.is_integer f then
+    match Printf.sprintf "%.0f" f with "-0" -> Some "0" | s -> Some s
+  else None
+
+let number_equal (a : json) (b : json) =
+  match (a, b) with
+  | `Float x, `Float y -> x = y
+  | `Float f, other | other, `Float f -> (
+      match (float_decimal f, exact_decimal other) with
+      | Some x, Some y -> String.equal x y
+      | _ -> false)
+  | _ -> (
+      match (exact_decimal a, exact_decimal b) with
+      | Some x, Some y -> String.equal x y
+      | _ -> false)
+
+(* Order of two numbers by exact value (a tie of doubles is broken by the
+   decimal expansions, so large integers are not rounded together). *)
+let compare_numbers (a : json) (b : json) ~(approx : float * float) =
+  match Float.compare (fst approx) (snd approx) with
+  | 0 -> (
+      let decimal = function `Float f -> float_decimal f | v -> exact_decimal v in
+      match (decimal a, decimal b) with
+      | Some x, Some y ->
+          let negative s = s <> "" && s.[0] = '-' in
+          let magnitude s = if negative s then String.sub s 1 (String.length s - 1) else s in
+          let by_magnitude x y =
+            match Int.compare (String.length x) (String.length y) with 0 -> String.compare x y | c -> c
+          in
+          (match (negative x, negative y) with
+          | false, true -> 1
+          | true, false -> -1
+          | false, false -> by_magnitude x y
+          | true, true -> by_magnitude (magnitude y) (magnitude x))
+      | _ -> 0)
+  | c -> c
+
 let rec equal (a : json) (b : json) =
   match (a, b) with
   | `Null, `Null -> true
   | `String x, `String y -> String.equal x y
-  | (`Int _ | `Intlit _ | `Float _ | `Bool _), (`Int _ | `Intlit _ | `Float _ | `Bool _) -> (
-      match (a, b) with
-      | `Int x, `Int y -> x = y
-      | `Intlit x, `Intlit y -> String.equal x y
-      | _ -> (
-          match (to_float a, to_float b) with
-          | Some x, Some y -> x = y
-          | _ -> false))
+  | (`Int _ | `Intlit _ | `Float _ | `Bool _), (`Int _ | `Intlit _ | `Float _ | `Bool _) -> number_equal a b
   | `List xs, `List ys -> List.length xs = List.length ys && List.for_all2 equal xs ys
   | `Assoc xs, `Assoc ys ->
       List.length xs = List.length ys
