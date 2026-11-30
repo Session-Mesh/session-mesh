@@ -417,6 +417,8 @@ export function createAcknowledgedInput(ports: {
     get completed() { return completed; },
     get pendingBytes() { return size(); },
     get deliveryUncertain() { return sent; },
+    // True while a host-confirmed attachment carries this actor.
+    get attached() { return active; },
     get canRetry() { return canRetry(); },
     canWriteTracked,
     get incompleteHumanInput() { return incompleteHumanInput; },

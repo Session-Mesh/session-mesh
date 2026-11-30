@@ -7,7 +7,7 @@ declare const active: any, composeOwner: any, composeRecovery: any[], dictation:
 declare function refresh(): Promise<unknown>;
 declare function openSession(name: string): void;
 
-test('a detached uncertain retained actor is reviewable from another session', async () => {
+test('a detached uncertain retained actor is dropped from another session without a panel', async () => {
   await harness(async (page, _api, _sockets, writes) => {
     await select(page, 'B');
     await page.evaluate(() => {
@@ -18,25 +18,23 @@ test('a detached uncertain retained actor is reviewable from another session', a
       active.inputAcks.set(['A', '1', 'old-actor'].join('\0'), {input, lease: {dirty: false}});
       active.renderRetainedInput();
     });
-    const other = page.locator('.pane.active .p-input-other-drafts .p-input-other-draft');
-    assert.equal(await other.count(), 0, 'a live detached delivery does not resize B');
+    await page.waitForTimeout(50);
+    assert.equal(await page.evaluate(() => (window as any).foreignRetainedInput.pendingBytes), 4,
+      'a live detached delivery keeps its copy for the late ACK');
     await page.evaluate(() => {
       const input = (window as any).foreignRetainedInput;
       input.retainedConnection = null;
       input.deliveryUncertain = true;
       active.renderRetainedInput();
     });
-    assert.equal(await other.count(), 1, 'a retired uncleared ACK must be reviewable without reopening A');
-    assert.equal(await other.locator('strong').textContent(), 'A');
-    assert.equal(await other.locator('textarea').inputValue(), 'held');
-    await other.getByRole('button', {name: /Discard/}).click();
-    assert.equal(await other.count(), 0);
+    await page.waitForFunction(() => (window as any).foreignRetainedInput.pendingBytes === 0);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0, 'no retained-input panel');
     assert.deepEqual(wire(writes, 'A:0'), []);
     assert.deepEqual(wire(writes, 'B:0'), []);
   }, false, 'en');
 });
 
-test('non-retryable ACK review offers only discard and does not acquire a lease', async () => {
+test('an unconfirmed non-retryable ACK shows no panel, is not retried and acquires no lease', async () => {
   await harness(async (page, _api, _sockets, writes) => {
     await page.evaluate(() => {
       const seen = {hold: 0, retry: 0};
@@ -50,11 +48,8 @@ test('non-retryable ACK review offers only discard and does not acquire a lease'
       active.inputAcks.set('A\0' + active.conn.created, {input, lease});
       active.renderRetainedInput();
     });
-    const review = page.locator('.pane.active .p-input-review');
-    assert.equal(await review.isVisible(), true);
-    assert.equal(await review.locator('.p-input-retry').isVisible(), false);
-    assert.equal(await review.locator('.p-input-discard').isVisible(), true);
-    await review.locator('.p-input-retry').evaluate((button: HTMLButtonElement) => button.click());
+    await page.waitForTimeout(50);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     assert.deepEqual(await page.evaluate(() => (window as any).trackedReviewCalls), {hold: 0, retry: 0});
     assert.deepEqual(wire(writes, 'A:0'), []);
   }, false, 'en');

@@ -296,7 +296,7 @@ async def test_mouse_reports_waiting_for_ack_do_not_move_the_terminal_under_a_to
     await tab.wait_for_function("window.__heldReports.length > 0", timeout=3000)
     assert await tab.evaluate("""() => active.inputAck.state === 'sending'
       && active.inputAck.pendingBytes > 0 && active.inputAck.pendingHumanBytes === 0
-      && document.querySelector('.pane.active .p-input-review').hidden""")
+      && document.querySelector('.pane.active .p-input-review') === null""")
     await touch(tab, "touchEnd", x, top)
     await touch(tab, "touchStart", x, top)
     assert await tab.evaluate("document.elementFromPoint(%f, %f).closest('.term') !== null" % (x, top))
