@@ -154,15 +154,24 @@ let respond_watching ~request body handler =
       (fun input output ->
         let closed = ref false in
         let reply =
-          Eio.Fiber.first
-            (fun () -> handler ~disconnected:(Some (fun () -> !closed)))
-            (fun () ->
-              (* the next request's bytes (pipelining) are not an end: they
-                 stay buffered for the server's loop *)
-              (match Eio.Buf_read.ensure input 1 with
-              | () -> ()
-              | exception (End_of_file | Eio.Io _) -> closed := true);
-              Eio.Fiber.await_cancel ())
+          match
+            Eio.Fiber.first
+              (fun () -> handler ~disconnected:(Some (fun () -> !closed)))
+              (fun () ->
+                (* the next request's bytes (pipelining) are not an end: they
+                   stay buffered for the server's loop *)
+                (match Eio.Buf_read.ensure input 1 with
+                | () -> ()
+                | exception (End_of_file | Eio.Io _) -> closed := true);
+                Eio.Fiber.await_cancel ())
+          with
+          | reply -> reply
+          | exception (Eio.Cancel.Cancelled _ as cancelled) -> raise cancelled
+          | exception exn ->
+              (* nothing written yet: aiohttp's 500 (handle_error), as
+                 Route_handler.run answers outside a stream *)
+              prerr_endline ("mesh-web: native route: " ^ Printexc.to_string exn);
+              error ~request Internal_server_error
         in
         match write_reply ~request output reply with
         | ending -> ending

@@ -244,6 +244,87 @@ let decode () =
   Alcotest.(check bool) "not UTF-8" false (ok "{\"a\": \"\xff\"}");
   Alcotest.(check bool) "comment" false (ok {|{"a": 1} // x|})
 
+(* A handler of [Json_api.respond_watching] that raises, over a real loopback
+   connection through [Ws_http.run]. With the body read to its end the reply
+   is written from the stream, out of [Route_handler.run]'s reach: the client
+   still gets aiohttp's 500 and the end of the connection, never an end
+   without a response. *)
+let stream_raises () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let net = Eio.Stdenv.net env in
+  let clock =
+    (Eio.Stdenv.clock env :> float Eio.Time.clock_ty Eio.Resource.t)
+  in
+  let socket =
+    Eio.Net.listen ~sw ~reuse_addr:true ~backlog:4 net
+      (`Tcp (Eio.Net.Ipaddr.V4.loopback, 0))
+  in
+  let port =
+    match Eio.Net.listening_addr socket with
+    | `Tcp (_, p) -> p
+    | `Unix _ -> assert false
+  in
+  let calls = ref 0 in
+  Eio.Fiber.fork_daemon ~sw (fun () ->
+      Ws_http.run ~clock socket
+        ~body_mode:(fun _ -> Ws_http.Streamed { max = 1024 })
+        ~on_error:(fun e ->
+          Printf.eprintf "server: %s\n%!" (Printexc.to_string e))
+        (fun _ _ request body ->
+          match Json_api.read_body ~cap:64 body with
+          | Error `Unreadable -> Ws_http.respond ~status:`Bad_request ""
+          | Ok body ->
+              Json_api.respond_watching ~request body (fun ~disconnected:_ ->
+                  incr calls;
+                  failwith "backend failed")));
+  let exchange accept =
+    let flow =
+      Eio.Net.connect ~sw net (`Tcp (Eio.Net.Ipaddr.V4.loopback, port))
+    in
+    Eio.Flow.copy_string
+      (Printf.sprintf
+         "POST /api/projects/artifacts/v1 HTTP/1.1\r\n\
+          Host: x\r\n\
+          %sContent-Length: 2\r\n\
+          \r\n\
+          {}"
+         accept)
+      flow;
+    let all = Eio.Buf_read.(take_all (of_flow ~max_size:65536 flow)) in
+    Eio.Flow.close flow;
+    all
+  in
+  let starts_with p s =
+    String.length s >= String.length p && String.sub s 0 (String.length p) = p
+  in
+  let contains sub s =
+    let n = String.length sub in
+    let rec go i =
+      i + n <= String.length s && (String.sub s i n = sub || go (i + 1))
+    in
+    go 0
+  in
+  let plain = exchange "" in
+  Alcotest.(check int) "the handler ran" 1 !calls;
+  Alcotest.(check bool)
+    ("a 500: " ^ String.escaped plain)
+    true
+    (starts_with "HTTP/1.1 500 Internal Server Error\r\n" plain);
+  Alcotest.(check bool)
+    "the connection closes" true
+    (contains "\r\nConnection: close\r\n" plain);
+  Alcotest.(check bool)
+    "aiohttp's body" true
+    (contains "\r\n\r\n500 Internal Server Error\n\nServer got itself in trouble"
+       plain);
+  let html = exchange "Accept: text/html\r\n" in
+  Alcotest.(check int) "the handler ran again" 2 !calls;
+  Alcotest.(check bool)
+    "a 500 page for a browser" true
+    (starts_with "HTTP/1.1 500 " html
+    && contains "<h1>500 Internal Server Error</h1>" html)
+
 let () =
   Alcotest.run "native_routes"
     [
@@ -266,5 +347,7 @@ let () =
         [
           Alcotest.test_case "errors" `Quick errors;
           Alcotest.test_case "decode" `Quick decode;
+          Alcotest.test_case "a handler that raises in the stream" `Quick
+            stream_raises;
         ] );
     ]

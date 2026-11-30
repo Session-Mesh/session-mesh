@@ -221,14 +221,21 @@ test('mesh-web answers the G1 routes as server.py does', {timeout: 300_000}, asy
     let compared = 0;
     for (const v of VECTORS) {
       const request = requestOf(v, token);
-      const observe = async (where: Scratch): Promise<unknown> => {
+      // every vector expects an HTTP response from both: one that cannot be parsed (none at all, say) is a failure,
+      // even when the other server's is as bad
+      const observe = async (where: Scratch, side: string): Promise<unknown> => {
         const {data} = await exchange(where.port, request, {quiet: 3000});
         try { return normalise(parseResponse(data), where); }
-        catch (error) { return `unparsed (${(error as Error).message}): ${JSON.stringify(data.toString('latin1').slice(0, 200))}`; }
+        catch (error) {
+          failures.push(`${v.name}: no HTTP response from ${side} (${(error as Error).message}): ` +
+            JSON.stringify(data.toString('latin1').slice(0, 200)));
+          return undefined;
+        }
       };
-      const expected = await observe(direct);
-      const actual = await observe(front);
+      const expected = await observe(direct, 'server.py');
+      const actual = await observe(front, 'the front');
       compared += 1;
+      if (expected === undefined || actual === undefined) continue;
       try { assert.deepEqual(actual, expected); }
       catch { failures.push(`${v.name}:\n  python ${JSON.stringify(expected).slice(0, 700)}\n  front  ${JSON.stringify(actual).slice(0, 700)}`); }
     }

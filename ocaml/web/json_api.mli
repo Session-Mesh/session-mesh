@@ -100,5 +100,8 @@ val respond_watching :
     reading [request.transport.is_closing()] does. When the body was read to its
     end, [disconnected] becomes true once the client's end of input arrives (a
     half-close or a reset); otherwise it is [None] (the input cannot be watched
-    before the body's end). A response that cannot be written ends the
-    connection. *)
+    before the body's end). An exception from the handler (other than a
+    cancellation) is answered with [error Internal_server_error], as
+    [Route_handler.run] answers one outside the stream: the handler returns
+    the whole reply, so nothing has been written when it raises. A response
+    that cannot be written ends the connection. *)
