@@ -12,18 +12,19 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, scratchHome, stopServer} from './mesh-server-lib.ts';
-import {MESH_WEB, exchange, fakePtyHost, parseResponse, sleep, startBackendPython, startFront, type Front} from './web-front-lib.ts';
+import {MESH_WEB, type HostOptions, exchange, fakePtyHost, parseResponse, sleep, startBackendPython, startFront, type Front} from './web-front-lib.ts';
 
-type Socket = {socket: net.Socket; closed: Promise<{code: number; reason: string} | null>};
+type Socket = {socket: net.Socket; closed: Promise<{code: number; reason: string} | null>; frames: () => number};
 
 /** A terminal WebSocket through the front, once its 101 came. */
-async function openTerminal(port: number, token: string): Promise<Socket> {
+async function openTerminal(port: number, token: string, credential = `Authorization: Bearer ${token}`): Promise<Socket> {
   const socket = net.connect(port, '127.0.0.1');
   socket.on('error', () => undefined);
   await new Promise(resolve => socket.once('connect', resolve));
-  socket.write([`GET /ws/x HTTP/1.1`, `Host: 127.0.0.1:${port}`, `Authorization: Bearer ${token}`,
+  socket.write([`GET /ws/x HTTP/1.1`, `Host: 127.0.0.1:${port}`, credential,
     'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13',
     `Sec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}`, '', ''].join('\r\n'));
+  let frames = 0;
   let buffer = Buffer.alloc(0);
   let upgraded: () => void = () => {};
   const head = new Promise<void>(resolve => { upgraded = resolve; });
@@ -36,6 +37,7 @@ async function openTerminal(port: number, token: string): Promise<Socket> {
       while (buffer.length >= 2 && buffer.subarray(0, 4).toString() !== 'HTTP') {
         const n = buffer[1]! & 0x7f;
         if (n > 125 || buffer.length < 2 + n) return;
+        if ((buffer[0]! & 0x0f) !== 8) frames += 1;
         if ((buffer[0]! & 0x0f) === 8) resolve({code: buffer.readUInt16BE(2), reason: buffer.subarray(4, 2 + n).toString()});
         buffer = buffer.subarray(2 + n);
       }
@@ -43,7 +45,7 @@ async function openTerminal(port: number, token: string): Promise<Socket> {
     socket.on('close', () => resolve(null));
   });
   await Promise.race([head, sleep(5000).then(() => { throw new Error('no 101'); })]);
-  return {socket, closed};
+  return {socket, closed, frames: () => frames};
 }
 
 test('the front closes its terminal sockets on logout-all and on stop', {timeout: 120_000}, async t => {
@@ -52,7 +54,8 @@ test('the front closes its terminal sockets on logout-all and on stop', {timeout
     return;
   }
   const where = await scratchHome('front-terminal-');
-  const host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => []);
+  const hostOptions: HostOptions = {};
+  const host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => [], hostOptions);
   let backend: ChildProcess | undefined;
   let front: Front | undefined;
   try {
@@ -74,6 +77,21 @@ test('the front closes its terminal sockets on logout-all and on stop', {timeout
     fs.writeFileSync(path.join(where.confDir, 'cookie-generation.tmp'), `${before + 1}\n`, {mode: 0o600});
     fs.renameSync(path.join(where.confDir, 'cookie-generation.tmp'), generationFile);
     assert.deepEqual(await Promise.race([third.closed, sleep(5000).then(() => 'still open')]), {code: 1008, reason: 'logout'});
+
+    // a logout-all while the attachment is awaited: the owner check after the 101 refuses the
+    // cookie, and nothing of the session reaches the browser
+    const generationNow = Number(fs.readFileSync(generationFile, 'utf8').trim());
+    const cookie = crypto.createHmac('sha256', token).update(`session-mesh\0gen=${generationNow}`).digest('hex');
+    hostOptions.beforeAttach = async () => {
+      fs.writeFileSync(path.join(where.confDir, 'cookie-generation.tmp'), `${generationNow + 1}\n`, {mode: 0o600});
+      fs.renameSync(path.join(where.confDir, 'cookie-generation.tmp'), generationFile);
+    };
+    hostOptions.down = [['D', 'secret']];
+    const revoked = await openTerminal(where.port, token, `Cookie: mesh_auth=${cookie}`);
+    assert.deepEqual(await Promise.race([revoked.closed, sleep(5000).then(() => 'still open')]), {code: 1008, reason: 'logout'});
+    assert.equal(revoked.frames(), 0, 'no frame of the session before the close');
+    hostOptions.beforeAttach = undefined;
+    hostOptions.down = undefined;
 
     // a logout-all that server.py refuses (foreign origin) closes nothing
     const second = await openTerminal(where.port, token);

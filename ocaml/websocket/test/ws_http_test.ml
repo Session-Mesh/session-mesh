@@ -54,21 +54,37 @@ let stream_handler path body : Ws_http.response_action =
             (Printf.sprintf "HTTP/1.1 %d X\r\nContent-Length: %d\r\n\r\n%s"
                status (String.length text) text)
         in
-        let rec loop total =
-          match Body_api.read_piece body buf with
-          | Ok 0 ->
-              write 200 (Printf.sprintf "path=%s len=%d\n" path total);
-              `Reusable
-          | Ok n -> loop (total + n)
-          | Error `Too_large ->
-              write 413 "";
-              `Close
-          | Error `Malformed ->
-              write 400 "";
-              `Close
-          | Error `Incomplete -> `Close
-        in
-        loop 0)
+        let reuse = starts_with "/streamreuse" path in
+        if starts_with "/streampieceread" path then (
+          (* a piece, then the whole body: not kept, so [`Incomplete] *)
+          ignore (Body_api.read_piece body buf);
+          (match Body_api.read body with
+          | Error `Incomplete -> write 200 ("path=" ^ path ^ " incomplete\n")
+          | Ok s ->
+              write 200
+                (Printf.sprintf "path=%s len=%d\n" path (String.length s))
+          | Error (`Too_large | `Malformed) -> write 500 "");
+          `Close)
+        else
+          let rec loop total =
+            match Body_api.read_piece body buf with
+            | Ok 0 ->
+                write 200 (Printf.sprintf "path=%s len=%d\n" path total);
+                `Reusable
+            | Ok n -> loop (total + n)
+            | Error _ when reuse ->
+                (* a handler that would go on after a broken body *)
+                write 200 ("path=" ^ path ^ " error\n");
+                `Reusable
+            | Error `Too_large ->
+                write 413 "";
+                `Close
+            | Error `Malformed ->
+                write 400 "";
+                `Close
+            | Error `Incomplete -> `Close
+          in
+          loop 0)
 
 (* An upgrade that echoes the first 5 bytes after the 101. *)
 let expert_handler () : Ws_http.response_action =
@@ -981,6 +997,46 @@ let test_streamed_malformed env () =
 
 (* Each piece is due within body_timeout (0.6 s): a body that stops ends the
    connection without a response; one that keeps coming is relayed whole. *)
+(* After a malformed or incomplete body the connection is never reused, even
+   when the handler would go on: nothing after the broken body is read as a
+   request. *)
+let test_streamed_not_reused env () =
+  check outcome "malformed"
+    { statuses = [ 200 ]; paths = [ "/streamreuse error" ]; ended = true }
+    (exchange env ~port:on_streamed
+       (stream_post ~path:"/streamreuse" [ chunked ] "5\r\nxxxxxyy\r\n0\r\n\r\n"
+       ^ next));
+  let o =
+    Eio.Switch.run @@ fun sw ->
+    let flow =
+      Eio.Net.connect ~sw env.net
+        (`Tcp (Eio.Net.Ipaddr.V4.loopback, env.streamed_port))
+    in
+    Eio.Flow.copy_string
+      (stream_post ~path:"/streamreuse" [ length 10 ] "ab")
+      flow;
+    (* past body_timeout (0.6 s): the piece is [`Incomplete] *)
+    Eio.Time.sleep env.clock 1.0;
+    (try Eio.Flow.copy_string ("cdefghij" ^ next) flow with Eio.Io _ -> ());
+    read_all env flow ~quiet:1.0
+  in
+  check
+    Alcotest.(list string)
+    "incomplete, then the rest and a request" [ "/streamreuse error" ] o.paths
+
+(* Pieces given are not kept: a whole read after one is [`Incomplete]. *)
+let test_streamed_piece_then_read env () =
+  check outcome "a piece, then read"
+    {
+      statuses = [ 200 ];
+      paths = [ "/streampieceread incomplete" ];
+      ended = true;
+    }
+    (exchange env ~port:on_streamed
+       (stream_post ~path:"/streampieceread"
+          [ length 3000 ]
+          (String.make 3000 'x')))
+
 let test_streamed_timeout env () =
   let o, dt =
     elapsed env (fun () ->
@@ -1341,6 +1397,8 @@ let () =
           case "bound" test_streamed_bound;
           case "malformed" test_streamed_malformed;
           case "piece timeout" test_streamed_timeout;
+          case "not reused after an error" test_streamed_not_reused;
+          case "a piece, then read" test_streamed_piece_then_read;
           case "upgrade with an unread body" test_expert_unread_body;
         ] );
       ( "pool",

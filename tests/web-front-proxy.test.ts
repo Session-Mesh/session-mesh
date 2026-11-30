@@ -232,6 +232,15 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       assert.ok(!b.connections[0]!.data.toString('latin1').includes('\r\n0\r\n\r\n'));
     });
 
+    await t.test('a malformed body on /ws or /static: 400 before any handler, as aiohttp', {timeout: 10_000}, async () => {
+      // the front's own routes read their body before the handler (buffered), as aiohttp's parser does
+      for (const target of ['/static', '/static/app.js', '/ws/x']) {
+        const {data, closed} = await exchange(port, auth(`GET ${target} HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${Buffer.alloc(16, 7).toString('base64')}\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nhello\r\n0\r\n\r\n`), {quiet: 1000});
+        assert.equal(parseResponse(data).status, 400, target);
+        assert.equal(closed, true, target);
+      }
+    });
+
     await t.test('Expect: 100-continue is answered before the body is read', {timeout: 10_000}, async () => {
       fresh();
       b.script = (socket, head, received) => {
@@ -429,6 +438,46 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       await sleep(300);
       assert.equal(await accepts(port), true);
       assert.equal(front!.child.exitCode, null);
+    });
+
+    await t.test('a flood of connections that prove nothing keeps neither an owner\'s connection nor a new one out', {timeout: 60_000}, async t => {
+      // A descriptor limit of 256 gives 64 places, 16 of them reserved to connections that proved the owner.
+      const prlimit = ['/usr/bin/prlimit', '/bin/prlimit'].find(p => fs.existsSync(p));
+      if (!prlimit) { t.skip('no prlimit'); return; }
+      const smallPort = await freePort();
+      const small = await startFront({...env, MESH_PORT: String(smallPort)}, smallPort, '127.0.0.1', [prlimit, '--nofile=256:256', '--']);
+      const sockets: net.Socket[] = [];
+      try {
+        // the owner's connection, kept alive (no backend on this port: 502, keep-alive)
+        const owner = net.connect({host: '127.0.0.1', port: smallPort});
+        sockets.push(owner);
+        owner.on('error', () => {});
+        let ownerData = '';
+        owner.on('data', c => { ownerData += c; });
+        await new Promise(resolve => owner.once('connect', resolve));
+        const ask = auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n');
+        owner.write(ask);
+        for (let i = 0; i < 100 && !ownerData.includes('502: Bad Gateway'); i++) await sleep(10);
+        assert.match(ownerData, /^HTTP\/1.1 502/);
+        // 200 connections that send nothing: about three times the places
+        for (let i = 0; i < 200; i += 1) {
+          const s = net.connect({host: '127.0.0.1', port: smallPort});
+          s.on('error', () => {});
+          s.on('data', () => {});
+          sockets.push(s);
+          await new Promise(resolve => s.once('connect', resolve));
+        }
+        await sleep(300);
+        ownerData = '';
+        owner.write(ask);
+        for (let i = 0; i < 200 && !ownerData.includes('502: Bad Gateway'); i++) await sleep(10);
+        assert.match(ownerData, /^HTTP\/1.1 502/, 'the owner\'s connection was kept');
+        const {data} = await exchange(smallPort, auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n'), {quiet: 3000});
+        assert.equal(parseResponse(data).status, 502, 'a new connection is served');
+      } finally {
+        for (const s of sockets) s.destroy();
+        await small.stop();
+      }
     });
   } finally {
     await front?.stop();

@@ -29,9 +29,11 @@ export function accepts(port: number, host = '127.0.0.1'): Promise<boolean> {
 export type Front = {child: ChildProcess; output: () => string; stop: () => Promise<void>};
 
 /** mesh-web with `env` (MESH_PORT and the runtime directory set by the caller), once it accepts on `port`. */
-export async function startFront(env: NodeJS.ProcessEnv, port: number, host = '127.0.0.1'): Promise<Front> {
+export async function startFront(env: NodeJS.ProcessEnv, port: number, host = '127.0.0.1', wrap: string[] = []): Promise<Front> {
   let output = '';
-  const child = spawn(MESH_WEB, [path.join(REPO, 'static')], {env, stdio: ['ignore', 'pipe', 'pipe']});
+  // [wrap]: a command that runs mesh-web (prlimit, to give it a small descriptor limit)
+  const [command, ...args] = [...wrap, MESH_WEB, path.join(REPO, 'static')];
+  const child = spawn(command!, args, {env, stdio: ['ignore', 'pipe', 'pipe']});
   child.stdout!.on('data', chunk => { output += chunk; });
   child.stderr!.on('data', chunk => { output += chunk; });
   const stop = async (): Promise<void> => {
@@ -162,7 +164,10 @@ const frame = (kind: string, payload: string): Buffer => {
 
 /** A PTY host that answers `list` with `listing()`, accepts every `attach` (and then holds the
  * connection, sending nothing), and refuses every other request. */
-export function fakePtyHost(socketPath: string, listing: () => unknown[]): Promise<net.Server> {
+/** Options read at each attach: [beforeAttach] runs before the reply, [down] frames follow it. */
+export type HostOptions = {beforeAttach?: () => Promise<void>; down?: [string, string][]};
+
+export function fakePtyHost(socketPath: string, listing: () => unknown[], options: HostOptions = {}): Promise<net.Server> {
   const server = net.createServer(socket => {
     socket.on('error', () => undefined);
     let pending = Buffer.alloc(0);
@@ -175,7 +180,14 @@ export function fakePtyHost(socketPath: string, listing: () => unknown[]): Promi
         pending = pending.subarray(5 + body.length);
         let request: Record<string, unknown> = {};
         try { request = JSON.parse(body.toString('utf8')); } catch { /* refused below */ }
-        if (request.op === 'attach') { attached = true; socket.write(frame('C', JSON.stringify({ok: true}))); return; }
+        if (request.op === 'attach') {
+          attached = true;
+          void (options.beforeAttach ?? (async () => {}))().then(() => {
+            socket.write(frame('C', JSON.stringify({ok: true})));
+            for (const [kind, payload] of options.down ?? []) socket.write(frame(kind, payload));
+          });
+          return;
+        }
         socket.end(frame('C', JSON.stringify(request.op === 'list' ? listing() : {ok: false, error: 'unsupported'})));
       }
     });
