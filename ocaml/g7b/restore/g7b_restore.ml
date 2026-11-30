@@ -356,7 +356,8 @@ module Make (E : ENV) = struct
             match created with
             | Error refusal -> Ok refusal
             | Ok new_ -> (
-                match complete_restored name entry new_ ~resumable reason with
+                (* the session exists and the offer is not settled: held whatever the failure *)
+                match guard (fun () -> complete_restored name entry new_ ~resumable reason) with
                 | Ok r -> Ok r
                 | Error e ->
                     hold_offer st name entry.%{"created"};

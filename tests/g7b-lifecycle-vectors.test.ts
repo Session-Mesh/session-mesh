@@ -341,6 +341,9 @@ function restoreCases(): Case[] {
       board_remove: [{raise: 'board_storage'}, {raise: 'crash'}]}});
   bases.push({name: 'discard/board-oserror', fn: 'discard', args: {body: JSON.stringify({names: ['w']})}, host: [],
     stubs: {lost_entry: [{ok: entry()}], drop_lost: [{ok: null}], board_remove: [{raise: 'oserror'}]}});
+  // the session exists but its completion raised (an unreadable listing): the offer is held, no second shell
+  steps('steps/held-after-crash', [[{names: ['w']}, 0], [{names: ['w']}, 1]],
+    {lost_entry: [{ok: entry()}, {ok: entry()}], new_session: [{ok: 'w'}, {ok: 'w'}]}, [{reply: [null]}, listed(live())]);
   return [...bases.flatMap((b) => mutations(b, r, 10)), ...sized];
 }
 
