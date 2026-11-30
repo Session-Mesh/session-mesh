@@ -120,7 +120,7 @@ When it finishes, it prints:
   token    : cat ~/.config/session-mesh/token
   logs     : journalctl --user -u session-mesh -f
   uninstall: ~/.local/share/session-mesh/current/install.sh --uninstall
-  release  : v0.1.0 (upgrade: .../current/install.sh --upgrade; back: .../current/install.sh --rollback)
+  release  : v0.2.0 (upgrade: .../current/install.sh --upgrade; back: .../current/install.sh --rollback)
 ```
 
 On macOS the block also gives the runtime directory and the command that restarts the web server,

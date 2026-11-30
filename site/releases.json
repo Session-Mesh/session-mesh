@@ -2,6 +2,58 @@
   "about": "Releases shown in the History tab of index.html, newest first. Edit this file, then run node site/tools/changelog-to-history.mjs. See site/README.md, section History: the releases.",
   "releases": [
     {
+      "version": "v0.2.0",
+      "title": "account profiles",
+      "changelog_heading": "0.2.0",
+      "summary": "Account profiles for Claude Code, Codex, OpenCode and Pi, with the account chosen at creation and switchable in the same conversation, and a read-only Projects view.",
+      "highlights": [
+        {
+          "text": "Declare account profiles in settings for Claude Code, Codex, OpenCode and Pi; each one is signed in separately in the agent's own command line.",
+          "sources": [
+            { "file": "CHANGELOG.md", "lead": "Register account aliases from settings." },
+            { "file": "CHANGELOG.md", "lead": "Accounts and confirmations settings." }
+          ]
+        },
+        {
+          "text": "Pick the account when you create a session; its badge is shown on the session, and sessions under different accounts run at the same time.",
+          "sources": [
+            { "file": "CHANGELOG.md", "lead": "Account aliases: a session can run Claude or Codex under another account." },
+            { "file": "CHANGELOG.md", "lead": "Selected account profiles apply to new Claude, Codex, OpenCode and Pi sessions." }
+          ]
+        },
+        {
+          "text": "Switch a session to another account of the same agent from its terminal header, after a confirmation: the conversation continues in the same terminal, for Claude Code, Codex and Pi.",
+          "sources": [
+            { "file": "CHANGELOG.md", "lead": "Change a live session's account from its terminal header." },
+            { "file": "CHANGELOG.md", "lead": "An account switch or an approved restart keeps the session's terminal." },
+            { "file": "docs/features.md", "heading": "Changing a live session's account" }
+          ]
+        },
+        {
+          "text": "OpenCode sessions start under a named profile too, and on Linux continue their conversation under another profile in the same terminal.",
+          "sources": [
+            { "file": "CHANGELOG.md", "lead": "Switch OpenCode accounts from the session header on Linux." },
+            { "file": "CHANGELOG.md", "lead": "Selected account profiles apply to new Claude, Codex, OpenCode and Pi sessions." }
+          ]
+        },
+        {
+          "text": "`mesh-profile migrate` converts the account aliases of an earlier install into profiles without copying credentials or conversations and without restarting terminals.",
+          "sources": [
+            { "file": "CHANGELOG.md", "lead": "Migrate account aliases to backend profiles." },
+            { "file": "docs/operations.md", "heading": "Moving aliases to backend profiles" }
+          ]
+        },
+        {
+          "requires": "projects",
+          "text": "A read-only Projects view of the project tracker: products, projects, a task sheet, and a form to answer an agent's question.",
+          "sources": [
+            { "file": "CHANGELOG.md", "lead": "A new Projects view over the project tracker." },
+            { "file": "CHANGELOG.md", "lead": "The owner answers an agent's question from the task sheet." }
+          ]
+        }
+      ]
+    },
+    {
       "version": "v0.1.2",
       "title": "patch release",
       "changelog_heading": "0.1.2",
