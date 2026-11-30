@@ -1970,6 +1970,21 @@ reactivating legacy aliases; an uncertain publication needs inspection, not a bl
 [native migration contract](backend-account-profiles.md#explicit-migration-and-account-source-selection)
 for source selection, recovery limits and deliberate rollback.
 
+Known limitations of this release:
+
+- **A session started before the migration is not resumed.** A session that runs under a named alias
+  and was started before `mesh-profile migrate` is bound to the legacy alias, not to a profile
+  revision. Once the registry exists, resuming or restoring it is refused with HTTP 409 ("Account
+  profile context changed; resume refused"). Start a new session under the migrated profile. Sessions
+  under the default account are not affected.
+- **`mesh-profile migrate` can stay blocked after a hard kill.** If the server is killed hard while it
+  writes a legacy account switch, `.backend-profiles.legacy-switch` stays in the
+  configuration directory and `mesh-profile migrate` answers `migration-busy` until it is removed.
+  Nothing is lost: the migration changes neither `accounts.json` nor the agent folders. Follow
+  [Inspecting an interrupted legacy account switch](#inspecting-an-interrupted-legacy-account-switch)
+  (inspect the session and both account stores, stop the web server, back up the marker, remove it,
+  start the server), then run `mesh-profile migrate` again. Do not remove `.backend-profiles.lock`.
+
 ### Logging in once per account
 
 Mesh does not handle logins. Log in once per alias, in any terminal on the runner (a Mesh shell
@@ -2025,8 +2040,14 @@ resumes it under the other account in the same session and terminal. When the co
 example the other account already holds a different copy of that conversation), the conversation
 resumes under its own account, in the same terminal too, and the request records why. Codex
 resumes a conversation from its copied rollout alone, and Claude from its copied
-transcript alone (tried with codex-cli 0.170.0 and Claude Code 2.1.330 on throwaway accounts);
-`session.accounts` still reports `switch_qualified: false`.
+transcript alone (tried with codex-cli 0.170.0 and Claude Code 2.1.330 on throwaway accounts).
+`session.accounts` reports `switch_qualified` for the calling session: `true` when Mesh can move
+that session to another account in place, `false` otherwise. It is `true` only when a backend
+profile registry exists, the session's account is unset, the default account, or a named profile
+with a recorded context revision, the PTY host offers the relaunch capabilities, and the agent
+and platform are supported: Claude Code and Codex on Linux and macOS; Pi with a named profile on
+Linux and macOS; OpenCode with a named profile on Linux. A named alias that was never migrated to
+a backend profile reports `false`.
 
 **Same terminal.** A switch, and a restart an agent requests, stop only the agent: the session
 keeps its name, its shell, its terminal output and every open tab or pane. The PTY host sends

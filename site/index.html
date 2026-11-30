@@ -33,7 +33,7 @@
     </nav>
     <div class="tabs js-only" role="tablist" aria-label="Sidebar">
       <button id="tab-live" class="cur" type="button" role="tab" aria-selected="true" aria-controls="list"><span class="dot unread" aria-hidden="true"></span>Live <span class="n" data-session-count>8</span></button>
-      <button id="tab-hist" type="button" role="tab" aria-selected="false" aria-controls="hlist" tabindex="-1">History <span class="n">3</span></button>
+      <button id="tab-hist" type="button" role="tab" aria-selected="false" aria-controls="hlist" tabindex="-1">History <span class="n">4</span></button>
     </div>
     <label class="sr-only" for="filter" id="filter-label">Filter the sessions</label>
     <input id="filter" class="filter js-only" type="search" placeholder="Filter…" autocomplete="off" spellcheck="false">
@@ -82,8 +82,11 @@
     <nav id="hlist" class="list js-only" aria-label="History" hidden>
       <p class="hlist-intro">In session-mesh this tab lists your past conversations; on this page it lists the releases.</p>
       <!-- history-sidebar:begin -->
-      <p class="group"><span>Releases</span><span class="count">3</span></p>
+      <p class="group"><span>Releases</span><span class="count">4</span></p>
       <ul class="items">
+        <li><a class="item hitem" href="#history/v0.2.0" data-hist="v0.2.0">
+          <span class="top"><span class="dot hist" aria-hidden="true"></span><span class="name">v0.2.0 — account profiles</span></span>
+          <span class="last">Account profiles for Claude Code, Codex, OpenCode and Pi, with the account chosen at creation and switchable in the same conversation, and a read-only Projects view.</span></a></li>
         <li><a class="item hitem" href="#history/v0.1.2" data-hist="v0.1.2">
           <span class="top"><span class="dot hist" aria-hidden="true"></span><span class="name">v0.1.2 — patch release</span></span>
           <span class="last">Fixes for the phone keyboard, terminal replay, and project updates.</span></a></li>
@@ -519,6 +522,7 @@ bash install.sh</code></pre>
         <p class="doc-h1">Releases</p>
         <ul class="doc-list doc-toc">
 <!-- history-toc:begin -->
+          <li><a href="#history/v0.2.0">v0.2.0 — account profiles</a></li>
           <li><a href="#history/v0.1.2">v0.1.2 — patch release</a></li>
           <li><a href="#history/v0.1.1">v0.1.1 — patch release</a></li>
           <li><a href="#history/v0.1.0">v0.1.0 — first public release</a></li><!-- history-toc:end -->
@@ -530,6 +534,23 @@ bash install.sh</code></pre>
   </figure>
   <div class="hist-version">
 <!-- history-entries:begin -->
+    <article class="hentry" id="history/v0.2.0" data-slug="v0.2.0" aria-labelledby="ht-v0.2.0">
+      <p class="hmeta"><span class="tag">release</span></p>
+      <h3 class="htitle" id="ht-v0.2.0">v0.2.0 — account profiles</h3>
+      <div class="hbody">
+        <p>Account profiles for Claude Code, Codex, OpenCode and Pi, with the account chosen at creation and switchable in the same conversation, and a read-only Projects view.</p>
+        <ul class="highlights">
+          <li>Declare account profiles in settings for Claude Code, Codex, OpenCode and Pi; each one is signed in separately in the agent's own command line.</li>
+          <li>Pick the account when you create a session; its badge is shown on the session, and sessions under different accounts run at the same time.</li>
+          <li>Switch a session to another account of the same agent from its terminal header, after a confirmation: the conversation continues in the same terminal, for Claude Code, Codex and Pi.</li>
+          <li>OpenCode sessions start under a named profile too, and on Linux continue their conversation under another profile in the same terminal.</li>
+          <li><code>mesh-profile migrate</code> converts the account aliases of an earlier install into profiles without copying credentials or conversations and without restarting terminals.</li>
+          <li data-requires="projects">A read-only Projects view of the project tracker: products, projects, a task sheet, and a form to answer an agent's question.</li>
+        </ul>
+        <p><a class="gh-changelog" href="https://github.com/Session-Mesh/session-mesh/blob/main/CHANGELOG.md">Full changelog on GitHub</a></p>
+      </div>
+      <p class="hnav js-only"><a class="hnav-prev" href="#history"><span aria-hidden="true">←</span> All releases</a></p>
+    </article>
     <article class="hentry" id="history/v0.1.2" data-slug="v0.1.2" aria-labelledby="ht-v0.1.2">
       <p class="hmeta"><span class="tag">release</span></p>
       <h3 class="htitle" id="ht-v0.1.2">v0.1.2 — patch release</h3>
