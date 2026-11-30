@@ -51,6 +51,7 @@ module type ENV = sig
   val transfer_mail : json -> json -> json -> mail G7b_error.r
   val mail_retention_ended : json -> bool
   val board_transfer : string -> json -> string -> json -> unit G7b_error.r
+  val board_store_ready : string -> json -> bool G7b_error.r
   val board_remove : string -> json -> unit G7b_error.r
   val purge_board : string -> unit
   val organize_view_folders : json -> json G7b_error.r
@@ -113,6 +114,10 @@ let result code phase error more : json =
     ([ ("ok", `Bool false); ("code", `String code); ("phase", `String phase); ("error", `String error) ] @ more)
 
 let fail_json error : json = `Assoc [ ("ok", `Bool false); ("error", `String error) ]
+
+let board_store_refusal =
+  "Whiteboard storage unavailable: nothing was restored and the offer is kept. Try again once the whiteboard storage \
+   works"
 
 module Make (E : ENV) = struct
   let ( .%{} ) j k = G7b_py.item j k
@@ -277,7 +282,10 @@ module Make (E : ENV) = struct
         else Ok (not_relaunched_line agent reason)
       in
       let kind = if resumable then Some (agent_type agent) else None in
-      E.new_session
+      let* ready = E.board_store_ready name entry.%{"created"} in
+      if not ready then Ok None
+      else
+      Result.map Option.some @@ E.new_session
         {
           (G7b_launch.start ~base:name ~cwd:(G7b_py.to_str entry.%{"cwd"})) with
           command;
@@ -301,7 +309,8 @@ module Make (E : ENV) = struct
         if resumable then running := sid () :: !running;
         Error e
     | Error e -> Error e
-    | Ok new_ ->
+    | Ok None -> Ok (Error (fail_json board_store_refusal))
+    | Ok (Some new_) ->
         if resumable then running := sid () :: !running;
         Ok (Ok new_)
 
