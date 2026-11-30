@@ -23,7 +23,13 @@ exception Shape
 val equal : json -> json -> bool
 (** Python's [==] on decoded JSON: numbers compare by value ([1 == 1.0]), a
     boolean is the integer 0 or 1 ([True == 1]), objects ignore the order of
-    their keys, and values of different kinds are different. *)
+    their keys, and values of different kinds are different. An integer and a
+    float are compared by their exact values, never after rounding the integer
+    to a double. *)
+
+val compare_numbers : json -> json -> approx:float * float -> int
+(** The order of two numbers: [approx] holds their double values; when those
+    tie, the exact values decide (two distinct large integers are not equal). *)
 
 val is_one : json -> bool
 (** [equal v (`Int 1)]: the test of [schema_version != 1]. *)
