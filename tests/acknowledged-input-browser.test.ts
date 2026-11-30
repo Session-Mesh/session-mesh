@@ -406,8 +406,8 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.context().close();
   });
 
-  for (const phone of [false, true]) test(`closed session's acknowledged draft record is forgotten by itself (${phone ? 'phone' : 'desktop'})`, async () => {
-    const suffix = phone ? 'phone' : 'desktop';
+  for (const [phone, former] of [[false, false], [true, false], [false, true]]) test(`closed session's acknowledged draft record is forgotten by itself (${phone ? 'phone' : 'desktop'}${former ? ', record of a former actor' : ''})`, async () => {
+    const suffix = (phone ? 'phone' : 'desktop') + (former ? '-former' : '');
     const old = `dirty-old-${suffix}`, current = `dirty-current-${suffix}`;
     await mesh.newShell(old);
     await mesh.newShell(current);
@@ -438,6 +438,14 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       assert.equal(await page.evaluate(() => reloadHolds().some(h => h.kind === 'input-draft')), true,
         'the live session keeps its draft record, in memory only');
       assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
+      // A former actor's record is kept under a key ending in its actor id (as after its retained
+      // socket closed). Synthetic: the record is re-keyed in place, the actor itself is unchanged.
+      if (former) await page.evaluate(name => {
+        const pane = active as any, key = [...pane.inputAcks.keys()].find((k: string) => k.startsWith(name + '\0'))!;
+        const entry = pane.inputAcks.get(key), lease = pane.inputLeases.get(key);
+        pane.inputAcks.delete(key); pane.inputLeases.delete(key);
+        pane.inputAcks.set(`${key}\0former-actor`, entry); pane.inputLeases.set(`${key}\0former-actor`, lease);
+      }, old);
       assert.deepEqual(await request(mesh.socketPath, {op: 'kill_if', name: old, created: entry.created}), {ok: true});
       await waitFor('old session gone', 10000, async () => !(await request(mesh.socketPath, {op: 'list'}) as {name:string}[]).some(row => row.name === old));
       // The session is gone: its browser record is forgotten by itself, with no card to click.
