@@ -53,24 +53,33 @@ let db_state_seq = 1_000_000_000
 (* ---- text pieces *)
 
 let pieces text =
-  let text = ref (strip text) in
+  let s = strip text in
+  let n = String.length s in
   let out = ref [] in
+  let skip_space from =
+    let rec go i =
+      if i >= n then n
+      else
+        let d = String.get_utf_8_uchar s i in
+        if is_space (Uchar.to_int (Uchar.utf_decode_uchar d)) then
+          go (i + Uchar.utf_decode_length d)
+        else i
+    in
+    go from
+  in
+  (* the byte offsets of the first db_piece + 1 code points of the rest: only
+     what the next piece needs is scanned, so the work is linear in the text *)
+  let offs = Array.make (db_piece + 2) 0 in
+  let pos = ref 0 in
   let continue = ref true in
   while !continue do
-    let s = !text in
-    let n = String.length s in
-    (* code point boundaries *)
-    let offs =
-      let l = ref [] in
-      let i = ref 0 in
-      while !i < n do
-        l := !i :: !l;
-        i := !i + Uchar.utf_decode_length (String.get_utf_8_uchar s !i)
-      done;
-      Array.of_list (List.rev (n :: !l))
-    in
-    let cps = Array.length offs - 1 in
-    if cps > db_piece then (
+    let cps = ref 0 and i = ref !pos in
+    while !i < n && !cps <= db_piece do
+      offs.(!cps) <- !i;
+      incr cps;
+      i := !i + Uchar.utf_decode_length (String.get_utf_8_uchar s !i)
+    done;
+    if !cps > db_piece then (
       let cut = ref (-1) in
       let j = ref (db_piece - 1) in
       while !cut < 0 && !j >= db_piece / 2 do
@@ -79,27 +88,17 @@ let pieces text =
         decr j
       done;
       let cut = if !cut > 0 then !cut else db_piece in
-      out := String.sub s 0 offs.(cut) :: !out;
-      text := lstrip (String.sub s offs.(cut) (n - offs.(cut))))
+      out := String.sub s !pos (offs.(cut) - !pos) :: !out;
+      pos := skip_space offs.(cut))
     else (
-      if s <> "" then out := s :: !out;
+      if !pos < n then out := String.sub s !pos (n - !pos) :: !out;
       continue := false)
   done;
   List.rev !out
 
 let searchable q =
   (* re.findall(r"\w+", q) *)
-  let is_word_cp cp =
-    cp = 0x5F
-    || (cp >= 0x30 && cp <= 0x39)
-    || (cp >= 0x41 && cp <= 0x5A)
-    || (cp >= 0x61 && cp <= 0x7A)
-    || cp >= 0xAA
-       && (not (Py.is_space cp))
-       && cp <> 0xD7 && cp <> 0xF7 && cp >= 0xC0
-       && (not (cp >= 0x2000 && cp <= 0x206F))
-       && not (cp >= 0x3000 && cp <= 0x303F)
-  in
+  let is_word_cp = Mesh_history_word.is_word in
   let terms = ref [] and cur = ref 0 in
   let n = String.length q in
   let i = ref 0 in

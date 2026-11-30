@@ -3,18 +3,18 @@
 
 // Differential tests of the OCaml History libraries (ocaml/history) against history.py and history_db.py:
 // the same transcripts and the same questions go to both, under a confined temporary HOME, and the answers
-// must be equal. The probe (ocaml/history/test/history_probe.ml) is built by `dune build history`; the
-// tests are skipped without it unless MESH_REQUIRE_NATIVE_HISTORY=1 (then a missing probe fails).
+// must be equal. The probe (ocaml/history/test/history_probe.ml) is listed in tests/native-probes.txt: the CI
+// builds it, and a missing probe fails the tests (they are never skipped).
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {afterEach, beforeEach, describe, test} from 'node:test';
+import {nativeProbe} from './native-probe.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const PROBE = process.env.MESH_HISTORY_PROBE || path.join(REPO, 'ocaml', '_build', 'default', 'history', 'test', 'history_probe.exe');
-const skip = !fs.existsSync(PROBE) && !process.env.MESH_REQUIRE_NATIVE_HISTORY ? 'history_probe is not built' : false;
+const PROBE = nativeProbe('MESH_HISTORY_PROBE');
 
 const SID = '0a1b2c3d-1111-2222-3333-444455556666';
 const SID2 = '0a1b2c3d-1111-2222-3333-444455557777';
@@ -48,12 +48,12 @@ function confined(home: string, cache = path.join(home, 'cache')): NodeJS.Proces
 function python(home: string, code: string, input = '', cache?: string): any {
   const script = `import sys, json, os, time; sys.path.insert(0, ${JSON.stringify(REPO)})\nimport history, history_db\n${code}`;
   const out = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', script],
-    {cwd: REPO, env: confined(home, cache), encoding: 'utf8', input, timeout: 120000});
+    {cwd: REPO, env: confined(home, cache), encoding: 'utf8', input, timeout: 120000, maxBuffer: 1 << 28});
   return JSON.parse(out.trim().split('\n').pop()!);
 }
 
 function probe(home: string, args: string[], input: unknown = null, cache?: string): any {
-  const out = execFileSync(PROBE, args, {env: confined(home, cache), encoding: 'utf8', input: JSON.stringify(input), timeout: 120000});
+  const out = execFileSync(PROBE, args, {env: confined(home, cache), encoding: 'utf8', input: JSON.stringify(input), timeout: 120000, maxBuffer: 1 << 28});
   return JSON.parse(out.trim().split('\n').pop()!);
 }
 
@@ -162,7 +162,7 @@ function scanBoth(): {py: any; ml: any} {
   return {py: normalize(py, roots.py), ml: normalize(ml, roots.ml)};
 }
 
-describe('history: OCaml against Python', {skip}, () => {
+describe('history: OCaml against Python', () => {
   test('a scan of every agent lists the same sessions, details included', () => {
     build(roots.py);
     build(roots.ml);
@@ -275,11 +275,88 @@ print(json.dumps({"result": r, "items": items}))`;
     }
   });
 
+  test('a cache whose totals Python stored as floats is read back, and a cache under missing parents is created', () => {
+    const home = roots.py;
+    const at = (...p: string[]): string => path.join(home, ...p);
+    const file = at('.claude', 'projects', '-x', `${SID}.jsonl`);
+    const rows = claudeLines(at('work'));
+    rows[1] = {type: 'assistant', timestamp: '2026-10-01T10:00:05Z', message: {id: 'f1', model: 'claude-x', content: [{type: 'text', text: 'hi'}], usage: {input_tokens: 3.0, output_tokens: 4.0}}};
+    // 3.0 is written as 3 by JSON.stringify: write the float by hand
+    put(file, jl(rows).replace('"input_tokens":3,', '"input_tokens":3.0,'));
+    const pyCache = path.join(home, 'a', 'b', 'cache-py');
+    const mlCache = path.join(home, 'c', 'd', 'cache-ml');
+    const code = 'history.refresh()\nitems, gone, full = history.listing()\nprint(json.dumps(items))';
+    python(home, code, '', pyCache);
+    assert.ok(fs.existsSync(path.join(pyCache, 'history.json')), 'Python creates the missing parents');
+    fs.mkdirSync(mlCache, {recursive: true});
+    fs.copyFileSync(path.join(pyCache, 'history.json'), path.join(mlCache, 'history.json'));
+    assert.match(fs.readFileSync(path.join(pyCache, 'history.json'), 'utf8'), /"tin": 7\.0/, 'Python stores the total as a float');
+    // the transcript grows: both resume from the cached offset and totals
+    const later = new Date(T0.getTime() + 60000);
+    fs.appendFileSync(file, jl([{type: 'assistant', timestamp: '2026-10-01T10:03:00Z', message: {id: 'f2', content: 'more', usage: {input_tokens: 5, output_tokens: 1}}}]));
+    fs.utimesSync(file, later, later);
+    const expected = normalize(python(home, code, '', pyCache), home);
+    const got = normalize(probe(home, ['scan'], null, mlCache).items, home);
+    assert.deepEqual(got, expected);
+    assert.equal(expected[0].tin, 12);
+    // a cache directory under parents that do not exist yet is created, private
+    const nested = path.join(home, 'x', 'y', 'z', 'cache');
+    probe(home, ['scan'], null, nested);
+    assert.ok(fs.existsSync(path.join(nested, 'history.json')));
+    assert.equal(fs.statSync(nested).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(path.join(nested, 'history.json')).mode & 0o777, 0o600);
+  });
+
+  test('delete leaves a regular file or a link standing where a Claude session folder would be', () => {
+    build(roots.py);
+    build(roots.ml);
+    const old = new Date(Date.now() - 3600_000);
+    for (const home of [roots.py, roots.ml]) {
+      const at = (...p: string[]): string => path.join(home, ...p);
+      fs.utimesSync(at('.claude', 'projects', '-x', `${SID}.jsonl`), old, old);
+      fs.rmSync(at('.claude', 'projects', '-x', SID), {recursive: true});
+      fs.writeFileSync(at('.claude', 'projects', '-x', SID), 'a file, not a folder');
+      fs.mkdirSync(at('.claude', 'file-history'), {recursive: true});
+      fs.writeFileSync(at('.claude', 'file-history', SID), 'a file');
+      fs.mkdirSync(at('keep'), {recursive: true});
+      fs.mkdirSync(at('.claude', 'session-env'), {recursive: true});
+      fs.symlinkSync(at('keep'), at('.claude', 'session-env', SID));
+    }
+    const code = `history.refresh()
+history.delete("claude", ${JSON.stringify(SID)})
+print(1)`;
+    python(roots.py, code);
+    probe(roots.ml, ['delete', 'claude', SID]);
+    for (const home of [roots.py, roots.ml]) {
+      const at = (...p: string[]): string => path.join(home, ...p);
+      assert.ok(!fs.existsSync(at('.claude', 'projects', '-x', `${SID}.jsonl`)));
+      assert.equal(fs.readFileSync(at('.claude', 'projects', '-x', SID), 'utf8'), 'a file, not a folder');
+      assert.equal(fs.readFileSync(at('.claude', 'file-history', SID), 'utf8'), 'a file');
+      assert.ok(fs.lstatSync(at('.claude', 'session-env', SID)).isSymbolicLink());
+      assert.ok(fs.existsSync(at('keep')));
+    }
+  });
+
+  test('a Copilot workspace.yaml that is not UTF-8 gives no title, as in Python', () => {
+    for (const home of [roots.py, roots.ml]) {
+      const at = (...p: string[]): string => path.join(home, ...p);
+      put(at('.copilot', 'session-state', COPILOT, 'events.jsonl'), jl([
+        {id: 'e0', type: 'session.start', timestamp: '2026-10-01T07:00:00Z', data: {sessionId: COPILOT, startTime: '2026-10-01T07:00:00Z', context: {cwd: at('work')}}},
+        {id: 'e2', type: 'user.message', timestamp: '2026-10-01T07:00:02Z', data: {content: 'cop prompt'}},
+      ]));
+      fs.writeFileSync(at('.copilot', 'session-state', COPILOT, 'workspace.yaml'), Buffer.concat([Buffer.from('name: Caf'), Buffer.from([0xe9, 0xff]), Buffer.from('\n')]));
+    }
+    const {py, ml} = scanBoth();
+    assert.equal(py.items.length, 1);
+    assert.equal(py.items[0].title, '');
+    assert.deepEqual(ml, py);
+  });
+
   test('timestamps, clipping, pieces, searchable terms and line splitting agree on a corpus', () => {
     const stamps = ['2026-10-01T10:00:00Z', '2026-10-01T10:00:00.123456Z', '2026-10-01T10:00:00.1234567891+02:00', '2026-10-01 10:00:00', '2026-10-01',
       '2026-10-01T10:00', '2026-10-01T10', '20261001T100000Z', '20261001', '2026-10-01T10:00:00-05:30', '2026-10-01T10:00:00+05:30:15', '2026-02-30T00:00:00Z',
       '2026-13-01', '2026-10-01T25:00:00Z', 'nope', '', '2026-10-01T10:00:00Zjunk', '1970-01-01T00:00:00Z', '0001-01-01T00:00:00Z', '9999-12-31T23:59:59.999999Z',
-      '2026-10-01T10:00:00,5Z', '2026-10-01X10:00:00Z', '2026-10-01T10:00:00+0200', '2026-10-01T10:00:00+02', '2024-02-29T12:00:00Z', '2026-10-01T10:00:60Z'];
+      '2026-10-01T10:00:00,5Z', '2026-10-01T10:00:00+00:00:01.5', '2026-10-01T10:00:00-05:30:15.25', '2026-10-01T10:00:00+00:00:00.000001', '2026-10-01T10:00:00+00:00:01.1234567', '2026-10-01X10:00:00Z', '2026-10-01T10:00:00+0200', '2026-10-01T10:00:00+02', '2024-02-29T12:00:00Z', '2026-10-01T10:00:60Z'];
     const py = python(roots.py, `out = []
 for s in json.loads(sys.stdin.read()):
     out.append(history._ts(s))
@@ -288,9 +365,11 @@ print(json.dumps(out))`, JSON.stringify(stamps));
     const clips: Array<[string, number]> = [['  a   b\t\nc  ', 240], ['x'.repeat(500), 400], ['é'.repeat(30), 10], ['日本語 テキスト', 5], ['a b　c', 100], ['', 3], ['abc', 3], ['abcd', 3], ['😀'.repeat(8), 4]];
     assert.deepEqual(probe(roots.ml, ['clip'], clips), python(roots.py, 'print(json.dumps([history._clip(s, n) for s, n in json.loads(sys.stdin.read())]))', JSON.stringify(clips)));
     const long = `${'word '.repeat(900)}tail`;
-    const texts = ['  short  ', long, 'x'.repeat(9000), `${'é'.repeat(2500)} ${'ü'.repeat(2500)}`, `${'a'.repeat(2100)}\n${'b'.repeat(2500)}`, '', '😀'.repeat(4500)];
+    const texts = ['  short  ', long, 'x'.repeat(9000), `${'é'.repeat(2500)} ${'ü'.repeat(2500)}`, `${'a'.repeat(2100)}\n${'b'.repeat(2500)}`, '', '😀'.repeat(4500),
+      // multi-megabyte messages: the cut must not rescan the rest of the text
+      'x'.repeat(3_000_000), `${'word '.repeat(500_000)}tail`, `${'é'.repeat(3999)} ${'ü'.repeat(1_500_000)}`];
     assert.deepEqual(probe(roots.ml, ['pieces'], texts), python(roots.py, 'print(json.dumps([list(history_db._pieces(t)) for t in json.loads(sys.stdin.read())]))', JSON.stringify(texts)));
-    const terms = ['he', 'hel', 'a b', 'ab cd efg', 'x', '', '日本', 'ab ü', 'abc d', '!!!', 'foo_bar', 'é é ééé'];
+    const terms = ['he', 'hel', 'a b', 'ab cd efg', 'x', '', '日本', 'ab ü', 'abc d', '!!!', 'foo_bar', 'é é ééé', '😀😀😀', 'abc 😀', '→→→', 'a→b c', '²³', 'ａｂｃ', '٣٤٥', '\u2160\u2161\u2162', '＿＿＿', '¼½¾', 'ʰʰʰ', '你好 世界', '\u0301\u0301\u0301'];
     assert.deepEqual(probe(roots.ml, ['searchable'], terms), python(roots.py, 'print(json.dumps([history_db._searchable(t) for t in json.loads(sys.stdin.read())]))', JSON.stringify(terms)));
     const lines = ['a\nb', 'a\r\nb\rc', 'a\x0bb\x0cc\x1cd\x1de\x1ef', 'a\u0085b c d', 'trail\n', '\n\n', '', 'x'];
     assert.deepEqual(probe(roots.ml, ['splitlines'], lines), python(roots.py, 'print(json.dumps([t.splitlines() for t in json.loads(sys.stdin.read())]))', JSON.stringify(lines)));

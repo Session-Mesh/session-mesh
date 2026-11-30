@@ -443,9 +443,25 @@ let load_cache t =
           | exception Exit -> ())
       | _ -> ())
 
+(* Path.mkdir(mode=0o700, parents=True, exist_ok=True): the missing parents
+   take the default mode, the last directory 0700. *)
+let rec mkdir_p dir =
+  try Unix.mkdir dir 0o700 with
+  | Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+  | Unix.Unix_error (Unix.ENOENT, _, _) when Filename.dirname dir <> dir -> (
+      mkdir_parents (Filename.dirname dir);
+      try Unix.mkdir dir 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
+
+and mkdir_parents dir =
+  try Unix.mkdir dir 0o777 with
+  | Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+  | Unix.Unix_error (Unix.ENOENT, _, _) when Filename.dirname dir <> dir -> (
+      mkdir_parents (Filename.dirname dir);
+      try Unix.mkdir dir 0o777 with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
+
 let atomic_write path text =
   let dir = Filename.dirname path in
-  (try Unix.mkdir dir 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+  mkdir_p dir;
   let tmp =
     Filename.concat dir
       (Printf.sprintf ".%s.%d.%d" (Filename.basename path) (Unix.getpid ())
@@ -969,10 +985,11 @@ let rec rmtree path =
   | _ -> ( try Unix.unlink path with Unix.Unix_error _ -> ())
 
 let rmtree_top path =
-  (* shutil.rmtree refuses a symbolic link given as the tree itself *)
+  (* shutil.rmtree(ignore_errors=True) leaves a symbolic link or a file given as
+     the tree itself *)
   match Unix.lstat path with
-  | { Unix.st_kind = Unix.S_LNK; _ } -> ()
-  | _ -> rmtree path
+  | { Unix.st_kind = Unix.S_DIR; _ } -> rmtree path
+  | _ -> ()
   | exception Unix.Unix_error _ -> ()
 
 let delete t agent sid =

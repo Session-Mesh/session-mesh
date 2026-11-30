@@ -673,6 +673,7 @@ let workspace_title path =
     with Sys_error _ -> None
   with
   | None -> ""
+  | Some data when not (String.is_valid_utf_8 data) -> ""
   | Some data -> (
       let lines = splitlines data in
       let try_key key =

@@ -8,7 +8,12 @@
 open Mesh_history_state
 module Py = Mesh_history_py
 
-type sql = Null | Int of int | Float of float | Text of string | Blob
+type sql =
+  | Null
+  | Int of int
+  | Float of float
+  | Text of string
+  | Blob of string
 
 exception Sql_error
 
@@ -98,6 +103,29 @@ let id_ok s =
     s;
   !ok
 
+(* repr(bytes): the change key of a value the store holds as a BLOB *)
+let bytes_repr b =
+  let quote =
+    if String.contains b '\'' && not (String.contains b '"') then '"' else '\''
+  in
+  let buf = Buffer.create (String.length b + 3) in
+  Buffer.add_char buf 'b';
+  Buffer.add_char buf quote;
+  String.iter
+    (fun c ->
+      if c = quote || c = '\\' then (
+        Buffer.add_char buf '\\';
+        Buffer.add_char buf c)
+      else if c = '\t' then Buffer.add_string buf "\\t"
+      else if c = '\n' then Buffer.add_string buf "\\n"
+      else if c = '\r' then Buffer.add_string buf "\\r"
+      else if c < ' ' || c >= '\127' then
+        Buffer.add_string buf (Printf.sprintf "\\x%02x" (Char.code c))
+      else Buffer.add_char buf c)
+    b;
+  Buffer.add_char buf quote;
+  Buffer.contents buf
+
 let typed_row (r : sql list) =
   match r with
   | [ sid; cwd; title; version; created; updated ] -> (
@@ -105,7 +133,8 @@ let typed_row (r : sql list) =
       | Text sid when id_ok sid ->
           let text = function Text s -> s | _ -> "" in
           let num = function
-            | Int i -> Some (float_of_int i)
+            | Int i when abs i < 100_000_000_000_000_000 ->
+                Some (float_of_int i)
             | Float f when Float.is_finite f && Float.abs f < 1e17 -> Some f
             | _ -> None
           in
@@ -119,7 +148,7 @@ let typed_row (r : sql list) =
             | Text s -> Stamp.Repr ("'" ^ s ^ "'")
             | Int i -> Stamp.Repr (string_of_int i)
             | Float f -> Stamp.Repr (Printf.sprintf "%.17g" f)
-            | Blob -> Stamp.Repr "b''"
+            | Blob b -> Stamp.Repr (bytes_repr b)
           in
           Some
             {
@@ -377,6 +406,7 @@ module Make (S : STORE) = struct
   let sync ~now ~known ~broken ~seen ~put ~rand =
     let con = S.open_ () in
     let close () = Option.iter S.close con in
+    Fun.protect ~finally:close @@ fun () ->
     let keep_known () =
       List.iter (fun (k, _) -> Hashtbl.replace seen k ()) known
     in
@@ -388,7 +418,6 @@ module Make (S : STORE) = struct
     match rs with
     | None ->
         keep_known ();
-        close ();
         false
     | Some rs ->
         let changed = ref false in
@@ -452,22 +481,23 @@ module Make (S : STORE) = struct
                        changed := true))
              rs
          with Sql_error -> keep_known ());
-        close ();
         !changed
 
   let search q ~cancelled ~known =
-    match S.open_ () with
-    | None -> []
-    | Some con ->
-        Fun.protect
-          ~finally:(fun () -> S.close con)
-          (fun () ->
-            if cancelled () || q = "" then []
-            else
-              let ids = List.sort_uniq compare (S.search con q ~cancelled) in
-              List.filter_map
-                (fun i ->
-                  let k = "opencode:" ^ i in
-                  if known k then Some k else None)
-                ids)
+    if cancelled () || q = "" then []
+    else
+      match S.open_ () with
+      | None -> []
+      | Some con ->
+          Fun.protect
+            ~finally:(fun () -> S.close con)
+            (fun () ->
+              if cancelled () then []
+              else
+                let ids = List.sort_uniq compare (S.search con q ~cancelled) in
+                List.filter_map
+                  (fun i ->
+                    let k = "opencode:" ^ i in
+                    if known k then Some k else None)
+                  ids)
 end
