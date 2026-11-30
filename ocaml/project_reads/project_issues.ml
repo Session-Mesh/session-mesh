@@ -396,13 +396,14 @@ let collect t (q : query) =
       ("observed_at", str (iso_utc (t.now ())));
     ]
 
-type watched = Finished of json | Closed
+type watched = Finished of (json, exn) result | Closed
 
 let request t (q : query) ~disconnected =
   if t.active >= 2 then Refused (Refusal.v Unavailable Issue_reader_busy)
   else begin
     t.active <- t.active + 1;
     Fun.protect ~finally:(fun () -> t.active <- t.active - 1) @@ fun () ->
+    let closed () = match disconnected with Some f -> f () | None -> false in
     let watcher () =
       match disconnected with
       | None -> Eio.Fiber.await_cancel ()
@@ -410,14 +411,24 @@ let request t (q : query) ~disconnected =
           while not (closed ()) do t.sleep 0.1 done;
           Closed
     in
-    match t.with_timeout t.deadline (fun () -> Eio.Fiber.first (fun () -> Finished (collect t q)) watcher) with
+    let collected () =
+      match collect t q with
+      | issues -> Finished (Ok issues)
+      | exception (Eio.Cancel.Cancelled _ as c) -> raise c
+      | exception e -> Finished (Error e)
+    in
+    match t.with_timeout t.deadline (fun () -> Eio.Fiber.first collected watcher) with
     | Error () -> Refused (Refusal.v Unavailable Issue_reader_deadline)
     | Ok Closed -> Refused (Refusal.v Cancelled Issue_reader_disconnected)
-    | Ok (Finished issues) -> Issues issues
-    | exception Refuse r -> Refused r
-    | exception Http_failure e -> Http_error e
-    | exception (Pyjson.Shape | Eio.Io _ | Unix.Unix_error _ | Stack_overflow | Invalid_argument _ | Failure _) ->
-        Refused (Refusal.v Unavailable Issue_reader_invalid)
+    | Ok (Finished _) when closed () -> Refused (Refusal.v Cancelled Issue_reader_disconnected)
+    | Ok (Finished (Ok issues)) -> Issues issues
+    | Ok (Finished (Error e)) -> (
+        match e with
+        | Refuse r -> Refused r
+        | Http_failure e -> Http_error e
+        | Pyjson.Shape | Eio.Io _ | Unix.Unix_error _ | Stack_overflow | Invalid_argument _ | Failure _ ->
+            Refused (Refusal.v Unavailable Issue_reader_invalid)
+        | e -> raise e)
   end
 
 let reply (q : query) outcome : json =
