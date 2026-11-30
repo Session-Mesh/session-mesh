@@ -123,41 +123,6 @@ the test checks the OCaml against them. `test/header_limit_test.ml` shows that
 
 The state is `agent-mail.json` (version 4, same file and same BSD `flock` as Python). Python removed at: G4 cutover. Until then Python is the only writer; at the cutover the OCaml front server becomes the only one, and `agentmail.py`, `agentwake.py` and `piwake.py` are deleted in the same change (never both writing). Its tests run with `dune runtest agent_mail`; the vectors in `agent_mail/test/vectors` are also run through the Python modules by `tests/agent-mail-vectors.test.ts`, which records their results (`UPDATE_VECTORS=1`).
 
-## mesh-web (front server, opt-in)
-
-`web/` holds `mesh-web`, the OCaml front server. It is not started by any install or unit yet. Run
-it as `mesh-web STATIC_DIR` with the same `MESH_PORT`, `MESH_HOST`, `MESH_CONF_DIR` and runtime
-directory as `server.py`, and start `server.py` with `MESH_FRONT=1`. That makes `server.py` listen
-on `<runtime dir>/session-mesh/web-<port>.sock` (mode 0600) instead of the TCP port.
-
-For each request, `mesh-web`:
-
-1. Parses it with `Ws_http`.
-2. Admits it with `server_auth`, as `auth_mw` and the route table do (`Front_auth`). A refusal
-   gets `server.py`'s status, fields and text.
-3. Serves what it owns:
-   - `/ws/<name>` with the websocket libraries (`Front_terminal`);
-   - `/static` as aiohttp's `add_static` and `FileResponse` do (`Static_files`), with the
-     Content-Security-Policy of each file.
-4. Forwards everything else to `server.py` over the socket (`Reverse_proxy`). Each request uses
-   its own backend connection, the request is written again from what was parsed, and the
-   response streams in bounded pieces.
-
-`server.py` checks every forwarded request again. It trusts no header from the front.
-
-Tests:
-
-- `dune runtest web`.
-- `tests/web-front-proxy.test.ts` runs the front against a scripted backend.
-- These run against the real `server.py`:
-  - `tests/web-front-differential.test.ts`;
-  - `tests/web-front-auth-differential.test.ts`, every route with refused and admitted
-    credentials;
-  - `tests/web-front-static.test.ts`, every file under `static/`, conditional requests and
-    ranges;
-  - `tests/web-front-terminal.test.ts`;
-  - the scenarios of `tests/ws-terminal-differential.test.ts`.
-
 ## Generic libraries
 
 `generic/` holds small libraries that know nothing of sessions or agents. They have no program
@@ -237,6 +202,41 @@ it needs a session identity); it calls the library function `Work_questions.answ
 `work-write` calls too, in its owner mode (see below). The web server registers it, as `mesh-work`, with every
 agent it starts with `mesh-board` (`agentmcp.py`). See [docs/work-mcp.md](../docs/work-mcp.md); tests: `dune runtest work_mcp`.
 By hand: `WL_HOME=/tmp/demo MESH_SESSION=demo ./_build/default/work_mcp/bin/work_mcp_main.exe`.
+
+## mesh-web (front server, opt-in)
+
+`web/` holds `mesh-web`, the OCaml front server. It is not started by any install or unit yet. Run
+it as `mesh-web STATIC_DIR` with the same `MESH_PORT`, `MESH_HOST`, `MESH_CONF_DIR` and runtime
+directory as `server.py`, and start `server.py` with `MESH_FRONT=1`. That makes `server.py` listen
+on `<runtime dir>/session-mesh/web-<port>.sock` (mode 0600) instead of the TCP port.
+
+For each request, `mesh-web`:
+
+1. Parses it with `Ws_http`.
+2. Admits it with `server_auth`, as `auth_mw` and the route table do (`Front_auth`). A refusal
+   gets `server.py`'s status, fields and text.
+3. Serves what it owns:
+   - `/ws/<name>` with the websocket libraries (`Front_terminal`);
+   - `/static` as aiohttp's `add_static` and `FileResponse` do (`Static_files`), with the
+     Content-Security-Policy of each file.
+4. Forwards everything else to `server.py` over the socket (`Reverse_proxy`). Each request uses
+   its own backend connection, the request is written again from what was parsed, and the
+   response streams in bounded pieces.
+
+`server.py` checks every forwarded request again. It trusts no header from the front.
+
+Tests:
+
+- `dune runtest web`.
+- `tests/web-front-proxy.test.ts` runs the front against a scripted backend.
+- These run against the real `server.py`:
+  - `tests/web-front-differential.test.ts`;
+  - `tests/web-front-auth-differential.test.ts`, every route with refused and admitted
+    credentials;
+  - `tests/web-front-static.test.ts`, every file under `static/`, conditional requests and
+    ranges;
+  - `tests/web-front-terminal.test.ts`;
+  - the scenarios of `tests/ws-terminal-differential.test.ts`.
 
 ## work-read
 
