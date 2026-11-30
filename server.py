@@ -7933,7 +7933,7 @@ def config_report(origin, host_report):
             "mesh_open_on_path": shutil.which("mesh-open"),
             "board_mcp": str(board_bin), "board_mcp_present": agentmcp.board_available(),
         },
-        "version": {"client": client_version(), "install_name": ROOT.name or None},
+        "version": {"client": client_version(), "install_name": ROOT.name or None, **release_identity()},
         "capabilities": {"account_settings": True},
         "host": host_report,
         "agents": agents,
@@ -9207,6 +9207,25 @@ async def close_sockets(app):
 # ---------------------------------------------------------------- app
 
 CLIENT_FILES = ("index.html", "i18n.js", "folder-state.js", "history-state.js", "session-activity.js", "demo-catalog.js", "pane-actions.js", "workspace-spec.js", "terminal-links.js", "shortcuts.js", "update-notice.js", "sessions-progress.js", "projects.js", "project-catalog.js", "work-view.js", "flow-view.js", "flow.css", "app.js", "local-entry.js", "style.css", "backend-account-panel.css", "themes.js", "themes.css", "sw.js", "board.html")
+_RELEASE_TAG = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$")
+
+
+def release_identity():
+    """What the installed bundle says about itself: the release tag (the name of its release
+    folder, `v0.2.0` or `v0.2.0-nightly.20261129.2`) and the source commit its bundle.json
+    records. A source checkout is "development"; no git command is run and no .git file read."""
+    release_dir = ROOT.parent
+    try:
+        raw = json.loads((release_dir / "bundle.json").read_text())
+    except (OSError, ValueError):
+        raw = None
+    if isinstance(raw, dict):
+        revision = raw.get("source_revision")
+        revision = revision[:12] if isinstance(revision, str) and re.fullmatch(r"[0-9a-f]{7,64}", revision) else None
+        return {"release": release_dir.name if _RELEASE_TAG.match(release_dir.name) else None, "revision": revision}
+    return {"release": "development" if (ROOT / ".git").exists() else None, "revision": None}
+
+
 _client_version_cache = ((), "")   # (stat signature, version)
 
 

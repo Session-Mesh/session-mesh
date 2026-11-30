@@ -5825,6 +5825,7 @@ const mailboxPanel = MeshPaneActions.createMailboxPanel({
 });
 
 const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config"), body: $("#config-body") }, {
+  pageVersion: () => loadedVersion,
   t: (key, params) => {
     if (MeshI18n.loaded) {
       const translated = t(key, params);
