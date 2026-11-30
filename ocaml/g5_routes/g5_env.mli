@@ -5,8 +5,8 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(** The environment variables of an account alias and of a native profile
-    launch (the constants of server.py around [ACCOUNT_OVERRIDES] and
+(** The environment variables of an account alias and of a native profile launch
+    (the constants of server.py around [ACCOUNT_OVERRIDES] and
     [_PROFILE_LAUNCH_ENV]). *)
 
 (** An agent an alias applies to ([ACCOUNT_MEMBER]). *)

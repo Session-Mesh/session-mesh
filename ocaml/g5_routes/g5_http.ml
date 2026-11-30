@@ -48,13 +48,16 @@ let exn ?text status =
     | Some t -> t
     | None -> Printf.sprintf "%d: %s" status (reason status)
   in
-  { status; body = Text text; no_store = false; retry_after = None; cookie = None }
+  {
+    status;
+    body = Text text;
+    no_store = false;
+    retry_after = None;
+    cookie = None;
+  }
 
-let request_too_large ~limit ~actual =
-  exn 413
-    ~text:
-      (Printf.sprintf "Maximum request body size %d exceeded, actual body size %d"
-         limit actual)
+let request_too_large ~limit ~actual:_ =
+  exn 413 ~text:(Printf.sprintf "Maximum request body size %d exceeded." limit)
 
 let content_type = function
   | None -> "application/octet-stream"
@@ -72,12 +75,14 @@ let content_type = function
 let secret_matches (candidate : tree) secret =
   match candidate with
   | `String c when c <> "" && secret <> "" ->
-      String.length c = String.length secret && Eqaf.equal c secret
+      Digestif.SHA256.(equal (digest_string c) (digest_string secret))
   | _ -> false
 
 let shlex_quote s =
   let safe c =
-    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+    (c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || (c >= '0' && c <= '9')
     || String.contains "_@%+=:,./-" c
   in
   if s = "" then "''"
@@ -86,7 +91,8 @@ let shlex_quote s =
     let b = Buffer.create (String.length s + 2) in
     Buffer.add_char b '\'';
     String.iter
-      (fun c -> if c = '\'' then Buffer.add_string b "'\"'\"'" else Buffer.add_char b c)
+      (fun c ->
+        if c = '\'' then Buffer.add_string b "'\"'\"'" else Buffer.add_char b c)
       s;
     Buffer.add_char b '\'';
     Buffer.contents b

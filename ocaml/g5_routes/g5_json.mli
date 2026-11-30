@@ -15,9 +15,9 @@
 type tree = Yojson.Safe.t
 
 val decode : string -> tree option
-(** [json.loads(text)] on valid UTF-8; [None] where Python raises
-    ([ValueError]) or where the shared decoder refuses (text over 1 MiB, nesting
-    over 128). Never raises. *)
+(** [json.loads(text)] on valid UTF-8; [None] where Python raises ([ValueError])
+    or where the shared decoder refuses (text over 1 MiB, nesting over 128).
+    Never raises. *)
 
 val decode_unique : string -> tree option
 (** [json.loads(text, object_pairs_hook=_accounts_unique_keys)]: [None] when an

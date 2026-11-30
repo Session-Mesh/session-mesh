@@ -33,7 +33,9 @@ module Digest = struct
   let of_string s =
     if
       String.length s = 64
-      && String.for_all (fun c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) s
+      && String.for_all
+           (fun c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+           s
     then Some s
     else None
 end
@@ -42,7 +44,9 @@ module Folder = struct
   type t = string
 
   let ok c =
-    (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+    (c >= 'A' && c <= 'Z')
+    || (c >= 'a' && c <= 'z')
+    || (c >= '0' && c <= '9')
     || c = '.' || c = '_' || c = '+' || c = '@' || c = '/' || c = '-'
 
   let of_string s =

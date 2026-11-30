@@ -71,6 +71,8 @@ async def call(handler, request):
         return norm(await handler(request))
     except web.HTTPException as exc:
         return norm(exc)
+    except Exception:   # aiohttp answers an unhandled error with this plain text
+        return norm(web.Response(status=500, text="500 Internal Server Error\n\nServer got itself in trouble"))
 
 # ---- envelope ----
 def sec_envelope(cases):
@@ -153,22 +155,20 @@ async def sec_config(scripts):
         for step in script["steps"]:
             clock.values = list(step["t"])
             trace = []
-            def conflict(code, message): return launchsettings.ConflictError(code, message)
-            def outcome(name):
+            def outcome(entry):
                 o = step.get("stub", {"kind": "ok"})
-                trace.append(name)
-                if o["kind"] == "conflict": raise conflict(o["code"], o["message"])
+                trace.append(entry)
+                if o["kind"] == "conflict": raise launchsettings.ConflictError(o["code"], o["message"])
                 if o["kind"] == "invalid": raise launchsettings.InvalidLaunchSettings(o["message"])
                 if o["kind"] == "oserror": raise OSError(5, o["message"])
-                return o
             def write_update(enabled, roots, revision, applied, deny=None):
-                outcome("write_update"); trace[-1] = ["write_update", enabled, roots, revision, applied]
+                outcome(["write_update", enabled, roots, revision, applied])
                 return (None, "new-revision")
             def write_options(path, changes, revision):
-                o = outcome("write_agent_options"); trace[-1] = ["write_agent_options", {k: list(v) for k, v in changes.items()}, revision]
+                outcome(["write_agent_options", {k: list(v) for k, v in changes.items()}, revision])
                 return ({}, "new-options-revision")
             def write_runner(path, changes):
-                outcome("write_runner_settings"); trace[-1] = ["write_runner_settings", changes]
+                outcome(["write_runner_settings", changes])
                 return {"written": changes}
             launchsettings.write_update = write_update
             launchsettings.write_agent_options = write_options
@@ -303,6 +303,7 @@ async def sec_view(cases):
             out.append(server.launch_projection())
         elif k == "runner":
             server._usable_recent_folders = lambda folders: list(c["usable"])
+            launchsettings.RUNNER_MAX_LENGTH = c["max_length"]; launchsettings.RUNNER_MAX_ENTRIES = c["max_entries"]
             out.append(server.runner_settings_projection(c["values"]))
         elif k == "finish":
             server.config_report = lambda origin, host_report: json.loads(json.dumps(c["report"]))
@@ -381,7 +382,7 @@ const DIGESTS = [HEX('a'), HEX('0'), HEX('f'), 'A'.repeat(64), 'a'.repeat(63), '
 const IDS = ['work', 'home-2', 'a', 'default', 'Work', 'x'.repeat(32), 'x'.repeat(33), '', 'é', 'a b', 'a\n', 5, null];
 const LABELS = ['Work', 'x'.repeat(24), 'x'.repeat(25), '', 'é'.repeat(24), 'é'.repeat(25), '😀'.repeat(24), '😀'.repeat(25), 5, null];
 const BACKENDS = ['claude', 'codex', 'opencode-v2', 'pi', 'opencode', 'Claude', '', 5, null];
-const FOLDERS = ['/home/u/a', '/a', '/', '', 'rel', '/a b', '/a/../b', '/' + 'x'.repeat(1023), '/' + 'x'.repeat(1024), '/é', '/a\n', 5, null];
+const FOLDERS = ['/ws/u/a', '/a', '/', '', 'rel', '/a b', '/a/../b', '/' + 'x'.repeat(1023), '/' + 'x'.repeat(1024), '/é', '/a\n', 5, null];
 const BIG = [0, 1, 7, -1, 1.0, 2.5, 99999999999999999999999, true, false, '1', null];
 
 const profile = (o: object = {}) => ({id: 'work', label: 'Work', backend: 'claude', enabled: true,
@@ -531,7 +532,7 @@ describe('managed launch', {skip}, () => {
     const cases: any[] = [];
     const goodRef = {backend: 'codex', id: 'work', context_revision: HEX('a')};
     const reply = (ref: any) => ({version: 1, ok: true, data: {profile: managed({id: ref?.id, context_revision: ref?.context_revision}),
-      roots: {config: '/home/u/.codex', state: '/home/u/.codex-state'}, executable: '/usr/bin/codex'}});
+      roots: {config: '/ws/u/.codex', state: '/ws/u/.codex-state'}, executable: '/usr/bin/codex'}});
     for (let i = 0; i < 300; i++) {
       let ref: any = {...goodRef};
       if (i > 0 && r.chance(0.25)) ref = mutate(ref, r);
@@ -549,5 +550,222 @@ describe('managed launch', {skip}, () => {
     }
     const expected = python('managed', cases);
     check('managed.json', cases, expected);
+  });
+});
+
+// ------------------------------------------------------------------- elevation and the launch routes
+
+const SETTINGS_BODIES: unknown[] = [{settings: {operator_name: 'Ada'}}, {settings: {}}, {settings: 5}, {settings: null, x: 1},
+  {revision: 'r1', enabled_agents: ['claude'], workspace_roots: ['/ws/u']}, {revision: 5, enabled_agents: [], workspace_roots: []},
+  {revision: 'r1', enabled_agents: ['claude']}, {revision: 'r1', enabled_agents: [], workspace_roots: [], extra: 1}, {}, {revision: ''},
+  {revision: 'é', enabled_agents: ['😀'], workspace_roots: [1, null]}];
+const OPTION_BODIES: unknown[] = [
+  {revision: 'o1', agent_options: {claude: '--model x', codex: ''}}, {revision: '', agent_options: {claude: '--model x'}},
+  {revision: 'o1', agent_options: {claude: null}}, {revision: 'o1', agent_options: {nosuch: 'x'}},
+  {revision: 'o1', agent_options: {claude: 'BAD'}}, {revision: 'o1', agent_options: {claude: '--yolo'}},
+  {revision: 'o1', agent_options: {claude: 5}}, {revision: 'o1', agent_options: []}, {revision: 'o1', agent_options: 'x'},
+  {revision: 'o1', agent_options: {claude: 'a', codex: 'b', shell: 'c', extra: 'd'}}, {revision: 7, agent_options: {}},
+  {revision: 'o1', agent_options: {}}, {revision: 'o1'}, {agent_options: {}}, {revision: 'o1', agent_options: {codex: 'x', claude: 'y'}}];
+const STUBS = [{kind: 'ok'}, {kind: 'ok'}, {kind: 'conflict', code: 'stale-revision', message: 'changed'},
+  {kind: 'conflict', code: 'not-configured', message: 'nope'}, {kind: 'invalid', message: 'bad root'}, {kind: 'oserror', message: 'disk full'}];
+
+describe('elevation and launch routes', {skip}, () => {
+  test('match Python on scripted sessions', () => {
+    const r = rng(14);
+    const scripts: any[] = [];
+    const rawBodies = ['{"token":"sekret-token"}', '{"token":"wrong"}', '{"token":5}', '{"token":""}', '{"token":null}', '{}',
+      '{"token":"sekret-token","x":1}', '[]', 'x', '', '{"token":"é"}', '﻿{"token":"sekret-token"}', '{"token":"sekret-token"} ',
+      '{"token":"sekret-token","token":"w"}', '{"token":"' + 'x'.repeat(4100) + '"}', '{"token":"sekret-token"}\n'];
+    for (let n = 0; n < 220; n++) {
+      const steps: any[] = [];
+      let t = 100;
+      let grants = 0;
+      const count = 4 + r.int(9);
+      const calm = r.chance(0.6);
+      for (let i = 0; i < count; i++) {
+        t += calm ? r.pick([1, 5, 30]) : r.pick([1, 5, 30, 200, 599, 600, 601, 1000]);
+        const action = i === 0 && r.chance(0.7) ? 'elevate' : r.pick(['elevate', 'elevate', 'launch', 'launch', 'options', 'options', 'revoke', 'left', 'left']);
+        const step: any = {action, t: [t]};
+        if (r.chance(0.07)) step.authorization = r.pick(['', 'Bearer x']);
+        if (r.chance(0.05)) step.cookie = false;
+        if (r.chance(0.08)) step.owner_value = r.pick(['owner-B', 'owner-A']);
+        if (r.chance(0.06)) step.query = true;
+        if (grants > 0 && !r.chance(0.1)) step.elev_cookie = `nonce-${r.chance(0.7) ? grants : 1 + r.int(grants + (r.chance(0.2) ? 2 : 0))}`;
+        else if (r.chance(0.2)) step.elev_cookie = r.pick(['', 'zzz', 'nonce-99']);
+        let body: string | undefined;
+        if (action === 'elevate') {
+          body = i === 0 || r.chance(0.5) ? rawBodies[0] : r.pick(rawBodies);
+          if (body === rawBodies[0]) grants += 1;
+          else if (r.chance(0.5)) grants += 0;
+        } else if (action === 'revoke') body = r.pick(['{}', '{}', '{"a":1}', '[]', '', ' {} ']);
+        else if (action === 'launch') { body = JSON.stringify(r.pick(SETTINGS_BODIES)); step.t = [t, t + r.pick([0, 0, 0, 700])]; }
+        else if (action === 'options') { body = JSON.stringify(r.pick(OPTION_BODIES)); step.t = [t, t + r.pick([0, 0, 0, 700])]; }
+        if (body !== undefined) {
+          step.body = body;
+          step.content_type = r.chance(0.9) ? 'application/json' : r.pick(['text/plain', 'application/json; charset=utf-8', 'APPLICATION/JSON', '']);
+          if (r.chance(0.5)) step.content_length = true;
+        }
+        if (action === 'launch' || action === 'options') {
+          step.launch_revision = r.pick([null, 'L1']);
+          step.options_revision = r.pick([null, 'O1']);
+          step.stub = r.pick(STUBS);
+          if (r.chance(0.04)) { step.body = '{"settings":{"x":"' + 'x'.repeat(33000) + '"}}'; }
+        }
+        steps.push(step);
+      }
+      scripts.push({known: ['claude', 'codex', 'shell'], steps});
+    }
+    // The rate limit: five wrong tokens, then a right one inside and after the window.
+    const limit: any[] = [];
+    let t = 1000;
+    for (let i = 0; i < 6; i++) { t += 10; limit.push({action: 'elevate', t: [t], body: '{"token":"bad"}', content_type: 'application/json'}); }
+    for (const dt of [1, 100, 289, 1, 5, 400, 1]) { t += dt; limit.push({action: 'elevate', t: [t], body: dt === 1 ? '{"token":"sekret-token"}' : '{"token":"bad"}', content_type: 'application/json'}); }
+    scripts.push({known: ['claude'], steps: limit});
+    const expected = python('config', scripts);
+    const replies = expected.flat().filter((e: any) => e.reply);
+    for (const status of [200, 400, 401, 403, 409, 413, 415, 429]) {
+      assert.ok(replies.some((e: any) => e.reply.status === status), `no ${status} reply`);
+    }
+    console.log("statuses", JSON.stringify(Object.entries(replies.reduce((m: any, e: any) => { m[e.reply.status] = (m[e.reply.status] ?? 0) + 1; return m; }, {}))));
+    assert.ok(replies.some((e: any) => e.trace.length > 0));
+    check('config.json', scripts, expected);
+  });
+});
+
+// ------------------------------------------------------------------- aliases and helpers
+
+const alias = (o: object = {}) => ({id: 'work', label: 'Work', claude_config_dir: '/ws/u/c', codex_home: '/ws/u/x',
+  backend_labels: {claude: 'W', codex: 'W2'}, ...o});
+const ALIASES = [alias(), alias({id: 'home', label: 'Home', backend_labels: {claude: 'H', 'opencode-v2': 'HO', pi: 'HP'}}),
+  alias({id: 'bare', label: 'Bare', claude_config_dir: null, codex_home: undefined, backend_labels: undefined}),
+  alias({id: 'only-codex', label: 'C', claude_config_dir: undefined, backend_labels: {codex: 'C!'}})];
+const TOKENS = ['--model', 'x y', "it's", '', 'a"b', '$HOME', 'é', 'plain', '--flag=1'];
+
+describe('alias helpers', {skip}, () => {
+  test('match Python', () => {
+    const r = rng(15);
+    const cases: any[] = [];
+    const clean = (a: any) => JSON.parse(JSON.stringify(a));
+    for (let i = 0; i < 400; i++) {
+      const base = clean(r.pick(ALIASES));
+      cases.push({fn: 'valid_account', value: i < 4 ? base : r.chance(0.05) ? r.pick(VALUES) : mutate(base, r)});
+    }
+    // launch profiles consistent with the aliases, then mutated
+    const profilesOf = (accounts: any[]) => accounts.flatMap((a) => Object.entries(a.backend_labels ?? {}).map(([backend, label]) => ({backend, id: a.id, label})));
+    for (let i = 0; i < 250; i++) {
+      const accounts = ALIASES.filter(() => r.chance(0.7)).map(clean);
+      let profiles: any = profilesOf(accounts);
+      if (i > 0 && r.chance(0.8)) profiles = mutate(profiles, r);
+      cases.push({fn: 'launch_profiles', accounts, profiles});
+    }
+    for (let i = 0; i < 80; i++) {
+      const many = r.chance(0.3);
+      const known = Array.from({length: many ? 900 + r.int(300) : r.int(6)}, (_, k) => `/h/${r.pick(['a', 'b', 'c'])}${r.int(many ? 1200 : 6)}`);
+      const accounts = ALIASES.filter(() => r.chance(0.6)).map(clean);
+      const roots = Array.from({length: r.int(many ? 200 : 4)}, () => r.pick(['/h/r' + r.int(many ? 300 : 3), '/h/a1', 'bad', '/a b', 5, null]));
+      cases.push({fn: 'protected', known: [...new Set(known)], accounts, roots});
+    }
+    for (let i = 0; i < 80; i++) {
+      const accounts = ALIASES.filter(() => r.chance(0.7)).map(clean).map((a) => (a.backend_labels === undefined ? a : a));
+      const opencode = r.chance(0.5);
+      const accs = opencode ? accounts.map((a) => ({...a, backend_labels: a.backend_labels ?? {}})) : accounts;
+      const launch_profiles = r.chance(0.3) ? null : profilesOf(accs).filter(() => opencode || r.chance(0.8));
+      cases.push({fn: 'projection', accounts: accs, launch_profiles: opencode || launch_profiles === null ? launch_profiles : launch_profiles.filter((p: any) => p.backend === 'claude' || p.backend === 'codex')});
+    }
+    for (let i = 0; i < 60; i++) {
+      const accounts = ALIASES.map(clean);
+      cases.push({fn: 'label', accounts, account: r.pick(['work', 'home', 'bare', 'gone', 'only-codex']), backend: r.pick([null, 'claude', 'codex', 'opencode', 'opencode-v2', 'pi', 'xyz'])});
+      cases.push({fn: 'folder', accounts, account: r.pick(['work', 'home', 'bare', 'gone']), kind: r.pick(['claude', 'codex', 'pi', ''])});
+    }
+    for (let i = 0; i < 60; i++) {
+      cases.push({fn: 'session_account', session: r.pick([{}, {meta: null}, {meta: {}}, {meta: {account: 'work'}}, {meta: {account: 'default'}},
+        {meta: {account: 'Bad'}}, {meta: {account: 5}}, {meta: {account: null}}, {meta: {account: 'x'.repeat(33)}}, {meta: {account: ''}}, {meta: 0}, {meta: ''}, {meta: []}, {meta: {account: 'a-1'}}])});
+    }
+    for (let i = 0; i < 60; i++) {
+      const environment: Record<string, string> = {};
+      for (const k of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'OTHER']) if (r.chance(0.5)) environment[k] = r.pick(['/ws/u/c', '/a b/c', "it's", '', 'é', '$x', 'a;b']);
+      cases.push({fn: 'with_account', command: r.pick(['claude', 'codex --resume x', 'a b', "echo 'x'"]), environment});
+    }
+    for (let i = 0; i < 100; i++) {
+      const prepared = r.chance(0.2) ? null : r.chance(0.7) ? clean(r.pick(ALIASES)) : mutate(clean(r.pick(ALIASES)), r);
+      cases.push({fn: 'environment', accounts: ALIASES.map(clean), account: r.pick([null, 'work', 'home', 'bare', 'gone', 'only-codex']),
+        agent: r.pick(['claude', 'codex', 'pi', 'opencode', '']), prepare: prepared});
+    }
+    // native launch context
+    const roots = ['/r/1', '/r/2', '/r/3', '/r/4'];
+    const PROVIDER = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY',
+      'AZURE_OPENAI_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'OPENAI_BASE_URL', 'ANTHROPIC_BASE_URL'];
+    const context = (agent: string, account: string) => {
+      const backend = agent === 'opencode' ? 'opencode-v2' : agent;
+      const shape: Record<string, [Record<string, string>, Record<string, string>, string[]]> = {
+        claude: [{CLAUDE_CONFIG_DIR: roots[0]}, {config: roots[0], history: roots[1]}, ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN',
+          'CLAUDE_CODE_OAUTH_REFRESH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'AWS_BEARER_TOKEN_BEDROCK', 'ANTHROPIC_FOUNDRY_API_KEY']],
+        codex: [{CODEX_HOME: roots[0]}, {config: roots[0], state: roots[1]}, ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN']],
+        pi: [{PI_CODING_AGENT_DIR: roots[0]}, {config: roots[0], history: roots[1]}, []],
+        opencode: [{XDG_CONFIG_HOME: roots[0], XDG_DATA_HOME: roots[1], XDG_STATE_HOME: roots[2], XDG_CACHE_HOME: roots[3]},
+          {config: roots[0], data: roots[1], state: roots[2], cache: roots[3]}, ['OPENCODE_DB', 'OPENCODE_CONFIG', 'OPENCODE_CONFIG_CONTENT']],
+      };
+      const [env, rootsOf, extra] = shape[agent];
+      return {backend, id: account, label: 'Work', env, unset: [...new Set([...PROVIDER, ...extra])], roots: rootsOf,
+        registry_revision: HEX('1'), context_revision: HEX('2')};
+    };
+    for (let i = 0; i < 500; i++) {
+      const agent = r.pick(['claude', 'codex', 'pi', 'opencode', 'gemini', '']);
+      const account = r.pick([null, 'work', 'work', 'work', 'default', 'Bad']);
+      let ctx: any = context(agent in {claude: 1, codex: 1, pi: 1, opencode: 1} ? agent : 'claude', account ?? 'work');
+      if (r.chance(0.6)) ctx = mutate(ctx, r);
+      let answer: any = {context: ctx};
+      if (r.chance(0.1)) answer = {unavailable: true, code: r.pick([null, 'profile-context-changed', 'other'])};
+      cases.push({fn: 'launch_context', native: r.chance(0.8), account, agent, expected: r.pick([null, null, 'legacy', HEX('2'), HEX('3'), 'xyz', '']), answer});
+    }
+    for (let i = 0; i < 150; i++) {
+      const request = {logical_id: 'L1', epoch: 2, from_account: 'a', to_account: 'b', conversation: 'ses_parent'};
+      let lineage: any = {logical_id: 'L1', epoch: 2, source_profile: 'a', target_profile: 'b', parent_native_id: 'ses_parent', native_id: 'ses_child1'};
+      if (i > 0 && r.chance(0.8)) lineage = mutate(lineage, r);
+      let answer: any = {value: i > 0 && r.chance(0.15) ? r.pick([{}, {lineage: null}, {lineage: 'x'}, {lineage: []}]) : {lineage}};
+      if (r.chance(0.12)) answer = {unavailable: true, code: r.pick([null, 'transfer_pending', 'transfer_busy', 'profile-context-changed', 'other', 'transfer_unsupported_version'])};
+      cases.push({fn: 'carry', request, answer});
+    }
+    const expected = python('aliases', cases);
+    check('aliases.json', cases, expected);
+  });
+});
+
+// ------------------------------------------------------------------- the configuration report
+
+describe('configuration report', {skip}, () => {
+  test('matches Python', () => {
+    const r = rng(16);
+    const cases: any[] = [];
+    for (const exe of ['mesh-ptyhost', 'mesh-ptyhost-linux', 'mesh_ptyhost_x', 'python3', 'python', 'pythonw', 'vim', '', 'Mesh-ptyhost', 'mesh-pty']) cases.push({fn: 'host_kind', exe});
+    const caps = ['a', 'b', 'x'.repeat(64), 'x'.repeat(65), 'é'.repeat(64), 'é'.repeat(65), 5, null, 'a'];
+    for (let i = 0; i < 120; i++) {
+      const identity = r.chance(0.2) ? null : '123:456';
+      const exe = identity === null ? null : r.pick([null, 'mesh-ptyhost', 'python3', 'vim']);
+      const kind = r.pick(['not_reached', 'bad_reply', 'failed', 'value', 'value', 'value']);
+      const item = () => r.pick([{pty_capabilities: Array.from({length: r.int(40)}, (_, k) => r.pick(caps) ?? `c${k}`)}, {pty_capabilities: 'x'}, {}, 5, null,
+        {pty_capabilities: ['z', 'y', ...Array.from({length: 40}, (_, k) => `c${k % 33}`)]}]);
+      const value = r.pick([[], [item(), item()], {}, null, 'x', 5, [item()]]);
+      cases.push({fn: 'host', identity, exe, answer: kind === 'value' ? {kind, value} : {kind}});
+    }
+    for (let i = 0; i < 60; i++) {
+      const known = ['claude', 'codex', 'shell', 'pi'];
+      cases.push({fn: 'launch', configured: r.chance(0.5), roots: ['/ws/u/a', '/ws/u/b'].slice(0, r.int(3)), enabled: known.filter(() => r.chance(0.6)),
+        known: known.filter(() => r.chance(0.9)), options: Object.fromEntries(known.filter(() => r.chance(0.5)).map((k) => [k, Array.from({length: r.int(4)}, () => r.pick(TOKENS))])),
+        options_revision: r.pick(['', 'o1']), options_error: r.pick([null, 'corrupt']), revision: r.pick([null, 'r1']),
+        defaults: {v: 1, workspace_roots: ['/ws/u'], enabled_agents: ['claude']}});
+    }
+    for (let i = 0; i < 40; i++) {
+      const values = r.pick([{}, {operator_name: 'Ada'}, {operator_name: 'é', recent_folders: ['/a', '/b']}, {recent_folders: []}, {recent_folders: ['/x', '/x'], other: 1}]);
+      cases.push({fn: 'runner', values, usable: r.pick([[], ['/a'], ['/a', '/b', '/a'], ['é']]), max_length: 40, max_entries: r.pick([10, 12])});
+    }
+    for (let i = 0; i < 60; i++) {
+      const provisioning = r.pick([{backends: [], profiles: []}, {backends: ['codex'], profiles: [managed()]}, {backends: ['codex'], profiles: []}]);
+      cases.push({fn: 'finish', report: {paths: {config_dir: '/c'}, version: {client: 'x'}, capabilities: {account_settings: true}, host: {running: true}, agents: [], launch: {}},
+        accounts: r.pick([[], [{id: 'work', label: 'Work', claude: true, codex: false}]]), file: r.pick(['ok', 'refused', 'absent']), native: r.chance(0.5),
+        provisioning, left: r.pick([0, 0, 5, 600])});
+    }
+    const expected = python('view', cases);
+    check('view.json', cases, expected);
   });
 });

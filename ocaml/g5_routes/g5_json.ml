@@ -8,7 +8,11 @@
 type tree = Yojson.Safe.t
 
 let limits =
-  { Mesh_jsonl_value.max_bytes = 1 lsl 20; max_depth = 128; invalid_utf8 = Reject }
+  {
+    Mesh_jsonl_value.max_bytes = 1 lsl 20;
+    max_depth = 128;
+    invalid_utf8 = Reject;
+  }
 
 let decode text =
   match Mesh_jsonl_value.decode limits text with
@@ -70,7 +74,7 @@ let escape_string buf s =
     let d = String.get_utf_8_uchar s !i in
     let u = Uchar.to_int (Uchar.utf_decode_uchar d) in
     i := !i + Uchar.utf_decode_length d;
-    (match u with
+    match u with
     | 0x22 -> Buffer.add_string buf "\\\""
     | 0x5c -> Buffer.add_string buf "\\\\"
     | 0x0a -> Buffer.add_string buf "\\n"
@@ -83,9 +87,10 @@ let escape_string buf s =
     | u when u >= 0x10000 ->
         let v = u - 0x10000 in
         Buffer.add_string buf
-          (Printf.sprintf "\\u%04x\\u%04x" (0xd800 lor (v lsr 10))
+          (Printf.sprintf "\\u%04x\\u%04x"
+             (0xd800 lor (v lsr 10))
              (0xdc00 lor (v land 0x3ff)))
-    | u -> Buffer.add_char buf (Char.chr u))
+    | u -> Buffer.add_char buf (Char.chr u)
   done;
   Buffer.add_char buf '"'
 

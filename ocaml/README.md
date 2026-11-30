@@ -281,6 +281,7 @@ generation is read, created, repaired and raised as `cookiegen.py` does (`lib/me
 The library `mesh_cli` (`mesh_paths`, `mesh_generation`, `mesh_local_http`, `mesh_python_text`) is
 shared by the native command-line programs.
 
+<<<<<<< HEAD
 ## History index libraries (`history/`)
 
 Ports of `history.py` and `history_db.py` as libraries, with no server wiring and no process of
@@ -292,6 +293,25 @@ database in step through a `TRANSPORT` (one request object in, one reply out; th
 protocol, a child process or a test double). The two do not depend on each other: the index calls
 the database through a `mirror` record and the database reads the index through a `view` record.
 `tests/history-ocaml-differential.test.ts` compares both with the Python modules.
+## Library: g5_routes
+
+`g5_routes/` holds the pure cores of the accounts and config routes of `server.py` (route group
+G5), as typed libraries with no server wiring and no subprocess. The Python code stays in use
+until the OCaml front server replaces its callers; it is removed at the G5 cutover.
+
+| Module | What it is |
+|---|---|
+| `G5_ids` | `Account_id`, `Profile_id`, `Digest`, `Folder`, `Backend`, `Confirmation`: values checked by pattern, built only by their check. |
+| `G5_json` | Reading a body (`json.loads`, last repeated key wins) and a helper envelope (no repeated key at any depth) through `Mesh_jsonl_value`; `json.dumps` layout for the replies. |
+| `G5_http` | The reply a handler gives (status, body, `no-store`, `Retry-After`, cookie), aiohttp's exception texts, `Content-Type` as aiohttp reads it. |
+| `G5_accounts_route` | `api_accounts`: the order of checks, the closed set of helper operations by authority (`Invocation`), `_profile_envelope` with every shape check, the managed-launch and provision-capabilities replies. |
+| `G5_config_route` | The elevation window (clock and nonce passed in), `_bounded_json_object`, elevate, revoke, and the launch and launch-options decisions around the write. |
+| `G5_aliases` | `_valid_account`, `_valid_launch_profiles`, the protected-folder history, the alias projection, `with_account`, `_profile_launch_context`, the OpenCode transfer receipt. |
+| `G5_config_view` | `_config_host`, `launch_projection`, `runner_settings_projection` and what `api_config` adds to the report. |
+
+`dune runtest g5_routes` replays the vectors of `g5_routes/test/vectors`, which
+`tests/g5-routes-vectors.test.ts` regenerates from `server.py` (`MESH_WRITE_VECTORS=1`; it needs a
+Python with the server's dependencies, `MESH_PYTHON`).
 
 ## mesh-history
 
