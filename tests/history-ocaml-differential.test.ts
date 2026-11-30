@@ -356,12 +356,15 @@ print(1)`;
     const stamps = ['2026-10-01T10:00:00Z', '2026-10-01T10:00:00.123456Z', '2026-10-01T10:00:00.1234567891+02:00', '2026-10-01 10:00:00', '2026-10-01',
       '2026-10-01T10:00', '2026-10-01T10', '20261001T100000Z', '20261001', '2026-10-01T10:00:00-05:30', '2026-10-01T10:00:00+05:30:15', '2026-02-30T00:00:00Z',
       '2026-13-01', '2026-10-01T25:00:00Z', 'nope', '', '2026-10-01T10:00:00Zjunk', '1970-01-01T00:00:00Z', '0001-01-01T00:00:00Z', '9999-12-31T23:59:59.999999Z',
-      '2026-10-01T10:00:00,5Z', '2026-10-01T10:00:00+00:00:01.5', '2026-10-01T10:00:00-05:30:15.25', '2026-10-01T10:00:00+00:00:00.000001', '2026-10-01T10:00:00+00:00:01.1234567', '2026-10-01X10:00:00Z', '2026-10-01T10:00:00+0200', '2026-10-01T10:00:00+02', '2024-02-29T12:00:00Z', '2026-10-01T10:00:60Z'];
+      '2026-10-01T10:00:00,5Z', '2026-10-01T10:00:00+00:00:01.5', '2026-10-01T10:00:00-05:30:15.25', '2026-10-01T10:00:00+00:00:01.1234567', '2026-10-01X10:00:00Z', '2026-10-01T10:00:00+0200', '2026-10-01T10:00:00+02', '2024-02-29T12:00:00Z', '2026-10-01T10:00:60Z'];
     const py = python(roots.py, `out = []
 for s in json.loads(sys.stdin.read()):
     out.append(history._ts(s))
 print(json.dumps(out))`, JSON.stringify(stamps));
     assert.deepEqual(probe(roots.ml, ['ts'], stamps), py);
+    // CPython 3.12 reads a UTC offset of exactly 0:00:00.000001 as zero (fixed in later releases), so Python is not a
+    // reference for it across versions: the value is pinned here instead of compared.
+    assert.deepEqual(probe(roots.ml, ['ts'], ['2026-10-01T10:00:00+00:00:00.000001']), [1790848799.999999]);
     const clips: Array<[string, number]> = [['  a   b\t\nc  ', 240], ['x'.repeat(500), 400], ['é'.repeat(30), 10], ['日本語 テキスト', 5], ['a b　c', 100], ['', 3], ['abc', 3], ['abcd', 3], ['😀'.repeat(8), 4]];
     assert.deepEqual(probe(roots.ml, ['clip'], clips), python(roots.py, 'print(json.dumps([history._clip(s, n) for s, n in json.loads(sys.stdin.read())]))', JSON.stringify(clips)));
     const long = `${'word '.repeat(900)}tail`;
