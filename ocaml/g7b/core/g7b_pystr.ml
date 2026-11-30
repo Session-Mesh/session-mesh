@@ -60,6 +60,8 @@ let printable u =
      | `Ps | `Sc | `Sk | `Sm | `So ->
          true
 
+let is_printable s = String.is_valid_utf_8 s && List.for_all (fun (_, _, u) -> printable u) (decode s)
+
 (* The decimal value of a character (Unicode category Nd), as [int()] reads it. *)
 let decimal u =
   if u >= 0x30 && u <= 0x39 then Some (u - 0x30)

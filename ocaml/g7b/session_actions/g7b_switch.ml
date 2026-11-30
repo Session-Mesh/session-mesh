@@ -108,41 +108,8 @@ let session_account raw =
 
 let accounts_digest = function `String s -> hex64 s | _ -> false
 
-(* [str.isprintable]: false on a code point of category Cc, Cf, Cs, Co, Zl,
-   Zp, or Zs other than the space. *)
-let is_printable s =
-  let d = String.get_utf_8_uchar in
-  let n = String.length s in
-  let rec go i =
-    if i >= n then true
-    else
-      let u = d s i in
-      if not (Uchar.utf_decode_is_valid u) then false
-      else
-        let c = Uchar.to_int (Uchar.utf_decode_uchar u) in
-        let bad =
-          c < 0x20
-          || (c >= 0x7f && c <= 0xa0)
-          || c = 0xad || c = 0x1680 || c = 0x061c || c = 0x180e
-          || (c >= 0x0600 && c <= 0x0605)
-          || c = 0x06dd || c = 0x070f || c = 0x08e2
-          || (c >= 0x2000 && c <= 0x200f)
-          || (c >= 0x2028 && c <= 0x202f)
-          || (c >= 0x205f && c <= 0x206f)
-          || c = 0x3000 || c = 0xfeff
-          || (c >= 0xfff9 && c <= 0xfffb)
-          || (c >= 0xd800 && c <= 0xf8ff)
-          || (c >= 0xf0000)
-          || c = 0x110bd || c = 0x110cd
-          || (c >= 0x13430 && c <= 0x1343f)
-          || (c >= 0x1bca0 && c <= 0x1bca3)
-          || (c >= 0x1d173 && c <= 0x1d17a)
-          || c = 0xe0001
-          || (c >= 0xe0020 && c <= 0xe007f)
-        in
-        if bad then false else go (i + Uchar.utf_decode_length u)
-  in
-  go 0
+(* [str.isprintable] *)
+let is_printable = G7b_pystr.is_printable
 
 let ulen s =
   let rec go i n = if i >= String.length s then n else go (i + Uchar.utf_decode_length (String.get_utf_8_uchar s i)) (n + 1) in

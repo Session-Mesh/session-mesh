@@ -21,6 +21,10 @@ val repr_string : string -> string
     categories Cc, Cf, Cs, Co, Cn, Zl, Zp and Zs, the space excepted, in
     Python 3.12's Unicode 15.0) is escaped. *)
 
+val is_printable : string -> bool
+(** [s.isprintable()] of valid UTF-8 (the characters {!repr_string} does not
+    escape); [false] for invalid UTF-8. *)
+
 val str : json -> string
 (** [str(v)]: a string as it is, any other value as Python's [repr]. *)
 

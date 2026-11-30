@@ -508,6 +508,9 @@ function cases(): Case[] {
     switch_profile_context: [{ok: SC()}, {ok: TC()}], has_conversation: [{ok: false}]},
   {projection: [{id: 'work', label: 'Work', claude: true, codex: false, pi: true}], native: true});
   req('req/opencode-default', {...src, agent: 'opencode'}, {account: 'default'}, [], {}, {native: true});
+  // str.isprintable is false on a code point Unicode 15.0 leaves unassigned (Cn) and on a private-use one (Co)
+  req('req/unassigned-name', src, {account: 'a\u0378b'}, [], {}, {projection});
+  req('req/private-name', src, {account: 'a\u{F0000}b'}, [], {}, {projection});
   return [...bases.flatMap((b) => mutations(b, r, 6, CRITICAL))];
 }
 
