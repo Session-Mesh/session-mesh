@@ -86,6 +86,11 @@ module type ENV = sig
   (** A [Crash] ([ValueError]) or an [Os_error] is reported as "organisation
       not restored". *)
 
+  val with_lock : [ `Restore | `Organisation ] -> (unit -> 'a G7b_error.r) -> 'a G7b_error.r
+  (** [app["restore_lock"]] and [app["organisation_lock"]], at the Python's
+      scopes: the whole page or guarded request, and each offer's
+      assignment. Released however [f] ends, an exception included. *)
+
   val log : string -> unit
 end
 

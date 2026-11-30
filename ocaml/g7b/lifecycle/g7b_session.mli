@@ -105,6 +105,7 @@ module type KILL_ENV = sig
 
   val organize_clean : json -> json
   val rename_folder : json -> json -> unit G7b_error.r
+  val with_organisation_lock : (unit -> 'a G7b_error.r) -> 'a G7b_error.r
   (** [respawn.rename_folder]; an [Os_error] rolls the organisation back. *)
 end
 

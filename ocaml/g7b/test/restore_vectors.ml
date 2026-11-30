@@ -139,6 +139,7 @@ module Env = struct
     | Error (Http { status = Bad_request; text; _ }) -> Error (G7b_error.Crash (Option.value text ~default:""))
     | other -> Result.map ignore other
 
+  let with_lock name f = with_lock (match name with `Restore -> "restore" | `Organisation -> "organisation") f
   let log _ = ()
 end
 
@@ -148,11 +149,22 @@ let run c : json =
   reset c;
   let a = field c "args" in
   let st = G7b_restore.State.create () in
-  let body = Relaunch_vectors.s a "body" in
-  let reply =
+  let one body =
     match Relaunch_vectors.s c "fn" with
     | "restore" -> R.restore st ~body
     | "discard" -> R.discard ~body
     | other -> Error (G7b_error.Crash other)
   in
-  `Assoc [ ("trace", `List (List.rev !trace)); ("reply", G7b_body.reply_json reply) ]
+  let reply =
+    match field c "steps" with
+    | `List steps ->
+        (* several requests on one server: the held offers and recent conversations carry over *)
+        `List
+          (List.map
+             (fun step ->
+               (match field step "advance" with `Int n -> clock := !clock +. float_of_int n | `Float f -> clock := !clock +. f | _ -> ());
+               G7b_body.reply_json (one (Relaunch_vectors.s step "body")))
+             steps)
+    | _ -> G7b_body.reply_json (one (Relaunch_vectors.s a "body"))
+  in
+  `Assoc [ ("trace", `List (List.rev !trace)); ("reply", reply) ]

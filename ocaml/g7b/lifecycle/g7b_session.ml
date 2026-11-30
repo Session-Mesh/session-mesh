@@ -367,6 +367,7 @@ module type KILL_ENV = sig
   val organize_apply : json -> json -> json G7b_error.r
   val organize_clean : json -> json
   val rename_folder : json -> json -> unit G7b_error.r
+  val with_organisation_lock : (unit -> 'a G7b_error.r) -> 'a G7b_error.r
 end
 
 module Make_routes (H : G7b_host.HOST) (K : KILL_ENV) = struct
@@ -410,6 +411,7 @@ module Make_routes (H : G7b_host.HOST) (K : KILL_ENV) = struct
 
   let organize ~body =
     let* body = G7b_body.json_object body in
+    K.with_organisation_lock @@ fun () ->
     let* live = H.host (G7b_host.op "list" []) in
     let* result = K.organize_apply body live in
     let* result =
