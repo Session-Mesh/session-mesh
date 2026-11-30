@@ -104,8 +104,8 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
     }
     throw Error('server fixture found no free loopback port');
   };
-  let port=await freePort();
-  const env:NodeJS.ProcessEnv={PATH:noNode?'/nonexistent':process.env.PATH,HOME:home,MESH_CONF_DIR:config,MESH_CACHE_DIR:path.join(directory,'cache'),XDG_CONFIG_HOME:path.join(home,'.config'),XDG_CACHE_HOME:path.join(home,'.cache'),XDG_DATA_HOME:path.join(home,'.local','share'),XDG_RUNTIME_DIR:run,TMPDIR:directory,MESH_HOST:'127.0.0.1',MESH_PORT:String(port),PYTHONDONTWRITEBYTECODE:'1'};
+  let port=0;
+  const env:NodeJS.ProcessEnv={PATH:noNode?'/nonexistent':process.env.PATH,HOME:home,MESH_CONF_DIR:config,MESH_CACHE_DIR:path.join(directory,'cache'),XDG_CONFIG_HOME:path.join(home,'.config'),XDG_CACHE_HOME:path.join(home,'.cache'),XDG_DATA_HOME:path.join(home,'.local','share'),XDG_RUNTIME_DIR:run,TMPDIR:directory,MESH_HOST:'127.0.0.1',MESH_PORT:'',PYTHONDONTWRITEBYTECODE:'1'};
   if(enabled)env.MESH_WHISPER_URL=`http://127.0.0.1:${(upstream.address() as net.AddressInfo).port}/fixed`;
   Object.assign(env,options.whisperEnv);
   if(options.childTempDepth){
@@ -139,6 +139,7 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
   };
   let errors = '';
   try{
+    port=await freePort();
     options.beforeSpawn?.(config);
     let child!: ChildProcess, stderrClosed!: Promise<void>;
     let spawnError: Error | undefined;
