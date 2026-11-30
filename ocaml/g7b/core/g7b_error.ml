@@ -32,7 +32,7 @@ let reason = function
   | Internal_server_error -> "Internal Server Error"
   | Service_unavailable -> "Service Unavailable"
 
-type http_class = Plain | Host_not_reached | Host_bad_reply | Creation_uncertain | Gemini_settings_refused
+type http_class = Plain | Host_not_reached | Host_bad_reply | Creation_uncertain | Gemini_settings_refused | Json_refusal
 type http = { status : status; text : string option; cls : http_class }
 
 let text_of h =
@@ -143,6 +143,7 @@ let class_name = function
   | Host_bad_reply -> "host_bad_reply"
   | Creation_uncertain -> "creation_uncertain"
   | Gemini_settings_refused -> "gemini_settings_refused"
+  | Json_refusal -> "http"
 
 let to_json : t -> Yojson.Safe.t = function
   | Http h ->
