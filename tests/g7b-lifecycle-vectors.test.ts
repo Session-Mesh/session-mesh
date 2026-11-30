@@ -344,6 +344,9 @@ function restoreCases(): Case[] {
   // the session exists but its completion raised (an unreadable listing): the offer is held, no second shell
   steps('steps/held-after-crash', [[{names: ['w']}, 0], [{names: ['w']}, 1]],
     {lost_entry: [{ok: entry()}, {ok: entry()}], new_session: [{ok: 'w'}, {ok: 'w'}]}, [{reply: [null]}, listed(live())]);
+  // the created session is listed without its birth date, or with a null one
+  exact('exact/no-birth-date', exp, clone(xone), [listed(), listed({name: 'w', meta: {known_agent: 'claude', nonce: 'n-new'}})]);
+  exact('exact/null-birth-date', exp, clone(xone), [listed(), listed(live({created: null})), listed(live({created: null}))]);
   return [...bases.flatMap((b) => mutations(b, r, 10)), ...sized];
 }
 
