@@ -1,0 +1,5 @@
+(library
+ (name mesh_demo_store)
+ (wrapped false)
+ (modules demo_json demo_scene demo_render demo_state demo_store demo_file_backend demo_call)
+ (libraries mesh_board_store mesh_jsonl yojson uucp digestif base64 unix mesh_worklog mesh_safe_file))

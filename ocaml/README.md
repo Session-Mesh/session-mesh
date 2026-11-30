@@ -171,6 +171,22 @@ Python tests, a model test, the migrations and corruption cases, processes racin
 compare-and-swap on the real store, and the fixtures of `board_store/negative/` that the type
 checker must refuse.
 
+## Library: demo_scene
+
+`demo_scene/` (`mesh_demo_store`) is a library only (no program, no server wiring): the demo scenes
+that `demo_scene.py` implements. `Demo_scene` decodes the three scene formats once into a typed value
+(closed node kinds, text and size limits); `Demo_render` is the page, content security policy and frame
+sandbox of each format; `Demo_state` and `Demo_store` are the compare-and-swap histories of the single
+scene and of the named demos over a `BACKEND` (`Demo_file_backend`: private files under one `flock`,
+the lock the Python module takes, so the two can run during a rollback); `Demo_call` is what
+`_demo_catalog_call` does around the store (the session must be the same incarnation before and after),
+the statuses of each error, the small request bodies and the JSON of each answer. It reuses the
+identifiers of `board_store` (`Board_ids`, `Board_state.Live`). `dune runtest demo_scene` runs the
+shared scene vectors, then the same inputs through the real Python module (`python3 -I` from a scratch
+directory) and through the library: every code point against the text rules, floats and strings against
+`json.dumps`, 6000 mutated scenes, rendering, and operation sequences and corrupted files, each run by
+Python, by the library, and by the two alternately on the same files.
+
 ## work-mcp
 
 `work_mcp/` holds the `work_mcp` library and the stdio program `work-mcp`: 19 `work_*` MCP tools
