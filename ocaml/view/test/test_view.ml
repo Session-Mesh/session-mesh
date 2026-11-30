@@ -584,8 +584,10 @@ let test_listing_truncated_counts_hidden fx =
 let test_store_keeps_raw_names fx =
   let t = setup fx in
   let a = Filename.concat fx.home "raw\xfe/index.html" and b = Filename.concat fx.home "raw\xff/index.html" in
-  write a "a";
-  write b "b";
+  (* names that are not UTF-8: some file systems (APFS) refuse them *)
+  match write a "a"; write b "b" with
+  | exception (Unix.Unix_error _ | Sys_error _) -> ()
+  | () ->
   ok (V.file_scope_only t (resolved a));
   ok (V.file_scope_only t (resolved b));
   let t = configure fx in
@@ -636,11 +638,13 @@ let test_final_sigma () =
       ("Α\xffΣ", "α\xffσ"); ("ΑΣ\xff", "ας\xff"); ("Ο\xcc\x81Σ", "ο\xcc\x81ς") ]
 
 (* os.path.join under the root, and Python 3.12's realpath after a loop *)
-let test_root_join fx =
+let test_root_join () =
   Alcotest.(check string) "lexical under /" "/tmp" (P.to_string (P.lexical ~cwd:"/" "tmp"));
   Alcotest.(check string) "join under /" "/tmp" (P.join "/" "tmp");
   Alcotest.(check string) "join under //" "//tmp" (P.join "//" "tmp");
-  Alcotest.(check string) "join" "/a/b" (P.join "/a" "b");
+  Alcotest.(check string) "join" "/a/b" (P.join "/a" "b")
+
+let test_loop_rest fx =
   let d = fx.home in
   mkdir_p d;
   Unix.symlink "loop" (Filename.concat d "loop");
@@ -670,7 +674,10 @@ let test_duplicate_fields fx =
   let t = setup fx in
   let proj = Filename.concat fx.home "proj" in
   refused V.Path_expected (View_browse.request t (`Assoc [ ("path", `String proj); ("path", `Null) ]));
-  ignore (ok (View_browse.request t (`Assoc [ ("path", `Null); ("path", `String proj) ])));
+  ignore (ok (View_browse.request t (`Assoc [ ("path", `Null); ("path", `String proj) ])))
+
+let test_duplicate_target fx =
+  let t = setup fx in
   let sign _ ~expiry:_ ~scope:_ = "sig" in
   refused V.Invalid_target (V.describe_request t sign (`Assoc [ ("target", `String (doc fx)); ("target", `Int 3) ]));
   ignore (ok (V.describe_request t sign (`Assoc [ ("target", `Int 3); ("target", `String (doc fx)) ])))
@@ -707,7 +714,7 @@ let () =
           fs "a damaged store" test_damaged_store; fs "its own format" test_store_accepts_its_own_format;
           fs "a dangling link" test_dangling_store_link; fs "an unrecorded marker" test_unrecorded_marker_refuses;
         ] );
-      ("arguments", [ fs "bases" test_bases; fs "duplicate fields" test_duplicate_fields ]);
+      ("arguments", [ fs "bases" test_bases; fs "duplicate fields" test_duplicate_fields; fs "duplicate target" test_duplicate_target ]);
       ( "review follow-ups",
         [
           fs "a descriptor closed on an exception" test_descriptor_closed_on_exception;
@@ -716,7 +723,8 @@ let () =
           fs "names that are not UTF-8 survive a restart" test_store_keeps_raw_names;
           fs "stored escapes read exactly" test_store_reads_escapes_exactly;
           fs "a backward clock step" test_marker_not_shortened; pure "float repr" test_float_repr;
-          pure "final sigma" test_final_sigma; fs "joins under the root and loops" test_root_join;
+          pure "final sigma" test_final_sigma; pure "joins under the root" test_root_join;
+          fs "the rest after a loop (3.12)" test_loop_rest;
           fs "an mtime past 2262" test_mtime_far_future;
         ] );
       ( "render",
