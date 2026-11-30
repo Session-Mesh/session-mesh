@@ -1,0 +1,19 @@
+; The History index and its database layer (history.py, history_db.py), as
+; libraries ahead of the server: no server wiring, no process of their own.
+
+(library
+ (name mesh_history_index)
+ (wrapped false)
+ (modules
+  mesh_history_py
+  mesh_history_state
+  mesh_history_readers
+  mesh_history_opencode
+  mesh_history_index)
+ (libraries mesh_jsonl mesh_safe_file yojson digestif.c unix))
+
+(library
+ (name mesh_history_db_sync)
+ (wrapped false)
+ (modules mesh_history_db_sync)
+ (libraries mesh_history_index mesh_jsonl mesh_safe_file yojson unix))

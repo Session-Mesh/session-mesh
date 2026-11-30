@@ -1,0 +1,15 @@
+(executable
+ (name history_probe)
+ (modules history_probe)
+ (libraries mesh_history_index mesh_history_db_sync mesh_jsonl yojson unix))
+
+(test
+ (name test_history)
+ (modules test_history)
+ (libraries
+  mesh_history_index
+  mesh_history_db_sync
+  mesh_history
+  alcotest
+  yojson
+  unix))
