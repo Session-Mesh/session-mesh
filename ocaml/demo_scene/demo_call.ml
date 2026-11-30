@@ -113,7 +113,7 @@ module Response = struct
         | Some (n, d) -> [ ("demos", `Int n); ("catalog_digest", `String (Demo_store.Digest.to_string d)) ]
         | None -> [])
 
-  let headers s =
+  let headers format =
     ("Cache-Control", "no-store")
-    :: (match Demo_render.frame_sandbox_header s with Some v -> [ ("X-Mesh-Frame-Sandbox", v) ] | None -> [])
+    :: (match Demo_render.frame_sandbox_header format with Some v -> [ ("X-Mesh-Frame-Sandbox", v) ] | None -> [])
 end

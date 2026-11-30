@@ -114,7 +114,7 @@ json.dump(out, sys.stdout)
 
 let python_env = Unix.environment ()
 
-let python ~conf request =
+let python_start ~conf request =
   let req = Filename.temp_file ~temp_dir:scratch "req" ".json" in
   let out = Filename.temp_file ~temp_dir:scratch "out" ".json" in
   write_file req (J.to_string request);
@@ -126,6 +126,9 @@ let python ~conf request =
   in
   Unix.close devnull;
   Unix.close out_fd;
+  (pid, req, out)
+
+let python_finish (pid, req, out) =
   (match Unix.waitpid [] pid with
   | _, Unix.WEXITED 0 -> ()
   | _ -> Alcotest.fail "the Python probe failed");
@@ -133,6 +136,8 @@ let python ~conf request =
   Sys.remove req;
   Sys.remove out;
   r
+
+let python ~conf request = python_finish (python_start ~conf request)
 
 (* numbers compare as floats, objects as sets of keys *)
 let rec normal : J.t -> J.t = function
@@ -342,8 +347,9 @@ let handwritten =
     "{\"format\":\"mesh-scene-v0\",\"version\":1,\"title\":\"\xff\",\"theme\":\"dark\",\"nodes\":[]}";
     {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[{"type":"text","text":"é"}]}|} ]
 
-let wide_scene n =
-  v0 ~version:1 [ text (String.make n 'a') ]
+(* [nodes] text nodes of [width] characters of [ch] *)
+let wide_scene ?(ch = "a") ~nodes ~width () =
+  v0 ~version:1 (List.init nodes (fun _ -> text (String.concat "" (List.init width (fun _ -> ch)))))
 
 let ml_validate text =
   match Demo_scene.Submitted.of_body text with
@@ -364,7 +370,7 @@ let check_validation () =
     if Random.State.int st 3 = 0 then mutate st m else m) in
   let texts =
     handwritten @ List.map J.to_string (mutated @ Array.to_list seeds)
-    @ [ J.to_string (wide_scene 60000); J.to_string (wide_scene 70000) ]
+    @ [ J.to_string (wide_scene ~nodes:30 ~width:2000 ()); J.to_string (wide_scene ~nodes:30 ~width:2001 ()) ]
   in
   let texts = List.filter (fun t -> String.length t <= Demo_scene.Submitted.body_limit) texts in
   let py = python ~conf:(fresh_dir ()) (`Assoc [ ("kind", `String "validate"); ("texts", `List (List.map (fun t -> `String (Base64.encode_string t)) texts)) ]) in
@@ -375,7 +381,24 @@ let check_validation () =
       (match p with `Assoc [ ("ok", _) ] -> incr accepted | _ -> ());
       same ("validate " ^ String.escaped (if String.length t > 300 then String.sub t 0 300 else t)) p o)
     texts (match py with `List l -> l | _ -> []);
-  Printf.printf "validation: %d inputs, %d accepted by Python\n%!" (List.length texts) !accepted
+  Printf.printf "validation: %d inputs, %d accepted by Python\n%!" (List.length texts) !accepted;
+  (* over 64 KiB once encoded: only [of_json] sees them, the body limit stops a request first *)
+  let big =
+    [ wide_scene ~ch:"\xf0\x9f\x90\x98" ~nodes:9 ~width:2000 (); (* 72 KB *)
+      wide_scene ~ch:"\xe2\x82\xac" ~nodes:11 ~width:2000 ();
+      wide_scene ~nodes:30 ~width:2000 ();
+      wide_scene ~nodes:33 ~width:2000 () ]
+  in
+  let py = python ~conf:(fresh_dir ()) (`Assoc [ ("kind", `String "validate"); ("texts", `List (List.map (fun j -> `String (Base64.encode_string (J.to_string j))) big)) ]) in
+  let classes =
+    List.map2
+      (fun j p ->
+        let o = match Demo_scene.of_json j with Ok p -> `Assoc [ ("ok", Demo_scene.Proposal.to_json p) ] | Error e -> `Assoc [ ("err", `String "ValueError"); ("msg", `String (Demo_scene.error_message e)) ] in
+        same "oversize" p o;
+        match p with `Assoc [ ("ok", _) ] -> "ok" | _ -> (match get "msg" p with `String m -> m | _ -> "?"))
+      big (match py with `List l -> l | _ -> [])
+  in
+  Alcotest.(check bool) "an oversize scene is seen" true (List.mem "Demo scene too large" classes && List.mem "ok" classes)
 
 (* ---- 4. rendering ---- *)
 
@@ -495,7 +518,11 @@ let compare_msg (a : J.t) (b : J.t) =
   | `Assoc [ ("err", (`String ("NotLive" | "DemoNotFound") as c)); _ ], `Assoc [ ("err", c'); _ ] -> (`Assoc [ ("err", c) ], `Assoc [ ("err", c') ])
   | _ -> (a, b)
 
-let check_scenario label steps =
+let classes_of results =
+  List.sort_uniq compare
+    (List.map (function `Assoc (("ok", _) :: _) -> "ok" | `Assoc (("err", `String c) :: _) -> c | _ -> "?") results)
+
+let check_scenario ?(expect = []) label steps =
   let run engines = run_steps ~engines steps in
   let py, py_files = run (fun _ -> Python) in
   let ml, ml_files = run (fun _ -> Ocaml) in
@@ -512,6 +539,8 @@ let check_scenario label steps =
           same (Printf.sprintf "%s: step %d (%s)" label i tag) a b)
         [ ("mixed", mixed); ("mixed2", mixed2) ])
     py;
+  let seen = classes_of py in
+  List.iter (fun c -> if not (List.mem c seen) then Alcotest.failf "%s: no step answered %s (answers: %s)" label c (String.concat "," seen)) expect;
   same (label ^ ": files (ocaml)") py_files ml_files;
   same (label ^ ": files (mixed)") py_files mixed_files;
   same (label ^ ": files (mixed2)") py_files mixed2_files;
@@ -591,6 +620,10 @@ let scenario_catalog =
     op "restore_demo" [ n "alpha"; sess [ a ]; ("demo_id", id_of_counter 1); ("version", `Bool true); ("expected_version", `Int 3) ];
     op "restore_demo" [ n "alpha"; sess [ a ]; ("demo_id", id_of_counter 1); ("version", `Float 1.0); ("expected_version", `Int 3) ];
     op "restore_demo" [ n "alpha"; sess [ a ]; ("demo_id", id_of_counter 1); ("version", `Int 1); ("expected_version", `Int 9007199254740992) ];
+    op "restore_demo" [ n "alpha"; sess [ a ]; ("demo_id", id_of_counter 1); ("version", `Int (-1)); ("expected_version", `Int 3) ];
+    op "restore_demo" [ n "alpha"; sess [ a ]; ("demo_id", id_of_counter 1); ("version", `Float 1.5); ("expected_version", `Int 3) ];
+    op "restore_demo" [ n "alpha"; sess [ a ]; ("demo_id", id_of_counter 1); ("version", `Int 1); ("expected_version", `Int 0) ];
+    op "restore_demo" [ n "alpha"; sess [ a ]; ("demo_id", id_of_counter 1); ("version", `Int 1); ("expected_version", `Bool true) ];
     op "restore_demo" [ n "alpha"; sess [ a ]; ("demo_id", `String "legacy"); ("version", `Int 1); ("expected_version", `Int 3) ];
     op "restore_demo" [ n "alpha"; sess []; ("demo_id", id_of_counter 1); ("version", `Int 1); ("expected_version", `Int 3) ];
     op "archives" [];
@@ -619,12 +652,14 @@ let scenario_files =
   List.init 102 (fun i -> op "replace" [ n (name i); sess [ session i ]; ("scene", v0 ~version:0 []) ])
   @ List.init 102 (fun i -> op "create_demo" [ n (name i); sess [ session i ]; ("scene", v0 ~version:0 []) ])
 
+(* each session holds about 60 KB twice: the 8 MiB file is reached before the 100 sessions *)
 let scenario_size =
-  let big i = v0 ~version:i [ text (String.make 60000 'x') ] in
+  let big i = v0 ~version:i (List.init 30 (fun k -> text (String.make 2000 (Char.chr (Char.code 'a' + (k mod 26)))))) in
   List.concat
-    (List.init 150 (fun i ->
+    (List.init 80 (fun i ->
          let s = (Printf.sprintf "big%d" i, 1764500000. +. float_of_int i) in
          [ op "replace" [ n (fst s); sess [ s ]; ("scene", big 0) ]; op "replace" [ n (fst s); sess [ s ]; ("scene", big 1) ] ]))
+  @ [ op "replace" [ n "small"; sess [ ("small", 1.) ]; ("scene", v0 ~version:0 []) ]; op "archives" [] ]
 
 let setup_file file text ?(mode = 0o600) dir =
   let p = Filename.concat dir file in
@@ -703,6 +738,49 @@ let storage_scenarios =
 
 let restore_perms dir = try Unix.chmod dir 0o700 with Unix.Unix_error _ -> ()
 
+
+(* Python and this library, in separate processes, race to replace the same
+   scene at revision 0: the one lock lets exactly one win. *)
+let check_race () =
+  let dir = fresh_dir () in
+  let backend = Demo_file_backend.of_scenes_path (Option.get (Store_path.of_string (Filename.concat dir "demo-scenes.json"))) in
+  let o = `Assoc [ ("op", `String "replace"); n "alpha"; sess [ a ]; ("scene", v0 ~version:0 [ text "race" ]) ] in
+  let pythons =
+    List.init 4 (fun _ -> python_start ~conf:dir (`Assoc [ ("kind", `String "store"); ("uuid_start", `Int 1); ("ops", `List [ o ]) ]))
+  in
+  let children =
+    List.init 4 (fun i ->
+        let r, w = Unix.pipe () in
+        match Unix.fork () with
+        | 0 ->
+            Unix.close r;
+            Unix.sleepf (0.02 +. (0.01 *. float_of_int i));
+            let answer = J.to_string (ml_run backend o) in
+            ignore (Unix.write_substring w answer 0 (String.length answer));
+            Unix._exit 0
+        | pid ->
+            Unix.close w;
+            (pid, r))
+  in
+  let from_children =
+    List.map
+      (fun (pid, r) ->
+        let ic = Unix.in_channel_of_descr r in
+        let text = In_channel.input_all ic in
+        close_in ic;
+        ignore (Unix.waitpid [] pid);
+        J.from_string text)
+      children
+  in
+  let from_python = List.map (fun p -> match get "results" (python_finish p) with `List [ x ] -> x | _ -> Alcotest.fail "python result") pythons in
+  let answers = from_children @ from_python in
+  let winners = List.filter (function `Assoc (("ok", _) :: _) -> true | _ -> false) answers in
+  let losers = List.filter (function `Assoc (("err", `String "Conflict") :: _) -> true | _ -> false) answers in
+  Alcotest.(check int) "one winner" 1 (List.length winners);
+  Alcotest.(check int) "the others conflict" 7 (List.length losers);
+  let after = ml_run backend (`Assoc [ ("op", `String "revisions"); n "alpha"; sess [ a ] ]) in
+  same "one revision written" (`Assoc [ ("ok", `Assoc [ ("format", `String "mesh-scene-v0"); ("current", `Int 1); ("versions", `List [ `Int 0; `Int 1 ]) ]) ]) after
+
 (* ---- the rest: typed units that Python has no counterpart for ---- *)
 
 let check_types () =
@@ -773,16 +851,17 @@ let () =
           Alcotest.test_case "validation against Python" `Slow check_validation;
           Alcotest.test_case "render, csp, sandbox against Python" `Quick check_render ] );
       ( "store",
-        [ Alcotest.test_case "single scene" `Slow (fun () -> ignore (check_scenario "single" scenario_single));
-          Alcotest.test_case "named demos" `Slow (fun () -> ignore (check_scenario "catalog" scenario_catalog));
-          Alcotest.test_case "capacity of demos and histories" `Slow (fun () -> ignore (check_scenario "capacity" scenario_capacity));
-          Alcotest.test_case "capacity of files" `Slow (fun () -> ignore (check_scenario "files" scenario_files));
-          Alcotest.test_case "capacity of bytes" `Slow (fun () -> ignore (check_scenario "size" scenario_size)) ] );
+        [ Alcotest.test_case "single scene" `Slow (fun () -> ignore (check_scenario ~expect:[ "ok"; "Conflict"; "NotLive"; "ValueError" ] "single" scenario_single));
+          Alcotest.test_case "named demos" `Slow (fun () -> ignore (check_scenario ~expect:[ "ok"; "Conflict"; "NotLive"; "ValueError"; "DemoNotFound" ] "catalog" scenario_catalog));
+          Alcotest.test_case "capacity of demos and histories" `Slow (fun () -> ignore (check_scenario ~expect:[ "ok"; "Conflict"; "CapacityError" ] "capacity" scenario_capacity));
+          Alcotest.test_case "capacity of files" `Slow (fun () -> ignore (check_scenario ~expect:[ "ok"; "CapacityError" ] "files" scenario_files));
+          Alcotest.test_case "Python and OCaml processes race for one winner" `Slow check_race;
+          Alcotest.test_case "capacity of bytes" `Slow (fun () -> ignore (check_scenario ~expect:[ "ok"; "CapacityError" ] "size" scenario_size)) ] );
       ( "storage",
         List.map
           (fun (label, steps) ->
             Alcotest.test_case label `Slow (fun () ->
-                ignore (check_scenario label steps);
+                ignore (check_scenario ~expect:(if List.mem label [ "valid scenes file"; "valid catalog"; "scenes: created as an integer"; "scenes: duplicate key"; "scenes: format true"; "scenes: format 1.0"; "scenes: single revision at 7" ] then [ "ok" ] else [ "StorageError" ]) label steps);
                 Array.iter (fun d -> restore_perms (Filename.concat scratch d)) (Sys.readdir scratch)))
           storage_scenarios );
       ("types", [ Alcotest.test_case "typed invariants" `Quick check_types; Alcotest.test_case "session guard" `Quick check_guard ]) ]

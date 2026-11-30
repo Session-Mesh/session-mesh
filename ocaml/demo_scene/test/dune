@@ -3,4 +3,5 @@
  (modules test_demo_store)
  (libraries mesh_demo_store base64 mesh_board_store yojson unix alcotest)
  (deps
+  (universe)
   (glob_files ../../mesh_wire/test/demo-scene-v*-vectors.json)))

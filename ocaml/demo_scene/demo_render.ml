@@ -103,7 +103,10 @@ let csp =
 
 let frame_sandbox scene = match format scene with Mesh_scene_v0 -> "" | Mesh_scene_v1 | Mesh_scene_v2 -> "allow-scripts"
 
-let frame_sandbox_header scene = match format scene with Mesh_scene_v0 | Mesh_scene_v1 -> Some (frame_sandbox scene) | Mesh_scene_v2 -> None
+let frame_sandbox_header = function
+  | Mesh_scene_v0 -> Some ""
+  | Mesh_scene_v1 -> Some "allow-scripts"
+  | Mesh_scene_v2 -> None
 
 let csp_for (a : Assets.t) scene =
   match frame_sandbox scene with

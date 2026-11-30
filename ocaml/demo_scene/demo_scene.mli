@@ -15,8 +15,10 @@
     a compare-and-swap), and every value built from JSON has passed the same
     checks: exact key sets, text limits, node count and depth, state and
     choice counts, unique state ids, transitions to known states, and an
-    encoded size of at most {!max_bytes}. What stays a runtime check: the
-    node kinds a format allows ({!node} is one type for the three formats). *)
+    encoded size of at most {!max_bytes}. The node, state and body types are
+    private: they can be read, not built. What stays a runtime check: the node
+    kinds a format allows ({!node} is one type for the three formats, so
+    [Gear] is typeable in a static scene, and no decoder builds it there). *)
 
 open Board_ids
 
@@ -25,7 +27,7 @@ val max_bytes : int
 
 type status = Info | Success | Warning | Danger
 
-type node =
+type node = private
   | Heading of string
   | Text of string
   | Badge of string
@@ -42,11 +44,11 @@ type node =
   | Column of node list
 
 type theme = Dark | Light
-type choice = { label : string; target : string }
-type state = { id : string; nodes : node list; choices : choice list }
+type choice = private { label : string; target : string }
+type state = private { id : string; nodes : node list; choices : choice list }
 type interactive_format = V1 | V2
 
-type body =
+type body = private
   | Static of { title : string; theme : theme; nodes : node list }  (** [mesh-scene-v0] *)
   | Interactive of { format : interactive_format; title : string; theme : theme; initial : string; states : state list }
 
@@ -61,6 +63,8 @@ val empty : t
 (** [demo_scene.empty()]: version 0, title "Demo", dark, no node. *)
 
 val make : Revision.next -> body -> t
+(** The body is one a decoder built (they are the only source of values of the
+    private {!body}). *)
 
 (** What a client proposes. The version it states is what it saw: it is never
     the version stored. *)

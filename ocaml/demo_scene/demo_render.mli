@@ -30,7 +30,7 @@ val csp_for : Assets.t -> Demo_scene.t -> string
 val frame_sandbox : Demo_scene.t -> string
 (** ["allow-scripts"] for the interactive formats, [""] for the static one. *)
 
-val frame_sandbox_header : Demo_scene.t -> string option
+val frame_sandbox_header : Demo_scene.format -> string option
 (** The [X-Mesh-Frame-Sandbox] value of the JSON responses: Python sends it for
     [mesh-scene-v0] and [mesh-scene-v1] only, not for [mesh-scene-v2]. *)
 
