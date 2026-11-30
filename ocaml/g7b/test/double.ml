@@ -30,15 +30,15 @@ let holds : string list ref = ref []
 let hold_event e = holds := e :: !holds
 
 (* Every acknowledged stop is followed at once by its carry; every carry is
-   settled before the next stop, by an acknowledged start or a start whose
-   reply was lost (the entry stays), or by a release (the start known not
-   to have happened), never both. *)
+   settled once before the next stop: kept after an acknowledged start or a
+   start whose reply was lost (the entry stays), or released (the start
+   known not to have happened), never both. *)
 let hold_violations () =
   let rec go = function
     | [] -> []
     | "stop_ok" :: "hold" :: rest -> settled rest
     | "stop_ok" :: _ -> [ "an acknowledged stop without its carry" ]
-    | ("hold" | "release") :: _ -> [ "a carry or a release without an acknowledged stop" ]
+    | ("hold" | "release" | "keep") :: _ -> [ "a carry, a release or a keep without an acknowledged stop" ]
     | ("start_ack" | "start_uncertain") :: rest -> go rest
     | other :: _ -> [ "unknown hold event " ^ other ]
   and settled = function
@@ -47,8 +47,11 @@ let hold_violations () =
     | [] -> [ "a carry never settled" ]
     | _ :: _ -> [ "a carry not settled before the next stop" ]
   and after_start = function
+    | "keep" :: rest -> go rest
+    | ("start_ack" | "start_uncertain") :: rest -> after_start rest
     | "release" :: _ -> [ "a carry released after a start acknowledged or left uncertain" ]
-    | rest -> go rest
+    | [] -> [ "a started carry never settled" ]
+    | _ :: _ -> [ "a started carry not settled before the next stop" ]
   in
   go (List.rev !holds)
 

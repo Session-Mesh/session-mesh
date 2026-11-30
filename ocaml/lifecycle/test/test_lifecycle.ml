@@ -155,7 +155,7 @@ let test_record () =
             else
               let next, durable = Snap.record file (R.Answered { mesh; seen; host = member "host" step }) ~now in
               let seen = match seen with Some s -> s | None -> List.map (fun s -> (member "name" s, member "created" s)) mesh in
-              let _listed, change = R.record_change ~mesh ~nonces ~seen ~after:next ~now ~read_at:now in
+              let _listed, change = R.record_change ~carried:[] ~mesh ~nonces ~seen ~after:next ~now ~read_at:now in
               let registry = update_registry registry_file ~migrated:(fun () -> R.migrated_identities old ~now) change in
               (R.public ~usable registry next.lost, durable)
           in
@@ -393,16 +393,33 @@ let test_holder_window () =
       same ~what:(what ^ " window") (member "window" expected) (state_json window);
       same_file ~what:(what ^ " registry") (member "registry" expected) file;
       (* with the holder carried across the stop *)
-      let _, window, _, carried = run ~carry:true in
+      let _, window, file, _ = run ~carry:true in
+      (* The oracle comes from the case alone: before the stop [w] holds the
+         conversation (every case), the launch claims it, and its host list
+         names [w] at the created the stop answered, with or without the
+         nonce. *)
       let w = member "window" case in
-      let carried_conversation =
-        Option.is_some carried && string (member "agent" w) = "claude" && string (member "id" w) = "11111111-2222-3333-4444-555555555555"
+      let stop = member "stop" case in
+      let w_listed_after_stop =
+        List.exists
+          (fun l -> member "name" l = member "name" (member "session" stop) && member "created" l = member "created" stop)
+          (list (member "live" w))
       in
+      let carried_conversation =
+        w_listed_after_stop && string (member "agent" w) = "claude" && string (member "id" w) = "11111111-2222-3333-4444-555555555555"
+      in
+      (* the registry file with the carried entry reads back as written *)
+      (match file with
+      | None -> ()
+      | Some text ->
+          let reread, _ = I.of_json ~formats:R.formats (Yojson.Safe.from_string text) in
+          Alcotest.(check bool) (what ^ " carried registry reads back") true
+            (Yojson.Safe.equal (Yojson.Safe.from_string text) (I.to_json reread)));
       let python = member "window" expected in
       let divergent = carried_conversation && python = `String "active" in
       if divergent then incr carried_to_held;
       same ~what:(what ^ " window, holder carried")
-        (if divergent then `String "held" else python)
+        (if carried_conversation then `String "held" else python)
         (state_json window))
     (List.combine (list (member "input" v)) (list (member "output" v)));
   (* the window is reproduced: Python answers active where the carried holder refuses *)
