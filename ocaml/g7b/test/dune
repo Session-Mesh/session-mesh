@@ -4,7 +4,39 @@
 
 (test
  (name test_g7b)
- (modules test_g7b double relaunch_vectors session_vectors restore_vectors)
- (libraries mesh_g7b_core mesh_g7b_relaunch mesh_g7b_lifecycle mesh_g7b_restore yojson)
+ (modules test_g7b double relaunch_vectors session_vectors restore_vectors action_vectors)
+ (libraries mesh_g7b_core mesh_g7b_relaunch mesh_g7b_lifecycle mesh_g7b_restore mesh_g7b_session_actions yojson)
  (deps
   (glob_files vectors/*.json)))
+
+; The type-level claims (negative/): control.ml uses the proofs as intended
+; and must compile; every other fixture must be refused with the error given.
+
+(rule
+ (alias runtest)
+ (deps
+  negative_compile.sh
+  (glob_files negative/*.ml)
+  %{cmi:../relaunch/g7b_relaunch}
+  %{cmi:../restore/g7b_restore}
+  %{cmi:../lifecycle/g7b_session}
+  %{cmi:../core/g7b_error})
+ (action
+  (run
+   sh
+   negative_compile.sh
+   %{ocamlc}
+   %{cmi:../relaunch/g7b_relaunch}:%{cmi:../restore/g7b_restore}:%{cmi:../lifecycle/g7b_session}:%{cmi:../core/g7b_error}:%{lib:yojson:yojson.cmi}
+   negative/control.ml
+   negative/forged_stop.ml
+   "Cannot create values of the private type G7b_relaunch.Stopped.t"
+   negative/forged_retired.ml
+   "Cannot create values of the private type G7b_relaunch.Retired.t"
+   negative/unacquired_fence.ml
+   "G7b_relaunch.saved is not compatible with type G7b_relaunch.acquired"
+   negative/forged_intent.ml
+   "Cannot create values of the private type G7b_restore.Intent.t"
+   negative/stop_state_written.ml
+   "Unbound record field started"
+   negative/forged_claim.ml
+   "Unbound record field session")))

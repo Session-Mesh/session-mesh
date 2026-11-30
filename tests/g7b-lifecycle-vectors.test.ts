@@ -65,6 +65,18 @@ def exc_of(x):
         return cls(text=x["text"]) if x.get("text") is not None else cls()
     if "accounts" in x:
         return server.AccountsUnavailable(x["accounts"], x.get("code"))
+    if "fence" in x:
+        exc = server.NativeFenceRecoveryRequired({"name": "w"}, x["fence"])
+        exc.switch_outcome = x.get("outcome")
+        return exc
+    if "unconfirmed" in x:
+        return server.AccountSwitchTargetStartUnconfirmed(x["unconfirmed"])
+    failure = server.AccountsUnavailable(x.get("message", ""), x.get("code"))
+    if "recovery" in x:
+        return server.AccountSwitchRecoveryFailed(x["recovery"], failure, target_copy_remains=x.get("remains", False))
+    if "undone" in x:
+        return server.AccountSwitchUndone(x["undone"], x.get("code"), x.get("message", ""),
+                                          target_copy_remains=x.get("remains", False))
     return RuntimeError("unknown")
 
 def out(o):
@@ -555,7 +567,34 @@ async def run_restore(c):
     fn = {"restore": server.api_restore, "discard": server.api_restore_discard}[c["fn"]]
     return await handler(fn, request)
 
-RUNNERS = {"relaunch": run_relaunch, "session": run_session, "restore": run_restore}
+class Requests:
+    def begin_execution(self, request_id):
+        rec("begin_execution", request_id)
+        return out(stub("begin_execution"))
+    def status(self, request_id):
+        rec("status", request_id)
+        return out(stub("status"))
+    def finish(self, request_id, *, result=None, error=None, detail=None):
+        rec("finish", request_id, {"result": result} if error is None else {"error": error, "detail": detail})
+        return {"finished": request_id}
+
+async def run_actions(c):
+    a = c["args"]
+    if c["fn"] == "model_argv":
+        return server._model_argv(a["argv"], a.get("model"))
+    if c["fn"] == "switch_undone_text":
+        return server._switch_undone_text(a["from_account"], exc_of(a["exc"]))
+    async def execute(item, create_nonce=None):
+        rec("execute", item.get("id"), create_nonce)
+        return out(stub("execute"))
+    server._execute_session_action = execute
+    async def flow_record(record):
+        rec("flow_record", record)
+        return out(stub("flow_record"))
+    server._flow_record = flow_record
+    return await server._run_session_action_once({"session_requests": Requests()}, a["request_id"])
+
+RUNNERS = {"relaunch": run_relaunch, "session": run_session, "restore": run_restore, "actions": run_actions}
 HANDLERS = ("kill", "organize", "restore", "discard")
 
 async def run_case(section, c):
@@ -984,7 +1023,41 @@ function restoreCases(): Case[] {
   return bases.flatMap((b) => mutations(b, r, 10));
 }
 
-const SECTIONS: Record<string, () => Case[]> = {relaunch: relaunchCases, session: sessionCases, restore: restoreCases};
+// ------------------------------------------------------------------- session actions: the execution boundary
+
+function actionCases(): Case[] {
+  const r = rng(7304);
+  const bases: Case[] = [];
+  const item = (o: object = {}) => ({id: 'req-1', action: 'restart', from_account: 'home',
+    source: {id: 'w', created: 10.5, agent: 'claude'}, preset: 'claude', ...o});
+  const run = (name: string, stubs: Record<string, unknown[]>, host: unknown[] = []) =>
+    bases.push({name, fn: 'run_once', args: {request_id: 'req-1'}, host, stubs: {begin_execution: [{ok: item()}], ...stubs}});
+  run('run/ok', {execute: [{ok: {id: 'w'}}]});
+  run('run/none', {begin_execution: [{ok: null}], status: [{ok: {state: 'done'}}]});
+  const created = {name: 'w-claude', pid: 9, cwd: '/w', created: 20.5, activity: 1, attached: 0, meta: {nonce: 'n-new'}};
+  run('run/create', {begin_execution: [{ok: item({action: 'create'})}], new_nonce: [{ok: 'n-new'}],
+    execute: [{ok: {id: 'w-claude'}}], flow_record: [{ok: null}]}, [listed(created)]);
+  run('run/create-invalid-listing', {begin_execution: [{ok: item({action: 'create'})}], new_nonce: [{ok: 'n-new'}],
+    execute: [{ok: {id: 'w-claude'}}]}, [listed({...created, attached: -1})]);
+  for (const raise of [{http: 409, text: 'refused'}, {http: 503}, 'crash', 'cancelled', {accounts: 'x', code: 'c'},
+    {fence: 'Release outcome uncertain', outcome: {switch_phase: 'not_stopped', target_copy_remains: false, target_copy_uncertain: false}},
+    {fence: 'Switch outcome requires inspection'}, {unconfirmed: 'w'},
+    {recovery: 'w', code: 'carry_failed', message: 'carry broke.'}, {recovery: 'w', code: null, message: 'x'},
+    {recovery: 'w', code: 'conversation_unknown', message: 'x', remains: true},
+    {undone: 'w', code: 'carry_in_progress', message: 'busy...'}, {undone: 'w', code: 'carry_restore_failed', message: 'm'},
+    {undone: 'w', code: 'account_same', message: 'same'}, {undone: 'w', code: null, message: 'm'},
+    {undone: 'w', code: 'conversation_not_found', message: 'm', remains: true}]) {
+    run(`run/raise ${JSON.stringify(raise)}`, {execute: [{raise}]});
+  }
+  for (const [argv, model] of [[['claude', '--model', 'a', 'x'], 'b'], [['c', '-m'], 'b'], [['c', '--model=z', '-m', 'y', 'k'], 'q'],
+    [['c'], null], [[], 'm']] as const) {
+    bases.push({name: 'model_argv', fn: 'model_argv', args: {argv, model}, host: [], stubs: {}});
+  }
+  return bases.flatMap((b) => mutations(b, r, b.fn === 'run_once' ? 6 : 0));
+}
+
+const SECTIONS: Record<string, () => Case[]> = {relaunch: relaunchCases, session: sessionCases, restore: restoreCases,
+  actions: actionCases};
 
 describe('g7b lifecycle vectors (Python server.py vs ocaml/g7b)', {skip}, () => {
   for (const [section, make] of Object.entries(SECTIONS)) {

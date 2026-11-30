@@ -1,0 +1,4 @@
+(library
+ (name mesh_g7b_session_actions)
+ (wrapped false)
+ (libraries mesh_g7b_core yojson))

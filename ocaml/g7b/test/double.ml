@@ -70,6 +70,22 @@ let error_of (x : json) : G7b_error.t =
           message = (match field x "accounts" with `String m -> m | _ -> "");
           code = (match field x "code" with `String c -> Some c | _ -> None);
         }
+  | `Assoc _ when has x "fence" ->
+      Fence_recovery_required
+        {
+          fence = `Assoc [ ("name", `String "w") ];
+          message = (match field x "fence" with `String m -> m | _ -> "");
+          outcome = (match field x "outcome" with `Null -> None | o -> Some o);
+        }
+  | `Assoc _ when has x "unconfirmed" ->
+      Target_start_unconfirmed (match field x "unconfirmed" with `String n -> n | _ -> "")
+  | `Assoc _ when has x "recovery" || has x "undone" ->
+      let str k = match field x k with `String s -> s | _ -> "" in
+      let code = match field x "code" with `String c -> Some c | _ -> None in
+      let target_copy_remains = G7b_py.truthy (field x "remains") in
+      if has x "recovery" then
+        G7b_error.recovery_failed ~target_copy_remains ~name:(str "recovery") ~failure_code:code ~message:(str "message") ()
+      else G7b_error.switch_undone ~target_copy_remains ~name:(str "undone") ~code ~reason:(str "message") ()
   | _ -> Crash "unknown"
 
 (* An outcome: [{"ok": v}] or [{"raise": e}]. *)
