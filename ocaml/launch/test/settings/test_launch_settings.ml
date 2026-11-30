@@ -58,6 +58,9 @@ let settings_text home roots agents v =
 
 let message = function Ok _ -> "ok" | Error e -> S.message e
 
+(* The message shows at most 80 characters of the folder, as Python does. *)
+let shown80 s = if String.length s > 80 then String.sub s 0 80 else s
+
 let allows settings cwd =
   match S.allows_cwd settings cwd with
   | Ok b -> b
@@ -164,7 +167,7 @@ let test_write_update () =
        (S.write_update ~env ~home ~deny ~agents ~roots ~expected:"x" ~applied));
   Alcotest.(check string)
     "protected"
-    (Filename.concat home "secret"
+    (shown80 (Filename.concat home "secret")
     ^ ": this folder holds credentials or Mesh's own configuration and cannot \
        be a work folder")
     (message
@@ -455,7 +458,7 @@ let test_symlink_loop () =
     (fun root ->
       Alcotest.(check string)
         ("deny past a loop then dotdot: " ^ root)
-        (Filename.concat home root
+        (shown80 (Filename.concat home root)
        ^ ": this folder holds credentials or Mesh's own configuration and \
           cannot be a work folder")
         (message (validate ~deny:[ loop ^ "/../alias" ] [ root ])))
