@@ -34,6 +34,21 @@ with `dune runtest identity`; the vectors in `identity/test/vectors` are also ru
 `respawn.py` by `tests/identity-registry.test.ts`, so the two implementations cannot drift apart.
 See [Restoring sessions](../docs/operations.md#restoring-sessions-after-a-pty-host-restart).
 
+## Libraries: session lifecycle (g7b)
+
+`g7b/` holds the session lifecycle of `server.py` as libraries, without server wiring (`server.py`
+still serves `/api/new`, `/api/adopt`, `/api/kill/{name}`, `/api/organize`, `/api/restore*` and the
+session actions): `mesh_g7b_core` (the Python semantics of PTY-host replies, the exception classes
+the handlers tell apart, the host transport and clock interfaces, request bodies through the shared
+bounded decoder), `mesh_g7b_lifecycle` (`new_session`, the conversation claim before a launch, kill,
+organize), `mesh_g7b_relaunch` (restart in place, replacement by a standby session, the native-switch
+fence), `mesh_g7b_restore` (page and guarded restores, discard) and `mesh_g7b_session_actions` (the
+execution boundary of an approved action). Every effect (the PTY host, account contexts, launch
+preparation, files, the clock) is a module parameter. `dune runtest g7b` replays the vectors of
+`g7b/test/vectors`, which `tests/g7b-lifecycle-vectors.test.ts` produces from the Python with every
+effect scripted (the ordered trace of host requests and effects, and the outcome), and checks the
+type-level claims in `g7b/test/negative`.
+
 ## Libraries: websocket
 
 `websocket/` holds the terminal WebSocket of the OCaml web server (not wired yet: `server.py`
