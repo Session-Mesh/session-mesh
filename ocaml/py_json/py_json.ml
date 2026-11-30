@@ -68,7 +68,16 @@ let add_string ~ensure_ascii buf s =
             escape (0xdc00 lor (c land 0x3ff)));
         go d
   in
-  go (Uutf.decoder ~encoding:`UTF_8 (`String s));
+  (* Uutf drops an initial U+FEFF, which Python keeps: emit each leading one
+     here and decode the rest. *)
+  let rec lead i =
+    if i + 3 <= String.length s && String.sub s i 3 = "\xef\xbb\xbf" then (
+      if ensure_ascii then escape 0xfeff else Buffer.add_string buf "\xef\xbb\xbf";
+      lead (i + 3))
+    else i
+  in
+  let start = lead 0 in
+  go (Uutf.decoder ~encoding:`UTF_8 (`String (String.sub s start (String.length s - start))));
   Buffer.add_char buf '"'
 
 let dumps ?(ensure_ascii = true) ?(sort_keys = false) ?(compact = false) v =

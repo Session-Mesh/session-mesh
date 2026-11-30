@@ -394,9 +394,18 @@ let test_files () =
   in
   Files.save_subs (path "push.json") (fst (Subs.add ~now:1. [] sub ~detail:(Some true)));
   Alcotest.(check int) "subs mode" 0o600 (mode (path "push.json"));
-  match Files.load_subs (path "push.json") with
+  (match Files.load_subs (path "push.json") with
   | [ s ] -> Alcotest.(check bool) "detail kept" true (Subs.detail s)
-  | _ -> Alcotest.fail "one subscription expected"
+  | _ -> Alcotest.fail "one subscription expected");
+  (* a failed rename (the target is a directory) leaves no staging file, as
+     fsutil.atomic_write removes it *)
+  let target = path "isdir" in
+  Unix.mkdir target 0o700;
+  (match Files.save_subs target [] with
+  | () -> Alcotest.fail "rename onto a directory must fail"
+  | exception Unix.Unix_error _ -> ());
+  Alcotest.(check (list string)) "no staging file" []
+    (List.filter (fun f -> Filename.check_suffix f ".tmp") (Array.to_list (Sys.readdir dir)))
 
 let () =
   Alcotest.run "webpush"

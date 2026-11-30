@@ -20,7 +20,7 @@ depends: [
   "digestif"
   "eqaf"
   "mirage-crypto"
-  "mirage-crypto-ec"
+  "mirage-crypto-ec" {>= "2.2.0"}
   "base64"
   "cstruct"
   "yojson"

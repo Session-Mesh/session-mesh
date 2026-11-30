@@ -443,6 +443,7 @@ print(json.dumps(res))
 function dumpsVector() {
   const cases = [null, true, 0, -1, 1.5, 1e21, 1e16, 1e15, 123456789012345678, 1e-5, 1e-4, 0.0001234, 1e-7, 0.1, 100.0, 5e-324, 1.7976931348623157e308,
     123456789.123456789, 2 ** 53, -0.0, 0.30000000000000004, 'é', '€', '𝄞', '\u007f', '\u0000\u001f"\\/', ' ', 'a\nb\tc\rd\bf\f',
+    '\ufeffx', '\ufeff', 'a\ufeffb', '\ufeff\ufeffx', {'\ufeffk': '\ufeffv'},
     [], {}, [1, [2, {a: [3]}]], {b: 1, a: 2, é: 3, 'z': {y: 1, x: 2}}, {'': 1}, {a: 'é', 'é': 'a'}, ['x', 1.0, 2.50, 1e100]]
     .map((value) => ({value}));
   return {input: {cases}, result: python(DUMPS_PROBE, {cases})};

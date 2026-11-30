@@ -227,6 +227,15 @@ function actionsVector() {
     }
     cases.push({enabled: r.chance(0.9), type_fails: r.chance(0.2), ops});
   }
+  // out-of-range actions (beyond the machine integer, also wrapping to 0 or 1): the token is consumed, no choice made
+  for (const action of ['9223372036854775807', '-9223372036854775807', '4611686018427387905', '-4611686018427387905',
+    '9223372036854775809', '18446744073709551617', '-18446744073709551615', 4.7e18, -4.7e18, 9.3e18, 1e19]) {
+    const sess = {id: 's1', kind: 'mesh', agent: {status: 'waiting', waiting_for: 'input needed', choices: ['A', 'B'], ask_id: 'q1'}};
+    cases.push({enabled: true, type_fails: false, ops: [
+      {op: 'with', now: 1000, token: 'tokR', message: {title: 'T', body: 'B'}, session: sess},
+      {op: 'act', now: 1001, body: {token: 'tokR', action}, mesh: [sess]},
+      {op: 'act', now: 1002, body: {token: 'tokR', action: 1}, mesh: [sess]}]});
+  }
   const input = {cases};
   return {input, result: python(ACTIONS_PROBE, input)};
 }

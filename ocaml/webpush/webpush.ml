@@ -490,18 +490,20 @@ module Files = struct
       | exception Unix.Unix_error (Unix.EEXIST, _, _) when attempt < 10 -> create (attempt + 1)
     in
     let tmp, fd = create 0 in
+    let oc = Unix.out_channel_of_descr fd in
     (try
-       let oc = Unix.out_channel_of_descr fd in
        output_string oc text;
        flush oc;
        Unix.fsync fd;
        close_out oc;
-       Unix.chmod tmp 0o600
+       Unix.chmod tmp 0o600;
+       Unix.rename tmp path
      with e ->
-       (try Unix.close fd with Unix.Unix_error _ -> ());
+       (* the channel owns the descriptor; the temporary file is removed on
+          every failure, as fsutil.atomic_write does *)
+       (try close_out_noerr oc with _ -> ());
        (try Sys.remove tmp with Sys_error _ -> ());
-       raise e);
-    Unix.rename tmp path
+       raise e)
 
   let load_subs path = match read_text path with Ok t -> Subs.of_text t | Error _ -> []
   let save_subs path subs = write_atomic path (Subs.to_text subs)
@@ -565,7 +567,8 @@ module Actions = struct
   let py_int_of = function
     | `Int n -> Some n
     | `Bool b -> Some (if b then 1 else 0)
-    | `Float f when Float.is_finite f -> Some (int_of_float f)
+    | `Float f when Float.is_finite f && Float.abs f < 4e18 -> Some (int_of_float f)
+    | `Float f when Float.is_finite f -> Some min_int
     | `String s -> (
         let s = String.trim s in
         let n = String.length s in
@@ -575,9 +578,11 @@ module Actions = struct
         String.iteri (fun i c -> if i >= start && not (digit i || (c = '_' && digit (i - 1) && digit (i + 1))) then ok := false) s;
         if not !ok then None
         else
-          match int_of_string_opt ("0u" ^ String.concat "" (String.split_on_char '_' (String.sub s start (n - start)))) with
-          | Some v -> Some (if s.[0] = '-' then -v else v)
-          | None -> None)
+          (* out of range: no choice (Python's int is unbounded and no index matches) *)
+          let digits = String.concat "" (String.split_on_char '_' (String.sub s start (n - start))) in
+          match int_of_string_opt ("0u" ^ digits) with
+          | Some v when v >= 0 -> Some (if s.[0] = '-' then -v else v)
+          | _ -> Some min_int)
     | _ -> None
 
   let redeem t ~now ~token ~action =

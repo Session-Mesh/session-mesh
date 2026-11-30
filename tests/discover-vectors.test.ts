@@ -68,6 +68,7 @@ const PROCS_PROBE = `
 import discover, sys, os, tempfile
 orig = discover.read_proc_text
 orig_fact = discover._fact
+sys.platform = "linux"
 CLOCK = {"mono": 0.0}
 import time
 time.monotonic = lambda: CLOCK["mono"]
