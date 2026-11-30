@@ -22,9 +22,14 @@ and action =
   | Terminal of Auth.owner Auth.request
   | Static of string
 
-type pass = { peer : Front_peer.t; action : action }
+type pass = {
+  peer : Front_peer.t;
+  action : action;
+  owner : Auth.owner Auth.request option;
+}
 
 let peer p = p.peer
+let owner p = p.owner
 let action p = p.action
 let proxy_trust t = t.config.proxy_trust
 
@@ -197,7 +202,12 @@ let admit t ~peer request =
     |> Result.map_error refuse
   in
   let* action = Dispatch.dispatch t.table admitted |> Result.map_error refuse in
-  Ok { peer; action }
+  let owner =
+    match admitted with
+    | Auth.Owner_request o -> Some o
+    | Auth.Open _ | Auth.Agent_request _ -> None
+  in
+  Ok { peer; action; owner }
 
 let host_unreachable =
   "ptyhost is not responding (systemctl --user start session-mesh-pty)"

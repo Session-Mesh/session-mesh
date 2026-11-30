@@ -51,10 +51,17 @@
     so neither a stream nor a tunnel outlives a silent backend.
 
     {b Errors.} The backend's socket missing or refusing, or ending before a
-    complete head: [502] ["502: Bad Gateway"]. The request body is relayed as it
+    complete head: [502] ["502: Bad Gateway"]. {b Request body.} The owner's (a
+    request whose pass proves the owner: the only routes that read more than 1
+    MiB, [api_upload] and [api_transcribe], are owner routes) is relayed as it
     comes ({!body_mode}), each piece flushed to the backend before the next is
-    read. A request body that ends before its framing says, that stops for more
-    than [body_timeout] (30 s) between pieces, that is malformed, or that is
+    read, each piece due within [body_timeout] (30 s), at most
+    {!max_request_body} in all. Any other body is read whole before the backend
+    is called, at most [max_body] (1 MiB) within one [body_timeout]
+    ({!Ws_http.Body.read}: 413 beyond, 400 and the end when malformed, the end
+    when incomplete), so a slow body without the owner's credential never holds
+    a backend connection. An owner's body that ends before its framing says,
+    stops for more than [body_timeout] between pieces, is malformed, or is
     larger than {!max_request_body}: both connections end, and the backend never
     receives the end of the body; a malformed one is answered 400 and a larger
     one 413 when the backend has not answered yet. The client's end of input
@@ -81,8 +88,10 @@ val forward :
     the status of the backend's final head, before it is relayed. *)
 
 val max_request_body : int
-(** 200 MiB: [server.py]'s [UPLOAD_MAX], the largest body one of its routes
-    reads ([api_upload]); every other route reads less. *)
+(** 200 MiB: [server.py]'s [UPLOAD_MAX], the largest body [api_upload] reads.
+    Stricter for [POST /api/transcribe], which [server.py] relays to the
+    dictation service without a bound of its own; every other route reads less.
+*)
 
 val body_mode : Http.Request.t -> Ws_http.body_mode
 (** For {!Ws_http.run}: [Streamed { max = max_request_body }] for every request

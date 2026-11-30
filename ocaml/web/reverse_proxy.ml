@@ -368,35 +368,53 @@ let tunnel ~clock connection input output backend br head =
 
 (* -------------------------------------------------------------- forward *)
 
-(* The request's body to the backend as it comes (Ws_http's streamed mode),
-   framed again, one piece flushed before the next is read. *)
+(* What reaches the backend of the request's body. *)
+type body_source =
+  | Pieces of Ws_http.Body.t
+      (** the owner's: as it comes (Ws_http's streamed mode), each piece due
+          within body_timeout *)
+  | Whole of string
+      (** anyone else's: read before the backend is called, up to max_body
+          within one body_timeout *)
+
 exception Client_body_failed of Ws_http.Body.error
 
-let pump body backend framing =
-  let buf = Cstruct.create piece in
-  let rec loop () =
-    match Ws_http.Body.read_piece body buf with
-    | Error e -> raise (Client_body_failed e)
-    | Ok 0 -> (
-        match framing with
-        | Chunked _ -> Eio.Flow.copy_string "0\r\n\r\n" backend
-        | Length _ | No_body -> ())
-    | Ok n ->
-        let data = Cstruct.to_string ~off:0 ~len:n buf in
-        (match framing with
-        | Chunked _ ->
-            Eio.Flow.copy_string (Printf.sprintf "%x\r\n%s\r\n" n data) backend
-        | Length _ | No_body -> Eio.Flow.copy_string data backend);
-        loop ()
+(* The body to the backend, framed again, one piece flushed before the next
+   is read. *)
+let pump source backend framing =
+  let send n data =
+    match framing with
+    | Chunked _ ->
+        Eio.Flow.copy_string (Printf.sprintf "%x\r\n%s\r\n" n data) backend
+    | Length _ | No_body -> Eio.Flow.copy_string data backend
   in
-  loop ()
+  let finish () =
+    match framing with
+    | Chunked _ -> Eio.Flow.copy_string "0\r\n\r\n" backend
+    | Length _ | No_body -> ()
+  in
+  match source with
+  | Whole data ->
+      if data <> "" then send (String.length data) data;
+      finish ()
+  | Pieces body ->
+      let buf = Cstruct.create piece in
+      let rec loop () =
+        match Ws_http.Body.read_piece body buf with
+        | Error e -> raise (Client_body_failed e)
+        | Ok 0 -> finish ()
+        | Ok n ->
+            send n (Cstruct.to_string ~off:0 ~len:n buf);
+            loop ()
+      in
+      loop ()
 
 type pumped =
   | Sent
   | Backend_stopped_reading
   | Client_body_broken of Ws_http.Body.error
 
-let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body
+let exchange ~on_status ~net ~clock ~backend ~connection ~request ~source
     (breq : backend_request) input output =
   Eio.Switch.run @@ fun sw ->
   match
@@ -411,7 +429,7 @@ let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body
           let pumped, resolve = Eio.Promise.create () in
           Eio.Fiber.fork_daemon ~sw (fun () ->
               let result =
-                match pump body socket breq.body with
+                match pump source socket breq.body with
                 | () -> Sent
                 | exception Client_body_failed e -> Client_body_broken e
                 | exception Eio.Io _ -> Backend_stopped_reading
@@ -489,14 +507,28 @@ let forward ?(on_status = ignore) ~net ~clock ~backend ~pass connection request
     body : Ws_http.response_action =
   match backend_head ~peer:(Front_auth.peer pass) request with
   | None -> Ws_http.respond ~status:`Bad_request "400: Bad Request"
-  | Some breq ->
-      `Stream
-        (fun input output ->
-          exchange ~on_status ~net ~clock ~backend ~connection ~request ~body
-            breq input output)
+  | Some breq -> (
+      let stream source =
+        `Stream
+          (fun input output ->
+            exchange ~on_status ~net ~clock ~backend ~connection ~request
+              ~source breq input output)
+      in
+      match Front_auth.owner pass with
+      | Some _ -> stream (Pieces body)
+      | None -> (
+          (* no owner: the body never holds a backend connection *)
+          match Ws_http.Body.read body with
+          | Ok data -> stream (Whole data)
+          | Error (`Too_large | `Malformed | `Incomplete) ->
+              (* Ws_http answers the failure itself (413, or 400 and the
+                 end, or the end): this response is never written *)
+              Ws_http.respond ~status:`Bad_request "400: Bad Request"))
 
-(* server.py's UPLOAD_MAX: the largest body a route reads (api_upload); every
-   other route reads less (client_max_size, or its own bound). *)
+(* server.py's UPLOAD_MAX: the largest body api_upload reads. api_transcribe
+   relays its body to the dictation service without a bound of its own (the
+   front's is stricter there); every other route reads less (client_max_size,
+   or its own bound). *)
 let max_request_body = 200 * 1024 * 1024
 
 let body_mode (request : Http.Request.t) : Ws_http.body_mode =
