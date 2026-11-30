@@ -40,10 +40,13 @@ val json : ?status:int -> tree -> reply
 (** [_json_reply]: no-store. *)
 
 val exn : ?text:string -> int -> reply
-(** [web.HTTP<Status>(text=...)]; without [text], aiohttp's ["<status>: <reason>"]. *)
+(** [web.HTTP<Status>(text=...)]; without [text], aiohttp's
+    ["<status>: <reason>"]. *)
 
 val request_too_large : limit:int -> actual:int -> reply
-(** [HTTPRequestEntityTooLarge(max_size, actual_size)]. *)
+(** [HTTPRequestEntityTooLarge(max_size, actual_size)]: the text aiohttp 3.14
+    gives, which names the limit only ([actual] is kept for the callers that
+    know it; older aiohttp versions add the actual size). *)
 
 val content_type : string option -> string
 (** aiohttp's [request.content_type] from the raw [Content-Type] header:

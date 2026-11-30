@@ -9,4 +9,4 @@
 (library
  (name mesh_g5_routes)
  (wrapped false)
- (libraries yojson digestif eqaf mesh_jsonl mesh_python_text))
+ (libraries yojson digestif mesh_jsonl mesh_python_text))

@@ -56,7 +56,8 @@ module Invocation : sig
 
   type t =
     | Accounts of Op.t * string  (** [--http OP], the validated body. *)
-    | Provision_capabilities  (** [config]: [--http profiles.provision-capabilities], [{}]. *)
+    | Provision_capabilities
+        (** [config]: [--http profiles.provision-capabilities], [{}]. *)
     | Operator_switch_list  (** [--http profiles.list], [{}]. *)
     | Managed_launch of managed_ref  (** The private resolver. *)
 
@@ -71,7 +72,12 @@ end
 
 (** {1 The request} *)
 
-type meth = Get | Post | Other_method  (** HEAD is read as [Get] by aiohttp's routes; any other method is not a POST. *)
+type meth =
+  | Get
+  | Post
+  | Other_method
+      (** HEAD is read as [Get] by aiohttp's routes; any other method is not a
+          POST. *)
 
 type request = {
   meth : meth;
@@ -96,8 +102,6 @@ val refusal : status:int -> code:string -> G5_http.reply
 
 (** {1 Envelope} *)
 
-(** A helper reply that passed {!check_envelope}: the bytes to relay and the
-    status they name. *)
 type envelope = private {
   op : Op.t;
   status : int;
@@ -105,6 +109,8 @@ type envelope = private {
   json : tree;
   raw : string;
 }
+(** A helper reply that passed {!check_envelope}: the bytes to relay and the
+    status they name. *)
 
 val check_envelope : Op.t -> exit_code:int -> string -> envelope option
 (** [_profile_envelope]: closed keys, a known status that agrees with [ok] and
@@ -119,18 +125,18 @@ val check_named : string -> exit_code:int -> string -> tree option
     that is none of the twelve routes' or that one. *)
 
 val replace_profiles : envelope -> tree list -> tree
-(** The envelope's JSON with [data.profiles] replaced (the qualified listing). *)
+(** The envelope's JSON with [data.profiles] replaced (the qualified listing).
+*)
 
 (** {1 Handler} *)
 
-
 type env = {
   run : Invocation.t -> (int * string) option;
-      (** [_profile_run]: the exit code and the first output line, or [None]
-          (no helper, a timeout, an output over the cap). *)
+      (** [_profile_run]: the exit code and the first output line, or [None] (no
+          helper, a timeout, an output over the cap). *)
   qualify : (tree list -> tree list) option;
-      (** [_qualify_profiles] applied to a [profiles.list] reply when the
-          native switch is qualified or on macOS; [None] otherwise. *)
+      (** [_qualify_profiles] applied to a [profiles.list] reply when the native
+          switch is qualified or on macOS; [None] otherwise. *)
   pending : int ref;  (** [ACCOUNTS_QUEUE["pending"]]. *)
 }
 
@@ -144,9 +150,11 @@ val handle : env -> request -> G5_http.reply
 
 type capabilities = { backends : string list; profiles : tree list }
 
-val provision_capabilities : pending:int ref -> run:(Invocation.t -> (int * string) option) -> capabilities
+val provision_capabilities :
+  pending:int ref -> run:(Invocation.t -> (int * string) option) -> capabilities
 (** [_provision_capabilities]: the helper's [data] when its envelope is valid
-    and ok; otherwise no backend and no profile (also when too many runs wait). *)
+    and ok; otherwise no backend and no profile (also when too many runs wait).
+*)
 
 type managed_context = {
   reference : Invocation.managed_ref;

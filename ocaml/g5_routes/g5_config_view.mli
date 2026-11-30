@@ -7,9 +7,9 @@
 
 (** The read-only configuration report ([api_config], [config_report],
     [launch_projection], [runner_settings_projection], [_config_host]): the
-    report assembled from facts the caller read (paths, versions, the PTY
-    host's answer, the launch settings), in Python's key order. Nothing here
-    reads the file system, the environment or a process. *)
+    report assembled from facts the caller read (paths, versions, the PTY host's
+    answer, the launch settings), in Python's key order. Nothing here reads the
+    file system, the environment or a process. *)
 
 type tree = Yojson.Safe.t
 
@@ -18,8 +18,8 @@ type tree = Yojson.Safe.t
 type host_kind = Native | Python | Other
 
 val host_kind : string -> host_kind
-(** [_host_kind(exe)]: [mesh-ptyhost*] and [mesh_ptyhost*] are native,
-    [python*] is Python. *)
+(** [_host_kind(exe)]: [mesh-ptyhost*] and [mesh_ptyhost*] are native, [python*]
+    is Python. *)
 
 val host_kind_name : host_kind -> string
 
@@ -30,7 +30,8 @@ type host_answer =
   | Failed  (** An [HTTPException]: accepted, then failed or refused. *)
   | Listed of tree  (** The decoded answer, which may not be a list. *)
 
-val host_report : identity:string option -> executable:string option -> host_answer -> tree
+val host_report :
+  identity:string option -> executable:string option -> host_answer -> tree
 (** [_config_host]'s result: [running], [reply_valid], [kind], [executable],
     [version] and at most 32 capabilities (strings of at most 64 characters,
     sorted). *)
@@ -56,7 +57,11 @@ val launch_projection : launch -> tree
     agents sorted, [editable] is "has a revision". *)
 
 val runner_settings_projection :
-  values:tree -> usable_recent_folders:(tree -> string list) -> max_length:int -> max_entries:int -> tree
+  values:tree ->
+  usable_recent_folders:(tree -> string list) ->
+  max_length:int ->
+  max_entries:int ->
+  tree
 (** [runner_settings_projection]: [recent_folders] replaced by the usable ones
     without repeats. *)
 
@@ -65,7 +70,8 @@ val runner_settings_projection :
 val elevation : seconds_left:int -> tree
 (** [{"active", "seconds_left", "duration"}]. *)
 
-val accounts_available : file:[ `Absent | `Refused | `Ok ] -> native:bool -> bool
+val accounts_available :
+  file:[ `Absent | `Refused | `Ok ] -> native:bool -> bool
 
 val finish :
   report:tree ->

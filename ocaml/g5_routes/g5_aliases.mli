@@ -37,25 +37,29 @@ end
 
 (** [_valid_launch_profiles]: one (backend, alias) offered for launch. *)
 module Launch_profile : sig
-  type t = { backend : G5_ids.Backend.t; id : G5_ids.Profile_id.t; label : string }
+  type t = {
+    backend : G5_ids.Backend.t;
+    id : G5_ids.Profile_id.t;
+    label : string;
+  }
 
   val list_of_tree : accounts:Alias.t list -> tree -> (t list, string) result
   (** At most 128, closed keys, no duplicate, and exactly the (backend, alias)
       pairs the aliases' [backend_labels] declare, with the same labels. *)
 end
 
-(** The result of reading the program's [list] answer
-    ([_refresh_declared_accounts], after the helper ran). *)
 type declared = {
   accounts : Alias.t list;
   protected_roots : G5_ids.Folder.t list;
   launch_profiles : Launch_profile.t list option;
 }
+(** The result of reading the program's [list] answer
+    ([_refresh_declared_accounts], after the helper ran). *)
 
 val declared_of_answer : native:bool -> tree -> (declared, string) result
-(** [Error] is the message printed before no alias is offered: a native
-    profile mode needs [protected_roots] and [launch_profiles]; roots must be
-    folders. *)
+(** [Error] is the message printed before no alias is offered: a native profile
+    mode needs [protected_roots] and [launch_profiles]; roots must be folders.
+*)
 
 (** {1 Protected folders} *)
 
@@ -77,7 +81,10 @@ val merge_protected :
 
 (** {1 Projections} *)
 
-type state = { accounts : Alias.t list; launch_profiles : Launch_profile.t list option }
+type state = {
+  accounts : Alias.t list;
+  launch_profiles : Launch_profile.t list option;
+}
 
 val projection : state -> tree
 (** [accounts_projection]: a list of objects, in Python's key order. An alias
@@ -91,11 +98,13 @@ val label : state -> account:string -> backend:string option -> string
 val session_account : tree -> G5_ids.Account_id.t option
 (** [session_account]: [meta.account] of a session, when an alias id. *)
 
-val account_folder : state -> account:string -> kind:string -> G5_ids.Folder.t option
+val account_folder :
+  state -> account:string -> kind:string -> G5_ids.Folder.t option
 (** [account_folder]. *)
 
 val with_account : string -> (string * string) list -> string
-(** [with_account(command, environment)]: [env -u OVERRIDE... VAR=folder command]. *)
+(** [with_account(command, environment)]:
+    [env -u OVERRIDE... VAR=folder command]. *)
 
 (** {1 Environment of an alias} *)
 
@@ -116,7 +125,7 @@ val account_environment :
 module Launch_context : sig
   type t = private {
     backend : G5_ids.Backend.t;
-    id : G5_ids.Profile_id.t;
+    id : string;  (** The account asked for, as given. *)
     label : string;
     env : (string * G5_ids.Folder.t) list;
     unset : string list;
@@ -128,7 +137,8 @@ end
 
 (** What the program's [launch-context] gave. *)
 type context_answer =
-  | Answered of tree  (** The [context] field of its answer ([null] if absent). *)
+  | Answered of tree
+      (** The [context] field of its answer ([null] if absent). *)
   | Unavailable of string option  (** [AccountsUnavailable.code]. *)
 
 val profile_launch_context :
@@ -136,7 +146,11 @@ val profile_launch_context :
   account:string option ->
   agent:string ->
   expected_revision:string option ->
-  fetch:(backend:string -> account:string -> expected_revision:string option -> context_answer) ->
+  fetch:
+    (backend:string ->
+    account:string ->
+    expected_revision:string option ->
+    context_answer) ->
   (Launch_context.t option, refusal) result
 (** [_profile_launch_context]: [Ok None] for the default account or a legacy
     registry; every refusal of Python in its order; a context that is not
@@ -144,7 +158,8 @@ val profile_launch_context :
 
 (** {1 OpenCode transfer receipt} *)
 
-val carry_native_id : request:(string * tree) list -> tree -> (string, unit) result
+val carry_native_id :
+  request:(string * tree) list -> tree -> (string, unit) result
 (** [_carry_opencode_request]'s receipt check: the native id only when the
     lineage repeats the request ([logical_id], [epoch], [source_profile],
     [target_profile], [parent_native_id]) and the id is [ses_...] and new. *)
