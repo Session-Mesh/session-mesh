@@ -37,7 +37,11 @@ let rec has_duplicates (j : Yojson.Safe.t) =
   | `List l -> List.exists has_duplicates l
   | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `String _ -> false
 
+(* json.loads of the body's bytes: text that is not UTF-8 is refused, as are
+   comments and keys that are not strings (the prescan), and repeated keys. *)
 let accounts_unique_object text =
+  if not (String.is_valid_utf_8 text) then None
+  else
   match Mesh_jsonl_value.prescan ~max_depth:Mesh_jsonl_value.default_limits.max_depth text with
   | Error _ -> None
   | Ok () -> (
