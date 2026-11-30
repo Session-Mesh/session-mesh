@@ -39,6 +39,7 @@ module Cookie_generation : sig
   (** The cookie generation: a non-negative counter, only ever raised. *)
 
   val initial : t
+  val of_int : int -> (t, [> `Negative_generation ]) result
   val next : t -> t
   val to_int : t -> int
 

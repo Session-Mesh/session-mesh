@@ -220,20 +220,26 @@ let test_view_capabilities () =
     (rows "view_parse");
   Alcotest.(check int)
     "only the non-ASCII digits refused by OCaml alone" 1 !stricter;
-  (* covers: the MAC of the scope it was issued for, nothing else *)
-  let mac =
-    View_capability.mac token View_capability.File ~expiry:1900000000
-      ~scope:"/x"
-  in
-  match View_capability.parse ~now:0. ("v2.f.1900000000." ^ mac) with
-  | Error (`Expired | `Forbidden) -> Alcotest.fail "parse"
-  | Ok c ->
-      Alcotest.(check bool)
-        "own scope" true
-        (View_capability.covers token c ~scope:"/x");
-      Alcotest.(check bool)
-        "other scope" false
-        (View_capability.covers token c ~scope:"/y")
+  (* covers: the MAC of the scope it was issued for, nothing else, over every
+     MAC vector of Python (both modes). The parsed capability holds the MAC of
+     the text, so a wrongly stored MAC fails here. *)
+  List.iter
+    (function
+      | [ mode; exp; scope; mac ] -> (
+          match
+            View_capability.parse ~now:0.
+              (Printf.sprintf "v2.%s.%s.%s" mode exp mac)
+          with
+          | Error (`Expired | `Forbidden) -> Alcotest.fail ("parse " ^ scope)
+          | Ok c ->
+              Alcotest.(check bool)
+                ("own scope " ^ scope) true
+                (View_capability.covers token c ~scope);
+              Alcotest.(check bool)
+                ("other scope " ^ scope) false
+                (View_capability.covers token c ~scope:(scope ^ "x")))
+      | _ -> Alcotest.fail "row")
+    (rows "view_mac")
 
 (* ------------------------------------------------------------ cookie header *)
 
@@ -1064,6 +1070,41 @@ let test_raw_targets_match_aiohttp () =
     go 0;
     Buffer.contents b
   in
+  (* The allowed divergence is for a [Route.Variable] only: a tail may hold an
+     encoded slash, so a 404 there is a regression, not a stricter choice. Every
+     segment with an encoded slash must lie before the rest part of the route
+     that the substituted target resolves to (a static prefix never excuses). *)
+  let encoded_slash_only_in_variables raw resolved =
+    let resolved =
+      match resolved with
+      | Route_registry.Wrong_method (m :: _) -> lookup m (target_of (without_encoded_slashes raw))
+      | other -> other
+    in
+    match resolved with
+    | Route_registry.Found (Route.Route r) -> (
+        match Route.pattern r with
+        | Route.Static_prefix _ -> false
+        | Route.Parts parts ->
+            let slashes s =
+              String.fold_left (fun n c -> if c = '/' then n + 1 else n) 0 s
+            in
+            let rest_segment =
+              let rec go n = function
+                | [] -> max_int
+                | Route.Literal l :: tl -> go (n + slashes l) tl
+                | Route.Variable _ :: tl -> go n tl
+                | (Route.Rest_any | Route.Rest_nonempty) :: _ -> n
+              in
+              go 0 parts
+            in
+            let path = List.hd (String.split_on_char '?' raw) in
+            List.for_all Fun.id
+              (List.mapi
+                 (fun j seg ->
+                   without_encoded_slashes seg = seg || j < rest_segment)
+                 (String.split_on_char '/' path)))
+    | Route_registry.Wrong_method _ | Route_registry.No_route -> false
+  in
   let dot_segment path =
     List.exists (fun s -> s = "." || s = "..") (String.split_on_char '/' path)
   in
@@ -1077,9 +1118,11 @@ let test_raw_targets_match_aiohttp () =
           else if
             got = "404"
             && without_encoded_slashes raw <> raw
-            && resolution
-                 (lookup meth (target_of (without_encoded_slashes raw)))
-               = expected
+            && (let resolved =
+                  lookup meth (target_of (without_encoded_slashes raw))
+                in
+                resolution resolved = expected
+                && encoded_slash_only_in_variables raw resolved)
           then incr in_variable
           else if
             got = "404" && expected = "GET /static"
