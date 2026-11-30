@@ -213,6 +213,21 @@ The server starts it through `POST /api/work/v1`. It is built and installed with
 [docs/work-read.md](../docs/work-read.md); tests: `dune runtest work_read`.
 By hand: `WL_HOME=/tmp/demo ./_build/default/work_read/bin/work_read_main.exe products`.
 
+## Library: view
+
+`view/` is a library only (`mesh_view`, no program, no server wiring yet): the document panel's
+policy of `view.py`, `codeview.py` and `browse.py`. It covers the view roots, the protected entries
+and their identities (read freshly at every check), the reach of a signed capability (the MAC check
+itself is the server authentication library's `View_capability`, passed in as a function), the
+resolution of paths printed by agents, the session-opened documents' file scope and its store, the
+descriptor-only open, the response kind and Content-Security-Policy per file, the Markdown, diff and
+code pages, the framed-HTML history bridge offset and the sidebar's directory listings. The `/view`
+route's steps return proofs (`admitted`, `located`, `authorized`), so the open cannot run on a path
+the checks did not pass. `view_stubs.c` adds what OCaml's `Unix` lacks: `open` with `O_NOFOLLOW`,
+macOS's `F_GETPATH` and `st_mtime_ns`. `dune runtest view` runs its alcotest suite (swaps between
+the checks and the open, restarts, damaged stores); `tests/view-core-differential.test.ts` runs
+the same operations through the Python modules and `view/test/view_probe.exe`.
+
 ## mesh-sessions
 
 `mesh_sessions/` holds the program `mesh-sessions`, which describes the sessions of the session list
