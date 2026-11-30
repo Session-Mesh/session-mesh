@@ -447,11 +447,28 @@ test('the OCaml view library answers as view.py, codeview.py and browse.py', () 
     const native = JSON.parse(execFileSync(probe, [], {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8',
       maxBuffer: 1 << 28}));
     assert.equal(native.length, request.ops.length);
+    // The one intended difference: browse.py lists protected entries by name (a protected file, a
+    // link into a protected folder, a hard link to a key), which SECURITY.md says the file tree
+    // never shows; the port leaves them out. Python must still list them here, so that the
+    // comparison below covers the rest of the listing.
+    const hidden: Record<string, string[]> = {
+      [home]: ['.ssh', '.claude.json'],
+      [path.join(home, 'proj')]: ['keys', 'innocent.txt'],
+    };
+    const seenHidden = new Set<string>();
     for (let i = 0; i < request.ops.length; i++) {
       hostTypesOut(request.ops[i], native[i]);
       hostTypesOut(request.ops[i], python[i]);
+      const names = request.ops[i].op === 'api_ls' && python[i] && hidden[python[i].path];
+      if (names) {
+        const listed = python[i].entries.map((e: {name: string}) => e.name);
+        for (const name of names) assert.ok(listed.includes(name), `browse.py lists ${name} in ${python[i].path}`);
+        python[i].entries = python[i].entries.filter((e: {name: string}) => !names.includes(e.name));
+        seenHidden.add(python[i].path);
+      }
       assert.deepEqual(native[i], python[i], `operation ${i}: ${JSON.stringify(request.ops[i]).slice(0, 300)}`);
     }
+    assert.deepEqual([...seenHidden].sort(), Object.keys(hidden).sort());
   } finally {
     fs.rmSync(root, {recursive: true, force: true});
     fs.rmSync(shared, {recursive: true, force: true});

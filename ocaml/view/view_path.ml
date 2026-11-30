@@ -45,7 +45,11 @@ let normpath s =
     let path = anchor ^ String.concat "/" (fold [] (components s)) in
     if path = "" then "." else path
 
-let join_text a b = if is_absolute b then b else if a = "" then b else a ^ "/" ^ b
+(* os.path.join: a base that already ends in "/" gets no second one *)
+let join_text a b =
+  if is_absolute b then b
+  else if a = "" || a.[String.length a - 1] = '/' then a ^ b
+  else a ^ "/" ^ b
 let lexical ~cwd p = pathlib (normpath (join_text cwd p))
 let as_lexical p = p
 
@@ -91,8 +95,25 @@ let relative_parts path ~anchor =
     in
     Some (strip a p)
 
-(* os.path.realpath(filename, strict=False) of Python 3.14, step for step. *)
+(* os.path.realpath(filename, strict=False) of Python 3.14, step for step,
+   except after a symbolic link loop, where it stops as Python 3.12 does. *)
 exception Strict_failure
+exception Unresolved_rest of string
+
+(* Python 3.12's _joinrealpath on a loop returns os.path.join(newpath, rest)
+   at each level of links being followed, innermost first, the rest of each
+   level as rest.partition(sep) left it; realpath then applies abspath. *)
+let unresolved_rest rest newpath =
+  let rec levels current acc =
+    match Stack.pop_opt rest with
+    | None -> List.rev (List.rev current :: acc)
+    | Some (Some part) -> levels (part :: current) acc
+    | Some None ->
+        (* below the marker: the path of the link being followed *)
+        ignore (Stack.pop_opt rest);
+        levels [] (List.rev current :: acc)
+  in
+  normpath (List.fold_left (fun path level -> join_text path (String.concat "/" level)) newpath (levels [] []))
 
 let realpath_text ?(strict = false) ~cwd filename =
   let rest = Stack.create () in
@@ -127,7 +148,7 @@ let realpath_text ?(strict = false) ~cwd filename =
               | Some (Some target) -> path := target
               | Some None ->
                   if strict then raise Strict_failure;
-                  path := newpath (* a loop, left unresolved *)
+                  raise (Unresolved_rest (unresolved_rest rest newpath))
               | None -> (
                   match Unix.readlink newpath with
                   | exception Unix.Unix_error _ -> if strict then raise Strict_failure else path := newpath
@@ -142,6 +163,9 @@ let realpath_text ?(strict = false) ~cwd filename =
   done;
   !path
 
+let realpath_text ?strict ~cwd filename =
+  try realpath_text ?strict ~cwd filename with Unresolved_rest path -> path
+
 (* Stack.pop on the marker pair: the marker [None] is followed (below it) by
    the link path pushed just before it, as Python's list does. *)
 
@@ -154,6 +178,8 @@ let realpath ~cwd p =
   match Unix.stat path with
   | exception Unix.Unix_error (Unix.ELOOP, _, _) -> raise (Symlink_loop path)
   | _ | (exception Unix.Unix_error _) -> path
+
+let realpath_unchecked ~cwd p = pathlib (realpath_text ~cwd p)
 
 let realpath_strict ~cwd p =
   match realpath_text ~strict:true ~cwd p with
@@ -199,14 +225,37 @@ let fold_utf8 s ~valid ~invalid =
   in
   go 0
 
+(* Python's str.lower: full case mapping, and U+03A3 (capital sigma) in the
+   Final_Sigma context, \p{cased} \p{case-ignorable}* _ !(\p{case-ignorable}*
+   \p{cased}), maps to U+03C2 (handle_capital_sigma in unicodeobject.c). An
+   invalid byte (a lone surrogate in Python) is neither cased nor
+   case-ignorable. *)
 let lower s =
+  let units = ref [] in
+  fold_utf8 s ~valid:(fun u raw -> units := `Valid (u, raw) :: !units) ~invalid:(fun raw -> units := `Invalid raw :: !units);
+  let units = Array.of_list (List.rev !units) in
+  let n = Array.length units in
+  let cased = function `Valid (u, _) -> Uucp.Case.is_cased u | `Invalid _ -> false in
+  let ignorable = function `Valid (u, _) -> Uucp.Case.is_case_ignorable u | `Invalid _ -> false in
+  let rec first_not_ignorable i step =
+    if i < 0 || i >= n then None else if ignorable units.(i) then first_not_ignorable (i + step) step else Some units.(i)
+  in
+  let final_sigma i =
+    (match first_not_ignorable (i - 1) (-1) with Some u -> cased u | None -> false)
+    && match first_not_ignorable (i + 1) 1 with Some u -> not (cased u) | None -> true
+  in
   let b = Buffer.create (String.length s) in
-  fold_utf8 s
-    ~valid:(fun u raw ->
-      match Uucp.Case.Map.to_lower u with
-      | `Self -> Buffer.add_string b raw
-      | `Uchars us -> List.iter (Buffer.add_utf_8_uchar b) us)
-    ~invalid:(Buffer.add_string b);
+  Array.iteri
+    (fun i unit ->
+      match unit with
+      | `Invalid raw -> Buffer.add_string b raw
+      | `Valid (u, _) when Uchar.to_int u = 0x3a3 ->
+          Buffer.add_utf_8_uchar b (Uchar.of_int (if final_sigma i then 0x3c2 else 0x3c3))
+      | `Valid (u, raw) -> (
+          match Uucp.Case.Map.to_lower u with
+          | `Self -> Buffer.add_string b raw
+          | `Uchars us -> List.iter (Buffer.add_utf_8_uchar b) us))
+    units;
   Buffer.contents b
 
 let code_points s =

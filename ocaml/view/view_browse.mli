@@ -19,8 +19,11 @@ type entry = { name : string; dir : bool; size : int option; link : bool }
 type listing = {
   path : View_path.resolved View_path.t;
   parent : string option;  (** [None] at the root of the view. *)
-  entries : entry list;  (** Directories first, then by lower-cased name. *)
-  truncated : bool;
+  entries : entry list;
+      (** Directories first, then by lower-cased name; without the protected
+          entries ({!View_policy.listed_entry_protected}), which [browse.py]
+          lists by name. *)
+  truncated : bool;  (** [max_entries] entries read, shown or not. *)
 }
 
 val resolve_dir : View_policy.t -> string -> bases:string list -> (View_path.resolved View_path.t, View_policy.error) result
@@ -30,10 +33,13 @@ val resolve_dir : View_policy.t -> string -> bases:string list -> (View_path.res
     protected once resolved, and kept when it is a directory. *)
 
 val listing : View_policy.t -> string -> bases:string list -> (listing, View_policy.error) result
+(** The first [max_entries] entries of the directory, in the system's
+    order, sorted. *)
 
 val request : View_policy.t -> Yojson.Safe.t -> (listing, View_policy.error) result
 (** [api_ls]'s body: an object whose [path] passes [_clean_path_arg]
-    ([Path_expected] otherwise), [base] and [bases] cleaned. *)
+    ([Path_expected] otherwise), [base] and [bases] cleaned; a key given
+    twice counts with its last value, as in [json.loads]. *)
 
 val listing_json : listing -> View_json.t
 (** The object [api_ls] answers with, keys in Python's order. *)

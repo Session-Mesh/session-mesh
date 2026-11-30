@@ -41,10 +41,16 @@ exception Symlink_loop of string
 val realpath : cwd:string -> string -> resolved t
 (** [Path(p).resolve()] of Python 3.12, the version the release bundles
     ship ([os.path.realpath], non-strict): links are followed as far as they
-    exist and a component that cannot be read is kept as it is.
+    exist and a component that cannot be read is kept as it is; after a
+    symbolic link loop, the rest of the path is joined unresolved, as 3.12
+    does (3.13 and later go on resolving it).
     @raise Symlink_loop when the result cannot be stat'ed for a symbolic
     link loop. The text must hold no NUL byte (check {!has_nul} first:
     Python raises [ValueError]). *)
+
+val realpath_unchecked : cwd:string -> string -> resolved t
+(** {!realpath} without its final stat: never raises {!Symlink_loop}, for a
+    check that must also judge where a looping path leads. *)
 
 val realpath_strict : cwd:string -> string -> resolved t option
 (** [Path(p).resolve(strict=True)]: [None] when a component is missing or
@@ -99,8 +105,8 @@ val expanduser : home:string option -> string -> string
     user's directory. Unknown: unchanged. *)
 
 val lower : string -> string
-(** [str.lower()] of UTF-8 text (full Unicode case mapping); invalid bytes
-    are kept as they are. *)
+(** [str.lower()] of UTF-8 text (full Unicode case mapping, with the
+    Final_Sigma context of U+03A3); invalid bytes are kept as they are. *)
 
 val code_points : string -> int
 (** [len(str)] of UTF-8 text; each invalid byte counts as one code point

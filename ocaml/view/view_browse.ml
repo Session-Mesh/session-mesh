@@ -74,6 +74,8 @@ let sort_key name =
 let listing t target ~bases =
   let* directory = resolve_dir t target ~bases in
   let dir = P.to_string directory in
+  let* protected = V.listed_entry_protected t in
+  let scanned = ref 0 in
   let read () =
     let handle = Unix.opendir dir in
     Fun.protect
@@ -85,7 +87,12 @@ let listing t target ~bases =
             match Unix.readdir handle with
             | exception End_of_file -> List.rev acc
             | "." | ".." -> loop acc count
+            | name when protected (P.child directory name) ->
+                (* counted as browse.py counts it, not shown *)
+                incr scanned;
+                loop acc (count + 1)
             | name ->
+                incr scanned;
                 let full = P.child directory name in
                 let dir, size =
                   match Unix.stat full with
@@ -115,12 +122,12 @@ let listing t target ~bases =
         | Some r when P.to_string r = dir -> None
         | _ -> Some (P.to_string (P.parent directory))
       in
-      Ok { path = directory; parent; entries; truncated = List.length entries >= max_entries }
+      Ok { path = directory; parent; entries; truncated = !scanned >= max_entries }
 
 let request t body =
   match body with
   | `Assoc fields -> (
-      let get k = List.assoc_opt k fields in
+      let get = V.field fields in
       match V.clean_path_arg (get "path") with
       | None -> Error V.Path_expected
       | Some path ->

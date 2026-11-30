@@ -110,6 +110,28 @@ let serve t authorized =
       Ok (P.to_string opened.V.path)
   | Error e -> Error e
 
+(* [f] in a child process that must finish within [seconds]: a check that
+   would block (a FIFO opened for reading) fails instead of hanging. *)
+let within_deadline ~seconds name f =
+  flush_all ();
+  match Unix.fork () with
+  | 0 -> Unix._exit (match f () with true -> 0 | false -> 1 | exception _ -> 2)
+  | pid ->
+      let deadline = Unix.gettimeofday () +. seconds in
+      let rec wait () =
+        match Unix.waitpid [ Unix.WNOHANG ] pid with
+        | 0, _ when Unix.gettimeofday () < deadline ->
+            Unix.sleepf 0.01;
+            wait ()
+        | 0, _ ->
+            Unix.kill pid Sys.sigkill;
+            ignore (Unix.waitpid [] pid);
+            Alcotest.failf "%s: still running after %.0f s" name seconds
+        | _, Unix.WEXITED 0 -> ()
+        | _, _ -> Alcotest.failf "%s: failed" name
+      in
+      wait ()
+
 let doc fx = Filename.concat fx.home "proj/docs/doc.md"
 
 let setup fx =
@@ -136,9 +158,8 @@ let test_fifo fx =
   let a = authorized t V.File (doc fx) (doc fx) in
   Unix.unlink (doc fx);
   Unix.mkfifo (doc fx) 0o600;
-  let start = Unix.gettimeofday () in
-  refused V.Not_found (serve t a);
-  Alcotest.(check bool) "at once" true (Unix.gettimeofday () -. start < 2.)
+  (* in a child: an open that blocks would wait for a writer forever *)
+  within_deadline ~seconds:2. "FIFO" (fun () -> match serve t a with Error V.Not_found -> true | _ -> false)
 
 let test_symlink_swap fx =
   let t = setup fx in
@@ -202,10 +223,13 @@ let test_no_descriptor_leak fx =
     let a = authorized t V.File (doc fx) (doc fx) in
     Unix.unlink (doc fx);
     Unix.mkfifo (doc fx) 0o600;
-    for _ = 1 to 20 do
-      ignore (serve t a)
-    done;
-    Alcotest.(check int) "descriptors" before (count ()))
+    Alcotest.(check int) "descriptors" before (count ());
+    within_deadline ~seconds:5. "FIFO descriptors" (fun () ->
+        let before = count () in
+        for _ = 1 to 20 do
+          ignore (serve t a)
+        done;
+        count () = before))
 
 let test_descriptor_is fx =
   ignore (setup fx);
@@ -221,7 +245,9 @@ let test_lexical_step fx =
   let t = setup fx in
   let cap = capability V.Directory (Filename.dirname (doc fx)) in
   refused V.Forbidden (V.admit t cap ~rest:(rest_of (doc fx) ^ "\000"));
-  refused V.Forbidden (V.admit t cap ~rest:(rest_of fx.home ^ "/.ssh/id_ed25519"));
+  (* a capability that matches the protected path: the lexical refusal alone *)
+  let key = Filename.concat fx.home ".ssh/id_ed25519" in
+  refused V.Forbidden (V.admit t (capability V.File key) ~rest:(rest_of key));
   refused V.Forbidden (V.admit t (capability V.File (doc fx)) ~rest:(rest_of (doc fx) ^ "x"));
   (* a missing file in scope: 404 once the capability passed, never before *)
   let missing = ok (V.admit t cap ~rest:(Filename.dirname (rest_of (doc fx)) ^ "/missing.md")) in
@@ -496,6 +522,159 @@ let test_inert_only_listed () =
     [ ("a.pdf", true); ("a.PNG", true); ("a.jpe", true); ("a.svg", false); ("a.html", false); ("a.bmp", false);
       ("ab:evil.html?.png", true); ("x.png.html", false) ]
 
+
+(* ------------------------------------------------------------- review follow-ups *)
+
+
+(* a validation that raises after the open: the descriptor is closed *)
+let test_descriptor_closed_on_exception fx =
+  if V.platform = V.Linux then (
+    write (doc fx) "doc";
+    write (Filename.concat fx.home ".ssh/id_ed25519") "KEY";
+    let failing = ref false in
+    let stat path = if !failing then failwith "stat" else real_stat path in
+    let t = configure ~stat fx in
+    let a = authorized t V.File (doc fx) (doc fx) in
+    let count () = Array.length (Sys.readdir "/proc/self/fd") in
+    let before = count () in
+    failing := true;
+    for _ = 1 to 5 do
+      match V.open_checked t a with
+      | exception Failure _ -> ()
+      | Ok o ->
+          Unix.close o.V.fd;
+          Alcotest.fail "served"
+      | Error _ -> ()
+    done;
+    failing := false;
+    Alcotest.(check int) "descriptors" before (count ()))
+
+(* SECURITY.md: the file tree never shows a protected entry, by name, through
+   a symbolic link or through a hard link *)
+let test_listing_hides_protected fx =
+  write (doc fx) "doc";
+  write (Filename.concat fx.home ".ssh/id_ed25519") "KEY";
+  write (Filename.concat fx.home ".claude.json") "{}";
+  let proj = Filename.concat fx.home "proj" in
+  Unix.symlink (Filename.concat fx.home ".ssh") (Filename.concat proj "keys");
+  Unix.link (Filename.concat fx.home ".ssh/id_ed25519") (Filename.concat proj "innocent.txt");
+  Unix.symlink (Filename.concat fx.home ".ssh/gone") (Filename.concat proj "dangling-in");
+  Unix.symlink (Filename.concat fx.home "gone") (Filename.concat proj "dangling");
+  Unix.symlink "loop" (Filename.concat proj "loop");
+  let t = configure fx in
+  let names dir = List.map (fun e -> e.View_browse.name) (ok (View_browse.listing t dir ~bases:[])).View_browse.entries in
+  Alcotest.(check (list string)) "home" [ ".config"; "proj" ] (names fx.home);
+  Alcotest.(check (list string)) "proj" [ "docs"; "dangling"; "loop" ] (names proj)
+
+let test_listing_truncated_counts_hidden fx =
+  let t = setup fx in
+  let dir = Filename.concat fx.home "many" in
+  mkdir_p dir;
+  for i = 1 to View_browse.max_entries do
+    Unix.link (Filename.concat fx.home ".ssh/id_ed25519") (Filename.concat dir (Printf.sprintf "k%d" i))
+  done;
+  write (Filename.concat dir "zz-visible") "x";
+  let l = ok (View_browse.listing t dir ~bases:[]) in
+  Alcotest.(check bool) "truncated" true l.View_browse.truncated;
+  Alcotest.(check bool) "no key shown" true
+    (List.for_all (fun e -> e.View_browse.name = "zz-visible") l.View_browse.entries)
+
+(* json.dumps writes an undecodable byte as \udcXX and json.loads reads it
+   back: two names that differ only there are two markers after a restart *)
+let test_store_keeps_raw_names fx =
+  let t = setup fx in
+  let a = Filename.concat fx.home "raw\xfe/index.html" and b = Filename.concat fx.home "raw\xff/index.html" in
+  write a "a";
+  write b "b";
+  ok (V.file_scope_only t (resolved a));
+  ok (V.file_scope_only t (resolved b));
+  let t = configure fx in
+  Alcotest.(check (float 0.)) "no fallback" 0. (V.file_scope_all_until t);
+  Alcotest.(check string) "first" "f" (mode_of t a);
+  Alcotest.(check string) "second" "f" (mode_of t b)
+
+let test_store_reads_escapes_exactly fx =
+  write
+    (Filename.concat fx.conf V.file_scope_store_name)
+    ({|{"version": 1, "all_until": 0, "paths": {"/n/\udcfe": 1800000100, "/n/þ": 1800000100, |}
+    ^ {|"/n/😀": 1800000100, "/n/\u0000\udcfe\u0000\u0001": 1800000100}}|});
+  let t = setup fx in
+  Alcotest.(check (float 0.)) "no fallback" 0. (V.file_scope_all_until t);
+  List.iter
+    (fun p -> Alcotest.(check bool) (String.escaped p) true (V.file_scope_forced t (P.lexical ~cwd:"/" p)))
+    [ "/n/\xfe"; "/n/\xc3\xbe"; "/n/\xf0\x9f\x98\x80"; "/n/\000\xfe\000\001" ];
+  Alcotest.(check bool) "U+FFFD is not a name in the table" false (V.file_scope_forced t (resolved "/n/\xef\xbf\xbd"))
+
+(* a backward clock step never shortens a live marker *)
+let test_marker_not_shortened fx =
+  let t = setup fx in
+  let p = page fx "stepped" in
+  let start = !(fx.clock) in
+  ok (V.file_scope_only t (resolved p));
+  fx.clock := start -. 3600.;
+  ok (V.file_scope_only t (resolved p));
+  fx.clock := start +. float_of_int V.view_ttl -. 1.;
+  Alcotest.(check string) "still file" "f" (mode_of t p);
+  let t = configure fx in
+  Alcotest.(check string) "after a restart" "f" (mode_of t p)
+
+(* the stored numbers as json.dumps writes them *)
+let test_float_repr () =
+  List.iter
+    (fun (f, text) -> Alcotest.(check string) text text (View_json.dumps (View_json.Float f)))
+    [ (1800000000.0, "1800000000.0"); (0.0, "0.0"); (-0.0, "-0.0"); (1e16, "1e+16"); (1e15, "1000000000000000.0");
+      (123456789012345678.0, "1.2345678901234568e+17"); (1e-4, "0.0001"); (1e-5, "1e-05"); (0.00012345, "0.00012345");
+      (1.5e300, "1.5e+300"); (-2.5e-7, "-2.5e-07"); (1800043200.123456, "1800043200.123456");
+      (9999999999999998.0, "9999999999999998.0"); (1.0, "1.0"); (100.0, "100.0"); (5e-324, "5e-324");
+      (1.7976931348623157e308, "1.7976931348623157e+308") ]
+
+(* str.lower: U+03A3 in the Final_Sigma context (vectors from CPython 3.12) *)
+let test_final_sigma () =
+  List.iter
+    (fun (s, lowered) -> Alcotest.(check string) (String.escaped s) lowered (P.lower s))
+    [ ("ΟΣ", "ος"); ("Σ", "σ"); ("ΣΑ", "σα"); ("ΑΣ.", "ας."); ("Α.Σ", "α.ς"); ("ΑΣ.Α", "ασ.α");
+      ("Α\xffΣ", "α\xffσ"); ("ΑΣ\xff", "ας\xff"); ("Ο\xcc\x81Σ", "ο\xcc\x81ς") ]
+
+(* os.path.join under the root, and Python 3.12's realpath after a loop *)
+let test_root_join fx =
+  Alcotest.(check string) "lexical under /" "/tmp" (P.to_string (P.lexical ~cwd:"/" "tmp"));
+  Alcotest.(check string) "join under /" "/tmp" (P.join "/" "tmp");
+  Alcotest.(check string) "join under //" "//tmp" (P.join "//" "tmp");
+  Alcotest.(check string) "join" "/a/b" (P.join "/a" "b");
+  let d = fx.home in
+  mkdir_p d;
+  Unix.symlink "loop" (Filename.concat d "loop");
+  write (Filename.concat d "real.txt") "x";
+  Unix.symlink "real.txt" (Filename.concat d "alias.txt");
+  let real p = P.to_string (P.realpath ~cwd:"/" (Filename.concat d p)) in
+  Alcotest.(check string) "rest after a loop" (Filename.concat d "alias.txt") (real "loop/../alias.txt");
+  Alcotest.(check string) "rest after a loop, deeper" (Filename.concat d "alias.txt") (real "loop/x/../../alias.txt");
+  Alcotest.(check string) "a link before the loop" (Filename.concat d "real.txt") (real "alias.txt");
+  (match real "loop" with
+  | _ -> Alcotest.fail "a bare loop resolved"
+  | exception P.Symlink_loop _ -> ());
+  match real "loop/alias.txt" with
+  | _ -> Alcotest.fail "a path through a loop resolved"
+  | exception P.Symlink_loop _ -> ()
+
+(* st_mtime_ns past 2262 (seconds * 10^9 beyond 64 bits), when the file
+   system keeps the date *)
+let test_mtime_far_future fx =
+  let t = setup fx in
+  Unix.utimes (doc fx) 1e10 1e10;
+  if (Unix.stat (doc fx)).Unix.st_mtime = 1e10 then
+    Alcotest.(check (option string)) "mtime" (Some "10000000000000000000") (ok (V.stat_target t (doc fx)))
+
+(* a key given twice counts with its last value, as json.loads keeps it *)
+let test_duplicate_fields fx =
+  let t = setup fx in
+  let proj = Filename.concat fx.home "proj" in
+  refused V.Path_expected (View_browse.request t (`Assoc [ ("path", `String proj); ("path", `Null) ]));
+  ignore (ok (View_browse.request t (`Assoc [ ("path", `Null); ("path", `String proj) ])));
+  let sign _ ~expiry:_ ~scope:_ = "sig" in
+  refused V.Invalid_target (V.describe_request t sign (`Assoc [ ("target", `String (doc fx)); ("target", `Int 3) ]));
+  ignore (ok (V.describe_request t sign (`Assoc [ ("target", `Int 3); ("target", `String (doc fx)) ])))
+
 let () =
   let fs name f = Alcotest.test_case name `Quick (fun () -> with_home f) in
   let pure name f = Alcotest.test_case name `Quick f in
@@ -528,7 +707,18 @@ let () =
           fs "a damaged store" test_damaged_store; fs "its own format" test_store_accepts_its_own_format;
           fs "a dangling link" test_dangling_store_link; fs "an unrecorded marker" test_unrecorded_marker_refuses;
         ] );
-      ("arguments", [ fs "bases" test_bases ]);
+      ("arguments", [ fs "bases" test_bases; fs "duplicate fields" test_duplicate_fields ]);
+      ( "review follow-ups",
+        [
+          fs "a descriptor closed on an exception" test_descriptor_closed_on_exception;
+          fs "a listing hides protected entries" test_listing_hides_protected;
+          fs "hidden entries count for truncation" test_listing_truncated_counts_hidden;
+          fs "names that are not UTF-8 survive a restart" test_store_keeps_raw_names;
+          fs "stored escapes read exactly" test_store_reads_escapes_exactly;
+          fs "a backward clock step" test_marker_not_shortened; pure "float repr" test_float_repr;
+          pure "final sigma" test_final_sigma; fs "joins under the root and loops" test_root_join;
+          fs "an mtime past 2262" test_mtime_far_future;
+        ] );
       ( "render",
         [ pure "bridge scan is linear" test_bridge_is_linear; pure "nonce" test_nonce;
           pure "inert types" test_inert_only_listed ] );
