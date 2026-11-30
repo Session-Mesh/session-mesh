@@ -254,6 +254,27 @@ Tests:
 
 `claude_wake/` (`mesh_claude_wake`, program `mesh-claude-wake`) is the OCaml port of `claudepolicy.py`, of the launch side of `claudewake.py` (version check, socket path, socket directory, `launch_command`, `clear_socket`) and of `agentcap.py`. It is not wired yet: the web server still calls the Python modules, and the wake itself (`Poster` and the remembered lines of `wakestate.py`) stays in Python, as it lives in the server's event loop. `tests/claude-wake-native.test.ts` recomputes the vectors the OCaml tests replay from the Python modules, and compares the program with `claudepolicy.delivers_automatically` on 300 generated settings worlds; the OCaml suites run with `dune runtest claude_wake`. Domain values are abstract types (`Mesh_wake_types`: absolute paths, nonces, socket paths, directories checked private, the `crossSessionInbound` value), the verdicts are closed variants, and the library is built with non-exhaustive matches as errors.
 
+## mesh-web native routes: groups G2 and G6
+
+`web/g2_routes.ml` answers, in the front, the whiteboard reads (the session's own board and a
+named one: the board, its revisions, one revision, a diff, the latest change) and every demo scene
+route but the two `open` ones, frames included. The board store is the `board_store` protocol run
+in the front's process on `<conf dir>/board.json`; the demo store is `demo_scene`'s file backend
+on `demo-scenes.json` and `demo-catalogs.json`. Both take the locks `server.py`'s helper and
+`demo_scene.py` take, so either process can write them while the other runs. Store calls run on a
+system thread, as `server.py` runs them with `asyncio.to_thread`.
+
+Stay forwarded: the board writes (`PUT` and `revision/restore`, owner and session) and the
+`open`/`refresh` requests of boards and demo scenes, which publish to `server.py`'s signal
+registry and open queue; and the History routes, whose index, cache and database `server.py`
+keeps for its session listing too.
+
+`web/g6_routes.ml` answers `GET /api/docs` (`recent_docs`).
+
+`tests/web-front-g2g6-differential.test.ts` sends each vector to `server.py` and to a front with
+no `server.py` behind it, then makes a second front and `server.py` write the same demo and board
+files in turn and race on one version.
+
 ## work-read
 
 `work_read/` holds the `work_read` library and the program `work-read`, the read path of the

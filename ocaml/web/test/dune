@@ -13,6 +13,8 @@
  (libraries
   mesh_web_front
   mesh_server_auth
+  mesh_board_store
+  mesh_demo_store
   mesh_terminal_session
   mesh_websocket_http
   mesh_wire

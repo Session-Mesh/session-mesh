@@ -64,11 +64,24 @@ let () =
       let install_dir =
         Filename.dirname (Unix.realpath (Static_policy.root_path static))
       in
+      let g2 =
+        match
+          G2_routes.real_backends ~net ~clock ~conf_dir:config.conf_dir
+            ~static_dir:(Static_policy.root_path static)
+            ~pty_socket:config.pty_socket
+        with
+        | Ok backends -> backends
+        | Error message ->
+            prerr_endline ("mesh-web: " ^ message);
+            exit 2
+      in
       let native =
         G1_routes.routes
           (G1_routes.real_backends ~net ~clock
              ~mgr:(Eio.Stdenv.process_mgr env)
              ~getenv:Sys.getenv_opt ~install_dir ~pty_socket:config.pty_socket)
+        @ G2_routes.routes g2
+        @ G6_routes.routes (G6_routes.real_backends ~getenv:Sys.getenv_opt)
       in
       let auth =
         match Front_auth.create ~net ~clock ~static ~native config with

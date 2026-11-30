@@ -121,9 +121,9 @@ let fields reply =
   | None -> [])
   @ if reply.status = 500 then [ ("Connection", "close") ] else []
 
-let respond reply =
+let respond ?(extra = []) reply =
   Ws_http.respond
-    ~headers:(Http.Header.of_list (fields reply))
+    ~headers:(Http.Header.of_list (fields reply @ extra))
     ~status:(Http.Status.of_int reply.status)
     reply.body
 
