@@ -190,7 +190,9 @@ let rec take n = function [] -> [] | x :: r -> if n <= 0 then [] else x :: take 
 let prune entries now =
   let t s = Py.to_float s.observed_stopped_at in
   let inside = List.filter (fun s -> 0. <= now -. t s && now -. t s < keep) entries in
-  let newest = List.stable_sort (fun a b -> Float.compare (-.t a) (-.t b)) inside in
+  let newest =
+    List.stable_sort (fun a b -> Py.compare_num b.observed_stopped_at a.observed_stopped_at) inside
+  in
   let kept =
     List.fold_left
       (fun acc s -> if mem_key (key_of_stop s) (List.map key_of_stop acc) then acc else s :: acc)
@@ -230,22 +232,21 @@ let recoveries (values : json) now =
             match List.find_opt (fun (k', _) -> same_key k k') acc with
             | None -> acc @ [ (k, e) ]
             | Some (_, prev) ->
-                if Py.to_float e.lost_at > Py.to_float prev.lost_at then
+                if Py.gt e.lost_at prev.lost_at then
                   List.map (fun (k', v) -> if same_key k k' then (k', e) else (k', v)) acc
                 else acc))
       [] raws
     |> List.map snd
   in
-  let c = Py.to_float and neg x = -.Py.to_float x in
   let bounded =
     take max_entries
       (List.stable_sort
          (fun a b ->
            lexi
              [
-               lazy (Float.compare (neg a.v_created) (neg b.v_created));
+               lazy (Py.compare_num b.v_created a.v_created);
                lazy (String.compare (ns a.v_name) (ns b.v_name));
-               lazy (Float.compare (neg a.lost_at) (neg b.lost_at));
+               lazy (Py.compare_num b.lost_at a.lost_at);
              ])
          selected)
   in
@@ -253,9 +254,9 @@ let recoveries (values : json) now =
     (fun a b ->
       lexi
         [
-          lazy (Float.compare (neg a.lost_at) (neg b.lost_at));
+          lazy (Py.compare_num b.lost_at a.lost_at);
           lazy (String.compare (ns a.v_name) (ns b.v_name));
-          lazy (Float.compare (c a.v_created) (c b.v_created));
+          lazy (Py.compare_num a.v_created b.v_created);
         ])
     bounded
 

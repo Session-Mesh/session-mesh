@@ -16,5 +16,6 @@ val clean : string -> string
     U+2069) are removed; runs of Python whitespace collapse to one space,
     with none at either end; the result is cut at {!max_len} code points.
     Read as UTF-8 by code point (an invalid sequence is U+FFFD).
-    {post the result contains no control or bidi character and at most 60
-    code points}. *)
+    {post the result contains none of the characters listed above (other
+    bidi marks such as U+200F stay, as in Python) and at most 60 code
+    points}. *)

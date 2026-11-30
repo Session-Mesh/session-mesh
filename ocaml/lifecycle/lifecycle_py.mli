@@ -10,27 +10,36 @@
     of a duplicated key, NaN and Infinity accepted, lone surrogates read as
     U+FFFD).
 
-    Python compares [1 == 1.0 == True]; a JSON integer too large for OCaml
-    ([`Intlit]) is a Python [int] too large for a float, which [math.isfinite]
-    refuses. *)
+    Python compares [1 == 1.0 == True], and an [int] with a [float] by their
+    exact values: [9007199254740993 > 9007199254740992.0]. A JSON integer too
+    large for OCaml ([`Intlit]) is still a Python [int]. *)
 
 type json = Yojson.Safe.t
 
 val decode : string -> json option
 (** The text as [json.loads] reads it, [None] when it does not parse. No
-    length bound beyond 64 MiB, a depth bound of 4096 (Python's own recursion
-    limit refuses deeper text too). *)
+    length bound (json.loads has none), a depth bound of 4096 (Python's own
+    recursion limit refuses deeper text too). *)
 
 val equal : json -> json -> bool
 (** Python's [==] on the decoded values: numbers (booleans included) compare
-    by value, objects whatever their key order. *)
+    by exact value, objects whatever their key order. *)
+
+val py_compare : json -> json -> int option
+(** Python's order of two numbers (booleans included) by exact value: [-1],
+    [0] or [1]; [None] when either is not a number or is NaN (every
+    comparison with NaN is false). *)
+
+val gt : json -> json -> bool
+(** Python's [a > b] on two numbers; [false] for anything else. *)
 
 val compare_num : json -> json -> int
-(** Order of two values for which {!is_number} holds. *)
+(** Order of two values for which {!is_number} holds ({!py_compare}). *)
 
 val is_number : json -> bool
 (** [_number] of respawn.py and management.py: an [int] or a finite [float],
-    never a boolean, never an integer too large for a float. *)
+    never a boolean; an integer counts unless it rounds beyond the largest
+    float ([math.isfinite] raises OverflowError, read as refused). *)
 
 val is_plain_number : json -> bool
 (** [_number] of organize.py: an [int] or a [float] (finite or not), never a

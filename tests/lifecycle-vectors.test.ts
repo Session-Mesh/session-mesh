@@ -18,8 +18,8 @@ const DIR = path.join(REPO, 'ocaml', 'lifecycle', 'test', 'vectors');
 const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 
 /** Run a probe script with the repository's modules importable, from a fresh scratch directory. */
-function python(script: string, input: unknown): any {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'lifecycle-'));
+function python(script: string, input: unknown, base: string = os.tmpdir()): any {
+  const scratch = fs.mkdtempSync(path.join(base, 'lifecycle-'));
   try {
     const output = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', `
 import json, os, sys
@@ -31,12 +31,57 @@ ${script}`], {
       env: {PATH: process.env.PATH, HOME: scratch, TMPDIR: scratch, MESH_CONF_DIR: path.join(scratch, 'conf'),
         MESH_CACHE_DIR: path.join(scratch, 'cache')},
     });
-    // The scratch directory reads as /scratch, so that the vectors do not depend on it.
-    return JSON.parse(output.trim().split('\n').at(-1)!.replaceAll(scratch, '/scratch'));
+    // The scratch directory reads as /scratch, so that the vectors do not depend on it. Replaced in the decoded
+    // strings: json.dumps escapes a non-ASCII path, which the raw output would not show literally.
+    return scratchless(JSON.parse(output.trim().split('\n').at(-1)!), scratch);
   } finally {
     fs.rmSync(scratch, {recursive: true, force: true});
   }
 }
+
+function scratchless(value: unknown, scratch: string): any {
+  if (typeof value === 'string') return value.replaceAll(scratch, '/scratch');
+  if (Array.isArray(value)) return value.map(v => scratchless(v, scratch));
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [scratchless(k, scratch), scratchless(v, scratch)]));
+  }
+  return value;
+}
+
+describe('probe harness', () => {
+  test('a scratch path with non-ASCII characters reads as /scratch', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'lifecycle-é-'));
+    try {
+      assert.deepStrictEqual(python('print(json.dumps({SCRATCH: [SCRATCH + "/conf"]}))', null, base),
+        {'/scratch': ['/scratch/conf']});
+    } finally {
+      fs.rmSync(base, {recursive: true, force: true});
+    }
+  });
+});
+
+// ------------------------------------------------------------------- Python number semantics
+
+// Carried as JSON text: a JavaScript number cannot hold the integers above 2^53 this is about.
+const NUMBER_TEXTS = ['0', '-0.0', '1', '1.0', 'true', 'false', '2', '-1.5', '1.5', '-2', '9007199254740992',
+  '9007199254740993', '9007199254740992.0', '9007199254740994.0', '4611686018427387903', '4611686018427387904',
+  '4611686018427387904.0', '-4611686018427387904', '-4611686018427387905', '-4611686018427387904.0',
+  '9223372036854775807', '18446744073709551616', '18446744073709551616.0', '1e23', '100000000000000000000000',
+  '99999999999999991611392', '1e308', `1${'0'.repeat(400)}`, `-1${'0'.repeat(400)}`, 'NaN', 'Infinity',
+  '-Infinity', '"1"', 'null'];
+
+describe('python numbers', () => {
+  test('==, <, >, respawn._number and organize._number match Python', () => {
+    const out = python(`
+import respawn, organize
+v = [json.loads(t) for t in INPUT]
+print(json.dumps({"eq": [[a == b for b in v] for a in v],
+                  "lt": [[isinstance(a, (int, float)) and isinstance(b, (int, float)) and a < b for b in v] for a in v],
+                  "number": [respawn._number(a) for a in v], "plain": [organize._number(a) for a in v]}))`,
+    NUMBER_TEXTS);
+    check('numbers.json', {texts: NUMBER_TEXTS, ...out});
+  });
+});
 
 function rng(seed: number) {
   let a = seed >>> 0;

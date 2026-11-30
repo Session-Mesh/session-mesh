@@ -126,7 +126,16 @@ module Make (S : STORE) (C : CLOCK) : sig
   val carry : S.t -> source:string * json -> target:string * json -> saved:json -> (unit, string) result
 
   val apply :
-    S.t -> json -> live -> (view * rename_event option, [ `Refused of error | `Write_failed of string ]) result
+    S.t ->
+    json ->
+    live ->
+    ( view * rename_event option,
+      [ `Refused of error | `Write_failed of string | `View_failed of rename_event option * string ] )
+    result
   (** [organize.apply]: the rename event is the caller's to record (as
-      [fsutil.conversation_optional] does), after the write. *)
+      [fsutil.conversation_optional] does), after the write.
+      [`Write_failed]: the change was not saved. [`View_failed]: the change
+      and its event were saved, then the final {!view}'s pruning write
+      failed; Python has recorded the event by then and raises, so the
+      caller records the event and reports the failure. *)
 end

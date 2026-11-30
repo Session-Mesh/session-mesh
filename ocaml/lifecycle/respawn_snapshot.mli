@@ -232,8 +232,19 @@ module Restore : sig
   val intent_nonce : intent offer -> Nonce.t
   val bound_nonce : bound offer -> Nonce.t
 
-  (* The transitions are {!Make.begin_restoring}, {!Make.bind_restoring} and
-     {!Make.withdraw_restoring}: an intent exists only once written durably. *)
+  (* [classify] reads the marker's shape for recovery: an [intent offer]
+     from it says a marker is in the snapshot, not that this caller wrote it.
+     The value that lets a caller create the session is the one
+     {!Make.begin_restoring} returns, after its required write; as respawn.py's
+     [_store], no write is made when the file already holds that exact
+     marker, so a retry after a failed write whose rename landed returns the
+     intent without a directory sync (the caller withdraws the intent after a
+     failed begin, as the server does). The transitions are
+     {!Make.begin_restoring}, {!Make.bind_restoring} and
+     {!Make.withdraw_restoring}. As in respawn.py's [_set_marker], each
+     replaces the marker of the offer's (name, created) without comparing it
+     with the handle's: the caller serialises restores (the server's
+     restore lock). *)
 
   val session_of : json list -> [ `Intent of intent offer | `Bound of bound offer ] -> json option
   (** The listed session the marker designates: same name, the marker's

@@ -382,7 +382,7 @@ let advance old ~seen ~live ~now ~host =
   let carried = List.filter (fun e -> not (tracked e)) kept_before in
   let lost =
     take max_entries
-      (List.stable_sort (fun a b -> Float.compare (-.Py.to_float a.created) (-.Py.to_float b.created)) lost)
+      (List.stable_sort (fun a b -> Py.compare_num b.created a.created) lost)
   in
   {
     host = (match host with Some _ -> host | None -> old.host);
@@ -465,16 +465,15 @@ let management_lost s ~now =
         | _ -> None)
       s.lost
   in
-  let f = Py.to_float in
   let bounded =
     take max_entries
       (List.stable_sort
          (fun (a, la) (b, lb) ->
            lexi
              [
-               lazy (Float.compare (-.f a.created) (-.f b.created));
+               lazy (Py.compare_num b.created a.created);
                lazy (String.compare a.name b.name);
-               lazy (Float.compare (-.f la) (-.f lb));
+               lazy (Py.compare_num lb la);
              ])
          out)
   in
@@ -482,9 +481,9 @@ let management_lost s ~now =
     (fun (a, la) (b, lb) ->
       lexi
         [
-          lazy (Float.compare (-.f la) (-.f lb));
+          lazy (Py.compare_num lb la);
           lazy (String.compare a.name b.name);
-          lazy (Float.compare (f a.created) (f b.created));
+          lazy (Py.compare_num a.created b.created);
         ])
     bounded
   |> List.map (fun (e, l) ->
@@ -503,8 +502,12 @@ let mail_retention_ended e ~now =
 
 let by_rank s names =
   let rank n = List.fold_left (fun acc e -> if e.name = n then Some e.org.rank else acc) None s.lost in
-  let key n = match rank n with Some (Some r) -> (false, Py.to_float r) | _ -> (true, 0.) in
-  List.stable_sort (fun a b -> compare (key a) (key b)) names
+  let key n = match rank n with Some (Some r) -> (false, r) | _ -> (true, `Int 0) in
+  List.stable_sort
+    (fun a b ->
+      let (na, ra), (nb, rb) = (key a, key b) in
+      match Bool.compare na nb with 0 -> Py.compare_num ra rb | c -> c)
+    names
 
 let mail_offers source ~now =
   match source with
