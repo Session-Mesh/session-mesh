@@ -552,6 +552,12 @@ module Make (E : ENV) = struct
              "No session of this offer is running (it ended, was never created, or the host does not show it yet): \
               discard the offer, or repeat the request"
              [])
+    | Ok (`Live (live, _, (intent : Intent.t))) when Option.is_none (G7b_py.get live "created") ->
+        (* [live["created"]]: a KeyError the binding swallows ([LookupError]), then one the completion's
+           [except Exception] raises again when it answers: nothing is bound, transferred or dropped. *)
+        if Option.is_none intent.created then E.log "restore: birth date not recorded";
+        E.log "restore: created but not completed";
+        Error (Crash "KeyError: 'created'")
     | Ok (`Live (live, listed, (intent : Intent.t))) -> (
         (
             let created = get live "created" in
