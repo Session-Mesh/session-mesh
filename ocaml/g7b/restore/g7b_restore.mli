@@ -79,7 +79,14 @@ module type ENV = sig
 
   val mail_retention_ended : json -> bool
   val board_transfer : string -> json -> string -> json -> unit G7b_error.r
+  val board_store_ready : string -> json -> bool G7b_error.r
+  (** [_board_store_ready]: whether the board store answers a read of the offered identity's board
+      ([board.revisions] under its lock). [Ok false] is a [BoardStorageError]; any other failure is
+      an [Error]. Read before the session is created. *)
+
   val board_remove : string -> json -> unit G7b_error.r
+  (** [_forget_board]: a [BoardStorageError] or [ValueError] of the store is logged by the
+      implementation and is [Ok ()]; any other failure is an [Error]. *)
   val purge_board : string -> unit
   val organize_view_folders : json -> json G7b_error.r
   val organize_apply : json -> json -> unit G7b_error.r

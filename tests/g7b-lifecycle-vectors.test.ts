@@ -61,6 +61,8 @@ def exc_of(x):
         return OSError("oserror")
     if x == "crash":
         return ValueError("crash")
+    if x == "board_storage":
+        return board.BoardStorageError("Whiteboard storage unavailable")
     if "http" in x:
         cls = CLASSES.get(x.get("class"), HTTP[x["http"]])
         return cls(text=x["text"]) if x.get("text") is not None else cls()
@@ -410,6 +412,11 @@ def install_restore():
         rec("board_transfer", n, c, n2, c2)
         return out(stub("board_transfer"))
     board.transfer = board_transfer
+
+    def board_revisions(name, items):
+        rec("board_ready", name, items[0]["created"])
+        return out(stub("board_ready"))
+    board.revisions = board_revisions
 
     def board_remove(n, c):
         rec("board_remove", n, c)
@@ -1016,6 +1023,8 @@ function restoreCases(): Case[] {
   const one = {lost_entry: [{ok: entry()}], new_session: [{ok: 'w'}], transfer_mail: [{ok: true}], organize_view: [{ok: {folders: ['F']}}],
     organize_apply: [{ok: null}, {ok: null}]};
   page('page/ok', {names: ['w']}, clone(one), [listed(live()), listed(live()), listed(live())]);
+  page('page/board-unavailable', {names: ['w']}, {...clone(one), board_ready: [{raise: 'board_storage'}]}, []);
+  page('page/board-crash', {names: ['w']}, {...clone(one), board_ready: [{raise: 'crash'}]}, []);
   page('page/shell', {names: ['w']}, {...clone(one), lost_entry: [{ok: entry({agent: null, org: {label: '', folder: null, rank: null}})}]},
     [listed(live({meta: {}})), listed(live())]);
   page('page/not-found-conversation', {names: ['w']}, {...clone(one), restore_identity_on_disk:
@@ -1100,6 +1109,11 @@ function restoreCases(): Case[] {
   // discard
   bases.push({name: 'discard/ok', fn: 'discard', args: {body: JSON.stringify({names: ['w', 'v']})}, host: [],
     stubs: {lost_entry: [{ok: entry()}, {ok: null}], drop_lost: [{ok: null}], board_remove: [{ok: null}]}});
+  bases.push({name: 'discard/board-storage', fn: 'discard', args: {body: JSON.stringify({names: ['w', 'v']})}, host: [],
+    stubs: {lost_entry: [{ok: entry()}, {ok: entry({name: 'v'})}], drop_lost: [{ok: null}],
+      board_remove: [{raise: 'board_storage'}, {raise: 'crash'}]}});
+  bases.push({name: 'discard/board-oserror', fn: 'discard', args: {body: JSON.stringify({names: ['w']})}, host: [],
+    stubs: {lost_entry: [{ok: entry()}], drop_lost: [{ok: null}], board_remove: [{raise: 'oserror'}]}});
   return [...bases.flatMap((b) => mutations(b, r, 10)), ...sized];
 }
 

@@ -121,9 +121,19 @@ module Env = struct
     record [ `String "board_transfer"; `String n; c; `String n'; c' ];
     unit_of (stub "board_transfer")
 
+  let board_store_ready n c =
+    record [ `String "board_ready"; `String n; c ];
+    match raw_outcome (stub "board_ready") with
+    | `Raise (`String "board_storage") -> Ok false
+    | `Raise r -> Error (error_of r)
+    | `Ok _ -> Ok true
+
   let board_remove n c =
     record [ `String "board_remove"; `String n; c ];
-    unit_of (stub "board_remove")
+    match raw_outcome (stub "board_remove") with
+    | `Raise (`String ("board_storage" | "crash")) -> Ok ()
+    | `Raise r -> Error (error_of r)
+    | `Ok _ -> Ok ()
 
   let purge_board n = record [ `String "purge_board"; `String n ]
 
