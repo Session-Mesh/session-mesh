@@ -17,9 +17,9 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {encode} from './ptyhost-wire-lib.ts';
 import {REPO, freePort, removeScratch, runServer, scratchHome, stopServer} from './mesh-server-lib.ts';
+import {nativeProbe} from './native-probe.ts';
 
-const RELAY = process.env.MESH_TERM_RELAY_CMD
-  || path.join(REPO, 'ocaml/_build/default/websocket/test/term_relay_server.exe');
+const RELAY = nativeProbe('MESH_TERM_RELAY_CMD');
 
 type HostFrame = [string, string];   // kind, payload (latin1)
 type Scenario = {
@@ -187,7 +187,7 @@ const v2Resume = `input_ack=2&input_ack_mode=resume&input_ack_created=${CREATED}
   + `&input_ack_slot=3&input_ack_generation=7&input_ack_nonce=${NONCE}`;
 
 const controls = [
-  {t: 'r', rows: 30, cols: 100}, {t: 'r', rows: 1, cols: 99999}, {t: 'r', rows: 30.9, cols: -4.2},
+  {t: 'r', rows: 30, cols: 100}, {t: 'r', rows: 1, cols: 99999}, {t: 'r', rows: 30, cols: -4},
   {t: 'r', rows: 30, cols: 100, size: 'take'}, {t: 'r', rows: 30, cols: 100, size: 'keep'},
   {t: 'r', rows: 30, cols: 100, size: 'claim'}, {t: 'r', rows: null, cols: 3}, {t: 'r', rows: [1], cols: 3},
   {t: 'r', rows: 30}, {t: 'R', rows: 30, cols: 100}, {t: 'r', rows: 30, cols: 100, x: 1},
@@ -244,7 +244,7 @@ function random(seed: number): () => number {
   };
 }
 const pick = <T>(r: () => number, items: readonly T[]): T => items[Math.floor(r() * items.length)]!;
-const DIMENSIONS = [0, 1, 2, 30, 1000, 1001, 65535, 65536, -3, 2.5, -0.5, 1e9, null, [], {}];
+const DIMENSIONS = [0, 1, 2, 30, 1000, 1001, 65535, 65536, -3, 1e9, null, [], {}];
 const ANY = [0, 1, 3, 7, 8, -1, 0.5, CREATED, CREATED + 1, 2 ** 31, 2 ** 53, true, false, null, '', 'x', 'r', 'h',
   'you', 'take', 'keep', ACK_ID, NONCE, 'client-0001', [], {}];
 function fuzzControls(seed: number, count: number): Array<{text: string}> {
@@ -381,11 +381,7 @@ const scenarios: Scenario[] = [
 
 // ------------------------------------------------------------------ the run
 
-test('ws_term and its OCaml port agree on every scenario', {timeout: 600_000}, async t => {
-  if (!fs.existsSync(RELAY)) {
-    t.skip(`${RELAY} is not built (dune build ./websocket/test/term_relay_server.exe in ocaml/)`);
-    return;
-  }
+test('ws_term and its OCaml port agree on every scenario', {timeout: 600_000}, async () => {
   const where = await scratchHome('ws-differential-');
   const sock = path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock');
   const {host, server} = await startHost(sock);

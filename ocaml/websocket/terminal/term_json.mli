@@ -5,20 +5,15 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(** The one JSON decoder of the terminal relay: strict RFC 8259, decoded once at
-    the boundary (a browser text frame, a PTY host control frame).
-
-    Refused, where Python's [json.loads] (which [server.py] uses) accepts: a
-    duplicated object key (Python keeps the last), [NaN], [Infinity],
-    [-Infinity], an integer outside OCaml's 63-bit range, an escaped lone
-    surrogate, nesting deeper than 32. Refused by both: comments, raw control
-    characters in strings, text that is not UTF-8, trailing data. Every
-    divergence refuses: a message Python would act on may be dropped here, a
-    message Python drops is never acted on. *)
+(** The JSON of the terminal relay (a browser text frame, a PTY host control
+    frame), decoded once at the boundary by {!Mesh_jsonl_value.decode}. *)
 
 val decode : string -> (Yojson.Safe.t, [ `Invalid ]) result
-(** At most 256 KiB (the PTY host's small-frame bound). The result holds no
-    [`Intlit], and every [`Float] is finite. *)
+(** At most 256 KiB (the PTY host's small-frame bound) and 32 levels of
+    nesting; text that is not UTF-8 is refused. The policy is the shared
+    decoder's (comments and unquoted keys refused, last duplicate key kept, lone
+    surrogates read as U+FFFD, [NaN] and [Infinity] read as floats); the closed
+    schemas that follow match only the shapes they expect. *)
 
 val exact_fields :
   string list -> Yojson.Safe.t -> (string -> Yojson.Safe.t) option
@@ -26,7 +21,7 @@ val exact_fields :
     fields. *)
 
 val number_equal : Yojson.Safe.t -> float -> bool
-(** Python's [==] between a decoded number and a float: [`Int] and [`Float]
+(** Equality between a decoded number and a float: [`Int] and [`Float]
     compare by value; anything else is not equal. (Python also has [True == 1]:
     refused here.) *)
 

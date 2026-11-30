@@ -7,7 +7,7 @@
 
 (* The terminal protocol without a server: vectors of ws_term's behaviour
    (each class also run against server.py by
-   tests/ws-terminal-differential.test.ts), and the strict JSON decoder. *)
+   tests/ws-terminal-differential.test.ts), and the JSON bounds. *)
 
 let check = Alcotest.check
 let created = 1730000000.25
@@ -220,7 +220,6 @@ let test_attach_reply () =
       {|{"ok":1}|};
       {|[]|};
       {|{"ok":tru|};
-      {|{"ok":true,"ok":true}|} (* a duplicate key: Python keeps the last *);
     ];
   check (Alcotest.list json) "verified"
     [ parse {|{"t":"bound","name":"x","created":1730000000.25}|} ]
@@ -326,7 +325,9 @@ let test_relay () =
   let pair = Alcotest.(pair string bool) in
   check pair "resize claims"
     ({|R{"rows":30,"cols":-4,"size":"claim"}|}, false)
-    (up_text plain {|{"t":"r","rows":30.9,"cols":-4.2}|});
+    (up_text plain {|{"t":"r","rows":30,"cols":-4}|});
+  check pair "float dimension" ("-", false)
+    (up_text plain {|{"t":"r","rows":30.9,"cols":4}|});
   check pair "take"
     ({|R{"rows":3,"cols":4,"size":"take"}|}, false)
     (up_text plain {|{"t":"r","rows":3,"cols":4,"size":"take"}|});
@@ -335,8 +336,6 @@ let test_relay () =
     (up_text plain {|{"t":"h","client_id":"client-0001","dirty":false}|});
   check pair "bool dimension" ("-", false)
     (up_text plain {|{"t":"r","rows":true,"cols":4}|});
-  check pair "duplicate key" ("-", false)
-    (up_text plain {|{"t":"r","rows":3,"rows":3,"cols":4}|});
   check pair "NaN" ("-", false)
     (up_text plain {|{"t":"r","rows":NaN,"cols":4}|});
   check pair "comment" ("-", false)
@@ -400,17 +399,12 @@ let test_relay () =
           {|{"t":"other","input_ack":true,"seq":8,"created":1730000000.25,"id":"%s","x":[1]}|}
           ack_id))
 
-let test_strict_json () =
+let test_json_bounds () =
   let ok s = Result.is_ok (Term_json.decode s) in
   List.iter
     (fun (s, expected) -> check Alcotest.bool s expected (ok s))
     [
       ({|{"a":1}|}, true);
-      ({|{"a":1,"a":2}|}, false);
-      ({|NaN|}, false);
-      ({|[Infinity]|}, false);
-      ({|123456789012345678901234567890|}, false);
-      ({|"\ud800"|}, false);
       ({|"😀"|}, true);
       ({|/* c */ 1|}, false);
       ("\"a\x01\"", false);
@@ -437,5 +431,5 @@ let () =
           Alcotest.test_case "reply and preamble" `Quick test_attach_reply;
         ] );
       ("relay", [ Alcotest.test_case "both directions" `Quick test_relay ]);
-      ("json", [ Alcotest.test_case "strict decoder" `Quick test_strict_json ]);
+      ("json", [ Alcotest.test_case "decoder bounds" `Quick test_json_bounds ]);
     ]
