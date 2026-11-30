@@ -74,6 +74,19 @@ end
 
 val proxy_trust : t -> Origin.proxy_trust
 
+type generation_mark
+(** The cookie generation on disk at one moment, or that it could not be read.
+    Compared only: a change means [api_logout_all] ran (the only writer of the
+    file once [server.py] listens behind the front), or that the file became
+    unreadable, when no cookie proves the owner any more. *)
+
+val generation_mark : t -> generation_mark
+(** One [stat], and a read when the file changed. *)
+
+val same_generation : generation_mark -> generation_mark -> bool
+(** The same generation, or both unreadable: a change is a generation that
+    moved, or a file that became readable or unreadable. *)
+
 type refused
 (** A refusal and the path it answers, for the policy of a [/static/] path. *)
 

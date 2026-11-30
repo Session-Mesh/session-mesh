@@ -43,6 +43,15 @@ val revoke_all : t -> Term_session.revocation -> unit
 (** Close every live terminal socket: [Logout] (1008 ["logout"]) after a
     logout-all, [Restart] (1012 ["restart"]) when the front stops. *)
 
+val watch_generation : t -> 'a
+(** Every second, the cookie generation on disk ({!Front_auth.generation_mark});
+    when it changed since the last look, {!revoke_all} with [Logout]. So the
+    front's sockets close after a logout-all even when the front never saw
+    [server.py]'s answer (its client left, or the backend answered after the
+    front gave up on it), within a second; [POST /api/logout-all] answered 2xx
+    closes them at once. A socket admitted between the change and the next look
+    is closed too (it needed a sign-in in that second). Never returns. *)
+
 val live : t -> int
 
 val int_param : string option -> int -> int

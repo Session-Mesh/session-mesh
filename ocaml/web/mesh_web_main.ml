@@ -70,6 +70,8 @@ let () =
           ~pty:(Term_session.unix_pty ~net config.pty_socket)
           auth
       in
+      Eio.Fiber.fork_daemon ~sw (fun () ->
+          Front_terminal.watch_generation terminals);
       let forward ?on_status connection request body pass =
         Reverse_proxy.forward ?on_status ~net ~clock ~backend:config.backend
           ~pass connection request body

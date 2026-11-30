@@ -66,6 +66,15 @@ test('the front closes its terminal sockets on logout-all and on stop', {timeout
     assert.equal(parseResponse(logout.data).status, 200);
     assert.deepEqual(await Promise.race([first.closed, sleep(5000).then(() => 'still open')]), {code: 1008, reason: 'logout'});
 
+    // a logout-all whose answer the front never saw (its client left): server.py raised the
+    // generation, and the front notices it on disk
+    const third = await openTerminal(where.port, token);
+    const generationFile = path.join(where.confDir, 'cookie-generation');
+    const before = Number(fs.readFileSync(generationFile, 'utf8').trim());
+    fs.writeFileSync(path.join(where.confDir, 'cookie-generation.tmp'), `${before + 1}\n`, {mode: 0o600});
+    fs.renameSync(path.join(where.confDir, 'cookie-generation.tmp'), generationFile);
+    assert.deepEqual(await Promise.race([third.closed, sleep(5000).then(() => 'still open')]), {code: 1008, reason: 'logout'});
+
     // a logout-all that server.py refuses (foreign origin) closes nothing
     const second = await openTerminal(where.port, token);
     const refused = await exchange(where.port, `POST /api/logout-all HTTP/1.1\r\nHost: 127.0.0.1:${where.port}\r\n`
