@@ -12,3 +12,4 @@
 # from tests/native-probe.ts, which fails, never skips, when the program is not there.
 #
 # The list may be empty: nothing is built and nothing is set.
+MESH_TERM_RELAY_CMD websocket/test/term_relay_server.exe

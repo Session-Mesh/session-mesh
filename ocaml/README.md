@@ -43,7 +43,7 @@ still serves `/ws/<name>`). Four libraries, no program:
 |---|---|
 | `mesh_websocket` | RFC 6455 for a server: an incremental frame decoder (`Ws_frame`), the opening handshake (`Ws_handshake`), close codes (`Ws_close`), UTF-8 validation that fails at the first invalid byte (`Ws_utf8`), and one connection under Eio (`Ws_conn`): a single writer fiber that appends whole frames, bounded queues, aiohttp's heartbeat, the closing handshake with a timeout. |
 | `mesh_websocket_http` | `Ws_http.run`: an HTTP/1.1 server loop on cohttp's request parser with a handle on each TCP connection, so a WebSocket ends its own connection: strict request framing (a body the handler does not read is skipped, never parsed as a request), aiohttp's head bounds, head and keep-alive timeouts and a connection cap; the 101 response. Optional, like cohttp-eio. |
-| `mesh_terminal_ws` | `ws_term`'s protocol without input or output: the query (`Term_query`, read as yarl reads it), the negotiation and its 400 texts (`Term_negotiation`), the PTY host attachment (`Term_attach`), the translation of frames in both directions (`Term_relay`), one strict JSON decoder (`Term_json`). |
+| `mesh_terminal_ws` | `ws_term`'s protocol without input or output: the query (`Term_query`, read as yarl reads it), the negotiation and its 400 texts (`Term_negotiation`), the PTY host attachment (`Term_attach`), the translation of frames in both directions (`Term_relay`), the JSON bounds and closed-schema helpers over the shared `Mesh_jsonl_value.decode` (`Term_json`). |
 | `mesh_terminal_session` | `Term_session`: the session as a sealed state machine from the attachment to the relay, over any PTY host transport. |
 
 No extension is negotiated: aiohttp's permessage-deflate is not ported.
@@ -55,9 +55,9 @@ PTY host, and compares what the browser and the host receive. `websocket/test/ru
 the Autobahn|Testsuite fuzzing client against `websocket/test/ws_echo.exe` (docker by default).
 
 Where the port refuses what `server.py` accepts (a browser message or host frame is then dropped,
-never acted on differently): a JSON text with a duplicated key, `NaN` or `Infinity`, an integer
-beyond 63 bits or nesting deeper than 32; a resize whose dimensions are booleans or numeric
-strings (Python's `int()` takes them); `true` where Python compares it equal to 1 (an
+never acted on differently): JSON nested deeper than 32 or longer than 256 KiB (the rest of the JSON policy is the shared
+`Mesh_jsonl_value.decode`'s); a resize whose dimensions are not JSON integers (floats, booleans and numeric
+strings: Python's `int()` takes them); `true` where Python compares it equal to 1 (an
 acknowledged-input receipt's `created`); a `created` query value written with non-ASCII digits or
 blanks; a `Sec-WebSocket-Version` other than 13 (aiohttp also takes 7 and 8); a
 `Sec-WebSocket-Key` that is not canonical base64; a repeated `Upgrade` or `Sec-WebSocket-Key`

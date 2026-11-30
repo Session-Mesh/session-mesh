@@ -136,11 +136,9 @@ let binary (b : A.binding) data =
           reply = Some {|{"t": "input_rejected", "reason": "invalid_frame"}|};
         }
 
-let python_int (v : Yojson.Safe.t) =
+let dimension (v : Yojson.Safe.t) =
   match v with
   | `Int n -> Some n
-  | `Float f when Float.is_finite f && Float.abs f < 0x1p62 ->
-      Some (Float.to_int f)
   | `Float _ | `Null | `Bool _ | `Intlit _ | `String _ | `Assoc _ | `List _ ->
       None
 
@@ -165,7 +163,7 @@ type control =
 (* server.browser_control_frame, before it becomes bytes *)
 let browser_control ~pty_size v =
   let rc get =
-    match (python_int (get "rows"), python_int (get "cols")) with
+    match (dimension (get "rows"), dimension (get "cols")) with
     | Some rows, Some cols -> Some (rows, cols)
     | _ -> None
   in

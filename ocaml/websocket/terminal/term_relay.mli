@@ -45,8 +45,3 @@ val text : Term_attach.binding -> string -> upstream
 (** A browser text message: a resize ([R]) or a human-input lease change ([H])
     under [ws_term]'s conditions; anything else is dropped. *)
 
-val python_int : Yojson.Safe.t -> int option
-(** Python's [int()] of a decoded JSON value, for the resize dimensions: an
-    integer as it is, a finite float truncated toward zero (within 2{^ 62}).
-    Python also takes [true]/[false] (1/0) and numeric strings, and accepts
-    integers of any size: refused here, the resize is dropped. *)
