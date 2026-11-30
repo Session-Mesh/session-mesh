@@ -412,3 +412,49 @@ describe('project artifacts and issues: the routes', {skip}, () => {
   const results = skip ? [] : python(ROUTES, file);
   test('routes', () => check(file, 'routes', results));
 });
+
+// The real runner of public programs: scripts under /bin/sh, never the network or the user's configuration.
+const RUNNER = `
+import projectartifacts as pa
+import time
+
+def result(run):
+    try:
+        return {"ok": long_strings(run)}
+    except pa.Refusal as error:
+        return {"refusal": [error.status, error.code]}
+
+async def main():
+    root = fresh_root()
+    os.mkdir(os.path.join(root, "bin"))
+    pathlib.Path(root, "plain").write_text("#!/bin/sh\\nprintf '{}'\\n")
+    pathlib.Path(root, "noshebang").write_text("printf '{}'\\n")
+    pathlib.Path(root, "noshebang").chmod(0o755)
+    reader = pa.Reader(None)
+    out = {"cases": [], "raws": []}
+    for i, case in enumerate(V["cases"]):
+        script = os.path.join(root, "case%d.sh" % i)
+        pathlib.Path(script).write_text("#!/bin/sh\\n" + case["script"] + "\\n")
+        pathlib.Path(script).chmod(0o755)
+        try:
+            value = await reader.run(script, case["args"], allow_list=case["allow_list"])
+            out["cases"].append({"ok": long_strings(value)})
+        except pa.Refusal as error:
+            out["cases"].append({"refusal": [error.status, error.code]})
+    for case in V["raws"]:
+        executable = case["executable"].replace("$ROOT", root) if case["executable"] else case["executable"]
+        try:
+            value = await reader.run(executable, case["args"], allow_list=case["allow_list"])
+            out["raws"].append({"ok": value})
+        except pa.Refusal as error:
+            out["raws"].append({"refusal": [error.status, error.code]})
+    return out
+emit(asyncio.run(main()))
+`;
+
+describe('the public program runner', {skip}, () => {
+  const file = path.join(VECTORS, 'runner.json');
+  const results = skip ? {} as any : python(RUNNER, file);
+  test('programs', () => check(file, 'cases', results.cases));
+  test('executables', () => check(file, 'raws', results.raws));
+});
