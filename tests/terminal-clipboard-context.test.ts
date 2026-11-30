@@ -86,7 +86,12 @@ for (const version of [1, 2] as const) {
     const f = fixture(true, version);
     if (version === 1) f.pane.inputAck.connect(2, 'clipboard', true);
     else f.pane.inputAck.reject();
+    let reconnects = 0;
+    f.pane.reconnectHaltedInput = () => {reconnects++; return true;};
     const pending = f.begin(); f.finish(); await pending;
+    await new Promise(done => setTimeout(done, 0));
+    // A halted v2 actor asks for a fresh one by itself; a v1 host that refused ACK is not retried.
+    assert.equal(reconnects, version === 2 ? 1 : 0);
     assert.deepEqual(f.state.writes, []);
     assert.equal(f.state.rawAttempts, 0);
     assert.equal(f.pane.inputLease.dirty, false);

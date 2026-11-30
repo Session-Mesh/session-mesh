@@ -148,7 +148,8 @@ describe('fenced native switch with desktop and phone', {skip}, () => {
       const attempted = await phone.evaluate(() => (window as any).__inputFrames);
       assert.ok(attempted.length <= 1 && attempted.every((frame: string) => frame === 'phone-during-switch'),
         'the text is never replayed automatically');
-      await phone.evaluate(() => active.conn!.ws!.close());
+      // The pane may already be reattaching by itself (no socket yet): close only an open one.
+      await phone.evaluate(() => active?.conn?.ws?.close());
       await phone.waitForFunction(created => (active as any)?.conn?.created === created &&
         active?.conn?.ws?.readyState === WebSocket.OPEN, after.created, {timeout: 15000});
       assert.equal(await phone.locator('#line-text').inputValue(), '', 'the dropped text is not put into the new incarnation');
