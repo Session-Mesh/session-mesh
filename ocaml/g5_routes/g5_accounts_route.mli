@@ -113,6 +113,11 @@ val check_envelope : Op.t -> exit_code:int -> string -> envelope option
     the consent policy, ...). [None] for anything else. Integers of any size
     count as [int] where Python's [type(x) is int] does. *)
 
+val check_named : string -> exit_code:int -> string -> tree option
+(** {!check_envelope} by the helper's operation name, which also names
+    [profiles.provision-capabilities]; the validated reply. [None] for a name
+    that is none of the twelve routes' or that one. *)
+
 val replace_profiles : envelope -> tree list -> tree
 (** The envelope's JSON with [data.profiles] replaced (the qualified listing). *)
 
