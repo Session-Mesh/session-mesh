@@ -712,7 +712,11 @@ export type Rng = ReturnType<typeof rng>;
 
 /** A JSON float JavaScript cannot keep apart from the integer: [FLOAT_ONE] is written out as `1.0`. */
 export const FLOAT_ONE = '__float_1.0__';
-const serialize = (v: unknown) => JSON.stringify(v).replaceAll(JSON.stringify(FLOAT_ONE), '1.0');
+/** A JSON number JavaScript cannot hold exactly (an integer beyond 2^53, a float written with its fraction), written
+ * out as the given text. Such a number must not come back in a trace or a result: those are read with JSON.parse. */
+export const rawNumber = (text: string) => `__number_${text}__`;
+const serialize = (v: unknown) => JSON.stringify(v).replaceAll(JSON.stringify(FLOAT_ONE), '1.0')
+  .replace(/"__number_(-?[0-9]+(?:\.[0-9]+)?)__"/g, '$1');
 
 /** A `sweep-cancel-<effect>` case whose base never reaches that effect tests nothing: it is left out. */
 export function reached(cases: Case[], expected: any[]): [Case[], any[]] {
