@@ -25,8 +25,10 @@ module lifecycle {
 
   // A PTY-host session. inc: the incarnation (the host's created), moved by stop_agent_if;
   // rcpt: the creation receipt, fixed for the terminal's life; conv/acct: the conversation and
-  // account the session runs (its meta); fence: the switch input fence (0: none); nonce: meta nonce.
-  type Term = { live: bool, inc: int, rcpt: int, conv: str, acct: str, fence: int, nonce: int }
+  // account the session runs (its meta); fence: the switch input fence (0: none); nonce: meta nonce;
+  // reg: the incarnation the identity-registry entry of the session's conversation is bound to
+  // (respawn.claim_identity, see registryHolds).
+  type Term = { live: bool, inc: int, rcpt: int, conv: str, acct: str, fence: int, nonce: int, reg: int }
 
   // An agent process. at: a session name or EXT. fg: holds its terminal's foreground; a process
   // with fg = false outlived an uncertain stop, detached from the terminal.
@@ -87,6 +89,11 @@ module lifecycle {
     earlyRelease: bool,          // ghost: a fence released after a signal, before an outcome
     staleDelivered: bool,        // ghost: a wake reached a process of another incarnation
     events: Set[str],            // milestones, for the reachability witnesses
+    // HOLDER_SURVIVES_RESTART, fixed by the init action and never written by a step. true: the
+    // OCaml design, the registry entry moves to the new incarnation with stop_agent_if; false: the
+    // Python reference semantics, the entry stays bound to the old incarnation until an agent starts
+    // in the new one. See registryHolds and stopAgentWith.
+    holderSurvivesRestart: bool,
   }
 
   var s: St
@@ -97,7 +104,7 @@ module lifecycle {
     kind: "idle", phase: "", name: "", to: "", conv: "", src: "", dst: "", inc: 0, fence: 0,
     nonce: 0, req: 0, stopStarted: false, stopRefused: false, signalled: false, why: "",
   }
-  pure val NO_TERM: Term = { live: false, inc: 0, rcpt: 0, conv: "", acct: "", fence: 0, nonce: 0 }
+  pure val NO_TERM: Term = { live: false, inc: 0, rcpt: 0, conv: "", acct: "", fence: 0, nonce: 0, reg: 0 }
   pure val NO_OFFER: Offer = { present: false, conv: "", acct: "", inc: 0, intent: 0 }
   pure val NO_REQ: Req = { state: "none", kind: "", name: "", conv: "", dst: "", tab: "", execs: 0 }
   pure val NO_PROC: Proc = { pid: 0, conv: "", acct: "", at: "", inc: 0, fg: false }
@@ -108,9 +115,13 @@ module lifecycle {
   def running(c: str): bool = s.procs.exists(p => p.conv == c)
   def recorded(c: str): bool = NAMES.exists(n => T(n).live and T(n).conv == c)
   def offered(c: str): bool = NAMES.exists(n => s.offers.get(n).present and s.offers.get(n).conv == c)
-  // The listing, the identity registry and live_where, abstracted: a conversation is held while a
-  // live session records it or a process runs it.
-  def holderVisible(c: str): bool = running(c) or recorded(c)
+  // The registry-holder rule (respawn.claim_identity with `live`, same_incarnation, _among): an
+  // active entry for c refuses a launch only while the incarnation it is bound to is listed by the
+  // PTY host. An entry bound to an earlier `created` of a session that is still listed is no holder.
+  def registryHolds(c: str): bool = NAMES.exists(n => T(n).live and T(n).conv == c and T(n).reg == T(n).inc)
+  // The holder seen by a launch: live_where (a process runs it, in the mesh or outside) or the
+  // identity registry. Every launch of an existing conversation is guarded by it.
+  def holderVisible(c: str): bool = running(c) or registryHolds(c)
   def freeName(n: str): bool = not(T(n).live) and not(s.offers.get(n).present)
   def onDisk(c: str): bool = ACCTS.exists(a => s.disk.contains((c, a)))
   def opIs(k: str, ph: str): bool = s.webUp and s.op.kind == k and s.op.phase == ph
@@ -141,19 +152,22 @@ module lifecycle {
 
   // A session the host creates: a shell, and the agent of conv when conv is not "".
   pure def created(st: St, n: str, c: str, a: str): St =
-    val t = { live: true, inc: st.clock, rcpt: st.clock, conv: c, acct: a, fence: 0, nonce: st.clock }
+    val t = { live: true, inc: st.clock, rcpt: st.clock, conv: c, acct: a, fence: 0, nonce: st.clock,
+              reg: st.clock }
     val p = { pid: st.clock, conv: c, acct: a, at: n, inc: st.clock, fg: true }
     val st2 = { ...setTerm(st, n, t), clock: st.clock + 1,
                 procs: if (c == "") st.procs else st.procs.union(Set(p)) }
     own(st2, c)
 
   // start_if on the incarnation the stop left: the line starts the agent at an idle shell; with an
-  // agent in the foreground it is typed into that agent and starts nothing.
+  // agent in the foreground it is typed into that agent and starts nothing. Either way an agent runs
+  // the conversation in this incarnation, and its hook or the next listing binds the registry entry
+  // to it (reg).
   pure def startedInPlace(st: St, n: str, c: str, a: str, inc: int): St =
     val busy = st.procs.exists(p => p.at == n and p.fg)
     val p = { pid: st.clock, conv: c, acct: a, at: n, inc: inc, fg: true }
     val t = st.term.get(n)
-    { ...setTerm(st, n, { ...t, acct: a }), clock: st.clock + 1,
+    { ...setTerm(st, n, { ...t, acct: a, reg: t.inc }), clock: st.clock + 1,
       procs: if (busy) st.procs else st.procs.union(Set(p)) }
 
   // ------------------------------------------------------------------ init
@@ -163,7 +177,7 @@ module lifecycle {
       webUp: true,
       clock: 10,
       term: NAMES.mapBy(n => if (n == "n1")
-        { live: true, inc: 1, rcpt: 1, conv: "c1", acct: "A", fence: 0, nonce: 1 } else NO_TERM),
+        { live: true, inc: 1, rcpt: 1, conv: "c1", acct: "A", fence: 0, nonce: 1, reg: 1 } else NO_TERM),
       procs: Set(
         { pid: 1, conv: "c1", acct: "A", at: "n1", inc: 1, fg: true },
         { pid: 2, conv: "c2", acct: "A", at: EXT, inc: 0, fg: true }),
@@ -183,9 +197,15 @@ module lifecycle {
       earlyRelease: false,
       staleDelivered: false,
       events: Set(),
+      holderSurvivesRestart: true,
   }
 
+  // The OCaml design (HOLDER_SURVIVES_RESTART = true): every check of the full model and of the
+  // switch flows starts here or at initSwitch.
   action init = all { s' = INIT }
+
+  // The Python reference semantics of the registry holder (HOLDER_SURVIVES_RESTART = false).
+  action initPythonHolder = all { s' = { ...INIT, holderSurvivesRestart: false } }
 
   // A focused start for the switch flows: request 1 is an approved native switch of n1 to B and
   // request 2 an approved legacy switch of n1 to B (the owner claimed and approved both).
@@ -262,7 +282,7 @@ module lifecycle {
     all {
       t.live, t.fence == 0, t.conv != "", not(fgAt(n)), not(s.inspect.contains(t.conv)),
       s.disk.contains((t.conv, t.acct)),
-      s' = { ...s, clock: s.clock + 1,
+      s' = { ...setTerm(s, n, { ...t, reg: t.inc }), clock: s.clock + 1,
              procs: s.procs.union(Set({ pid: s.clock, conv: t.conv, acct: t.acct, at: n, inc: t.inc, fg: true })) }
     }
   }
@@ -285,7 +305,10 @@ module lifecycle {
   }
 
   // api_history_resume: resume a conversation of the History in a new session, under the restore
-  // lock; refused while a process or a session holds it, or a restore just started it.
+  // lock (and the organisation lock, which no restart or switch takes). Refused while live_where
+  // finds a process running it or the identity registry holds it for a listed incarnation
+  // (_send_launch, claim_identity answers "held"), or while a restore or a previous resume just
+  // started it (recent_conversations, HIST_RESUMING).
   action historyResume(n: str, c: str, a: str): bool = all {
     s.webUp, s.hostUp, not(restoreBusy), freeName(n), s.disk.contains((c, a)),
     not(holderVisible(c)), not(s.recent.contains(c)),
@@ -356,7 +379,12 @@ module lifecycle {
     val procs2 = if (effective.in(Set("ok", "uncGone", "late"))) dropFgAt(s.procs, n)
                  else if (effective == "uncLinger") detachFgAt(s.procs, n)
                  else s.procs
-    val t2 = if (moved) { ...t, inc: s.clock } else t
+    // The registry entry of the conversation is bound to the incarnation that was stopped. The OCaml
+    // design moves it to the new incarnation in the same step; the Python reference leaves it on the
+    // old `created` (only _carry_arrangement follows the new one), so until an agent starts again
+    // the entry is no holder for a launch (registryHolds).
+    val reg2 = if (s.holderSurvivesRestart) s.clock else t.reg
+    val t2 = if (moved) { ...t, inc: s.clock, reg: reg2 } else t
     val op2 = { ...s.op, stopStarted: true, signalled: signalled,
                 inc: if (moved) s.clock else s.op.inc }
     val st = { ...setTerm(s, n, t2), procs: procs2, clock: s.clock + 1, op: op2 }
@@ -864,6 +892,35 @@ module lifecycle {
     switchOthers,
     nondet out = STOP_OUTS.oneOf()
     stopAgentDefect(out),
+  }
+
+  // The registry holder across an in-place restart: the owner restart and the legacy switch in
+  // place, a History resume of any conversation into any free name, the owner's input, agent exits
+  // and crashes. A restriction of `step` (each branch is a branch of `step`), used from init (the
+  // OCaml design) and from initPythonHolder (the Python reference semantics).
+  action stepRestartResume = any {
+    hostCrash, webCrash, webRestart,
+    nondet pid = s.procs.map(p => p.pid).union(Set(0)).oneOf()
+    agentExit(pid),
+    nondet n = NAMES.oneOf()
+    ownerTypeResume(n),
+    nondet n = NAMES.oneOf()
+    nondet c = CONVS.oneOf()
+    nondet a = ACCTS.oneOf()
+    historyResume(n, c, a),
+    nondet n = NAMES.oneOf()
+    nondet kind = Set("restart", "lswitch").oneOf()
+    nondet a = ACCTS.oneOf()
+    ownerRelaunch(n, kind, a),
+    nondet out = STOP_OUTS.oneOf()
+    stopAgent(out),
+    nondet out = Set("ok", "clean", "uncertain").oneOf()
+    nondet copied = Bool.oneOf()
+    carry(out, copied),
+    nondet out = Set("ok", "lost", "refused", "ctx").oneOf()
+    startTarget(out),
+    nondet out = Set("ok", "lost", "refused").oneOf()
+    undoStart(out),
   }
 
   // ------------------------------------------------------------------ invariants
