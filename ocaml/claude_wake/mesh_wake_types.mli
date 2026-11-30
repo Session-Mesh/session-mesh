@@ -40,7 +40,9 @@ module Dir : sig
   type 'state t
 
   val check : Abs_path.t -> private_dir t option
-  (** [lstat] of the directory itself: not a link, owned by this user, no group
+  (** [lstat] of the directory itself, in its [Path] form ({!Abs_path.normalize}:
+      no trailing slash or [.] to follow a final link), which is the path
+      returned: not a link, owned by this user, no group
       or other permission. Its parents are not checked, as in Python's
       [wakestate.private_directory]: a parent writable by others could move
       the directory away. The only way to get a [t]. *)

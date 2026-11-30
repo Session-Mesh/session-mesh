@@ -46,5 +46,7 @@ val shlex_join : string list -> string
 (** [shlex.join]. *)
 
 val which : path:string -> string -> string option
-(** [shutil.which name ~path]: the first executable regular entry; an empty
-    [PATH] entry means the current directory. *)
+(** [shutil.which name ~path] (Python 3.12): a name with a directory part is
+    checked as given (spelled as [os.path.split] then [os.path.join] give it) and never
+    searched; an empty [path] finds nothing; else the first executable
+    non-directory entry, an empty [PATH] entry meaning the current directory. *)

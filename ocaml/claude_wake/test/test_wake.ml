@@ -401,10 +401,23 @@ let test_lone_surrogates_never_deliver () =
 let test_version_timeout_kills_the_group () =
   with_world (fun w ->
       let child = w.root ^ "/child" and grandchild = w.root ^ "/grandchild" in
+      (* Only the grandchild holds the writing end of [fifo]: it writes one
+         byte, then sleeps. That byte then end of file proves it started and
+         ended, whenever init reaps it. *)
+      let fifo = w.root ^ "/fifo" in
+      Unix.mkfifo fifo 0o600;
+      let reader =
+        Unix.openfile fifo [ Unix.O_RDONLY; Unix.O_NONBLOCK; Unix.O_CLOEXEC ] 0
+      in
+      Fun.protect ~finally:(fun () -> Unix.close reader) @@ fun () ->
       write ~perm:0o755 (w.bin ^ "/claude")
         (Printf.sprintf
-           "#!/bin/sh\necho $$ > %s\nsleep 30 &\necho $! > %s\nsleep 30\n"
-           child grandchild);
+           "#!/bin/sh\n\
+            echo $$ > %s\n\
+            { printf x; exec sleep 30; } > %s &\n\
+            echo $! > %s\n\
+            sleep 30\n"
+           child fifo grandchild);
       check_kept "timeout" Mesh_claude_wake.Version_unsupported
         (launch w "claude");
       let pid file =
@@ -418,18 +431,21 @@ let test_version_timeout_kills_the_group () =
       in
       (* Our own child must be reaped: a zombie of ours still answers kill 0. *)
       Alcotest.(check bool) "child reaped" false (alive (pid child));
-      (* The orphaned grandchild is reaped by init, asynchronously. *)
       let g = pid grandchild in
-      let deadline = Unix.gettimeofday () +. 3.0 in
-      let rec gone () =
-        if not (alive g) then true
-        else if Unix.gettimeofday () > deadline then false
-        else begin
-          Unix.sleepf 0.05;
-          gone ()
-        end
+      let deadline = Unix.gettimeofday () +. 5.0 in
+      let buf = Bytes.create 16 in
+      let rec drain started =
+        match Unix.read reader buf 0 (Bytes.length buf) with
+        | 0 -> started
+        | n -> drain (started || n > 0)
+        | exception Unix.Unix_error ((Unix.EAGAIN | Unix.EWOULDBLOCK), _, _) ->
+            if Unix.gettimeofday () > deadline then false
+            else begin
+              Unix.sleepf 0.05;
+              drain started
+            end
       in
-      let gone = gone () in
+      let gone = drain false in
       if not gone then (try Unix.kill g Sys.sigkill with Unix.Unix_error _ -> ());
       Alcotest.(check bool) "grandchild killed" true gone)
 
@@ -505,7 +521,8 @@ let test_version_check_context () =
       write ~perm:0o755 (w.bin ^ "/claude")
         (Printf.sprintf
            "#!/bin/sh\n\
-            { pwd; ls -l /proc/self/fd/0; echo \"$@\"; } > %s\n\
+            { pwd; if [ /dev/stdin -ef /dev/null ]; then echo /dev/null; \
+            else echo other; fi; echo \"$@\"; } > %s\n\
             echo '2.1.325 (Claude Code)'\n"
            record);
       (match launch w "claude" with
@@ -591,7 +608,26 @@ let test_ensure_directory () =
       Alcotest.(check bool)
         "file" true
         (Option.is_none
-           (Mesh_claude_wake.ensure_directory (abs (w.root ^ "/file")))))
+           (Mesh_claude_wake.ensure_directory (abs (w.root ^ "/file"))));
+      (* Python checks Path(directory): a trailing slash or [.] after a link
+         to a private directory does not make lstat follow it. *)
+      Unix.symlink (w.root ^ "/a/b/fresh") (w.root ^ "/private-link");
+      List.iter
+        (fun spelling ->
+          let p = abs (w.root ^ spelling) in
+          Alcotest.(check bool)
+            ("link " ^ spelling) true
+            (Option.is_none (Mesh_claude_wake.ensure_directory p));
+          Alcotest.(check bool)
+            ("link, present " ^ spelling) true
+            (Option.is_none (Mesh_claude_wake.ensure_directory_if_present p)))
+        [ "/private-link"; "/private-link/"; "/private-link/."; "/private-link//" ];
+      match Mesh_claude_wake.ensure_directory (abs (w.root ^ "/a/b/fresh/")) with
+      | None -> Alcotest.fail "trailing slash on a private directory"
+      | Some d ->
+          Alcotest.(check string)
+            "the path checked" (w.root ^ "/a/b/fresh")
+            (Abs_path.to_string (Dir.path d)))
 
 let test_socket_path_bounds () =
   with_world (fun w ->
@@ -660,7 +696,119 @@ let test_clear_socket () =
       Mesh_claude_wake.clear_socket dir n1;
       Alcotest.(check bool) "regular file kept" true (Sys.file_exists path))
 
+let in_directory dir f =
+  let before = Sys.getcwd () in
+  Sys.chdir dir;
+  Fun.protect ~finally:(fun () -> Sys.chdir before) f
+
+(* shutil.which of Python 3.12, from a folder holding an executable claude,
+   bin/claude, and no tools/claude (only <root>/opt/tools/claude). *)
+let test_which_as_python () =
+  with_world (fun w ->
+      let script = "#!/bin/sh\necho '2.1.325 (Claude Code)'\n" in
+      write ~perm:0o755 (w.root ^ "/claude") script;
+      write ~perm:0o755 (w.root ^ "/opt/tools/claude") script;
+      in_directory w.root (fun () ->
+          let which path name = Mesh_pycompat.which ~path name in
+          let o = Alcotest.(check (option string)) in
+          o "empty PATH" None (which "" "claude");
+          o "empty entry" (Some "claude") (which ":" "claude");
+          o "relative entry" (Some "bin/claude") (which "bin" "claude");
+          o "directory part, not on PATH" None
+            (which (w.root ^ "/opt") "tools/claude");
+          o "directory part, as given" (Some "bin/claude")
+            (which "/nonexistent" "bin//claude");
+          o "dot" (Some "./claude") (which "/nonexistent" "./claude"));
+      (* os.path.realpath: a link is resolved before the [..] after it. *)
+      mkdir_p (w.root ^ "/a/b");
+      Unix.symlink (w.root ^ "/a/b") (w.root ^ "/l");
+      Alcotest.(check string)
+        "realpath" (w.root ^ "/a/x/y")
+        (Mesh_pycompat.realpath (w.root ^ "/l/.././x//./y/")))
+
+(* A claude found in an empty PATH entry is run as Python's subprocess runs
+   it: after the chdir to /, under each entry of the session's PATH in turn,
+   past one that cannot be executed. *)
+let test_bare_claude_follows_the_session_path () =
+  with_world (fun w ->
+      write ~perm:0o755 (w.root ^ "/claude") "#!/bin/sh\nexit 3\n";
+      write ~perm:0o644 (w.root ^ "/noexec/claude")
+        "#!/bin/sh\necho '2.1.325 (Claude Code)'\n";
+      let env =
+        [
+          ("PATH", ":" ^ w.root ^ "/noexec:" ^ w.bin);
+          ("HOME", w.root ^ "/home");
+          ("CLAUDE_CONFIG_DIR", w.config);
+        ]
+      in
+      in_directory w.root (fun () ->
+          match launch ~env w "claude" with
+          | Mesh_claude_wake.Socket_added _ -> ()
+          | Mesh_claude_wake.Kept _ -> Alcotest.fail "the session's claude"))
+
+(* Run in a process whose descriptor limit is small (see [fd_probe]). *)
+let fd_probe () =
+  let ok =
+  with_world (fun w ->
+      let held = ref [] in
+      let rec hoard () =
+        match Unix.openfile "/dev/null" [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 with
+        | fd ->
+            held := fd :: !held;
+            hoard ()
+        | exception Unix.Unix_error (Unix.EMFILE, _, _) -> ()
+      in
+      let release k =
+        for _ = 1 to k do
+          match !held with
+          | fd :: rest ->
+              Unix.close fd;
+              held := rest
+          | [] -> ()
+        done
+      in
+      let free k =
+        let got = ref [] in
+        (try
+           for _ = 1 to k do
+             got := Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 :: !got
+           done
+         with Unix.Unix_error _ -> ());
+        let n = List.length !got in
+        List.iter Unix.close !got;
+        n = k
+      in
+      (* 1: the second /dev/null fails; 2: the pipe fails. *)
+      let ok =
+        List.for_all
+          (fun k ->
+            hoard ();
+            release k;
+            let kept =
+              match launch w "claude" with
+              | Mesh_claude_wake.Kept _ -> true
+              | Mesh_claude_wake.Socket_added _ -> false
+            in
+            kept && free k)
+          [ 1; 2 ]
+      in
+      ok)
+  in
+  exit (if ok then 0 else 1)
+
+let test_version_descriptors_released () =
+  let self = Sys.executable_name in
+  let pid =
+    Unix.create_process "/bin/sh"
+      [| "/bin/sh"; "-c"; "ulimit -n 64 && exec \"$0\" --fd-probe"; self |]
+      Unix.stdin Unix.stdout Unix.stderr
+  in
+  match snd (Unix.waitpid [] pid) with
+  | Unix.WEXITED 0 -> ()
+  | _ -> Alcotest.fail "a descriptor of the version check stayed open"
+
 let () =
+  if Array.length Sys.argv > 1 && Sys.argv.(1) = "--fd-probe" then fd_probe ();
   Alcotest.run "claude_wake"
     [
       ( "launch",
@@ -690,6 +838,11 @@ let () =
             test_version_timeout_kills_the_group;
           Alcotest.test_case "failure answer is explicit" `Quick
             test_failure_answer_is_explicit;
+          Alcotest.test_case "which as Python" `Quick test_which_as_python;
+          Alcotest.test_case "bare claude follows the session PATH" `Quick
+            test_bare_claude_follows_the_session_path;
+          Alcotest.test_case "version descriptors released" `Quick
+            test_version_descriptors_released;
         ] );
       ( "directory and socket",
         [

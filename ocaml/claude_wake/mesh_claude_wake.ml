@@ -64,6 +64,7 @@ let rec mkdir_p ~mode path =
       mkdir_p ~mode path
 
 let ensure_directory dir =
+  let dir = Abs_path.normalize dir in
   let path = Abs_path.to_string dir in
   match
     mkdir_p ~mode:0o700 (Filename.dirname path);
@@ -106,19 +107,48 @@ let parse_version text =
         with Failure _ -> None)
     | _ -> None
 
-let run_version executable env =
+(* What subprocess executes for [executable] (Python 3.12, POSIX): a name with
+   a directory part as given, a bare name (found by [which] in an empty PATH
+   entry) under each entry of the child's PATH ([os.get_exec_path(env)]),
+   tried in order after the chdir, whatever error an earlier one gives. *)
+let exec_candidates executable env =
+  if String.contains executable '/' then [ executable ]
+  else
+    let path =
+      match List.assoc_opt "PATH" env with Some p -> p | None -> "/bin:/usr/bin"
+    in
+    List.map
+      (fun dir -> Mesh_pycompat.join dir executable)
+      (String.split_on_char ':' path)
+
+let close_quiet fd = try Unix.close fd with Unix.Unix_error _ -> ()
+
+(* The descriptors of the check, every one released when a later one cannot
+   be had. *)
+let version_descriptors () =
   let devnull_in =
     Unix.openfile "/dev/null" [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0
   in
-  let devnull_err =
-    Unix.openfile "/dev/null" [ Unix.O_WRONLY; Unix.O_CLOEXEC ] 0
-  in
-  let out_r, out_w = Unix.pipe ~cloexec:true () in
-  let close_quiet fd = try Unix.close fd with Unix.Unix_error _ -> () in
+  match Unix.openfile "/dev/null" [ Unix.O_WRONLY; Unix.O_CLOEXEC ] 0 with
+  | exception e ->
+      close_quiet devnull_in;
+      raise e
+  | devnull_err -> (
+      match Unix.pipe ~cloexec:true () with
+      | exception e ->
+          close_quiet devnull_in;
+          close_quiet devnull_err;
+          raise e
+      | out_r, out_w -> (devnull_in, devnull_err, out_r, out_w))
+
+let run_version executable env =
+  let candidates = Array.of_list (exec_candidates executable env) in
+  let devnull_in, devnull_err, out_r, out_w = version_descriptors () in
   let env_array = Array.of_list (List.map (fun (k, v) -> k ^ "=" ^ v) env) in
   (* The child leads a process group of its own (setsid), from [/], so that a
      deadline kills whatever it started as well. Between fork and exec it only
-     makes system calls, and leaves with _exit (no at_exit, no flush). *)
+     makes system calls, and leaves with _exit (no at_exit, no flush). argv[0]
+     stays [executable], as subprocess passes it. *)
   let pid =
     match Unix.fork () with
     | 0 -> (
@@ -128,7 +158,12 @@ let run_version executable env =
           Unix.dup2 out_w Unix.stdout;
           Unix.dup2 devnull_err Unix.stderr;
           Unix.chdir "/";
-          Unix.execve executable [| executable; "--version" |] env_array
+          Array.iter
+            (fun file ->
+              try Unix.execve file [| executable; "--version" |] env_array
+              with Unix.Unix_error _ -> ())
+            candidates;
+          Unix._exit 127
         with _ -> Unix._exit 127)
     | pid -> Some pid
     | exception Unix.Unix_error _ -> None

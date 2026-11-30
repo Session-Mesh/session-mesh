@@ -49,7 +49,11 @@ module Dir = struct
   type private_dir
   type 'state t = Abs_path.t
 
+  (* Python checks [Path(directory)]: without a trailing slash or [.], which
+     would make lstat follow a final symbolic link. The path checked is the
+     one returned. *)
   let check p =
+    let p = Abs_path.normalize p in
     match Unix.lstat (Abs_path.to_string p) with
     | { Unix.st_kind = Unix.S_DIR; st_uid; st_perm; _ }
       when st_uid = Unix.getuid () && st_perm land 0o077 = 0 ->
