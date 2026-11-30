@@ -36,8 +36,12 @@ type refusal =
           blanks aside *)
   | No_connection_upgrade  (** no [upgrade] token in [Connection] *)
   | Unsupported_version
-      (** [Sec-WebSocket-Version] absent, repeated or not 13 *)
-  | Invalid_key  (** [Sec-WebSocket-Key] absent, repeated or malformed *)
+      (** [Sec-WebSocket-Version] absent, repeated or not exactly 13 (a trailing
+          blank included: aiohttp compares the raw value) *)
+  | Invalid_key
+      (** [Sec-WebSocket-Key] absent, repeated or malformed (a trailing blank
+          included: stricter than aiohttp, which drops it to decode the key but
+          hashes it into the accept value) *)
 
 val check :
   meth:Http.Method.t ->

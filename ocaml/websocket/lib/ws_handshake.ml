@@ -75,13 +75,13 @@ let check ~meth ~version headers =
   let* () =
     require
       (match all "sec-websocket-version" with
-      | [ v ] -> trim v = "13"
+      | [ v ] -> v = "13"
       | [] | _ :: _ :: _ -> false)
       Unsupported_version
   in
   match all "sec-websocket-key" with
   | [ key ] ->
-      Client_key.of_header (trim key)
+      Client_key.of_header key
       |> Result.map_error (fun `Invalid_key -> Invalid_key)
   | [] | _ :: _ :: _ -> Error Invalid_key
 
