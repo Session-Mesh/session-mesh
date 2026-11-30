@@ -69,7 +69,18 @@ type platform = Linux | Darwin | Other
 external platform_code : unit -> int = "mesh_view_platform"
 external open_nofollow : string -> Unix.file_descr = "mesh_view_open_nofollow"
 external descriptor_name : Unix.file_descr -> string option = "mesh_view_descriptor_name"
-external mtime_ns : string -> int64 = "mesh_view_mtime_ns"
+external mtime : string -> int64 * int = "mesh_view_mtime"
+
+(* str(st_mtime_ns): seconds * 10^9 + nanoseconds (0 <= ns < 10^9) in
+   decimal, without a 64-bit product that would overflow *)
+let mtime_ns_text (sec, nsec) =
+  let digits high low = if high = 0L then string_of_int low else Printf.sprintf "%Ld%09d" high low in
+  if sec >= 0L then digits sec nsec
+  else if nsec = 0 then "-" ^ digits (Int64.neg sec) 0
+  else "-" ^ digits (Int64.sub (Int64.neg sec) 1L) (1_000_000_000 - nsec)
+
+(* dict(json_object).get(k): the last value of a key given twice *)
+let field fields k = List.fold_left (fun found (k', v) -> if k' = k then Some v else found) None fields
 
 let platform = match platform_code () with 0 -> Linux | 1 -> Darwin | _ -> Other
 
@@ -277,6 +288,72 @@ let to_float = function
 let store_limits =
   { Mesh_jsonl_value.max_bytes = 64 * 1024 * 1024; max_depth = 16; invalid_utf8 = Reject }
 
+(* The store holds file names that are not UTF-8: json.dumps writes each
+   invalid byte as the lone surrogate \udcXX (surrogateescape), and
+   json.loads gives it back, so Python reads the exact name again. The JSON
+   decoder reads a lone surrogate as U+FFFD, which would merge distinct names
+   and lose a marker; before decoding, each lone \udc80-\udcff becomes
+   \u0000\u00XX and each \u0000 becomes \u0000\u0001 (a file name holds no
+   NUL), and [raw_key] maps the decoded key back, byte for byte. *)
+let is_hex = function '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' -> true | _ -> false
+
+let escape_at text i =
+  if i + 6 <= String.length text && text.[i] = '\\' && text.[i + 1] = 'u' && is_hex text.[i + 2]
+     && is_hex text.[i + 3] && is_hex text.[i + 4] && is_hex text.[i + 5]
+  then Some (int_of_string ("0x" ^ String.sub text (i + 2) 4))
+  else None
+
+let protect_raw_bytes text =
+  let n = String.length text in
+  let b = Buffer.create (n + 16) in
+  let rec go i =
+    if i < n then
+      if text.[i] <> '\\' then (
+        Buffer.add_char b text.[i];
+        go (i + 1))
+      else
+        match escape_at text i with
+        | Some unit when unit >= 0xd800 && unit <= 0xdbff
+                         && (match escape_at text (i + 6) with Some low -> low >= 0xdc00 && low <= 0xdfff | None -> false) ->
+            (* a pair: one code point *)
+            Buffer.add_string b (String.sub text i 12);
+            go (i + 12)
+        | Some unit when unit >= 0xdc80 && unit <= 0xdcff ->
+            Buffer.add_string b (Printf.sprintf "\\u0000\\u%04x" (unit - 0xdc00));
+            go (i + 6)
+        | Some 0 ->
+            Buffer.add_string b "\\u0000\\u0001";
+            go (i + 6)
+        | Some _ ->
+            Buffer.add_string b (String.sub text i 6);
+            go (i + 6)
+        | None ->
+            (* any other escape: the backslash and the byte it takes *)
+            Buffer.add_string b (String.sub text i (min 2 (n - i)));
+            go (i + 2)
+  in
+  go 0;
+  Buffer.contents b
+
+let raw_key key =
+  let n = String.length key in
+  let b = Buffer.create n in
+  let rec go i =
+    if i >= n then Some (Buffer.contents b)
+    else if key.[i] <> '\000' then (
+      Buffer.add_char b key.[i];
+      go (i + 1))
+    else if i + 1 < n && key.[i + 1] = '\001' then (
+      Buffer.add_char b '\000';
+      go (i + 2))
+    else if i + 2 < n && (key.[i + 1] = '\xc2' || key.[i + 1] = '\xc3') && Char.code key.[i + 2] land 0xc0 = 0x80 then (
+      (* U+0080..U+00FF in UTF-8: the byte itself *)
+      Buffer.add_char b (Char.chr (((Char.code key.[i + 1] land 0x03) lsl 6) lor (Char.code key.[i + 2] land 0x3f)));
+      go (i + 3))
+    else None
+  in
+  go 0
+
 (* _stored_file_scope: Ok (Some table), Ok None for "never marked", Error for
    anything this code did not write. *)
 let stored_file_scope store =
@@ -293,7 +370,8 @@ let stored_file_scope store =
     | exception Unix.Unix_error (e, _, _) -> Error (Unix.error_message e)
     | exception Sys_error message -> Error message
     | bytes -> (
-        match Mesh_jsonl_value.decode store_limits bytes with
+        if String.length bytes > store_limits.Mesh_jsonl_value.max_bytes then Error (Mesh_jsonl_value.error_message Too_large) else
+        match Mesh_jsonl_value.decode { store_limits with max_bytes = max_int } (protect_raw_bytes bytes) with
         | Error e -> Error (Mesh_jsonl_value.error_message e)
         | Ok (`Assoc fields) -> (
             let version = List.assoc_opt "version" fields in
@@ -306,7 +384,9 @@ let stored_file_scope store =
               let all_until = List.assoc_opt "all_until" fields in
               match (paths, all_until) with
               | Some (`Assoc paths), Some all_until
-                when finite_number all_until && List.for_all (fun (_, v) -> finite_number v) paths ->
+                when finite_number all_until && List.for_all (fun (_, v) -> finite_number v) paths
+                     && List.for_all (fun (name, _) -> raw_key name <> None) paths ->
+                  let paths = List.map (fun (name, v) -> (Option.get (raw_key name), v)) paths in
                   let table =
                     List.fold_left
                       (fun acc (name, v) ->
@@ -359,9 +439,12 @@ let file_scope_only t path =
         t.all_until <- Float.max t.all_until u
   done;
   let until = now +. float_of_int view_ttl in
+  (* a same-path update never shortens a live cutoff: after a backward
+     clock step, now + VIEW_TTL can be earlier than the stored one (view.py
+     overwrites it; keeping the later one only refuses more) *)
   t.markers <-
     (if List.mem_assoc path t.markers then
-       List.map (fun (k, u) -> if k = path then (k, until) else (k, u)) t.markers
+       List.map (fun (k, u) -> if k = path then (k, Float.max u until) else (k, u)) t.markers
      else t.markers @ [ (path, until) ]);
   match save_file_scope t with
   | () -> Ok ()
@@ -559,6 +642,38 @@ let denied t ?identities path =
               check rest)
     in
     check (path :: P.parents path)
+
+(* The checks of [denied] for each entry of a listed directory, with the
+   identities read and the protected entries resolved once. Fail closed: an
+   identity that exists but cannot be read, or a NUL byte, counts as
+   protected; a symbolic link loop is judged where it leads (ELOOP: no
+   identity). *)
+let listed_entry_protected t =
+  let* identities = deny_identities t in
+  let resolved_deny = List.map (fun deny -> P.realpath ~cwd:(cwd ()) deny) t.deny in
+  let seen = Hashtbl.create 16 in
+  let identity_protected path =
+    match Hashtbl.find_opt seen path with
+    | Some protected -> protected
+    | None ->
+        let protected =
+          match t.id_stat path with
+          | id -> Identities.mem id identities
+          (* a loop has no identity: nothing protected is reached through it *)
+          | exception Unix.Unix_error (Unix.ELOOP, _, _) -> false
+          | exception Unix.Unix_error (e, _, _) -> not (is_errno_absent e)
+        in
+        Hashtbl.replace seen path protected;
+        protected
+  in
+  Ok
+    (fun entry ->
+      lexically_denied t entry || P.has_nul entry
+      ||
+      let resolved = P.realpath_unchecked ~cwd:(cwd ()) entry in
+      lexically_denied t (P.to_string resolved)
+      || List.exists (fun deny -> P.under resolved deny) resolved_deny
+      || List.exists (fun p -> identity_protected (P.to_string p)) (resolved :: P.parents resolved))
 
 (* ------------------------------------------------------------- capabilities *)
 
@@ -898,7 +1013,7 @@ let describe_target t sign target ~base ~bases =
 let describe_request t sign body =
   match body with
   | `Assoc fields ->
-      let get k = List.assoc_opt k fields in
+      let get = field fields in
       (* [body.get("bases") or []]: a falsy value and a non-list are both ignored *)
       let bases = get "bases" in
       describe_target t sign (match get "target" with Some v -> v | None -> `Null) ~base:(get "base") ~bases
@@ -926,7 +1041,7 @@ let stat_target t target =
     | Error _ -> None
     | Ok path -> (
         match denied t path with
-        | Ok false -> ( try Some (Int64.to_string (mtime_ns (P.to_string path))) with Unix.Unix_error _ -> None)
+        | Ok false -> ( try Some (mtime_ns_text (mtime (P.to_string path))) with Unix.Unix_error _ -> None)
         | Ok true | Error _ -> None)
 
 (* ------------------------------------------------------------- the /view route *)
@@ -1008,7 +1123,13 @@ let open_checked t { a_path; protected } =
                 | true -> Ok None
                 | false -> Ok (if descriptor_is fd path then Some stats else None)
                 | exception Unix.Unix_error _ -> Ok None))
-        with P.Symlink_loop p -> Error (Server_error ("Symlink loop from " ^ p))
+        with
+        | P.Symlink_loop p -> Error (Server_error ("Symlink loop from " ^ p))
+        | e ->
+            (* any other exception (a configured stat or scan that raises):
+               the descriptor reaches no caller, so it is closed here *)
+            (try Unix.close fd with Unix.Unix_error _ -> ());
+            raise e
       in
       match servable with
       | Ok (Some stats) -> Ok { fd; path = a_path; stats }

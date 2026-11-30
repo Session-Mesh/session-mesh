@@ -157,6 +157,19 @@ val denied :
 (** [_denied]: lexically, then under a resolved protected entry, then the
     identity of the path or of one of its parents is protected. *)
 
+val listed_entry_protected : t -> (string -> bool, error) result
+(** The checks of {!denied} for the entries of a directory listing, the
+    identities read once: [true] for an entry protected as written or once
+    resolved (a link loop judged where it leads), and for one whose identity
+    exists but cannot be read. [browse.py] lists such entries by name; the
+    port leaves them out, as SECURITY.md says the file tree does. Building
+    the check resolves the protected entries and, like {!denied}, may raise
+    {!View_path.Symlink_loop}: call it under {!guard}. *)
+
+val field : (string * 'a) list -> string -> 'a option
+(** [dict.get] on an object as [json.loads] builds it: the last value of a
+    key given twice. *)
+
 (** {1 Capabilities} *)
 
 type mode = File | Directory
@@ -287,7 +300,10 @@ val file_scope_only : t -> View_path.resolved View_path.t -> (unit, error) resul
     document is signed in file mode only. The table is written before this
     returns ([Scope_not_recorded] when it cannot be); when it is full the
     oldest marker goes and every document is file-scoped until it would have
-    ended. *)
+    ended. A marker already held for the path keeps the later of its cutoff
+    and the new one (view.py overwrites it, which a backward clock step
+    would shorten). The table keeps file names that are not UTF-8 exactly
+    across a restart, as json.dumps and json.loads do. *)
 
 val file_scope_forced : t -> _ View_path.t -> bool
 

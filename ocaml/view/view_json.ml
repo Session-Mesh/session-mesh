@@ -59,12 +59,35 @@ let float_repr f =
   else if f = Float.infinity then "Infinity"
   else if f = Float.neg_infinity then "-Infinity"
   else
+    (* repr(float): the fewest significant digits that read back as [f],
+       written positionally when the decimal exponent is in [-4, 16),
+       otherwise as d[.ddd]e+XX (float_repr_style "short", mode 'r') *)
     let rec shortest p =
-      let s = Printf.sprintf "%.*g" p f in
+      let s = Printf.sprintf "%.*e" (p - 1) f in
       if p >= 17 || float_of_string s = f then s else shortest (p + 1)
     in
     let s = shortest 1 in
-    if String.exists (fun c -> c = '.' || c = 'e') s then s else s ^ ".0"
+    let e = String.index s 'e' in
+    let mantissa = String.sub s 0 e and exponent = int_of_string (String.sub s (e + 1) (String.length s - e - 1)) in
+    let negative = mantissa.[0] = '-' in
+    let digits = String.concat "" (String.split_on_char '.' (if negative then String.sub mantissa 1 (String.length mantissa - 1) else mantissa)) in
+    let digits =
+      let n = ref (String.length digits) in
+      while !n > 1 && digits.[!n - 1] = '0' do decr n done;
+      String.sub digits 0 !n
+    in
+    let nd = String.length digits in
+    let body =
+      if f = 0.0 then "0.0"
+      else if -4 <= exponent && exponent < 16 then
+        if exponent < 0 then "0." ^ String.make (-exponent - 1) '0' ^ digits
+        else if nd <= exponent + 1 then digits ^ String.make (exponent + 1 - nd) '0' ^ ".0"
+        else String.sub digits 0 (exponent + 1) ^ "." ^ String.sub digits (exponent + 1) (nd - exponent - 1)
+      else
+        (if nd = 1 then digits else String.sub digits 0 1 ^ "." ^ String.sub digits 1 (nd - 1))
+        ^ Printf.sprintf "e%c%02d" (if exponent < 0 then '-' else '+') (abs exponent)
+    in
+    if negative then "-" ^ body else body
 
 let rec dumps = function
   | Null -> "null"

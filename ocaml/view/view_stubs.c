@@ -65,10 +65,15 @@ value mesh_view_descriptor_name(value fd)
 #endif
 }
 
-/* os.stat(path).st_mtime_ns (symbolic links followed); raises Unix_error. */
-value mesh_view_mtime_ns(value path)
+/* os.stat(path).st_mtime as (seconds, nanoseconds), symbolic links followed;
+   raises Unix_error. Kept apart: seconds times 10^9 overflows 64 bits past
+   the year 2262, where Python's st_mtime_ns (an unbounded int) does not. */
+value mesh_view_mtime(value path)
 {
   CAMLparam1(path);
+  CAMLlocal1(pair);
+  int64_t sec;
+  long nsec;
   struct stat st;
   char *name;
   int r;
@@ -82,10 +87,16 @@ value mesh_view_mtime_ns(value path)
   if (r == -1)
     uerror("stat", path);
 #ifdef __APPLE__
-  CAMLreturn(caml_copy_int64((int64_t)st.st_mtimespec.tv_sec * 1000000000 + st.st_mtimespec.tv_nsec));
+  sec = (int64_t)st.st_mtimespec.tv_sec;
+  nsec = st.st_mtimespec.tv_nsec;
 #else
-  CAMLreturn(caml_copy_int64((int64_t)st.st_mtim.tv_sec * 1000000000 + st.st_mtim.tv_nsec));
+  sec = (int64_t)st.st_mtim.tv_sec;
+  nsec = st.st_mtim.tv_nsec;
 #endif
+  pair = caml_alloc_tuple(2);
+  Store_field(pair, 0, caml_copy_int64(sec));
+  Store_field(pair, 1, Val_long(nsec));
+  CAMLreturn(pair);
 }
 
 value mesh_view_platform(value unit)
