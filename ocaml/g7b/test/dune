@@ -4,8 +4,8 @@
 
 (test
  (name test_g7b)
- (modules test_g7b double relaunch_vectors session_vectors restore_vectors action_vectors)
- (libraries mesh_g7b_core mesh_g7b_relaunch mesh_g7b_lifecycle mesh_g7b_restore mesh_g7b_session_actions yojson)
+ (modules test_g7b double relaunch_vectors native_vectors session_vectors restore_vectors action_vectors)
+ (libraries mesh_g7b_core mesh_g7b_relaunch mesh_g7b_lifecycle mesh_g7b_restore mesh_g7b_session_actions digestif yojson)
  (deps
   (glob_files vectors/*.json)))
 
@@ -39,4 +39,8 @@
    negative/stop_state_written.ml
    "Unbound record field started"
    negative/forged_claim.ml
-   "Unbound record field session")))
+   "Unbound record field session"
+   negative/forged_target_ready.ml
+   "Cannot create values of the private type G7b_relaunch.Target_ready.t"
+   negative/native_without_request.ml
+   "Some record fields are undefined: request_id")))

@@ -45,7 +45,7 @@ module Env = struct
 
   let switch_profile_context ~id ~known_agent ~revision =
     record [ `String "switch_profile_context"; `String id; `String known_agent; `String revision ];
-    unit_of (stub "switch_profile_context")
+    outcome (stub "switch_profile_context")
 
   let default_context_revision ~known_agent env =
     record [ `String "default_context"; `String known_agent; env ];
@@ -102,6 +102,92 @@ module Env = struct
 
   let forget_fence ~request_id = record [ `String "forget_fence"; `String request_id ]
   let log _ = ()
+
+  (* native switch *)
+  let context_json c = c
+
+  let describe_with_hooks listed =
+    record [ `String "describe"; `List (List.map (fun i -> field i "name") listed) ];
+    match outcome (stub "describe") with
+    | Ok (`Assoc _ as d) -> Ok d
+    | Ok _ -> Ok (`Assoc [ ("mesh", `List []); ("external", `List []) ])
+    | Error e -> Error e
+
+  let proc_start pid =
+    record [ `String "proc_start"; pid ];
+    match outcome (stub "proc_start") with Ok v -> v | Error _ -> `Int 0
+
+  let unbound o f =
+    match raw_outcome o with
+    | `Raise (`String "unbound") -> Error `Unbound
+    | `Raise e -> Error (`Failed (error_of e))
+    | `Ok v -> f v
+
+  let process_environment pid =
+    record [ `String "process_environment"; pid ];
+    unbound (stub "process_environment") (function
+      | `List [ v; a ] -> Ok (v, a)
+      | _ -> Error (`Failed (G7b_error.Crash "cannot unpack")))
+
+  let read_opencode_route address identity =
+    record [ `String "read_opencode_route"; address; identity ];
+    unbound (stub "read_opencode_route") (fun v -> Ok v)
+
+  let accounts_program name request =
+    record [ `String "accounts_program"; `String name; request ];
+    outcome (stub "accounts_program")
+
+  let resume_argv ~kind ~session_id ~original_command:_ _context =
+    record [ `String "resume_argv"; session_id ];
+    match outcome (stub "resume_argv") with
+    | Ok (`List l) -> Ok (List.filter_map (function `String w -> Some w | _ -> None) l)
+    | Ok _ -> Ok [ kind; "--resume"; G7b_py.to_str session_id ]
+    | Error e -> Error e
+
+  let pi_runtime c =
+    record [ `String "pi_runtime"; field c "id" ];
+    match outcome (stub "pi_runtime") with Ok `Null -> Ok (`String "runtime") | other -> other
+
+  let pi_command command runtime session_dir =
+    record [ `String "pi_command"; `String command; runtime; session_dir ];
+    match outcome (stub "pi_command") with
+    | Ok (`String c) -> Ok c
+    | Ok _ -> Ok (command ^ " --pi")
+    | Error e -> Error e
+
+  let opencode_command ~command ~cwd c =
+    record [ `String "opencode_command"; `String command; `String cwd; field c "id"; `Bool false ];
+    match outcome (stub "opencode_command") with
+    | Ok (`List [ `String c; n ]) -> Ok (c, match n with `String n -> Some n | _ -> None)
+    | Ok _ -> Ok (command ^ " --oc", None)
+    | Error e -> Error e
+
+  let opencode_peer_matches ~identity ~observed ~shell_pid ~unset:_ _c =
+    record [ `String "peer_matches"; identity; observed; shell_pid ];
+    Result.map G7b_py.truthy (outcome (stub "peer_matches"))
+
+  let write_checkpoint ~request_id evidence =
+    record [ `String "write_checkpoint"; `String (Digestif.SHA256.(to_hex (digest_string request_id)) ^ ".checkpoint"); evidence ];
+    unit_of (stub "write_checkpoint")
+
+  let resume_listener ~operation ~conversation ~verify_peer body =
+    record [ `String "listener"; `String operation; `String conversation ];
+    match body "sock" with
+    | Error e -> Error e
+    | Ok () -> (
+        record [ `String "listener_report" ];
+        match outcome (stub "listener_report") with
+        | Error e -> Error e
+        | Ok peers ->
+            let rec go = function
+              | [] -> Error (G7b_error.Crash "TimeoutError")
+              | p :: rest -> (
+                  match verify_peer p with
+                  | Ok true -> Ok ()
+                  | Error G7b_error.Cancelled -> Error G7b_error.Cancelled
+                  | Ok false | Error _ -> go rest)
+            in
+            go (match peers with `List l -> l | _ -> []))
 end
 
 module R = G7b_relaunch.Make (Env)
@@ -118,17 +204,17 @@ let guard_of args =
         unit_of (stub "settings_guard"))
   else None
 
-let switch_of args : G7b_relaunch.legacy_switch option =
+let switch_of args : json G7b_relaunch.switch option =
   match field args "switch" with
   | `Assoc _ as sw ->
       Some
-        {
+        (Legacy {
           target = so sw "target";
           carry =
             (fun () ->
               record [ `String "carry" ];
               unit_of (stub "carry"));
-        }
+        })
   | _ -> None
 
 let run c : json =
@@ -166,8 +252,12 @@ let run c : json =
           ~agent:(so args "agent") ~known_agent ~account:(so args "account") ()
         |> Result.map (fun n -> `String n)
     | "replace_with_new_session" | "replace_session" ->
-        let f = if s c "fn" = "replace_session" then R.replace_session ?settings_binding:(jo args "settings_binding") else R.replace_with_new_session in
-        f ?phase ?switch:(switch_of args) ?settings_guard:(guard_of args) ~old_name:(s source "name")
+        let legacy = match switch_of args with Some (Legacy l) -> Some l | Some (Native _) | None -> None in
+        let f =
+          if s c "fn" = "replace_session" then R.replace_session ?settings_binding:(jo args "settings_binding") ?switch:(switch_of args)
+          else R.replace_with_new_session ?switch:legacy
+        in
+        f ?phase ?settings_guard:(guard_of args) ~old_name:(s source "name")
           ~old_created:(field source "created") ~base:(s source "name") ~cwd:(s args "cwd")
           ~command:(s args "command") ~agent:(so args "agent") ~known_agent ~account:(so args "account") ~source ()
         |> Result.map (fun n -> `String n)
