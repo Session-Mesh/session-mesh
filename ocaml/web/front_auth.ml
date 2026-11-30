@@ -14,7 +14,10 @@ type t = {
   generation : Legacy_owner.Generation_cache.t;
   table : action Dispatch.table;
   list_sessions :
-    unit -> (Session_token.Listed_session.t list, [ `Unavailable ]) result;
+    unit ->
+    ( Session_token.Listed_session.t list,
+      [ `Unavailable | `Refused of string | `Failed ] )
+    result;
 }
 
 and action =
@@ -82,6 +85,27 @@ let listed = function
       | Some _ | None -> None)
   | _ -> None
 
+(* Python's truth of a JSON value *)
+let truthy : Yojson.Safe.t -> bool = function
+  | `Null | `Bool false | `Int 0 | `String "" | `List [] | `Assoc [] -> false
+  | `Float f -> f <> 0.
+  | `Intlit _ | `Bool true | `Int _ | `String _ | `List _ | `Assoc _ -> true
+
+(* The list reply as server.host then sessionauth judge it: an object whose
+   [error] is true raises HTTPBadRequest(text=error), a TypeError when that
+   is not text; any other object, or a string, is iterated without a session
+   (401); a number, a boolean or null is not iterable (TypeError). *)
+let judge_list : Yojson.Safe.t -> _ = function
+  | `List entries -> Ok (List.filter_map listed entries)
+  | `Assoc fields -> (
+      (* json.loads keeps the last of a duplicated key *)
+      match List.assoc_opt "error" (List.rev fields) with
+      | Some (`String text) when text <> "" -> Error (`Refused text)
+      | Some error when truthy error -> Error `Failed
+      | Some _ | None -> Ok [])
+  | `String _ -> Ok []
+  | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ -> Error `Failed
+
 let list_sessions (module Pty : Term_session.PTY) ~clock () =
   let ask () =
     Eio.Switch.run @@ fun sw ->
@@ -98,13 +122,14 @@ let list_sessions (module Pty : Term_session.PTY) ~clock () =
             match Pty.recv conn with
             | Ok { kind = 'C'; payload } -> (
                 match Term_json.decode payload with
-                | Ok (`List entries) -> Ok (List.filter_map listed entries)
-                | Ok _ | Error `Invalid -> Error `Unavailable)
+                | Ok reply -> judge_list reply
+                | Error `Invalid -> Error `Unavailable)
             | Ok _ | Error `Closed -> Error `Unavailable))
   in
   match Eio.Time.with_timeout clock list_timeout (fun () -> ask ()) with
   | Ok sessions -> Ok sessions
   | Error (`Timeout | `Unavailable) -> Error `Unavailable
+  | Error ((`Refused _ | `Failed) as e) -> Error e
 
 let read_token path =
   match In_channel.with_open_bin path In_channel.input_all with
@@ -178,10 +203,10 @@ let create ~net ~clock ~static (env : Front_env.t) =
         list_sessions (Term_session.unix_pty ~net env.pty_socket) ~clock;
     }
 
-type refused = { refusal : Refusal.t; csp : string option }
+type refused = { refusal : Refusal.t; csp : string option; html : bool }
 
 let refused_with r = r.refusal
-let bad_request = { refusal = Refusal.Bad_request; csp = None }
+let bad_request = { refusal = Refusal.Bad_request; csp = None; html = false }
 
 let view t ~peer (request : Http.Request.t) =
   let ( let* ) = Result.bind in
@@ -194,7 +219,18 @@ let view t ~peer (request : Http.Request.t) =
     |> Result.map_error (fun `Bad_target -> bad_request)
   in
   let csp = Static_policy.for_path t.static (Request_target.path target) in
-  let refuse r = { refusal = r; csp } in
+  (* handle_error answers HTML when Accept holds text/html *)
+  let html =
+    match Http.Header.get (Http.Request.headers request) "accept" with
+    | None -> false
+    | Some accept ->
+        let rec has i =
+          i + 9 <= String.length accept
+          && (String.sub accept i 9 = "text/html" || has (i + 1))
+        in
+        has 0
+  in
+  let refuse r = { refusal = r; csp; html } in
   (* the values as aiohttp hands them to server.py (Ws_http: leading blanks
      removed, trailing ones kept): a credential or an origin with a trailing
      blank is compared with it, as authed() and same_origin() do *)
@@ -225,19 +261,36 @@ let admit t ~peer request =
 let host_unreachable =
   "ptyhost is not responding (systemctl --user start session-mesh-pty)"
 
-let refusal { refusal = r; csp } : Ws_http.response_action =
+let refusal { refusal = r; csp; html } : Ws_http.response_action =
   let response = Refusal.to_response r in
   let body =
     match r with
     | Refusal.Service_unavailable -> host_unreachable
+    | Refusal.Internal_error when html ->
+        "<html><head><title>500 Internal Server Error</title></head><body>\n\
+         <h1>500 Internal Server Error</h1>\n\
+         Server got itself in trouble\n\
+         </body></html>\n"
+    | Refusal.Host_refused _ | Refusal.Internal_error -> response.body
     | Refusal.Bad_request | Refusal.Unauthorized | Refusal.Redirect_to_login
     | Refusal.Forbidden | Refusal.Not_found | Refusal.Method_not_allowed _ ->
         response.body
   in
   let headers =
+    List.map
+      (fun (name, value) ->
+        if
+          html
+          && Refusal.equal r Refusal.Internal_error
+          && name = "Content-Type"
+        then (name, "text/html; charset=utf-8")
+        else (name, value))
+      response.headers
+  in
+  let headers =
     match csp with
-    | None -> response.headers
-    | Some policy -> response.headers @ [ ("Content-Security-Policy", policy) ]
+    | None -> headers
+    | Some policy -> headers @ [ ("Content-Security-Policy", policy) ]
   in
   Ws_http.respond
     ~headers:(Http.Header.of_list headers)

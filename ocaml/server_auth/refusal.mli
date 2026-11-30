@@ -20,6 +20,14 @@ type t =
   | Service_unavailable
       (** 503: the PTY host's list could not be read to check a session token.
       *)
+  | Host_refused of string
+      (** 400: the PTY host answered the list with an [error] text;
+          [server.host] raises [HTTPBadRequest(text=error)]. The body is the
+          text. *)
+  | Internal_error
+      (** 500: the list reply made [sessionauth] raise ([TypeError]: an [error]
+          that is not text, or a reply that is not iterable); aiohttp's
+          [handle_error] body, connection closed. *)
 
 type response = {
   status : int;

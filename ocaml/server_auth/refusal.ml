@@ -13,6 +13,8 @@ type t =
   | Not_found
   | Method_not_allowed of Http_method.t list
   | Service_unavailable
+  | Host_refused of string
+  | Internal_error
 
 type response = {
   status : int;
@@ -43,12 +45,30 @@ let to_response = function
                  (List.map Http_method.to_string allowed)));
         ]
   | Service_unavailable -> text 503 "Service Unavailable" []
+  | Host_refused message ->
+      {
+        status = 400;
+        headers = [ ("Content-Type", "text/plain; charset=utf-8") ];
+        body = message;
+      }
+  | Internal_error ->
+      (* aiohttp's handle_error for an exception it did not expect *)
+      {
+        status = 500;
+        headers =
+          [
+            ("Content-Type", "text/plain; charset=utf-8");
+            ("Connection", "close");
+          ];
+        body = "500 Internal Server Error\n\nServer got itself in trouble";
+      }
 
 let equal a b =
   match (a, b) with
   | Method_not_allowed x, Method_not_allowed y ->
       List.length x = List.length y && List.for_all2 Http_method.equal x y
   | ( ( Bad_request | Unauthorized | Redirect_to_login | Forbidden | Not_found
-      | Method_not_allowed _ | Service_unavailable ),
+      | Method_not_allowed _ | Service_unavailable | Host_refused _
+      | Internal_error ),
       _ ) ->
       a = b

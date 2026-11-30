@@ -627,14 +627,15 @@ end
 
 module Admit_double = Auth.Admit (Double)
 
-let admit_double evidence ?(meth = Http_method.Get) target headers =
+let admit_double evidence ?(meth = Http_method.Get)
+    ?(list = fun () -> Error `Unavailable) target headers =
   Admit_double.decide
     {
       Auth.session_key = master ();
       proxy_trust = Origin.Keep_host_proxies_only;
     }
     evidence
-    ~list_sessions:(fun () -> Error `Unavailable)
+    ~list_sessions:list
     (view ~meth target (("Host", "h") :: headers))
 
 let test_owner_browser_class () =
@@ -673,6 +674,22 @@ let test_session_list_unavailable () =
   with
   | Error Refusal.Service_unavailable -> ()
   | Ok _ | Error _ -> Alcotest.fail "an unreadable session list must refuse"
+
+let test_session_list_refused () =
+  let token =
+    Master_token.session_token_issue (master ()) ~name:"alpha"
+      ~nonce:"0123456789abcdef0123456789abcdef"
+  in
+  let admit list =
+    admit_double None ~list "/api/board/@self"
+      [ ("Authorization", "MeshSession " ^ token) ]
+  in
+  (match admit (fun () -> Error (`Refused "no list")) with
+  | Error (Refusal.Host_refused "no list") -> ()
+  | Ok _ | Error _ -> Alcotest.fail "a refused list is the host's 400");
+  match admit (fun () -> Error `Failed) with
+  | Error Refusal.Internal_error -> ()
+  | Ok _ | Error _ -> Alcotest.fail "a list sessionauth cannot read is a 500"
 
 (* ---------------------------------------------------------------- registry *)
 
@@ -1169,6 +1186,8 @@ let () =
             test_owner_browser_class;
           Alcotest.test_case "session list unavailable" `Quick
             test_session_list_unavailable;
+          Alcotest.test_case "session list refused" `Quick
+            test_session_list_refused;
           Alcotest.test_case "logout-all during a generation read" `Quick
             test_generation_race;
         ] );

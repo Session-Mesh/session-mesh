@@ -148,6 +148,8 @@ module Admit (O : OWNER_AUTHORITY) = struct
     | Some claim -> (
         match list_sessions () with
         | Error `Unavailable -> Error Refusal.Service_unavailable
+        | Error (`Refused text) -> Error (Refusal.Host_refused text)
+        | Error `Failed -> Error Refusal.Internal_error
         | Ok sessions -> (
             match Session_token.live claim sessions with
             | None -> Error Refusal.Unauthorized
