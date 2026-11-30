@@ -27,6 +27,7 @@ let rec subst s (v : json) : json =
       if not (List.mem_assoc id s.digests) then
         s.digests <- s.digests @ [ (id, Printf.sprintf "$source[%d]" (List.length s.digests)) ];
       `Assoc [ ("id", `String id); ("scope", `String "task"); ("task", task |> function Some t -> `String t | None -> `Null) ]
+  | `Assoc [ ("$float", `String f) ] -> `Float (float_of_string f)
   | `Assoc [ ("$pad", `List [ `Int n; `String unit ]) ] ->
       let b = Buffer.create n in
       for _ = 1 to n do Buffer.add_string b unit done;

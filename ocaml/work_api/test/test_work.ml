@@ -147,6 +147,18 @@ let extra =
         let i = { W.getenv = (fun _ -> None); home = "/h"; install_dir = "/srv/mesh" } in
         Alcotest.(check (result string (of_pp (fun _ _ -> ())))) "runtime" (Ok "/srv/mesh/bin") (W.runtime_bin i);
         Alcotest.(check string) "switch" "/srv/mesh/_opam/bin" (W.switch_bin i));
+    Alcotest.test_case "a body of 16 KiB nested as deep as it can be is still read" `Quick (fun () ->
+        let caller = W.caller ~authorization_header:false ~owner_cookie:true ~content_type_header:(Some "application/json") in
+        let nest n = {|{"op":"answer","x":|} ^ String.make n '[' ^ String.make n ']' ^ "}" in
+        let depth = (16384 - 22) / 2 in
+        Alcotest.(check bool) "write" true (W.program_of_body caller (nest depth) = Ok W.Work_write);
+        Alcotest.(check bool) "too deep for the bound is read" true
+          (W.program_of_body caller ({|{"x":|} ^ String.make 21000 '[' ^ String.make 21000 ']' ^ {|,"op":"answer"}|}) = Ok W.Work_read);
+        (* and a project request of the deepest accepted nesting does not exhaust the stack *)
+        let deepest = {|{"op":"project_list","x":|} ^ String.make 19000 '[' ^ String.make 19000 ']' ^ "}" in
+        match W.Projects.relay ~host:(fun _ -> Ok `Null) ~body:deepest with
+        | W.Projects.Reply _ -> ()
+        | _ -> Alcotest.fail "refused");
     Alcotest.test_case "python's json.dumps escaping" `Quick (fun () ->
         Alcotest.(check string) "escaped" {|{"a": ["\u00e9\ud83d\ude00\u007f\u0001\n\"\\/", 1.5, null, true]}|}
           (Mesh_project_reads.Pyjson.dumps_default

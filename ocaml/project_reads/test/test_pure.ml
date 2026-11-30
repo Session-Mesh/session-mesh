@@ -95,6 +95,47 @@ let roots =
       in
       Alcotest.check json_testable "root" (member "expect" c) got)
 
+(* Python's [==] on decoded JSON, which the vectors cannot carry (their numbers pass through JavaScript). *)
+let pyjson =
+  [
+    Alcotest.test_case "equality of numbers and booleans" `Quick (fun () ->
+        let eq a b = Pyjson.equal a b in
+        Alcotest.(check bool) "1 == 1.0" true (eq (`Int 1) (`Float 1.0));
+        Alcotest.(check bool) "1 == True" true (eq (`Int 1) (`Bool true));
+        Alcotest.(check bool) "0 == False" true (eq (`Int 0) (`Bool false));
+        Alcotest.(check bool) "1.0 == True" true (eq (`Float 1.0) (`Bool true));
+        Alcotest.(check bool) "1 != 2" false (eq (`Int 1) (`Int 2));
+        Alcotest.(check bool) "1 != '1'" false (eq (`Int 1) (`String "1"));
+        Alcotest.(check bool) "None != 0" false (eq `Null (`Int 0));
+        Alcotest.(check bool) "big ints" true (eq (`Intlit "18446744073709551615") (`Intlit "18446744073709551615"));
+        Alcotest.(check bool) "big ints differ" false (eq (`Intlit "18446744073709551615") (`Intlit "18446744073709551616"));
+        Alcotest.(check bool) "object order" true (eq (`Assoc [ ("a", `Int 1); ("b", `Int 2) ]) (`Assoc [ ("b", `Float 2.); ("a", `Bool true) ]));
+        Alcotest.(check bool) "object keys" false (eq (`Assoc [ ("a", `Int 1) ]) (`Assoc [ ("b", `Int 1) ]));
+        Alcotest.(check bool) "list order" false (eq (`List [ `Int 1; `Int 2 ]) (`List [ `Int 2; `Int 1 ]));
+        Alcotest.(check bool) "is_one" true (List.for_all Pyjson.is_one [ `Int 1; `Float 1.0; `Bool true ]);
+        Alcotest.(check bool) "is_one not" false (List.exists Pyjson.is_one [ `Int 0; `Float 1.5; `String "1"; `Null; `Bool false ]));
+    Alcotest.test_case "truth values" `Quick (fun () ->
+        let falsy = [ `Null; `Bool false; `Int 0; `Float 0.; `String ""; `List []; `Assoc [] ] in
+        let truthy = [ `Bool true; `Int 3; `Float 0.5; `String "x"; `List [ `Null ]; `Assoc [ ("a", `Null) ]; `Intlit "18446744073709551616" ] in
+        Alcotest.(check bool) "falsy" true (not (List.exists Pyjson.truthy falsy));
+        Alcotest.(check bool) "truthy" true (List.for_all Pyjson.truthy truthy));
+    Alcotest.test_case "the wire of a reply" `Quick (fun () ->
+        (* ensure_ascii=False: control characters escaped, DEL and non-ASCII kept *)
+        Alcotest.(check string) "wire" "{\"a\":[\"\\u0001\\u001f\x7f\",\"\\\"\\\\\",\"é😀\"],\"b\":1.5}"
+          (Pyjson.wire (`Assoc [ ("a", `List [ `String "\x01\x1f\x7f"; `String "\"\\"; `String "é😀" ]); ("b", `Float 1.5) ])));
+  ]
+
+let leading =
+  [
+    Alcotest.test_case "leading control characters and spaces of a URL are removed (Python 3.12.4 and later)" `Quick (fun () ->
+        List.iter
+          (fun prefix ->
+            match Project_issues.Repository.of_source (`Assoc [ ("kind", `String "github"); ("url", `String (prefix ^ "https://github.com/a/b")) ]) with
+            | Ok r -> Alcotest.(check string) "path" "a/b" r.path
+            | Error _ -> Alcotest.fail "refused")
+          [ " "; "\t"; "\001"; "\n \r" ]);
+  ]
+
 let () =
   Alcotest.run "pure"
-    [ ("queries", queries); ("digests", digests); ("urls", urls); ("rows", rows); ("roots", roots) ]
+    [ ("queries", queries); ("digests", digests); ("urls", urls); ("rows", rows); ("roots", roots); ("pyjson", pyjson); ("url", leading) ]

@@ -64,9 +64,9 @@ let spawn_and_read ~mgr ~allow_list executable args =
       | Ok process ->
           let pid = Eio.Process.pid process in
           let finish () =
-            (* The private group also owns the descendants of an exited leader. *)
-            kill_group pid;
-            Eio.Cancel.protect (fun () -> ignore (Eio.Process.await process))
+            (* The private group also owns the descendants of an exited leader. The leader is then
+               reaped by the release of [sw], which never waits unprotected on a cancelled fiber. *)
+            kill_group pid
           in
           Fun.protect ~finally:finish (fun () ->
               match

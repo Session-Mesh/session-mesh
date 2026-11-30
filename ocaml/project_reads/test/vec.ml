@@ -126,6 +126,7 @@ let rec strict_equal (a : json) (b : json) =
       && List.for_all (fun (k, v) -> match List.assoc_opt k y with Some w -> strict_equal v w | None -> false) x
   | `List x, `List y -> List.length x = List.length y && List.for_all2 strict_equal x y
   | `Float x, `Float y -> x = y
+  | `Float x, `Int y | `Int y, `Float x -> x = float_of_int y (* JavaScript wrote the expected value *)
   | x, y -> x = y
 
 let json_testable =
