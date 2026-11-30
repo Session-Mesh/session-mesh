@@ -1,0 +1,10 @@
+; Differential tests: the vectors of vectors/ are produced by the Python of
+; server.py (tests/g7b-lifecycle-vectors.test.ts regenerates and compares
+; them); this replays them through the OCaml code with scripted doubles.
+
+(test
+ (name test_g7b)
+ (modules test_g7b double relaunch_vectors)
+ (libraries mesh_g7b_core mesh_g7b_relaunch yojson)
+ (deps
+  (glob_files vectors/*.json)))

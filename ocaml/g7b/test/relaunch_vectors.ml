@@ -1,0 +1,177 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+open Double
+
+module Env = struct
+  include Host
+  include Clock
+
+  type context = json
+
+  let context_env c = field c "env"
+  let context_revision c = match field c "context_revision" with `String s -> s | _ -> ""
+  let context_id c = match field c "id" with `String s -> s | _ -> ""
+  let is_home_directory cwd = cwd = "/home/user"
+  let native_profile_mode () = G7b_py.truthy (field !case "native")
+
+  let new_nonce () =
+    record [ `String "new_nonce" ];
+    match outcome (stub "new_nonce") with Ok (`String s) -> s | _ -> "nonce"
+
+  let new_fence_id () =
+    record [ `String "new_fence_id" ];
+    match outcome (stub "new_fence_id") with Ok (`String s) -> s | _ -> "fence"
+
+  let restart_profile_context ~source:_ ~account ~known_agent ~switch =
+    record [ `String "restart_profile_context"; str_opt account; `String known_agent; `Bool switch ];
+    Result.map (function `Null -> None | c -> Some c) (outcome (stub "restart_profile_context"))
+
+  let profile_launch_context ~account ~known_agent ~revision =
+    record [ `String "profile_launch_context"; str_opt account; `String known_agent; `String revision ];
+    unit_of (stub "profile_launch_context")
+
+  let account_environment account agent =
+    record [ `String "account_environment"; str_opt account; `String agent ];
+    Result.map (function `Null -> `Assoc [] | e -> e) (outcome (stub "account_environment"))
+
+  let switch_root_identity c =
+    record [ `String "switch_root_identity"; field c "id" ];
+    outcome (stub "switch_root_identity")
+
+  let switch_profile_context ~id ~known_agent ~revision =
+    record [ `String "switch_profile_context"; `String id; `String known_agent; `String revision ];
+    unit_of (stub "switch_profile_context")
+
+  let default_context_revision ~known_agent env =
+    record [ `String "default_context"; `String known_agent; env ];
+    match raw_outcome (stub "default_context") with
+    | `Raise _ -> Error `Unbound
+    | `Ok v -> Ok (match v with `String s -> s | _ -> "")
+
+  let prepared_launch ~known_agent ~command ~cwd context =
+    record
+      [ `String "prepared_launch"; `String known_agent; `String command; `String cwd;
+        (match context with Some c -> c | None -> `Null) ];
+    match outcome (stub "prepared_launch") with
+    | Ok (`List [ `String c; n; v ]) -> Ok (c, (match n with `String s -> Some s | _ -> None), vibe_of v)
+    | Ok _ -> Ok (command, None, None)
+    | Error e -> Error e
+
+  let claude_launch_command ~command ~nonce ~cwd ~account_env =
+    record [ `String "claude_launch_command"; `String command; nonce; `String cwd; account_env ];
+    match outcome (stub "claude_launch_command") with
+    | Ok (`String s) -> Ok s
+    | Ok _ -> Ok ("wake " ^ command)
+    | Error e -> Error e
+
+  let claude_clear_socket ~nonce =
+    record [ `String "claude_clear_socket"; nonce ];
+    unit_of (stub "claude_clear_socket")
+
+  let profile_command command c _agent = Printf.sprintf "%s [ctx:%s]" command (context_id c)
+  let with_account = with_account
+
+  let arrangement_of name created =
+    record [ `String "arrangement_of"; `String name; created ];
+    match outcome (stub "arrangement_of") with Ok `Null | Error _ -> None | Ok a -> Some a
+
+  let organize_carry ~source:(n, c) ~target:(n', c') saved =
+    record
+      [ `String "organize_carry"; `List [ `String n; c ]; `List [ `String n'; c' ];
+        (match saved with Some s -> s | None -> `Null) ];
+    unit_of (stub "organize_carry")
+
+  let new_session (s : G7b_launch.start) =
+    record [ `String "new_session"; G7b_launch.start_to_json s ];
+    match outcome (stub "new_session") with
+    | Ok (`String n) -> Ok n
+    | Ok _ -> Ok s.base
+    | Error e -> Error e
+
+  let save_fence ~request_id fence =
+    record [ `String "save_fence"; `String request_id; fence ];
+    unit_of (stub "save_fence")
+
+  let forget_fence ~request_id = record [ `String "forget_fence"; `String request_id ]
+  let log _ = ()
+end
+
+module R = G7b_relaunch.Make (Env)
+
+let s j k = match field j k with `String s -> s | _ -> ""
+let so j k = match field j k with `String s -> Some s | _ -> None
+let jo j k = match field j k with `Null -> None | v -> Some v
+
+let guard_of args =
+  if G7b_py.truthy (field args "settings_guard") then
+    Some
+      (fun () ->
+        record [ `String "settings_guard" ];
+        unit_of (stub "settings_guard"))
+  else None
+
+let switch_of args : G7b_relaunch.legacy_switch option =
+  match field args "switch" with
+  | `Assoc _ as sw ->
+      Some
+        {
+          target = so sw "target";
+          carry =
+            (fun () ->
+              record [ `String "carry" ];
+              unit_of (stub "carry"));
+        }
+  | _ -> None
+
+let run c : json =
+  reset c;
+  let args = field c "args" in
+  let phase = phase_of_case () in
+  let source = field args "source" in
+  let known_agent = s args "known_agent" in
+  let result : (json, G7b_error.t) result =
+    match s c "fn" with
+    | "stop_agent" ->
+        Result.map
+          (fun (st : G7b_relaunch.Stopped.t) -> st.created)
+          (R.stop_agent ?phase ?settings_binding:(jo args "settings_binding") ~source ~known_agent ())
+    | "fenced" ->
+        let inner = field c "inner" in
+        R.fenced ~request_id:(s args "request_id") ~source (fun fence state ->
+            record [ `String "inner" ];
+            let stopped =
+              if G7b_py.truthy (field inner "stop") then
+                Result.map ignore (R.stop_agent ~fence:(fence, state) ~source ~known_agent ())
+              else Ok ()
+            in
+            match stopped with
+            | Error e -> Error e
+            | Ok () -> (
+                match outcome (field inner "then") with
+                | Ok (`String n) -> Ok n
+                | Ok _ -> Ok "?"
+                | Error e -> Error e))
+        |> Result.map (fun n -> `String n)
+    | "relaunch_in_place" ->
+        R.relaunch_in_place ?phase ?switch:(switch_of args) ?settings_guard:(guard_of args)
+          ?settings_binding:(jo args "settings_binding") ~source ~cwd:(s args "cwd") ~command:(s args "command")
+          ~agent:(so args "agent") ~known_agent ~account:(so args "account") ()
+        |> Result.map (fun n -> `String n)
+    | "replace_with_new_session" | "replace_session" ->
+        let f = if s c "fn" = "replace_session" then R.replace_session ?settings_binding:(jo args "settings_binding") else R.replace_with_new_session in
+        f ?phase ?switch:(switch_of args) ?settings_guard:(guard_of args) ~old_name:(s source "name")
+          ~old_created:(field source "created") ~base:(s source "name") ~cwd:(s args "cwd")
+          ~command:(s args "command") ~agent:(so args "agent") ~known_agent ~account:(so args "account") ~source ()
+        |> Result.map (fun n -> `String n)
+    | "settings_process_binding" -> R.settings_process_binding ~source (field args "agent")
+    | other -> Error (G7b_error.Crash ("unknown fn " ^ other))
+  in
+  let out = [ ("trace", `List (List.rev !trace)); ("result", result_json result) ] in
+  `Assoc
+    (out
+    @ match phase with Some p -> [ ("phase", `Bool (G7b_launch.Phase.effect_started p)) ] | None -> [])
