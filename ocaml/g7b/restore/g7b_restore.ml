@@ -1,0 +1,692 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+open G7b_error
+
+type json = Yojson.Safe.t
+
+module Intent = struct
+  type t = { nonce : string; created : json option }
+end
+
+module State = struct
+  type t = { recent : (string, float) Hashtbl.t; mutable held : ((string * json) * float) list }
+
+  let create () = { recent = Hashtbl.create 8; held = [] }
+end
+
+type mail = Moved of bool | Mail_error
+
+module type ENV = sig
+  include G7b_host.HOST
+  include G7b_host.CLOCK
+
+  type context
+
+  val sessions : unit -> json G7b_error.r
+  val declared_accounts : unit -> unit G7b_error.r
+  val resuming_conversations : unit -> string list
+  val lost_entry : string -> json option G7b_error.r
+  val unavailable_pi_profile_offer : json -> bool
+  val restore_identity : json -> (json * string option) G7b_error.r
+  val restore_identity_on_disk : json -> (json * string option) G7b_error.r
+  val by_rank : string list -> string list G7b_error.r
+  val drop_lost : string list -> required:bool -> unit G7b_error.r
+  val offer_mismatch : json -> json -> string list G7b_error.r
+  val parse_expected : json -> (json, string) result
+  val begin_restoring : string -> json -> string -> unit G7b_error.r
+  val bind_restoring : string -> json -> string -> json -> unit G7b_error.r
+  val clear_restoring : string -> json -> unit G7b_error.r
+  val new_nonce : unit -> string
+  val native_profile_mode : unit -> bool
+  val validate_default_restore : known_agent:string -> revision:json -> unit G7b_error.r
+  val verified_restore_context : json -> context option G7b_error.r
+  val context_present : context -> bool
+  val resume_argv : json -> context option -> string list G7b_error.r
+  val new_session : G7b_launch.start -> string G7b_error.r
+  val transfer_mail : json -> json -> json -> mail G7b_error.r
+  val mail_retention_ended : json -> bool
+  val board_transfer : string -> json -> string -> json -> unit G7b_error.r
+  val board_remove : string -> json -> unit G7b_error.r
+  val purge_board : string -> unit
+  val organize_view_folders : json -> json G7b_error.r
+  val organize_apply : json -> json -> unit G7b_error.r
+  val log : string -> unit
+end
+
+let restore_max = 50
+
+let names_of body =
+  let refused = bad_request (Printf.sprintf "names: a list of at most %d session names" restore_max) in
+  match G7b_py.get_or_null body "names" with
+  | `List names when List.length names <= restore_max ->
+      let strings =
+        List.filter_map (function `String n when G7b_body.valid_name n -> Some n | _ -> None) names
+      in
+      if List.length strings <> List.length names then Error refused
+      else
+        Ok (List.rev (List.fold_left (fun acc n -> if List.mem n acc then acc else n :: acc) [] strings))
+  | _ -> Error refused
+
+let not_relaunched =
+  [
+    ("unknown", ("Unknown conversation ID: restarted as a plain shell", "its conversation ID is unknown"));
+    ( "contested",
+      ( "Conversation claimed by another session: restarted as a plain shell",
+        "its conversation is claimed by another session (contested)" ) );
+    ("not found", ("Conversation not found: restarted as a plain shell", "its conversation no longer exists"));
+  ]
+
+let agent_type agent = match G7b_py.get_or_null agent "type" with `String t -> t | v -> G7b_py.to_str v
+
+let not_relaunched_line agent reason =
+  match reason with
+  | Some r when G7b_py.truthy agent && List.mem_assoc r not_relaunched ->
+      Some
+        (G7b_py.shlex_join
+           [
+             "printf"; "%s\\n";
+             Printf.sprintf "Session Mesh: %s not relaunched: %s" (agent_type agent)
+               (snd (List.assoc r not_relaunched));
+           ])
+  | Some _ | None -> None
+
+let pi_profile_unavailable =
+  "Pi requires a bound native account profile; the session or recovery offer was not changed"
+
+let restoring_refusal = "An exact restore is in progress for this offer: repeat the exact request, or discard the offer"
+
+let offer_held_refusal =
+  "A restore of this offer was sent a moment ago and its outcome is unknown: the session may still appear. Wait \
+   a little, then look at the sessions again"
+
+let agent_mail_presets = [ "claude"; "codex"; "pi"; "opencode"; "gemini"; "agy"; "copilot"; "vibe" ]
+let recent_seconds = 120.
+
+let result code phase error more : json =
+  `Assoc
+    ([ ("ok", `Bool false); ("code", `String code); ("phase", `String phase); ("error", `String error) ] @ more)
+
+let fail_json error : json = `Assoc [ ("ok", `Bool false); ("error", `String error) ]
+
+module Make (E : ENV) = struct
+  let ( .%{} ) j k = G7b_py.item j k
+  let get j k = G7b_py.get_or_null j k
+
+  (* ---- the conversations and offers held in this process ---- *)
+
+  let recent_conversations (st : State.t) =
+    let now = E.monotonic () in
+    let stale = Hashtbl.fold (fun sid at acc -> if now -. at > recent_seconds then sid :: acc else acc) st.recent [] in
+    List.iter (Hashtbl.remove st.recent) stale;
+    Hashtbl.fold (fun sid _ acc -> sid :: acc) st.recent []
+
+  let remember_conversations (st : State.t) sids =
+    let now = E.monotonic () in
+    List.iter (fun sid -> Hashtbl.replace st.recent sid now) sids
+
+  let same_key (n, c) (n', c') = n = n' && G7b_py.eq c c'
+
+  let hold_offer (st : State.t) name created =
+    let now = E.monotonic () in
+    st.held <- ((name, created), now) :: List.filter (fun (k, _) -> not (same_key k (name, created))) st.held
+
+  let offer_held (st : State.t) name created =
+    let now = E.monotonic () in
+    st.held <- List.filter (fun (_, at) -> not (now -. at > recent_seconds)) st.held;
+    List.exists (fun (k, _) -> same_key k (name, created)) st.held
+
+  let running_conversations data =
+    guard @@ fun () ->
+    let agents =
+      List.map (fun s -> G7b_py.get_or_null s "agent")
+        (G7b_py.list_items data.%{"mesh"} @ G7b_py.list_items data.%{"external"})
+    in
+    Ok
+      (List.filter_map
+         (fun a ->
+           if G7b_py.truthy a then match get a "session_id" with `String s when s <> "" -> Some s | _ -> None
+           else None)
+         agents)
+
+  (* ---- what follows a creation ---- *)
+
+  (* [restore_organisation]: a ValueError or an OSError of the organisation is
+     reported by the caller; a failure of the host listing (an HTTP error, a
+     TypeError) propagates. *)
+  let restore_organisation new_ org =
+    let propagate r = Result.map_error (fun e -> `Propagate e) r in
+    let organisation r = Result.map_error (fun e -> `Organisation e) r in
+    let ( let+ ) = Result.bind in
+    let+ live = propagate (E.host (G7b_host.op "list" [])) in
+    let+ label, wanted, rank = propagate (guard (fun () -> Ok (org.%{"label"}, org.%{"folder"}, org.%{"rank"}))) in
+    let ops = if G7b_py.truthy label then [ `Assoc [ ("op", `String "rename"); ("id", `String new_); ("label", label) ] ] else [] in
+    let+ folders = organisation (E.organize_view_folders live) in
+    let folder =
+      match folders with
+      | `List l when List.exists (G7b_py.eq wanted) l -> wanted
+      | `Assoc l when List.exists (fun (k, _) -> G7b_py.eq wanted (`String k)) l -> wanted
+      | _ -> `Null
+    in
+    let ops =
+      if G7b_py.truthy folder || rank <> `Null then
+        ops @ [ `Assoc [ ("op", `String "move"); ("id", `String new_); ("folder", folder) ] ]
+      else ops
+    in
+    List.fold_left (fun acc op -> let+ () = acc in organisation (E.organize_apply op live)) (Ok ()) ops
+
+  let organisation_caught = function
+    | Ok () -> Ok true
+    | Error (`Organisation (Crash _ | Os_error _)) -> Ok false
+    | Error (`Organisation e | `Propagate e) -> Error e
+
+  let transfer_mail ?expected_nonce ?notes entry new_ listed =
+    guard @@ fun () ->
+    let agent = entry.%{"agent"} in
+    if
+      not
+        (G7b_py.truthy agent
+        && G7b_py.truthy agent.%{"session_id"}
+        && List.exists (G7b_py.eq agent.%{"type"}) (List.map (fun s -> `String s) agent_mail_presets))
+    then Ok None
+    else
+      let found = List.filter (fun s -> G7b_py.eq (get s "name") (`String new_)) listed in
+      let meta = match found with [ s ] -> get s "meta" | _ -> `Null in
+      let exact =
+        G7b_py.is_dict meta
+        && G7b_py.eq (get meta "known_agent") agent.%{"type"}
+        && (match found with [ s ] -> not (G7b_py.eq (get s "created") entry.%{"created"}) | _ -> false)
+        && match expected_nonce with Some n -> G7b_py.eq (get meta "nonce") (`String n) | None -> true
+      in
+      if not exact then
+        Ok
+          (Some
+             "agent mail not transferred (kept for the old identity): the restored session is not exactly the offered one")
+      else
+        let s = List.hd found in
+        let side id created = `Assoc [ ("id", id); ("created", created); ("agent", agent.%{"type"}) ] in
+        let* moved =
+          E.transfer_mail entry
+            (side entry.%{"name"} entry.%{"created"})
+            (side (`String new_) (get s "created"))
+        in
+        match moved with
+        | Mail_error ->
+            E.log "restore: agent mail not transferred";
+            Ok (Some "agent mail not transferred (kept for the old identity)")
+        | Moved moved ->
+            (match notes with
+            | Some notes when (not moved) && E.mail_retention_ended entry ->
+                notes :=
+                  !notes
+                  @ [ "mail expired: agent mail is kept 24 hours after the loss; none was found for this session" ]
+            | Some _ | None -> ());
+            Ok None
+
+  let settle_restored name new_ entry recreated warnings ~offer_done =
+    let* () = guard (fun () -> E.board_transfer name entry.%{"created"} new_ recreated.%{"created"}) in
+    if new_ <> name then warnings := !warnings @ [ "restored under another name: " ^ new_ ];
+    E.purge_board name;
+    if new_ <> name then E.purge_board new_;
+    let* () = if offer_done then E.drop_lost [ name ] ~required:false else Ok () in
+    let* restored = organisation_caught (restore_organisation new_ entry.%{"org"}) in
+    if not restored then (
+      E.log "restore: organisation not restored";
+      warnings := !warnings @ [ "organisation not restored" ]);
+    Ok ()
+
+  (* ---- the page path ---- *)
+
+  let account_revision entry ~context ~resumable =
+    match context with
+    | Some c when E.context_present c -> (
+        match get entry "account_context_revision" with `String r -> Some r | _ -> None)
+    | Some _ | None -> if resumable && G7b_py.truthy (get entry "account") then Some "legacy" else None
+
+  let str_opt = function `String s -> Some s | _ -> None
+
+  let create_restored st running name entry reason =
+    let agent = entry.%{"agent"} in
+    let resumable = G7b_py.truthy agent && G7b_py.truthy agent.%{"session_id"} in
+    let attempt =
+      let* () =
+        if (not resumable) && G7b_py.truthy agent && (not (G7b_py.truthy (get entry "account")))
+           && get entry "default_context_revision" <> `Null
+        then E.validate_default_restore ~known_agent:(agent_type agent) ~revision:(get entry "default_context_revision")
+        else Ok ()
+      in
+      let* () =
+        if G7b_py.truthy agent && (not resumable)
+           && (G7b_py.truthy (get entry "account_context_revision") || G7b_py.truthy (get entry "default_context_revision"))
+        then Error (conflict "Bound account conversation unavailable; restore refused")
+        else Ok ()
+      in
+      let* () =
+        if G7b_py.truthy agent && (not resumable) && G7b_py.truthy (get entry "account") && E.native_profile_mode ()
+        then Error (conflict "Account profile context unknown; resume refused")
+        else Ok ()
+      in
+      let* context = if resumable then E.verified_restore_context entry else Ok None in
+      let* command =
+        if resumable then Result.map (fun argv -> Some (G7b_py.shlex_join argv)) (E.resume_argv agent context)
+        else Ok (not_relaunched_line agent reason)
+      in
+      let kind = if resumable then Some (agent_type agent) else None in
+      E.new_session
+        {
+          (G7b_launch.start ~base:name ~cwd:(G7b_py.to_str entry.%{"cwd"})) with
+          command;
+          agent = kind;
+          known_agent = kind;
+          keep = 48;
+          conversation =
+            (if resumable then Some (agent_type agent, G7b_py.to_str agent.%{"session_id"}, "launch:restore") else None);
+          account = (if resumable then str_opt (get entry "account") else None);
+          default_context_revision = (if resumable then str_opt (get entry "default_context_revision") else None);
+          account_revision = account_revision entry ~context ~resumable;
+        }
+    in
+    let sid () = G7b_py.to_str agent.%{"session_id"} in
+    match attempt with
+    | Error (Http ({ status = Bad_request | Conflict | Forbidden; _ } as h))
+    | Error (Http ({ cls = Gemini_settings_refused; _ } as h)) ->
+        Ok (Error (fail_json (text_of h)))
+    | Error ((Http { cls = Creation_uncertain; _ } | Cancelled) as e) ->
+        hold_offer st name entry.%{"created"};
+        if resumable then running := sid () :: !running;
+        Error e
+    | Error e -> Error e
+    | Ok new_ ->
+        if resumable then running := sid () :: !running;
+        Ok (Ok new_)
+
+  let complete_restored name entry new_ ~resumable reason =
+    let* listed = E.list () in
+    let recreated = List.find_opt (fun s -> G7b_py.eq (get s "name") (`String new_)) listed in
+    match recreated with
+    | None -> Error (unavailable "ptyhost did not confirm the restored session")
+    | Some recreated ->
+        let warnings = ref [] in
+        let* mail_warning = transfer_mail ~notes:warnings entry new_ listed in
+        (match mail_warning with Some w -> warnings := w :: !warnings | None -> ());
+        let* () = settle_restored name new_ entry recreated warnings ~offer_done:(Option.is_none mail_warning) in
+        let agent = entry.%{"agent"} in
+        Ok
+          (`Assoc
+            ([ ("ok", `Bool true); ("id", `String new_); ("resumed", `Bool resumable) ]
+            @ (if !warnings <> [] then [ ("warnings", `List (List.map (fun w -> `String w) !warnings)) ] else [])
+            @
+            if G7b_py.truthy agent && not resumable then
+              let r = match reason with Some r when List.mem_assoc r not_relaunched -> r | _ -> "unknown" in
+              [ ("note", `String (fst (List.assoc r not_relaunched))) ]
+            else []))
+
+  let restore_one st running name =
+    let* entry = E.lost_entry name in
+    match entry with
+    | None -> Ok (fail_json "Not found, already restored or folder gone")
+    | Some entry -> (
+        guard @@ fun () ->
+        if E.unavailable_pi_profile_offer entry then Ok (fail_json pi_profile_unavailable)
+        else if G7b_py.get entry "restoring" <> None then Ok (fail_json restoring_refusal)
+        else if offer_held st name entry.%{"created"} then Ok (fail_json offer_held_refusal)
+        else
+          let* entry, reason = E.restore_identity_on_disk entry in
+          let agent = entry.%{"agent"} in
+          let resumable = G7b_py.truthy agent && G7b_py.truthy agent.%{"session_id"} in
+          if resumable && List.mem (G7b_py.to_str agent.%{"session_id"}) !running then
+            Ok (fail_json "This conversation is already running (another session): nothing was restarted")
+          else
+            let* created = create_restored st running name entry reason in
+            match created with
+            | Error refusal -> Ok refusal
+            | Ok new_ -> (
+                match complete_restored name entry new_ ~resumable reason with
+                | Ok r -> Ok r
+                | Error e ->
+                    hold_offer st name entry.%{"created"};
+                    Error e))
+
+  (* ---- the guarded path ---- *)
+
+  let expected_body body =
+    match body with
+    | `Assoc l
+      when List.sort_uniq compare (List.map fst l) = [ "expected"; "names" ] -> (
+        match E.parse_expected (G7b_py.item body "expected") with
+        | Error m -> Error (bad_request m)
+        | Ok expected ->
+            if G7b_py.eq (G7b_py.item body "names") (`List [ G7b_py.item expected "name" ]) then Ok expected
+            else Error (bad_request "names: exactly [expected.name]"))
+    | _ -> Error (bad_request "a guarded restore is exactly {names: [name], expected: {...}}")
+
+  let precheck_exact st name entry running =
+    let agent = entry.%{"agent"} in
+    let sid = if G7b_py.truthy agent then agent.%{"session_id"} else `Null in
+    if G7b_py.truthy agent && not (G7b_py.truthy sid) then
+      Ok
+        (Some
+           (result "not-resumable" "not-started"
+              "An agent without a conversation id is not restored as a plain shell by a guarded restore" []))
+    else
+      let* refused =
+        if G7b_py.truthy sid
+           && (G7b_py.truthy (get entry "account_context_revision") || G7b_py.truthy (get entry "default_context_revision"))
+        then
+          match E.verified_restore_context entry with
+          | Ok _ -> Ok None
+          | Error (Http ({ status = Bad_request | Conflict | Forbidden | Service_unavailable; _ } as h)) ->
+              Ok (Some (result "launch-refused" "not-started" (text_of h) [ ("status", `Int (code h.status)) ]))
+          | Error e -> Error e
+        else Ok None
+      in
+      match refused with
+      | Some r -> Ok (Some r)
+      | None ->
+          let sid_s = G7b_py.to_str sid in
+          if G7b_py.truthy sid
+             && (List.mem sid_s running || List.mem sid_s (recent_conversations st)
+                || List.mem sid_s (E.resuming_conversations ()))
+          then
+            Ok
+              (Some (result "conversation-running" "not-started" "This conversation is already running: nothing was restarted" []))
+          else if offer_held st name entry.%{"created"} then
+            Ok (Some (result "target-occupied" "not-started" G7b_launch.name_taken []))
+          else
+            let* listed = E.list () in
+            if List.exists (fun s -> G7b_py.eq (get s "name") (`String name)) listed then
+              Ok (Some (result "target-occupied" "not-started" G7b_launch.name_taken []))
+            else Ok None
+
+  let create_exact name entry (intent : Intent.t) =
+    let agent = entry.%{"agent"} in
+    let resumable = G7b_py.truthy agent && G7b_py.truthy agent.%{"session_id"} in
+    let attempt =
+      let* context = if resumable then E.verified_restore_context entry else Ok None in
+      let* command =
+        if resumable then Result.map (fun argv -> Some (G7b_py.shlex_join argv)) (E.resume_argv agent context)
+        else Ok None
+      in
+      let kind = if resumable then Some (agent_type agent) else None in
+      E.new_session
+        {
+          (G7b_launch.start ~base:name ~cwd:(G7b_py.to_str entry.%{"cwd"})) with
+          command;
+          agent = kind;
+          known_agent = kind;
+          keep = 48;
+          exact = true;
+          nonce = Some intent.nonce;
+          conversation =
+            (if resumable then Some (agent_type agent, G7b_py.to_str agent.%{"session_id"}, "launch:restore") else None);
+          account = (if resumable then str_opt (get entry "account") else None);
+          default_context_revision = (if resumable then str_opt (get entry "default_context_revision") else None);
+          account_revision = account_revision entry ~context ~resumable;
+        }
+    in
+    match attempt with
+    | Ok _ -> Ok None
+    | Error (Http { cls = Creation_uncertain; _ } as e) -> Error e
+    | Error (Http ({ status = Bad_request | Conflict | Forbidden | Service_unavailable; _ } as h)) ->
+        let text = text_of h in
+        if text = G7b_launch.name_taken then Ok (Some (result "target-occupied" "not-started" text []))
+        else Ok (Some (result "launch-refused" "not-started" text [ ("status", `Int (code h.status)) ]))
+    | Error e -> Error e
+
+  let withdraw_intent name entry =
+    match E.clear_restoring name entry.%{"created"} with
+    | Ok () -> Ok ()
+    | Error (Os_error _) ->
+        E.log "restore: intent kept";
+        Ok ()
+    | Error e -> Error e
+
+  let start_exact st name entry running =
+    let* refusal = precheck_exact st name entry running in
+    match refusal with
+    | Some r -> Ok (Error r)
+    | None -> (
+        let nonce = E.new_nonce () in
+        match E.begin_restoring name entry.%{"created"} nonce with
+        | Error (Os_error _) ->
+            E.log "restore: intent not recorded";
+            let* () = withdraw_intent name entry in
+            Ok
+              (Error
+                 (result "not-restored" "not-started"
+                    "Nothing was created (the restore intent could not be recorded): repeat the same request; if it \
+                     answers restore-interrupted, discard the offer"
+                    []))
+        | Error e -> Error e
+        | Ok () -> (
+            let intent = { Intent.nonce; created = None } in
+            let agent = entry.%{"agent"} in
+            let conversation =
+              if G7b_py.truthy agent && G7b_py.truthy agent.%{"session_id"} then [ G7b_py.to_str agent.%{"session_id"} ]
+              else []
+            in
+            match guard (fun () -> create_exact name entry intent) with
+            | Error Cancelled ->
+                remember_conversations st conversation;
+                Error Cancelled
+            | Error _ ->
+                E.log "restore: creation not confirmed";
+                remember_conversations st conversation;
+                Ok
+                  (Error
+                     (result "host-error" "uncertain"
+                        "ptyhost did not confirm the creation; the session may still appear: repeat the same request" []))
+            | Ok (Some refusal) ->
+                let* () = withdraw_intent name entry in
+                Ok (Error refusal)
+            | Ok None ->
+                remember_conversations st conversation;
+                Ok (Ok intent)))
+
+  let session_of listed name (intent : Intent.t) =
+    match List.find_opt (fun s -> G7b_py.eq (get s "name") (`String name)) listed with
+    | None -> None
+    | Some live ->
+        if not (G7b_py.eq (get (G7b_py.meta live) "nonce") (`String intent.nonce)) then None
+        else (
+          match intent.created with
+          | Some c when not (G7b_py.eq (get live "created") c) -> None
+          | Some _ | None -> Some live)
+
+  let finish_exact name entry created listed nonce =
+    let* () = E.board_transfer name entry.%{"created"} name created in
+    E.purge_board name;
+    let* mail_warning = transfer_mail ~expected_nonce:nonce entry name listed in
+    match mail_warning with
+    | Some w -> Error (Crash w)
+    | None ->
+        let* () = E.drop_lost [ name ] ~required:true in
+        let* restored = organisation_caught (restore_organisation name entry.%{"org"}) in
+        if not restored then E.log "restore: organisation not restored";
+        Ok ()
+
+  let complete_exact name entry marked =
+    let agent = entry.%{"agent"} in
+    let host_error () =
+      Ok (result "host-error" "uncertain" "ptyhost did not answer; the session may exist: repeat the same request" [])
+    in
+    let found =
+      match E.list () with
+      | Error Cancelled -> Error Cancelled
+      | Error _ -> Ok `Host_error
+      | Ok listed -> (
+          try
+            match List.find_opt (fun s -> G7b_py.eq (get s "name") (`String name)) listed with
+            | None -> Ok `Interrupted
+            | Some _ -> (
+                match marked with
+                | `Malformed -> Ok `Host_error
+                | `Intent intent -> (
+                    match session_of listed name intent with
+                    | None -> Ok `Interrupted
+                    | Some live -> Ok (`Live (live, listed, intent))))
+          with G7b_py.Crash _ -> Ok `Host_error)
+    in
+    match found with
+    | Error e -> Error e
+    | Ok `Host_error -> host_error ()
+    | Ok `Interrupted ->
+        Ok
+          (result "restore-interrupted" "uncertain"
+             "No session of this offer is running (it ended, was never created, or the host does not show it yet): \
+              discard the offer, or repeat the request"
+             [])
+    | Ok (`Live (live, listed, (intent : Intent.t))) -> (
+        (
+            let created = get live "created" in
+            let finished =
+              guard @@ fun () ->
+              let* () =
+                match intent.created with
+                | Some _ -> Ok ()
+                | None -> (
+                    match E.bind_restoring name entry.%{"created"} intent.nonce created with
+                    | Ok () -> Ok ()
+                    | Error (Os_error _) ->
+                        E.log "restore: birth date not recorded";
+                        Ok ()
+                    | Error e -> Error e)
+              in
+              finish_exact name entry created listed intent.nonce
+            in
+            match finished with
+            | Error Cancelled -> Error Cancelled
+            | Error _ ->
+                Ok
+                  (result "completion-failed" "created" "The session exists; repeat the same request to complete"
+                     [ ("id", `String name); ("created", created) ])
+            | Ok () ->
+                Ok
+                  (`Assoc
+                    [
+                      ("ok", `Bool true); ("id", `String name); ("created", created);
+                      ("resumed", `Bool (G7b_py.truthy agent)); ("guarded", `Bool true);
+                      ("previous", `Assoc [ ("name", `String name); ("created", entry.%{"created"}) ]);
+                    ])))
+
+  let exact_identity entry expected =
+    let marked = match G7b_py.get entry "restoring" with Some `Null | None -> false | Some _ -> true in
+    let* resolved, reason = if marked then E.restore_identity entry else E.restore_identity_on_disk entry in
+    guard @@ fun () ->
+    let agent = resolved.%{"agent"} in
+    let resume_id = expected.%{"resume_id"} in
+    match reason with
+    | Some (("contested" | "not found") as r) when G7b_py.truthy agent && G7b_py.truthy resume_id ->
+        let why = List.hd (String.split_on_char ':' (fst (List.assoc r not_relaunched))) in
+        Ok (resolved, Some (result "not-resumable" "not-started" (why ^ ": a guarded restore does not start a plain shell") []))
+    | Some _ | None ->
+        let sid = if G7b_py.truthy agent then agent.%{"session_id"} else `Null in
+        if not (G7b_py.eq sid resume_id) then
+          Ok
+            ( resolved,
+              Some
+                (result "expected-mismatch" "not-started" "The offer is not the expected one"
+                   [ ("mismatched", `List [ `String "resume_id" ]) ]) )
+        else Ok (resolved, None)
+
+  let intent_of_marker marker =
+    match if G7b_py.is_dict marker then get marker "nonce" else `Null with
+    | `String nonce ->
+        Some { Intent.nonce; created = (match G7b_py.get marker "created" with Some c -> Some c | None -> None) }
+    | _ -> None
+
+  let restore_exact st expected =
+    guard @@ fun () ->
+    let name = G7b_py.to_str expected.%{"name"} in
+    let* data = E.sessions () in
+    let* running = running_conversations data in
+    let* entry = E.lost_entry name in
+    match entry with
+    | None -> Ok (result "not-found" "not-started" "Not found, already restored or folder gone" [])
+    | Some entry -> (
+        let* mismatch = E.offer_mismatch entry expected in
+        let differs = List.filter (fun k -> k <> "resume_id") mismatch in
+        if differs <> [] then
+          Ok
+            (result "expected-mismatch" "not-started" "The offer is not the expected one"
+               [ ("mismatched", `List (List.map (fun k -> `String k) differs)) ])
+        else
+          let* entry, refusal = exact_identity entry expected in
+          match refusal with
+          | Some r -> Ok r
+          | None -> (
+              let marker = G7b_py.get_or_null entry "restoring" in
+              if marker = `Null && E.unavailable_pi_profile_offer entry then
+                Ok (result "launch-refused" "not-started" pi_profile_unavailable [ ("status", `Int 409) ])
+              else
+                let* marked =
+                  if marker = `Null then Result.map (Result.map (fun i -> `Intent i)) (start_exact st name entry running)
+                  else
+                    match intent_of_marker marker with
+                    | Some i -> Ok (Ok (`Intent i))
+                    | None -> Ok (Ok `Malformed)
+                in
+                match marked with Error r -> Ok r | Ok marked -> complete_exact name entry marked))
+
+  (* ---- the routes ---- *)
+
+  let restore st ~body =
+    let* body = G7b_body.json_object body in
+    let* () = E.declared_accounts () in
+    if G7b_py.get body "expected" <> None then
+      let* expected = expected_body body in
+      let* r = restore_exact st expected in
+      Ok (G7b_body.json (`Assoc [ ("results", `Assoc [ (G7b_py.to_str (G7b_py.item expected "name"), r) ]) ]))
+    else
+      let* names = names_of body in
+      let* data = E.sessions () in
+      let* running = running_conversations data in
+      let running = ref (running @ recent_conversations st @ E.resuming_conversations ()) in
+      let before = !running in
+      let* names = E.by_rank names in
+      let results = ref [] in
+      let outcome =
+        List.fold_left
+          (fun acc name ->
+            let* () = acc in
+            let* r = restore_one st running name in
+            results := List.remove_assoc name !results @ [ (name, r) ];
+            Ok ())
+          (Ok ()) names
+      in
+      remember_conversations st (List.sort_uniq compare (List.filter (fun s -> not (List.mem s before)) !running));
+      let* () = outcome in
+      Ok (G7b_body.json (`Assoc [ ("results", `Assoc !results) ]))
+
+  let discard ~body =
+    let* body = G7b_body.json_object body in
+    let* names = names_of body in
+    let* entries =
+      List.fold_left
+        (fun acc name ->
+          let* l = acc in
+          let* e = E.lost_entry name in
+          Ok (l @ [ e ]))
+        (Ok []) names
+    in
+    let* () = E.drop_lost names ~required:false in
+    let* () =
+      List.fold_left
+        (fun acc entry ->
+          let* () = acc in
+          match entry with
+          | None -> Ok ()
+          | Some entry ->
+              guard @@ fun () ->
+              let name = G7b_py.to_str entry.%{"name"} in
+              let* () = E.board_remove name entry.%{"created"} in
+              E.purge_board name;
+              Ok ())
+        (Ok ()) entries
+    in
+    Ok (G7b_body.json (`Assoc [ ("ok", `Bool true) ]))
+end
