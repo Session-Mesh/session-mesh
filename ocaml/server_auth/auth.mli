@@ -109,7 +109,10 @@ module Admit (O : OWNER_AUTHORITY) : sig
     config ->
     O.t ->
     list_sessions:
-      (unit -> (Session_token.Listed_session.t list, [ `Unavailable ]) result) ->
+      (unit ->
+      ( Session_token.Listed_session.t list,
+        [ `Unavailable | `Refused of string | `Failed ] )
+      result) ->
     Request_view.t ->
     (admitted, Refusal.t) result
   (** [auth_mw], in its order:
@@ -118,7 +121,10 @@ module Admit (O : OWNER_AUTHORITY) : sig
       + an [Authorization] value starting with [MeshSession ]: judged by the
         token alone. Refused 401 unless the route (HEAD read as GET) is in
         {!session_token_routes}, the MAC verifies and [list_sessions] shows the
-        session alive. When the list cannot be read: 503;
+        session alive. When the list cannot be read: 503; when the PTY host
+        refuses it with a text ([`Refused]): 400 with that text, as
+        [server.host] raises; when the reply makes [sessionauth] raise
+        ([`Failed]): 500;
       + a route in {!session_token_only_routes}: 401, whatever else the request
         carries;
       + [O.prove]; without an owner: 401 for a path starting with [/api] or
