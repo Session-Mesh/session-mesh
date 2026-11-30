@@ -477,8 +477,9 @@ describe('respawn identity claims', () => {
 // answers for a launch of the same conversation in another session between that stop and the start that follows (a
 // History resume): the OCaml restart carries the registry holder to the new `created` (Respawn_snapshot.Holder_carry),
 // the deliberate divergence; test_lifecycle.ml checks that without the carry it answers as Python, and with it `held`
-// wherever Python answers `active` to a launch of the carried conversation, Python's answer otherwise (a host list
-// read before the stop included).
+// to a launch of the carried conversation whose host list names the session at its new `created` (with or without the
+// nonce, whether the entry knew its `created` or its nonce alone), Python's answer otherwise (a host list read before
+// the stop included).
 const WINDOW_PROBE = `
 import respawn
 respawn.FILE = __import__("pathlib").Path(SCRATCH) / "conf" / "sessions-snapshot.json"

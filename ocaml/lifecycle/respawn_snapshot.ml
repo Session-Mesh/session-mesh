@@ -801,9 +801,51 @@ let listed_since (registry : I.registry) listed ~read_at =
 let incarnation name created nonce =
   I.incarnation_of_json (`Assoc [ ("name", name); ("created", created); ("nonce", nonce) ])
 
-let record_change ~mesh ~nonces ~seen ~after ~now ~read_at =
+module Holder_carry = struct
+  type t = { added : I.entry }
+
+  (* The new incarnation known by its created alone: every host list read
+     after the stop names it so, with or without the nonce, and it is never
+     one incarnation with an entry keyed by the nonce alone (which would make
+     the two one entry). *)
+  let carry (registry : I.registry) ~(stopped : I.incarnation) ~created ~now =
+    match stopped.created with
+    | None -> (registry, None)
+    | Some _ -> (
+        let next = { I.name = stopped.name; created = Some created; nonce = None } in
+        let holds (e : I.entry) =
+          e.state = I.Active && Option.is_some e.id && I.same_incarnation e.session stopped
+        in
+        match List.find_opt holds registry.entries with
+        | None -> (registry, None)
+        | Some _ when List.exists (fun (e : I.entry) -> I.same_incarnation e.session next) registry.entries ->
+            (* an entry already names the new created *)
+            (registry, None)
+        | Some before ->
+            let session =
+              match before.session.created with
+              | Some _ -> { before.session with created = Some created }
+              | None -> next
+            in
+            let added = { before with session; observed_at = now } in
+            let entries = List.concat_map (fun e -> if e == before then [ e; added ] else [ e ]) registry.entries in
+            ({ registry with entries }, Some { added }))
+
+  let kept t = t.added.session
+
+  let release (registry : I.registry) t =
+    if List.exists (fun e -> e = t.added) registry.entries then
+      { registry with entries = List.filter (fun e -> e <> t.added) registry.entries }
+    else registry
+end
+
+let record_change ~carried ~mesh ~nonces ~seen ~after ~now ~read_at =
   let listed = List.filter_map (fun ((n, c) as k) -> incarnation n c (nonce_for nonces k)) seen in
-  let keep = listed @ List.filter_map (fun e -> incarnation (str e.name) e.created `Null) after.lost in
+  let keep =
+    listed
+    @ List.filter_map (fun e -> incarnation (str e.name) e.created `Null) after.lost
+    @ List.map Holder_carry.kept carried
+  in
   let claims = listing_claims mesh ~nonces in
   let change registry =
     let compared = listed_since registry (Some listed) ~read_at:(Some read_at) in
@@ -872,32 +914,6 @@ let claim_change c ~live ~listed ~read_at ~fill_only ~now =
                   in
                   ({ merged with entries }, false))
 
-module Holder_carry = struct
-  type t = { added : I.entry }
-
-  let carry (registry : I.registry) ~(stopped : I.incarnation) ~created ~now =
-    match stopped.created with
-    | None -> (registry, None)
-    | Some _ -> (
-        let next = { stopped with created = Some created } in
-        let holds (e : I.entry) =
-          e.state = I.Active && Option.is_some e.id && I.same_incarnation e.session stopped
-        in
-        match List.find_opt holds registry.entries with
-        | None -> (registry, None)
-        | Some _ when List.exists (fun (e : I.entry) -> I.same_incarnation e.session next) registry.entries ->
-            (* an entry already names the new incarnation (one keyed by the nonce alone) *)
-            (registry, None)
-        | Some before ->
-            let added = { before with session = { before.session with created = Some created }; observed_at = now } in
-            let entries = List.concat_map (fun e -> if e == before then [ e; added ] else [ e ]) registry.entries in
-            ({ registry with entries }, Some { added }))
-
-  let release (registry : I.registry) t =
-    if List.exists (fun e -> e = t.added) registry.entries then
-      { registry with entries = List.filter (fun e -> e <> t.added) registry.entries }
-    else registry
-end
 
 let claim_outcome c ~held (registry : I.registry) =
   if held then Some `Held

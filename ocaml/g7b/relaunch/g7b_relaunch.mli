@@ -194,6 +194,15 @@ module type ENV = sig
       it, once the start is known not to have happened. A failure is
       logged. *)
 
+  val keep_hold : hold -> unit
+  (** The restart ended with its start acknowledged or left uncertain: the
+      carried entry stays in the registry, and stops being outstanding.
+      Until [release_hold] or [keep_hold], the wiring passes the carry to
+      [Respawn_snapshot.record_change] ([~carried]), so that a host list
+      read before the stop and recorded more than [Mesh_identity.grace]
+      after the carry does not prune the carried entry (runtime only: the
+      wiring keeps the outstanding carries). *)
+
   (** {2 Native switch} *)
 
   val context_json : context -> json
@@ -321,8 +330,8 @@ module Make (E : ENV) : sig
       [start_if] sent whose reply was lost, keeps the carried holder. *)
 
   val settle : Held_across_stop.t -> unit
-  (** The end of the restart that made the stop: when no start was
-      acknowledged or left uncertain, [E.release_hold] (once).
+  (** The end of the restart that made the stop, once: [E.keep_hold] when a
+      start was acknowledged or left uncertain, [E.release_hold] otherwise.
       [relaunch_in_place] settles itself; a caller of [stop_agent] alone
       settles. *)
 

@@ -115,6 +115,8 @@ module Env = struct
     hold_event "release";
     release ()
 
+  let keep_hold _ = hold_event "keep"
+
   (* native switch *)
   let context_json c = c
 

@@ -17,6 +17,7 @@ module Held_across_stop = struct
   type t = {
     stopped : Stopped.t;
     release : unit -> unit;
+    keep : unit -> unit;
     mutable started : bool;  (** A start acknowledged. *)
     mutable start_uncertain : bool;  (** A start sent whose outcome is unknown. *)
     mutable settled : bool;
@@ -131,6 +132,7 @@ module type ENV = sig
 
   val hold_across_stop : source:json -> created:json -> hold G7b_error.r
   val release_hold : hold -> unit
+  val keep_hold : hold -> unit
 
   (** {2 Native switch} *)
 
@@ -491,6 +493,7 @@ module Make (E : ENV) = struct
                 {
                   Held_across_stop.stopped = { Stopped.created };
                   release = (fun () -> E.release_hold hold);
+                  keep = (fun () -> E.keep_hold hold);
                   started = false;
                   start_uncertain = false;
                   settled = false;
@@ -588,9 +591,9 @@ module Make (E : ENV) = struct
     if G7b_py.ok_true started then Ok () else Error (not_started_again (str_field source "name"))
 
   let settle (held : Held_across_stop.t) =
-    if not (held.started || held.start_uncertain || held.settled) then (
+    if not held.settled then (
       held.settled <- true;
-      held.release ())
+      if held.started || held.start_uncertain then held.keep () else held.release ())
 
   (* The rest of a restart once its stop was acknowledged: the hold is
      settled however it ends. *)

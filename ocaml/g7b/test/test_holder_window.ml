@@ -33,15 +33,26 @@ let old_created = 100.5
 let new_created = 200.5
 let registry = ref I.empty
 let carry_enabled = ref true
-let now = 1_000.
+let wall = ref 1_000.
+let now () = !wall
+
+(* The carry of the restart in progress, until it is settled: what the
+   wiring passes to [Respawn_snapshot.record_change] ([~carried]). *)
+let outstanding : RS.Holder_carry.t list ref = ref []
+
+(* [w]'s entry is bound to its created ([initial_created], as a listing
+   leaves it) or keyed by its nonce alone (a launch claim no listing has
+   bound yet). *)
+let nonce_only = ref false
 
 let float_of = function `Int i -> float_of_int i | `Float f -> f | _ -> nan
 
-(* w's entry as a launch claim then a listing leave it: bound to its created. *)
+(* w's entry as a launch claim then a listing leave it: bound to its created,
+   or (nonce_only) as the launch claim alone leaves it. *)
 let initial () =
   let claim =
     {
-      I.Claim.session = { name = "w"; created = Some old_created; nonce = Some nonce };
+      I.Claim.session = { name = "w"; created = (if !nonce_only then None else Some old_created); nonce = Some nonce };
       agent = "claude";
       id = uuid;
       source = I.Chosen;
@@ -50,7 +61,7 @@ let initial () =
       holds_open = false;
     }
   in
-  I.merge ~formats:RS.formats I.empty claim ~now:(now -. 500.)
+  I.merge ~formats:RS.formats I.empty claim ~now:500.
 
 module Relaunch_env = struct
   include Relaunch_vectors.Env
@@ -66,11 +77,21 @@ module Relaunch_env = struct
           nonce = (match field (field source "meta") "nonce" with `String s -> Some s | _ -> None);
         }
       in
-      let after, carried = RS.Holder_carry.carry !registry ~stopped ~created:(float_of created) ~now in
+      let after, carried = RS.Holder_carry.carry !registry ~stopped ~created:(float_of created) ~now:(now ()) in
       registry := after;
+      outstanding := Option.to_list carried;
       Ok
         (fun () ->
           match carried with Some c -> registry := RS.Holder_carry.release !registry c | None -> ())
+
+  let release_hold release =
+    hold_event "release";
+    outstanding := [];
+    release ()
+
+  let keep_hold _ =
+    hold_event "keep";
+    outstanding := []
 end
 
 module Session_env = struct
@@ -81,7 +102,7 @@ module Session_env = struct
     record [ `String "claim_identity"; session; `String agent; `String sid; `String evidence; `List live ];
     let input = { RS.c_session = session; c_agent = agent; c_id = sid; c_source = "chosen"; c_evidence = evidence } in
     let live = List.filter_map I.incarnation_of_json live in
-    match RS.claim_change input ~live:(Some live) ~listed:(Some live) ~read_at:None ~fill_only:false ~now with
+    match RS.claim_change input ~live:(Some live) ~listed:(Some live) ~read_at:None ~fill_only:false ~now:(now ()) with
     | None -> Ok G7b_session.Other
     | Some change -> (
         let after, held = change !registry in
@@ -101,6 +122,7 @@ module S = G7b_session.Make (Session_env)
 
 let source = `Assoc [ ("name", `String "w"); ("created", `Float old_created); ("pid", `Int 4242); ("meta", `Assoc [ ("nonce", `String nonce) ]) ]
 let w_after_stop = `Assoc [ ("name", `String "w"); ("created", `Float new_created); ("pid", `Int 4242); ("meta", `Assoc [ ("nonce", `String nonce) ]) ]
+let w_after_stop_no_nonce = `Assoc [ ("name", `String "w"); ("created", `Float new_created); ("pid", `Int 4242); ("meta", `Assoc []) ]
 let reply r = `Assoc [ ("reply", r) ]
 let ok = reply (`Assoc [ ("ok", `Bool true) ])
 
@@ -130,18 +152,40 @@ type outcome = {
 let w_before_stop = source
 let new_reply = ok
 
+(* A host list read just before the stop (it lists [w] at its old created)
+   and recorded [Mesh_identity.grace] and more after the carry, with the
+   outstanding carries ([exempt]) or none. *)
+let stale_record ~exempt =
+  wall := !wall +. I.grace +. 1.;
+  let w = (`String "w", `Float old_created) in
+  let _, change =
+    RS.record_change
+      ~carried:(if exempt then !outstanding else [])
+      ~mesh:[] ~nonces:[ (w, nonce) ] ~seen:[ w ] ~after:(RS.load `Missing) ~now:(now ())
+      ~read_at:(now () -. I.grace -. 2.)
+  in
+  registry := change !registry
+
 (* The stop, a History resume in the window (its host list read before or
    after the stop), the start ([start_reply]: acknowledged, refused, or
    lost), then another History resume once the restart ended. The host
-   answers each step from its own script. *)
-let window ~carry ~listed ~start_reply =
+   answers each step from its own script. [stale]: a stale host list
+   recorded between the stop and the resume. *)
+let window ?stale ?(initial_nonce_only = false) ~carry ~listed ~start_reply () =
   carry_enabled := carry;
+  wall := 1_000.;
+  outstanding := [];
+  nonce_only := initial_nonce_only;
   registry := initial ();
   reset (`Assoc [ ("stubs", `Assoc [ ("new_nonce", `List [ `Assoc [ ("ok", `String (String.make 32 'b')) ]; `Assoc [ ("ok", `String (String.make 32 'c')) ] ]) ]) ]);
   host_script := [ reply (`Assoc [ ("ok", `Bool true); ("created", `Float new_created) ]) ];
   let held =
     match R.stop_agent ~source ~known_agent:"claude" () with Ok h -> h | Error _ -> failwith "stop refused"
   in
+  (* the registry file with the carried entry reads back as written *)
+  let text = Yojson.Safe.to_string (I.to_json !registry) in
+  if fst (I.of_json ~formats:RS.formats (Yojson.Safe.from_string text)) <> !registry then failwith "carried registry does not read back";
+  Option.iter (fun exempt -> stale_record ~exempt) stale;
   let resume () =
     host_script := [ reply (`List [ listed ]); reply (`List [ listed ]); new_reply ];
     history_resume ()
@@ -179,12 +223,12 @@ let lost = `Assoc [ ("fail", `String "unreachable") ]
 
 let () =
   (* Python's semantics: the window is open. *)
-  let py = window ~carry:false ~listed:w_after_stop ~start_reply:acknowledged in
+  let py = window ~carry:false ~listed:w_after_stop ~start_reply:acknowledged () in
   show py;
   check "without the carry, the resume is started (respawn.claim_identity answers active)"
     (py.claim = Ok "proj-claude" && news py.ops >= 1 && List.mem (`String "start_if") py.ops);
   (* The holder carried across the stop: the resume is refused, nothing new is sent. *)
-  let held = window ~carry:true ~listed:w_after_stop ~start_reply:acknowledged in
+  let held = window ~carry:true ~listed:w_after_stop ~start_reply:acknowledged () in
   check "with the carry, the resume is refused as running" (held.claim = running);
   check "with the carry, no new session is sent in the window" (news held.ops = 0);
   check "with the carry, the restart's start is sent" (List.mem (`String "start_if") held.ops);
@@ -194,20 +238,42 @@ let () =
        held.holder_after);
   check "after an acknowledged start, the conversation stays held" (held.after = running);
   (* A host list read before the stop: held as in Python. *)
-  let early = window ~carry:true ~listed:w_before_stop ~start_reply:acknowledged in
+  let early = window ~carry:true ~listed:w_before_stop ~start_reply:acknowledged () in
   check "a host list read before the stop: the resume is refused" (early.claim = running);
-  let early_py = window ~carry:false ~listed:w_before_stop ~start_reply:acknowledged in
+  let early_py = window ~carry:false ~listed:w_before_stop ~start_reply:acknowledged () in
   check "a host list read before the stop: Python refuses it too" (early_py.claim = running);
   (* A start refused by the host: the registry is Python's again. *)
-  let no = window ~carry:true ~listed:w_after_stop ~start_reply:refused in
+  let no = window ~carry:true ~listed:w_after_stop ~start_reply:refused () in
   check "with the carry, the resume is refused while the start is pending" (no.claim = running);
   check "a refused start removes the carried entry" (no.holder_after = (initial ()).entries);
-  let no_py = window ~carry:false ~listed:w_after_stop ~start_reply:refused in
+  let no_py = window ~carry:false ~listed:w_after_stop ~start_reply:refused () in
   check "after a refused start, a resume is answered as Python" ((no.after = Ok "proj-claude") = (no_py.after = Ok "proj-claude"));
   (* A start whose reply was lost: the agent may run, the conversation stays held. *)
-  let unknown = window ~carry:true ~listed:w_after_stop ~start_reply:lost in
+  let unknown = window ~carry:true ~listed:w_after_stop ~start_reply:lost () in
   check "a lost start reply keeps the carried entry" (unknown.holder_after <> (initial ()).entries);
   check "after a lost start reply, the resume is refused" (unknown.after = running);
+  (* An entry keyed by the nonce alone, and a host list that does not give
+     [w]'s nonce: the copy keyed by the new created holds it. *)
+  let bare_py = window ~initial_nonce_only:true ~carry:false ~listed:w_after_stop_no_nonce ~start_reply:acknowledged () in
+  check "a nonce-only entry, a list without the nonce: Python starts the resume" (bare_py.claim = Ok "proj-claude");
+  let bare = window ~initial_nonce_only:true ~carry:true ~listed:w_after_stop_no_nonce ~start_reply:acknowledged () in
+  check "a nonce-only entry, a list without the nonce: the resume is refused" (bare.claim = running);
+  check "a nonce-only entry, a list without the nonce: held after the start" (bare.after = running);
+  let bare_nonce = window ~initial_nonce_only:true ~carry:true ~listed:w_after_stop ~start_reply:acknowledged () in
+  check "a nonce-only entry, a list with the nonce: the resume is refused" (bare_nonce.claim = running);
+  let bare_no = window ~initial_nonce_only:true ~carry:true ~listed:w_after_stop_no_nonce ~start_reply:refused () in
+  check "a nonce-only entry, a refused start: the registry is Python's" (bare_no.holder_after = (initial ()).entries);
+  (* A host list read before the stop, recorded a grace after the carry:
+     without the exemption the carried entry is pruned and the resume
+     starts; the outstanding carry keeps it. *)
+  let pruned = window ~stale:false ~carry:true ~listed:w_after_stop ~start_reply:acknowledged () in
+  check "a stale list recorded a grace later, not exempt: the carried entry is pruned" (pruned.claim = Ok "proj-claude");
+  let kept = window ~stale:true ~carry:true ~listed:w_after_stop ~start_reply:acknowledged () in
+  check "a stale list recorded a grace later: the resume is refused" (kept.claim = running);
+  check "a stale list recorded a grace later: held after the start" (kept.after = running);
+  let kept_no = window ~stale:true ~carry:true ~listed:w_after_stop ~start_reply:refused () in
+  check "a stale list, a refused start: the registry is Python's" (kept_no.holder_after = (initial ()).entries);
+  check "a settled restart leaves no outstanding carry" (!outstanding = []);
   check "hold events are consistent" (hold_violations () = []);
   Printf.printf "holder window: %d checks failed\n" !failures;
   if !failures > 0 then exit 1

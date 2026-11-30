@@ -267,7 +267,49 @@ val migrated_identities : state -> now:float -> Mesh_identity.registry
 val listed_since :
   Mesh_identity.registry -> Mesh_identity.incarnation list option -> read_at:float option -> Mesh_identity.incarnation list option
 
+(** The holder carried across an in-place stop. Deliberate divergence from
+    respawn.py: [stop_agent_if] gives the session a new [created] and keeps
+    its nonce, so in Python the entry bound to the old [created] stops
+    matching the listed incarnation and no longer holds its conversation for
+    a launch ({!claim_change} answers [`Active] instead of [`Held]) until the
+    agent is started again. The OCaml restart adds a copy of that entry
+    bound to the new [created] as soon as the stop is acknowledged, and
+    keeps the entry of the old [created] as Python does: a launch claim
+    finds the holder whether its host list was read before or after the
+    stop. The copy is removed when the start is known not to have happened.
+
+    Pre: [stopped] is the incarnation the stop was sent for, with its
+    [created]; [created] is the one the host answered.
+    Post: at most one entry added, right after the active entry holding an
+    id of [stopped]: the same entry naming [created] (and its nonce when it
+    knows its [created]; an entry keyed by the nonce alone gives a copy keyed
+    by [created] alone, which every host list read after the stop matches,
+    with or without the nonce), stamped [observed_at = now] (it counts as
+    written after the read of a listing read before the stop). No entry is
+    changed or removed: the old one is pruned by the listings as in Python.
+    Nothing is added, and [None] returned, for a contested entry, no entry,
+    or when an entry already names [created]. Until the old entry is pruned,
+    two entries of two incarnations of one session hold the id. While the
+    restart is outstanding, {!record_change} [~carried] keeps the entry added
+    whatever the host list recorded. *)
+module Holder_carry : sig
+  type t
+  (** The entry added. *)
+
+  val carry :
+    Mesh_identity.registry -> stopped:Mesh_identity.incarnation -> created:float -> now:float -> Mesh_identity.registry * t option
+
+  val kept : t -> Mesh_identity.incarnation
+  (** The incarnation of the entry added. *)
+
+  val release : Mesh_identity.registry -> t -> Mesh_identity.registry
+  (** Without the entry added, when the registry still holds it unchanged;
+      otherwise (a claim or a listing changed it since) the registry as it
+      is. *)
+end
+
 val record_change :
+  carried:Holder_carry.t list ->
   mesh:json list ->
   nonces:((json * json) * string) list ->
   seen:(json * json) list ->
@@ -276,7 +318,12 @@ val record_change :
   read_at:float ->
   Mesh_identity.incarnation list * (Mesh_identity.registry -> Mesh_identity.registry)
 (** [_record_identities]: the listed incarnations (to remember for the hook
-    claims that follow) and the change to apply to the registry. *)
+    claims that follow) and the change to apply to the registry. [carried]
+    (none: as Python): the carries of the in-place restarts still
+    outstanding, whose entries the change keeps as if listed, so that a
+    host list read before a stop and recorded more than
+    {!Mesh_identity.grace} after its carry does not drop the holder before
+    the start. *)
 
 type claim_input = {
   c_session : json;  (** {name, created, nonce} *)
@@ -300,41 +347,6 @@ val claim_change :
 
 val claim_outcome :
   claim_input -> held:bool -> Mesh_identity.registry -> [ `Held | `Active | `Contested ] option
-
-(** The holder carried across an in-place stop. Deliberate divergence from
-    respawn.py: [stop_agent_if] gives the session a new [created] and keeps
-    its nonce, so in Python the entry bound to the old [created] stops
-    matching the listed incarnation and no longer holds its conversation for
-    a launch ({!claim_change} answers [`Active] instead of [`Held]) until the
-    agent is started again. The OCaml restart adds a copy of that entry
-    bound to the new [created] as soon as the stop is acknowledged, and
-    keeps the entry of the old [created] as Python does: a launch claim
-    finds the holder whether its host list was read before or after the
-    stop. The copy is removed when the start is known not to have happened.
-
-    Pre: [stopped] is the incarnation the stop was sent for, with its
-    [created]; [created] is the one the host answered.
-    Post: at most one entry added, right after the active entry holding an
-    id of [stopped]: the same entry naming [created], stamped
-    [observed_at = now] (a listing read before the stop keeps it for
-    {!Mesh_identity.grace} and counts it as written after its read). No
-    entry is changed or removed: the old one is pruned by the listings as in
-    Python. Nothing is added, and [None] returned, for a contested entry, no
-    entry, or when an entry already names the new incarnation (one keyed by
-    the nonce alone). Until the old entry is pruned, two entries of two
-    incarnations of one session hold the id. *)
-module Holder_carry : sig
-  type t
-  (** The entry added. *)
-
-  val carry :
-    Mesh_identity.registry -> stopped:Mesh_identity.incarnation -> created:float -> now:float -> Mesh_identity.registry * t option
-
-  val release : Mesh_identity.registry -> t -> Mesh_identity.registry
-  (** Without the entry added, when the registry still holds it unchanged;
-      otherwise (a claim or a listing changed it since) the registry as it
-      is. *)
-end
 
 (** The newest host list recorded, for the hook claims that follow. *)
 module Listed_memo : sig
