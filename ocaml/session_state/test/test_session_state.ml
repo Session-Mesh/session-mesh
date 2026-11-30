@@ -1,0 +1,260 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+open Mesh_session_state
+module Y = Yojson.Safe
+module E = Hook_event
+
+let load name = Y.from_file (Filename.concat "vectors" name)
+let member k = function `Assoc l -> ( try List.assoc k l with Not_found -> `Null) | _ -> `Null
+let list = function `List l -> l | _ -> failwith "list expected"
+let str = function `String s -> s | _ -> failwith "string expected"
+let num = function `Int n -> float_of_int n | `Float f -> f | `Intlit s -> float_of_string s | _ -> failwith "number expected"
+let opt_num = function `Null -> None | j -> Some (num j)
+let int = function `Int n -> n | _ -> failwith "int expected"
+
+let rec json_equal (a : Y.t) (b : Y.t) =
+  let number = function `Int n -> Some (float_of_int n) | `Float f -> Some f | `Intlit s -> float_of_string_opt s | _ -> None in
+  match (number a, number b) with
+  | Some x, Some y -> x = y || (Float.is_nan x && Float.is_nan y)
+  | _ -> (
+      match (a, b) with
+      | `Assoc x, `Assoc y ->
+          List.length x = List.length y
+          && List.for_all (fun (k, v) -> match List.assoc_opt k y with Some w -> json_equal v w | None -> false) x
+      | `List x, `List y -> List.length x = List.length y && List.for_all2 json_equal x y
+      | _ -> a = b)
+
+let check_json what e a =
+  if not (json_equal e a) then
+    Alcotest.failf "%s differs from Python:@.expected %s@.actual   %s" what (Y.to_string e) (Y.to_string a)
+
+let of_hex h = String.init (String.length h / 2) (fun i -> Char.chr (int_of_string ("0x" ^ String.sub h (2 * i) 2)))
+
+(* ------------------------------------------------------------- py_json *)
+
+let test_py_json () =
+  let v = load "py-json.json" in
+  List.iter2
+    (fun c e ->
+      let value = member "value" c in
+      let chk what expected actual = Alcotest.(check string) (what ^ " " ^ Y.to_string value) (str expected) actual in
+      chk "ascii" (member "ascii" e) (Py_json.dumps value);
+      chk "plain" (member "plain" e) (Py_json.dumps ~ensure_ascii:false value);
+      chk "sorted" (member "sorted" e) (Py_json.dumps ~sort_keys:true value);
+      chk "compact" (member "compact" e) (Py_json.dumps ~ensure_ascii:false ~compact:true value))
+    (list (member "cases" (member "input" v)))
+    (list (member "result" v))
+
+(* ---------------------------------------------------------- hook events *)
+
+let event_json (e : E.t) =
+  `Assoc
+    [ ("type", `String (E.kind_to_string e.kind)); ("at", `Float e.at); ("received", `Float e.received);
+      ("received_steady", `Float e.received_steady);
+      ("id", match e.id with Some s -> `String s | None -> `Null);
+      ("detail", match e.detail with Some l -> `Assoc l | None -> `Null) ]
+
+let outcome_json = function
+  | Ok j -> `Assoc [ ("ok", j) ]
+  | Error e -> `Assoc [ ("status", `Int (E.status e)); ("text", `String (E.message e)) ]
+
+let same_outcome what expected actual =
+  match (member "status" expected, member "status" actual) with
+  | `Int 413, `Int 413 -> ()
+  | _ -> check_json what expected actual
+
+let test_hook_event () =
+  let v = load "hook-event.json" in
+  let input = member "input" v and result = member "result" v in
+  List.iter2
+    (fun body expected ->
+      let text = match body with `String s -> s | h -> of_hex (str (member "hex" h)) in
+      same_outcome ("body " ^ String.escaped text) expected (outcome_json (E.decode_body text)))
+    (list (member "bodies" input)) (list (member "bodies" result));
+  let now = num (member "now" input) and steady = num (member "steady" input) in
+  List.iter2
+    (fun body expected ->
+      let actual = outcome_json (Result.map event_json (E.of_body ~now ~steady body)) in
+      same_outcome ("record " ^ Y.to_string body) expected actual)
+    (list (member "records" input)) (list (member "records" result))
+
+(* ---------------------------------------------------------- event state *)
+
+module S = Event_state
+
+let test_event_state () =
+  let v = load "event-state.json" in
+  List.iter2
+    (fun ops expected ->
+      let st = S.create () in
+      List.iter2
+        (fun op expected ->
+          let kind = str (member "op" op) in
+          let inc =
+            match member "inc" op with
+            | `List [ `String name; `String nonce ] -> Some (S.Incarnation.make ~name ~nonce)
+            | _ -> None
+          in
+          let inc () = Option.get inc in
+          let wall = num (member "wall" op) and mono = num (member "mono" op) in
+          let event () = E.of_body ~now:wall ~steady:mono (member "body" op) in
+          let actual : Y.t =
+            match kind with
+            | "token" -> `Bool (S.take_token st (inc ()) ~mono)
+            | "dup" -> `Bool (S.duplicate st (inc ()) (match member "id" op with `String s -> Some s | _ -> None))
+            | "foreign" -> (
+                match event () with
+                | Error _ -> `String "invalid"
+                | Ok e -> (
+                    let agent = match member "agent" op with `String s -> Some s | _ -> None in
+                    match S.foreign st (inc ()) e ~agent with Some r -> `String (S.foreign_reason r) | None -> `Null))
+            | "apply" -> (
+                match event () with
+                | Error _ -> `String "invalid"
+                | Ok e ->
+                    let pi_process =
+                      match member "pi" op with `List [ pid; started ] -> Some (int pid, num started) | _ -> None
+                    in
+                    `Bool (S.apply st (inc ()) e ~pi_process))
+            | "current" -> (
+                match S.current_type st (inc ()) with Some k -> `String (E.kind_to_string k) | None -> `Null)
+            | "idle" -> ( match S.idle_since st (inc ()) ~wall ~mono with Some f -> `Float f | None -> `Null)
+            | "idle_gen" -> ( match S.idle_generation st (inc ()) ~wall ~mono with Some g -> `Int g | None -> `Null)
+            | "still" ->
+                `Bool (S.still_idle st ~name:(str (member "name" op)) (match member "generation" op with `Int g -> Some g | _ -> None))
+            | "report" -> S.report st
+            | "expose" ->
+                `List
+                  (S.expose ~prune:(member "prune" op = `Bool true) st ~mesh:(list (member "mesh" op))
+                     ~raw:(list (member "raw" op)))
+            | k -> Alcotest.failf "op %s" k
+          in
+          check_json (kind ^ " " ^ Y.to_string op) expected actual)
+        ops (list expected))
+    (List.map list (list (member "scenarios" (member "input" v))))
+    (list (member "result" v))
+
+(* ------------------------------------------------------ reported state *)
+
+let test_reported () =
+  let v = load "reported-state.json" in
+  let input = member "input" v and result = member "result" v in
+  List.iter2
+    (fun raw expected ->
+      let actual = Reported_state.agy_quiet_seconds (match raw with `String s -> Some s | _ -> None) in
+      if actual <> num expected then Alcotest.failf "quiet %s: expected %g, got %g" (Y.to_string raw) (num expected) actual)
+    (list (member "quiet" input)) (list (member "quiet" result));
+  List.iter2
+    (fun case expected ->
+      let now = num (member "now" case) and agy_quiet = num (member "quiet" case) in
+      let first = Reported_state.apply_reported_state ~now ~agy_quiet (list (member "mesh" case)) in
+      check_json ("state " ^ Y.to_string case) (member "state" expected) (`List first);
+      check_json ("copilot " ^ Y.to_string case) (member "both" expected) (`List (Reported_state.apply_copilot_hooks first)))
+    (list (member "meshes" input)) (list (member "meshes" result))
+
+(* ------------------------------------------------------- sessions state *)
+
+module T = Sessions_state
+
+let test_sessions () =
+  let v = load "sessions-state.json" in
+  List.iter2
+    (fun scenario expected ->
+      let st = T.create ~now:(num (member "wall" scenario)) ~instance:"instance-token" in
+      List.iter2
+        (fun op expected ->
+          let wall = num (member "wall" op) and mono = num (member "mono" op) in
+          let kind = str (member "op" op) in
+          let top_of j = match j with `Assoc l -> l | _ -> [] in
+          let actual : Y.t =
+            match kind with
+            | "publish" ->
+                T.publish st ~now:wall (list (member "rows" op)) (top_of (member "top" op));
+                `Null
+            | "answer" ->
+                `String
+                  (T.answer st ~since:(match member "since" op with `Int n -> Some n | `Float f -> Some (int_of_float f) | _ -> None)
+                     ~now:wall ~mono ~client_version:"cv" ~restore_guard:"exact-v1")
+            | "live" -> `List (T.live st (list (member "rows" op)))
+            | "members" ->
+                let org = member "org" op in
+                let folders = member "folders" op in
+                let build new_ =
+                  ( List.map
+                      (fun s ->
+                        let name = str (member "name" s) in
+                        let base =
+                          [ ("id", `String name); ("name", `String name); ("kind", `String "mesh");
+                            ("created", member "created" s); ("pid", member "pid" s); ("cwd", member "cwd" s);
+                            ("cmd", `String ""); ("attached", member "attached" s); ("activity", member "activity" s);
+                            ("pty_capabilities", `List []); ("known_agent", `Null); ("notice", `Null);
+                            ("agent", `Null); ("ready", `Bool false) ]
+                        in
+                        `Assoc (base @ match member name org with `Assoc l -> l | _ -> []))
+                      new_,
+                    [ ("external", `List []); ("folders", folders); ("home", `String "/srv/user");
+                      ("restorable", `List []); ("management", `Assoc [ ("state", `String "pending") ]);
+                      ("ptyhost", `Bool true);
+                      ( "opens",
+                        `Assoc
+                          [ ( "opens",
+                              `List
+                                (List.map (fun n -> `String n)
+                                   (List.sort_uniq compare (List.map (fun s -> str (member "name" s)) (list (member "raw" op))))) ) ] ) ] )
+                in
+                T.members st ~now:wall
+                  { T.raw = list (member "raw" op); listed = member "listed" op = `Bool true; order = num (member "order" op) }
+                  ~build;
+                `Assoc
+                  [ ("host", `String (T.host_to_string (T.host st))); ("read_done", `Float (T.read_done st));
+                    ("names", `List (List.map (fun n -> `String n) (T.row_names st))) ]
+            | "begin" ->
+                T.begin_read st ~key:(str (member "key" op)) ~mono:(num (member "mono" op));
+                `Null
+            | "end" ->
+                T.end_read st ~key:(str (member "key" op));
+                `Null
+            | "extras" ->
+                let e = member "extras" op in
+                let g k = match e with `Assoc l -> List.assoc_opt k l | _ -> None in
+                T.set_extras st ?update:(g "update") ?session_requests:(g "sessionRequests")
+                  ?agent_mail_consent:(g "agentMailConsent") ();
+                `Null
+            | "round_host" ->
+                T.round_host st ~listed:(member "listed" op = `Bool true)
+                  ~identity:(match member "identity" op with `String s -> Some s | _ -> None);
+                `String (T.host_to_string (T.host st))
+            | "round_publish" ->
+                let unconfirmed =
+                  List.map (function `List [ `String n; c ] -> (n, num c) | _ -> failwith "unconfirmed") (list (member "unconfirmed" op))
+                in
+                T.round_publish st ~now:wall ~rows:(list (member "rows" op)) ~top:(top_of (member "top" op)) ~unconfirmed;
+                `Null
+            | "silent" -> `Bool (T.silent st ~mono)
+            | "wait" ->
+                `Bool
+                  (T.answered ~finished:(int (member "finished" op)) ~ticket:(int (member "started" op) + 1)
+                     ~read_done:(num (member "read_done" op))
+                     ~host:(if member "host" op = `String "silent" then T.Host_silent else T.Host_ok)
+                     ~start:(num (member "start" op)) ~mono ~seconds:(num (member "seconds" op))
+                     ~wait_complete:(member "wait_complete" op = `Bool true))
+            | k -> Alcotest.failf "op %s" k
+          in
+          check_json (kind ^ " " ^ Y.to_string op) expected actual)
+        (list (member "ops" scenario)) (list expected))
+    (list (member "scenarios" (member "input" v)))
+    (list (member "result" v))
+
+let () =
+  Alcotest.run "session_state"
+    [ ( "differential",
+        [ Alcotest.test_case "py_json" `Quick test_py_json;
+          Alcotest.test_case "hook events" `Quick test_hook_event;
+          Alcotest.test_case "event state" `Quick test_event_state;
+          Alcotest.test_case "reported state" `Quick test_reported;
+          Alcotest.test_case "sessions state" `Quick test_sessions ] ) ]

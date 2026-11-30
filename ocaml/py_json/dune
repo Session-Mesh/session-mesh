@@ -1,0 +1,8 @@
+; Python's json.dumps for Yojson values: the texts a Python component embeds in
+; an answer (separators ", " and ": ", ensure_ascii, sort_keys, float repr), so
+; that a ported state machine writes the same bytes. Generic (ocaml/README.md).
+
+(library
+ (name mesh_py_json)
+ (wrapped false)
+ (libraries yojson uutf))
