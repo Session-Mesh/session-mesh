@@ -81,6 +81,56 @@ module lifecycle_test {
       .expect(safety and T("n2").conv == "c1" and not(T("n1").live))
       .then(startReplacement("ok")).expect(safety and s.procs.exists(p => p.conv == "c1" and p.at == "n2"))
 
+  // ---------------------------------------------------------------- registry holder across a restart
+
+  // The OCaml design: the registry entry moves to the new incarnation with the stop, so a History
+  // resume of the conversation in the window before the start is refused, and the restart ends with
+  // one process.
+  run holderCarriedAcrossRestartTest =
+    init
+      .then(ownerRelaunch("n1", "restart", "A")).then(stopAgent("ok"))
+      .expect(safety and not(running("c1")) and registryHolds("c1") and holderVisible("c1"))
+      .then(historyResume("n2", "c1", "A").fail())
+
+  // The same restart without the refused resume ends with one process running the conversation.
+  run holderCarriedRestartCompletesTest =
+    init
+      .then(ownerRelaunch("n1", "restart", "A")).then(stopAgent("ok")).then(startTarget("ok"))
+      .expect(safety and s.procs.filter(p => p.conv == "c1").size() == 1 and registryHolds("c1"))
+
+  // The Python reference semantics: the entry stays bound to the stopped incarnation, so in the
+  // same window nothing holds the conversation; the History resume starts it in n2, then the restart
+  // starts it again in n1.
+  run holderNotCarriedAcrossRestartTest =
+    initPythonHolder
+      .then(ownerRelaunch("n1", "restart", "A")).then(stopAgent("ok"))
+      .expect(safety and recorded("c1") and not(registryHolds("c1")) and not(holderVisible("c1")))
+      .then(historyResume("n2", "c1", "A")).expect(safety and running("c1"))
+      .then(startTarget("ok")).expect(not(noDoubleRun))
+
+  // The steps of traces/python-holder-restart-resume.itf.json (Apalache, Python reference semantics):
+  // a legacy switch of n1 to B stops the agent, the History resume starts c1 in n2, and the owner's
+  // input at the idle shell of n1 starts it there too.
+  run holderNotCarriedTraceTest =
+    initPythonHolder
+      .then(ownerRelaunch("n1", "lswitch", "B")).then(stopAgent("ok"))
+      .then(historyResume("n2", "c1", "A")).expect(safety)
+      .then(ownerTypeResume("n1")).expect(not(noDoubleRun))
+
+  // The same steps under the OCaml design: the History resume is refused.
+  run holderCarriedTraceTest =
+    init
+      .then(ownerRelaunch("n1", "lswitch", "B")).then(stopAgent("ok"))
+      .then(historyResume("n2", "c1", "A").fail())
+
+  // In both semantics an agent that starts again in the session binds the entry to it.
+  run holderRebindsOnStartTest =
+    initPythonHolder
+      .then(ownerRelaunch("n1", "restart", "A")).then(stopAgent("ok")).then(startTarget("ok"))
+      .expect(safety and registryHolds("c1"))
+      .then(agentExit(11)).expect(safety and not(running("c1")) and registryHolds("c1"))
+      .then(historyResume("n2", "c1", "A").fail())
+
   // ---------------------------------------------------------------- restore
 
   run exactRestoreTest =

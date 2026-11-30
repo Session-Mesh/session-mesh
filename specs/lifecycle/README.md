@@ -2,7 +2,7 @@
 
 `lifecycle.qnt` is a [Quint](https://quint-lang.org) model of how the web server starts, stops,
 restarts, switches and restores sessions, written from `server.py`, `respawn.py`,
-`sessionrequests.py` and the PTY host as they are at `public/main` 707eec2cdb. The model has
+`sessionrequests.py` and the PTY host as they are at `public/main` 707eec2cdb (unchanged at e59c2970d0). The model has
 safety invariants, and they are checked by random simulation (`quint run`) and by bounded model
 checking with Apalache (`quint verify`).
 
@@ -11,6 +11,7 @@ checking with Apalache (`quint verify`).
 | `lifecycle.qnt` | The model: state, actions, `step`, the invariants and the reachability witnesses |
 | `lifecycle_test.qnt` | Scenario tests: one run per flow, plus the deliberate defect |
 | `traces/defect-early-release.itf.json` | The counterexample Apalache found for the deliberate defect (ITF) |
+| `traces/python-holder-restart-resume.itf.json` | The counterexample Apalache found for the Python reference semantics of the registry holder (ITF) |
 
 Nothing in the build or in CI runs these files. They need Quint 0.32.0 and, for `quint verify`,
 a Java runtime (Quint downloads Apalache on first use).
@@ -105,7 +106,7 @@ named. The OCaml functions are those of the G7b ports:
 | Action | Python | OCaml |
 | --- | --- | --- |
 | `newSession` | `api_new`, `new_session`, `_send_launch` (`respawn.claim_identity`) | `G7b_new`, `G7b_session.Make.new_session` (`Claimed`) |
-| `historyResume` | `api_history_resume`, `_resume_history` | not ported in G7b |
+| `historyResume` | `api_history_resume`, `_resume_history`, `live_where`, `_send_launch` (`respawn.claim_identity`, "held") | not ported in G7b |
 | `kill` | `api_kill` (`kill_if`) | `G7b_session.Make_routes.kill` |
 | `adoptStop`, `adoptStart` | `api_adopt`, `resume_target`, `_stop_and_relaunch`, `_wait_dead` | `G7b_adopt.Make.resume_target`, `wait_dead` (`Dead`), `relaunch` |
 | `ownerRelaunch`, `stopAgent`, `startTarget` | `replace_session`, `relaunch_in_place`, `_relaunch_in_place`, `_stop_agent`, `_incarnation_moved_on`, `_start_in_place` | `G7b_relaunch.Make.replace_session`, `relaunch_in_place`, `stop_agent` (`Stopped`), `start_in_place` |
@@ -153,14 +154,22 @@ Results on one laptop core with Quint 0.32.0 and its bundled Apalache:
 
 | Check | Bound | Result | Time |
 | --- | --- | --- | --- |
-| `quint test` | 14 scenario runs | all pass, including `defectEarlyReleaseTest` | 1 s |
+| `quint test` | 20 scenario runs | all pass, including `defectEarlyReleaseTest` and `holderNotCarriedAcrossRestartTest` | 2 s |
 | `quint run`, `safety`, full model | 10 000 runs of 40 steps, seeds 1 to 6 | no violation | 15 s per seed |
 | `quint run`, `safety`, switch flows | 10 000 runs of 25 steps, seeds 1 to 3; 300 000 runs of 12 steps, seed 1 | no violation | 6 s per seed; 90 s |
 | `quint verify`, `safety`, switch flows | 7 steps from `initSwitch` | no violation | 37 min |
 | `quint verify`, `safety`, full model | 4 steps from `init` | no violation (a 5-step run was stopped unfinished after 40 min) | 5.5 min |
 | `quint run`, `fenceSafety`, defect | 100 000 runs of 12 steps, seed 1 | violation | 2.5 s |
-| `quint verify`, `noDoubleRun`, defect | 7 steps from `initSwitch` | violation (the kept trace) | 70 s |
+| `quint verify`, `noDoubleRun`, defect | 7 steps from `initSwitch` | violation at 6 steps (the kept trace, recorded before the `reg` field was added; the current model gives another 6-step trace) | 70 s; 6 min on the current model |
 | `quint run`, witnesses, full model | 20 000 runs of 40 steps, seed 7 | reached: restart, legacy switch, undo, replace, exact and page restore, adopt, intent withdrawn, stale wake refused, lingering agent | under 15 s each |
+| `quint verify`, `noDoubleRun`, `stepRestartResume` from `initPythonHolder` | 7 steps | violation at 4 steps (the kept trace) | 49 s |
+| `quint verify`, `noDoubleRun`, `stepRestartResume` from `init` | 7 steps | no violation | 25.5 min |
+| `quint run`, `stepRestartResume` | 10 000 runs of 7 steps, seed 1 | `noDoubleRun` violated from `initPythonHolder`; `safety` holds from `init` | 5 s; 8 s |
+
+The rows above the `stepRestartResume` ones were measured before the registry binding was added.
+With `holderSurvivesRestart` true the binding always equals the incarnation, so those runs explore
+the same behaviours. The scenario tests and the seed-1 simulations of the full model, the switch
+flows and the defect were run again on the current model and give the same results.
 
 Random runs of the full model do not reach the end of a native switch (`wNswitchDone`, 11 steps
 from `init`) or a fence recovery. From `initSwitch`, `stepSwitch` reaches the fence recovery. The
@@ -192,6 +201,60 @@ the correct path: the fence and its evidence stay, and the owner inspects before
 `recover-fence`. Random simulation finds the I2 violation in about 2 s. It does not reliably
 reach the later I1 violation, which needs a specific sequence of 6 choices; Apalache does.
 
+## Registry holder across an in-place restart
+
+An in-place restart (`relaunch_in_place`: the owner restart, the legacy switch and the native
+switch) stops the agent with `stop_agent_if`, which gives the session a new `created` and keeps its
+nonce. The identity-registry entry of the conversation names the old `created`.
+`respawn.same_incarnation` compares `created` wherever both sides know it, so the entry no longer
+matches a listed incarnation, and `claim_identity` with `live` does not count it as a holder. With
+no agent process, `live_where` finds nothing either.
+
+Each launch of an existing conversation is guarded by `holderVisible` (see `registryHolds`). The
+model has both semantics of the rule, selected by the field `holderSurvivesRestart`
+(HOLDER_SURVIVES_RESTART), which the init action fixes and no step writes:
+
+| Init | `holderSurvivesRestart` | Semantics |
+| --- | --- | --- |
+| `initPythonHolder` | `false` | The Python reference. `stopAgentWith` leaves the entry bound to the old incarnation. The conversation is unheld until an agent starts again in the session (`startedInPlace`, `ownerTypeResume`). |
+| `init`, `initSwitch` | `true` | The OCaml design. `stopAgentWith` moves the entry to the new incarnation in the same step as the stop, so the conversation stays held through the window until the relaunch. |
+
+With `true` the binding always equals the incarnation, and the model is the one the earlier checks
+used. Every check above starts from `init` or `initSwitch`.
+
+The action that shows the difference is `historyResume` (`api_history_resume`): a History resume
+of the same conversation into another session. It is refused while `live_where` or
+`claim_identity` ("held") sees a holder, while a restore holds the restore lock, and while a
+restore or an earlier resume has just started the conversation. No restart or switch takes the
+restore lock or the organisation lock. The invariant is I1 `noDoubleRun`. `stepRestartResume`
+restricts `step` to these actions, each of them a branch of `step`:
+
+- the owner restart and legacy switch in place, with their stop, carry, target start and undo
+- `historyResume` of any conversation under any name and account
+- the owner's input, agent exits, and crashes of the host and of the web server
+
+```sh
+quint verify lifecycle.qnt --init initPythonHolder --step stepRestartResume --invariant noDoubleRun \
+  --max-steps 7 --out-itf traces/python-holder-restart-resume.itf.json
+quint verify lifecycle.qnt --init init --step stepRestartResume --invariant noDoubleRun --max-steps 7
+quint run lifecycle.qnt --init initPythonHolder --step stepRestartResume --invariant noDoubleRun \
+  --max-steps 7 --max-samples 10000 --seed 1
+```
+
+With `false`, Apalache finds a 4-step counterexample, `traces/python-holder-restart-resume.itf.json`:
+
+1. The owner starts a legacy switch of `n1` (running `c1` under A) to B.
+2. `stop_agent_if` stops the agent, and `n1` moves to incarnation 10. Its registry entry stays on
+   incarnation 1.
+3. A History resume of `c1` creates `n2` and starts `c1` there.
+4. The owner's input at the idle shell of `n1` starts `c1` there too.
+
+The last state has two processes running `c1`. `holderNotCarriedTraceTest` replays these steps.
+`holderNotCarriedAcrossRestartTest` shows the same window closed by the relaunch itself: an owner
+restart, the stop, the History resume, then `startTarget`. With `true`, the same bounds report no
+violation. `holderCarriedAcrossRestartTest` and `holderCarriedTraceTest` show the History resume
+refused in that window.
+
 ## What is abstracted
 
 - **Server concurrency.** One multi-step operation is in flight at a time, as under the server's
@@ -211,9 +274,13 @@ reach the later I1 violation, which needs a specific sequence of 6 choices; Apal
   step, and input does not arrive while a request is outstanding. A lost reply is an explicit
   outcome.
 - **The conversation holder.** The PTY listing, the identity registry (`session-identities.json`)
-  and `live_where` are abstracted into one predicate, `holderVisible`: a conversation is held
-  while a live session records it in its meta or a process runs it. Registry entries are not
-  modelled.
+  and `live_where` are abstracted into one predicate, `holderVisible`. A conversation is held
+  while a process runs it (`live_where`), or while a live session records it and that session's
+  registry entry is bound to its current incarnation (`registryHolds`). The registry keeps one
+  entry per session, its binding `reg`; claim sources, contested entries, pruning and the
+  listing's freshness are not modelled. An agent that starts in a session binds the entry to that
+  incarnation in the same step; in the server this happens at the agent's first hook report or
+  listing observation, a little later.
 - **Transcripts.** The carry copies the conversation to the target account and never removes the
   source ("The transfer copies only the conversation transcript", docs/backend-account-profiles.md).
   Nothing in the model deletes a transcript, so the transcript part of I4 checks which account each
