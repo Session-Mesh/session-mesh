@@ -79,6 +79,14 @@ type meth =
       (** HEAD is read as [Get] by aiohttp's routes; any other method is not a
           POST. *)
 
+val route : meth -> string -> (Op.t, G5_http.reply) result
+(** The router's table: the operation of a path for a method, [404] for an
+    unknown path and [405] for a known path under a method it is not
+    registered for (a POST-only path under GET, a GET path under POST, any
+    other method). A dispatcher resolves the operation here, before {!handle}
+    runs; [handle] itself, like the Python handler, does not look at the
+    method of a request it was given. *)
+
 type request = {
   meth : meth;
   has_authorization : bool;  (** Any [Authorization] header, even empty. *)
