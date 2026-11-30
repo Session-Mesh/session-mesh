@@ -47,7 +47,12 @@ module Make (Pty : Term_session.PTY) : sig
 
   val logout_all : t -> unit
   (** Raise the cookie generation and close every live terminal WebSocket with
-      1008, as [api_logout_all] does. *)
+      1008, as [api_logout_all] does. Sending 1008 is best effort:
+      the PTY attachment is released first and the close frame is written under
+      the [attach_timeout] deadline; a write that was interrupted by the logout
+      (a client that has stopped reading) or outlives the deadline ends the
+      connection without a close frame, since the stream may hold half a
+      frame. A client must treat the end of the stream as revocation too. *)
 
   val close_sockets : t -> unit
   (** Close every live terminal WebSocket with 1012 ["restart"], as

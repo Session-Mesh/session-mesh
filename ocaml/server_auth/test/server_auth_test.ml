@@ -135,11 +135,12 @@ let test_generation_parse () =
                  digits or spaces, and values above max_int. Either way the
                  file is repaired and every cookie refused. *)
               let ascii = String.for_all (fun c -> Char.code c < 128) text in
+              let oversize = int_of_string_opt v = None in
               Alcotest.(check bool)
                 (Printf.sprintf "%S (%s): only non-ASCII or oversize refused"
                    text v)
                 true
-                ((not ascii) || String.length v >= 19))
+                ((not ascii) || oversize))
       | _ -> Alcotest.fail "row")
     (rows "generation")
 
@@ -338,6 +339,29 @@ let outcome_of = function
         ( r.status,
           Option.value ~default:"" (List.assoc_opt "Location" r.headers) )
 
+(* Admission must keep the kind of proof apart: [Open] only on a public path or
+   a signed-link prefix, never on a route that needs the owner. Dispatch would
+   refuse a wrong [Open] through [Auth.guard], but admission must not rely on
+   it. *)
+let check_proof_kind target admitted =
+  (
+      let path = Request_target.path target in
+      let starts p =
+        String.length path >= String.length p
+        && String.sub path 0 (String.length p) = p
+      in
+      let public =
+        List.mem path Auth.public_paths || starts "/view/"
+        || starts "/viewlib/"
+      in
+      match admitted with
+      | Ok (Auth.Open _) when not public ->
+          Alcotest.failf "%S admitted as Open, not public" (Request_target.raw target)
+      | Ok (Auth.Owner_request _) when public ->
+          Alcotest.failf "%S admitted as Owner on a public path" (Request_target.raw target)
+      | Ok (Auth.Open _ | Auth.Owner_request _ | Auth.Agent_request _)
+      | Error _ -> ())
+
 let show = function
   | Admitted s -> "200 " ^ s
   | Refused (status, location) -> Printf.sprintf "%d %s" status location
@@ -361,8 +385,9 @@ let fragments () =
     rows
 
 (* Why OCaml may refuse a request Python admits (or refuse it differently):
-   each is a documented stricter choice. *)
-let stricter_reason ~target ~headers =
+   each is a documented stricter choice. Two Origin headers only count where
+   the Origin check runs (any method but GET) and OCaml answered 403. *)
+let stricter_reason ~meth ~ocaml ~target ~headers =
   let count name =
     List.length
       (List.filter (fun (n, _) -> String.lowercase_ascii n = name) headers)
@@ -377,7 +402,11 @@ let stricter_reason ~target ~headers =
   | Ok _ ->
       if count "authorization" > 1 then Some "two Authorization headers"
       else if count "cookie" > 1 then Some "two Cookie headers"
-      else if count "origin" > 1 then Some "two Origin headers"
+      else if
+        count "origin" > 1
+        && meth <> "GET"
+        && match ocaml with Refused (403, _) -> true | Admitted _ | Refused _ -> false
+      then Some "two Origin headers"
       else if cookie_has '"' then Some "quoted cookie"
       else
         let pairs =
@@ -435,10 +464,13 @@ let test_admission_differential () =
                 with
                 | Error (`Missing_host | `Duplicate_host) -> Refused (400, "")
                 | Ok request ->
-                    outcome_of
-                      (Admit.decide (config trust) owner
-                         ~list_sessions:(fun () -> Ok sessions)
-                         request))
+                    let admitted =
+                      Admit.decide (config trust) owner
+                        ~list_sessions:(fun () -> Ok sessions)
+                        request
+                    in
+                    check_proof_kind target admitted;
+                    outcome_of admitted)
           in
           (* A HEAD response has no body: the probe cannot see the session. *)
           let ocaml =
@@ -463,7 +495,7 @@ let test_admission_differential () =
             | Admitted a, Admitted b when a <> b ->
                 Alcotest.failf "other session: %s" (describe ())
             | (Admitted _ | Refused _), _ -> ());
-            match stricter_reason ~target ~headers with
+            match stricter_reason ~meth ~ocaml ~target ~headers with
             | Some reason ->
                 Hashtbl.replace stricter reason
                   (1
