@@ -21,6 +21,8 @@ type env = {
   short_port : int;  (** short timeouts *)
   capped_port : int;  (** short timeouts, one connection at a time *)
   slow_body_port : int;  (** short timeouts, but a body_timeout of 2 s *)
+  streamed_port : int;
+      (** short timeouts; [/stream...] bodies streamed, at most [stream_max] *)
 }
 
 module Body_api = Ws_http.Body
@@ -32,14 +34,56 @@ let starts_with prefix s =
   String.length s >= String.length prefix
   && String.sub s 0 (String.length prefix) = prefix
 
+let stream_max = 4096
+
+(* [/stream...] relays the body as [Reverse_proxy] does: piece by piece, then
+   a response that counts it; 413 or 400 (then the end) on its errors.
+   [/streamearly] answers before reading anything. *)
+let stream_handler path body : Ws_http.response_action =
+  if starts_with "/streamearly" path then
+    Ws_http.respond ~status:`OK ("path=" ^ path ^ "\n")
+  else
+    `Stream
+      (fun _input output ->
+        let buf = Cstruct.create 1000 in
+        let write status text =
+          Eio.Buf_write.string output
+            (Printf.sprintf "HTTP/1.1 %d X\r\nContent-Length: %d\r\n\r\n%s"
+               status (String.length text) text)
+        in
+        let rec loop total =
+          match Body_api.read_piece body buf with
+          | Ok 0 ->
+              write 200 (Printf.sprintf "path=%s len=%d\n" path total);
+              `Reusable
+          | Ok n -> loop (total + n)
+          | Error `Too_large ->
+              write 413 "";
+              `Close
+          | Error `Malformed ->
+              write 400 "";
+              `Close
+          | Error `Incomplete -> `Close
+        in
+        loop 0)
+
+(* An upgrade that echoes the first 5 bytes after the 101. *)
+let expert_handler () : Ws_http.response_action =
+  `Expert
+    ( Http.Response.make ~status:`Switching_protocols (),
+      fun input output ->
+        Eio.Buf_write.string output (Eio.Buf_read.take 5 input);
+        Eio.Buf_write.flush output )
+
 (* The [/upgrade] connections the server handed to the handler's function. *)
 let upgraded = ref []
 
 (* [/read...] reads the body; [/drop...] drops its connection; [/upgrade]
    answers with a 101 and takes the connection; [/te], [/nocontent],
    [/notmodified] and [/close...] set a header or the status of their
-   response; any other path ignores the
-   body, like most of the web server's handlers. *)
+   response; [/expert...] answers with a 101 that echoes 5 bytes;
+   [/stream...] is [stream_handler]; any other path ignores the body, like
+   most of the web server's handlers. *)
 let handler connection _conn request body =
   let path = Http.Request.resource request in
   invoked := path :: !invoked;
@@ -49,7 +93,9 @@ let handler connection _conn request body =
       ~status:`OK
       ("path=" ^ path ^ "\n")
   in
-  if path = "/upgrade" then
+  if starts_with "/expert" path then expert_handler ()
+  else if starts_with "/stream" path then stream_handler path body
+  else if path = "/upgrade" then
     `Expert
       ( Http.Response.make ~status:`Switching_protocols (),
         fun _input output ->
@@ -93,7 +139,7 @@ let short =
     max_drain;
   }
 
-let serve ~sw ~net ~clock limits =
+let serve ?body_mode ~sw ~net ~clock limits =
   let socket =
     Eio.Net.listen ~sw ~reuse_addr:true ~backlog:16 net
       (`Tcp (Eio.Net.Ipaddr.V4.loopback, 0))
@@ -104,7 +150,7 @@ let serve ~sw ~net ~clock limits =
     | `Unix _ -> assert false
   in
   Eio.Fiber.fork_daemon ~sw (fun () ->
-      Ws_http.run ~clock ~limits socket
+      Ws_http.run ~clock ~limits ?body_mode socket
         ~on_error:(fun e ->
           Printf.eprintf "server: %s\n%!" (Printexc.to_string e))
         handler);
@@ -849,6 +895,111 @@ let test_response_close env () =
       then { o with paths = [ "the target" ] }
       else o)
 
+(* ------------------------------------------------------- streamed body *)
+
+let on_streamed env = env.streamed_port
+
+let stream_post ?(path = "/stream") headers body =
+  "POST " ^ path ^ " HTTP/1.1\r\nHost: x\r\n" ^ String.concat "" headers
+  ^ "\r\n" ^ body
+
+let length n = Printf.sprintf "Content-Length: %d\r\n" n
+
+(* A streamed body is not bounded by max_body (1024 here) but by the mode's
+   [max] (4096), and the connection goes on after it. *)
+let test_streamed_beyond env () =
+  check outcome "3000 bytes"
+    (served [ "/stream len=3000"; "/next" ])
+    (exchange env ~port:on_streamed
+       (stream_post [ length 3000 ] (String.make 3000 'x') ^ next));
+  check outcome "3000 bytes, chunked"
+    (served [ "/stream len=3000"; "/next" ])
+    (exchange env ~port:on_streamed
+       (stream_post [ chunked ]
+          (Printf.sprintf "bb8\r\n%s\r\n0\r\nX-T: v\r\n\r\n"
+             (String.make 3000 'x'))
+       ^ next));
+  check outcome "exactly max"
+    (served [ "/stream len=4096"; "/next" ])
+    (exchange env ~port:on_streamed
+       (stream_post [ length stream_max ] (String.make stream_max 'x') ^ next))
+
+(* The handler runs once the head is read, before any of the body: a
+   buffered body that never comes gets no response (test_body_timeout). *)
+let test_streamed_handler_first env () =
+  let o, dt =
+    elapsed env (fun () ->
+        exchange env ~port:on_streamed ~quiet:3.0
+          (stream_post ~path:"/streamearly" [ length 10 ] ""))
+  in
+  check outcome "answered before the body"
+    { statuses = [ 200 ]; paths = [ "/streamearly" ]; ended = true }
+    o;
+  if dt > 1.5 then Alcotest.failf "ended after %.1f s" dt
+
+let test_streamed_bound env () =
+  let too_large = { statuses = [ 413 ]; paths = []; ended = true } in
+  check outcome "max + 1" too_large
+    (exchange env ~port:on_streamed
+       (stream_post
+          [ length (stream_max + 1) ]
+          (String.make (stream_max + 1) 'x')
+       ^ next));
+  check outcome "max + 1, chunked" too_large
+    (exchange env ~port:on_streamed
+       (stream_post [ chunked ]
+          (Printf.sprintf "%x\r\n%s\r\n0\r\n\r\n" (stream_max + 1)
+             (String.make (stream_max + 1) 'x'))
+       ^ next))
+
+let test_streamed_malformed env () =
+  check outcome "bad CRLF after a chunk" refused
+    (exchange env ~port:on_streamed
+       (stream_post [ chunked ] "5\r\nxxxxxyy\r\n0\r\n\r\n" ^ next));
+  check outcome "bad size" refused
+    (exchange env ~port:on_streamed
+       (stream_post [ chunked ] "zz\r\nxxxxx\r\n0\r\n\r\n" ^ next))
+
+(* Each piece is due within body_timeout (0.6 s): a body that stops ends the
+   connection without a response; one that keeps coming is relayed whole. *)
+let test_streamed_timeout env () =
+  let o, dt =
+    elapsed env (fun () ->
+        exchange env ~port:on_streamed ~quiet:3.0
+          (stream_post [ length 10 ] "ab"))
+  in
+  expect_ended_within env "body stopped" 1.5 (o, dt);
+  check Alcotest.(list int) "no response" [] o.statuses;
+  let o =
+    Eio.Switch.run @@ fun sw ->
+    let flow =
+      Eio.Net.connect ~sw env.net
+        (`Tcp (Eio.Net.Ipaddr.V4.loopback, env.streamed_port))
+    in
+    Eio.Flow.copy_string (stream_post [ length 8 ] "") flow;
+    for _ = 1 to 8 do
+      Eio.Time.sleep env.clock 0.2;
+      Eio.Flow.copy_string "x" flow
+    done;
+    read_all env flow ~quiet:1.0
+  in
+  check
+    Alcotest.(list string)
+    "a dripped body, each piece in time" [ "/stream len=8" ] o.paths
+
+(* An upgrade whose streamed body the handler left unread is refused (see
+   test_upgrade_framing): none of the body is read as the upgraded
+   protocol's bytes. *)
+let test_expert_unread_body env () =
+  check outcome "streamed, body unread" refused
+    (exchange env ~port:on_streamed ~quiet:1.0
+       (Printf.sprintf
+          "GET /expert-streamed HTTP/1.1\r\n\
+           Host: x\r\n\
+           Content-Length: 20\r\n\
+           \r\n"
+       ^ String.make 20 'x' ^ "HELLO"))
+
 (* ----------------------------------------------------------- connection *)
 
 (* A handler that drops its connection: [/next], already buffered, is never
@@ -1001,7 +1152,16 @@ let () =
   let slow_body_port =
     serve ~sw ~net ~clock { short with body_timeout = 2.0 }
   in
-  let env = { net; clock; port; short_port; capped_port; slow_body_port } in
+  let streamed_port =
+    serve ~sw ~net ~clock short ~body_mode:(fun request ->
+        let r = Http.Request.resource request in
+        if starts_with "/stream" r || starts_with "/expert-streamed" r then
+          Ws_http.Streamed { max = stream_max }
+        else Ws_http.Buffered)
+  in
+  let env =
+    { net; clock; port; short_port; capped_port; slow_body_port; streamed_port }
+  in
   let case name f = Alcotest.test_case name `Quick (f env) in
   Alcotest.run "ws_http"
     [
@@ -1033,6 +1193,15 @@ let () =
           case "upgrade after the body" test_upgrade_framing;
           case "framing" test_response_framing;
           case "Connection: close" test_response_close;
+        ] );
+      ( "streamed body",
+        [
+          case "beyond max_body" test_streamed_beyond;
+          case "handler first" test_streamed_handler_first;
+          case "bound" test_streamed_bound;
+          case "malformed" test_streamed_malformed;
+          case "piece timeout" test_streamed_timeout;
+          case "upgrade with an unread body" test_expert_unread_body;
         ] );
       ( "connection",
         [

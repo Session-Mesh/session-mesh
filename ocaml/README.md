@@ -73,7 +73,10 @@ aiohttp does (100 Continue or 417, after which the body is not read before the a
 handlers `Ws_http.Body.read`, bounded at 1 MiB by default (413 beyond, as aiohttp's
 `client_max_size`) and by the body's deadline, 30 s after its head. A response is framed by its
 length alone, without the length and the body for 1xx, 204 and 304 (as aiohttp), and a response
-with `Connection: close` ends the connection. Stricter: a head not complete 30 s
+with `Connection: close` ends the connection. A server may instead stream the body of chosen
+requests (`Ws_http.Streamed`, the front's proxied routes): the handler runs once the head is read
+and takes the body piece by piece (`Body.read_piece`), each piece due within 30 s and the whole
+bounded by the mode's maximum. Stricter: a head not complete 30 s
 after the accept, or a body not complete 30 s after its head, ends the connection (aiohttp has
 neither timeout; both end an idle keep-alive connection after 75 s); at most 256 connections are
 served at a time (the others wait); an unread body larger than its first 1 MiB + 1 byte and 1 MiB

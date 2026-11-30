@@ -368,23 +368,33 @@ let tunnel ~clock connection input output backend br head =
 
 (* -------------------------------------------------------------- forward *)
 
-(* The request's body to the backend, framed again. Ws_http read it before
-   the handler, up to its max_body. *)
-exception Client_body_failed
+(* The request's body to the backend as it comes (Ws_http's streamed mode),
+   framed again, one piece flushed before the next is read. *)
+exception Client_body_failed of Ws_http.Body.error
 
 let pump body backend framing =
-  match Ws_http.Body.read body with
-  | Error (`Too_large | `Malformed | `Incomplete) -> raise Client_body_failed
-  | Ok data -> (
-      let n = String.length data in
-      match framing with
-      | Chunked _ ->
-          if n > 0 then
-            Eio.Flow.copy_string (Printf.sprintf "%x\r\n%s\r\n" n data) backend;
-          Eio.Flow.copy_string "0\r\n\r\n" backend
-      | Length _ | No_body -> Eio.Flow.copy_string data backend)
+  let buf = Cstruct.create piece in
+  let rec loop () =
+    match Ws_http.Body.read_piece body buf with
+    | Error e -> raise (Client_body_failed e)
+    | Ok 0 -> (
+        match framing with
+        | Chunked _ -> Eio.Flow.copy_string "0\r\n\r\n" backend
+        | Length _ | No_body -> ())
+    | Ok n ->
+        let data = Cstruct.to_string ~off:0 ~len:n buf in
+        (match framing with
+        | Chunked _ ->
+            Eio.Flow.copy_string (Printf.sprintf "%x\r\n%s\r\n" n data) backend
+        | Length _ | No_body -> Eio.Flow.copy_string data backend);
+        loop ()
+  in
+  loop ()
 
-type pumped = Sent | Backend_stopped_reading | Client_body_broken
+type pumped =
+  | Sent
+  | Backend_stopped_reading
+  | Client_body_broken of Ws_http.Body.error
 
 let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body
     (breq : backend_request) input output =
@@ -397,24 +407,13 @@ let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body
       match Eio.Flow.copy_string breq.head socket with
       | exception Eio.Io _ -> bad_gateway ~request output
       | () -> (
-          (* aiohttp answers Expect: 100-continue before its handler reads
-             the body; the backend's own 100 is skipped *)
-          (match
-             Http.Header.get_multi (Http.Request.headers request) "expect"
-           with
-          | e :: _
-            when String.lowercase_ascii e = "100-continue"
-                 && Http.Request.version request = `HTTP_1_1 ->
-              Eio.Buf_write.string output "HTTP/1.1 100 Continue\r\n\r\n";
-              Eio.Buf_write.flush output
-          | _ :: _ | [] -> ());
           let answered = ref false in
           let pumped, resolve = Eio.Promise.create () in
           Eio.Fiber.fork_daemon ~sw (fun () ->
               let result =
                 match pump body socket breq.body with
                 | () -> Sent
-                | exception Client_body_failed -> Client_body_broken
+                | exception Client_body_failed e -> Client_body_broken e
                 | exception Eio.Io _ -> Backend_stopped_reading
               in
               Eio.Promise.resolve resolve result;
@@ -426,7 +425,7 @@ let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body
           (* the client broke its body, or left once it had sent it *)
           let watch () =
             match Eio.Promise.await pumped with
-            | Client_body_broken -> `Body_broken
+            | Client_body_broken e -> `Body_broken e
             | Sent | Backend_stopped_reading -> (
                 match Eio.Buf_read.ensure input 1 with
                 | () -> Eio.Fiber.await_cancel ()
@@ -454,24 +453,35 @@ let exchange ~on_status ~net ~clock ~backend ~connection ~request ~body
               match Eio.Promise.await pumped with
               | Sent | Backend_stopped_reading ->
                   tunnel ~clock connection input output socket br head
-              | Client_body_broken ->
+              | Client_body_broken _ ->
                   Ws_http.Connection.drop connection;
                   `Close)
-          | `Body_broken when not !answered ->
-              (* a malformed or cut request body: 400, as aiohttp's parser
-                 answers, and the end of the connection *)
+          | `Body_broken ((`Malformed | `Too_large) as e) when not !answered ->
+              (* a malformed body: 400, as aiohttp's parser answers; a body
+                 above the streamed bound: 413. Then the end of the
+                 connection: the backend never saw the end of the body *)
+              let status, text =
+                match e with
+                | `Malformed -> ("400 Bad Request", "400: Bad Request")
+                | `Too_large ->
+                    ( "413 Request Entity Too Large",
+                      "413: Request Entity Too Large" )
+              in
               (try
                  Eio.Buf_write.string output
-                   "HTTP/1.1 400 Bad Request\r\n\
-                    Content-Type: text/plain; charset=utf-8\r\n\
-                    Content-Length: 16\r\n\
-                    Connection: close\r\n\
-                    \r\n\
-                    400: Bad Request";
+                   (Printf.sprintf
+                      "HTTP/1.1 %s\r\n\
+                       Content-Type: text/plain; charset=utf-8\r\n\
+                       Content-Length: %d\r\n\
+                       Connection: close\r\n\
+                       \r\n\
+                       %s"
+                      status (String.length text) text);
                  Eio.Buf_write.flush output
                with Eio.Io _ -> ());
               `Close
-          | `Body_broken | `Client_gone ->
+          | `Body_broken (`Malformed | `Too_large | `Incomplete) | `Client_gone
+            ->
               Ws_http.Connection.drop connection;
               `Close))
 
@@ -484,3 +494,17 @@ let forward ?(on_status = ignore) ~net ~clock ~backend ~pass connection request
         (fun input output ->
           exchange ~on_status ~net ~clock ~backend ~connection ~request ~body
             breq input output)
+
+(* server.py's UPLOAD_MAX: the largest body a route reads (api_upload); every
+   other route reads less (client_max_size, or its own bound). *)
+let max_request_body = 200 * 1024 * 1024
+
+let body_mode (request : Http.Request.t) : Ws_http.body_mode =
+  let target = Http.Request.resource request in
+  let served_by_front =
+    String.starts_with ~prefix:"/ws/" target
+    || target = "/static"
+    || String.starts_with ~prefix:"/static/" target
+    || String.starts_with ~prefix:"/static?" target
+  in
+  if served_by_front then Buffered else Streamed { max = max_request_body }
