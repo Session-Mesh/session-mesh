@@ -4,7 +4,7 @@
 
 (test
  (name test_g7b)
- (modules test_g7b double relaunch_vectors native_vectors session_vectors restore_vectors action_vectors adopt_vectors switch_vectors)
+ (modules test_g7b double relaunch_vectors native_vectors session_vectors restore_vectors action_vectors adopt_vectors switch_vectors route_vectors)
  (libraries mesh_g7b_core mesh_g7b_relaunch mesh_g7b_lifecycle mesh_g7b_restore mesh_g7b_session_actions digestif yojson)
  (deps
   (glob_files vectors/*.json)))
@@ -20,13 +20,15 @@
   %{cmi:../relaunch/g7b_relaunch}
   %{cmi:../restore/g7b_restore}
   %{cmi:../lifecycle/g7b_session}
-  %{cmi:../core/g7b_error})
+  %{cmi:../core/g7b_error}
+  %{cmi:../session_actions/g7b_action_routes}
+  %{cmi:../session_actions/g7b_switch})
  (action
   (run
    sh
    negative_compile.sh
    %{ocamlc}
-   %{cmi:../relaunch/g7b_relaunch}:%{cmi:../restore/g7b_restore}:%{cmi:../lifecycle/g7b_session}:%{cmi:../core/g7b_error}:%{lib:yojson:yojson.cmi}
+   %{cmi:../relaunch/g7b_relaunch}:%{cmi:../restore/g7b_restore}:%{cmi:../lifecycle/g7b_session}:%{cmi:../core/g7b_error}:%{cmi:../session_actions/g7b_action_routes}:%{lib:yojson:yojson.cmi}
    negative/control.ml
    negative/forged_stop.ml
    "Cannot create values of the private type G7b_relaunch.Stopped.t"
@@ -43,7 +45,15 @@
    negative/forged_target_ready.ml
    "Cannot create values of the private type G7b_relaunch.Target_ready.t"
    negative/native_without_request.ml
-   "Some record fields are undefined: request_id")))
+   "Some record fields are undefined: request_id"
+   negative/forged_release.ml
+   "Unbound constructor G7b_action_routes.Released.Released"
+   negative/unmatched_evidence.ml
+   "G7b_action_routes.unchecked is not compatible with type G7b_action_routes.matched"
+   negative/unclaimed_decision.ml
+   "but an expression was expected of type E.claim"
+   negative/forged_owner.ml
+   "but an expression was expected of type E.owner")))
 
 ; The proofs of G7b_adopt and G7b_rebind (negative/*_adopt.ml and the
 ; fixtures named below), as above.

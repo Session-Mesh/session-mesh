@@ -10,7 +10,7 @@
    libraries: the ordered trace of host requests and effects, and the outcome,
    must be the same. *)
 
-let sections = [ ("relaunch", Relaunch_vectors.run); ("native", Native_vectors.run); ("session", Session_vectors.run); ("restore", Restore_vectors.run); ("actions", Action_vectors.run); ("adopt", Adopt_vectors.run_adopt); ("rebind", Adopt_vectors.run_rebind); ("switch", Switch_vectors.run) ]
+let sections = [ ("relaunch", Relaunch_vectors.run); ("native", Native_vectors.run); ("session", Session_vectors.run); ("restore", Restore_vectors.run); ("actions", Action_vectors.run); ("adopt", Adopt_vectors.run_adopt); ("rebind", Adopt_vectors.run_rebind); ("switch", Switch_vectors.run); ("action_routes", Route_vectors.run) ]
 
 (* The vectors pass through JavaScript, whose numbers do not keep 3.0 apart
    from 3: an integral float compares as the integer. *)

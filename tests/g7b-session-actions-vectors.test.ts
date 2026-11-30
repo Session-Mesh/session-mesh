@@ -183,6 +183,133 @@ async def run_switch(c):
         os.path.isdir = isdir
 
 RUNNERS["switch"] = run_switch
+
+# ---- the routes
+import hashlib, pathlib, urllib.parse
+import discover, fsutil
+
+class FakeRequests:
+    def _value(self, name):
+        o = stub(name)
+        r = o.get("raise")
+        if isinstance(r, dict) and "value" in r:
+            raise ValueError(r["value"])
+        return out(o)
+    def create(self, source, body, *, enabled_agents, resumable, current_account=None, conversation=None,
+               switch_binding=None, unique_active_switch=False):
+        rec("create", source, body, current_account, conversation, switch_binding, unique_active_switch)
+        return self._value("create")
+    def own(self, request_id, source):
+        rec("own", request_id, source)
+        return out(stub("own"))
+    def status(self, request_id):
+        rec("status", request_id)
+        return out(stub("status"))
+    def existing_decision(self, request_id, approve, claim_nonce):
+        rec("existing_decision", request_id, approve, claim_nonce)
+        return out(stub("existing_decision"))
+    def decide(self, request_id, approve, claim_nonce, approved_options=None, options_revision=None):
+        rec("decide", request_id, approve, claim_nonce, approved_options, options_revision)
+        return self._value("decide")
+    def claim(self, request_id, tab_nonce, claim_nonce=None):
+        rec("claim", request_id, tab_nonce, claim_nonce)
+        return self._value("claim")
+
+def install_routes(app):
+    def owner_cookie(request):
+        rec("owner_cookie")
+        out(stub("owner_cookie"))
+    server._require_owner_cookie = owner_cookie
+    server.same_origin = lambda request: (request.headers.get("Origin") or "") in ("", "http://h.test")
+    async def agent_context(request):
+        rec("agent_context")
+        return out(stub("agent_context")), []
+    server._agent_mail_context = agent_context
+    async def control_status(source):
+        rec("control_status", source.get("id"))
+        return out(stub("control_status"))
+    server._session_control_status = control_status
+    def schedule(app, request_id):
+        rec("schedule", request_id)
+        o = stub("scheduled")
+        fut = asyncio.get_running_loop().create_future()
+        try:
+            fut.set_result(out(o))
+        except asyncio.CancelledError:
+            fut.cancel()
+        except Exception as exc:
+            fut.set_exception(exc)
+        return fut
+    server._schedule_session_action = schedule
+    server.AGENT_OPTIONS_REVISION = S["case"].get("options_revision")
+    def read_bounded(path, limit):
+        rec("read_bounded", mask(str(path)))
+        o = stub("read_bounded")
+        if o.get("raise") == "missing":
+            raise FileNotFoundError(str(path))
+        return out(o)
+    fsutil.read_bounded = read_bounded
+    def proc_start(pid):
+        rec("proc_start", pid)
+        return out(stub("proc_start"))
+    discover.proc_start = proc_start
+    async def profile_run(authority, op=None, body=None, **kw):
+        rec("profile_run", authority, op)
+        got = out(stub("profiles"))
+        return None if got is None else (0, got)
+    server._profile_run = profile_run
+    server._profile_envelope = lambda op, code, got: got if isinstance(got, dict) else None
+    def target_gone(evidence):
+        rec("target_gone", evidence is not None)
+        out(stub("target_gone"))
+    server._assert_opencode_recovery_target_gone = target_gone
+    async def recover_checkpoint(evidence, fence):
+        rec("recover_checkpoint", evidence is not None)
+        out(stub("recover_checkpoint"))
+    server._recover_opencode_checkpoint = recover_checkpoint
+    app["session_requests"] = FakeRequests()
+    app["session_action_tasks"] = {k: types.SimpleNamespace(done=lambda d=d: d)
+                                   for k, d in S["case"].get("tasks", {}).items()}
+    app["session_action_recovery_lock"] = Lock("recovery")
+
+ROUTES = {"act_request": "api_session_action_request", "act_decision": "api_session_action_decision",
+          "act_claim": "api_session_action_claim", "act_recover": "api_session_action_recover_fence",
+          "op_switch": "api_operator_account_switch", "op_status": "api_operator_account_switch_status"}
+
+async def run_routes(c):
+    install_switch()
+    SNAP.update(binary=0, helper=0)
+    server.work_child_env = lambda: {"HOME": str(Path.home())}
+    a = c["args"]
+    loop = asyncio.get_running_loop()
+    payload = streams.StreamReader(mock.Mock(_reading_paused=False), 2**16, loop=loop)
+    if a.get("body"):
+        payload.feed_data(a["body"].encode("utf-8"))
+    payload.feed_eof()
+    app = web.Application()
+    app["organisation_lock"] = Lock("organisation")
+    install_routes(app)
+    path = "/x" + ("?" + urllib.parse.urlencode([tuple(p) for p in a["query"]]) if a.get("query") else "")
+    request = make_mocked_request(a.get("method", "POST"), path, headers={"Host": "h.test", **a.get("headers", {})},
+                                  payload=payload, app=app, match_info={"request_id": a.get("request_id", "req-1")})
+    unlink, isdir = pathlib.Path.unlink, os.path.isdir
+    def fake_unlink(self, missing_ok=False):
+        rec("unlink", mask(str(self)))
+        out(stub("unlink"))
+    def fake_isdir(p):
+        if not isinstance(p, str) or p.startswith(str(Path.home())):
+            return isdir(p)
+        rec("isdir", p)
+        return not p.startswith("/missing")
+    pathlib.Path.unlink, os.path.isdir = fake_unlink, fake_isdir
+    try:
+        return await handler(getattr(server, ROUTES[c["fn"]]), request)
+    finally:
+        pathlib.Path.unlink, os.path.isdir = unlink, isdir
+
+RUNNERS["routes"] = run_routes
+HANDLERS = HANDLERS + tuple(ROUTES)
+
 _base_err = err
 def err(exc):
     o = _base_err(exc)
@@ -379,9 +506,190 @@ function cases(): Case[] {
   return [...bases.flatMap((b) => mutations(b, r, 6, CRITICAL))];
 }
 
+
+const ROUTE_CRITICAL = new Set(['op/ok', 'recover/ok', 'recover/checkpoint', 'decision/approve', 'request/switch']);
+
+function routeCases(): Case[] {
+  const r = rng(7402);
+  const bases: Case[] = [];
+  const route = (name: string, fn: string, args: object, host: unknown[], stubs: Record<string, unknown[]>, extra: object = {}) =>
+    bases.push({name, fn, args, host, stubs, ...extra});
+  const full = (o: object = {}) => ({id: 'req-1', action: 'restart', source: {id: 'w', created: 10.5, agent: 'claude'},
+    preset: 'claude', name: null, model: null, account: null, from_account: 'default', state: 'pending', created_at: 1,
+    result: null, lease_expires_at: null, ...o});
+  const src = {id: 'w', created: 10.5, agent: 'claude'};
+  const agentCtx = {agent_context: [{ok: src}]};
+  // an agent's request
+  route('request/control', 'act_request', {method: 'GET', query: [['view', 'control']]}, [listed(raw())],
+    {...agentCtx, control_status: [{ok: {agent: 'claude', state: 'idle'}}]});
+  route('request/control-twice', 'act_request', {method: 'GET', query: [['view', 'control'], ['view', 'control']]},
+    [listed(raw())], {...agentCtx});
+  route('request/own', 'act_request', {method: 'GET', query: [['id', 'req-1']]}, [listed(raw())],
+    {...agentCtx, own: [{ok: full({action: 'settings', effort: 'high'})}]});
+  route('request/own-missing', 'act_request', {method: 'GET', query: [['id', 'req-1']]}, [listed(raw())], {...agentCtx});
+  route('request/no-query', 'act_request', {method: 'GET'}, [listed(raw())], {...agentCtx});
+  route('request/two-ids', 'act_request', {method: 'GET', query: [['id', 'a'], ['id', 'b']]}, [listed(raw())],
+    {...agentCtx, own: [{ok: full()}]});
+  route('request/create', 'act_request', {body: JSON.stringify({action: 'create', preset: 'claude'})}, [listed(raw())],
+    {...agentCtx, create: [{ok: full({action: 'create'})}]});
+  route('request/refused', 'act_request', {body: JSON.stringify({action: 'nope'})}, [listed(raw())],
+    {...agentCtx, create: [{raise: {value: 'Unknown action'}}]});
+  route('request/not-agent', 'act_request', {body: '{}'}, [], {agent_context: [{raise: {http: 403, text: 'Only agent sessions can use messaging'}}]});
+  route('request/replaced', 'act_request', {body: '{}'}, [listed(raw({created: 1}))], {...agentCtx});
+  route('request/switch', 'act_request', {body: JSON.stringify({action: 'switch_account', account: 'work'})},
+    [listed(raw()), listed(raw())], {...agentCtx, accounts_program: [{ok: {account: {id: 'work', label: 'Work', backend: 'claude'}}}],
+      conversation_found: [{ok: true}], account_environment: [{ok: {}}], create: [{ok: full({action: 'switch_account'})}]},
+    {projection: [{id: 'work', label: 'Work', claude: true, codex: false}]});
+  route('request/switch-extra', 'act_request', {body: JSON.stringify({action: 'switch_account', account: 'work', x: 1})},
+    [listed(raw())], {...agentCtx, create: [{raise: {value: 'Invalid request fields'}}]});
+  const codexSrc = {id: 'w', created: 10.5, agent: 'codex'};
+  const codexRaw = raw({}, {type: 'codex', argv: ['codex', '-m', 'x']});
+  route('request/settings', 'act_request', {body: JSON.stringify({action: 'settings', model: 'm'})},
+    [listed(codexRaw), listed(codexRaw)], {agent_context: [{ok: codexSrc}], settings_program: [{ok: {}}],
+      create: [{ok: full({action: 'settings', effort: null})}]});
+  route('request/settings-pi', 'act_request', {body: JSON.stringify({action: 'settings'})},
+    [listed(raw({}, {type: 'pi'})), listed(raw({}, {type: 'pi'}))], {agent_context: [{ok: {...src, agent: 'pi'}}]});
+  route('request/body', 'act_request', {body: '[1]'}, [listed(raw())], {...agentCtx});
+  // the owner's decision
+  const dec = (name: string, body: object | string, stubs: Record<string, unknown[]>, extra: object = {}) =>
+    route(name, 'act_decision', {body: typeof body === 'string' ? body : JSON.stringify(body)}, [], stubs, extra);
+  dec('decision/approve', {approve: true, claim_nonce: 'c'}, {status: [{ok: full()}],
+    decide: [{ok: full({state: 'approved'})}], scheduled: [{ok: full({state: 'done', result: {id: 'w'}})}]});
+  dec('decision/deny', {approve: false, claim_nonce: 'c'}, {status: [{ok: full()}], decide: [{ok: full({state: 'denied'})}]});
+  dec('decision/existing', {approve: true, claim_nonce: 'c'}, {existing_decision: [{ok: full({state: 'executing'})}]});
+  dec('decision/existing-done', {approve: true, claim_nonce: 'c'}, {existing_decision: [{ok: full({state: 'done'})}]});
+  dec('decision/create-no-revision', {approve: true, claim_nonce: 'c'}, {status: [{ok: full({action: 'create'})}]});
+  dec('decision/create-stale', {approve: true, claim_nonce: 'c', options_revision: 'r1'},
+    {status: [{ok: full({action: 'create'})}]}, {options_revision: 'r2'});
+  dec('decision/create', {approve: true, claim_nonce: 'c', options_revision: 'r2'}, {status: [{ok: full({action: 'create'})}],
+    stored_options: [{ok: ['--a']}], decide: [{ok: full({action: 'create', state: 'approved'})}], scheduled: [{ok: null}]},
+  {options_revision: 'r2'});
+  dec('decision/create-unset', {approve: true, claim_nonce: 'c', options_revision: ''}, {status: [{ok: full({action: 'create'})}],
+    decide: [{ok: null}]});
+  dec('decision/lost', {approve: true, claim_nonce: 'c'}, {status: [{ok: null}], decide: [{ok: null}]});
+  dec('decision/decide-raises', {approve: true, claim_nonce: 'c'}, {status: [{ok: full()}], decide: [{raise: {value: 'x'}}]});
+  for (const body of ['{"approve": 1, "claim_nonce": "c"}', '{"approve": true}', '{"approve": true, "claim_nonce": 5}',
+    '{"approve": true, "claim_nonce": "c", "options_revision": 1}', '{"approve": true, "claim_nonce": "c", "x": 1}', 'x']) {
+    dec(`decision/body ${body}`, body, {});
+  }
+  // the claim
+  const cl = (name: string, body: object | string, stubs: Record<string, unknown[]>) =>
+    route(name, 'act_claim', {body: typeof body === 'string' ? body : JSON.stringify(body)}, [], stubs);
+  cl('claim/ok', {tab_nonce: 't'}, {claim: [{ok: {claim_nonce: 'c', request: full()}}]});
+  cl('claim/plain', {tab_nonce: 't', claim_nonce: 'c'}, {claim: [{ok: {claim_nonce: 'c'}}]});
+  cl('claim/taken', {tab_nonce: 't'}, {claim: [{ok: null}], status: [{ok: full()}]});
+  cl('claim/missing', {tab_nonce: 't'}, {claim: [{ok: null}], status: [{ok: null}]});
+  cl('claim/refused', {tab_nonce: 't'}, {claim: [{raise: {value: 'Invalid tab nonce'}}]});
+  for (const body of ['{"tab_nonce": 1}', '{"tab_nonce": "t", "claim_nonce": null}', '{"claim_nonce": "c"}', '[]']) {
+    cl(`claim/body ${body}`, body, {});
+  }
+  // the fence recovery
+  const saved = {name: 'w', created: 10.5, creation_receipt: 'rcpt-1', fence_id: 'f'.repeat(64)};
+  const bound = listed({name: 'w', created: 12.5, creation_receipt: 'rcpt-1'});
+  const switchItem = full({action: 'switch_account'});
+  const rec_ = (name: string, body: object, stubs: Record<string, unknown[]>, host: unknown[], extra: object = {}, args: object = {}) =>
+    route(name, 'act_recover', {body: JSON.stringify(body), ...args}, host, stubs, extra);
+  const release = {action: 'release_fence'};
+  rec_('recover/ok', release, {status: [{ok: switchItem}], read_bounded: [{ok: JSON.stringify(saved)}, {raise: 'missing'}],
+    recover_checkpoint: [{ok: null}], unlink: [{ok: null}, {ok: null}]}, [bound, {reply: {ok: true}}]);
+  rec_('recover/checkpoint', release, {status: [{ok: switchItem}], read_bounded: [{ok: JSON.stringify(saved)},
+    {ok: JSON.stringify({fence_id: 'f'.repeat(64), created: 12.5, peer: {}})}], recover_checkpoint: [{ok: null}],
+  unlink: [{ok: null}, {ok: null}]}, [bound, {reply: {ok: false, reason: 'control_pending'}}, {reply: {ok: true}}]);
+  rec_('recover/checkpoint-other', release, {status: [{ok: switchItem}], read_bounded: [{ok: JSON.stringify(saved)},
+    {ok: JSON.stringify({fence_id: 'f'.repeat(64), created: 1})}]}, [bound]);
+  rec_('recover/checkpoint-bad', release, {status: [{ok: switchItem}], read_bounded: [{ok: JSON.stringify(saved)},
+    {ok: '[1]'}]}, [bound]);
+  rec_('recover/abandon', {action: 'abandon_opencode_checkpoint'}, {status: [{ok: switchItem}],
+    read_bounded: [{ok: JSON.stringify(saved)}, {raise: 'missing'}], target_gone: [{raise: 'crash'}]}, [bound]);
+  rec_('recover/abandon-ok', {action: 'abandon_opencode_checkpoint'}, {status: [{ok: switchItem}],
+    read_bounded: [{ok: JSON.stringify(saved)}, {ok: JSON.stringify({fence_id: 'f'.repeat(64), created: 12.5})}],
+    target_gone: [{ok: null}], unlink: [{ok: null}]}, [bound, {reply: {ok: true}}]);
+  rec_('recover/orphan', release, {read_bounded: [{ok: JSON.stringify(saved)}, {raise: 'missing'}], unlink: [{ok: null}, {ok: null}]},
+    [bound, {reply: {ok: true}}], {}, {request_id: `sha256-${'a'.repeat(64)}`});
+  rec_('recover/orphan-running', release, {}, [], {tasks: {'req-9': false}},
+    {request_id: 'sha256-a2d9d5d1d5b5f9bdcf1ad06d6d3c4f7f20c1b1c9c5e4d1f0a2b3c4d5e6f70819'});
+  rec_('recover/running', release, {}, [], {tasks: {'req-1': false}});
+  rec_('recover/done-task', release, {status: [{ok: null}], read_bounded: [{raise: 'missing'}]}, [], {tasks: {'req-1': true}});
+  rec_('recover/not-switch', release, {status: [{ok: full()}]}, []);
+  rec_('recover/no-evidence', release, {status: [{ok: switchItem}], read_bounded: [{raise: 'oserror'}]}, []);
+  rec_('recover/bad-evidence', release, {status: [{ok: switchItem}], read_bounded: [{ok: 'nope'}]}, []);
+  rec_('recover/other-request', release, {status: [{ok: switchItem}], read_bounded: [{ok: JSON.stringify({...saved, name: 'v'})}]}, []);
+  rec_('recover/extra-key', release, {status: [{ok: switchItem}], read_bounded: [{ok: JSON.stringify({...saved, x: 1})}]}, []);
+  rec_('recover/no-terminal', release, {status: [{ok: switchItem}], read_bounded: [{ok: JSON.stringify(saved)}]},
+    [listed({name: 'w', created: 12.5, creation_receipt: 'other'})]);
+  rec_('recover/two-terminals', release, {status: [{ok: switchItem}], read_bounded: [{ok: JSON.stringify(saved)}]},
+    [listed({name: 'w', created: 12.5, creation_receipt: 'rcpt-1'}, {name: 'w', created: 13, creation_receipt: 'rcpt-1'})]);
+  rec_('recover/mismatch', release, {status: [{ok: switchItem}], read_bounded: [{ok: JSON.stringify(saved)}, {raise: 'missing'}]},
+    [bound, {reply: {ok: false, reason: 'fence_mismatch'}}]);
+  rec_('recover/release-refused', release, {status: [{ok: switchItem}], read_bounded: [{ok: JSON.stringify(saved)}, {raise: 'missing'}]},
+    [bound, {reply: {ok: false}}]);
+  rec_('recover/body', {action: 'release_fence', x: 1}, {}, []);
+  // the operator's switch
+  const opRaw = raw({meta: {known_agent: 'claude', account: 'home', account_context_revision: REV_C}},
+    {status: 'idle', foreground: true, pid: 77, started: 99.5});
+  const selection = {source: {id: 'w', created: 10.5, agent: 'claude', account: 'home', context_revision: REV_C,
+    conversation: UUID, agent_pid: 77, agent_started: 99.5}, target: {id: 'work', label: 'Work', context_revision: REV_A}};
+  const json = {'Content-Type': 'application/json'};
+  const home = SC({id: 'home', context_revision: REV_C});
+  const opStubs = () => ({owner_cookie: [{ok: null}], switch_profile_context: [{ok: home}, {ok: home}, {ok: TC()}],
+    proc_start: [{ok: 99.5}], profiles: [{ok: {ok: true, data: {profiles: [{backend: 'claude', id: 'work', label: 'Work',
+      context_revision: REV_A, enabled: true}]}}}], accounts_program: [{ok: {account: {id: 'work', label: 'Work', backend: 'claude'}}}],
+    has_conversation: [{ok: true}], create: [{ok: full({id: 'req-7', action: 'switch_account'})}], new_fence_id: [{ok: 'tok'}],
+    claim: [{ok: {claim_nonce: 'c1'}}], decide: [{ok: full({id: 'req-7', action: 'switch_account', state: 'approved'})}],
+    scheduled: [{ok: null}]});
+  const op = (name: string, body: unknown, stubs: Record<string, unknown[]>, host: unknown[], args: object = {}, extra: object = {}) =>
+    route(name, 'op_switch', {body: typeof body === 'string' ? body : JSON.stringify(body), headers: json, ...args}, host, stubs,
+      {native: true, projection: [{id: 'work', label: 'Work', claude: true, codex: false}], ...extra});
+  const opHost = [listed(opRaw), listed(opRaw), listed(opRaw)];
+  op('op/ok', selection, opStubs(), clone(opHost));
+  op('op/query', selection, opStubs(), [], {query: [['a', 'b']]});
+  op('op/origin', selection, opStubs(), [], {headers: {...json, Origin: 'http://evil.test'}});
+  op('op/cross-site', selection, opStubs(), [], {headers: {...json, 'Sec-Fetch-Site': 'cross-site'}});
+  op('op/same-site-none', selection, opStubs(), clone(opHost), {headers: {...json, 'Sec-Fetch-Site': 'none', Origin: 'http://h.test'}});
+  op('op/text', selection, opStubs(), [], {headers: {'Content-Type': 'text/plain'}});
+  op('op/charset', selection, opStubs(), clone(opHost), {headers: {'Content-Type': 'Application/JSON; charset=utf-8'}});
+  op('op/large', ' '.repeat(16380) + JSON.stringify(selection), opStubs(), []);
+  op('op/not-object', ' [1]', opStubs(), []);
+  op('op/not-json', '{x', opStubs(), []);
+  op('op/duplicate', `{"source": ${JSON.stringify(selection.source)}, "target": ${JSON.stringify(selection.target)}, "target": ${JSON.stringify(selection.target)}}`,
+    opStubs(), []);
+  op('op/nested-duplicate', JSON.stringify(selection).replace('"label":"Work"', '"label":"Work","label":"Work"'), opStubs(), []);
+  for (const [k, v] of [['agent', 'gemini'], ['created', true], ['created', -1], ['agent_pid', 1.5], ['conversation', 'short'],
+    ['account', 'Home'], ['context_revision', 'x'], ['id', 'a b']] as const) {
+    op(`op/source ${k}`, {...selection, source: {...selection.source, [k]: v}}, opStubs(), []);
+  }
+  op('op/target-label', {...selection, target: {...selection.target, label: 'é'.repeat(65)}}, opStubs(), []);
+  op('op/target-default', {...selection, target: {...selection.target, id: 'default'}}, opStubs(), []);
+  op('op/not-native', selection, opStubs(), [], {}, {native: false});
+  op('op/changed', selection, opStubs(), [listed(raw())]);
+  op('op/busy', selection, opStubs(), [listed(raw({meta: opRaw.meta}, {status: 'busy'}))]);
+  op('op/not-idle', selection, opStubs(), [listed(raw({meta: opRaw.meta}, {status: 'waiting', foreground: true, pid: 77, started: 99.5}))]);
+  op('op/process', selection, {...opStubs(), proc_start: [{ok: 100}]}, clone(opHost));
+  op('op/profile', selection, {...opStubs(), profiles: [{ok: {ok: true, data: {profiles: [{backend: 'claude', id: 'work',
+    label: 'Other', context_revision: REV_A, enabled: true}]}}}]}, clone(opHost));
+  op('op/managed', selection, {...opStubs(), profiles: [{ok: {ok: true, data: {profiles: [{backend: 'claude', id: 'work',
+    label: 'Work', context_revision: REV_A, enabled: true, managed: true}]}}}]}, clone(opHost));
+  op('op/latest', selection, opStubs(), [listed(opRaw), listed(opRaw), listed(raw({meta: opRaw.meta}, {status: 'busy',
+    foreground: true, pid: 77, started: 99.5}))]);
+  op('op/create-refused', selection, {...opStubs(), create: [{raise: {value: 'A switch is already active'}}]}, clone(opHost));
+  op('op/claim-refused', selection, {...opStubs(), claim: [{raise: {value: 'lease'}}]}, clone(opHost));
+  op('op/owner', selection, {...opStubs(), owner_cookie: [{raise: {http: 403}}]}, []);
+  const st = (name: string, stubs: Record<string, unknown[]>, args: object = {}) =>
+    route(name, 'op_status', {method: 'GET', request_id: 'req-7', ...args}, [], {owner_cookie: [{ok: null}], ...stubs});
+  st('status/ok', {status: [{ok: full({action: 'switch_account', switch_binding: {initiator: 'operator'}})}]});
+  st('status/agent', {status: [{ok: full({action: 'switch_account', switch_binding: {}})}]});
+  st('status/other', {status: [{ok: full()}]});
+  st('status/query', {}, {query: [['x', '1']]});
+  return [...bases.flatMap((b) => mutations(b, r, 5, ROUTE_CRITICAL))];
+}
+
 describe('g7b session-action vectors (Python server.py vs ocaml/g7b)', {skip}, () => {
   test('switch: the Python\'s traces and outcomes are the committed vectors', () => {
     const c = cases();
     check('switch.json', c, python('switch', c, EXTENSION));
+  });
+  test('routes: the Python\'s traces and replies are the committed vectors', () => {
+    const c = routeCases();
+    check('action_routes.json', c, python('routes', c, EXTENSION));
   });
 });
