@@ -5,8 +5,8 @@
 // byte for byte: results, messages, revisions and the bytes and modes of the files they write. Both run in a
 // scratch directory outside the repository, on a fictional home with directories, symbolic links (inside,
 // outside, looping, dangling) and non-ASCII names. The OCaml side is the probe
-// ocaml/launch/test/settings/launch_settings_probe.exe (built by `dune build`); the test is skipped without it
-// (MESH_REQUIRE_LAUNCH_PROBES=1 makes that a failure).
+// ocaml/launch/test/settings/launch_settings_probe.exe (MESH_LAUNCH_SETTINGS_PROBE, tests/native-probes.txt); the
+// test fails without it.
 //
 // The port follows Python 3.12, the interpreter Mesh is released and tested with (MESH_PYTHON picks the one run
 // here, python3 by default), and takes the stricter outcome where 3.12 and 3.13+ resolve paths differently. Two
@@ -34,13 +34,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
+import {nativeProbe} from './native-probe.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const PROBE = process.env.MESH_LAUNCH_SETTINGS_PROBE
-  || path.join(REPO, 'ocaml/_build/default/launch/test/settings/launch_settings_probe.exe');
+const PROBE = nativeProbe('MESH_LAUNCH_SETTINGS_PROBE');
 const PYTHON = process.env.MESH_PYTHON || 'python3';
-const skip = fs.existsSync(PROBE) || process.env.MESH_REQUIRE_LAUNCH_PROBES
-  ? false : `the OCaml probe is not built (${PROBE})`;
 
 // [major, minor, Unicode version] of the Python under test.
 function pythonVersion(): [number, number, string] {
@@ -349,7 +347,7 @@ cases.push({op: 'defaults', home: H}, {op: 'defaults', home: `${T}/home-link`}, 
 for (const c of cases) {
   const text = JSON.stringify(c) + (c.setup ?? []).map(f => Buffer.from(f.hex ?? '', 'hex').toString()).join('');
   if (text.includes('/loop')) c.loop = true;
-  if (text.includes('file.txt/..') || text.includes('file.txt/x/..')) c.notDir = true;
+  if (notDirText(text)) c.notDir = true;
   if ((c.deny as string[] | undefined)?.some(d => d.includes('/loop/..'))) c.loopThenUp = true;
 }
 
@@ -390,10 +388,16 @@ type Outcome = {ok?: unknown; error?: {type: string; message?: string}};
 // Under any Python, why a case where the port takes the stricter outcome of 3.12 and 3.13+ may differ: the port is
 // at least as strict as this Python (it refuses, writing nothing, or answers false where Python did not), or null.
 function atLeastAsStrict(c: Case, python: Outcome, ocaml: Outcome, untouched: boolean): string | null {
-  // file.txt/..: refused by the port as by 3.13+, resolved by 3.12.
+  // file.txt/..: refused by the port as by 3.13+, resolved by 3.12. Only for the folders that hold it, or for every
+  // folder when the settings (their roots) hold it.
   if (c.notDir && c.op === 'allows' && Array.isArray(python.ok) && Array.isArray(ocaml.ok)
-      && python.ok.length === ocaml.ok.length && ocaml.ok.every((v, k) => v === python.ok[k] || v === false))
-    return 'notDir';
+      && python.ok.length === ocaml.ok.length) {
+    const cwds = (c as {cwds?: string[]}).cwds ?? [];
+    const settings = notDirText(JSON.stringify({...c, cwds: undefined})
+      + (c.setup ?? []).map(f => Buffer.from(f.hex ?? '', 'hex').toString()).join(''));
+    if (ocaml.ok.every((v, k) => v === python.ok[k] || (v === false && (settings || notDirText(cwds[k] ?? '')))))
+      return 'notDir';
+  }
   if (c.notDir && ocaml.error?.type === 'invalid' && /workspace root is unavailable$/.test(ocaml.error.message ?? '')
       && untouched)
     return 'notDir';
@@ -403,6 +407,10 @@ function atLeastAsStrict(c: Case, python: Outcome, ocaml: Outcome, untouched: bo
       && untouched)
     return 'loopThenUp';
   return null;
+}
+
+function notDirText(text: string): boolean {
+  return text.includes('file.txt/..') || text.includes('file.txt/x/..');
 }
 
 // Under a Python other than 3.12, why a tagged case may differ, or null when the difference is not allowed.
@@ -421,8 +429,7 @@ const escape = (u: string): string => {
   return n > 0xffff ? `\\U${n.toString(16).padStart(8, '0')}` : `\\u${n.toString(16).padStart(4, '0')}`;
 };
 
-test('launchsettings.py and its OCaml port agree on every generated case', {skip}, t => {
-  assert.ok(fs.existsSync(PROBE), `the OCaml probe is not built (${PROBE}) and MESH_REQUIRE_LAUNCH_PROBES is set`);
+test('launchsettings.py and its OCaml port agree on every generated case', t => {
   const [major, minor, unicode] = pythonVersion();
   assert.ok(major === 3 && minor >= 12, `Python 3.12 or later is required, not ${major}.${minor}`);
   const exact = minor === 12 && unicode === '15.0.0';
@@ -438,10 +445,16 @@ test('launchsettings.py and its OCaml port agree on every generated case', {skip
   for (const [i, c] of cases.entries()) {
     const where = `case ${i}: ${JSON.stringify(c).slice(0, 400)}`;
     if (c.strict) {
+      // Python read the JSON (an ok result): the port refuses, writing nothing. Python refused, maybe before
+      // reading it: the port refuses writing nothing, or answers exactly as Python, files included.
       strict++;
-      const refused = ocaml.out[i] === '{"strict_refused":true}'
-        || notJson.test((JSON.parse(ocaml.out[i]) as Outcome).error?.message ?? '');
-      assert.ok(refused || ocaml.out[i] === python.out[i], `${where}\nOCaml did not refuse: ${ocaml.out[i]}`);
+      const refused = (ocaml.out[i] === '{"strict_refused":true}'
+        || notJson.test((JSON.parse(ocaml.out[i]) as Outcome).error?.message ?? '')) && ocaml.files[i] === initial[i];
+      if (python.out[i].startsWith('{"ok":')) assert.ok(refused, `${where}\nOCaml did not refuse: ${ocaml.out[i]}`);
+      else {
+        assert.ok(refused || (ocaml.out[i] === python.out[i] && ocaml.files[i] === python.files[i]),
+          `${where}\nOCaml neither refused nor answered as Python: ${ocaml.out[i]}\nPython ${python.out[i]}`);
+      }
       continue;
     }
     if (c.op === 'hidden_all' || c.op === 'unprintable_all') {
@@ -492,8 +505,10 @@ test('launchsettings.py and its OCaml port agree on every generated case', {skip
     assert.ok(met('notDir', /workspace root is unavailable"/) > 0 && met('loopThenUp', /cannot be a work folder"/) > 0,
       'the stricter classes were met');
   }
+  // U+FDD0 is a noncharacter, unassigned in every Unicode version; U+20C1, unassigned in 15.0, is assigned in 17.0.
   const hidden = JSON.parse(python.out[last]).ok as number[];
-  assert.ok(hidden.length > 800_000 && hidden.includes(0x20c1) && !hidden.includes(0xe9), 'the exhaustive category table ran');
+  assert.ok(hidden.length > 800_000 && hidden.includes(0xfdd0) && !hidden.includes(0xe9), 'the exhaustive category table ran');
+  assert.ok((JSON.parse(ocaml.out[last]).ok as number[]).includes(0x20c1), 'the port hides what Unicode 15.0 leaves unassigned');
   const ops = new Set(cases.map(c => c.op));
   for (const op of ops) {
     const outcomes = new Set(cases.flatMap((c, i) => (c.op === op && !c.strict ? [python.out[i].startsWith('{"ok":') ? 'ok' : python.out[i].startsWith('{"error":') ? 'error' : 'other'] : [])));
