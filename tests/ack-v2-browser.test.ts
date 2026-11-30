@@ -8,6 +8,7 @@ declare const find: (name: string) => {created: number; provisional: boolean; pt
 declare const syncPanesWithListing: (observed: boolean) => void;
 declare function saveRecoveredLine(): void;
 declare const cdlg: HTMLDialogElement;
+declare const dictation: {session(name: string, created: number): {text: string; edit(text: string): void}};
 declare function restoreSavedLine(pane: typeof active): void;
 declare const active: {
   conn: {ws: WebSocket & {announce: (cap?: object) => void; receipt: (ack: object) => void}} | null;
@@ -323,6 +324,39 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.context().close();
   });
 
+  test('a second refused actor within the reconnect throttle reattaches once the throttle ends, never sooner', async () => {
+    const page = await open();
+    await page.locator('#list .item[data-id="v2-terminal"]').click();
+    await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
+    await page.evaluate(() => window.__v2Sockets.at(-1)!.announce());
+    await page.evaluate(() => active.send('FIRST'));
+    await page.evaluate(() => window.__v2Sockets.at(-1)!.close());
+    await page.waitForFunction(() => window.__v2Sockets.length === 2);
+    await page.evaluate(() => window.__v2Sockets.at(-1)!.close());
+    // First refusal: one fresh actor opens by itself.
+    await page.waitForFunction(() => window.__v2Sockets.length === 3 && active?.conn?.ws?.readyState === WebSocket.OPEN);
+    const reattachedAt = Date.now();
+    await page.evaluate(() => window.__v2Sockets.at(-1)!.announce());
+    await page.evaluate(() => active.send('SECOND'));
+    await page.evaluate(() => window.__v2Sockets.at(-1)!.close());
+    await page.waitForFunction(() => window.__v2Sockets.length === 4);
+    await page.evaluate(() => window.__v2Sockets.at(-1)!.close());
+    // Second refusal within the throttle: no immediate reattachment, but one when the throttle ends.
+    await page.waitForFunction(() => active.inputAck?.state === 'halted' && active.inputAck.pendingBytes === 0);
+    if (Date.now() - reattachedAt < 4000)
+      assert.equal(await page.evaluate(() => window.__v2Sockets.length), 4, 'not reattached within the throttle');
+    await page.waitForFunction(() => window.__v2Sockets.length === 5 && active?.conn?.ws?.readyState === WebSocket.OPEN,
+      undefined, {timeout: 9000});
+    assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack_mode=new/);
+    await page.waitForTimeout(1500);
+    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 5, 'exactly one further reattachment');
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 2,
+      'neither uncertain frame was replayed');
+    await page.unrouteAll({behavior: 'wait'});
+    await page.context().close();
+  });
+
   test('one failed upgrade after an outage can recover without replaying uncertain input', async () => {
     const page = await open();
     await page.locator('#list .item[data-id="v2-terminal"]').click();
@@ -504,6 +538,41 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       'nothing was sent');
     assert.equal(await page.evaluate(() => (active as unknown as {retainedRetryTimer: unknown}).retainedRetryTimer), null,
       'no retry timer is left behind');
+    await page.locator('#compose-text').fill('');
+    await page.evaluate(() => cdlg.close());
+    await page.waitForFunction(() => !active.inputLease.dirty);
+    await page.context().close();
+  });
+
+  test('unsent input never asks to replace a different compose draft; it waits and is restored once the draft is gone', async () => {
+    const page = await open();
+    const dialogs: string[] = [];
+    page.on('dialog', dialog => { dialogs.push(dialog.message()); void dialog.dismiss(); });
+    await page.locator('#list .item[data-id="v2-terminal"]').click();
+    await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN && !!dictation);
+    await page.evaluate(() => {
+      const socket = window.__v2Sockets.at(-1)!;
+      socket.announce();
+      socket.close();
+      active.send('UNSENT TEXT');
+    });
+    await page.waitForFunction(() => window.__v2Sockets.length === 2 && active?.conn?.ws?.readyState === WebSocket.OPEN);
+    // The terminal already has a different, unsent compose draft when the resumed actor is confirmed.
+    await page.evaluate(() => {
+      dictation.session(active.conn!.name, active.conn!.created).edit('OTHER DRAFT');
+      window.__v2Sockets.at(-1)!.announce();
+    });
+    await page.waitForTimeout(2500);   // longer than two editor retries
+    assert.deepEqual(dialogs, [], 'no confirmation is opened without a user action');
+    assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 11, 'the never-sent copy is kept');
+    assert.equal(await page.evaluate(() => dictation.session(active.conn!.name, active.conn!.created).text), 'OTHER DRAFT');
+    await page.evaluate(() => dictation.session(active.conn!.name, active.conn!.created).edit(''));
+    await page.locator('#dlg-compose[open]').waitFor({timeout: 5000});
+    assert.equal(await page.locator('#compose-text').inputValue(), 'UNSENT TEXT');
+    assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 0);
+    assert.deepEqual(dialogs, []);
+    assert.equal(await page.evaluate(() => window.__v2Frames.filter(frame => frame.kind === 'binary').length), 0,
+      'nothing was sent');
     await page.locator('#compose-text').fill('');
     await page.evaluate(() => cdlg.close());
     await page.waitForFunction(() => !active.inputLease.dirty);

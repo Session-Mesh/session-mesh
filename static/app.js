@@ -1173,7 +1173,7 @@ class Pane {
       if (this.inputAcks.get(key) !== entry) continue;
       const input = entry.input, current = !!c && input === this.inputAck &&
         key === `${c.name}\0${c.created}`;
-      const [name, created, ...actor] = key.split("\0");
+      const [name, created] = key.split("\0");
       // A detached socket can still deliver this actor's late ACK.
       if (input.retainedConnection || !input.pendingBytes || input.state === "sending")
         this.unresolvedSince.delete(input);
@@ -1184,8 +1184,9 @@ class Pane {
         if (c && !current && entry.lease?.dirty && key.startsWith(`${c.name}\0${c.created}\0`) &&
             canRebindRetainedAck(entry) && this.reconnectRetainedInput(key, entry)) return;
         // The browser record of an unfinished draft in a session or incarnation that is
-        // gone: forget the record only; the native lease expires by itself.
-        if (!current && !actor.length && entry.lease?.dirty && gone(name, created)) {
+        // gone: forget the record only; the native lease expires by itself. This includes the
+        // record of a former actor (its key ends in the actor id) once its socket is closed.
+        if (!current && entry.lease?.dirty && gone(name, created)) {
           this.inputAcks.delete(key); this.inputLeases.delete(key); changed = true;
         }
         continue;
@@ -1239,8 +1240,9 @@ class Pane {
     if (changed) renderReloadStatus();
   }
 
-  // An actor halted by a dropped copy reconnects by itself, once, and not within the typing
-  // throttle (a host that refuses again is not reattached in a loop). Right after a web server
+  // An actor halted by a dropped copy reconnects by itself, once, and at most once per typing
+  // throttle (a host that refuses again is reattached no faster): a drop within the throttle
+  // keeps the mark and retries when the throttle ends. Right after a web server
   // restart the listing is not observed yet (management pending, no session): the mark is then
   // kept, and the next observed listing runs the resolution again (syncPanesWithListing).
   scheduleAutomaticReconnect(input) {
@@ -1248,11 +1250,17 @@ class Pane {
     this.automaticReconnectScheduled = true;
     setTimeout(() => {
       this.automaticReconnectScheduled = false;
-      if (this.inputAck !== input || !this.autoReconnectInputs.has(input)) return;
-      const now = Date.now(), throttled = this.haltedReconnectAt && now - this.haltedReconnectAt < HALTED_RECONNECT_MS;
-      const opened = !throttled && this.reconnectHaltedInput();
+      if (!this.el?.isConnected || this.inputAck !== input || !this.autoReconnectInputs.has(input)) return;
+      const now = Date.now(), left = this.haltedReconnectAt ? this.haltedReconnectAt + HALTED_RECONNECT_MS - now : 0;
+      if (left > 0) {
+        // Within the throttle: keep the mark and try again when it ends (one timer at most).
+        this.automaticReconnectScheduled = true;
+        setTimeout(() => { this.automaticReconnectScheduled = false; this.scheduleAutomaticReconnect(input); }, left + 1);
+        return;
+      }
+      const opened = this.reconnectHaltedInput();
       if (!opened && !listingObserved()) return;
-      if (!throttled) this.haltedReconnectAt = now;
+      this.haltedReconnectAt = now;
       this.autoReconnectInputs.delete(input);
     }, 0);
   }
@@ -8703,7 +8711,8 @@ function renderComposeUpload(record) {
   else row.append(discard);
   composeStatus.append(row);
 }
-function openCompose(preset = "", fromRecovery = false) {
+// `automatic`: opened without a user action; a conflicting draft then refuses instead of asking.
+function openCompose(preset = "", fromRecovery = false, automatic = false) {
   if (localActionUnavailable()) return;
   if (active?.conn?.terminal?.limited) { flash(t("terminal.limitedInput")); return false; }
   if (cdlg.open) return false;
@@ -8732,6 +8741,7 @@ function openCompose(preset = "", fromRecovery = false) {
   const owner = MeshPaneActions.createComposeOwner(target, binding);
   const draft = composeDictationSession(owner);
   if (fromRecovery && preset && draft?.text && draft.text !== preset) {
+    if (automatic) { paneTargets.release(target); return false; }
     if (!confirm(t("compose.recovery.replaceDraftConfirm", {target: target.displayName}))
         || !localMeshEffectsAllowed() || active !== pane || !paneTargets.valid(target)
         || pane.conn !== binding.connection || pane.conn?.ws !== binding.socket) {
@@ -8768,7 +8778,8 @@ function restoreOldInputToEditor(pane) {
     fitLine();
   } else {
     if (cdlg.open || composeRecovery.length || pickerGate.pending || pane.recoveredComposeDraft) return "busy";
-    if (!openCompose(text, true)) return "busy";
+    // Never prompts: a different unsent compose draft keeps this copy waiting, like a busy editor.
+    if (!openCompose(text, true, true)) return "busy";
     pane.recoveredComposeDraft = { name: c.name, created: c.created, text, entry };
     pane.recoveredComposeOwner = composeOwner;
   }
