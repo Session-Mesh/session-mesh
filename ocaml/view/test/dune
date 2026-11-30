@@ -1,0 +1,12 @@
+; Tests of mesh_view. view_probe is driven by tests/view-core-differential.test.ts,
+; which runs the same operations through view.py, codeview.py and browse.py.
+
+(executable
+ (name view_probe)
+ (modules view_probe)
+ (libraries mesh_view yojson digestif eqaf unix))
+
+(test
+ (name test_view)
+ (modules test_view)
+ (libraries mesh_view alcotest yojson digestif eqaf unix))

@@ -1,0 +1,16 @@
+; The /view policy of view.py, codeview.py and browse.py as a library (no
+; server wiring): roots, protected entries and their identities, capability
+; reach, document resolution, the descriptor-only open, the response kind and
+; CSP per file, the Markdown, diff and code pages, and directory listings.
+; view_stubs.c: open(O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC), F_GETPATH on macOS and
+; st_mtime_ns, which OCaml's Unix module lacks.
+
+(library
+ (name mesh_view)
+ (wrapped false)
+ (flags
+  (:standard -w +8+9+11+26+27+32..39 -warn-error +a))
+ (foreign_stubs
+  (language c)
+  (names view_stubs))
+ (libraries unix yojson uucp mesh_jsonl))
