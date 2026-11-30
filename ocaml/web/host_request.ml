@@ -33,11 +33,11 @@ let judge reply =
       | Some _ | None -> Reply reply)
   | _ -> Reply reply
 
-let request (module Pty : Term_session.PTY) ~clock body =
-  let exchange () =
+let exchange (module Pty : Term_session.PTY) ~clock body =
+  let once () =
     Eio.Switch.run @@ fun sw ->
     match Pty.connect ~sw with
-    | Error `Host_unreachable -> Unreachable
+    | Error `Host_unreachable -> None
     | Ok conn -> (
         Fun.protect ~finally:(fun () -> Pty.close conn) @@ fun () ->
         match
@@ -45,18 +45,23 @@ let request (module Pty : Term_session.PTY) ~clock body =
             { Mesh_wire.kind = 'C'; payload = Pyjson.dumps_default body }
         with
         | exception Invalid_argument _ ->
-            Unreachable (* over the frame bound: the host would close *)
-        | Error `Closed -> Unreachable
+            None (* over the frame bound: the host would close *)
+        | Error `Closed -> None
         | Ok () -> (
             match Pty.recv conn with
             | Ok { kind = 'C'; payload } -> (
                 match
                   Pyjson.decode ~max_bytes:(String.length payload + 1) payload
                 with
-                | Ok reply -> judge reply
-                | Error (Pyjson.Too_large | Pyjson.Invalid) -> Unreachable)
-            | Ok _ | Error `Closed -> Unreachable))
+                | Ok reply -> Some reply
+                | Error (Pyjson.Too_large | Pyjson.Invalid) -> None)
+            | Ok _ | Error `Closed -> None))
   in
-  match Eio.Time.with_timeout clock timeout (fun () -> Ok (exchange ())) with
-  | Ok outcome -> outcome
-  | Error `Timeout -> Unreachable
+  match Eio.Time.with_timeout clock timeout (fun () -> Ok (once ())) with
+  | Ok reply -> reply
+  | Error `Timeout -> None
+
+let request pty ~clock body =
+  match exchange pty ~clock body with
+  | Some reply -> judge reply
+  | None -> Unreachable
