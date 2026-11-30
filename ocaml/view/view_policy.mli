@@ -39,9 +39,23 @@ type error =
   | Object_expected  (** 400 "JSON object expected". *)
   | Path_expected  (** 400 "Path expected" ([browse.py]). *)
   | Scope_not_recorded  (** 503 "Document not opened: its access scope could not be recorded". *)
-  | Listing_failed of string
-      (** 500: a directory listing error other than a permission refusal
-          ([browse.listing] lets it escape; aiohttp answers 500). *)
+  | Server_error of string
+      (** 500: what [view.py] or [browse.py] let escape: a symbolic link loop
+          in a path they resolve (Python 3.12's [RuntimeError]), an [OSError]
+          of [Path.exists] or [is_dir] other than "absent", a listing error
+          other than a permission refusal. *)
+
+exception Os_error of string
+(** An [OSError] Python lets escape, raised by {!is_dir} and the other
+    3.12 predicates; turned into [Server_error] by {!guard}. *)
+
+val guard : (unit -> ('a, error) result) -> ('a, error) result
+(** Run an entry point: [Os_error] and [View_path.Symlink_loop] become
+    [Server_error]. *)
+
+val is_dir : string -> bool
+(** [Path.is_dir()] of Python 3.12. @raise Os_error for an error but
+    ENOENT, ENOTDIR, EBADF or ELOOP. *)
 
 val status : error -> int
 val text : error -> string option
@@ -63,6 +77,8 @@ val configure :
   ?private_tmp:View_path.resolved View_path.t ->
   ?now:(unit -> float) ->
   ?log:(string -> unit) ->
+  ?stat:(string -> int * int) ->
+  ?scan:(string -> ((string * bool) list, Unix.error) result) ->
   unit ->
   t
 (** [view.configure] without the key: roots [home], [/tmp] and
@@ -71,7 +87,10 @@ val configure :
     [$XDG_DATA_HOME] ([env]), [$OPENCODE_DB] and its [-wal]/[-shm]; loads the
     file-scope table from [conf_dir]. [home] is [Path.home()] ([$HOME]).
     [now]: Unix seconds (default [Unix.gettimeofday]); [log]: the server's
-    stdout lines (default: none). *)
+    stdout lines (default: none). [stat] ([(st_dev, st_ino)], links
+    followed, raising [Unix.Unix_error]) and [scan] (a directory's entries
+    and whether each is a directory) are the identity reads, replaceable by
+    tests as Python's tests replace [os.stat] and [os.scandir]. *)
 
 val deny_account_files : t -> string list -> unit
 (** [deny_account_files(folders)]: replace the account aliases' login files
@@ -82,16 +101,18 @@ val private_tmpdir :
 (** [_private_tmpdir] on macOS, given getconf's answer [named]: resolved
     (strictly), below [parent] (default [/private/var/folders]), a directory
     owned by this user that group and others cannot write, neither inside nor
-    around one of [roots]. The caller asks getconf; nothing else does. *)
+    around one of [roots]. The caller asks getconf; nothing else does. An
+    answer that is not absolute is [None], as [_darwin_user_temp_dir]
+    drops it. *)
 
 val home : t -> string
 (** [Path.home()] as configured. *)
 
 val roots : t -> View_path.resolved View_path.t list
-(** [_roots()]: the view roots, resolved now. *)
+(** [_roots()]: the view roots, resolved now. @raise View_path.Symlink_loop *)
 
 val root_of : t -> _ View_path.t -> View_path.resolved View_path.t option
-(** The deepest root containing the path. *)
+(** The deepest root containing the path. @raise View_path.Symlink_loop *)
 
 val deny_list : t -> string list
 (** [VIEW_DENY] as text, in order. *)
@@ -148,13 +169,17 @@ type signer = mode -> expiry:int -> scope:string -> string
 (** [_mac]: the 32 hex digits for a scope ([View_capability.mac token]). *)
 
 val dir_scope_allowed : t -> _ View_path.t -> bool
+(** @raise View_path.Symlink_loop (a root that loops) *)
+
 val in_dir_scope : t -> _ View_path.t -> anchor:_ View_path.t -> bool
+(** @raise View_path.Symlink_loop *)
 
 val covers : t -> capability -> _ View_path.t -> bool
 (** [_mac_ok]: a file capability for exactly this path, or a directory
     capability for one of its three nearest parents that reaches it (at most
     two directories below the anchor, no dot component, the anchor not a root
-    and without dot component). No filesystem access for the path itself. *)
+    and without dot component). No filesystem access for the path itself.
+    @raise View_path.Symlink_loop *)
 
 val issue_scope : t -> View_path.resolved View_path.t -> (mode * View_path.resolved View_path.t, error) result
 (** [_issue_scope]: [Protected_document], or the mode and scope to sign. *)
@@ -210,7 +235,8 @@ val clean_path_arg : Yojson.Safe.t option -> string option
 (** [_clean_path_arg]: a non-empty string of at most 4096 code points
     without NUL. *)
 
-val clean_bases : t -> base:Yojson.Safe.t option -> bases:Yojson.Safe.t option -> string list
+val clean_bases :
+  t -> base:Yojson.Safe.t option -> bases:Yojson.Safe.t option -> (string list, error) result
 (** [clean_bases]: the list's strings then [base], cleaned, absolute,
     [..]-folded, at most 64 parts, deduplicated, under a root as written or
     resolved; at most 4. *)
@@ -249,9 +275,10 @@ val describe_request : t -> signer -> Yojson.Safe.t -> (description, error) resu
 val description_json : description -> View_json.t
 (** The JSON object [api_view] answers with, keys in Python's order. *)
 
-val stat_target : t -> string -> string option
+val stat_target : t -> string -> (string option, error) result
 (** [stat_target]: the mtime in nanoseconds as decimal text, or [None] for
-    a URL, a missing or protected file, or any error. *)
+    a URL, a missing or protected file, or any error but a symbolic link
+    loop ([Server_error], as Python lets it escape). *)
 
 (** {1 Session-opened documents} *)
 

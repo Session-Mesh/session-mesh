@@ -67,7 +67,11 @@ val monaco_version : loader_js:string -> string
 (** [_monaco_version]: [Version: <v>] in the first 2000 code points of
     Monaco's [vs/loader.js], or {v unknown v}. *)
 
-val monaco_file : monaco:View_path.resolved View_path.t -> string -> View_path.resolved View_path.t option
+val monaco_file :
+  monaco:View_path.resolved View_path.t ->
+  string ->
+  (View_path.resolved View_path.t, [ `Not_found | `Server_error ]) result
 (** [monaco_lib]'s path check: [(MONACO / tail).resolve()] strictly below
-    the (resolved) Monaco directory and a regular file; [None] is 404 (a NUL
-    byte included). *)
+    the (resolved) Monaco directory and a regular file. [`Not_found] is the
+    404 (a NUL byte included); [`Server_error] a symbolic link loop, which
+    Python lets escape. *)

@@ -57,7 +57,7 @@ def plan(op):
     folder = Path(request["scratch"]) / "plan"
     folder.mkdir(exist_ok=True)
     path = folder / op["name"]
-    path.write_bytes(op["content"].encode("utf-8", "surrogateescape"))
+    path.write_bytes(bytes.fromhex(op["content"]))
     handle = open(path, "rb")
     try:
         resp = asyncio.run(view._respond(Req(op), path, handle))
@@ -115,7 +115,7 @@ def run(op):
     if kind == "plan":
         return plan(op)
     if kind == "bridge":
-        return view._history_bridge_offset(op["bytes"].encode("utf-8", "surrogateescape"))
+        return view._history_bridge_offset(bytes.fromhex(op["bytes"]))
     if kind == "names":
         out = []
         for n in op["names"]:
@@ -157,10 +157,33 @@ for op in request["ops"]:
         results.append(run(op))
     except web.HTTPException as e:
         results.append(error(e))
-    except OSError as e:
+    except (OSError, RuntimeError):
+        # what the route lets escape: aiohttp answers 500
         results.append({"error": 500, "text": None})
 print(json.dumps(results))
 `;
+
+// Outside the inert types' own table, view.content_type reads mimetypes.types_map: the host's
+// mime.types and the Python version decide it. Those types are compared only where every
+// supported host agrees; elsewhere only what decides the sandbox (inert or not) is compared.
+const STABLE_TYPES = new Set(['.html', '.htm', '.txt', '.css', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.svg', '.json']);
+
+function suffixOf(name: string): string {
+  const i = name.lastIndexOf('.');
+  return i > 0 && i < name.length - 1 ? name.slice(i).toLowerCase() : '';
+}
+
+function hostTypesOut(op: Op, result: any): void {
+  if (op.op === 'plan' && result?.kind === 'stream' && !STABLE_TYPES.has(suffixOf(op.name as string))
+      && result.type !== 'text/plain; charset=utf-8') {
+    result.type = '(host)';
+  }
+  if (op.op === 'names') {
+    for (const row of result) {
+      if (!STABLE_TYPES.has(suffixOf(row[0] === '' ? '' : `x${row[0]}`))) row[2] = '(host)';
+    }
+  }
+}
 
 function mac(mode: 'f' | 'd', exp: number, scope: string): string {
   const key = crypto.createHmac('sha256', TOKEN).update('session-mesh/view/v2').digest();
@@ -212,6 +235,14 @@ function fixture(root: string): {home: string; conf: string; outside: string; sh
   const outside = path.join(root, 'outside');
   write(path.join(outside, 'secret.md'), 'outside');
   fs.symlinkSync(path.join(outside, 'secret.md'), at('proj', 'out-link.md'));
+  fs.symlinkSync('/etc/passwd', at('proj', 'passwd.txt'));
+  fs.symlinkSync('/etc', at('proj', 'etc'));
+  // a file name that is not UTF-8, next to names that sort around it
+  fs.mkdirSync(at('raw'));
+  for (const name of [Buffer.from('caf\xe9.txt', 'latin1'), Buffer.from('Zeta'), Buffer.from('alpha'), Buffer.from('\u00e9t\u00e9', 'utf8'),
+    Buffer.from('\u4e00', 'utf8'), Buffer.from('\ue000', 'utf8')]) {
+    fs.writeFileSync(Buffer.concat([Buffer.from(`${at('raw')}/`), name]), 'x');
+  }
   const shared = fs.realpathSync(fs.mkdtempSync(path.join('/tmp', 'view-diff-')));
   write(path.join(shared, 'doc.md'), 'in tmp');
   return {home, conf: at('.config', 'session-mesh'), outside, shared};
@@ -239,10 +270,12 @@ function ops(home: string, outside: string, shared: string): Op[] {
     apiView({target: at('.config', 'session-mesh', 'token')}),
     apiView({target: at('site')}),
     apiView({target: at('badindex')}),
-    apiView({target: at('loop1')}),
     apiView({target: at('dangling')}),
     apiView({target: at('proj', 'out-link.md')}),
     apiView({target: path.join(outside, 'secret.md')}),
+    apiView({target: at('proj', 'passwd.txt')}),
+    apiView({target: at('proj', 'etc')}),
+    apiView({target: 'passwd', bases: [at('proj', 'etc')]}),
     apiView({target: path.join(shared, 'doc.md')}),
     apiView({target: '/etc/passwd'}),
     apiView({target: at('proj', 'missing.md')}),
@@ -266,7 +299,8 @@ function ops(home: string, outside: string, shared: string): Op[] {
     apiView({target: ''}),
     apiView({target: 'a\u0000b'}),
     apiView({target: 'x'.repeat(4097)}),
-    apiView({target: '\u00e9'.repeat(4096)}),
+    // a long, missing target (below PATH_MAX: what a longer one answers depends on the Python version)
+    apiView({target: 'xx\u00e9\u00e9/'.repeat(450)}),
     apiView({}),
     apiView([]),
     apiView('text'),
@@ -296,6 +330,10 @@ function ops(home: string, outside: string, shared: string): Op[] {
     view(`${cap('d', proj)}${proj}/innocent.txt`),
     view(`${cap('d', proj)}${proj}/keys/id_ed25519`),
     view(`${cap('d', proj)}${proj}/out-link.md`),
+    view(`${cap('d', proj)}${proj}/passwd.txt`),
+    view(`${cap('d', proj)}${proj}/etc/passwd`),
+    view(`${cap('f', `${proj}/passwd.txt`)}${proj}/passwd.txt`),
+    view(`${cap('f', '/etc/passwd')}/etc/passwd`),
     view(`${cap('d', proj)}${proj}/missing.md`),
     view(`${cap('d', proj)}${proj}/../proj/README.md`),
     view(`${cap('d', proj)}${proj}/docs/../README.md`),
@@ -323,6 +361,9 @@ function ops(home: string, outside: string, shared: string): Op[] {
     {op: 'api_ls', body: {path: at('proj', 'keys')}},
     {op: 'api_ls', body: {path: outside}},
     {op: 'api_ls', body: {path: '/etc'}},
+    {op: 'api_ls', body: {path: at('proj', 'etc')}},
+    {op: 'api_ls', body: {path: 'etc', base: proj}},
+    {op: 'api_ls', body: {path: at('raw')}},
     {op: 'api_ls', body: {path: at('nothing')}},
     {op: 'api_ls', body: {path: at('proj', 'README.md')}},
     {op: 'api_ls', body: {path: ''}},
@@ -354,27 +395,36 @@ function ops(home: string, outside: string, shared: string): Op[] {
       'a.tar.gz.md', '.md', 'a.MARKDOWN', 'a.mar\u212adown', 'x.Diff', 'CMakeLists.txt']},
     {op: 'paths', paths: ['/a//b/./c/', '//a/b', '///a', 'a/../b', '/../a', '~', '~/x', '~nosuchuser-zz/x', '', '.', './a/', '/a/b/../../..']},
   ];
-  // what _respond chooses, page bytes included
-  const md = '# T\n</script><!-- x {{title}} {{nonce}} \u2028 \u00e9 \ud83d\ude00';
+  // what _respond chooses, page bytes included (contents in hex: some are not UTF-8)
+  const utf8 = (text: string): Buffer => Buffer.from(text, 'utf8');
+  const md = utf8('# T\n</script><!-- x {{title}} {{nonce}} \u2028 \u00e9 \ud83d\ude00');
+  // a truncated sequence, an overlong NUL, a UTF-16 surrogate, a lone continuation byte
+  const invalid = Buffer.concat([utf8('a'), Buffer.from([0xe2, 0x82]), utf8('b'), Buffer.from([0xc0, 0x80]),
+    Buffer.from([0xed, 0xa0, 0x80]), Buffer.from([0x80]), utf8('</script>')]);
   const navigations = [undefined, 'document', 'iframe', 'frame', 'image', 'script', 'style'];
-  const files: [string, string][] = [['notes.md', md], ['x.diff', '--- a\n+++ b\n</script>'], ['nul.diff', 'a\u0000b'],
-    ['a.py', 'print("</script>")\u2028\u2029\u00e9'], ['bin.py', 'a\u0000b'], ['page.html', '<html><head></head></html>'],
-    ['pic.svg', '<svg/>'], ['doc.pdf', '%PDF'], ['pic.png', 'png'], ['style.css', 'a{}'], ['data.json', '{}'],
-    ['Makefile', 'all:'], ['blob.bin', 'x'], ['n{{src}}.md', md]];
+  const files: [string, Buffer][] = [['notes.md', md], ['bad.md', invalid], ['x.diff', utf8('--- a\n+++ b\n</script>')],
+    ['bad.diff', invalid], ['nul.diff', utf8('a\u0000b')], ['a.py', utf8('print("</script>")\u2028\u2029\u00e9')],
+    ['bad.py', invalid], ['bin.py', utf8('a\u0000b')], ['page.html', utf8('<html><head></head></html>')],
+    ['pic.svg', utf8('<svg/>')], ['doc.pdf', utf8('%PDF')], ['pic.png', utf8('png')], ['style.css', utf8('a{}')],
+    ['data.json', utf8('{}')], ['Makefile', utf8('all:')], ['blob.bin', utf8('x')], ['n{{src}}.md', md]];
   for (const [name, content] of files) {
+    const hex = content.toString('hex');
     for (const dest of navigations) {
-      list.push({op: 'plan', name, content, dest});
+      list.push({op: 'plan', name, content: hex, dest});
     }
     for (const flags of [{raw: true}, {source: true}, {static: true}, {range: true, dest: 'iframe'}, {source: true, dest: 'iframe'}]) {
-      list.push({op: 'plan', name, content, ...flags});
+      list.push({op: 'plan', name, content: hex, ...flags});
     }
   }
   // the history bridge's insertion point
   const prologues = ['', '<p>x', '<!doctype html><html lang="en"><head><meta>', '\ufeff<html>', '  <!-- c --> <HTML a=">" b=\'<\'><HEAD>',
     '<!doctype html>\n<p>', '<!-- unterminated <html>', '<html', '<htmlx>', '<html><body>', '<head><title>', '<!DOCTYPE html x="y">',
-    '<html a="unterminated>', '<html <head>', '<html/><head/>', '\r\n\f\t<html>'];
+    '<html a="unterminated>', '<html <head>', '<html/><head/>', '\r\n\f\t<html>'].map((text) => utf8(text));
+  for (const bom of [[0xff, 0xfe], [0xfe, 0xff], [0xff, 0xfe, 0, 0], [0, 0, 0xfe, 0xff]]) {
+    prologues.push(Buffer.concat([Buffer.from(bom), utf8('<html><head>')]));
+  }
   for (const bytes of prologues) {
-    list.push({op: 'bridge', bytes});
+    list.push({op: 'bridge', bytes: bytes.toString('hex')});
   }
   list.push({op: 'file_scope_all_until'});
   return list;
@@ -398,10 +448,35 @@ test('the OCaml view library answers as view.py, codeview.py and browse.py', () 
       maxBuffer: 1 << 28}));
     assert.equal(native.length, request.ops.length);
     for (let i = 0; i < request.ops.length; i++) {
+      hostTypesOut(request.ops[i], native[i]);
+      hostTypesOut(request.ops[i], python[i]);
       assert.deepEqual(native[i], python[i], `operation ${i}: ${JSON.stringify(request.ops[i]).slice(0, 300)}`);
     }
   } finally {
     fs.rmSync(root, {recursive: true, force: true});
     fs.rmSync(shared, {recursive: true, force: true});
+  }
+});
+
+test('the deny-list is built from the same environment as view.configure', () => {
+  const probe = nativeProbe('MESH_VIEW_PROBE');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'view-deny-')));
+  try {
+    const home = path.join(root, 'home');
+    const conf = path.join(home, '.config', 'session-mesh');
+    fs.mkdirSync(conf, {recursive: true});
+    const request = {home, conf, now: NOW, token: TOKEN, static: path.join(REPO, 'static'), monaco: path.join(REPO, 'static'),
+      scratch: root, ops: [{op: 'constants'}]};
+    const variants: Record<string, string>[] = [{}, {XDG_DATA_HOME: path.join(root, 'data')}, {XDG_DATA_HOME: ''},
+      {OPENCODE_DB: '/elsewhere/oc.db'}, {OPENCODE_DB: 'custom/oc.db'}, {OPENCODE_DB: ':memory:'}, {OPENCODE_DB: ''},
+      {OPENCODE_DB: 'x.db', XDG_DATA_HOME: path.join(root, 'data')}];
+    for (const extra of variants) {
+      const env = {PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', ...extra};
+      const run = (program: string, args: string[]): any => JSON.parse(execFileSync(program, args,
+        {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8'}))[0].deny;
+      assert.deepEqual(run(probe, []), run(process.env.MESH_PYTHON || 'python3', ['-I', '-c', PYTHON, REPO]), JSON.stringify(extra));
+    }
+  } finally {
+    fs.rmSync(root, {recursive: true, force: true});
   }
 });

@@ -76,12 +76,9 @@ let name p =
 
 let suffix name =
   let n = String.length name in
-  let i = ref 0 in
-  while !i < n && name.[!i] = '.' do incr i done;
-  let stripped = String.sub name !i (n - !i) in
-  match String.rindex_opt stripped '.' with
-  | None -> ""
-  | Some j -> String.sub stripped j (String.length stripped - j)
+  match String.rindex_opt name '.' with
+  | Some i when 0 < i && i < n - 1 -> String.sub name i (n - i)
+  | Some _ | None -> ""
 
 let under path base = path = base || List.mem base (parents path)
 
@@ -95,7 +92,9 @@ let relative_parts path ~anchor =
     Some (strip a p)
 
 (* os.path.realpath(filename, strict=False) of Python 3.14, step for step. *)
-let realpath_text ~cwd filename =
+exception Strict_failure
+
+let realpath_text ?(strict = false) ~cwd filename =
   let rest = Stack.create () in
   let push_parts text =
     List.iter (fun part -> Stack.push (Some part) rest) (List.rev (String.split_on_char '/' text))
@@ -122,14 +121,16 @@ let realpath_text ~cwd filename =
         else
           let newpath = if !path = "/" then "/" ^ name else !path ^ "/" ^ name in
           match Unix.lstat newpath with
-          | exception Unix.Unix_error _ -> path := newpath
+          | exception Unix.Unix_error _ -> if strict then raise Strict_failure else path := newpath
           | { Unix.st_kind = Unix.S_LNK; _ } -> (
               match Hashtbl.find_opt seen newpath with
               | Some (Some target) -> path := target
-              | Some None -> path := newpath (* a loop, left unresolved *)
+              | Some None ->
+                  if strict then raise Strict_failure;
+                  path := newpath (* a loop, left unresolved *)
               | None -> (
                   match Unix.readlink newpath with
-                  | exception Unix.Unix_error _ -> path := newpath
+                  | exception Unix.Unix_error _ -> if strict then raise Strict_failure else path := newpath
                   | target ->
                       if is_absolute target then path := "/";
                       Hashtbl.replace seen newpath None;
@@ -144,7 +145,21 @@ let realpath_text ~cwd filename =
 (* Stack.pop on the marker pair: the marker [None] is followed (below it) by
    the link path pushed just before it, as Python's list does. *)
 
-let realpath ~cwd p = pathlib (realpath_text ~cwd p)
+exception Symlink_loop of string
+
+let realpath ~cwd p =
+  let path = pathlib (realpath_text ~cwd p) in
+  (* Python 3.12's Path.resolve: a stat of the result that fails with ELOOP
+     raises RuntimeError; any other failure is ignored *)
+  match Unix.stat path with
+  | exception Unix.Unix_error (Unix.ELOOP, _, _) -> raise (Symlink_loop path)
+  | _ | (exception Unix.Unix_error _) -> path
+
+let realpath_strict ~cwd p =
+  match realpath_text ~strict:true ~cwd p with
+  | path -> Some (pathlib path)
+  | exception Strict_failure -> None
+
 let resolve p = realpath ~cwd:"/" p
 let join a b = pathlib (join_text a b)
 
