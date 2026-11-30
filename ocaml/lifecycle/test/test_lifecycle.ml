@@ -322,6 +322,92 @@ let test_claims () =
         (List.combine (list (member "claims" case)) (list expected)))
     (List.combine (list (member "input" v)) (list (member "output" v)))
 
+(* ------------------------------------------------ the window of an in-place restart *)
+
+(* respawn-holder-window.json: a launch claim of another session between the
+   stop of an in-place restart and its start. Replayed twice: as server.py
+   runs it (no carry: every answer and the registry file as Python's), then
+   with the holder carried to the new created (Holder_carry, the deliberate
+   divergence): [held] wherever Python answered [active] to a launch of the
+   carried conversation, Python's answer otherwise. *)
+let test_holder_window () =
+  let v = vector "respawn-holder-window.json" in
+  let empty_snapshot = R.load `Missing in
+  let carried_to_held = ref 0 in
+  List.iteri
+    (fun ci (case, expected) ->
+      let what = Printf.sprintf "window case %d" ci in
+      let state_json = function
+        | None -> `Null
+        | Some `Held -> `String "held"
+        | Some `Active -> `String "active"
+        | Some `Contested -> `String "contested"
+      in
+      let run ~carry =
+        let file = ref None in
+        let claim claim =
+          let now = float (member "now" claim) in
+          let input =
+            {
+              R.c_session = member "session" claim;
+              c_agent = string (member "agent" claim);
+              c_id = string (member "id" claim);
+              c_source = string (member "source" claim);
+              c_evidence = string (member "evidence" claim);
+            }
+          in
+          let live = Some (List.filter_map I.incarnation_of_json (list (member "live" claim))) in
+          match R.claim_change input ~live ~listed:live ~read_at:None ~fill_only:false ~now with
+          | None -> None
+          | Some change ->
+              let held = ref false in
+              let after =
+                update_registry file
+                  ~migrated:(fun () -> R.migrated_identities empty_snapshot ~now)
+                  (fun r ->
+                    let r, h = change r in
+                    held := h;
+                    r)
+              in
+              R.claim_outcome input ~held:!held after
+        in
+        let before = List.map claim (list (member "before" case)) in
+        let carried = ref None in
+        if carry then (
+          let stop = member "stop" case in
+          let stopped = Option.get (I.incarnation_of_json (member "session" stop)) in
+          let window = member "window" case in
+          ignore
+            (update_registry file
+               ~migrated:(fun () -> R.migrated_identities empty_snapshot ~now:0.)
+               (fun r ->
+                 let r, c = R.Holder_carry.carry r ~stopped ~created:(float (member "created" stop)) ~now:(float (member "now" window) -. 1.) in
+                 carried := c;
+                 r)));
+        let window = claim (member "window" case) in
+        (before, window, !file, !carried)
+      in
+      (* as server.py *)
+      let before, window, file, _ = run ~carry:false in
+      same ~what:(what ^ " before") (member "before" expected) (`List (List.map state_json before));
+      same ~what:(what ^ " window") (member "window" expected) (state_json window);
+      same_file ~what:(what ^ " registry") (member "registry" expected) file;
+      (* with the holder carried across the stop *)
+      let _, window, _, carried = run ~carry:true in
+      let w = member "window" case in
+      let carried_conversation =
+        Option.is_some carried && string (member "agent" w) = "claude" && string (member "id" w) = "11111111-2222-3333-4444-555555555555"
+      in
+      let python = member "window" expected in
+      let divergent = carried_conversation && python = `String "active" in
+      if divergent then incr carried_to_held;
+      same ~what:(what ^ " window, holder carried")
+        (if divergent then `String "held" else python)
+        (state_json window))
+    (List.combine (list (member "input" v)) (list (member "output" v)));
+  (* the window is reproduced: Python answers active where the carried holder refuses *)
+  Alcotest.(check bool) "some launches in the window are held only with the carry" true (!carried_to_held > 0)
+
 (* ---------------------------------------------------------------- organize *)
 
 module Mem_mesh = struct
@@ -747,6 +833,7 @@ let () =
           Alcotest.test_case "respawn record" `Quick test_record;
           Alcotest.test_case "respawn restore" `Quick test_restore;
           Alcotest.test_case "respawn claims" `Quick test_claims;
+          Alcotest.test_case "respawn holder window" `Quick test_holder_window;
           Alcotest.test_case "organize" `Quick test_organize;
           Alcotest.test_case "management" `Quick test_management;
           Alcotest.test_case "accountswitch" `Quick test_accountswitch;
