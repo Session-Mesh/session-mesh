@@ -471,6 +471,66 @@ describe('respawn identity claims', () => {
   });
 });
 
+// ------------------------------------------------------------------- respawn: the window of an in-place restart
+
+// stop_agent_if gives the session a new `created` and keeps its nonce. These vectors record what respawn.claim_identity
+// answers for a launch of the same conversation in another session between that stop and the start that follows (a
+// History resume): the OCaml restart carries the registry holder to the new `created` (Respawn_snapshot.Holder_carry),
+// the deliberate divergence; test_lifecycle.ml checks that without the carry it answers as Python, and with it `held`
+// wherever Python answers `active` to a launch of the carried conversation, Python's answer otherwise (a host list
+// read before the stop included).
+const WINDOW_PROBE = `
+import respawn
+respawn.FILE = __import__("pathlib").Path(SCRATCH) / "conf" / "sessions-snapshot.json"
+out = []
+for case in INPUT:
+    for p in (respawn.FILE, respawn.identity_file()):
+        if p.exists():
+            p.unlink()
+    respawn.FILE.parent.mkdir(parents=True, exist_ok=True)
+    respawn.FILE.write_text(json.dumps({"version": 1, "host": None, "live": [], "lost": []}))
+    respawn._LAST_LISTED[0] = None
+    states = []
+    for claim in case["before"] + [case["window"]]:
+        respawn.time.time = lambda now=claim["now"]: now
+        states.append(respawn.claim_identity(claim["session"], claim["agent"], claim["id"], claim["source"],
+                                             claim["evidence"], live=claim.get("live")))
+    reg = respawn.identity_file()
+    out.append({"before": states[:-1], "window": states[-1], "registry": reg.read_text() if reg.exists() else None})
+print(json.dumps(out))
+`;
+
+describe('respawn: a launch between the stop and the start of an in-place restart', () => {
+  test('claim_identity in the window matches the recorded Python answers', () => {
+    const U = '11111111-2222-3333-4444-555555555555';
+    const V = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    const N = 'a'.repeat(32);
+    const M = 'b'.repeat(32);
+    const before = {name: 'w', created: 100.5, nonce: N};
+    const after = {name: 'w', created: 200.5, nonce: N};
+    const cases = [];
+    for (const held of [{name: 'w', created: 100.5, nonce: N}, {name: 'w', created: 100.5, nonce: null},
+      {name: 'w', created: null, nonce: N}]) {
+      for (const source of ['chosen', 'hook', 'observed']) {
+        for (const [agent, id] of [['claude', U], ['claude', V], ['codex', U]]) {
+          // the last two: a host list read before the stop
+          for (const live of [[after], [{...after, nonce: null}], [after, {name: 'x', created: 300, nonce: M}], [before],
+            [before, {name: 'x', created: 300, nonce: M}]]) {
+            cases.push({
+              stop: {session: before, created: after.created},
+              before: [{session: held, agent: 'claude', id: U, source, evidence: 'launch:session_id', now: 500,
+                live: [before]}],
+              window: {session: {name: 'x', created: null, nonce: M}, agent, id, source: 'chosen',
+                evidence: 'launch:history', now: 510, live},
+            });
+          }
+        }
+      }
+    }
+    check('respawn-holder-window.json', {input: cases, output: python(WINDOW_PROBE, cases)});
+  });
+});
+
 // ------------------------------------------------------------------- organize
 
 const ORGANIZE_PROBE = `

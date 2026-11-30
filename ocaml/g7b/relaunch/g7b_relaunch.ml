@@ -13,6 +13,19 @@ module Stopped = struct
   type t = { created : json }
 end
 
+module Held_across_stop = struct
+  type t = {
+    stopped : Stopped.t;
+    release : unit -> unit;
+    mutable started : bool;  (** A start acknowledged. *)
+    mutable start_uncertain : bool;  (** A start sent whose outcome is unknown. *)
+    mutable settled : bool;
+  }
+
+  let created t = t.stopped.Stopped.created
+  let stopped t = t.stopped
+end
+
 module Retired = struct
   type t = { name : string; created : json }
 end
@@ -113,6 +126,11 @@ module type ENV = sig
   val save_fence : request_id:string -> json -> unit G7b_error.r
   val forget_fence : request_id:string -> unit
   val log : string -> unit
+
+  type hold
+
+  val hold_across_stop : source:json -> created:json -> hold G7b_error.r
+  val release_hold : hold -> unit
 
   (** {2 Native switch} *)
 
@@ -461,7 +479,22 @@ module Make (E : ENV) = struct
         if dict && G7b_py.is_true ok && G7b_py.finite_number (G7b_py.get_or_null stopped "created") then (
           let created = G7b_py.get_or_null stopped "created" in
           Option.iter (fun (f, _) -> f.Fence.created <- created) fence;
-          Ok { Stopped.created })
+          match E.hold_across_stop ~source ~created with
+          | Error Cancelled -> Error Cancelled
+          | Error e ->
+              E.log
+                (Printf.sprintf "restart: conversation holder of %s not carried: %s" (str_field source "name")
+                   (Yojson.Safe.to_string (G7b_error.to_json e)));
+              Error (not_started_again (str_field source "name"))
+          | Ok hold ->
+              Ok
+                {
+                  Held_across_stop.stopped = { Stopped.created };
+                  release = (fun () -> E.release_hold hold);
+                  started = false;
+                  start_uncertain = false;
+                  settled = false;
+                })
         else
           let reason = safe_reason (if dict then G7b_py.get stopped "reason" else None) in
           let refused_first = dict && G7b_py.is_false ok && List.mem reason before_signal in
@@ -481,8 +514,9 @@ module Make (E : ENV) = struct
             | None -> Error (conflict (Printf.sprintf "The agent was not stopped (%s): nothing was started" reason)))
 
   let start_in_place ?phase ?context ?expected_identity ?(validate_default_target = false) ?(pin_cwd = false) ?fence
-      ~source (stopped : Stopped.t) ~cwd ~command ~agent ~known_agent ~notice ~vibe ~account ~account_env () =
-    guard @@ fun () ->
+      ~source (held : Held_across_stop.t) ~cwd ~command ~agent ~known_agent ~notice ~vibe ~account ~account_env () =
+    let stopped = Held_across_stop.stopped held in
+    Result.map (fun () -> held.started <- true) @@ guard @@ fun () ->
     let* () = G7b_launch.check_active phase in
     let nonce = G7b_py.get_or_null (G7b_py.meta source) "nonce" in
     let* command =
@@ -541,8 +575,26 @@ module Make (E : ENV) = struct
       @ match fence with Some (f : acquired Fence.t) -> [ ("fence_id", `String f.fence_id) ] | None -> []
     in
     let* () = G7b_launch.check_active phase in
-    let* started = E.host (`Assoc start) in
+    let* started =
+      match E.host (`Assoc start) with
+      | Ok _ as reply -> reply
+      | Error (Http { cls = Host_not_reached; _ } | Http { status = Bad_request; _ }) as refused ->
+          (* not sent, or answered with an error: nothing was started *)
+          refused
+      | Error _ as unknown ->
+          held.start_uncertain <- true;
+          unknown
+    in
     if G7b_py.ok_true started then Ok () else Error (not_started_again (str_field source "name"))
+
+  let settle (held : Held_across_stop.t) =
+    if not (held.started || held.start_uncertain || held.settled) then (
+      held.settled <- true;
+      held.release ())
+
+  (* The rest of a restart once its stop was acknowledged: the hold is
+     settled however it ends. *)
+  let settling held f = Fun.protect ~finally:(fun () -> settle held) (fun () -> f held)
 
   (* ---- the native-switch fence ---- *)
 
@@ -885,7 +937,7 @@ module Make (E : ENV) = struct
           E.opencode_peer_matches ~identity ~observed:first ~shell_pid ~unset context
     | _ -> Ok false
 
-  let start_verified_opencode_target ~source (stopped : Stopped.t) ~cwd ~original_command ~conversation ~context
+  let start_verified_opencode_target ~source (stopped : Held_across_stop.t) ~cwd ~original_command ~conversation ~context
       ~target_identity ~operation ~(fence : acquired Fence.t) ~transfer_request =
     guard @@ fun () ->
     let name = str_field source "name" in
@@ -906,7 +958,7 @@ module Make (E : ENV) = struct
                     (fun row ->
                       G7b_py.is_dict row
                       && G7b_py.eq (G7b_py.get_or_null row "name") (G7b_py.item source "name")
-                      && G7b_py.eq (G7b_py.get_or_null row "created") stopped.created
+                      && G7b_py.eq (G7b_py.get_or_null row "created") (Held_across_stop.created stopped)
                       && G7b_py.eq (G7b_py.get_or_null row "creation_receipt") (`String fence.creation_receipt))
                     rows
               | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `String _ | `Assoc _ -> false
@@ -926,7 +978,7 @@ module Make (E : ENV) = struct
                 let evidence =
                   `Assoc
                     [
-                      ("fence_id", `String fence.fence_id); ("created", stopped.created); ("peer", identity);
+                      ("fence_id", `String fence.fence_id); ("created", Held_across_stop.created stopped); ("peer", identity);
                       ("roots", target_identity); ("native_id", conversation); ("shell_pid", shell_pid);
                       ("transfer", transfer);
                     ]
@@ -958,7 +1010,7 @@ module Make (E : ENV) = struct
   (* [undo_native_switch]: the conversation resumed under the source profile in
      the incarnation the stop left. Never [Ok]: the switch is undone
      ([Switch_undone]), or its recovery failed ([Recovery_failed]). *)
-  let undo_native_switch ~name ~source (stopped : Stopped.t) ~fence ~source_context ~source_identity ~source_env
+  let undo_native_switch ~name ~source (stopped : Held_across_stop.t) ~fence ~source_context ~source_identity ~source_env
       ~cwd ~command ~agent ~known_agent ~notice ~vibe ~account ~code ~message ~target_copy_remains : G7b_error.t =
     let attempt =
       guard @@ fun () ->
@@ -1043,7 +1095,8 @@ module Make (E : ENV) = struct
           Error e
       | other -> other
     in
-    let* () = carry_arrangement incarnation name saved (Some stopped.created) in
+    settling stopped @@ fun stopped ->
+    let* () = carry_arrangement incarnation name saved (Some (Held_across_stop.created stopped)) in
     let undo ~code ~message ~target_copy_remains =
       undo_native_switch ~name ~source stopped ~fence ~source_context ~source_identity ~source_env ~cwd ~command
         ~agent ~known_agent ~notice ~vibe ~account ~code ~message ~target_copy_remains
@@ -1091,7 +1144,7 @@ module Make (E : ENV) = struct
                ~target_copy_remains:true)
       | other -> other
     in
-    let ready = { Target_ready.created = stopped.created; identity = target_identity } in
+    let ready = { Target_ready.created = (Held_across_stop.created stopped); identity = target_identity } in
     let* target_command =
       match pi_target_runtime with
       | None -> Ok command
@@ -1170,7 +1223,8 @@ module Make (E : ENV) = struct
           Error e
       | other -> other
     in
-    let* () = carry_arrangement incarnation name saved (Some stopped.created) in
+    settling stopped @@ fun stopped ->
+    let* () = carry_arrangement incarnation name saved (Some (Held_across_stop.created stopped)) in
     let launch ~context ?expected_identity ?pin_cwd ~account ~account_env () =
       start_in_place ?phase ?context ?expected_identity ?pin_cwd ~source stopped ~cwd ~command
         ~agent ~known_agent ~notice ~vibe ~account ~account_env ()

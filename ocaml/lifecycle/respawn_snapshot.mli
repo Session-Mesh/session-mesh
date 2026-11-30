@@ -301,6 +301,41 @@ val claim_change :
 val claim_outcome :
   claim_input -> held:bool -> Mesh_identity.registry -> [ `Held | `Active | `Contested ] option
 
+(** The holder carried across an in-place stop. Deliberate divergence from
+    respawn.py: [stop_agent_if] gives the session a new [created] and keeps
+    its nonce, so in Python the entry bound to the old [created] stops
+    matching the listed incarnation and no longer holds its conversation for
+    a launch ({!claim_change} answers [`Active] instead of [`Held]) until the
+    agent is started again. The OCaml restart adds a copy of that entry
+    bound to the new [created] as soon as the stop is acknowledged, and
+    keeps the entry of the old [created] as Python does: a launch claim
+    finds the holder whether its host list was read before or after the
+    stop. The copy is removed when the start is known not to have happened.
+
+    Pre: [stopped] is the incarnation the stop was sent for, with its
+    [created]; [created] is the one the host answered.
+    Post: at most one entry added, right after the active entry holding an
+    id of [stopped]: the same entry naming [created], stamped
+    [observed_at = now] (a listing read before the stop keeps it for
+    {!Mesh_identity.grace} and counts it as written after its read). No
+    entry is changed or removed: the old one is pruned by the listings as in
+    Python. Nothing is added, and [None] returned, for a contested entry, no
+    entry, or when an entry already names the new incarnation (one keyed by
+    the nonce alone). Until the old entry is pruned, two entries of two
+    incarnations of one session hold the id. *)
+module Holder_carry : sig
+  type t
+  (** The entry added. *)
+
+  val carry :
+    Mesh_identity.registry -> stopped:Mesh_identity.incarnation -> created:float -> now:float -> Mesh_identity.registry * t option
+
+  val release : Mesh_identity.registry -> t -> Mesh_identity.registry
+  (** Without the entry added, when the registry still holds it unchanged;
+      otherwise (a claim or a listing changed it since) the registry as it
+      is. *)
+end
+
 (** The newest host list recorded, for the hook claims that follow. *)
 module Listed_memo : sig
   type t

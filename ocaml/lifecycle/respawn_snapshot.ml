@@ -872,6 +872,33 @@ let claim_change c ~live ~listed ~read_at ~fill_only ~now =
                   in
                   ({ merged with entries }, false))
 
+module Holder_carry = struct
+  type t = { added : I.entry }
+
+  let carry (registry : I.registry) ~(stopped : I.incarnation) ~created ~now =
+    match stopped.created with
+    | None -> (registry, None)
+    | Some _ -> (
+        let next = { stopped with created = Some created } in
+        let holds (e : I.entry) =
+          e.state = I.Active && Option.is_some e.id && I.same_incarnation e.session stopped
+        in
+        match List.find_opt holds registry.entries with
+        | None -> (registry, None)
+        | Some _ when List.exists (fun (e : I.entry) -> I.same_incarnation e.session next) registry.entries ->
+            (* an entry already names the new incarnation (one keyed by the nonce alone) *)
+            (registry, None)
+        | Some before ->
+            let added = { before with session = { before.session with created = Some created }; observed_at = now } in
+            let entries = List.concat_map (fun e -> if e == before then [ e; added ] else [ e ]) registry.entries in
+            ({ registry with entries }, Some { added }))
+
+  let release (registry : I.registry) t =
+    if List.exists (fun e -> e = t.added) registry.entries then
+      { registry with entries = List.filter (fun e -> e <> t.added) registry.entries }
+    else registry
+end
+
 let claim_outcome c ~held (registry : I.registry) =
   if held then Some `Held
   else

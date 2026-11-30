@@ -30,6 +30,23 @@ module Stopped : sig
   type t = private { created : json }
 end
 
+(** The incarnation an acknowledged [stop_agent_if] left, with the identity
+    registry's holder of the stopped incarnation carried over to it
+    ([ENV.hold_across_stop]) before anything else ran: built only by
+    [stop_agent], and what every [start_if] requires, so that no start in
+    place can be sent while the conversation is free for another launch.
+    The carry is the deliberate divergence from server.py (see
+    [Respawn_snapshot.Holder_carry] in ocaml/lifecycle): it is undone when
+    the restart ends with the start known not to have happened (not sent,
+    or refused by the host's reply); it stays after an acknowledged start
+    and after a start whose reply was lost, since the agent may run. *)
+module Held_across_stop : sig
+  type t
+
+  val created : t -> json
+  val stopped : t -> Stopped.t
+end
+
 (** The source session retired by an acknowledged [kill_if]. *)
 module Retired : sig
   type t = private { name : string; created : json }
@@ -156,6 +173,27 @@ module type ENV = sig
 
   val log : string -> unit
 
+  (** {2 The conversation holder across a stop} *)
+
+  type hold
+  (** What a carry changed, to undo it. *)
+
+  val hold_across_stop : source:json -> created:json -> hold G7b_error.r
+  (** Add to the identity registry a copy of the active entry of the
+      incarnation [source] (name, created, nonce of its meta) bound to
+      [created], the incarnation the stop left
+      ([Respawn_snapshot.Holder_carry.carry], under the registry lock,
+      written durably); the entry of [source] stays. No entry: nothing to
+      do. An [Error]: no start follows. Called only by [stop_agent], right
+      after reading the acknowledged stop. A launch claim whose registry
+      update runs between the host's stop and this write is not covered:
+      the wiring decides whether to serialise the two (runtime only). *)
+
+  val release_hold : hold -> unit
+  (** [Respawn_snapshot.Holder_carry.release]: the registry as Python leaves
+      it, once the start is known not to have happened. A failure is
+      logged. *)
+
   (** {2 Native switch} *)
 
   val context_json : context -> json
@@ -254,10 +292,11 @@ module Make (E : ENV) : sig
     source:json ->
     known_agent:string ->
     unit ->
-    Stopped.t G7b_error.r
-  (** [_stop_agent]. [profile_binding]: the source's bound profile context
-      (a native switch), whose process the host must find in the
-      foreground. *)
+    Held_across_stop.t G7b_error.r
+  (** [_stop_agent], then the holder carried ([E.hold_across_stop]); when
+      the carry fails, [not_started_again]. [profile_binding]: the source's
+      bound profile context (a native switch), whose process the host must
+      find in the foreground. *)
 
   val start_in_place :
     ?phase:G7b_launch.Phase.t ->
@@ -267,7 +306,7 @@ module Make (E : ENV) : sig
     ?pin_cwd:bool ->
     ?fence:acquired Fence.t ->
     source:json ->
-    Stopped.t ->
+    Held_across_stop.t ->
     cwd:string ->
     command:string ->
     agent:string option ->
@@ -278,7 +317,14 @@ module Make (E : ENV) : sig
     account_env:json ->
     unit ->
     unit G7b_error.r
-  (** [_start_in_place] in the incarnation the stop left. *)
+  (** [_start_in_place] in the incarnation the stop left. An [Ok], or a
+      [start_if] sent whose reply was lost, keeps the carried holder. *)
+
+  val settle : Held_across_stop.t -> unit
+  (** The end of the restart that made the stop: when no start was
+      acknowledged or left uncertain, [E.release_hold] (once).
+      [relaunch_in_place] settles itself; a caller of [stop_agent] alone
+      settles. *)
 
   val release_fence : acquired Fence.t -> Forgettable.t G7b_error.r
   (** [_release_native_fence]: [Fence_recovery_required] when not

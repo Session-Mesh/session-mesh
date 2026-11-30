@@ -21,12 +21,44 @@ let case : json ref = ref `Null
 
 let record l = trace := `List l :: !trace
 
+(* The conversation holder carried across a stop (G7b_relaunch's
+   [hold_across_stop]) is the one deliberate divergence from server.py: its
+   events are kept apart from [trace], which stays compared with the Python's
+   exactly, and checked by [hold_violations]. *)
+let holds : string list ref = ref []
+
+let hold_event e = holds := e :: !holds
+
+(* Every acknowledged stop is followed at once by its carry; every carry is
+   settled before the next stop, by an acknowledged start or a start whose
+   reply was lost (the entry stays), or by a release (the start known not
+   to have happened), never both. *)
+let hold_violations () =
+  let rec go = function
+    | [] -> []
+    | "stop_ok" :: "hold" :: rest -> settled rest
+    | "stop_ok" :: _ -> [ "an acknowledged stop without its carry" ]
+    | ("hold" | "release") :: _ -> [ "a carry or a release without an acknowledged stop" ]
+    | ("start_ack" | "start_uncertain") :: rest -> go rest
+    | other :: _ -> [ "unknown hold event " ^ other ]
+  and settled = function
+    | ("start_ack" | "start_uncertain") :: rest -> after_start rest
+    | "release" :: rest -> go rest
+    | [] -> [ "a carry never settled" ]
+    | _ :: _ -> [ "a carry not settled before the next stop" ]
+  and after_start = function
+    | "release" :: _ -> [ "a carry released after a start acknowledged or left uncertain" ]
+    | rest -> go rest
+  in
+  go (List.rev !holds)
+
 let field j k = match j with `Assoc l -> ( try List.assoc k l with Not_found -> `Null) | _ -> `Null
 let has j k = match j with `Assoc l -> List.mem_assoc k l | _ -> false
 
 let reset c =
   case := c;
   trace := [];
+  holds := [];
   clock := 0.;
   host_script := (match field c "host" with `List l -> l | _ -> []);
   stubs := (match field c "stubs" with `Assoc l -> List.map (fun (k, v) -> (k, match v with `List l -> l | _ -> [])) l | _ -> []);
@@ -109,12 +141,29 @@ module Transport = struct
           x
       | [] -> `Assoc [ ("fail", `String "unreachable") ]
     in
+    (match (field req "op", field o "fail") with
+    | `String "start_if", `String ("bad_reply" | "unreachable" | "cancelled") -> hold_event "start_uncertain"
+    | `String "start_if", `Null
+      when (match field (field o "reply") "error" with `String _ -> false | e -> G7b_py.truthy e) ->
+        (* an error reply that is not text: the start's outcome is not read *)
+        hold_event "start_uncertain"
+    | _ -> ());
     match field o "fail" with
     | `String "not_sent" -> Error G7b_host.Not_sent
     | `String "bad_reply" -> Error G7b_host.Bad_reply
     | `String "unreachable" -> Error G7b_host.Unreachable
     | `String "cancelled" -> Error G7b_host.Cancelled
-    | _ -> Ok (field o "reply")
+    | _ ->
+        let reply = field o "reply" in
+        (match field req "op" with
+        | `String "stop_agent_if"
+          when G7b_py.is_dict reply
+               && G7b_py.is_true (G7b_py.get_or_null reply "ok")
+               && G7b_py.finite_number (G7b_py.get_or_null reply "created") ->
+            hold_event "stop_ok"
+        | `String "start_if" when G7b_py.ok_true reply -> hold_event "start_ack"
+        | _ -> ());
+        Ok reply
 end
 
 module Host = G7b_host.Make (Transport)

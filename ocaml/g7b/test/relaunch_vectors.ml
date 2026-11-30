@@ -103,6 +103,18 @@ module Env = struct
   let forget_fence ~request_id = record [ `String "forget_fence"; `String request_id ]
   let log _ = ()
 
+  (* The release itself: test_holder_window.ml runs the carry on a real
+     registry. *)
+  type hold = unit -> unit
+
+  let hold_across_stop ~source:_ ~created:_ =
+    hold_event "hold";
+    Ok ignore
+
+  let release_hold release =
+    hold_event "release";
+    release ()
+
   (* native switch *)
   let context_json c = c
 
@@ -227,7 +239,9 @@ let run c : json =
     match s c "fn" with
     | "stop_agent" ->
         Result.map
-          (fun (st : G7b_relaunch.Stopped.t) -> st.created)
+          (fun held ->
+            R.settle held;
+            G7b_relaunch.Held_across_stop.created held)
           (R.stop_agent ?phase ?settings_binding:(jo args "settings_binding") ~source ~known_agent ())
     | "fenced" ->
         let inner = field c "inner" in
@@ -235,7 +249,7 @@ let run c : json =
             record [ `String "inner" ];
             let stopped =
               if G7b_py.truthy (field inner "stop") then
-                Result.map ignore (R.stop_agent ~fence:(fence, state) ~source ~known_agent ())
+                Result.map R.settle (R.stop_agent ~fence:(fence, state) ~source ~known_agent ())
               else Ok ()
             in
             match stopped with
