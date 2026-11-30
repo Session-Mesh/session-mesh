@@ -185,6 +185,19 @@ let read_line flow =
   in
   loop ()
 
+(* What follows the answer line is read and dropped (up to the stream limit,
+   as Python's StreamReader buffers it) so that a helper that goes on writing
+   can still exit. *)
+let drain flow =
+  let chunk = Cstruct.create 65536 in
+  let rec loop seen =
+    if seen < line_max then
+      match Eio.Flow.single_read flow chunk with
+      | n -> loop (seen + n)
+      | exception (End_of_file | Eio.Io _) -> ()
+  in
+  loop 0
+
 let run t program command body =
   let name = program_name program in
   let limit = match program with Work_read -> t.timeout | Work_write -> Float.max t.timeout 30. in
@@ -224,7 +237,14 @@ let run t program command body =
               match
                 Eio.Time.with_timeout t.sleep_clock limit (fun () ->
                     let line = read_line out_r in
-                    Ok (line, Eio.Process.await process))
+                    let status =
+                      Eio.Fiber.first
+                        (fun () ->
+                          drain out_r;
+                          Eio.Fiber.await_cancel ())
+                        (fun () -> Eio.Process.await process)
+                    in
+                    Ok (line, status))
               with
               | exception Too_large -> error 502 "output_too_large" (name ^ " output too large")
               | Error `Timeout -> error 504 "timeout" (name ^ " took too long")
