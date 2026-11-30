@@ -1,0 +1,515 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+type files = {
+  markdown_template : string;
+  diff_template : string;
+  code_template : string;
+  history_bridge : string;
+  monaco_version : string;
+}
+
+type t = {
+  policy : View_policy.t;
+  token : Master_token.t;
+  accounts : View_accounts.t;
+  static_dir : string;
+  monaco : View_path.resolved View_path.t;
+  files : (files, string) result;
+  serve_file :
+    Http.Request.t ->
+    csp:(string * string) list ->
+    string ->
+    Ws_http.response_action;
+  lock : Eio.Mutex.t;
+}
+
+let read_file path = In_channel.with_open_bin path In_channel.input_all
+
+let read_files ~static_dir =
+  let file name = Filename.concat static_dir name in
+  match
+    let loader =
+      read_file (String.concat "/" [ static_dir; "vendor/monaco/vs/loader.js" ])
+    in
+    {
+      markdown_template = read_file (file "markdown.html");
+      diff_template = read_file (file "diff.html");
+      code_template = read_file (file "code.html");
+      history_bridge =
+        "<script>" ^ read_file (file "mesh-frame-history.js") ^ "</script>";
+      monaco_version = View_code.monaco_version ~loader_js:loader;
+    }
+  with
+  | files -> Ok files
+  | exception Sys_error message -> Error message
+
+let create ~policy ~token ~accounts ~static_dir ~files ~fs =
+  {
+    policy;
+    token;
+    accounts;
+    static_dir;
+    monaco =
+      View_path.realpath ~cwd:"/" (Filename.concat static_dir "vendor/monaco");
+    files;
+    serve_file =
+      (fun request ~csp path ->
+        Static_files.file_response ~fs request ~csp path);
+    lock = Eio.Mutex.create ();
+  }
+
+let with_policy t f =
+  (* an exception leaves the lock usable (use_rw would disable it for good,
+     and every later view request would fail): raised again once released *)
+  match
+    Eio.Mutex.use_rw ~protect:true t.lock (fun () ->
+        match
+          Eio_unix.run_in_systhread ~label:"view-policy" (fun () -> f t.policy)
+        with
+        | v -> Ok v
+        | exception e -> Error e)
+  with
+  | Ok v -> v
+  | Error e -> raise e
+
+(* ------------------------------------------------------------ replies *)
+
+let reason status = Http.Status.reason_phrase_of_code status
+
+(* an HTTPException's body: its text, or aiohttp's "<status>: <reason>" *)
+let exception_text status = function
+  | Some text -> text
+  | None -> Printf.sprintf "%d: %s" status (reason status)
+
+(* what server.py lets escape (a symbolic link loop, an OSError): aiohttp's 500 *)
+let internal request =
+  Json_api.respond (Json_api.error ~request Json_api.Internal_server_error)
+
+(* an HTTPException raised by a handler: text/plain, no other field; HEAD
+   gets the head only *)
+let refusal request status text =
+  Static_files.answer request status
+    [ ("Content-Type", "text/plain; charset=utf-8") ]
+    (Static_files.Text (exception_text status text))
+
+let policy_refusal request (e : View_policy.error) =
+  match e with
+  | View_policy.Server_error message ->
+      prerr_endline ("mesh-web: view: " ^ message);
+      internal request
+  | Identity_unavailable | Outside_roots | Protected_document | Protected_folder
+  | Read_denied | Forbidden | Not_found_at _ | Not_found_text | Not_found
+  | Folder_not_found _ | Unreadable_name | Invalid_target | Web_page
+  | Object_expected | Path_expected | Scope_not_recorded ->
+      refusal request (View_policy.status e) (View_policy.text e)
+
+let json_reply json =
+  Json_api.respond (Json_api.json_response 200 (View_json.dumps json))
+
+(* ------------------------------------------------------------ the body *)
+
+(* aiohttp's client_max_size, which request.json() reads under *)
+let body_max = 1024 * 1024
+
+(* request.json(): the body read whole under the server's bound (413 over
+   it); [None] where json.loads raises ValueError (not UTF-8, not JSON) *)
+let read_json (ctx : Route_handler.context) k =
+  match Json_api.read_body ~cap:body_max ctx.body with
+  | Error `Unreadable -> Json_api.unreadable
+  | Ok body when Json_api.over ~cap:body_max body ->
+      Json_api.respond
+        (Json_api.error ~request:ctx.request
+           (Json_api.Entity_too_large { max_size = body_max }))
+  | Ok body ->
+      let json =
+        match
+          Mesh_jsonl_value.decode
+            {
+              Mesh_jsonl_value.max_bytes = body_max + 1;
+              max_depth = 128;
+              invalid_utf8 = Reject;
+            }
+            body.bytes
+        with
+        | Ok json -> Some json
+        | Error _ -> None
+      in
+      k json
+
+(* ------------------------------------------------------------ the request *)
+
+let first_header (request : Http.Request.t) name =
+  match Http.Header.get_multi (Http.Request.headers request) name with
+  | v :: _ -> Some v
+  | [] -> None
+
+let unquote_plus text =
+  let text = String.map (fun c -> if c = '+' then ' ' else c) text in
+  let hex c =
+    match c with
+    | '0' .. '9' -> Some (Char.code c - 48)
+    | 'a' .. 'f' -> Some (Char.code c - 87)
+    | 'A' .. 'F' -> Some (Char.code c - 55)
+    | _ -> None
+  in
+  let b = Buffer.create (String.length text) in
+  let n = String.length text in
+  let rec go i =
+    if i < n then
+      if text.[i] = '%' && i + 2 < n + 0 && i + 2 <= n - 1 then (
+        match (hex text.[i + 1], hex text.[i + 2]) with
+        | Some h, Some l ->
+            Buffer.add_char b (Char.chr ((h * 16) + l));
+            go (i + 3)
+        | _ ->
+            Buffer.add_char b '%';
+            go (i + 1))
+      else (
+        Buffer.add_char b text.[i];
+        go (i + 1))
+  in
+  go 0;
+  Buffer.contents b
+
+(* the keys of request.query (yarl): '&'-separated, empty parts skipped, the
+   key before the first '=', '+' a space, escapes decoded *)
+let query_keys = function
+  | None -> []
+  | Some query ->
+      String.split_on_char '&' query
+      |> List.filter (( <> ) "")
+      |> List.map (fun part ->
+          let key =
+            match String.index_opt part '=' with
+            | Some i -> String.sub part 0 i
+            | None -> part
+          in
+          unquote_plus key)
+
+let view_request (request : Http.Request.t) target : View_render.request =
+  let keys = query_keys (Request_target.query target) in
+  {
+    View_render.static = List.mem "static" keys;
+    source = List.mem "source" keys;
+    raw = List.mem "raw" keys;
+    sec_fetch_dest = first_header request "sec-fetch-dest";
+    is_get = Http.Request.meth request = `GET;
+    has_range = Http.Header.mem (Http.Request.headers request) "range";
+  }
+
+(* ------------------------------------------------------------ /view *)
+
+let read_at fd ~offset ~count =
+  ignore (Unix.lseek fd offset Unix.SEEK_SET : int);
+  let buf = Bytes.create (max count 0) in
+  let rec go at =
+    if at >= count then at
+    else match Unix.read fd buf at (count - at) with 0 -> at | n -> go (at + n)
+  in
+  Bytes.sub_string buf 0 (go 0)
+
+let read_whole fd =
+  ignore (Unix.lseek fd 0 Unix.SEEK_SET : int);
+  let b = Buffer.create 65536 and chunk = Bytes.create 65536 in
+  let rec go () =
+    match Unix.read fd chunk 0 65536 with
+    | 0 -> Buffer.contents b
+    | n ->
+        Buffer.add_subbytes b chunk 0 n;
+        go ()
+  in
+  go ()
+
+let view_headers = View_render.view_headers
+
+let page request ~csp text =
+  Static_files.answer request 200
+    (view_headers
+    @ [
+        ("Content-Type", "text/html; charset=utf-8");
+        ("Content-Security-Policy", csp);
+      ])
+    (Static_files.Text text)
+
+(* a StreamResponse: chunked, each write one chunk *)
+let framed_html files request fd (served : View_render.served_type) =
+  let fields =
+    view_headers
+    @ [
+        ("Content-Type", (served :> string));
+        ("Content-Security-Policy", View_render.csp_active);
+      ]
+  in
+  `Stream
+    (fun _input output ->
+      Fun.protect
+        ~finally:(fun () -> try Unix.close fd with Unix.Unix_error _ -> ())
+        (fun () ->
+          let keep_alive = Http.Request.is_keep_alive request in
+          Eio.Buf_write.string output "HTTP/1.1 200 OK\r\n";
+          List.iter
+            (fun (n, v) -> Eio.Buf_write.string output (n ^ ": " ^ v ^ "\r\n"))
+            (fields
+            @ [
+                ("Transfer-Encoding", "chunked");
+                ("Connection", if keep_alive then "keep-alive" else "close");
+              ]);
+          Eio.Buf_write.string output "\r\n";
+          let chunk s =
+            if s <> "" then (
+              Eio.Buf_write.string output
+                (Printf.sprintf "%x\r\n" (String.length s));
+              Eio.Buf_write.string output s;
+              Eio.Buf_write.string output "\r\n";
+              Eio.Buf_write.flush output)
+          in
+          let first = read_at fd ~offset:0 ~count:65536 in
+          (match View_render.history_bridge_offset first with
+          | None -> chunk first
+          | Some offset ->
+              chunk (String.sub first 0 offset);
+              chunk files.history_bridge;
+              chunk (String.sub first offset (String.length first - offset)));
+          let rec rest () =
+            let piece = Bytes.create 65536 in
+            match Unix.read fd piece 0 65536 with
+            | 0 -> ()
+            | n ->
+                chunk (Bytes.sub_string piece 0 n);
+                rest ()
+          in
+          rest ();
+          Eio.Buf_write.string output "0\r\n\r\n";
+          Eio.Buf_write.flush output;
+          if keep_alive then `Reusable else `Close))
+
+let respond t request target (opened : View_policy.opened) =
+  let fd = opened.fd in
+  let close () = try Unix.close fd with Unix.Unix_error _ -> () in
+  let name = View_path.name opened.path in
+  let size () = (Unix.fstat fd).Unix.st_size in
+  let body =
+    {
+      View_render.size = size ();
+      head = lazy (read_at fd ~offset:0 ~count:8192);
+      prefix =
+        lazy (read_at fd ~offset:0 ~count:(View_render.diff_max_bytes + 1));
+    }
+  in
+  let r = view_request request target in
+  let missing message =
+    close ();
+    prerr_endline ("mesh-web: view: " ^ message);
+    internal request
+  in
+  match View_render.plan r ~name body with
+  | View_render.Too_large ->
+      close ();
+      refusal request 404 None
+  | View_render.Stream { served; csp } ->
+      let fields =
+        view_headers
+        @ [ ("Content-Type", (served :> string)) ]
+        @
+        match csp with
+        | Some c -> [ ("Content-Security-Policy", c) ]
+        | None -> []
+      in
+      Static_files.descriptor_response request ~fields fd
+  | (View_render.Markdown_page | Diff_page _ | Code_page _ | Framed_html _)
+    when Result.is_error t.files ->
+      missing (match t.files with Error m -> m | Ok _ -> "")
+  | View_render.Markdown_page ->
+      let files = Result.get_ok t.files in
+      let text = Fun.protect ~finally:close (fun () -> read_whole fd) in
+      let nonce = View_code.Nonce.generate () in
+      page request
+        ~csp:(View_render.markdown_csp nonce)
+        (View_render.markdown_page ~template:files.markdown_template ~name ~text
+           nonce)
+  | View_render.Diff_page data ->
+      let files = Result.get_ok t.files in
+      close ();
+      let nonce = View_code.Nonce.generate () in
+      page request
+        ~csp:(View_render.markdown_csp nonce)
+        (View_render.diff_page ~template:files.diff_template ~name ~text:data
+           nonce)
+  | View_render.Code_page language ->
+      let files = Result.get_ok t.files in
+      let data = Fun.protect ~finally:close (fun () -> read_whole fd) in
+      let nonce = View_code.Nonce.generate () in
+      page request
+        ~csp:(View_code.code_csp nonce ~sandbox:View_render.sandbox_doc)
+        (View_code.code_page ~template:files.code_template
+           ~monaco_version:files.monaco_version ~name
+           ~text:(View_code.decode_replace data)
+           nonce ~language)
+  | View_render.Framed_html served ->
+      framed_html (Result.get_ok t.files) request fd served
+
+let view_expired = "Link expired: reopen the document from the mesh"
+
+let view t (proof : Auth.unauthenticated Auth.request)
+    (ctx : Route_handler.context) =
+  let request = ctx.request in
+  let target = Request_view.target (Auth.view proof) in
+  let path = Request_view.path (Auth.view proof) in
+  let prefix = "/view/" in
+  let tail =
+    String.sub path (String.length prefix)
+      (String.length path - String.length prefix)
+  in
+  let cap_text, rest =
+    match String.index_opt tail '/' with
+    | Some i ->
+        ( String.sub tail 0 i,
+          String.sub tail (i + 1) (String.length tail - i - 1) )
+    | None -> (tail, "")
+  in
+  match View_capability.parse ~now:(Unix.gettimeofday ()) cap_text with
+  | Error `Forbidden -> refusal request 403 None
+  | Error `Expired -> refusal request 403 (Some view_expired)
+  | Ok cap -> (
+      let capability =
+        {
+          View_policy.mode =
+            (match View_capability.mode cap with
+            | View_capability.File -> View_policy.File
+            | View_capability.Directory -> View_policy.Directory);
+          expiry = View_capability.expiry cap;
+          covers = (fun ~scope -> View_capability.covers t.token cap ~scope);
+        }
+      in
+      match
+        with_policy t (fun p ->
+            View_policy.guard (fun () -> View_policy.admit p capability ~rest))
+      with
+      | Error e -> policy_refusal request e
+      | Ok admitted -> (
+          match View_accounts.refresh t.accounts with
+          | Error `Protection_unavailable ->
+              refusal request 503 (Some View_accounts.unavailable_text)
+          | Ok () -> (
+              let opened =
+                with_policy t (fun p ->
+                    View_policy.guard (fun () ->
+                        Result.bind (View_policy.locate p admitted)
+                          (fun located ->
+                            Result.bind (View_policy.authorize p located)
+                              (fun authorized ->
+                                View_policy.open_checked p authorized))))
+              in
+              match opened with
+              | Error e -> policy_refusal request e
+              | Ok opened -> (
+                  match respond t request target opened with
+                  | response -> response
+                  | exception exn ->
+                      (try Unix.close opened.fd with Unix.Unix_error _ -> ());
+                      raise exn))))
+
+(* ------------------------------------------------------------ /viewlib *)
+
+let viewlib t (proof : Auth.unauthenticated Auth.request)
+    (ctx : Route_handler.context) =
+  let path = Request_view.path (Auth.view proof) in
+  let name =
+    String.sub path 9 (String.length path - 9)
+    (* "/viewlib/" *)
+  in
+  match View_render.viewlib name with
+  | None -> refusal ctx.request 404 None
+  | Some (View_render.Own file) ->
+      t.serve_file ctx.request
+        ~csp:[ ("Cache-Control", "no-cache") ]
+        (Filename.concat t.static_dir file)
+  | Some (View_render.Vendored file) ->
+      t.serve_file ctx.request
+        ~csp:[ ("Cache-Control", "max-age=86400") ]
+        (String.concat "/" [ t.static_dir; "vendor"; file ])
+
+let monaco_lib t (proof : Auth.unauthenticated Auth.request)
+    (ctx : Route_handler.context) =
+  let path = Request_view.path (Auth.view proof) in
+  let prefix = "/viewlib/monaco/" in
+  let tail =
+    String.sub path (String.length prefix)
+      (String.length path - String.length prefix)
+  in
+  match View_code.monaco_file ~monaco:t.monaco tail with
+  | Error `Not_found -> refusal ctx.request 404 None
+  | Error `Server_error -> internal ctx.request
+  | Ok file ->
+      t.serve_file ctx.request
+        ~csp:
+          [
+            ("Cache-Control", "max-age=86400");
+            ("X-Content-Type-Options", "nosniff");
+            ("Access-Control-Allow-Origin", "*");
+          ]
+        (View_path.to_string file)
+
+(* ------------------------------------------------------------ /api/view, /api/ls *)
+
+let signer t : View_policy.signer =
+ fun mode ~expiry ~scope ->
+  View_capability.mac t.token
+    (match mode with
+    | View_policy.File -> View_capability.File
+    | View_policy.Directory -> View_capability.Directory)
+    ~expiry ~scope
+
+let api_view t (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
+  read_json ctx (function
+    | Some (`Assoc _ as body) -> (
+        match View_accounts.refresh t.accounts with
+        | Error `Protection_unavailable ->
+            Json_api.respond (Json_api.text 503 View_accounts.unavailable_text)
+        | Ok () -> (
+            match
+              with_policy t (fun p ->
+                  View_policy.reload_file_scope p;
+                  View_policy.guard (fun () ->
+                      View_policy.describe_request p (signer t) body))
+            with
+            | Ok description ->
+                json_reply (View_policy.description_json description)
+            | Error e -> policy_refusal ctx.request e))
+    | Some _ | None ->
+        Json_api.respond (Json_api.text 400 "JSON object expected"))
+
+let api_ls t (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
+  read_json ctx (fun json ->
+      (* browse.api_ls does not refresh: it lists under the folders the last
+         refresh protected, which server.py also refreshes in the background.
+         The front refreshes them here so that its listings never hide less;
+         a failure is not an answer of this route. *)
+      (match View_accounts.refresh t.accounts with
+      | Ok () | Error `Protection_unavailable -> ()
+      | exception (Eio.Cancel.Cancelled _ as cancelled) -> raise cancelled
+      | exception exn ->
+          prerr_endline
+            ("mesh-web: account protection: " ^ Printexc.to_string exn));
+      let body = match json with Some j -> j | None -> `Null in
+      match
+        with_policy t (fun p ->
+            View_policy.guard (fun () -> View_browse.request p body))
+      with
+      | Ok listing -> json_reply (View_browse.listing_json listing)
+      | Error e -> policy_refusal ctx.request e)
+
+let routes t =
+  Route_handler.
+    [
+      Native (Route_registry.post_api_view, api_view t);
+      Native (Route_registry.post_api_ls, api_ls t);
+      Native (Route_registry.get_view_rest, view t);
+      Native (Route_registry.get_viewlib_monaco_rest, monaco_lib t);
+      Native (Route_registry.get_viewlib_name, viewlib t);
+    ]

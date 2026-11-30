@@ -20,6 +20,11 @@
   g1_routes
   g2_routes
   g6_routes
+  helper_process
+  view_accounts
+  g3_routes
+  g3_wiring
+  g5_accounts_front
   front_terminal
   reverse_proxy)
  (foreign_stubs
@@ -40,6 +45,9 @@
   mesh_project_reads
   mesh_board_store
   mesh_demo_store
+  mesh_view
+  mesh_g5_routes
+  mesh_g7b_session_actions
   yojson
   cohttp-eio
   http

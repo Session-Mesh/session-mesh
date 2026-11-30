@@ -251,6 +251,7 @@ type body =
   | Text of string  (** with its Content-Length *)
   | Empty_chunked  (** aiohttp's empty StreamResponse *)
   | File of { file : Eio.File.ro_ty Eio.Resource.t; offset : int; count : int }
+  | Descriptor of { fd : Unix.file_descr; offset : int; count : int }
 
 let piece = 64 * 1024
 
@@ -266,18 +267,23 @@ let write (request : Http.Request.t) status fields body _input output :
       | No_length -> ([], keep_alive)
       | Text s ->
           ([ ("Content-Length", string_of_int (String.length s)) ], keep_alive)
-      | File { count; _ } ->
+      | File { count; _ } | Descriptor { count; _ } ->
           ([ ("Content-Length", string_of_int count) ], keep_alive)
       (* aiohttp's default type, and its framing, only with a body to send *)
       | Empty_chunked ->
           if head_only then ([], keep_alive)
-          else if http_1_1 then
-            ( [
-                ("Content-Type", "application/octet-stream");
-                ("Transfer-Encoding", "chunked");
-              ],
-              keep_alive )
-          else ([ ("Content-Type", "application/octet-stream") ], false)
+          else
+            let typed =
+              List.exists
+                (fun (n, _) -> String.lowercase_ascii n = "content-type")
+                fields
+            in
+            let default_type =
+              if typed then [] else [ ("Content-Type", "application/octet-stream") ]
+            in
+            if http_1_1 then
+              (default_type @ [ ("Transfer-Encoding", "chunked") ], keep_alive)
+            else (default_type, false)
     in
     let fields =
       fields @ framing
@@ -309,6 +315,21 @@ let write (request : Http.Request.t) status fields body _input output :
                    Eio.Buf_write.flush output;
                    copy (left - n)
                | exception End_of_file -> raise Exit
+           in
+           copy count
+       | Descriptor { fd; offset; count } ->
+           (* from the response's offset, as aiohttp's sendfile: whatever was
+              read from the descriptor before *)
+           ignore (Unix.lseek fd offset Unix.SEEK_SET : int);
+           let buf = Bytes.create piece in
+           let rec copy left =
+             if left > 0 then
+               match Unix.read fd buf 0 (min piece left) with
+               | 0 -> raise Exit
+               | n ->
+                   Eio.Buf_write.bytes output ~off:0 ~len:n buf;
+                   Eio.Buf_write.flush output;
+                   copy (left - n)
            in
            copy count);
     Eio.Buf_write.flush output;
@@ -497,6 +518,90 @@ let file_response ~fs request ~csp path =
                     write request status fields
                       (File { file; offset; count })
                       input output))
+
+(* [_DescriptorResponse] of view.py: aiohttp's [FileResponse] on the open
+   descriptor ([/proc/self/fd/N]), with the caller's fields ([Content-Type]
+   among them) on every answer and no [.br] or [.gz] sibling. The descriptor
+   is closed once the answer is written, or at once when nothing of it is
+   sent. *)
+let descriptor_response request ~fields fd =
+  let close () = try Unix.close fd with Unix.Unix_error _ -> () in
+  let closing action : Ws_http.response_action =
+    match action with
+    | `Stream w ->
+        `Stream (fun input output -> Fun.protect ~finally:close (fun () -> w input output))
+    | other ->
+        close ();
+        other
+  in
+  let headers = Http.Request.headers request in
+  closing
+  @@
+  match File_stat.fstat fd with
+  | exception Unix.Unix_error (e, _, _) -> empty request ~csp:fields (errno_status e)
+  | { kind = File_stat.Directory | File_stat.Other; _ } -> empty request ~csp:fields 403
+  | { kind = File_stat.Regular; _ } as st -> (
+      let etag = etag_text st in
+      let date name = Option.bind (first headers name) parse_http_date in
+      let tags name =
+        match first headers name with None | Some "" -> None | Some v -> Some (etag_values v)
+      in
+      let if_match = tags "if-match" and if_none_match = tags "if-none-match" in
+      let precondition_failed =
+        (match if_match with Some e -> not (etag_match etag e ~weak:false) | None -> false)
+        || if_match = None
+           && match date "if-unmodified-since" with Some t -> File_stat.mtime_after st t | None -> false
+      in
+      let not_modified =
+        (match if_none_match with Some e -> etag_match etag e ~weak:true | None -> false)
+        || if_none_match = None
+           && match date "if-modified-since" with Some t -> not (File_stat.mtime_after st t) | None -> false
+      in
+      if precondition_failed then answer request 412 fields (Text "")
+      else if not_modified then
+        answer request 304
+          (fields @ [ ("Etag", "\"" ^ etag ^ "\""); ("Last-Modified", last_modified st) ])
+          No_length
+      else
+        let size = st.size in
+        let range =
+          match date "if-range" with
+          | Some t when File_stat.mtime_after st t -> Whole
+          | Some _ | None -> parse_range (first headers "range")
+        in
+        let partial =
+          match range with
+          | Whole -> Ok None
+          | Unsatisfiable -> Error ()
+          | Tail n ->
+              let start = max 0 (size - n) in
+              if start >= size then Error () else Ok (Some (start, size - start))
+          | From (s, e) ->
+              let stop = match e with Some e -> min e size | None -> size in
+              if s >= size then Error () else Ok (Some (s, stop - s))
+        in
+        match partial with
+        | Error () ->
+            answer request 416
+              (fields @ [ ("Content-Range", Printf.sprintf "bytes */%d" size) ])
+              Empty_chunked
+        | Ok slice ->
+            let status, offset, count =
+              match slice with None -> (200, 0, size) | Some (start, count) -> (206, start, count)
+            in
+            let fields =
+              fields
+              @ [
+                  ("Etag", "\"" ^ etag ^ "\"");
+                  ("Last-Modified", last_modified st);
+                  ("Accept-Ranges", "bytes");
+                ]
+              @
+              if status = 206 then
+                [ ("Content-Range", Printf.sprintf "bytes %d-%d/%d" offset (offset + count - 1) size) ]
+              else []
+            in
+            answer request status fields (Descriptor { fd; offset; count }))
 
 (* ------------------------------------------------------------ the route *)
 
