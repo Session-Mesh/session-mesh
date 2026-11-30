@@ -1,0 +1,26 @@
+; Tests of the project read libraries. The vectors in vectors/ are also run
+; through the Python modules by tests/project-reads-differential.test.ts, whose
+; answers are the expected values here. Every test uses a temporary directory
+; and no network, port or user configuration.
+
+(library
+ (name project_reads_vectors)
+ (wrapped false)
+ (modules vec)
+ (libraries mesh_project_reads yojson unix digestif alcotest))
+
+(tests
+ (names test_pure)
+ (modules test_pure)
+ (libraries
+  mesh_project_reads
+  project_reads_vectors
+  alcotest
+  yojson
+  unix
+  eio
+  eio_main
+  eio.unix
+  digestif)
+ (deps
+  (glob_files vectors/*.json)))
