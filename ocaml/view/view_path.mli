@@ -48,9 +48,10 @@ val realpath : cwd:string -> string -> resolved t
     link loop. The text must hold no NUL byte (check {!has_nul} first:
     Python raises [ValueError]). *)
 
-val realpath_unchecked : cwd:string -> string -> resolved t
-(** {!realpath} without its final stat: never raises {!Symlink_loop}, for a
-    check that must also judge where a looping path leads. *)
+val realpath_unchecked : cwd:string -> string -> lexical t
+(** The text of {!realpath} without its final stat: never raises
+    {!Symlink_loop}, for a check that must also judge where a looping path
+    leads. Not a [resolved t]: the loop check was skipped. *)
 
 val realpath_strict : cwd:string -> string -> resolved t option
 (** [Path(p).resolve(strict=True)]: [None] when a component is missing or
