@@ -184,6 +184,34 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       assert.ok(body.subarray(0, first.length).equals(first) && body.subarray(first.length).equals(rest));
     });
 
+    await t.test('without the owner\'s credential a body is read whole before the backend is called', {timeout: 30_000}, async () => {
+      // POST /login is public: a slow or large body there must not hold a backend connection
+      fresh();
+      b.script = (socket, head, received) => {
+        const wait = setInterval(() => {
+          if (received().length >= received().indexOf('\r\n\r\n') + 4 + 11) { clearInterval(wait); socket.end(reply('done')); }
+        }, 10);
+      };
+      const s = net.connect({host: '127.0.0.1', port});
+      s.on('error', () => {});
+      let got = '';
+      s.on('data', c => { got += c; });
+      await new Promise(resolve => s.once('connect', resolve));
+      s.write('POST /login HTTP/1.1\r\nHost: h\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhello');
+      await sleep(300);
+      assert.equal(b.connections.length, 0, 'no backend connection while the body is incomplete');
+      s.write(' world');
+      for (let i = 0; i < 200 && !got.includes('done'); i++) await sleep(10);
+      s.destroy();
+      assert.equal(parseResponse(Buffer.from(got, 'latin1')).status, 200, got);
+      assert.match(b.connections[0]!.data.toString('latin1'), /\r\n\r\nhello world$/);
+      fresh();
+      const big = await exchange(port, `POST /login HTTP/1.1\r\nHost: h\r\nContent-Length: ${2 * 1024 * 1024}\r\nConnection: close\r\n\r\n`
+        + 'x'.repeat(2 * 1024 * 1024), {quiet: 1000});
+      assert.equal(parseResponse(big.data).status, 413);
+      assert.equal(b.connections.length, 0, 'a body above 1 MiB without the owner never reaches the backend');
+    });
+
     await t.test('a truncated chunked body never reaches the backend as complete', async () => {
       fresh();
       b.script = () => {};

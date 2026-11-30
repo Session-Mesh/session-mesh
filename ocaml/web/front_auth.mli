@@ -40,6 +40,11 @@ type pass
 
 val peer : pass -> Front_peer.t
 
+val owner : pass -> Auth.owner Auth.request option
+(** The owner's proof when [auth_mw] proved the owner (cookie or master token),
+    whatever the route's class; [None] for a session token or a request without
+    a credential. *)
+
 (** What the front does with an admitted request, chosen by its route. *)
 type action =
   | Forward  (** every route not migrated yet *)
