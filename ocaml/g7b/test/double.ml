@@ -51,7 +51,8 @@ let error_of (x : json) : G7b_error.t =
   match x with
   | `String "cancelled" -> Cancelled
   | `String "unbound" -> Crash "unbound"
-  | `String ("crash" | "oserror") -> Crash "crash"
+  | `String "crash" -> Crash "crash"
+  | `String "oserror" -> Os_error "oserror"
   | `Assoc _ when has x "http" ->
       let status = match field x "http" with `Int i -> i | _ -> 500 in
       let cls : G7b_error.http_class =

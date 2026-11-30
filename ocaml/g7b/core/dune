@@ -1,4 +1,4 @@
 (library
  (name mesh_g7b_core)
  (wrapped false)
- (libraries yojson))
+ (libraries yojson mesh_jsonl))

@@ -102,7 +102,7 @@ module type ENV = sig
   val claude_clear_socket : nonce:json -> unit G7b_error.r
   val profile_command : string -> context -> string -> string
   val with_account : string -> json -> string
-  val arrangement_of : string -> json -> json option
+  val arrangement_of : string -> json -> json option G7b_error.r
   val organize_carry : source:string * json -> target:string * json -> json option -> unit G7b_error.r
   val new_session : G7b_launch.start -> string G7b_error.r
   val save_fence : request_id:string -> json -> unit G7b_error.r
@@ -477,7 +477,7 @@ module Make (E : ENV) = struct
                                    target_copy_remains = true;
                                    target_copy_uncertain = false;
                                  })
-                        | Http _ | Cancelled | Crash _ | Whole_session_only _ | Accounts_unavailable _
+                        | Http _ | Cancelled | Crash _ | Os_error _ | Whole_session_only _ | Accounts_unavailable _
                         | Switch_undone _ | Fence_recovery_required _ | Account_context_changed ->
                             None
                       in
@@ -524,7 +524,7 @@ module Make (E : ENV) = struct
     | Some c when c <> `Null -> (
         match E.organize_carry ~source ~target:(name, c) saved with
         | Ok () -> Ok ()
-        | Error (Crash _ | Http _) ->
+        | Error (Crash _ | Os_error _ | Http _) ->
             E.log (Printf.sprintf "organisation of %s not carried to %s" (fst source) name);
             Ok ()
         | Error e -> Error e)
@@ -550,7 +550,7 @@ module Make (E : ENV) = struct
       match switch with Some _ -> E.account_environment account known_agent | None -> Ok account_env
     in
     let* command, notice, vibe = E.prepared_launch ~known_agent ~command ~cwd context in
-    let saved = E.arrangement_of name created in
+    let* saved = E.arrangement_of name created in
     let incarnation = (name, created) in
     let* () = match settings_guard with Some g -> g () | None -> Ok () in
     let* restart_identity =
@@ -723,7 +723,7 @@ module Make (E : ENV) = struct
       | Some _ | None -> Error (unavailable "ptyhost did not confirm the prepared standby")
     in
     let replacement_created = G7b_py.item replacement "created" in
-    let saved = E.arrangement_of old_name old_created in
+    let* saved = E.arrangement_of old_name old_created in
     let* () =
       if Option.is_some context || Option.is_some settings_guard then
         let checks =
@@ -780,11 +780,8 @@ module Make (E : ENV) = struct
               else
                 let recovery =
                   let* _ = confirm_standby replacement ~nonce:standby_nonce in
-                  let saved =
-                    match E.arrangement_of name replacement_created with
-                    | Some a when G7b_py.truthy a -> Some a
-                    | Some _ | None -> saved
-                  in
+                  let* again = E.arrangement_of name replacement_created in
+                  let saved = match again with Some a when G7b_py.truthy a -> Some a | Some _ | None -> saved in
                   let* cleaned = kill_if (`String name) replacement_created in
                   let* () =
                     if not (G7b_py.exact_ack cleaned true) then

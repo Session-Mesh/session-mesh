@@ -1,0 +1,118 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(** Starting and stopping sessions (server.py [new_session], [_send_launch],
+    [unique_name], [api_kill], [api_organize]): the checks, the preparation of
+    the launch line and the [new] request in the Python's order. A launch that
+    names its conversation is sent only once the identity registry recorded
+    that conversation for it ([Claimed]); a refusal that is final drops the
+    record again, an unknown outcome (a [CreationUncertain], a cancellation)
+    keeps it, since the session may still appear. *)
+
+type json = Yojson.Safe.t
+
+(** The registry's record of a launch's conversation, made only by an
+    [active] claim: what a [new] request naming a conversation requires. *)
+module Claimed : sig
+  type t
+end
+
+(** The state [respawn.claim_identity] answers. *)
+type claim_state = Active | Held | Other
+
+module type ENV = sig
+  include G7b_host.HOST
+
+  type context
+
+  val context_env : context -> json
+  val context_revision : context -> string
+  val context_id : context -> string
+  val context_executable : context -> string
+  val context_history_root : context -> string
+  val same_context : context -> context -> bool
+
+  val allows_cwd : string -> bool
+  val is_home_directory : string -> bool
+  val validate_default_restore : known_agent:string option -> revision:string -> unit G7b_error.r
+  val managed_launch_context : json -> context G7b_error.r
+  val profile_launch_context :
+    account:string option -> known_agent:string option -> revision:string option -> context option G7b_error.r
+  val switch_profile_context : id:string -> known_agent:string option -> revision:string -> context G7b_error.r
+  val account_environment : string option -> string option -> json G7b_error.r
+
+  val codex_hook_trust : string -> string G7b_error.r
+  val pi_runtime : context option -> json G7b_error.r
+  val pi_command : string -> json -> string option -> string G7b_error.r
+  val opencode_command : string -> cwd:string -> context option -> fresh:bool -> (string * string option) G7b_error.r
+  val gemini_command : string -> string G7b_error.r
+  val copilot_command : string -> string G7b_error.r
+  val prepare_vibe : string -> cwd:string -> G7b_launch.vibe G7b_error.r
+
+  val new_nonce : unit -> string
+  val claude_launch_command : command:string -> nonce:json -> cwd:string -> account_env:json -> string G7b_error.r
+  val profile_command : string -> context -> string option -> string
+  val with_account : string -> json -> string
+  val issue_token : string -> string -> string
+  val mesh_reach_env : unit -> (string * json) list
+
+  val claim_identity : session:json -> agent:string -> sid:string -> evidence:string -> live:json list ->
+    claim_state G7b_error.r
+  (** [respawn.claim_identity(..., "chosen", ..., required=True)]; an
+      [Os_error] means the record may not be durable. *)
+
+  val forget_identity : json -> unit G7b_error.r
+  (** [respawn.forget_identity]; an [Os_error] is logged. *)
+
+  val log : string -> unit
+end
+
+type extra = {
+  pi_runtime : json option;
+  opencode : (string * string option) option;
+  managed_profile : json option;
+}
+(** [new_session]'s arguments that only some callers give (a launch line
+    prepared before an agent was stopped, a managed Codex profile). *)
+
+val no_extra : extra
+
+val conversation_id_valid : string -> string -> bool
+(** [respawn.CONVERSATION_RE[agent].fullmatch(sid)]. *)
+
+module Make (E : ENV) : sig
+  val unique_name : string -> int -> string G7b_error.r
+  val new_session : ?extra:extra -> G7b_launch.start -> string G7b_error.r
+end
+
+(** The effects of [api_kill] and [api_organize] beyond the host. *)
+module type KILL_ENV = sig
+  val observe_names : json list -> unit G7b_error.r
+  (** [_describe_with_hooks] then [_observe_names(..., project=False)]. *)
+
+  val close_conversation : string -> json -> unit G7b_error.r
+  (** [fsutil.conversation_optional("close", ...)]. *)
+
+  val forget_killed : string -> json -> unit G7b_error.r
+  (** [respawn.forget_live], [board.remove], the board signals and opens. *)
+
+  val organize_apply : json -> json -> json G7b_error.r
+  (** [organize.apply]; a [ValueError] is [Error (Http 400)] with its text. *)
+
+  val organize_clean : json -> json
+  val rename_folder : json -> json -> unit G7b_error.r
+  (** [respawn.rename_folder]; an [Os_error] rolls the organisation back. *)
+end
+
+module Make_routes (H : G7b_host.HOST) (K : KILL_ENV) : sig
+  val kill : name:string -> body:string -> G7b_body.reply G7b_error.r
+  (** [api_kill]: the incarnation [created] of [body] stopped by [kill_if],
+      never by name alone. *)
+
+  val organize : body:string -> G7b_body.reply G7b_error.r
+  (** [api_organize] (run under the organisation lock by the caller). *)
+end
