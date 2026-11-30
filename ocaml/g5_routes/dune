@@ -1,0 +1,12 @@
+; Pure cores of the accounts and config routes of server.py (group G5): the
+; account routes' request checks and helper-envelope validation, the owner
+; elevation window, the launch-settings request decisions, the account alias
+; helpers and the config projections. No server wiring, no subprocess: the
+; effects (helper runs, files, clocks) are values passed in. The Python code
+; stays in use until the OCaml front server replaces its callers
+; (ocaml/README.md, "Library: g5_routes").
+
+(library
+ (name mesh_g5_routes)
+ (wrapped false)
+ (libraries yojson digestif eqaf mesh_jsonl mesh_python_text))
