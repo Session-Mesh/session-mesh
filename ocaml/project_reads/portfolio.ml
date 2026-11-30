@@ -478,6 +478,8 @@ module Store = struct
     done
 
   let add t nonce b =
+    (* Python's [move_to_end]: a repeated nonce moves to the end of the order. *)
+    remove t nonce;
     t.next <- t.next + 1;
     Hashtbl.replace t.table nonce (t.next, b);
     set_order t (Int_map.add t.next nonce (order t))
