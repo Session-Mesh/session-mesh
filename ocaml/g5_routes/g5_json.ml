@@ -26,6 +26,11 @@ let rec has_duplicate : tree -> bool = function
 (* The shared decoder keeps the last of a repeated key; this reads the tree
    without that step, with the same length, depth and text policy. *)
 let decode_unique text =
+  let text =
+    if String.length text >= 3 && String.sub text 0 3 = "\xEF\xBB\xBF" then
+      String.sub text 3 (String.length text - 3)
+    else text
+  in
   if String.length text > limits.max_bytes then None
   else
     match Mesh_jsonl_value.prescan ~max_depth:limits.max_depth text with

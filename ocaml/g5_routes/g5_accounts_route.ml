@@ -290,6 +290,21 @@ let check_envelope op ~exit_code out =
   | Some (status, ok, json) -> Some { op; status; ok; json; raw = out }
   | None -> None
 
+let check_named name ~exit_code out =
+  let shape =
+    if name = "profiles.provision-capabilities" then Some S_capabilities
+    else
+      List.find_map
+        (fun op -> if Op.name op = name then Some (S_op op) else None)
+        Op.all
+  in
+  match shape with
+  | None -> None
+  | Some shape -> (
+      match check_shape shape ~exit_code out with
+      | Some (_, _, json) -> Some json
+      | None -> None)
+
 let replace_profiles env profiles : tree =
   match env.json with
   | `Assoc r ->

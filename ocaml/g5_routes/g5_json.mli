@@ -21,7 +21,10 @@ val decode : string -> tree option
 
 val decode_unique : string -> tree option
 (** [json.loads(text, object_pairs_hook=_accounts_unique_keys)]: [None] when an
-    object repeats a key, at any depth. *)
+    object repeats a key, at any depth. The text is bytes, as the helper wrote
+    them: one leading UTF-8 byte order mark is dropped, as [json.loads] on bytes
+    does. Bytes in UTF-16 or UTF-32, which [json.loads] also detects, are
+    refused here. *)
 
 val dumps : tree -> string
 (** [json.dumps(value)]: [", "] and [": "] separators, non-ASCII escaped. Floats

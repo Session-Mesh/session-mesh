@@ -1,0 +1,16 @@
+; Differential tests: the vectors of vectors/ are produced by the Python of
+; server.py (tests/g5-routes-vectors.test.ts regenerates and compares them);
+; this replays them through the OCaml code. Unit tests of what the vectors
+; cannot carry sit in test_units.ml.
+
+(test
+ (name test_g5)
+ (modules test_g5 g5_vectors)
+ (libraries mesh_g5_routes yojson)
+ (deps
+  (glob_files vectors/*.json)))
+
+(test
+ (name test_units)
+ (modules test_units)
+ (libraries mesh_g5_routes yojson))
