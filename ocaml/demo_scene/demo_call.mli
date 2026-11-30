@@ -66,7 +66,8 @@ module Response : sig
   val created : Demo_store.created -> Yojson.Safe.t
   val archive : Demo_store.archive -> Yojson.Safe.t
 
-  val headers : Demo_scene.t -> (string * string) list
-  (** [Cache-Control: no-store], and the frame sandbox for the formats that
-      Python names. *)
+  val headers : Demo_scene.format -> (string * string) list
+  (** [_demo_json_response] for a JSON object whose [format] is the given one
+      (a scene, or the summary of a named demo): [Cache-Control: no-store],
+      and the frame sandbox for the formats that Python names. *)
 end
