@@ -29,7 +29,7 @@ if (WRITE && prerequisite) throw new Error(`MESH_WRITE_VECTORS=1: ${prerequisite
 export const skip = prerequisite ?? false;
 
 export const DRIVER = String.raw`
-import asyncio, contextlib, copy, io, types
+import asyncio, contextlib, copy, io, sys as REAL_SYS, types
 import server, ptyhost, sessiontoken, accountswitch, claudewake, organize, respawn, board, opens, fsutil, agentmail
 from unittest import mock
 from aiohttp import web, streams
@@ -112,7 +112,18 @@ async def fake_sleep(delay, result=None):
 def canon(v):
     return json.dumps(v, sort_keys=True, separators=(",", ":"))
 
+class LinuxSys:
+    """sys as the modules under test see it: the vectors are those of Linux on every test host (the OCaml replays
+    them with the platform "linux"), whatever the platform of the Python that generates or compares them."""
+    platform = "linux"
+    def __getattr__(self, name):
+        return getattr(REAL_SYS, name)
+
 def install():
+    import discover
+    for module in (server, ptyhost, discover):
+        module.sys = LinuxSys()
+    server.NATIVE_SWITCH_QUALIFIED = server.OPENCODE_SWITCH_QUALIFIED = True   # sys.platform == "linux" at import
     ptyhost.request = fake_request
     ptyhost.clean_env = lambda extra=None: extra
     asyncio.sleep = fake_sleep
