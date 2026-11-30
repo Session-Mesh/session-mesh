@@ -43,7 +43,7 @@ let mac mode ~expiry ~scope =
 let capability mode scope =
   let expiry = 2_000_000_000 in
   let expected = mac mode ~expiry ~scope in
-  { V.mode; expiry; covers = (fun ~scope -> Eqaf.equal expected (mac mode ~expiry ~scope)) }
+  { V.mode; expiry; covers = (fun ~scope -> String.equal expected (mac mode ~expiry ~scope)) }
 
 type fixture = { root : string; home : string; conf : string; clock : float ref }
 
@@ -54,11 +54,38 @@ let with_home f =
   mkdir_p conf;
   Fun.protect ~finally:(fun () -> rm root) (fun () -> f { root; home; conf; clock = ref 1_800_000_000. })
 
-let configure fx =
+let real_stat path =
+  let st = Unix.stat path in
+  (st.Unix.st_dev, st.Unix.st_ino)
+
+let real_scan dir =
+  match Sys.readdir dir with
+  | names ->
+      Ok
+        (Array.to_list names
+        |> List.map (fun n ->
+               (n, match Unix.stat (Filename.concat dir n) with
+                   | { Unix.st_kind = Unix.S_DIR; _ } -> true
+                   | _ -> false
+                   | exception Unix.Unix_error _ -> false)))
+  | exception Sys_error _ -> (
+      match Unix.opendir dir with
+      | exception Unix.Unix_error (e, _, _) -> Error e
+      | h ->
+          Unix.closedir h;
+          Ok [])
+
+let configure ?(stat = real_stat) ?(scan = real_scan) ?(log = fun _ -> ()) fx =
   V.configure ~home:fx.home ~conf_dir:fx.conf
     ~env:(fun k -> if k = "XDG_DATA_HOME" then Some (Filename.concat fx.home ".local/share") else None)
     ~now:(fun () -> !(fx.clock))
-    ()
+    ~log ~stat ~scan ()
+
+(* os.<stat|scandir> of exactly [entry] fails with [errno] (tests' _refuse) *)
+let refusing_stat entry errno path =
+  if path = entry then raise (Unix.Unix_error (errno, "stat", path)) else real_stat path
+
+let refusing_scan entry errno dir = if dir = entry then Error errno else real_scan dir
 
 let resolved path = P.realpath ~cwd:"/" path
 let ok = function Ok x -> x | Error e -> Alcotest.failf "unexpected refusal %d" (V.status e)
@@ -227,6 +254,131 @@ let test_absent_entries_are_normal fx =
   let t = setup fx in
   Alcotest.(check bool) "not denied" false (ok (V.denied t (resolved (doc fx))))
 
+(* tests/test_view_candidate_uncertainty.py, with ~/.ssh as the protected entry *)
+let test_identity_uncertainty fx =
+  List.iter
+    (fun (boundary, errno, expect_refusal) ->
+      let protected = Filename.concat fx.home ".ssh" in
+      let public = Filename.concat fx.home "public" in
+      let doc = Filename.concat public "doc.txt" in
+      rm protected;
+      rm public;
+      write (Filename.concat protected "key") "synthetic protected";
+      mkdir_p public;
+      (* the candidate case: a hard link to the key, refused only if its
+         identity can be read; the ancestor case: a public file *)
+      if boundary = "candidate" && expect_refusal then Unix.link (Filename.concat protected "key") doc
+      else write doc "public";
+      let target = if boundary = "candidate" then doc else public in
+      let t = configure ~stat:(refusing_stat target errno) fx in
+      match V.denied t (resolved doc) with
+      | Error V.Identity_unavailable when expect_refusal -> ()
+      | Ok false when not expect_refusal -> ()
+      | Ok b -> Alcotest.failf "%s: denied=%b" boundary b
+      | Error e -> Alcotest.failf "%s: refusal %d" boundary (V.status e))
+    [
+      ("candidate", Unix.EACCES, true); ("candidate", Unix.EIO, true); ("candidate", Unix.ELOOP, true);
+      ("ancestor", Unix.EACCES, true); ("ancestor", Unix.EIO, true); ("ancestor", Unix.ELOOP, true);
+      ("candidate", Unix.ENOENT, false); ("candidate", Unix.ENOTDIR, false);
+      ("ancestor", Unix.ENOENT, false); ("ancestor", Unix.ENOTDIR, false);
+    ]
+
+(* tests/test_view_deny_identity.py: macOS privacy protection on an entry *)
+let test_name_only_entry_forbidden fx =
+  List.iter
+    (fun (entry, stat_fails, scan_fails) ->
+      let protected = Filename.concat fx.home entry in
+      let secret = Filename.concat protected "inner/secret.txt" in
+      write secret "SECRET";
+      write (doc fx) "notes";
+      let logs = ref [] in
+      let stat = if stat_fails then refusing_stat protected Unix.EPERM else real_stat in
+      let scan = if scan_fails then refusing_scan protected Unix.EPERM else real_scan in
+      let t = configure ~stat ~scan ~log:(fun l -> logs := l :: !logs) fx in
+      (match V.denied t (resolved (doc fx)) with
+      | Ok false -> ()
+      | _ -> Alcotest.failf "%s: an ordinary document is refused" entry);
+      (match V.denied t (resolved (doc fx)) with Ok false -> () | _ -> Alcotest.fail "again");
+      (match V.denied t (resolved secret) with
+      | Ok true -> ()
+      | _ -> Alcotest.failf "%s: a file under it is not refused" entry);
+      Alcotest.(check int) (entry ^ " logged once") (if stat_fails then 1 else 0) (List.length !logs))
+    [ ("Library/Mail", true, false); ("Library/Safari", true, true); (".mozilla", false, true) ]
+
+let test_name_only_entry_unreadable_by_permissions fx =
+  write (doc fx) "notes";
+  let mail = Filename.concat fx.home "Library/Mail" in
+  mkdir_p mail;
+  let t = configure ~stat:(refusing_stat mail Unix.EACCES) fx in
+  refused V.Identity_unavailable (V.denied t (resolved (doc fx)))
+
+let test_walked_entry_forbidden fx =
+  List.iter
+    (fun (entry, stat_fails) ->
+      let protected = Filename.concat fx.home entry in
+      mkdir_p protected;
+      write (doc fx) "notes";
+      let stat = if stat_fails then refusing_stat protected Unix.EPERM else real_stat in
+      let t = configure ~stat ~scan:(refusing_scan protected Unix.EPERM) fx in
+      refused V.Identity_unavailable (V.denied t (resolved (doc fx)));
+      let t' = configure fx in
+      let a = authorized t' V.File (doc fx) (doc fx) in
+      refused V.Identity_unavailable (V.open_checked t a |> Result.map (fun o -> Unix.close o.V.fd)))
+    [ (".ssh", false); ("Library/Keychains", false); ("Library/Keychains", true) ]
+
+(* ------------------------------------------------------------- private temporary directory *)
+
+let test_private_tmpdir fx =
+  let parent = Filename.concat fx.root "folders" in
+  let tmp = Filename.concat parent "xy/T" in
+  mkdir_p tmp;
+  Unix.chmod tmp 0o700;
+  let roots = [ fx.home ] in
+  let check name expected named =
+    Alcotest.(check (option string)) name expected
+      (Option.map P.to_string (V.private_tmpdir ~named ~roots ~parent ()))
+  in
+  check "accepted" (Some tmp) (Some tmp);
+  check "through a link" (Some tmp)
+    (let link = Filename.concat fx.root "link" in
+     Unix.symlink parent link;
+     Some (Filename.concat link "xy/T"));
+  check "no answer" None None;
+  check "relative" None (Some "folders/xy/T");
+  check "missing" None (Some (Filename.concat parent "nope/T"));
+  check "missing, then .." None (Some (Filename.concat parent "nope/../xy/T"));
+  check "outside the system folder" None (Some fx.home);
+  Unix.chmod tmp 0o770;
+  check "group-writable" None (Some tmp);
+  Unix.chmod tmp 0o702;
+  check "world-writable" None (Some tmp);
+  Unix.chmod tmp 0o700;
+  let file = Filename.concat parent "xy/file" in
+  write file "x";
+  check "a file" None (Some file);
+  Alcotest.(check (option string)) "around a root" None
+    (Option.map P.to_string (V.private_tmpdir ~named:(Some tmp) ~roots:[ Filename.concat tmp "inner" ] ~parent ()));
+  Alcotest.(check (option string)) "inside a root" None
+    (Option.map P.to_string (V.private_tmpdir ~named:(Some tmp) ~roots:[ parent ] ~parent ()))
+
+(* ------------------------------------------------------------- symbolic link loops (Python 3.12) *)
+
+let test_loops fx =
+  write (doc fx) "doc";
+  Unix.symlink "loop2" (Filename.concat fx.home "loop1");
+  Unix.symlink "loop1" (Filename.concat fx.home "loop2");
+  let t = configure fx in
+  (match V.resolve_doc t (Filename.concat fx.home "loop1") with
+  | Error (V.Server_error _) -> ()
+  | Ok _ -> Alcotest.fail "a loop resolved"
+  | Error e -> Alcotest.failf "refusal %d" (V.status e));
+  (match View_browse.listing t (Filename.concat fx.home "loop1") ~bases:[] with
+  | Error (V.Folder_not_found _) -> ()
+  | Ok _ -> Alcotest.fail "a loop listed"
+  | Error e -> Alcotest.failf "listing refusal %d" (V.status e));
+  Alcotest.(check string) "3.12 suffix of a trailing dot" "" (P.suffix "a.");
+  Alcotest.(check string) "3.12 suffix after leading dots" ".md" (P.suffix "..md")
+
 (* ------------------------------------------------------------- session-opened documents *)
 
 let page fx name =
@@ -314,13 +466,13 @@ let test_bases fx =
   let deep = fx.home ^ String.concat "" (List.init 70 (fun _ -> "/d")) in
   let huge = fx.home ^ "/" ^ String.make 5000 'x' in
   Alcotest.(check (list string)) "cleaned" [ proj ]
-    (V.clean_bases t ~base:(Some (s proj))
-       ~bases:(Some (`List [ s deep; s huge; s "rel"; `Int 3; s "/etc"; s (proj ^ "/../proj") ])));
+    (ok (V.clean_bases t ~base:(Some (s proj))
+       ~bases:(Some (`List [ s deep; s huge; s "rel"; `Int 3; s "/etc"; s (proj ^ "/../proj") ]))));
   Alcotest.(check int) "at most four" 4
     (List.length
-       (V.clean_bases t ~base:None
-          ~bases:(Some (`List (List.init 6 (fun i -> s (Printf.sprintf "%s/b%d" fx.home i)))))));
-  Alcotest.(check (list string)) "not a list" [] (V.clean_bases t ~base:None ~bases:(Some (s proj)))
+       (ok (V.clean_bases t ~base:None
+          ~bases:(Some (`List (List.init 6 (fun i -> s (Printf.sprintf "%s/b%d" fx.home i))))))));
+  Alcotest.(check (list string)) "not a list" [] (ok (V.clean_bases t ~base:None ~bases:(Some (s proj))))
 
 (* ------------------------------------------------------------- pure parts *)
 
@@ -364,7 +516,12 @@ let () =
         [
           fs "a rotated key" test_rotated_key; fs "an unreadable walked entry" test_unreadable_walked_entry;
           fs "absent entries" test_absent_entries_are_normal;
+          fs "identity uncertainty" test_identity_uncertainty;
+          fs "a name-only entry the system forbids" test_name_only_entry_forbidden;
+          fs "a name-only entry unreadable by its permissions" test_name_only_entry_unreadable_by_permissions;
+          fs "a walked entry the system forbids" test_walked_entry_forbidden;
         ] );
+      ("roots", [ fs "private temporary directory" test_private_tmpdir; fs "symbolic link loops" test_loops ]);
       ( "session-opened",
         [
           fs "survives a restart" test_scope_survives_restart; fs "a full table" test_full_table;

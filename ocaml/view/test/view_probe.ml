@@ -17,6 +17,8 @@ module V = View_policy
 module R = View_render
 module J = View_json
 
+let of_hex h = String.init (String.length h / 2) (fun i -> Char.chr (int_of_string ("0x" ^ String.sub h (2 * i) 2)))
+
 let err e =
   J.Object
     [ ("error", J.Int (V.status e)); ("text", match V.text e with Some t -> J.String t | None -> J.Null) ]
@@ -55,7 +57,7 @@ let () =
         let expiry = int_of_string exp in
         let mode = if m = "f" then V.File else V.Directory in
         if float_of_int expiry <= now_value then `Expired
-        else `Ok { V.mode; expiry; covers = (fun ~scope -> Eqaf.equal macv (mac mode ~expiry ~scope)) }
+        else `Ok { V.mode; expiry; covers = (fun ~scope -> String.equal macv (mac mode ~expiry ~scope)) }
     | _ -> `Bad
   in
   let run op =
@@ -71,9 +73,15 @@ let () =
         match View_browse.request t (o "body") with
         | Ok l -> View_browse.listing_json l
         | Error e -> err e)
-    | "stat" -> ( match V.stat_target t (s "target") with Some m -> J.String m | None -> J.Null)
-    | "clean_bases" ->
-        J.List (List.map (fun b -> J.String b) (V.clean_bases t ~base:(opt "base") ~bases:(opt "bases")))
+    | "stat" -> (
+        match V.stat_target t (s "target") with
+        | Ok (Some m) -> J.String m
+        | Ok None -> J.Null
+        | Error e -> err e)
+    | "clean_bases" -> (
+        match V.clean_bases t ~base:(opt "base") ~bases:(opt "bases") with
+        | Ok bases -> J.List (List.map (fun b -> J.String b) bases)
+        | Error e -> err e)
     | "resolve_relative" -> (
         let bases = List.map Yojson.Safe.Util.to_string (Yojson.Safe.Util.to_list (o "bases")) in
         match V.resolve_relative t (s "target") ~bases with
@@ -112,7 +120,7 @@ let () =
             | Error e -> err e))
     | "plan" -> (
         let name = s "name" in
-        let content = s "content" in
+        let content = of_hex (s "content") in
         let flag k = match o k with `Bool b -> b | _ -> false in
         let request =
           {
@@ -158,7 +166,7 @@ let () =
         | R.Framed_html served ->
             J.Object [ ("kind", J.String "framed"); ("type", J.String (served :> string)); ("csp", J.String R.csp_active) ])
     | "bridge" -> (
-        match R.history_bridge_offset (s "bytes") with Some i -> J.Int i | None -> J.Null)
+        match R.history_bridge_offset (of_hex (s "bytes")) with Some i -> J.Int i | None -> J.Null)
     | "names" ->
         J.List
           (List.map
@@ -182,7 +190,10 @@ let () =
              (Yojson.Safe.Util.to_list (o "paths")))
     | "monaco_file" -> (
         let monaco = P.realpath ~cwd:"/" (str "monaco") in
-        match View_code.monaco_file ~monaco (s "tail") with Some p -> J.String (P.to_string p) | None -> J.Null)
+        match View_code.monaco_file ~monaco (s "tail") with
+        | Ok p -> J.String (P.to_string p)
+        | Error `Not_found -> J.Null
+        | Error `Server_error -> J.Object [ ("error", J.Int 500); ("text", J.Null) ])
     | "monaco_version" -> J.String (View_code.monaco_version ~loader_js:(s "text"))
     | "viewlib" -> (
         match R.viewlib (s "name") with

@@ -34,16 +34,24 @@ val lexical : cwd:string -> string -> lexical t
 val as_lexical : _ t -> lexical t
 (** A resolved path is also a path as written. *)
 
+exception Symlink_loop of string
+(** Python 3.12's [RuntimeError("Symlink loop from ...")]: the view lets it
+    escape (a 500 answer). *)
+
 val realpath : cwd:string -> string -> resolved t
-(** [Path(p).resolve()] of Python 3.14 ([os.path.realpath], non-strict):
-    links are followed as far as they exist, a component that cannot be read
-    is kept as it is, and a symbolic link loop is left unresolved (Python
-    3.12 raises [RuntimeError] there; every caller then refuses: see the
-    callers). The text must hold no NUL byte (check {!has_nul} first: Python
-    raises [ValueError]). *)
+(** [Path(p).resolve()] of Python 3.12, the version the release bundles
+    ship ([os.path.realpath], non-strict): links are followed as far as they
+    exist and a component that cannot be read is kept as it is.
+    @raise Symlink_loop when the result cannot be stat'ed for a symbolic
+    link loop. The text must hold no NUL byte (check {!has_nul} first:
+    Python raises [ValueError]). *)
+
+val realpath_strict : cwd:string -> string -> resolved t option
+(** [Path(p).resolve(strict=True)]: [None] when a component is missing or
+    unreadable, or for a loop. *)
 
 val resolve : _ t -> resolved t
-(** {!realpath} of an absolute path. *)
+(** {!realpath} of an absolute path. @raise Symlink_loop *)
 
 val parent : 'k t -> 'k t
 val parents : 'k t -> 'k t list
@@ -62,9 +70,9 @@ val name : _ t -> string
 (** [Path.name]: the last component, [""] for the root. *)
 
 val suffix : string -> string
-(** [PurePath.suffix] of Python 3.14 for a file name: the last ["."] and what
-    follows, after leading dots are ignored; [""] when none. (Python 3.12
-    gives [""] for a name ending in ["."] and [".md"] for ["..md"].) *)
+(** [PurePath.suffix] of Python 3.12 for a file name: from the last ["."],
+    unless that dot is the first or the last character. (Python 3.14 gives
+    ["."] for a name ending in ["."] and [""] for ["..md"].) *)
 
 val under : _ t -> _ t -> bool
 (** [_under(path, base)]: equal, or [base] is one of [path]'s parents. *)

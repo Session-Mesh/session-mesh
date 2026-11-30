@@ -24,7 +24,7 @@ type error =
   | Object_expected
   | Path_expected
   | Scope_not_recorded
-  | Listing_failed of string
+  | Server_error of string
 
 let status = function
   | Identity_unavailable | Outside_roots | Protected_document | Protected_folder | Read_denied
@@ -33,7 +33,7 @@ let status = function
   | Not_found_at _ | Not_found_text | Not_found | Folder_not_found _ | Unreadable_name -> 404
   | Invalid_target | Web_page | Object_expected | Path_expected -> 400
   | Scope_not_recorded -> 503
-  | Listing_failed _ -> 500
+  | Server_error _ -> 500
 
 let text = function
   | Identity_unavailable -> Some "Protected folder unavailable"
@@ -41,7 +41,7 @@ let text = function
   | Protected_document -> Some "Document refused: protected folder"
   | Protected_folder -> Some "Protected folder"
   | Read_denied -> Some "Read denied"
-  | Forbidden | Not_found | Listing_failed _ -> None
+  | Forbidden | Not_found | Server_error _ -> None
   | Not_found_at path -> Some ("Not found: " ^ path)
   | Not_found_text -> Some "Not found"
   | Folder_not_found target -> Some ("Folder not found: " ^ target)
@@ -53,6 +53,14 @@ let text = function
   | Scope_not_recorded -> Some "Document not opened: its access scope could not be recorded"
 
 let ( let* ) = Result.bind
+
+exception Os_error of string
+
+(* Run an entry point: what Python lets escape becomes a typed 500. *)
+let guard f =
+  try f () with
+  | P.Symlink_loop path -> Error (Server_error ("Symlink loop from " ^ path))
+  | Os_error message -> Error (Server_error message)
 
 (* ------------------------------------------------------------- platform *)
 
@@ -162,6 +170,8 @@ type t = {
      the place, a removal then insertion goes last) *)
   mutable markers : (string * float) list;
   mutable all_until : float;
+  id_stat : string -> int * int;  (* os.stat for identities *)
+  scan_dir : string -> ((string * bool) list, Unix.error) result;  (* os.scandir in the deny walk *)
 }
 
 let deny_list t = t.deny
@@ -173,15 +183,22 @@ let stat_id path =
   let st = Unix.stat path in
   (st.Unix.st_dev, st.Unix.st_ino)
 
-let exists path =
-  (not (P.has_nul path)) && match Unix.stat path with _ -> true | exception Unix.Unix_error _ -> false
-
+(* Path.exists / is_dir / is_file of Python 3.12: ENOENT, ENOTDIR, EBADF and
+   ELOOP (and a NUL byte) are "no"; any other error escapes. *)
 let kind path =
   if P.has_nul path then None
-  else match Unix.stat path with st -> Some st.Unix.st_kind | exception Unix.Unix_error _ -> None
+  else
+    match Unix.stat path with
+    | st -> Some st.Unix.st_kind
+    | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR | Unix.EBADF | Unix.ELOOP), _, _) -> None
+    | exception Unix.Unix_error (e, _, _) -> raise (Os_error (Unix.error_message e))
 
+let exists path = kind path <> None
 let is_dir path = kind path = Some Unix.S_DIR
 let is_file path = kind path = Some Unix.S_REG
+
+(* os.path.isdir (os.walk, scandir's is_dir): every error is "no" *)
+let is_dir_quiet path = match kind path with Some k -> k = Unix.S_DIR | None -> false | exception Os_error _ -> false
 
 let is_symlink path =
   (not (P.has_nul path))
@@ -263,8 +280,10 @@ let store_limits =
 (* _stored_file_scope: Ok (Some table), Ok None for "never marked", Error for
    anything this code did not write. *)
 let stored_file_scope store =
-  if is_symlink store && not (exists store) then Error "a dangling symbolic link"
-  else
+  match is_symlink store && not (exists store) with
+  | exception Os_error message -> Error message
+  | true -> Error "a dangling symbolic link"
+  | false ->
     match
       let fd = Unix.openfile store [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
       Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
@@ -348,10 +367,27 @@ let file_scope_only t path =
   | () -> Ok ()
   | exception (Unix.Unix_error _ | Sys_error _) -> Error Scope_not_recorded
 
+(* os.scandir of one directory: (name, is_dir) in the system's order, or the
+   error that os.walk hands to onerror (the whole directory is skipped). *)
+let scan dir =
+  match Unix.opendir dir with
+  | exception Unix.Unix_error (e, _, _) -> Error e
+  | handle ->
+      let rec loop acc =
+        match Unix.readdir handle with
+        | exception End_of_file -> Ok (List.rev acc)
+        | exception Unix.Unix_error (e, _, _) -> Error e
+        | "." | ".." -> loop acc
+        | name -> loop ((name, is_dir_quiet (Filename.concat dir name)) :: acc)
+      in
+      Fun.protect ~finally:(fun () -> Unix.closedir handle) (fun () -> loop [])
+
+let join_os dir name = if dir = "" then name else if dir.[String.length dir - 1] = '/' then dir ^ name else dir ^ "/" ^ name
+
 (* ------------------------------------------------------------- configure *)
 
-let configure ~home ~conf_dir ~env ?private_tmp ?(now = Unix.gettimeofday) ?(log = fun _ -> ()) ()
-    =
+let configure ~home ~conf_dir ~env ?private_tmp ?(now = Unix.gettimeofday) ?(log = fun _ -> ())
+    ?(stat = stat_id) ?(scan = scan) () =
   let home_path = P.pathlib home in
   let data_home =
     match env "XDG_DATA_HOME" with
@@ -388,6 +424,8 @@ let configure ~home ~conf_dir ~env ?private_tmp ?(now = Unix.gettimeofday) ?(log
       store = P.join (P.pathlib conf_dir) file_scope_store_name;
       markers = [];
       all_until = 0.0;
+      id_stat = stat;
+      scan_dir = scan;
     }
   in
   load_file_scope t;
@@ -402,14 +440,14 @@ let deny_account_files t folders =
 let private_tmpdir ~named ~roots ?(parent = "/private/var/folders") () =
   match named with
   | None -> None
-  | Some named when P.has_nul named -> None
+  | Some named when P.has_nul named || not (P.is_absolute named) -> None
   | Some named -> (
-      let path = P.realpath ~cwd:(cwd ()) (P.pathlib named) in
+      match P.realpath_strict ~cwd:(cwd ()) (P.pathlib named) with
+      | None -> None
+      | Some path -> (
       match Unix.stat (P.to_string path) with
       | exception Unix.Unix_error _ -> None
       | st ->
-          (* strict resolution: every component existed (the stat above
-             followed the same links) *)
           let parent = P.pathlib parent in
           if not (List.mem parent (List.map P.to_string (P.parents path))) then None
           else if st.Unix.st_kind <> Unix.S_DIR || st.Unix.st_uid <> Unix.getuid ()
@@ -417,11 +455,12 @@ let private_tmpdir ~named ~roots ?(parent = "/private/var/folders") () =
           else if
             List.exists
               (fun root ->
-                let root = P.realpath ~cwd:(cwd ()) (P.pathlib root) in
-                P.under path root || P.under root path)
+                match P.realpath ~cwd:(cwd ()) (P.pathlib root) with
+                | root -> P.under path root || P.under root path
+                | exception P.Symlink_loop _ -> true)
               roots
           then None
-          else Some path)
+          else Some path))
 
 (* ------------------------------------------------------------- deny *)
 
@@ -443,26 +482,9 @@ let entry_unreadable t deny errno =
            (Unix.error_message errno)));
     Ok ())
 
-(* os.scandir of one directory: (name, is_dir) in the system's order, or the
-   error that os.walk hands to onerror (the whole directory is skipped). *)
-let scan dir =
-  match Unix.opendir dir with
-  | exception Unix.Unix_error (e, _, _) -> Error e
-  | handle ->
-      let rec loop acc =
-        match Unix.readdir handle with
-        | exception End_of_file -> Ok (List.rev acc)
-        | exception Unix.Unix_error (e, _, _) -> Error e
-        | "." | ".." -> loop acc
-        | name -> loop ((name, is_dir (Filename.concat dir name)) :: acc)
-      in
-      Fun.protect ~finally:(fun () -> Unix.closedir handle) (fun () -> loop [])
-
-let join_os dir name = if dir = "" then name else if dir.[String.length dir - 1] = '/' then dir ^ name else dir ^ "/" ^ name
-
 (* os.walk(top, onerror=...), topdown, links not walked into: [visit] gets
    (dirpath, dirnames, filenames) and returns the dirnames to descend into. *)
-let walk top ~on_error ~visit =
+let walk ?(scan = scan) top ~on_error ~visit =
   let rec go stack =
     match stack with
     | [] -> Ok ()
@@ -491,7 +513,7 @@ let walk top ~on_error ~visit =
 
 let entry_identities t deny found =
   let remember path =
-    match stat_id path with
+    match t.id_stat path with
     | id ->
         found := Identities.add id !found;
         Ok ()
@@ -500,7 +522,7 @@ let entry_identities t deny found =
   let* () =
     if List.mem deny t.not_walked then Ok ()
     else
-      walk deny ~on_error:(entry_unreadable t deny) ~visit:(fun dirpath dirs files ->
+      walk ~scan:t.scan_dir deny ~on_error:(entry_unreadable t deny) ~visit:(fun dirpath dirs files ->
           let rec all = function
             | [] -> `Descend dirs
             | name :: rest -> (
@@ -530,7 +552,7 @@ let denied t ?identities path =
     let rec check = function
       | [] -> Ok false
       | candidate :: rest -> (
-          match stat_id (P.to_string candidate) with
+          match t.id_stat (P.to_string candidate) with
           | id -> if Identities.mem id identities then Ok true else check rest
           | exception Unix.Unix_error (e, _, _) ->
               let* () = uncertain e in
@@ -625,11 +647,13 @@ let resolve_doc t ?base target =
   if lexically_denied t path then Error Protected_document
   else if P.has_nul path then Error Not_found_text (* ValueError: an embedded NUL byte *)
   else
-    let* path = resolve_under_root t path in
-    let* path =
-      if is_dir (P.to_string path) then resolve_under_root t (P.child path "index.html") else Ok path
-    in
-    if is_file (P.to_string path) then Ok path else Error (Not_found_at (P.to_string path))
+    try
+      let* path = resolve_under_root t path in
+      let* path =
+        if is_dir (P.to_string path) then resolve_under_root t (P.child path "index.html") else Ok path
+      in
+      if is_file (P.to_string path) then Ok path else Error (Not_found_at (P.to_string path))
+    with Os_error _ -> Error Not_found_text
 
 let private_root_text t p =
   p = P.to_string (P.realpath ~cwd:(cwd ()) (home_text t))
@@ -676,12 +700,22 @@ let roots_around t base =
   Seq.cons start (fun () -> ancestors () ())
 
 let in_one_subproject t target base =
-  match scan base with
-  | Error _ -> None
-  | Ok entries ->
-      let subs =
-        List.filter_map (fun (n, d) -> if d && not (starts_with_dot n) then Some (join_os base n) else None) entries
-      in
+  let subs =
+    match scan base with
+    | Error _ -> None
+    | Ok entries -> (
+        try
+          Some
+            (List.filter_map
+               (fun (n, _) ->
+                 let p = join_os base n in
+                 if is_dir p && not (starts_with_dot n) then Some p else None)
+               entries)
+        with Os_error _ -> None)
+  in
+  match subs with
+  | None -> None
+  | Some subs ->
       let rec go hits = function
         | [] -> ( match hits with [ hit ] -> Some hit | _ -> None)
         | sub :: rest -> (
@@ -707,7 +741,7 @@ let git_root t path =
           with
           | true -> Some p
           | false -> go rest
-          | exception Unix.Unix_error _ -> None)
+          | exception (Unix.Unix_error _ | Os_error _) -> None)
   in
   let start = P.pathlib path in
   go (start :: take max_ancestors (List.map P.to_string (P.parents (P.lexical ~cwd:(cwd ()) start))))
@@ -886,6 +920,7 @@ let description_json d =
 
 let stat_target t target =
   if web_url ~ignore_case:false target then None
+  else if P.has_nul target then None
   else
     match resolve_doc t target with
     | Error _ -> None
@@ -945,7 +980,7 @@ let reached_through t path identities =
   let rec go = function
     | [] -> false
     | parent :: rest ->
-        if Identities.mem (stat_id (P.to_string parent)) identities then true
+        if Identities.mem (t.id_stat (P.to_string parent)) identities then true
         else if (match root with Some r -> P.to_string r = P.to_string parent | None -> false) then false
         else go rest
   in
@@ -957,6 +992,7 @@ let open_checked t { a_path; protected } =
   | exception Unix.Unix_error _ -> Error Not_found
   | fd -> (
       let servable =
+        try
         match Unix.fstat fd with
         | exception Unix.Unix_error _ -> Ok None
         | stats when stats.Unix.st_kind <> Unix.S_REG -> Ok None
@@ -972,6 +1008,7 @@ let open_checked t { a_path; protected } =
                 | true -> Ok None
                 | false -> Ok (if descriptor_is fd path then Some stats else None)
                 | exception Unix.Unix_error _ -> Ok None))
+        with P.Symlink_loop p -> Error (Server_error ("Symlink loop from " ^ p))
       in
       match servable with
       | Ok (Some stats) -> Ok { fd; path = a_path; stats }
@@ -981,3 +1018,23 @@ let open_checked t { a_path; protected } =
       | Error e ->
           Unix.close fd;
           Error e)
+
+(* ------------------------------------------------------------- entry points
+
+   What view.py lets escape (a symbolic link loop in a resolved path, an
+   OSError of Path.exists) is a [Server_error] here, at every entry point
+   that returns a result. *)
+
+let deny_identities t = guard (fun () -> deny_identities t)
+let denied t ?identities path = guard (fun () -> denied t ?identities path)
+let issue_scope t path = guard (fun () -> issue_scope t path)
+let view_url t sign path = guard (fun () -> view_url t sign path)
+let resolve_doc t ?base target = guard (fun () -> resolve_doc t ?base target)
+let resolve_relative t target ~bases = guard (fun () -> resolve_relative t target ~bases)
+let clean_bases t ~base ~bases = guard (fun () -> Ok (clean_bases t ~base ~bases))
+let describe_target t sign target ~base ~bases = guard (fun () -> describe_target t sign target ~base ~bases)
+let describe_request t sign body = guard (fun () -> describe_request t sign body)
+let stat_target t target = guard (fun () -> Ok (stat_target t target))
+let admit t cap ~rest = guard (fun () -> admit t cap ~rest)
+let locate t admitted = guard (fun () -> locate t admitted)
+let authorize t located = guard (fun () -> authorize t located)

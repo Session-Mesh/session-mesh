@@ -4,9 +4,9 @@
 (executable
  (name view_probe)
  (modules view_probe)
- (libraries mesh_view yojson digestif eqaf unix))
+ (libraries mesh_view yojson digestif unix))
 
 (test
  (name test_view)
  (modules test_view)
- (libraries mesh_view alcotest yojson digestif eqaf unix))
+ (libraries mesh_view alcotest yojson digestif unix))

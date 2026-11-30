@@ -22,10 +22,6 @@ type listing = {
 let ( let* ) = Result.bind
 let cwd () = try Sys.getcwd () with Sys_error _ -> "/"
 
-let is_dir path =
-  (not (P.has_nul path))
-  && match Unix.stat path with { Unix.st_kind = Unix.S_DIR; _ } -> true | _ -> false | exception Unix.Unix_error _ -> false
-
 let resolve_dir t target ~bases =
   let path = P.pathlib (P.expanduser ~home:(Some (V.home t)) target) in
   let candidates =
@@ -34,17 +30,19 @@ let resolve_dir t target ~bases =
   in
   let rec go = function
     | [] -> Error (V.Folder_not_found target)
-    | candidate :: rest ->
+    | candidate :: rest -> (
         if V.lexically_denied t candidate then Error V.Protected_folder
         else if P.has_nul candidate then go rest (* ValueError: skipped *)
         else
-          let resolved = P.realpath ~cwd:(cwd ()) candidate in
-          if V.root_of t resolved = None then Error V.Outside_roots
-          else
-            let* protected = V.denied t resolved in
-            if protected then Error V.Protected_folder
-            else if is_dir (P.to_string resolved) then Ok resolved
-            else go rest
+          match P.realpath ~cwd:(cwd ()) candidate with
+          | exception P.Symlink_loop _ -> go rest (* RuntimeError: skipped *)
+          | resolved ->
+              if V.root_of t resolved = None then Error V.Outside_roots
+              else
+                let* protected = V.denied t resolved in
+                if protected then Error V.Protected_folder
+                else if V.is_dir (P.to_string resolved) then Ok resolved
+                else go rest)
   in
   go candidates
 
@@ -107,7 +105,7 @@ let listing t target ~bases =
   in
   match read () with
   | exception Unix.Unix_error ((Unix.EACCES | Unix.EPERM), _, _) -> Error V.Read_denied
-  | exception Unix.Unix_error (e, _, _) -> Error (V.Listing_failed (Unix.error_message e))
+  | exception Unix.Unix_error (e, _, _) -> Error (V.Server_error (Unix.error_message e))
   | entries ->
       let keyed = List.map (fun e -> ((not e.dir, sort_key e.name), e)) entries in
       let entries = List.map snd (List.stable_sort (fun (a, _) (b, _) -> compare a b) keyed) in
@@ -125,8 +123,14 @@ let request t body =
       let get k = List.assoc_opt k fields in
       match V.clean_path_arg (get "path") with
       | None -> Error V.Path_expected
-      | Some path -> listing t path ~bases:(V.clean_bases t ~base:(get "base") ~bases:(get "bases")))
+      | Some path ->
+          let* bases = V.clean_bases t ~base:(get "base") ~bases:(get "bases") in
+          listing t path ~bases)
   | _ -> Error V.Path_expected
+
+let resolve_dir t target ~bases = V.guard (fun () -> resolve_dir t target ~bases)
+let listing t target ~bases = V.guard (fun () -> listing t target ~bases)
+let request t body = V.guard (fun () -> request t body)
 
 let listing_json l =
   View_json.Object

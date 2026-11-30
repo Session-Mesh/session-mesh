@@ -186,16 +186,18 @@ let monaco_version ~loader_js =
   search 0
 
 let monaco_file ~monaco tail =
-  if View_path.has_nul tail then None
+  if View_path.has_nul tail then Error `Not_found
   else
     let written = View_path.join (View_path.to_string monaco) tail in
-    let path = View_path.realpath ~cwd:"/" written in
-    let parents = List.map View_path.to_string (View_path.parents path) in
-    if
-      List.mem (View_path.to_string monaco) parents
-      && match Unix.stat (View_path.to_string path) with
-         | { Unix.st_kind = Unix.S_REG; _ } -> true
-         | _ -> false
-         | exception Unix.Unix_error _ -> false
-    then Some path
-    else None
+    match View_path.realpath ~cwd:"/" written with
+    | exception View_path.Symlink_loop _ -> Error `Server_error
+    | path ->
+        let parents = List.map View_path.to_string (View_path.parents path) in
+        if
+          List.mem (View_path.to_string monaco) parents
+          && match Unix.stat (View_path.to_string path) with
+             | { Unix.st_kind = Unix.S_REG; _ } -> true
+             | _ -> false
+             | exception Unix.Unix_error _ -> false
+        then Ok path
+        else Error `Not_found
