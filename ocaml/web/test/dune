@@ -22,3 +22,11 @@
   eio.mock
   http
   yojson))
+
+; Host_request.judge (the project routes) and Pty_client.judge agree.
+
+(test
+ (name host_judge_test)
+ (modules host_judge_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_pty_client mesh_jsonl alcotest yojson))

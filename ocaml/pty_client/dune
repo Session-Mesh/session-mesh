@@ -1,0 +1,18 @@
+; The typed client of the PTY host (mesh-ptyhost) for the web server: the port
+; of ptyhost.request, server.py's host() and type_into, over any transport
+; (the Unix socket, or the in-memory double of the tests).
+
+(library
+ (name mesh_pty_client)
+ (wrapped false)
+ (modules pty_value pty_error pty_op pty_client)
+ (flags
+  (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
+ (libraries
+  mesh_terminal_session
+  mesh_pty_support
+  mesh_wire
+  mesh_jsonl
+  mesh_py_json
+  yojson
+  eio))

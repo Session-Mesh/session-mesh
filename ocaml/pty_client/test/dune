@@ -1,0 +1,18 @@
+(test
+ (name pty_client_test)
+ (modules pty_client_test)
+ (libraries
+  mesh_pty_client
+  mesh_wire
+  mesh_py_json
+  alcotest
+  eio
+  eio_main
+  yojson))
+
+; The OCaml side of tests/pty-client-differential.test.ts (tests/native-probes.txt).
+
+(executable
+ (name pty_client_probe)
+ (modules pty_client_probe)
+ (libraries mesh_pty_client mesh_py_json eio eio_main yojson))
