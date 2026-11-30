@@ -451,6 +451,26 @@ end
 
 type meth = Get | Post | Other_method
 
+(* The router registers these four paths with add_get (HEAD is served as GET);
+   every other accounts path is add_post. *)
+let is_get_route = function
+  | Op.Profiles_list | Op.Provision_inspect | Op.Provision_receipts
+  | Op.Consent_get ->
+      true
+  | Op.Profiles_create | Op.Profiles_provision | Op.Provision_acknowledge
+  | Op.Provision_forget_receipt | Op.Consent_set_global | Op.Consent_set_pair
+  | Op.Consent_remove_pair | Op.Consent_reset ->
+      false
+
+let route meth path =
+  match Op.of_path path with
+  | None -> Error (G5_http.exn 404)
+  | Some op -> (
+      match (meth, is_get_route op) with
+      | Get, true | Post, false -> Ok op
+      | Get, false | Post, true | Other_method, _ ->
+          Error (G5_http.exn 405))
+
 type request = {
   meth : meth;
   has_authorization : bool;

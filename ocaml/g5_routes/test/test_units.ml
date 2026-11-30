@@ -134,7 +134,40 @@ let json () =
   check "dumps"
     (G5_json.dumps (tree {|{"é":[1,"x\n"]}|}) = "{\"\\u00e9\": [1, \"x\\n\"]}")
 
+let routes () =
+  let open G5_accounts_route in
+  let status = function Ok _ -> 0 | Error (r : G5_http.reply) -> r.status in
+  check "reset GET refused" (status (route Get "/api/accounts/consent/reset") = 405);
+  check "reset POST routed"
+    (route Post "/api/accounts/consent/reset" = Ok Op.Consent_reset);
+  check "reset other method refused"
+    (status (route Other_method "/api/accounts/consent/reset") = 405);
+  check "consent GET routed" (route Get "/api/accounts/consent" = Ok Op.Consent_get);
+  check "consent POST refused" (status (route Post "/api/accounts/consent") = 405);
+  check "unknown path" (status (route Get "/api/accounts/nope") = 404);
+  (* the methods of server.py's add_get / add_post registrations *)
+  List.iter
+    (fun (p, m) ->
+      check ("route " ^ p) (Result.is_ok (route m p));
+      let other = if m = Get then Post else Get in
+      check ("not " ^ p) (status (route other p) = 405))
+    [
+      ("/api/accounts/profiles", Get);
+      ("/api/accounts/profiles/create", Post);
+      ("/api/accounts/profiles/provision", Post);
+      ("/api/accounts/profiles/provision-inspect", Get);
+      ("/api/accounts/profiles/provision-acknowledge", Post);
+      ("/api/accounts/profiles/provision-receipts", Get);
+      ("/api/accounts/profiles/provision-forget-receipt", Post);
+      ("/api/accounts/consent", Get);
+      ("/api/accounts/consent/set-global", Post);
+      ("/api/accounts/consent/set-pair", Post);
+      ("/api/accounts/consent/remove-pair", Post);
+      ("/api/accounts/consent/reset", Post);
+    ]
+
 let () =
+  routes ();
   elevation ();
   binding ();
   aliases ();
