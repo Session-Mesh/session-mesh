@@ -42,13 +42,17 @@
       ignored when empty, answered with [100 Continue] before the body is read
       when it is [100-continue] in any case, and answered with 417 otherwise,
       without calling the handler; the connection then goes on.
-    - {b Body.} Read before the handler, up to [max_body] (+ 1) bytes (not after
-      a 417): a body malformed within them gets the 400 above before any
-      handler, an incomplete one ends the connection without a response.
-      Handlers read it with {!Body.read}. A chunked body malformed beyond them
-      is found by the handler's {!Body.read} (then the 400 whatever the handler
-      answers), or, when the handler does not read it, after its response by the
-      skipping below, which ends the connection.
+    - {b Body.} In {!Buffered} mode (the default), read before the handler, up
+      to [max_body] (+ 1) bytes (not after a 417): a body malformed within them
+      gets the 400 above before any handler, an incomplete one ends the
+      connection without a response. Handlers read it with {!Body.read}. A
+      chunked body malformed beyond them is found by the handler's {!Body.read}
+      (then the 400 whatever the handler answers), or, when the handler does not
+      read it, after its response by the skipping below, which ends the
+      connection. In {!Streamed} mode, chosen per request by [run]'s
+      [body_mode], the handler runs once the head is read and reads the body
+      piece by piece ({!Body.read_piece}): at most [max] bytes in all, and each
+      piece within [body_timeout].
     - {b Unread body.} After a [`Response], what is left of the body is read and
       discarded, at most [max_drain] bytes of payload within [linger_timeout],
       before the next request is read. A larger or slower body, or a malformed
@@ -119,17 +123,25 @@ type response_action =
         keep-alive; the body, but not for HEAD, 1xx, 204 and 304 *)
   | `Stream of Eio.Buf_read.t -> Eio.Buf_write.t -> stream_end
     (** the function writes the whole response, head and body, with its own
-        framing, flushing as it goes; [`Reusable] when the response ended
-        where its framing says, so the next request may be read (after the
-        request's unread body, as for [`Response]); [`Close] ends the
-        connection after a flush. The input is the connection's: the
-        function may read it only once the request's body is finished (to
-        see the peer's end of input, or to relay an upgraded connection
-        before returning [`Close]). *) ]
+        framing, flushing as it goes; [`Reusable] when the response ended where
+        its framing says, so the next request may be read (after the request's
+        unread body, as for [`Response]); [`Close] ends the connection after a
+        flush. The input is the connection's: the function may read it only once
+        the request's body is finished (to see the peer's end of input, or to
+        relay an upgraded connection before returning [`Close]). *) ]
 
-(** The body of a request, read up to [max_body] (+ 1) bytes before the handler
-    runs: a body malformed within them is answered with 400 and the handler
-    never runs; beyond them, see Body above. *)
+(** How a request's body reaches its handler. *)
+type body_mode =
+  | Buffered
+      (** read up to [max_body] (+ 1) bytes before the handler runs: a body
+          malformed within them is answered with 400 and the handler never runs;
+          beyond them, see Body above *)
+  | Streamed of { max : int }
+      (** not read before the handler, which reads it as it comes with
+          {!Body.read_piece}; for a handler that relays the body (the front's
+          proxy). [max] bounds the whole body *)
+
+(** The body of a request. *)
 module Body : sig
   type t
 
@@ -148,6 +160,21 @@ module Body : sig
       as after any response), [`Malformed] with 400 and the end of the
       connection, and ends the connection without a response on
       [`Incomplete].} *)
+
+  val read_piece : t -> Cstruct.t -> (int, error) result
+  (** The next bytes of the body into the buffer, [Ok 0] at its end (where its
+      framing says, trailers checked).
+      {b Streamed:} each call waits at most [body_timeout] for its bytes
+      ([`Incomplete] after it, or at the end of input before the end of the
+      body); more than [max] bytes in all is [`Too_large]; a chunked body
+      aiohttp refuses is [`Malformed]. After one piece, {!read} answers
+      [`Incomplete]: the pieces given are not kept.
+      {b Buffered:} the body read before the handler, or [`Too_large] when it
+      was larger than [max_body].
+      {post an [Error] is final: every later call returns it, and the
+      connection is not reused after [`Malformed] or [`Incomplete]. The
+      server writes no response for these errors after a [`Stream]: the
+      stream function answers.} *)
 end
 
 val respond :
@@ -175,6 +202,7 @@ val default_limits : limits
 val run :
   clock:_ Eio.Time.clock ->
   ?limits:limits ->
+  ?body_mode:(Http.Request.t -> body_mode) ->
   ?stop:'a Eio.Promise.t ->
   on_error:(exn -> unit) ->
   _ Eio.Net.listening_socket ->
@@ -184,8 +212,10 @@ val run :
   Body.t ->
   response_action) ->
   'a
-(** [limits] defaults to {!default_limits}. A dropped connection's output errors
-    are not reported to [on_error], nor a peer's reset or a malformed body. *)
+(** [limits] defaults to {!default_limits}, [body_mode] to [Buffered] for every
+    request (an [`Expert] response needs the body read to its end: see Upgrade
+    above). A dropped connection's output errors are not reported to
+    [on_error], nor a peer's reset or a malformed body. *)
 
 val websocket :
   ?on_end:(Ws_conn.ending -> unit) ->

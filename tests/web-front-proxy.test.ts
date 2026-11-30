@@ -147,6 +147,43 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       assert.equal(decoded.body.toString(), 'hello world', 'the chunks carry the same bytes');
     });
 
+    await t.test('request streaming: the backend gets the body as it comes, beyond 1 MiB', {timeout: 30_000}, async () => {
+      // api_upload reads up to 200 MiB: the front must not stop a body at its own 1 MiB, nor
+      // hold it until it is complete.
+      fresh();
+      const size = 3 * 1024 * 1024;
+      const first = Buffer.alloc(64 * 1024, 'a');
+      const rest = Buffer.alloc(size - first.length, 'b');
+      const bodyOf = (data: Buffer): Buffer => { const end = data.indexOf("\r\n\r\n"); return end < 0 ? Buffer.alloc(0) : data.subarray(end + 4); };
+      b.script = (socket, _head, received) => {
+        const wait = setInterval(() => {
+          if (bodyOf(received()).length >= size) { clearInterval(wait); socket.end(reply('stored')); }
+        }, 10);
+      };
+      const result = await new Promise<{early: number; response: string}>((resolve, reject) => {
+        const s = net.connect({host: '127.0.0.1', port}, async () => {
+          let early = 0;
+          let got = '';
+          s.on('data', c => { got += c; });
+          s.on('end', () => resolve({early, response: got}));
+          s.write(auth(`POST /api/upload?name=f HTTP/1.1\r\nHost: h\r\nContent-Length: ${size}\r\nConnection: close\r\n\r\n`));
+          s.write(first);
+          // the first piece reaches the backend before the client sends the rest
+          for (let i = 0; i < 200 && early < first.length; i++) {
+            await sleep(10);
+            early = b.connections[0] ? bodyOf(b.connections[0].data).length : 0;
+          }
+          s.write(rest);
+        });
+        s.on('error', reject);
+      });
+      assert.equal(result.early, first.length, 'the first piece was relayed before the rest was sent');
+      assert.equal(parseResponse(Buffer.from(result.response, 'latin1')).status, 200, result.response.slice(0, 200));
+      const body = bodyOf(b.connections[0]!.data);
+      assert.equal(body.length, size, 'every byte reached the backend');
+      assert.ok(body.subarray(0, first.length).equals(first) && body.subarray(first.length).equals(rest));
+    });
+
     await t.test('a truncated chunked body never reaches the backend as complete', async () => {
       fresh();
       b.script = () => {};

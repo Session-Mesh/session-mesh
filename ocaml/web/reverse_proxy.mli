@@ -51,11 +51,15 @@
     so neither a stream nor a tunnel outlives a silent backend.
 
     {b Errors.} The backend's socket missing or refusing, or ending before a
-    complete head: [502] ["502: Bad Gateway"]. A request body that ends before
-    its framing says, or is malformed: both connections end, and the backend
-    never receives the end of a chunked body. The client's end of input while
-    the response is pending ends the backend connection, as aiohttp cancels a
-    handler whose client left. *)
+    complete head: [502] ["502: Bad Gateway"]. The request body is relayed as it
+    comes ({!body_mode}), each piece flushed to the backend before the next is
+    read. A request body that ends before its framing says, that stops for more
+    than [body_timeout] (30 s) between pieces, that is malformed, or that is
+    larger than {!max_request_body}: both connections end, and the backend never
+    receives the end of the body; a malformed one is answered 400 and a larger
+    one 413 when the backend has not answered yet. The client's end of input
+    while the response is pending ends the backend connection, as aiohttp
+    cancels a handler whose client left. *)
 
 val max_backend_head : int
 (** 1 MiB. *)
@@ -75,3 +79,17 @@ val forward :
     the forwarded-field rule reads). A target with a control character or a blank is answered
     [400] here (the backend's parser refuses it too). [on_status] receives
     the status of the backend's final head, before it is relayed. *)
+
+val max_request_body : int
+(** 200 MiB: [server.py]'s [UPLOAD_MAX], the largest body one of its routes
+    reads ([api_upload]); every other route reads less. *)
+
+val body_mode : Http.Request.t -> Ws_http.body_mode
+(** For {!Ws_http.run}: [Streamed { max = max_request_body }] for every request
+    but those whose target is under [/ws/] or [/static] (the front's own
+    handlers, which read no body: [Buffered]). A streamed body reaches the
+    backend as it comes, so an upload larger than [max_body] is relayed, and the
+    handler (the admission) runs before any of the body is read. A request
+    misclassified either way stays safe: the proxy reads a buffered body through
+    the same {!Ws_http.Body.read_piece}, and an upgrade's unread body is skipped
+    before the 101. *)

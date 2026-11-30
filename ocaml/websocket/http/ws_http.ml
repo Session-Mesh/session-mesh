@@ -459,17 +459,24 @@ type phase =
   | Trailers of int  (** trailer lines read so far *)
   | Done
 
+type body_mode = Buffered | Streamed of { max : int }
+
 module Body = struct
   type error = [ `Too_large | `Malformed | `Incomplete ]
 
   type t = {
     input : Eio.Buf_read.t;
     limits : limits;
+    mode : body_mode;
+    mutable streamed : int;  (** bytes given by [read_piece] *)
     chunked : bool;
     head_fields : int;  (** field lines in the head, for the trailers' bound *)
     within_deadline : (unit -> unit) -> bool;
         (** runs until the body's deadline, [body_timeout] after the head:
             [false] when it passes first *)
+    within_piece : (unit -> unit) -> bool;
+        (** runs within [body_timeout] from now: [false] when it passes first;
+            each streamed piece's own bound *)
     data : Buffer.t;  (** what was read of the body *)
     mutable phase : phase;
     mutable failure : error option;
@@ -562,14 +569,50 @@ module Body = struct
       match t.failure with
       | Some e -> Error e
       | None -> (
-          match load t ~max with
-          | Ok () when Buffer.length t.data <= max ->
-              Ok (Buffer.contents t.data)
-          | Ok () -> Error `Too_large
-          | Error e -> Error e)
+          (* pieces already given in streamed mode are not kept *)
+          let given =
+            match t.mode with Streamed _ -> t.streamed > 0 | Buffered -> false
+          in
+          if given then Error `Incomplete
+          else
+            match load t ~max with
+            | Ok () when Buffer.length t.data <= max ->
+                Ok (Buffer.contents t.data)
+            | Ok () -> Error `Too_large
+            | Error e -> Error e)
     in
     (match result with Error e -> t.failure <- Some e | Ok _ -> ());
     result
+
+  let fail t e =
+    t.failure <- Some e;
+    Error e
+
+  let read_piece t buf =
+    match (t.failure, t.mode) with
+    | Some e, _ -> Error e
+    | None, Buffered ->
+        (* loaded before the handler: given whole, or [`Too_large] *)
+        if t.phase <> Done then fail t `Too_large
+        else
+          let left = Buffer.length t.data - t.streamed in
+          let n = min left (Cstruct.length buf) in
+          Cstruct.blit_from_string (Buffer.sub t.data t.streamed n) 0 buf 0 n;
+          t.streamed <- t.streamed + n;
+          Ok n
+    | None, Streamed { max } -> (
+        let room = min (Cstruct.length buf) (max + 1 - t.streamed) in
+        let got = ref 0 in
+        match
+          t.within_piece (fun () -> got := fill t (Cstruct.sub buf 0 room))
+        with
+        | false -> fail t `Incomplete
+        | true ->
+            t.streamed <- t.streamed + !got;
+            if t.streamed > max then fail t `Too_large else Ok !got
+        | exception (Bad_body | Eio.Buf_read.Buffer_limit_exceeded) ->
+            fail t `Malformed
+        | exception End_of_file -> fail t `Incomplete)
 
   (* Reads and discards the rest, at most [max_drain] bytes of payload (its
      framing is read past the bound, to find the end): [true] when the body
@@ -582,7 +625,10 @@ module Body = struct
       | `Data _ when left = 0 -> false
       | `Data _ -> loop (left - fill t (Cstruct.sub buf 0 (min 4096 left)))
     in
-    try loop t.limits.max_drain with Bad_body | End_of_file -> false
+    match t.failure with
+    | Some (`Malformed | `Incomplete) -> false
+    | Some `Too_large | None -> (
+        try loop t.limits.max_drain with Bad_body | End_of_file -> false)
 end
 
 (* ------------------------------------------------------------ connection *)
@@ -665,7 +711,8 @@ let expectation request (st : scan) =
 (* One request after the other until one ends the connection: a refusal, an
    upgrade, a request that is not keep-alive, a body that cannot be read or
    skipped, a timeout, the end of input. *)
-let serve_connection ~clock ~limits connection conn input output handler =
+let serve_connection ~clock ~limits ~body_mode connection conn input output
+    handler =
   let timed seconds f =
     match Eio.Time.with_timeout clock seconds (fun () -> Ok (f ())) with
     | Ok r -> r
@@ -709,13 +756,19 @@ let serve_connection ~clock ~limits connection conn input output handler =
                 | None -> bad_request output
                 | Some framing -> (
                     let deadline = Eio.Time.now clock +. limits.body_timeout in
+                    let mode = body_mode request in
                     let body =
                       {
                         Body.input;
                         limits;
+                        mode;
+                        streamed = 0;
                         chunked = framing = Chunked;
                         head_fields = st.lines - 1;
                         within_deadline = until deadline;
+                        within_piece =
+                          (fun f ->
+                            until (Eio.Time.now clock +. limits.body_timeout) f);
                         data = Buffer.create 0;
                         phase =
                           (match framing with
@@ -753,10 +806,15 @@ let serve_connection ~clock ~limits connection conn input output handler =
                           Eio.Buf_write.string output
                             "HTTP/1.1 100 Continue\r\n\r\n";
                           Eio.Buf_write.flush output);
-                        (* the body is read before the handler runs, up to
-                           max_body: a malformed one is refused as aiohttp
-                           does, before any handler *)
-                        match Body.load body ~max:limits.max_body with
+                        (* buffered, the body is read before the handler
+                           runs, up to max_body: a malformed one is refused
+                           as aiohttp does, before any handler; streamed,
+                           the handler reads it *)
+                        match
+                          match mode with
+                          | Buffered -> Body.load body ~max:limits.max_body
+                          | Streamed _ -> Ok ()
+                        with
                         | Error `Malformed -> bad_request output
                         | Error `Incomplete -> ()
                         | Ok () | Error `Too_large -> (
@@ -791,7 +849,8 @@ let serve_connection ~clock ~limits connection conn input output handler =
   in
   next ~first:true
 
-let run ~clock ?(limits = default_limits) ?stop ~on_error socket handler =
+let run ~clock ?(limits = default_limits) ?(body_mode = fun _ -> Buffered) ?stop
+    ~on_error socket handler =
   Eio.Net.run_server socket ~max_connections:limits.max_connections ?stop
     ~on_error (fun socket peer ->
       Eio.Switch.run @@ fun sw ->
@@ -808,7 +867,8 @@ let run ~clock ?(limits = default_limits) ?stop ~on_error socket handler =
       in
       try
         Eio.Buf_write.with_flow socket @@ fun output ->
-        serve_connection ~clock ~limits connection conn input output handler;
+        serve_connection ~clock ~limits ~body_mode connection conn input output
+          handler;
         (* the last response, then a FIN, before the socket is closed with
            unread input (which resets it) *)
         Eio.Buf_write.flush output;

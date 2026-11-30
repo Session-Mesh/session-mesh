@@ -121,7 +121,7 @@ let () =
         (fun () ->
           Eio.Fiber.List.iter
             (fun socket ->
-              Ws_http.run ~clock ~limits
+              Ws_http.run ~clock ~limits ~body_mode:Reverse_proxy.body_mode
                 ~on_error:(fun exn ->
                   prerr_endline ("mesh-web: " ^ Printexc.to_string exn))
                 socket handler)
