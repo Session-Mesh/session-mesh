@@ -24,6 +24,9 @@
 type json = Yojson.Safe.t
 
 type reply = { status : int; content_type : string; cache_control : string option; body : string }
+(** [content_type] is the whole [Content-Type] value aiohttp writes: with
+    [; charset=utf-8] for [web.json_response] and a text, without it for
+    [web.Response(body=..., content_type="application/json")]. *)
 
 (** {1 The caller} *)
 

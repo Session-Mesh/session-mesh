@@ -371,7 +371,7 @@ let handle t ~body ~disconnected =
       status = 413;
       content_type = "text/plain; charset=utf-8";
       cache_control = None;
-      body = Printf.sprintf "Maximum request body size %d exceeded, actual body size %d" request_bytes (String.length body);
+      body = Printf.sprintf "Maximum request body size %d exceeded." request_bytes;
     }
   else
     let bad = { status = 400; content_type = "text/plain; charset=utf-8"; cache_control = None; body = "Invalid project request" } in

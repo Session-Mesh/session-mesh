@@ -6,8 +6,9 @@
 (******************************************************************************)
 
 (* mesh-web: the front server. It listens where server.py would (MESH_HOST,
-   MESH_PORT) and forwards every request to server.py started with
-   MESH_FRONT=1, on its Unix socket. Opt-in: nothing starts it by default. *)
+   MESH_PORT), answers its own and the native routes, and forwards every other
+   request to server.py started with MESH_FRONT=1, on its Unix socket. Opt-in:
+   nothing starts it by default. *)
 
 let usage () =
   prerr_endline "usage: mesh-web STATIC_DIR";
@@ -58,8 +59,19 @@ let () =
       in
       Printf.printf "mesh-web on http://%s:%d, forwarding to %s\n%!" host port
         (Front_env.Backend_socket.path config.backend);
+      (* server.py's directory, which holds static/: where fsutil.helper_command
+         looks for the work programs (<install dir>/bin) *)
+      let install_dir =
+        Filename.dirname (Unix.realpath (Static_policy.root_path static))
+      in
+      let native =
+        G1_routes.routes
+          (G1_routes.real_backends ~net ~clock
+             ~mgr:(Eio.Stdenv.process_mgr env)
+             ~getenv:Sys.getenv_opt ~install_dir ~pty_socket:config.pty_socket)
+      in
       let auth =
-        match Front_auth.create ~net ~clock ~static config with
+        match Front_auth.create ~net ~clock ~static ~native config with
         | Ok auth -> auth
         | Error message ->
             prerr_endline ("mesh-web: " ^ message);
@@ -95,7 +107,9 @@ let () =
             | Front_auth.Terminal owner ->
                 Front_terminal.handle terminals ~sw connection request owner
             | Front_auth.Static path ->
-                Static_files.serve ~fs ~root:static request ~path)
+                Static_files.serve ~fs ~root:static request ~path
+            | Front_auth.Native handler ->
+                Route_handler.run handler { connection; request; body })
       in
       (* Before admission nobody is known: an unauthenticated peer must not
          hold the connections. Each connection may hold three descriptors

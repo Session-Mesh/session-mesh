@@ -8,8 +8,11 @@
 (** Admission in the front, before anything reaches [server.py]: [auth_mw]
     ({!Auth.Admit} with {!Legacy_owner}), then the route table
     ({!Route_registry}) and the guard of the route's class ({!Dispatch}), every
-    route bound to the proxy.
+    route bound to the proxy but the front's own and the native ones
+    ({!Route_handler}).
 
+    A native route ({!Route_handler}) never reaches [server.py]: the front's
+    admission and its class's guard are the only checks before its handler.
     [server.py] still runs [auth_mw] on what the front forwards: the check is
     made twice, and the backend never relies on the front's. It learns nothing
     from the front but the request itself, on a socket only this user can open;
@@ -25,9 +28,15 @@ val create :
   net:[> [ `Generic | `Unix ] Eio.Net.ty ] Eio.Resource.t ->
   clock:_ Eio.Time.clock ->
   static:Static_policy.root ->
+  native:Route_handler.native list ->
   Front_env.t ->
   (t, string) result
-(** Reads the master token ([<conf dir>/token], as [load_token] checks it) and
+(** [native]: the routes the front answers itself ({!Route_handler}); every
+    other registry route is forwarded, but the front's own ([/ws/{name}],
+    [/static], the public files, [/api/logout-all]). A route declared native
+    twice, or both native and one of the front's own, is an [Error]: the
+    table binds each route exactly once ({!Dispatch.table}).
+    Reads the master token ([<conf dir>/token], as [load_token] checks it) and
     opens the cookie generation ([<conf dir>/cookie-generation]). [server.py]
     creates the token: the front starts after it.
     {violators} a missing, unreadable, empty or short token.
@@ -63,6 +72,24 @@ type action =
   | Static of string
       (** [/static] and the public files under it: served by the front
           ({!Static_files}); the decoded path *)
+  | Native of Route_handler.t
+      (** a route given to {!create} as native: its handler, applied to the
+          proof the route's class required *)
+
+(** Where each registry route goes, for the structural tests. *)
+type disposition =
+  | Forwarded
+  | Forwarded_then_revoke_sockets
+  | Terminal_socket
+  | Static_file
+  | Native_route
+
+val dispositions :
+  native:Route_handler.native list ->
+  ((string * disposition) list, string) result
+(** {post} [Ok] with one entry per binding of the table {!create} builds with
+    the same [native] routes ({!Route.id}, disposition); [Error] when that
+    table could not be built. *)
 
 val action : pass -> action
 
