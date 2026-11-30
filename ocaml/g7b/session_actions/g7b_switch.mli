@@ -144,8 +144,7 @@ val session_account : json -> string option
 
 val accounts_digest : json -> bool
 val is_printable : string -> bool
-(** [str.isprintable] (the code points that are not of a printable category;
-    unassigned code points count as printable: see the PR). *)
+(** [str.isprintable]: {!G7b_pystr.is_printable}. *)
 
 val guessed_source : json -> bool
 val shown_accounts : json list -> string
