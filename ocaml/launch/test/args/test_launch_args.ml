@@ -258,6 +258,20 @@ let test_copilot_strict () =
 (* agentmcp.py: an absolute MESH_OPAM_SWITCH is Path.resolve()d, a symbolic
    link followed before the [..] after it; whether a helper is installed is
    checked at each build, not once at load. *)
+(* A long saved command is read in linear time: 50,000 flags took tens of
+   seconds when each option copied the rest of argv. *)
+let test_long_argv () =
+  let n = 50_000 in
+  let start = Unix.gettimeofday () in
+  let result = resume Claude ("claude" :: List.init n (fun _ -> "--verbose")) in
+  let elapsed = Unix.gettimeofday () -. start in
+  Alcotest.(check (result int string))
+    "every flag kept" (Ok n)
+    (Result.map
+       (fun w -> List.length (List.filter (( = ) "--verbose") w))
+       result);
+  if elapsed > 5. then Alcotest.failf "%.1fs for %d words" elapsed n
+
 let test_install () =
   let t = Unix.realpath (temp_dir ()) in
   let mkdir p = Unix.mkdir p 0o700 in
@@ -565,6 +579,7 @@ let () =
           Alcotest.test_case "JSON, floats, TOML integers" `Quick
             test_json_decode;
           Alcotest.test_case "installation" `Quick test_install;
+          Alcotest.test_case "long argv" `Quick test_long_argv;
           Alcotest.test_case "python vectors" `Quick test_python_vectors;
         ] );
       ( "codex table",

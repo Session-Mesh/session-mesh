@@ -758,8 +758,13 @@ let is_keep = function
   | Keep_value | Keep_multi | Keep_optional | Keep_flag -> true
   | _ -> false
 
-let take k l = List.filteri (fun i _ -> i < k) l
-let drop k l = List.filteri (fun i _ -> i >= k) l
+(* Only the first [k] cells are visited: the reading below steps through argv
+   one option at a time. *)
+let rec take k = function
+  | x :: rest when k > 0 -> x :: take (k - 1) rest
+  | _ -> []
+
+let rec drop k = function _ :: rest when k > 0 -> drop (k - 1) rest | l -> l
 
 (* _read_option on the words from the option on: (words kept, the rest). *)
 let read_option category args ~has_value ~strict =

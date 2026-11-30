@@ -8,10 +8,12 @@
 (** What [agentmcp.py] works out at import time and the command builders put
     into every Claude and Codex command: the event helper, the hook table of
     [agent-hooks.json], the project context hook, and the installed MCP bridges.
-    Python works out the paths from the process environment once, at import;
-    here they are one value, built once by {!load}, and passed to every builder.
-    Whether a helper is installed (executable) is checked at each {!servers} and
-    {!project_hooks} call, as Python checks it at each build. *)
+    Python works out the bridge paths from the process environment at import,
+    and the project reader's path and switch from it at each build; here all are
+    read once by {!load} from [env], which must be the environment the server
+    keeps (Python's [os.environ], not changed after start). Whether a helper is
+    installed (executable) is checked at each {!servers} and {!project_hooks}
+    call, as Python checks it at each build. *)
 
 type t
 
