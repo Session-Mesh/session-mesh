@@ -53,6 +53,11 @@ module Stop_state = struct
   let stop_refused s = s.refused
 end
 
+
+module Target_ready = struct
+  type t = { created : json; identity : json }
+end
+
 type switch_outcome = {
   phase : string;
   id : string option;
@@ -88,7 +93,7 @@ module type ENV = sig
   val profile_launch_context : account:string option -> known_agent:string -> revision:string -> unit G7b_error.r
   val account_environment : string option -> string -> json G7b_error.r
   val switch_root_identity : context -> json G7b_error.r
-  val switch_profile_context : id:string -> known_agent:string -> revision:string -> unit G7b_error.r
+  val switch_profile_context : id:string -> known_agent:string -> revision:string -> json G7b_error.r
   val default_context_revision : known_agent:string -> json -> (string, [ `Unbound ]) result
 
   val prepared_launch :
@@ -108,6 +113,63 @@ module type ENV = sig
   val save_fence : request_id:string -> json -> unit G7b_error.r
   val forget_fence : request_id:string -> unit
   val log : string -> unit
+
+  (** {2 Native switch} *)
+
+  val context_json : context -> json
+  (** The context as the Python dict ([conversation], [process_pid],
+      [process_start], [roots]...): read with Python's semantics, a missing
+      key is a [KeyError]. *)
+
+  val describe_with_hooks : json list -> json G7b_error.r
+  (** [_describe_with_hooks(listed, False)]: [{"mesh": [...], ...}]. *)
+
+  val proc_start : json -> json
+  (** [discover.proc_start(pid)] (0 when it cannot be read). *)
+
+  val process_environment : json -> (json * json, [ `Unbound | `Failed of G7b_error.t ]) result
+  (** [accountswitch.process_environment(pid, {MESH_OPENCODE_ROUTE_SOCKET})]:
+      [(values, identity)]; [`Unbound] for [UnboundDefault]. *)
+
+  val read_opencode_route : json -> json -> (json, [ `Unbound | `Failed of G7b_error.t ]) result
+  (** [accountswitch.read_opencode_route(address, identity)]: a
+      [[conversation, state]] pair or [null]. *)
+
+  val accounts_program : string -> json -> json G7b_error.r
+  (** [_accounts_program(name, ..., request=...)] (the OpenCode lineage
+      checkpoint): [Accounts_unavailable] when the helper refuses. *)
+
+  val resume_argv : kind:string -> session_id:json -> original_command:string option -> context option -> string list G7b_error.r
+  (** [_resume_argv({"type", "session_id"[, "argv": shlex.split(original_command)]}, context)]. *)
+
+  val pi_runtime : context -> json G7b_error.r
+  (** [_pi_runtime(_profile_environ(context, "pi"))]. *)
+
+  val pi_command : string -> json -> json -> string G7b_error.r
+  (** [_pi_command(command, runtime, session_dir)]. *)
+
+  val opencode_command : command:string -> cwd:string -> context -> (string * string option) G7b_error.r
+  (** [_opencode_command(command, cwd, _profile_environ(context), require_v2=True, profile=context, require_lock=True)]. *)
+
+  val opencode_peer_matches :
+    identity:json -> observed:json -> shell_pid:json -> unset:json list -> context -> bool G7b_error.r
+  (** [accountswitch.opencode_resume_peer_matches]: [unset], the context's
+      unset variables but [OPENCODE_CONFIG_CONTENT]. *)
+
+  val write_checkpoint : request_id:string -> json -> unit G7b_error.r
+  (** The verified target's evidence written atomically beside the fence
+      ([<fence>.checkpoint], directory synced), before the composer is
+      acknowledged. *)
+
+  val resume_listener :
+    operation:string ->
+    conversation:string ->
+    verify_peer:(json -> bool G7b_error.r) ->
+    (string -> unit G7b_error.r) ->
+    unit G7b_error.r
+  (** [accountswitch.opencode_resume_listener]: a private socket open while
+      the body runs (given its address); once the body succeeded, waits (15
+      s) for one composer report that [verify_peer] accepted. *)
 end
 
 type legacy_switch = { target : string option; carry : unit -> unit G7b_error.r }
@@ -221,6 +283,117 @@ let positive_int = function
   | `Intlit s -> String.length s > 0 && s.[0] <> '-'
   | `Bool _ | `Float _ | `Null | `String _ | `List _ | `Assoc _ -> false
 
+
+(* ---- native switch: pure parts ---- *)
+
+let sha256_hex s = Digestif.SHA256.(to_hex (digest_string s))
+
+(* [json.dumps(v)] with its defaults: [", "] and [": "], [ensure_ascii]. *)
+let py_dumps (v : json) =
+  let b = Buffer.create 64 in
+  let add_u cp = Buffer.add_string b (Printf.sprintf "\\u%04x" cp) in
+  let string s =
+    Buffer.add_char b '"';
+    let n = String.length s in
+    let i = ref 0 in
+    while !i < n do
+      let d = String.get_utf_8_uchar s !i in
+      let len = Uchar.utf_decode_length d in
+      let cp = Uchar.to_int (Uchar.utf_decode_uchar d) in
+      (match cp with
+      | 0x22 -> Buffer.add_string b "\\\""
+      | 0x5c -> Buffer.add_string b "\\\\"
+      | 0x0a -> Buffer.add_string b "\\n"
+      | 0x0d -> Buffer.add_string b "\\r"
+      | 0x09 -> Buffer.add_string b "\\t"
+      | 0x08 -> Buffer.add_string b "\\b"
+      | 0x0c -> Buffer.add_string b "\\f"
+      | c when c < 0x20 || (c >= 0x7f && c < 0x10000) -> add_u c
+      | c when c >= 0x10000 ->
+          let c' = c - 0x10000 in
+          add_u (0xd800 lor (c' lsr 10));
+          add_u (0xdc00 lor (c' land 0x3ff))
+      | c -> Buffer.add_char b (Char.chr c));
+      i := !i + len
+    done;
+    Buffer.add_char b '"'
+  in
+  let rec go (v : json) =
+    match v with
+    | `Null -> Buffer.add_string b "null"
+    | `Bool true -> Buffer.add_string b "true"
+    | `Bool false -> Buffer.add_string b "false"
+    | `Int i -> Buffer.add_string b (string_of_int i)
+    | `Intlit l -> Buffer.add_string b l
+    | `Float f ->
+        Buffer.add_string b
+          (if Float.is_nan f then "NaN"
+           else if f = Float.infinity then "Infinity"
+           else if f = Float.neg_infinity then "-Infinity"
+           else G7b_py.to_str v)
+    | `String s -> string s
+    | `List l ->
+        Buffer.add_char b '[';
+        List.iteri (fun i x -> if i > 0 then Buffer.add_string b ", "; go x) l;
+        Buffer.add_char b ']'
+    | `Assoc l ->
+        Buffer.add_char b '{';
+        List.iteri (fun i (k, x) -> if i > 0 then Buffer.add_string b ", "; string k; Buffer.add_string b ": "; go x) l;
+        Buffer.add_char b '}'
+  in
+  go v;
+  Buffer.contents b
+
+(* [discover._guessed_source] *)
+let guessed_source = function
+  | `String ("cwd_unique" | "history_cwd") -> true
+  | `String s -> String.length s >= 7 && String.sub s 0 7 = "unique_"
+  | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `List _ | `Assoc _ -> false
+
+(* [e["id"] == id and e["created"] == created] over [described["mesh"]] *)
+let mesh_entry described ~id ~created =
+  List.find_opt
+    (fun e -> G7b_py.eq (G7b_py.item e "id") id && G7b_py.eq (G7b_py.item e "created") created)
+    (G7b_py.list_items (G7b_py.item described "mesh"))
+
+(* [_switch_conversation]: the exact conversation id of the source's agent, or [null]. *)
+let switch_conversation described ~id ~created ~agent =
+  match mesh_entry described ~id ~created with
+  | None -> `Null
+  | Some entry ->
+      let a = G7b_py.get_or_null entry "agent" in
+      if
+        (not (G7b_py.truthy a))
+        || (not (G7b_py.eq (G7b_py.get_or_null a "type") agent))
+        || (not (G7b_py.truthy (G7b_py.get_or_null a "session_id")))
+        || guessed_source (G7b_py.get_or_null a "identity_source")
+      then `Null
+      else G7b_py.item a "session_id"
+
+(* [_session_action_entry] *)
+let session_action_entry described ~id ~created ~agent =
+  match mesh_entry described ~id ~created with
+  | None -> None
+  | Some current ->
+      let a = if G7b_py.truthy current then G7b_py.get_or_null current "agent" else `Null in
+      if G7b_py.truthy a && G7b_py.eq (G7b_py.get_or_null a "type") agent then Some current else None
+
+let matches_all p s = s <> "" && String.for_all p s
+let hex64 s = String.length s = 64 && matches_all (fun c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) s
+
+(* [re.fullmatch(r"ses_[A-Za-z0-9]{1,96}", c)] *)
+let valid_opencode_conversation = function
+  | `String c ->
+      let n = String.length c in
+      n >= 5 && n <= 100
+      && String.sub c 0 4 = "ses_"
+      && matches_all
+           (fun c -> (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+           (String.sub c 4 (n - 4))
+  | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `List _ | `Assoc _ -> false
+
+let accounts_unavailable message code = Accounts_unavailable { message; code = Some code }
+
 module Make (E : ENV) = struct
   let host_op name fields = E.host (G7b_host.op name fields)
 
@@ -242,7 +415,7 @@ module Make (E : ENV) = struct
                    && not (G7b_py.eq (G7b_py.get_or_null item "created") (G7b_py.item source "created")))
                  items))
 
-  let stop_agent ?phase ?settings_binding ?fence ~source ~known_agent () =
+  let stop_agent ?phase ?settings_binding ?profile_binding ?fence ~source ~known_agent () =
     guard @@ fun () ->
     let name = G7b_py.item source "name" in
     let created = G7b_py.item source "created" in
@@ -251,7 +424,11 @@ module Make (E : ENV) = struct
     let message =
       [ ("op", `String "stop_agent_if"); ("name", name); ("created", created); ("agent", `String known_agent) ]
       @ (match fence with Some (f, _) -> [ ("fence_id", `String f.Fence.fence_id) ] | None -> [])
-      @ match settings_binding with Some (`Assoc l) -> l | Some _ | None -> []
+      @ (match settings_binding with Some (`Assoc l) -> l | Some _ | None -> [])
+      @
+      match profile_binding with
+      | Some c -> [ ("agent_pid", G7b_py.item c "process_pid"); ("agent_incarnation", G7b_py.item c "process_start") ]
+      | None -> []
     in
     (* dict.update keeps the position of a key already there *)
     let message =
@@ -327,8 +504,9 @@ module Make (E : ENV) = struct
                 | Ok revision ->
                     if revision <> E.context_revision context then Error Account_context_changed else Ok ()
               else
-                E.switch_profile_context ~id:(E.context_id context) ~known_agent
-                  ~revision:(E.context_revision context)
+                Result.map ignore
+                  (E.switch_profile_context ~id:(E.context_id context) ~known_agent
+                     ~revision:(E.context_revision context))
             in
             let* identity = E.switch_root_identity context in
             if not (G7b_py.eq identity expected) then Error Account_context_changed else Ok ()
@@ -550,7 +728,413 @@ module Make (E : ENV) = struct
   let gemini_home known_agent cwd =
     if known_agent = "gemini" && E.is_home_directory cwd then Error (bad_request G7b_launch.gemini_in_home) else Ok ()
 
-  let relaunch_in_place ?phase ?switch ?settings_guard ?settings_binding ~source ~cwd ~command ~agent
+  (* ---- native switch: the checks before the stop ---- *)
+
+  let ctx_item c k = G7b_py.item (E.context_json c) k
+
+  let validate_native_switch ~source ~kind ~source_context ~target_context =
+    let* described = E.describe_with_hooks [ source ] in
+    guard @@ fun () ->
+    let entry =
+      List.find_opt
+        (fun i ->
+          G7b_py.eq (G7b_py.get_or_null i "id") (G7b_py.get_or_null source "name")
+          && G7b_py.eq (G7b_py.get_or_null i "created") (G7b_py.get_or_null source "created"))
+        (G7b_py.list_items (G7b_py.item described "mesh"))
+    in
+    let observed =
+      match entry with
+      | Some e when G7b_py.truthy e ->
+          let a = G7b_py.get_or_null e "agent" in
+          if G7b_py.truthy a then a else `Assoc []
+      | Some _ | None -> `Assoc []
+    in
+    let foreground_changed = conflict "Foreground agent changed; nothing was stopped" in
+    if
+      (not (G7b_py.eq (G7b_py.get_or_null observed "type") (`String kind)))
+      || not (G7b_py.is_true (G7b_py.get_or_null observed "foreground"))
+    then Error foreground_changed
+    else if
+      kind = "opencode"
+      && ((not (G7b_py.eq (G7b_py.get_or_null observed "status") (`String "idle")))
+         || G7b_py.truthy (match entry with Some e -> G7b_py.get_or_null e "switch_waiting_for" | None -> `Null))
+    then Error (conflict "OpenCode must be idle with no pending items; nothing was stopped")
+    else
+      let id = G7b_py.item source "name" and created = G7b_py.item source "created" in
+      if
+        not
+          (G7b_py.eq
+             (switch_conversation described ~id ~created ~agent:(`String kind))
+             (ctx_item source_context "conversation"))
+      then Error (conflict "Conversation changed since the request; nothing was stopped")
+      else
+        let* actual =
+          E.switch_profile_context ~id:(E.context_id source_context) ~known_agent:kind
+            ~revision:(E.context_revision source_context)
+        in
+        if
+          not
+            (G7b_py.eq (G7b_py.item actual "process_pid") (ctx_item source_context "process_pid")
+            && G7b_py.eq (G7b_py.item actual "process_start") (ctx_item source_context "process_start"))
+        then Error foreground_changed
+        else
+          Result.map ignore
+            (E.switch_profile_context ~id:(E.context_id target_context) ~known_agent:kind
+               ~revision:(E.context_revision target_context))
+
+  let operator_switch_idle ~source ~kind ~source_context =
+    let* described = E.describe_with_hooks [ source ] in
+    guard @@ fun () ->
+    let id = G7b_py.item source "name" and created = G7b_py.item source "created" in
+    let agent =
+      match session_action_entry described ~id ~created ~agent:(`String kind) with
+      | Some e -> G7b_py.item e "agent"
+      | None -> `Assoc []
+    in
+    if
+      (not (G7b_py.eq (G7b_py.get_or_null agent "status") (`String "idle")))
+      || (not (G7b_py.is_true (G7b_py.get_or_null agent "foreground")))
+      || (not (G7b_py.eq (G7b_py.get_or_null agent "pid") (ctx_item source_context "process_pid")))
+      || (not
+            (G7b_py.eq (G7b_py.get_or_null agent "started") (E.proc_start (ctx_item source_context "process_pid"))))
+      || not
+           (G7b_py.eq
+              (switch_conversation described ~id ~created ~agent:(`String kind))
+              (ctx_item source_context "conversation"))
+    then Error (conflict "Operator switch: foreground conversation is no longer idle; nothing was stopped")
+    else Ok ()
+
+  let assert_opencode_switch_route context =
+    guard @@ fun () ->
+    let pid = ctx_item context "process_pid" in
+    let start = ctx_item context "process_start" in
+    let expected = `Assoc [ ("process_pid", pid); ("process_start", start) ] in
+    let* route =
+      match E.process_environment pid with
+      | Error `Unbound -> Ok `Null
+      | Error (`Failed e) -> Error e
+      | Ok (values, actual) ->
+          if G7b_py.eq actual expected then
+            match
+              E.read_opencode_route (G7b_py.get_or_null values "MESH_OPENCODE_ROUTE_SOCKET") actual
+            with
+            | Error `Unbound -> Ok `Null
+            | Error (`Failed e) -> Error e
+            | Ok route -> Ok route
+          else Ok `Null
+    in
+    if not (G7b_py.eq route (`List [ ctx_item context "conversation"; `String "idle" ])) then
+      Error (conflict "OpenCode must be idle with no pending items; nothing was stopped")
+    else Ok ()
+
+  (* ---- the OpenCode lineage ---- *)
+
+  let opencode_checkpoint request =
+    match E.accounts_program "opencode-checkpoint" request with
+    | Error (Accounts_unavailable _) -> Error (accounts_unavailable "OpenCode lineage unavailable" "transfer_uncertain")
+    | other -> other
+
+  let opencode_next_epoch ~creation_receipt ~profile ~native_id =
+    let terminal = sha256_hex creation_receipt in
+    let proposed = sha256_hex (py_dumps (`List [ `String terminal; profile; native_id ])) in
+    let* reply =
+      opencode_checkpoint
+        (`Assoc
+          [ ("terminal", `String terminal); ("logical_id", `String proposed); ("profile", profile); ("native_id", native_id) ])
+    in
+    guard @@ fun () ->
+    let logical_id = G7b_py.get_or_null reply "logical_id" and epoch = G7b_py.get_or_null reply "epoch" in
+    match (logical_id, epoch) with
+    | `String l, `Int e when hex64 l && e >= 1 && e < 1 lsl 30 -> Ok (l, e)
+    | _ -> Error (accounts_unavailable "Invalid OpenCode lineage epoch" "transfer_uncertain")
+
+  let save_opencode_epoch ~creation_receipt request native_id =
+    guard @@ fun () ->
+    let terminal = sha256_hex creation_receipt in
+    let field k = G7b_py.item request k in
+    Result.map ignore
+      (opencode_checkpoint
+         (`Assoc
+           [
+             ("terminal", `String terminal); ("logical_id", field "logical_id"); ("epoch", field "epoch");
+             ("from_profile", field "from_account"); ("from_native_id", field "conversation");
+             ("profile", field "to_account"); ("native_id", native_id);
+           ]))
+
+  (* ---- the verified OpenCode target ---- *)
+
+  let opencode_checkpoint_peer identity ~shell_pid context target_identity =
+    let* process = guard (fun () -> host_op "processes" [ ("pids", `List [ G7b_py.item identity "process_pid" ]) ]) in
+    guard @@ fun () ->
+    let observed = if G7b_py.is_dict process then G7b_py.get_or_null process "processes" else `Null in
+    match observed with
+    | `List [ first ]
+      when G7b_py.is_dict first
+           && G7b_py.eq (G7b_py.get_or_null process "version") (`Int 1)
+           && G7b_py.is_true (G7b_py.get_or_null process "complete")
+           && G7b_py.eq (G7b_py.get_or_null process "errors") (`List []) ->
+        let* root = E.switch_root_identity context in
+        if not (G7b_py.eq root target_identity) then Ok false
+        else
+          let _env = ctx_item context "env" in
+          let unset =
+            List.filter
+              (fun k -> not (G7b_py.eq k (`String "OPENCODE_CONFIG_CONTENT")))
+              (G7b_py.list_items (ctx_item context "unset"))
+          in
+          E.opencode_peer_matches ~identity ~observed:first ~shell_pid ~unset context
+    | _ -> Ok false
+
+  let start_verified_opencode_target ~source (stopped : Stopped.t) ~cwd ~original_command ~conversation ~context
+      ~target_identity ~operation ~(fence : acquired Fence.t) ~transfer_request =
+    guard @@ fun () ->
+    let name = str_field source "name" in
+    match conversation with
+    | `String conv when valid_opencode_conversation conversation ->
+        let* argv =
+          E.resume_argv ~kind:"opencode" ~session_id:conversation ~original_command:(Some original_command) None
+        in
+        let* command, notice = E.opencode_command ~command:(G7b_py.shlex_join argv) ~cwd context in
+        let verify_peer identity =
+          let checked =
+            let* rows = host_op "list_bound" [] in
+            guard @@ fun () ->
+            let bound =
+              match rows with
+              | `List rows ->
+                  List.exists
+                    (fun row ->
+                      G7b_py.is_dict row
+                      && G7b_py.eq (G7b_py.get_or_null row "name") (G7b_py.item source "name")
+                      && G7b_py.eq (G7b_py.get_or_null row "created") stopped.created
+                      && G7b_py.eq (G7b_py.get_or_null row "creation_receipt") (`String fence.creation_receipt))
+                    rows
+              | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `String _ | `Assoc _ -> false
+            in
+            if not bound then Ok false
+            else
+              let shell_pid = G7b_py.item source "pid" in
+              let* peer = opencode_checkpoint_peer identity ~shell_pid context target_identity in
+              if not peer then Ok false
+              else
+                let transfer =
+                  `Assoc
+                    (List.map
+                       (fun k -> (k, G7b_py.item transfer_request k))
+                       [ "logical_id"; "epoch"; "from_account"; "to_account"; "conversation"; "target_revision" ])
+                in
+                let evidence =
+                  `Assoc
+                    [
+                      ("fence_id", `String fence.fence_id); ("created", stopped.created); ("peer", identity);
+                      ("roots", target_identity); ("native_id", conversation); ("shell_pid", shell_pid);
+                      ("transfer", transfer);
+                    ]
+                in
+                (* the verified target's proof is durable before the composer is acknowledged *)
+                let* () = E.write_checkpoint ~request_id:operation evidence in
+                Ok true
+          in
+          match checked with Error (Http _ | Os_error _) -> Ok false | other -> other
+        in
+        E.resume_listener ~operation ~conversation:conv ~verify_peer (fun address ->
+            let receipt_environment =
+              [
+                ("MESH_OPENCODE_RESUME_SOCKET", address); ("MESH_OPENCODE_RESUME_SESSION", conv);
+                ("MESH_OPENCODE_RESUME_OPERATION", operation);
+              ]
+            in
+            let command =
+              String.concat " "
+                (("env" :: List.map (fun (k, v) -> k ^ "=" ^ G7b_py.shlex_quote v) receipt_environment) @ [ command ])
+            in
+            start_in_place ~context ~expected_identity:target_identity ~validate_default_target:true ~fence ~source
+              stopped ~cwd ~command ~agent:(Some "opencode") ~known_agent:"opencode" ~notice ~vibe:None
+              ~account:(Some (E.context_id context)) ~account_env:(E.context_env context) ())
+    | _ -> Error (Target_start_unconfirmed name)
+
+  (* ---- native switch: the restart in place ---- *)
+
+  (* [undo_native_switch]: the conversation resumed under the source profile in
+     the incarnation the stop left. Never [Ok]: the switch is undone
+     ([Switch_undone]), or its recovery failed ([Recovery_failed]). *)
+  let undo_native_switch ~name ~source (stopped : Stopped.t) ~fence ~source_context ~source_identity ~source_env
+      ~cwd ~command ~agent ~known_agent ~notice ~vibe ~account ~code ~message ~target_copy_remains : G7b_error.t =
+    let attempt =
+      guard @@ fun () ->
+      let* identity = E.switch_root_identity source_context in
+      if not (G7b_py.eq identity source_identity) then Error (not_started_again name)
+      else
+        let* () =
+          match account with
+          | Some a when a <> "" ->
+              E.profile_launch_context ~account ~known_agent ~revision:(E.context_revision source_context)
+          | Some _ | None -> Ok ()
+        in
+        start_in_place ~context:source_context ~expected_identity:source_identity ~fence ~source stopped ~cwd
+          ~command ~agent ~known_agent ~notice ~vibe ~account ~account_env:source_env ()
+    in
+    match attempt with
+    | Error Cancelled -> Cancelled
+    | Error _ -> recovery_failed ~target_copy_remains ~name ~failure_code:code ~message ()
+    | Ok () -> switch_undone ~target_copy_remains ~name ~code ~reason:message ()
+
+  (* The target started in the incarnation the stop left, once the carry
+     succeeded and the target profile was revalidated ([Target_ready]). *)
+  let start_native_target (ready : Target_ready.t) ~start = start ~expected_identity:ready.identity
+
+  let relaunch_native ?settings_guard ?settings_binding ~(native : E.context native_switch) ~(fence : acquired Fence.t)
+      ~(state : Stop_state.t) ~source ~cwd ~command ~agent ~known_agent ~account () =
+    guard @@ fun () ->
+    let* () = gemini_home known_agent cwd in
+    let name = str_field source "name" in
+    let created = G7b_py.item source "created" in
+    let source_context = native.source_context and context = native.target_context in
+    let account_env = E.context_env context in
+    let source_env = E.context_env source_context in
+    let pi_switch = known_agent = "pi" and opencode_switch = known_agent = "opencode" in
+    let original_command = command in
+    let launch_context = if pi_switch || opencode_switch then source_context else context in
+    let* command, notice, vibe = E.prepared_launch ~known_agent ~command ~cwd (Some launch_context) in
+    let* pi_target_runtime = if pi_switch then Result.map Option.some (E.pi_runtime context) else Ok None in
+    let* saved = E.arrangement_of name created in
+    let incarnation = (name, created) in
+    let* () = match settings_guard with Some g -> g () | None -> Ok () in
+    let bound_capability =
+      match G7b_py.get_or_null source "pty_capabilities" with
+      | `List l -> has "agent_relaunch_bound_v1" l
+      | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `String _ | `Assoc _ -> false
+    in
+    let* () =
+      if not bound_capability then Error (conflict "This PTY host cannot bind the agent identity; nothing was stopped")
+      else Ok ()
+    in
+    let* () = validate_native_switch ~source ~kind:known_agent ~source_context ~target_context:context in
+    let* () =
+      if opencode_switch then
+        match
+          opencode_next_epoch ~creation_receipt:fence.creation_receipt
+            ~profile:(`String (E.context_id source_context))
+            ~native_id:(ctx_item source_context "conversation")
+        with
+        | Error (Accounts_unavailable _) ->
+            Error (conflict "OpenCode conversation lineage could not be confirmed; nothing was stopped")
+        | Error e -> Error e
+        | Ok _ -> Ok ()
+      else Ok ()
+    in
+    let* source_identity = E.switch_root_identity source_context in
+    let* target_identity = E.switch_root_identity context in
+    let* stopped =
+      let attempt =
+        let* () =
+          match settings_binding with
+          | Some _ -> Error (conflict "Conflicting restart bindings; nothing was stopped")
+          | None -> Ok ()
+        in
+        let* () = if native.operator then operator_switch_idle ~source ~kind:known_agent ~source_context else Ok () in
+        let* () = if opencode_switch then assert_opencode_switch_route source_context else Ok () in
+        stop_agent ~profile_binding:(E.context_json source_context) ~fence:(fence, state) ~source ~known_agent ()
+      in
+      match attempt with
+      | Error e when is_service_unavailable e ->
+          (* a late reply: the agent may be stopped all the same, the session moved on *)
+          let* () = carry_arrangement incarnation name saved None in
+          Error e
+      | other -> other
+    in
+    let* () = carry_arrangement incarnation name saved (Some stopped.created) in
+    let undo ~code ~message ~target_copy_remains =
+      undo_native_switch ~name ~source stopped ~fence ~source_context ~source_identity ~source_env ~cwd ~command
+        ~agent ~known_agent ~notice ~vibe ~account ~code ~message ~target_copy_remains
+    in
+    let carried =
+      let* changed =
+        match E.switch_root_identity source_context with
+        | Error (Http _) -> Ok true
+        | Error e -> Error e
+        | Ok s when not (G7b_py.eq s source_identity) -> Ok true
+        | Ok _ -> (
+            match E.switch_root_identity context with
+            | Error (Http _) -> Ok true
+            | Error e -> Error e
+            | Ok t -> Ok (not (G7b_py.eq t target_identity)))
+      in
+      if changed then Error (accounts_unavailable "Account folder changed" "profile-context-changed")
+      else
+        match (native.carry, opencode_switch) with
+        | Carry_fenced carry, true -> Result.map Option.some (carry fence)
+        | Carry carry, false -> Result.map (fun () -> None) (carry ())
+        | Carry _, true | Carry_fenced _, false -> Error (Crash "TypeError: carry called with the wrong arguments")
+    in
+    let* carry_result =
+      match carried with
+      | Error (Accounts_unavailable { message; code }) ->
+          (* nothing changed under the source account: the conversation goes on there *)
+          E.log (Printf.sprintf "account switch of %s undone: %s" name message);
+          if carry_copy_uncertain code then Error (recovery_failed ~name ~failure_code:code ~message ())
+          else Error (undo ~code ~message ~target_copy_remains:false)
+      | other -> other
+    in
+    let* () =
+      let revalidated =
+        let* _ =
+          E.switch_profile_context ~id:(E.context_id context) ~known_agent ~revision:(E.context_revision context)
+        in
+        let* identity = E.switch_root_identity context in
+        if not (G7b_py.eq identity target_identity) then Error (not_started_again name) else Ok ()
+      in
+      match revalidated with
+      | Error (Http _) ->
+          Error
+            (undo ~code:(Some "profile-context-changed") ~message:"Target account changed after carry"
+               ~target_copy_remains:true)
+      | other -> other
+    in
+    let ready = { Target_ready.created = stopped.created; identity = target_identity } in
+    let* target_command =
+      match pi_target_runtime with
+      | None -> Ok command
+      | Some runtime -> (
+          let made =
+            let* argv =
+              E.resume_argv ~kind:"pi" ~session_id:(ctx_item source_context "conversation") ~original_command:None
+                (Some context)
+            in
+            E.pi_command (G7b_py.shlex_join argv) runtime (G7b_py.item (ctx_item context "roots") "history")
+          in
+          match made with
+          | Error (Http _) ->
+              Error
+                (undo ~code:(Some "conversation_not_found") ~message:"Carried Pi conversation unavailable"
+                   ~target_copy_remains:true)
+          | other -> other)
+    in
+    let started =
+      guard @@ fun () ->
+      if opencode_switch then
+        let transfer_request, conversation = match carry_result with Some pair -> pair | None -> (`Null, `Null) in
+        let* () =
+          start_native_target ready ~start:(fun ~expected_identity ->
+              start_verified_opencode_target ~source stopped ~cwd ~original_command ~conversation ~context
+                ~target_identity:expected_identity ~operation:native.request_id ~fence ~transfer_request)
+        in
+        save_opencode_epoch ~creation_receipt:fence.creation_receipt transfer_request conversation
+      else
+        start_native_target ready ~start:(fun ~expected_identity ->
+            start_in_place ~context ~expected_identity ~validate_default_target:true ~fence ~source stopped ~cwd
+              ~command:target_command ~agent ~known_agent ~notice ~vibe ~account:native.target ~account_env ())
+    in
+    match started with
+    | Ok () -> Ok name
+    | Error Account_context_changed ->
+        Error
+          (undo ~code:(Some "profile-context-changed") ~message:"Target account changed before launch"
+             ~target_copy_remains:true)
+    | Error Cancelled -> Error Cancelled
+    | Error _ -> Error (Target_start_unconfirmed name)
+
+  let relaunch_legacy ?phase ?switch ?settings_guard ?settings_binding ~source ~cwd ~command ~agent
       ~known_agent ~account () =
     guard @@ fun () ->
     let* () = gemini_home known_agent cwd in
@@ -614,6 +1198,19 @@ module Make (E : ENV) = struct
     | Error Account_context_changed -> Error (not_started_again name)
     | Error Cancelled -> Error Cancelled
     | Error e -> ( match switch with Some _ -> Error (Target_start_unconfirmed name) | None -> Error e)
+
+  let relaunch_in_place ?phase ?switch ?settings_guard ?settings_binding ~source ~cwd ~command ~agent ~known_agent
+      ~account () =
+    match switch with
+    | Some (Native native) ->
+        fenced ~request_id:native.request_id ~source (fun fence state ->
+            relaunch_native ?settings_guard ?settings_binding ~native ~fence ~state ~source ~cwd ~command ~agent
+              ~known_agent ~account ())
+    | Some (Legacy legacy) ->
+        relaunch_legacy ?phase ~switch:legacy ?settings_guard ?settings_binding ~source ~cwd ~command ~agent
+          ~known_agent ~account ()
+    | None ->
+        relaunch_legacy ?phase ?settings_guard ?settings_binding ~source ~cwd ~command ~agent ~known_agent ~account ()
 
   (* ---- replacement by a new session ---- *)
 
@@ -848,8 +1445,12 @@ module Make (E : ENV) = struct
           Error (conflict "The PTY host cannot safely bind the agent process; nothing was stopped")
       | Some _ | None -> Ok ()
     in
+    let native = match switch with Some (Native _) -> true | Some (Legacy _) | None -> false in
     let in_place =
-      if List.mem known_agent G7b_launch.in_place_agents && relaunches_in_place source then
+      if
+        (List.mem known_agent G7b_launch.in_place_agents || (known_agent = "pi" && native))
+        && relaunches_in_place source
+      then
         match
           relaunch_in_place ?phase ?switch ?settings_guard ?settings_binding ~source ~cwd ~command ~agent
             ~known_agent ~account ()
@@ -857,6 +1458,7 @@ module Make (E : ENV) = struct
         | Error (Whole_session_only reason) ->
             if Option.is_some settings_guard then
               `Done (Error (conflict "The agent cannot be safely stopped alone; nothing was stopped"))
+            else if native then `Done (Error (conflict "Native account switch requires a shell in this session"))
             else (
               E.log
                 (Printf.sprintf "agent of %s not stopped alone (%s): replacing the session" old_name reason);
@@ -866,9 +1468,15 @@ module Make (E : ENV) = struct
     in
     match in_place with
     | `Done r -> r
-    | `Replace ->
-        replace_with_new_session ?phase ?switch ?settings_guard ~old_name ~old_created ~base ~cwd ~command ~agent
-          ~known_agent ~account ~source ()
+    | `Replace -> (
+        match switch with
+        | Some (Native _) -> Error (conflict "Native account switch requires in-place relaunch support")
+        | Some (Legacy legacy) ->
+            replace_with_new_session ?phase ~switch:legacy ?settings_guard ~old_name ~old_created ~base ~cwd ~command
+              ~agent ~known_agent ~account ~source ()
+        | None ->
+            replace_with_new_session ?phase ?settings_guard ~old_name ~old_created ~base ~cwd ~command ~agent
+              ~known_agent ~account ~source ())
 
   (* ---- the foreground agent's process identity ---- *)
 

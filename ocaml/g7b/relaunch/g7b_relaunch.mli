@@ -75,6 +75,13 @@ module Stop_state : sig
   val stop_refused : t -> bool
 end
 
+(** The native target may start: the carry succeeded and the target
+    profile was revalidated after it, in the incarnation the bound stop left.
+    Built only inside the native restart, which starts the target with it. *)
+module Target_ready : sig
+  type t = private { created : json; identity : json }
+end
+
 (** {1 Effects} *)
 
 type switch_outcome = {
@@ -111,7 +118,7 @@ module type ENV = sig
 
   val account_environment : string option -> string -> json G7b_error.r
   val switch_root_identity : context -> json G7b_error.r
-  val switch_profile_context : id:string -> known_agent:string -> revision:string -> unit G7b_error.r
+  val switch_profile_context : id:string -> known_agent:string -> revision:string -> json G7b_error.r
 
   val default_context_revision : known_agent:string -> json -> (string, [ `Unbound ]) result
   (** [accountswitch.default_context(agent, env)["context_revision"]]. *)
@@ -148,6 +155,63 @@ module type ENV = sig
   (** [_forget_native_fence]: the checkpoint, then the fence. *)
 
   val log : string -> unit
+
+  (** {2 Native switch} *)
+
+  val context_json : context -> json
+  (** The context as the Python dict ([conversation], [process_pid],
+      [process_start], [roots]...): read with Python's semantics, a missing
+      key is a [KeyError]. *)
+
+  val describe_with_hooks : json list -> json G7b_error.r
+  (** [_describe_with_hooks(listed, False)]: [{"mesh": [...], ...}]. *)
+
+  val proc_start : json -> json
+  (** [discover.proc_start(pid)] (0 when it cannot be read). *)
+
+  val process_environment : json -> (json * json, [ `Unbound | `Failed of G7b_error.t ]) result
+  (** [accountswitch.process_environment(pid, {MESH_OPENCODE_ROUTE_SOCKET})]:
+      [(values, identity)]; [`Unbound] for [UnboundDefault]. *)
+
+  val read_opencode_route : json -> json -> (json, [ `Unbound | `Failed of G7b_error.t ]) result
+  (** [accountswitch.read_opencode_route(address, identity)]: a
+      [[conversation, state]] pair or [null]. *)
+
+  val accounts_program : string -> json -> json G7b_error.r
+  (** [_accounts_program(name, ..., request=...)] (the OpenCode lineage
+      checkpoint): [Accounts_unavailable] when the helper refuses. *)
+
+  val resume_argv : kind:string -> session_id:json -> original_command:string option -> context option -> string list G7b_error.r
+  (** [_resume_argv({"type", "session_id"[, "argv": shlex.split(original_command)]}, context)]. *)
+
+  val pi_runtime : context -> json G7b_error.r
+  (** [_pi_runtime(_profile_environ(context, "pi"))]. *)
+
+  val pi_command : string -> json -> json -> string G7b_error.r
+  (** [_pi_command(command, runtime, session_dir)]. *)
+
+  val opencode_command : command:string -> cwd:string -> context -> (string * string option) G7b_error.r
+  (** [_opencode_command(command, cwd, _profile_environ(context), require_v2=True, profile=context, require_lock=True)]. *)
+
+  val opencode_peer_matches :
+    identity:json -> observed:json -> shell_pid:json -> unset:json list -> context -> bool G7b_error.r
+  (** [accountswitch.opencode_resume_peer_matches]: [unset], the context's
+      unset variables but [OPENCODE_CONFIG_CONTENT]. *)
+
+  val write_checkpoint : request_id:string -> json -> unit G7b_error.r
+  (** The verified target's evidence written atomically beside the fence
+      ([<fence>.checkpoint], directory synced), before the composer is
+      acknowledged. *)
+
+  val resume_listener :
+    operation:string ->
+    conversation:string ->
+    verify_peer:(json -> bool G7b_error.r) ->
+    (string -> unit G7b_error.r) ->
+    unit G7b_error.r
+  (** [accountswitch.opencode_resume_listener]: a private socket open while
+      the body runs (given its address); once the body succeeded, waits (15
+      s) for one composer report that [verify_peer] accepted. *)
 end
 
 (** {1 The restart} *)
@@ -185,12 +249,15 @@ module Make (E : ENV) : sig
   val stop_agent :
     ?phase:G7b_launch.Phase.t ->
     ?settings_binding:json ->
+    ?profile_binding:json ->
     ?fence:acquired Fence.t * Stop_state.t ->
     source:json ->
     known_agent:string ->
     unit ->
     Stopped.t G7b_error.r
-  (** [_stop_agent]. *)
+  (** [_stop_agent]. [profile_binding]: the source's bound profile context
+      (a native switch), whose process the host must find in the
+      foreground. *)
 
   val start_in_place :
     ?phase:G7b_launch.Phase.t ->
@@ -233,7 +300,7 @@ module Make (E : ENV) : sig
 
   val relaunch_in_place :
     ?phase:G7b_launch.Phase.t ->
-    ?switch:legacy_switch ->
+    ?switch:E.context switch ->
     ?settings_guard:(unit -> unit G7b_error.r) ->
     ?settings_binding:json ->
     source:json ->
@@ -244,7 +311,13 @@ module Make (E : ENV) : sig
     account:string option ->
     unit ->
     string G7b_error.r
-  (** [_relaunch_in_place] for a restart or a legacy switch. *)
+  (** [relaunch_in_place]: for a restart or a legacy switch,
+      [_relaunch_in_place]; for a native switch, the fence saved and
+      acquired ({!fenced}), then [_relaunch_in_place]'s native path: every
+      check before the bound stop, the carry, the target profile revalidated,
+      the target started (OpenCode: verified by its composer's report, its
+      lineage epoch saved), or the source resumed ([Switch_undone],
+      [Recovery_failed]). *)
 
   val replace_with_new_session :
     ?phase:G7b_launch.Phase.t ->
@@ -264,7 +337,7 @@ module Make (E : ENV) : sig
 
   val replace_session :
     ?phase:G7b_launch.Phase.t ->
-    ?switch:legacy_switch ->
+    ?switch:E.context switch ->
     ?settings_guard:(unit -> unit G7b_error.r) ->
     ?settings_binding:json ->
     old_name:string ->
@@ -278,8 +351,9 @@ module Make (E : ENV) : sig
     source:json ->
     unit ->
     string G7b_error.r
-  (** [replace_session] (restart and legacy switch; a native switch goes
-      through [fenced]). *)
+  (** [replace_session]: in place when the host can ([relaunch_in_place]; a
+      Pi native switch too), else by a new session (never for a native
+      switch, refused before anything stops). *)
 
   val foreground_process_identity : source:json -> json -> json G7b_error.r
   val settings_process_binding : source:json -> json -> json G7b_error.r
