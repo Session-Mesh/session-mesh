@@ -259,8 +259,9 @@ moved conversation, then tell the owner the account. A request made before a res
 belongs to the incarnation that made it: the restarted agent cannot read its status.
 
 The `switch_qualified` field reports whether the current session supports native switching.
-On Linux it can be true for compatible Claude Code, Codex, and Pi sessions with the required
-PTY-host capabilities. Pi switches require two named native profiles. OpenCode V2 and named legacy
+On Linux it can be true for compatible Claude Code, Codex, Pi, and OpenCode V2 sessions with the required
+PTY-host capabilities. Pi switches require two named native profiles. OpenCode V2 switches on Linux with a
+named native profile (other platforms report false). Named legacy
 account aliases report false. Legacy Claude Code and Codex can still use the owner-approved alias
 switch flow where available. Every switch requires an account change request the owner approves.
 Call `session.account_switch_request` with the account
