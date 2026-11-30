@@ -42,6 +42,10 @@ val create :
     {violators} a missing, unreadable, empty or short token.
     {violates} [Error] with the reason. *)
 
+val read_token : string -> (Master_token.t, string) result
+(** The master token file, as [load_token] checks it ({!create} reads
+    [<conf dir>/token] with it); [Error] with the reason. *)
+
 type pass
 (** A request the front admitted for the route it matches. Built only by
     {!admit}; {!Reverse_proxy.forward} takes one, so an unadmitted request

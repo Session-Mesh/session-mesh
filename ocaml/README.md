@@ -303,6 +303,19 @@ macOS's `F_GETPATH` and `st_mtime_ns`. `dune runtest view` runs its alcotest sui
 the checks and the open, restarts, damaged stores); `tests/view-core-differential.test.ts` runs
 the same operations through the Python modules and `view/test/view_probe.exe`.
 
+In `mesh-web` (`web/g3_routes.ml`, opt-in front), the library answers `GET /view/{tail:.*}`,
+`GET /viewlib/{name}`, `GET /viewlib/monaco/{tail:.+}`, `POST /api/view` and `POST /api/ls`. The
+document is served from the descriptor `open_checked` returned, never reopened by name
+(`Static_files.descriptor_response`). Before a document is described or served, the account
+aliases' login folders are refreshed as `server.py` refreshes them (`web/view_accounts.ml`, with
+the same `mesh-platform accounts list` and the same checks). The front only reads
+`accounts-protected.json` and `session-opened-documents.json`, which `server.py` keeps writing:
+`/api/open` (which records the session-opened documents) and `/api/stat` stay in `server.py`, and
+the front reads the table again before each description it signs. Every other G3 route stays
+forwarded (`g3_routes.mli` gives the reason for each). `tests/web-front-g3-differential.test.ts`
+compares the front's answers with `server.py`'s, byte for byte, with no `server.py` behind the
+front.
+
 ## Library: launch
 
 `launch/` is a library only (`mesh_launch`, no program): the command lines Mesh builds to start and
@@ -586,6 +599,14 @@ until the OCaml front server replaces its callers; it is removed at the G5 cutov
 `dune runtest g5_routes` replays the vectors of `g5_routes/test/vectors`, which
 `tests/g5-routes-vectors.test.ts` regenerates from `server.py` (`MESH_WRITE_VECTORS=1`; it needs a
 Python with the server's dependencies, `MESH_PYTHON`).
+
+In `mesh-web` (`web/g5_accounts_front.ml`, opt-in front), `G5_accounts_route` answers the twelve
+`/api/accounts/*` routes, running `mesh-profile` as `server.py` runs it (closed arguments, the same
+three environment variables, the first line of output, its own process group killed afterwards).
+The five `/api/config` routes stay forwarded: the elevation window, the launch settings and the
+accounts cache they read and change are `server.py`'s memory. The busy counter and the helper slots
+are the front's own. `tests/web-front-g5-differential.test.ts` compares the answers and the
+helper's arguments, environment and input with `server.py`'s.
 
 ## Libraries: webpush, session_state and discover (G7a)
 

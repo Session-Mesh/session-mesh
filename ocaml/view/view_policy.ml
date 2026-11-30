@@ -178,6 +178,7 @@ type t = {
   now : unit -> float;
   log : string -> unit;
   store : string;
+  store_owner : bool;  (* this process writes the table; a reader never does *)
   (* path -> until, in insertion order (Python dict order: an update keeps
      the place, a removal then insertion goes last) *)
   mutable markers : (string * float) list;
@@ -415,7 +416,9 @@ let load_file_scope t =
            "session-mesh: %s is unreadable (%s): documents get no directory access for %d h" t.store
            reason (view_ttl / 3600));
       t.all_until <- t.now () +. float_of_int view_ttl;
-      (try save_file_scope t with Unix.Unix_error _ | Sys_error _ -> ())
+      if t.store_owner then (try save_file_scope t with Unix.Unix_error _ | Sys_error _ -> ())
+
+let reload_file_scope t = load_file_scope t
 
 let file_scope_all_until t = t.all_until
 
@@ -471,7 +474,7 @@ let join_os dir name = if dir = "" then name else if dir.[String.length dir - 1]
 (* ------------------------------------------------------------- configure *)
 
 let configure ~home ~conf_dir ~env ?private_tmp ?(now = Unix.gettimeofday) ?(log = fun _ -> ())
-    ?(stat = stat_id) ?(scan = scan) () =
+    ?(stat = stat_id) ?(scan = scan) ?(store_owner = true) () =
   let home_path = P.pathlib home in
   let data_home =
     match env "XDG_DATA_HOME" with
@@ -506,6 +509,7 @@ let configure ~home ~conf_dir ~env ?private_tmp ?(now = Unix.gettimeofday) ?(log
       now;
       log;
       store = P.join (P.pathlib conf_dir) file_scope_store_name;
+      store_owner;
       markers = [];
       all_until = 0.0;
       id_stat = stat;

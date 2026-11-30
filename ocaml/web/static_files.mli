@@ -50,3 +50,41 @@ val serve :
   Ws_http.response_action
 (** {pre} [path] is the decoded request path, [/static] or under [/static/],
     of a request the front admitted for the static route. *)
+
+(** {1 For the other routes that answer with a file} *)
+
+type body =
+  | No_length  (** 304: no [Content-Length], no body *)
+  | Text of string  (** with its [Content-Length] *)
+  | Empty_chunked  (** aiohttp's empty [StreamResponse] *)
+  | File of { file : Eio.File.ro_ty Eio.Resource.t; offset : int; count : int }
+  | Descriptor of { fd : Unix.file_descr; offset : int; count : int }
+
+val answer :
+  Http.Request.t ->
+  int ->
+  (string * string) list ->
+  body ->
+  Ws_http.response_action
+(** The status, the fields in order, then the body's framing and [Connection];
+    no body for HEAD. *)
+
+val file_response :
+  fs:_ Eio.Path.t ->
+  Http.Request.t ->
+  csp:(string * string) list ->
+  string ->
+  Ws_http.response_action
+(** [web.FileResponse(path, headers=...)]: [csp] are the extra fields, the file
+    is the path given (a [.br] or [.gz] sibling as above). *)
+
+val descriptor_response :
+  Http.Request.t ->
+  fields:(string * string) list ->
+  Unix.file_descr ->
+  Ws_http.response_action
+(** [view._DescriptorResponse]: [FileResponse] of the open descriptor, not of
+    a path: the conditions, ranges, [ETag] and [Last-Modified] of the file the
+    descriptor holds, [fields] ([Content-Type] included) on every answer, no
+    compressed sibling. {b post} the descriptor is closed once the answer is
+    written (or at once when the action is not a stream). *)

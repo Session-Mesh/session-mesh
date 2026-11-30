@@ -79,6 +79,7 @@ val configure :
   ?log:(string -> unit) ->
   ?stat:(string -> int * int) ->
   ?scan:(string -> ((string * bool) list, Unix.error) result) ->
+  ?store_owner:bool ->
   unit ->
   t
 (** [view.configure] without the key: roots [home], [/tmp] and
@@ -90,7 +91,11 @@ val configure :
     stdout lines (default: none). [stat] ([(st_dev, st_ino)], links
     followed, raising [Unix.Unix_error]) and [scan] (a directory's entries
     and whether each is a directory) are the identity reads, replaceable by
-    tests as Python's tests replace [os.stat] and [os.scandir]. *)
+    tests as Python's tests replace [os.stat] and [os.scandir].
+    [store_owner] (default [true]): this process owns the file-scope table.
+    [false] for a reader (the front, while [server.py] records the
+    session-opened documents): an unreadable table is never rewritten, the
+    reader only file-scopes every document in memory. *)
 
 val deny_account_files : t -> string list -> unit
 (** [deny_account_files(folders)]: replace the account aliases' login files
@@ -304,6 +309,12 @@ val file_scope_only : t -> View_path.resolved View_path.t -> (unit, error) resul
     and the new one (view.py overwrites it, which a backward clock step
     would shorten). The table keeps file names that are not UTF-8 exactly
     across a restart, as json.dumps and json.loads do. *)
+
+val reload_file_scope : t -> unit
+(** Read the file-scope table again, as another process may have written it
+    since: what [_load_file_scope] reads, without its write when the process
+    is not the table's owner. An unreadable table file-scopes every document
+    until a capability's life from now. *)
 
 val file_scope_forced : t -> _ View_path.t -> bool
 

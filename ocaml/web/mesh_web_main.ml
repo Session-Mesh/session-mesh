@@ -64,6 +64,7 @@ let () =
       let install_dir =
         Filename.dirname (Unix.realpath (Static_policy.root_path static))
       in
+      let mgr = Eio.Stdenv.process_mgr env in
       let g2 =
         match
           G2_routes.real_backends ~net ~clock ~conf_dir:config.conf_dir
@@ -77,11 +78,53 @@ let () =
       in
       let native =
         G1_routes.routes
-          (G1_routes.real_backends ~net ~clock
-             ~mgr:(Eio.Stdenv.process_mgr env)
-             ~getenv:Sys.getenv_opt ~install_dir ~pty_socket:config.pty_socket)
+          (G1_routes.real_backends ~net ~clock ~mgr ~getenv:Sys.getenv_opt
+             ~install_dir ~pty_socket:config.pty_socket)
         @ G2_routes.routes g2
         @ G6_routes.routes (G6_routes.real_backends ~getenv:Sys.getenv_opt)
+        @ G3_routes.routes
+            (match
+               G3_wiring.create ~fs ~clock ~mgr ~getenv:Sys.getenv_opt
+                 ~install_dir
+                 ~static_dir:(Static_policy.root_path static)
+                 ~conf_dir:config.conf_dir
+             with
+            | Ok g3 -> g3
+            | Error message ->
+                prerr_endline ("mesh-web: " ^ message);
+                exit 2)
+        @ G5_accounts_front.routes
+            (let pty = Term_session.unix_pty ~net config.pty_socket in
+             let installation =
+               {
+                 Mesh_work_api.getenv = Sys.getenv_opt;
+                 home =
+                   (match Sys.getenv_opt "HOME" with
+                   | Some h -> h
+                   | None -> (Unix.getpwuid (Unix.getuid ())).pw_dir);
+                 install_dir;
+               }
+             in
+             G5_accounts_front.create ~mgr ~clock ~conf_dir:config.conf_dir
+               ~proxy_trust:
+                 (if config.trust_proxy then
+                    Mesh_server_auth.Origin.Trust_forwarded_host
+                  else Mesh_server_auth.Origin.Keep_host_proxies_only)
+               ~helper:(fun () ->
+                 match
+                   Mesh_work_api.helper_command installation "mesh-profile"
+                 with
+                 | Ok found -> found
+                 | Error `Not_absolute -> None)
+               ~list_sessions:(fun () ->
+                 match
+                   Host_request.request pty ~clock
+                     (`Assoc [ ("op", `String "list") ])
+                 with
+                 | Host_request.Reply listing -> Some listing
+                 | Host_request.Refused _ | Host_request.Unreachable -> None
+                 | Host_request.Refused_not_text ->
+                     failwith "a PTY host refusal that is not text"))
       in
       let auth =
         match Front_auth.create ~net ~clock ~static ~native config with

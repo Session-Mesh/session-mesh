@@ -42,7 +42,42 @@ let g2 =
 let g6 =
   G6_routes.routes { G6_routes.home = unused; blocking = (fun f -> f ()) }
 
-let all_native = g1 @ g2 @ g6
+(* The G3 and G5 handlers, built on values none of these tests calls. *)
+let with_natives f =
+  Eio_main.run @@ fun env ->
+  let conf = Filename.temp_dir "native-routes-" "" in
+  let policy =
+    View_policy.configure ~home:conf ~conf_dir:conf
+      ~env:(fun _ -> None)
+      ~store_owner:false ()
+  in
+  let token =
+    match Master_token.of_file_text (String.make 40 'x') with
+    | Ok t -> t
+    | Error _ -> Alcotest.fail "token"
+  in
+  let accounts =
+    View_accounts.create ~conf_dir:conf
+      ~list_accounts:(fun () -> unused ())
+      ~apply:ignore ~sleep:ignore ~log:ignore
+  in
+  let files = Error "not read in this test" in
+  let g3 =
+    G3_routes.create ~policy ~token ~accounts ~static_dir:conf ~files
+      ~fs:(Eio.Stdenv.fs env)
+  in
+  let g5 =
+    G5_accounts_front.create
+      ~mgr:(Eio.Stdenv.process_mgr env)
+      ~clock:(Eio.Stdenv.clock env)
+      ~helper:(fun () -> None)
+      ~conf_dir:conf
+      ~list_sessions:(fun () -> None)
+      ~proxy_trust:Origin.Keep_host_proxies_only
+  in
+  Fun.protect
+    ~finally:(fun () -> try Unix.rmdir conf with Unix.Unix_error _ -> ())
+    (fun () -> f (g1 @ g2 @ g6 @ G3_routes.routes g3 @ G5_accounts_front.routes g5))
 
 (* The cutover list of group G1. GET /api/portfolio/diff/{selector} is not in
    it: its selectors are signed with server.py's per-process key. *)
@@ -52,6 +87,43 @@ let cutover_g1 =
     "POST /api/work/v1";
     "POST /api/projects/artifacts/v1";
     "POST /api/projects/issues/v1";
+  ]
+
+(* Groups G3 and G5: the viewer routes and the account profile and consent routes. *)
+let cutover_g3_g5 =
+  [
+    "POST /api/view";
+    "POST /api/ls";
+    "GET /view/{tail:.*}";
+    "GET /viewlib/monaco/{tail:.+}";
+    "GET /viewlib/{name}";
+    "GET /api/accounts/profiles";
+    "POST /api/accounts/profiles/create";
+    "POST /api/accounts/profiles/provision";
+    "GET /api/accounts/profiles/provision-inspect";
+    "POST /api/accounts/profiles/provision-acknowledge";
+    "GET /api/accounts/profiles/provision-receipts";
+    "POST /api/accounts/profiles/provision-forget-receipt";
+    "GET /api/accounts/consent";
+    "POST /api/accounts/consent/set-global";
+    "POST /api/accounts/consent/set-pair";
+    "POST /api/accounts/consent/remove-pair";
+    "POST /api/accounts/consent/reset";
+  ]
+
+let forwarded_g3_g5 =
+  [
+    "POST /api/open";
+    "POST /api/stat";
+    "GET /api/dirs";
+    "POST /api/dirs/recent";
+    "POST /api/external-open";
+    "POST /api/upload";
+    "GET /api/config";
+    "POST /api/config/elevate";
+    "POST /api/config/elevate/revoke";
+    "POST /api/config/launch";
+    "POST /api/config/launch-options";
   ]
 
 (* Group G2: the whiteboard reads and the demo scene store routes. *)
@@ -86,7 +158,7 @@ let cutover_g2 =
 
 (* Group G6: the documents list. *)
 let cutover_g6 = [ "GET /api/docs" ]
-let cutover = cutover_g1 @ cutover_g2 @ cutover_g6
+let cutover = cutover_g1 @ cutover_g2 @ cutover_g6 @ cutover_g3_g5
 
 (* Kept forwarded on purpose: the board writes and the open requests publish to
    server.py's signal registry and open queue; the History routes use its
@@ -107,7 +179,7 @@ let kept_forwarded =
     "POST /api/history/resume";
     "GET /api/history/{agent}/{sid}";
     "DELETE /api/history/{agent}/{sid}";
-  ]
+  ] @ forwarded_g3_g5
 
 let own =
   [
@@ -126,13 +198,15 @@ let registry_ids =
 let sort = List.sort compare
 
 let every_route_once () =
-  let d = dispositions all_native in
+  with_natives @@ fun natives ->
+  let d = dispositions natives in
   Alcotest.(check (list string))
     "each registry route exactly once" (sort registry_ids)
     (sort (List.map fst d))
 
 let native_set () =
-  let d = dispositions all_native in
+  with_natives @@ fun natives ->
+  let d = dispositions natives in
   let native =
     List.filter_map
       (fun (id, k) -> if k = Front_auth.Native_route then Some id else None)
@@ -142,10 +216,11 @@ let native_set () =
     "native routes = the cutover list" (sort cutover) (sort native);
   Alcotest.(check (list string))
     "declared in this order" cutover
-    (List.map Route_handler.id all_native)
+    (List.map Route_handler.id natives)
 
 let rest_forwarded () =
-  let d = dispositions all_native in
+  with_natives @@ fun natives ->
+  let d = dispositions natives in
   List.iter
     (fun (id, k) ->
       match List.assoc_opt id own with
@@ -172,9 +247,16 @@ let none_native () =
     (List.for_all (fun (_, k) -> k <> Front_auth.Native_route) d)
 
 let refused_twice () =
-  (match Front_auth.dispositions ~native:(all_native @ [ List.hd g2 ]) with
-  | Ok _ -> Alcotest.fail "a route declared native twice built a table"
-  | Error _ -> ());
+  (with_natives @@ fun natives ->
+   match Front_auth.dispositions ~native:(natives @ [ List.hd g2 ]) with
+   | Ok _ -> Alcotest.fail "a route declared native twice built a table"
+   | Error _ -> ());
+  ( with_natives @@ fun natives ->
+    match
+      Front_auth.dispositions ~native:(natives @ [ List.nth natives (List.length (g1 @ g2 @ g6)) ])
+    with
+    | Ok _ -> Alcotest.fail "the view route declared native twice built a table"
+    | Error _ -> () );
   let ws =
     Route_handler.Native
       (Route_registry.get_ws_name, fun _ _ -> Ws_http.respond ~status:`OK "")
