@@ -17,7 +17,9 @@ val strip : string -> string
 (** [str.strip()]: Unicode whitespace ([str.isspace]) removed at both ends. *)
 
 val repr_string : string -> string
-(** [repr(s)] of a string. *)
+(** [repr(s)] of a string: a character that is not [str.isprintable] (the
+    categories Cc, Cf, Cs, Co, Cn, Zl, Zp and Zs, the space excepted, in
+    Python 3.12's Unicode 15.0) is escaped. *)
 
 val str : json -> string
 (** [str(v)]: a string as it is, any other value as Python's [repr]. *)
@@ -26,8 +28,9 @@ val path_name : string -> string
 (** [PurePosixPath(p).name]: the last component, [""] for ["/"], ["."] and [""]. *)
 
 val int_of_string : string -> json option
-(** [int(s)] of a decimal string (whitespace, a sign, single underscores
-    between digits); [None] where Python raises [ValueError]. *)
+(** [int(s)] of a decimal string (Unicode whitespace, a sign, single
+    underscores between digits, any Unicode decimal digit of Unicode 15.0);
+    [None] where Python raises [ValueError]. *)
 
 val dumps_sorted_ascii : json -> string
 (** [json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=True)]. *)

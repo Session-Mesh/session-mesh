@@ -237,6 +237,8 @@ function newCases(): Case[] {
   add('new/launch-refused', {cwd: '/w', preset: 'codex'}, {effective_launch: [{raise: {http: 400, text: 'Launch refused'}}]});
   add('new/start-refused', {cwd: '/w', preset: 'claude'}, {new_session: [{raise: {http: 409, text: 'Name already taken'}}]});
   add('new/disabled', {cwd: '/w', preset: 'gemini'}, {}, {presets: {claude: ['claude']}});
+  // str() of a list: repr escapes a private-use (Co), an unassigned (Cn) and a format (Cf) character
+  add('new/cwd-list-unprintable', {cwd: ['\ue000', '\u0378', '\u00e9\u00ad', '\u0661']});
   return bases.flatMap((b) => mutations(b, r, 4, new Set(['new/claude', 'new/codex'])));
 }
 
@@ -332,7 +334,9 @@ function adoptCases(): Case[] {
   loop('loop/save-fails', 2, {sessions: [data(ext({}, {type: undefined})), data()], save_pending: [{raise: 'oserror'},
     {raise: 'oserror'}, {raise: 'crash'}]});
   for (const text of ['{"5": {"agent_pid": 6}}', '{"x": 1, "5": 2}', '[1]', 'not json', null,
-    '{" 7 ": 1, "+8": 2, "1_0": 3, "-0": 4, "007": 5}', '{"1__0": 1}', '{"5": null}'])
+    '{" 7 ": 1, "+8": 2, "1_0": 3, "-0": 4, "007": 5}', '{"1__0": 1}', '{"5": null}',
+    // int() reads every Unicode decimal digit (Arabic-Indic, mathematical bold) and Unicode whitespace
+    '{"\u0661\u0662": 1, "\u2003\u0663\u3000": 2, "\ud835\udfd7": 3}', '{"\u0664x": 1}'])
     bases.push({name: `load ${text}`, fn: 'load', args: {text}, host: [], stubs: {}, pending: {'3': {agent_pid: 4}}});
   return bases.flatMap((b) => mutations(b, r, b.fn === 'load' ? 0 : 5, new Set(['adopt/resume', 'watch/resume'])));
 }
