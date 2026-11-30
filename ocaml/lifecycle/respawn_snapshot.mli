@@ -1,0 +1,363 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(** The snapshot of the mesh sessions ([respawn.py]), so that they can be
+    offered back after a PTY-host restart, and the restore rules built on it.
+
+    {v
+    {"version": 1, "host": null | "<pid>:<start ticks>", "live": [entry], "lost": [entry]}
+    v}
+
+    Every read validates: an {!entry} exists only through {!valid_entry}
+    (directly, or through {!entry_of} and {!load}), so the name, the
+    conversation id and the argument vector a restore uses have their checked
+    form. Whether the directory still exists is the caller's [usable] check,
+    asked again whenever an offer is shown or restored.
+
+    The identity registry ([session-identities.json]) is {!Mesh_identity};
+    this module holds the respawn-side rules around it: which conversation a
+    restore resumes ({!resolved_identity}), the claims a listing makes, the
+    first-run migration, the launch claim ({!claim_change}) and the update
+    rules of the file ({!Registry_update}). *)
+
+type json = Yojson.Safe.t
+
+val max_entries : int
+val keep_seconds : float
+val mail_retention_seconds : float
+
+(** {1 Checked values} *)
+
+module Name : sig
+  type t = private string
+  (** [[A-Za-z0-9_-]{1,48}]. *)
+
+  val of_string : string -> t option
+end
+
+module Sid : sig
+  type t = private string
+  (** [[0-9A-Za-z][0-9A-Za-z_-]{7,63}]: never an option, it ends up in argv. *)
+
+  val of_string : string -> t option
+end
+
+module Nonce : sig
+  type t = private string
+  (** 32 lower-case hex digits ([sessiontoken.new_nonce]). *)
+
+  val of_string : string -> t option
+end
+
+module Account : sig
+  type t = private string
+  (** An operator's alias id, [[a-z0-9-]{1,32}]. *)
+
+  val of_string : string -> t option
+end
+
+module Revision : sig
+  type t = private string
+  (** 64 lower-case hex digits. *)
+
+  val of_string : string -> t option
+end
+
+module Host : sig
+  type t = private string
+  (** The PTY host's identity, [[0-9]{1,10}:[0-9]{1,20}]. *)
+
+  val of_json : json -> t option
+end
+
+type agent_kind = Claude | Codex | Pi | Opencode | Gemini | Agy | Copilot | Vibe
+
+val agent_kind_name : agent_kind -> string
+val agent_kinds : agent_kind list
+
+(** Where a stored conversation id was read. [Null_source] is what Python
+    writes when it carries the source of an entry that had none (an explicit
+    [null] the next read drops). *)
+type identity_source = Unset | Null_source | Hooks | Argv
+
+type agent = private {
+  kind : agent_kind;
+  session_id : Sid.t option;
+  argv : string list;  (** At most 200 arguments of at most 4096 code points. *)
+  identity_source : identity_source;
+  started : json option;  (** A finite number above zero. *)
+}
+
+type org = private {
+  label : string option;  (** Cleaned, non-empty. *)
+  folder : string option;
+  rank : json option;  (** A non-negative integer. *)
+}
+
+type marker = private { nonce : Nonce.t; marker_created : json option }
+
+type entry = private {
+  name : Name.t;
+  cwd : string;  (** Absolute, without NUL. *)
+  created : json;  (** A finite number. *)
+  agent : agent option;
+  cmd : string option;
+  lost_at : json option;
+  org : org;
+  account : Account.t option;
+  account_context_revision : Revision.t option;  (** Only with [account]. *)
+  default_context_revision : Revision.t option;  (** Never with an account. *)
+  restoring : marker option;
+}
+
+type state = private { host : Host.t option; live : entry list; lost : entry list }
+
+val empty : state
+val valid_org : json -> org
+val valid_entry : json -> entry option
+val entry_to_json : entry -> json
+
+val entry_of : json -> entry option
+(** The entry of one session as [list_sessions] describes it. A conversation
+    the history index guessed from the folder is never stored. *)
+
+val load : [ `Missing | `Unreadable | `Text of string ] -> state
+(** Lenient: what cannot be read is an empty snapshot; each entry is checked. *)
+
+val state_to_json : state -> json
+val state_equal : state -> state -> bool
+
+(** {1 Recording a listing} *)
+
+val record :
+  state -> mesh:json list -> ?seen:(json * json) list -> now:float -> host:json -> unit -> state
+(** The snapshot after a successful listing ([_keep_hooked_conversation] then
+    [_advance]). [seen]: the (name, created) of every session the host
+    listed, by default those of [mesh]. A restart is told by the host's
+    identity changing; when one side is unknown, by no previously seen
+    session remaining. *)
+
+(** {1 Offers} *)
+
+type usable = entry -> bool
+(** Whether the entry's directory exists now. *)
+
+val resolved_identity : Mesh_identity.registry -> entry -> entry * [ `Contested | `Unknown ] option
+(** The conversation a restore of this lost entry resumes: the registry's
+    first (a contested incarnation resumes nothing), else the snapshot's. An
+    offer bound to an account context never resumes another conversation
+    than the snapshot's. *)
+
+val public : usable:usable -> Mesh_identity.registry -> entry list -> json list
+(** What the page is told about offers: never the argument vector. *)
+
+val provisional : state -> ((string * json) * json) list
+val management_lost : state -> now:float -> json list
+val lost_entry : usable:usable -> state -> string -> entry option
+val mail_retention_ended : entry -> now:float -> bool
+val by_rank : state -> string list -> string list
+
+val mail_offers : [ `Missing | `Unreadable | `Text of string ] -> now:float -> json list option
+(** The incarnations whose mail must not be pruned yet; [None] when the file
+    cannot be read (the caller then keeps all). *)
+
+val drop_lost : state -> string list -> required:bool -> (state, [ `No_such_offer ]) result
+val forget_live : state -> string -> json option -> state
+
+val rename_folder : state -> old_name:string -> new_name:string -> state option
+(** [None]: nothing to migrate (empty or equal cleaned names). *)
+
+(** {1 The exact-restore precondition} *)
+
+type expected_kind = Agent of agent_kind | Shell
+
+type expected = private {
+  e_name : Name.t;
+  e_created : json;
+  agent_kind : expected_kind;
+  resume_id : Sid.t option;  (** Never for a shell. *)
+  e_cwd : string;
+}
+
+type expected_error =
+  | Not_closed
+  | Bad_name
+  | Bad_created
+  | Bad_kind
+  | Bad_resume_id
+  | Shell_resume_id
+  | Bad_cwd
+
+val expected_error_message : expected_error -> string
+val parse_expected : json -> (expected, expected_error) result
+val expected_to_json : expected -> json
+
+val offer_mismatch : entry -> expected -> string list
+(** The keys that differ, in [name, created, agent_kind, resume_id, cwd]
+    order. *)
+
+val legacy_rebind_offers : usable:usable -> state -> json list
+
+val rebind_offer :
+  usable:usable ->
+  state ->
+  expected ->
+  original:entry ->
+  Account.t ->
+  Revision.t ->
+  (state, [ `Offer_changed ]) result
+
+(** {1 The restore intent}
+
+    An offer goes from unmarked to an intent (the nonce its session will
+    carry, written durably before the session is created) to bound (the
+    session's birth date added); an intent is withdrawn when no session was
+    created. The phases are types: a birth date can only be bound to an
+    intent, and only an intent can be withdrawn. Python's [_set_marker]
+    checks none of this; the file still accepts any marker. *)
+module Restore : sig
+  type unmarked
+  type intent
+  type bound
+  type 'phase offer
+
+  type classified = Unmarked of unmarked offer | Intent of intent offer | Bound of bound offer
+
+  val classify : entry -> classified
+  val entry : _ offer -> entry
+  val intent_nonce : intent offer -> Nonce.t
+  val bound_nonce : bound offer -> Nonce.t
+
+  val begin_ : state -> unmarked offer -> Nonce.t -> (state * intent offer, [ `No_such_offer ]) result
+  val bind : state -> intent offer -> created:json -> (state * bound offer, [ `No_such_offer ]) result
+  val withdraw : state -> intent offer -> (state, [ `No_such_offer ]) result
+
+  val session_of : json list -> [ `Intent of intent offer | `Bound of bound offer ] -> json option
+  (** The listed session the marker designates: same name, the marker's
+      nonce in its host meta, and once bound the same birth date. *)
+end
+
+(** {1 Identity registry, respawn side} *)
+
+val formats : Mesh_identity.formats
+(** [CONVERSATION_RE]. *)
+
+val listing_claims : json list -> nonces:((json * json) * string) list -> Mesh_identity.Claim.t list
+(** The conversations a listing observed exactly (an open rollout, a pid
+    file), as [observed] claims; invalid ones are left out. *)
+
+val migrated_identities : state -> now:float -> Mesh_identity.registry
+(** What a first run starts from: the snapshot's conversations a hook
+    reported, and a Claude one stored with no source. *)
+
+val listed_since :
+  Mesh_identity.registry -> Mesh_identity.incarnation list option -> read_at:float option -> Mesh_identity.incarnation list option
+
+val record_change :
+  mesh:json list ->
+  nonces:((json * json) * string) list ->
+  seen:(json * json) list ->
+  after:state ->
+  now:float ->
+  read_at:float ->
+  Mesh_identity.incarnation list * (Mesh_identity.registry -> Mesh_identity.registry)
+(** [_record_identities]: the listed incarnations (to remember for the hook
+    claims that follow) and the change to apply to the registry. *)
+
+type claim_input = {
+  c_session : json;  (** {name, created, nonce} *)
+  c_agent : string;
+  c_id : string;
+  c_source : string;
+  c_evidence : string;
+}
+
+val claim_change :
+  claim_input ->
+  live:Mesh_identity.incarnation list option ->
+  listed:Mesh_identity.incarnation list option ->
+  read_at:float option ->
+  fill_only:bool ->
+  now:float ->
+  ((Mesh_identity.registry -> Mesh_identity.registry * bool) option)
+(** [claim_identity]'s change: [None] for an invalid claim; else a function
+    giving the registry and whether the launch is held (an active entry of
+    another listed incarnation holds the id: nothing is written). *)
+
+val claim_outcome :
+  claim_input -> held:bool -> Mesh_identity.registry -> [ `Held | `Active | `Contested ] option
+
+(** The newest host list recorded, for the hook claims that follow. *)
+module Listed_memo : sig
+  type t
+
+  val empty : t
+  val fresh_seconds : float
+
+  val keep : t -> order:float -> read_at:float -> Mesh_identity.incarnation list -> t
+  (** Unless a newer read is kept. *)
+
+  val recent : t -> monotonic_now:float -> (Mesh_identity.incarnation list * float) option
+end
+
+(** [update_identities]: apply a change under the lock and decide the write. *)
+module Registry_update : sig
+  type read =
+    | Missing
+    | Read of { registry : Mesh_identity.registry; writable : bool; dropped : bool }
+        (** [dropped]: the file was refused (not private, too large, corrupt)
+            and reads as empty: it is replaced by the next write. *)
+
+  val decode : string -> Mesh_identity.registry * bool * bool
+  (** [_decoded_identities]: (registry, writable, corrupt). *)
+
+  type decision =
+    | Keep of Mesh_identity.registry  (** Nothing to write. *)
+    | Refuse_newer of Mesh_identity.registry
+        (** A newer version holds the file: never replaced ([required]
+            callers fail). *)
+    | Write of { before : Mesh_identity.registry; after : Mesh_identity.registry }
+
+  val decide :
+    read -> migrated:(unit -> Mesh_identity.registry) -> (Mesh_identity.registry -> Mesh_identity.registry) -> decision
+end
+
+(** {1 Store} *)
+
+module type STORE = sig
+  type t
+
+  val read : t -> [ `Missing | `Unreadable | `Text of string ]
+
+  val write_best_effort : t -> string -> bool
+  (** A failure is logged and reported as [false]. *)
+
+  val write_required : t -> string -> (unit, string) result
+  (** With a sync of the directory. *)
+end
+
+module Make (S : STORE) : sig
+  val restorable : S.t -> usable:usable -> Mesh_identity.registry -> json list
+
+  val record :
+    S.t -> mesh:json list -> ?seen:(json * json) list -> now:float -> host:json -> unit -> state * bool
+  (** The new snapshot and whether the file holds it. *)
+
+  val drop_lost : S.t -> string list -> required:bool -> (unit, [ `No_such_offer | `Write_failed of string ]) result
+  val forget_live : S.t -> string -> json option -> unit
+  val rename_folder : S.t -> old_name:string -> new_name:string -> (unit, string) result
+
+  val begin_restoring :
+    S.t -> Restore.unmarked Restore.offer -> Nonce.t -> (Restore.intent Restore.offer, [ `No_such_offer | `Write_failed of string ]) result
+  (** Durable before the session is created: only a required write gives the
+      intent. *)
+
+  val bind_restoring :
+    S.t -> Restore.intent Restore.offer -> created:json -> (Restore.bound Restore.offer, [ `No_such_offer | `Write_failed of string ]) result
+
+  val withdraw_restoring : S.t -> Restore.intent Restore.offer -> (unit, [ `No_such_offer | `Write_failed of string ]) result
+end

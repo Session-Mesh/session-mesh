@@ -1,0 +1,13 @@
+; Pure cores of the session lifecycle modules that are still Python: the
+; sessions snapshot and restore offers (respawn.py), the owner's organisation
+; of sessions (organize.py), the management inventory (management.py) and the
+; default-account binding (accountswitch.py). Files, clocks and procfs are
+; behind module interfaces with in-memory doubles; nothing here talks to the
+; PTY host. The identity registry itself is Mesh_identity (ocaml/identity).
+; The Python modules stay in use until the OCaml front server replaces their
+; callers (ocaml/README.md, "Library: lifecycle").
+
+(library
+ (name mesh_lifecycle)
+ (wrapped false)
+ (libraries yojson uutf digestif mesh_jsonl mesh_python_text mesh_identity))
