@@ -429,6 +429,24 @@ duplicate ids, the settle and spacing delays.
 `tests/server-state-vectors.test.ts` regenerates the vectors with `python3 -I` from a scratch directory and compares
 them with the committed files (`MESH_WRITE_VECTORS=1` rewrites them), so the two implementations cannot drift apart.
 
+## Library: pty_client
+
+`mesh_pty_client` is the web server's client of the PTY host, the port of `ptyhost.request`, of
+server.py's `host()` and of `type_into`, with no server wiring yet. `Pty_client.Make` takes a
+`TRANSPORT` (`Term_session.PTY` plus a half-close): `Pty_client.unix` for the socket of
+`mesh-ptyhost`, or the in-memory double of `pty_client/test`. Each operation server.py sends is a
+constructor of `Pty_op.t` indexed by the type of its answer (`list`, `list_bound`, `new`, `kill_if`,
+`start_if`, `stop_agent_if`, `cancel_submit`, `notify_if`, `switch_input_acquire`,
+`switch_input_release`, `processes`, `update_notice`, `update_notes`); its request is written with
+the key order of server.py's literal, so the bytes on the socket are Python's. A reply is decoded
+once (`Mesh_jsonl_value`, one 256 KiB frame) and judged as `host()` judges it; failures are
+`Pty_error.t`, one constructor per exception class server.py tells apart (`HostNotReached`,
+`HostBadReply`, `HTTPServiceUnavailable`, the host's own 400 and the 500s), with its status and
+text. The terminal attachment (`ptyhost.attach_info`) is in `websocket/` (`Term_attach`,
+`Term_session`). `tests/pty-client-differential.test.ts` runs each step through `ptyhost.py` and
+server.py's own `host()` and through the OCaml client (probe `MESH_PTY_CLIENT_PROBE`), against the
+real native host and a scripted one, and compares the request bytes and the outcomes.
+
 ## mesh-history
 
 One process, one request per input line, one response per line; the protocol is documented in
