@@ -732,10 +732,14 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
   });
 
   // Issue #336: a web server restart between a write and its receipt used to leave a
-  // retained-input panel on the pane until someone clicked it.
-  test('a web server restart before the receipt leaves no panel and sends the input once', async () => {
-    await mesh.newShell('ack-restart');
-    const page = await mesh.openPage('ack-restart', VIEWPORT, () => {
+  // retained-input panel on the pane until someone clicked it. A restarted server first lists no
+  // session (management still pending); when the copy is dropped during that listing, the fresh
+  // attachment must still open by itself once the session is listed again.
+  for (const unlisted of [false, true]) test(`a web server restart before the receipt leaves no panel and sends the input once${
+    unlisted ? ', also when the copy is dropped before the session is listed again' : ''}`, async () => {
+    const name = unlisted ? 'ack-restart-unlisted' : 'ack-restart';
+    await mesh.newShell(name);
+    const page = await mesh.openPage(name, VIEWPORT, () => {
       window.__ackFrames = [];
       const send = WebSocket.prototype.send;
       WebSocket.prototype.send = function (data) {
@@ -759,7 +763,27 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
         active.send("printf 'RESTART-%s\\n' once\r");
       });
       await page.waitForFunction(() => active.inputAck?.state === 'sending' && active.inputAck.pendingBytes > 0);
+      // Once the resumed actor is attached, every listing answers as a just-started server does,
+      // until the copy has been dropped.
+      let hideSessions = false;
+      if (unlisted) await page.route(url => url.pathname === '/api/sessions', async route => {
+        // The server is down for a moment during the restart: fail the listing as the browser would.
+        const response = await route.fetch().catch(() => null);
+        if (!response) return route.abort('connectionrefused');
+        if (!hideSessions) return route.fulfill({response});
+        const listing = await response.json();
+        await route.fulfill({response, json: {...listing, mesh: [], management: {state: 'pending'}, full: true, complete: false}});
+      });
       await mesh.restartServer();
+      if (unlisted) {
+        await page.waitForFunction(() =>
+          (window as typeof window & {__lostInput?: {attached: boolean}}).__lostInput!.attached, undefined, {timeout: 20000});
+        hideSessions = true;
+        await page.waitForFunction(() =>
+          (window as typeof window & {__lostInput?: {state: string}}).__lostInput!.state === 'halted', undefined, {timeout: 20000});
+        assert.equal(await page.evaluate(() => listingObserved()), false, 'the copy was dropped before the session was listed');
+        hideSessions = false;
+      }
       await page.waitForFunction(() => {
         const lost = (window as typeof window & {__lostInput?: {state: string; pendingBytes: number}}).__lostInput!;
         return lost.state === 'halted' && lost.pendingBytes === 0 && active.inputAck !== lost &&

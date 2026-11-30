@@ -1235,11 +1235,26 @@ class Pane {
     }
     if (unsent) flash(t("conn.inputNotSent"), 4000);
     if (c && this.inputAck?.state === "halted" && !this.inputAck.pendingBytes &&
-        this.autoReconnectInputs.has(this.inputAck)) {
-      this.autoReconnectInputs.delete(this.inputAck);
-      this.requestHaltedReconnect();
-    }
+        this.autoReconnectInputs.has(this.inputAck)) this.scheduleAutomaticReconnect(this.inputAck);
     if (changed) renderReloadStatus();
+  }
+
+  // An actor halted by a dropped copy reconnects by itself, once, and not within the typing
+  // throttle (a host that refuses again is not reattached in a loop). Right after a web server
+  // restart the listing is not observed yet (management pending, no session): the mark is then
+  // kept, and the next observed listing runs the resolution again (syncPanesWithListing).
+  scheduleAutomaticReconnect(input) {
+    if (this.automaticReconnectScheduled) return;
+    this.automaticReconnectScheduled = true;
+    setTimeout(() => {
+      this.automaticReconnectScheduled = false;
+      if (this.inputAck !== input || !this.autoReconnectInputs.has(input)) return;
+      const now = Date.now(), throttled = this.haltedReconnectAt && now - this.haltedReconnectAt < HALTED_RECONNECT_MS;
+      const opened = !throttled && this.reconnectHaltedInput();
+      if (!opened && !listingObserved()) return;
+      if (!throttled) this.haltedReconnectAt = now;
+      this.autoReconnectInputs.delete(input);
+    }, 0);
   }
 
   // Typing on a halted actor asks for a fresh one, at most every few seconds, and later:
