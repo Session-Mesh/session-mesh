@@ -11,6 +11,7 @@ type t = {
   static : Static_policy.root;
   config : Auth.config;
   owner : Legacy_owner.t;
+  generation : Legacy_owner.Generation_cache.t;
   table : action Dispatch.table;
   list_sessions :
     unit -> (Session_token.Listed_session.t list, [ `Unavailable ]) result;
@@ -32,6 +33,13 @@ let peer p = p.peer
 let owner p = p.owner
 let action p = p.action
 let proxy_trust t = t.config.proxy_trust
+
+type generation_mark = Mesh_generation.t option
+
+let generation_mark t =
+  Result.to_option (Legacy_owner.Generation_cache.current t.generation)
+
+let same_generation (a : generation_mark) b = a = b
 
 module Owner_admission = struct
   type nonrec credential = { auth : t; request : Auth.owner Auth.request }
@@ -160,6 +168,7 @@ let create ~net ~clock ~static (env : Front_env.t) =
              else Origin.Keep_host_proxies_only);
         };
       owner = Legacy_owner.create token generation;
+      generation;
       table;
       list_sessions =
         list_sessions (Term_session.unix_pty ~net env.pty_socket) ~clock;

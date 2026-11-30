@@ -46,6 +46,18 @@ let revoke_all t why =
   Hashtbl.reset t.sockets;
   List.iter (fun u -> Eio.Promise.resolve u why) revoked
 
+let generation_period = 1.0
+
+let watch_generation t =
+  let rec loop last =
+    Eio.Time.sleep t.clock generation_period;
+    let now = Front_auth.generation_mark t.auth in
+    if not (Front_auth.same_generation last now) then
+      revoke_all t Term_session.Logout;
+    loop now
+  in
+  loop (Front_auth.generation_mark t.auth)
+
 (* Does not yield: Term_session.admit calls it right after the re-check. *)
 let register t (_ : Front_auth.Owner_admission.proof) =
   let id = t.next in
