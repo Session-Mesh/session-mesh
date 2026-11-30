@@ -1,0 +1,40 @@
+; Differential tests (the vectors of vectors/ are produced by the Python
+; modules; tests/lifecycle-vectors.test.ts regenerates and compares them),
+; unit tests of what the vectors cannot carry, and the type-level claims
+; (negative/: fixtures the type checker must refuse).
+
+(test
+ (name test_lifecycle)
+ (libraries mesh_lifecycle mesh_identity alcotest yojson)
+ (deps
+  (glob_files vectors/*.json)))
+
+(rule
+ (alias runtest)
+ (deps
+  negative_compile.sh
+  (glob_files negative/*.ml)
+  %{cmi:../respawn_snapshot}
+  %{cmi:../management_ledger}
+  %{cmi:../account_context}
+  %{cmi:../lifecycle_py}
+  %{cmi:../../identity/mesh_identity})
+ (action
+  (run
+   sh
+   negative_compile.sh
+   %{ocamlc}
+   %{cmi:../respawn_snapshot}:%{cmi:../../identity/mesh_identity}:%{lib:yojson:yojson.cmi}
+   negative/control.ml
+   negative/bind_unmarked.ml
+   "Respawn_snapshot.Restore.unmarked is not compatible with type R.Restore.intent"
+   negative/withdraw_bound.ml
+   "Respawn_snapshot.Restore.bound is not compatible with type R.Restore.intent"
+   negative/forged_offer.ml
+   "but an expression was expected of type R.Restore.unmarked R.Restore.offer"
+   negative/forged_entry.ml
+   "Cannot create values of the private type R.entry"
+   negative/witness_unavailable.ml
+   "Management_ledger.unavailable is not compatible with type Management_ledger.available"
+   negative/forged_binding.ml
+   "Cannot create values of the private type A.binding")))

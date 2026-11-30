@@ -1,0 +1,666 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(* Replays the vectors that tests/lifecycle-vectors.test.ts produces with the Python modules. *)
+
+module I = Mesh_identity
+module R = Respawn_snapshot
+module O = Organize_core
+module M = Management_ledger
+module A = Account_context
+module U = Yojson.Safe.Util
+
+type json = Yojson.Safe.t
+
+let vector name = Yojson.Safe.from_file (Filename.concat "vectors" name)
+let member = U.member
+let list j = match j with `List l -> l | `Null -> [] | _ -> failwith "list expected"
+let string j = match j with `String s -> s | _ -> failwith "string expected"
+let float j = U.to_number j
+
+(* Numbers as floats and objects with sorted keys: the two implementations differ in neither. *)
+let rec normal : json -> json = function
+  | `Int i -> `Float (float_of_int i)
+  | `Assoc pairs -> `Assoc (List.sort compare (List.map (fun (k, v) -> (k, normal v)) pairs))
+  | `List items -> `List (List.map normal items)
+  | other -> other
+
+let same ?(what = "") (expected : json) (actual : json) =
+  if normal expected <> normal actual then
+    Alcotest.failf "%s\nexpected %s\nactual   %s" what (Yojson.Safe.to_string expected) (Yojson.Safe.to_string actual)
+
+(* A file's content: compared as JSON when both parse, else as text. *)
+let same_file ?(what = "") (expected : json) (actual : string option) =
+  match (expected, actual) with
+  | `Null, None -> ()
+  | `String e, Some a -> (
+      match (Lifecycle_py.decode e, Lifecycle_py.decode a) with
+      | Some x, Some y -> same ~what x y
+      | _ -> Alcotest.(check string) what e a)
+  | (`Assoc _ as e), Some a -> (
+      match Lifecycle_py.decode a with Some y -> same ~what e y | None -> Alcotest.failf "%s: unreadable" what)
+  | _ -> Alcotest.failf "%s: file presence differs" what
+
+let opt f = function Some v -> f v | None -> `Null
+
+(* ------------------------------------------------------------------ clean *)
+
+let test_clean () =
+  List.iter
+    (fun c -> Alcotest.(check string) (string (member "text" c)) (string (member "out" c)) (Lifecycle_text.clean (string (member "text" c))))
+    (list (vector "clean.json"))
+
+(* --------------------------------------------------------- respawn entries *)
+
+let test_entries () =
+  let v = vector "respawn-entries.json" in
+  let input = member "input" v and output = member "output" v in
+  List.iter2
+    (fun raw exp -> same ~what:(Yojson.Safe.to_string raw) exp (opt R.entry_to_json (R.valid_entry raw)))
+    (list (member "entries" input)) (list (member "valid" output));
+  List.iter2
+    (fun raw exp -> same ~what:(Yojson.Safe.to_string raw) exp (opt R.entry_to_json (R.entry_of raw)))
+    (list (member "sessions" input)) (list (member "entry_of" output));
+  let offers = List.filter_map R.valid_entry (list (member "offers" input)) in
+  let mismatches = ref (list (member "mismatch" output)) in
+  List.iter2
+    (fun raw exp ->
+      match R.parse_expected raw with
+      | Ok x ->
+          same ~what:(Yojson.Safe.to_string raw) exp (`Assoc [ ("ok", R.expected_to_json x) ]);
+          let m = List.hd !mismatches in
+          mismatches := List.tl !mismatches;
+          same m (`List (List.map (fun o -> `List (List.map (fun k -> `String k) (R.offer_mismatch o x))) offers))
+      | Error e -> same ~what:(Yojson.Safe.to_string raw) exp (`Assoc [ ("error", `String (R.expected_error_message e)) ]))
+    (list (member "expected" input)) (list (member "expected" output))
+
+(* ---------------------------------------------------------- respawn record *)
+
+let usable (e : R.entry) = not (String.starts_with ~prefix:"/gone" e.cwd)
+let reason = function Some `Contested -> `String "contested" | Some `Unknown -> `String "unknown" | None -> `Null
+let pairs j = List.map (function `List [ a; b ] -> (a, b) | _ -> failwith "pair") (list j)
+
+let nonces j =
+  List.map (function `List [ `List [ a; b ]; `String n ] -> ((a, b), n) | _ -> failwith "nonce") (list j)
+
+let registry_read text =
+  match text with
+  | None -> R.Registry_update.Missing
+  | Some t ->
+      let registry, writable, dropped = R.Registry_update.decode t in
+      R.Registry_update.Read { registry; writable; dropped }
+
+(* update_identities against an in-memory file: the registry it holds after the change. *)
+let update_registry file ~migrated change =
+  match R.Registry_update.decide (registry_read !file) ~migrated change with
+  | R.Registry_update.Keep r | R.Registry_update.Refuse_newer r -> r
+  | R.Registry_update.Write { after; _ } ->
+      file := Some (Yojson.Safe.to_string (I.to_json after));
+      after
+
+let source_of file = match file with None -> `Missing | Some t -> `Text t
+
+let test_record () =
+  let v = vector "respawn-record.json" in
+  List.iteri
+    (fun ci (case, expected) ->
+      let file = ref (match member "initial" case with `Null -> None | j -> Some (Yojson.Safe.to_string j)) in
+      let registry_file = ref None in
+      List.iteri
+        (fun si (step, exp) ->
+          let what k = Printf.sprintf "case %d step %d %s" ci si k in
+          let mesh = list (member "mesh" step) and now = float (member "now" step) in
+          let seen = match member "seen" step with `Null -> None | s -> Some (pairs s) in
+          let nonces = nonces (member "nonces" step) in
+          let old = R.load (source_of !file) in
+          let next = R.record old ~mesh ?seen ~now ~host:(member "host" step) () in
+          if not (R.state_equal next old) then file := Some (Yojson.Safe.to_string (R.state_to_json next));
+          let seen = match seen with Some s -> s | None -> List.map (fun s -> (member "name" s, member "created" s)) mesh in
+          let _listed, change = R.record_change ~mesh ~nonces ~seen ~after:next ~now ~read_at:now in
+          let registry = update_registry registry_file ~migrated:(fun () -> R.migrated_identities old ~now) change in
+          same ~what:(what "restorable") (member "restorable" exp) (`List (R.public ~usable registry next.lost));
+          same_file ~what:(what "file") (member "file" exp) !file;
+          same_file ~what:(what "registry") (member "registry" exp) !registry_file;
+          let s = R.load (source_of !file) in
+          same ~what:(what "management_lost") (member "management_lost" exp) (`List (R.management_lost s ~now));
+          same ~what:(what "provisional") (member "provisional" exp)
+            (`List (List.map (fun ((n, c), v) -> `List [ `String n; c; v ]) (R.provisional s)));
+          same ~what:(what "mail_offers") (member "mail_offers" exp)
+            (opt (fun l -> `List l) (R.mail_offers (source_of !file) ~now));
+          same ~what:(what "by_rank") (member "by_rank" exp)
+            (`List (List.map (fun n -> `String n) (R.by_rank s [ "a"; "b"; "c"; "z" ])));
+          same ~what:(what "legacy") (member "legacy" exp) (`List (R.legacy_rebind_offers ~usable s));
+          same ~what:(what "lost_entry") (member "lost_entry" exp) (opt R.entry_to_json (R.lost_entry ~usable s "a")))
+        (List.combine (list (member "steps" case)) (list expected)))
+    (List.combine (list (member "input" v)) (list (member "output" v)))
+
+(* --------------------------------------------------------- respawn restore *)
+
+module Mem_snapshot = struct
+  type t = string option ref
+
+  let read t = match !t with None -> `Missing | Some s -> `Text s
+
+  let write_best_effort t s =
+    t := Some s;
+    true
+
+  let write_required t s =
+    t := Some s;
+    Ok ()
+end
+
+module Snap = R.Make (Mem_snapshot)
+
+let test_restore () =
+  let v = vector "respawn-restore.json" in
+  List.iteri
+    (fun ci (case, expected) ->
+      let file = ref (Some (Yojson.Safe.to_string (member "initial" case))) in
+      let initial = R.load (Mem_snapshot.read file) in
+      let intents = Hashtbl.create 4 in
+      let find name created =
+        let s = R.load (Mem_snapshot.read file) in
+        let pick (st : R.state) =
+          List.find_opt (fun (e : R.entry) -> (e.name :> string) = name && Lifecycle_py.equal e.created created) st.lost
+        in
+        match pick s with Some e -> e | None -> Option.get (pick initial)
+      in
+      List.iteri
+        (fun oi (op, exp) ->
+          let what = Printf.sprintf "case %d op %d" ci oi in
+          let result r = match r with Ok () -> "ok" | Error `No_such_offer -> "lookup" | Error (`Write_failed _) -> "write" in
+          let res =
+            match string (member "op" op) with
+            | "begin" -> (
+                let name = string (member "name" op) and created = member "created" op in
+                match R.Restore.classify (find name created) with
+                | R.Restore.Unmarked offer ->
+                    let nonce = Option.get (R.Nonce.of_string (string (member "nonce" op))) in
+                    result
+                      (Result.map (fun intent -> Hashtbl.replace intents name intent) (Snap.begin_restoring file offer nonce))
+                | _ -> Alcotest.failf "%s: begin on a marked offer" what)
+            | "bind" -> (
+                let name = string (member "name" op) and created = member "created" op in
+                let intent =
+                  match R.Restore.classify (find name created) with
+                  | R.Restore.Intent offer -> offer
+                  | _ -> Hashtbl.find intents name
+                in
+                Alcotest.(check string) (what ^ " nonce") (string (member "nonce" op)) (R.Restore.intent_nonce intent :> string);
+                result (Result.map ignore (Snap.bind_restoring file intent ~created:(member "session_created" op))))
+            | "clear" -> (
+                let name = string (member "name" op) and created = member "created" op in
+                match R.Restore.classify (find name created) with
+                | R.Restore.Intent offer -> result (Snap.withdraw_restoring file offer)
+                | _ -> result (Snap.withdraw_restoring file (Hashtbl.find intents name)))
+            | "drop" ->
+                result
+                  (Snap.drop_lost file (List.map string (list (member "names" op))) ~required:(U.to_bool (member "required" op)))
+            | "forget" ->
+                Snap.forget_live file (string (member "name" op))
+                  (match member "created" op with `Null -> None | c -> Some c);
+                "ok"
+            | "rename" -> (
+                match Snap.rename_folder file ~old_name:(string (member "old" op)) ~new_name:(string (member "new" op)) with
+                | Ok () -> "ok"
+                | Error _ -> "write")
+            | "rebind" -> (
+                let s = R.load (Mem_snapshot.read file) in
+                let x = Result.get_ok (R.parse_expected (member "expected" op)) in
+                match R.lost_entry ~usable s (x.e_name :> string) with
+                | None -> "lookup"
+                | Some original -> (
+                    let account = Option.get (R.Account.of_string (string (member "account" op))) in
+                    let revision = Option.get (R.Revision.of_string (string (member "revision" op))) in
+                    match R.rebind_offer ~usable s x ~original account revision with
+                    | Error `Offer_changed -> "lookup"
+                    | Ok next ->
+                        if not (R.state_equal next s) then file := Some (Yojson.Safe.to_string (R.state_to_json next));
+                        "ok"))
+            | other -> Alcotest.failf "unknown op %s" other
+          in
+          Alcotest.(check string) what (string (member "result" exp)) res;
+          same_file ~what (member "file" exp) !file)
+        (List.combine (list (member "ops" case)) (list expected)))
+    (List.combine (list (member "input" v)) (list (member "output" v)))
+
+(* ---------------------------------------------------------- respawn claims *)
+
+let test_claims () =
+  let v = vector "respawn-claims.json" in
+  List.iteri
+    (fun ci (case, expected) ->
+      let file = Some (Yojson.Safe.to_string (member "snapshot" case)) in
+      let snapshot = R.load (source_of file) in
+      let registry_file = ref None in
+      List.iteri
+        (fun si (claim, exp) ->
+          let what = Printf.sprintf "case %d claim %d" ci si in
+          let now = float (member "now" claim) in
+          let input =
+            {
+              R.c_session = member "session" claim;
+              c_agent = string (member "agent" claim);
+              c_id = string (member "id" claim);
+              c_source = string (member "source" claim);
+              c_evidence = string (member "evidence" claim);
+            }
+          in
+          let live =
+            match member "live" claim with
+            | `Null -> None
+            | l -> Some (List.filter_map I.incarnation_of_json (list l))
+          in
+          let fill_only = match member "fill_only" claim with `Bool b -> b | _ -> false in
+          let state =
+            match R.claim_change input ~live ~listed:live ~read_at:None ~fill_only ~now with
+            | None -> None
+            | Some change ->
+                let held = ref false in
+                let after =
+                  update_registry registry_file
+                    ~migrated:(fun () -> R.migrated_identities snapshot ~now)
+                    (fun r ->
+                      let r, h = change r in
+                      held := h;
+                      r)
+                in
+                R.claim_outcome input ~held:!held after
+          in
+          let state_json =
+            match state with
+            | None -> `Null
+            | Some `Held -> `String "held"
+            | Some `Active -> `String "active"
+            | Some `Contested -> `String "contested"
+          in
+          same ~what:(what ^ " state") (member "state" exp) state_json;
+          same_file ~what:(what ^ " registry") (member "registry" exp) !registry_file;
+          let registry =
+            match registry_read !registry_file with
+            | R.Registry_update.Missing -> R.migrated_identities snapshot ~now
+            | R.Registry_update.Read { registry; _ } -> registry
+          in
+          same ~what:(what ^ " resolved") (member "resolved" exp)
+            (`List
+              (List.map
+                 (fun e ->
+                   let e, r = R.resolved_identity registry e in
+                   `List [ R.entry_to_json e; reason r ])
+                 snapshot.lost)))
+        (List.combine (list (member "claims" case)) (list expected)))
+    (List.combine (list (member "input" v)) (list (member "output" v)))
+
+(* ---------------------------------------------------------------- organize *)
+
+module Mem_mesh = struct
+  type t = { mutable file : string option; mutable aside : int }
+
+  let with_lock _ f = f ()
+  let read t = match t.file with None -> `Missing | Some s -> `Text s
+
+  let set_aside t ~now:_ =
+    if t.file <> None then (
+      t.file <- None;
+      t.aside <- t.aside + 1)
+
+  let write t s =
+    t.file <- Some s;
+    Ok ()
+end
+
+let clock = ref 0.
+
+module Clock = struct
+  let now () = !clock
+end
+
+module Org = O.Make (Mem_mesh) (Clock)
+
+let test_organize () =
+  let v = vector "organize.json" in
+  List.iteri
+    (fun ci (case, expected) ->
+      let store = { Mem_mesh.file = (match member "initial" case with `String s -> Some s | _ -> None); aside = 0 } in
+      List.iteri
+        (fun si (step, exp) ->
+          let what = Printf.sprintf "case %d step %d" ci si in
+          clock := float (member "now" step);
+          let live = List.map (function `List [ `String n; c ] -> (n, c) | _ -> failwith "live") (list (member "sessions" step)) in
+          let result, events =
+            match string (member "kind" step) with
+            | "apply" -> (
+                match Org.apply store (member "body" step) live with
+                | Ok (view, event) ->
+                    let events =
+                      match event with
+                      | None -> []
+                      | Some e ->
+                          [
+                            `Assoc
+                              [
+                                ("op", `String "rename");
+                                ("name", `String e.r_name);
+                                ("created", e.r_created);
+                                ("old", e.r_old);
+                                ("new", `String e.r_new);
+                              ];
+                          ]
+                    in
+                    (`Assoc [ ("ok", O.view_to_json view) ], events)
+                | Error (`Refused e) -> (`Assoc [ ("error", `String (O.error_message e)) ], [])
+                | Error (`Write_failed e) -> Alcotest.failf "%s: write failed %s" what e)
+            | "view" -> (
+                let read_at = match member "read_at" step with `Null -> None | r -> Some (float r) in
+                match Org.view store ~prune:(U.to_bool (member "prune" step)) ?read_at live with
+                | Ok view -> (`Assoc [ ("ok", O.view_to_json view) ], [])
+                | Error e -> Alcotest.failf "%s: %s" what e)
+            | "carry" ->
+                let pair j = match j with `List [ `String n; c ] -> (n, c) | _ -> failwith "pair" in
+                ignore (Org.carry store ~source:(pair (member "source" step)) ~target:(pair (member "target" step)) ~saved:(member "saved" step));
+                (`Assoc [ ("ok", `Null) ], [])
+            | _ ->
+                ( `Assoc
+                    [
+                      ( "ok",
+                        opt O.arrangement_to_json
+                          (Org.arrangement store ~name:(string (member "name" step)) ~created:(member "created" step)) );
+                    ],
+                  [] )
+          in
+          let strip = function `Assoc l -> `Assoc (List.filter (fun (k, _) -> k = "ok" || k = "error") l) | j -> j in
+          same ~what (strip exp) result;
+          same ~what:(what ^ " events") (member "events" exp) (`List events);
+          same_file ~what:(what ^ " file") (member "file" exp) store.file;
+          Alcotest.(check int) (what ^ " aside") (U.to_int (member "aside" exp)) store.aside)
+        (List.combine (list (member "steps" case)) (list expected)))
+    (List.combine (list (member "input" v)) (list (member "output" v)))
+
+(* -------------------------------------------------------------- management *)
+
+module Mem_ledger = struct
+  type t = { mutable file : string option; mutable fail : bool }
+
+  let read t = t.file
+
+  let write t s =
+    if t.fail then Error "refused"
+    else (
+      t.file <- Some s;
+      Ok ())
+end
+
+module Ledger = M.Make (Mem_ledger)
+
+let test_management () =
+  let v = vector "management.json" in
+  List.iteri
+    (fun ci (case, expected) ->
+      let store = { Mem_ledger.file = (match member "initial" case with `String s -> Some s | _ -> None); fail = false } in
+      let ledger = Ledger.create store in
+      List.iteri
+        (fun si (step, exp) ->
+          let what = Printf.sprintf "case %d step %d" ci si in
+          store.fail <- (match member "fail" step with `Bool b -> b | _ -> false);
+          let now = float (member "now" step) and recovery = member "recovery" step in
+          let projection =
+            if U.to_bool (member "listed" step) then
+              let order = match member "order" step with `Null -> None | o -> Some (float o) in
+              Ledger.snapshot ledger
+                (M.Listed { mesh = list (member "mesh" step); external_ = list (member "external" step); order })
+                ~recovery ~now
+            else Ledger.snapshot ledger M.Unavailable ~recovery ~now
+          in
+          same ~what (member "result" exp) (M.projection_to_json projection);
+          same_file ~what:(what ^ " file") (member "file" exp) store.file)
+        (List.combine (list (member "steps" case)) (list expected)))
+    (List.combine (list (member "input" v)) (list (member "output" v)))
+
+(* ----------------------------------------------------------- accountswitch *)
+
+let error_or f = function Ok v -> `Assoc [ ("ok", f v) ] | Error e -> `Assoc [ ("error", `String (A.unbound_message e)) ]
+let context_json (c : A.context) = [ ("root", `String c.root); ("context_revision", `String c.context_revision) ]
+let binding_json (b : A.binding) = [ ("process_pid", `Int b.pid); ("process_start", `String b.process_start) ]
+
+let replace ~sub ~by s =
+  let n = String.length sub in
+  let b = Buffer.create (String.length s) in
+  let i = ref 0 in
+  while !i < String.length s do
+    if !i + n <= String.length s && String.sub s !i n = sub then (
+      Buffer.add_string b by;
+      i := !i + n)
+    else (
+      Buffer.add_char b s.[!i];
+      incr i)
+  done;
+  Buffer.contents b
+
+(* An in-memory procfs and file system: every path a test names, all owned by this user. *)
+module Fake = struct
+  let files : (string, string) Hashtbl.t = Hashtbl.create 16
+  let dirs : (string, unit) Hashtbl.t = Hashtbl.create 16
+
+  let rec add_dir d =
+    if d <> "" && d <> "/" && not (Hashtbl.mem dirs d) then (
+      Hashtbl.replace dirs d ();
+      add_dir (Filename.dirname d))
+
+  let reset () =
+    Hashtbl.reset files;
+    Hashtbl.reset dirs
+
+  let add_file p text =
+    Hashtbl.replace files p text;
+    add_dir (Filename.dirname p)
+end
+
+module Proc = struct
+  let euid () = 1000
+
+  let stat p =
+    if Hashtbl.mem Fake.dirs p then Ok { A.uid = 1000; dev = 1; ino = Hashtbl.hash p; is_dir = true }
+    else if Hashtbl.mem Fake.files p then Ok { A.uid = 1000; dev = 1; ino = Hashtbl.hash p; is_dir = false }
+    else Error A.Not_found
+
+  let read p ~max =
+    match Hashtbl.find_opt Fake.files p with
+    | Some t -> Ok (if String.length t > max then String.sub t 0 max else t)
+    | None -> if Hashtbl.mem Fake.dirs p then Error A.Other else Error A.Not_found
+
+  let list_dir d =
+    if not (Hashtbl.mem Fake.dirs d) then Error A.Not_found
+    else
+      let children = Hashtbl.create 8 in
+      let note p = if Filename.dirname p = d then Hashtbl.replace children (Filename.basename p) () in
+      Hashtbl.iter (fun p _ -> note p) Fake.files;
+      Hashtbl.iter (fun p _ -> note p) Fake.dirs;
+      Ok (Hashtbl.fold (fun k () acc -> k :: acc) children [])
+end
+
+module Procfs = A.Make (Proc)
+
+let test_accountswitch () =
+  let v = vector "accountswitch.json" in
+  let input = member "input" v and output = member "output" v in
+  List.iter2
+    (fun c exp ->
+      let environ = List.map (fun (k, v) -> (k, string v)) (U.to_assoc (member "environ" c)) in
+      same ~what:(Yojson.Safe.to_string c) exp
+        (error_or (fun c -> `Assoc (context_json c)) (A.default_context (string (member "kind" c)) environ)))
+    (list (member "default" input)) (list (member "default" output));
+  List.iteri
+    (fun i (case, expected) ->
+      Fake.reset ();
+      let base = Printf.sprintf "/scratch/tree%d" i in
+      let fix s = replace ~sub:"$T" ~by:base s in
+      let proc = base ^ "/proc" in
+      List.iter (fun d -> Fake.add_dir (fix (string d))) (list (member "dirs" case));
+      List.iter (fun (rel, text) -> Fake.add_file (proc ^ "/" ^ rel) (fix (string text))) (U.to_assoc (member "files" case));
+      Fake.add_dir proc;
+      List.iteri
+        (fun ci (call, exp) ->
+          let what = Printf.sprintf "proc case %d call %d" i ci in
+          let pid = match member "pid" call with `Int p -> p | _ -> 0 in
+          let actual =
+            match string (member "op" call) with
+            | "env" ->
+                error_or
+                  (fun (values, b) -> `List [ `Assoc (List.map (fun (k, v) -> (k, `String v)) values); `Assoc (binding_json b) ])
+                  (Procfs.process_environment ~proc_root:proc ~pid ~selected:(List.map string (list (member "selected" call))))
+            | "default" ->
+                error_or
+                  (fun ((c : A.context), b) ->
+                    let c =
+                      if String.starts_with ~prefix:"/scratch" c.root then
+                        [ ("root", `String c.root); ("context_revision", `String "<digest of a scratch path>") ]
+                      else context_json c
+                    in
+                    `Assoc (c @ binding_json b))
+                  (Procfs.process_default_context ~proc_root:proc ~kind:(string (member "kind" call)) ~pid)
+            | "idle" ->
+                `Assoc
+                  [
+                    ( "ok",
+                      `Bool (Procfs.opencode_profiles_idle ~proc_root:proc ~roots:(List.map (fun r -> fix (string r)) (list (member "roots" call)))) );
+                  ]
+            | _ -> (
+                match Procfs.process_environment ~proc_root:proc ~pid ~selected:[] with
+                | Error e -> `Assoc [ ("error", `String (A.unbound_message e)) ]
+                | Ok (_, identity) ->
+                    `Assoc
+                      [
+                        ( "ok",
+                          `Bool
+                            (Procfs.opencode_resume_peer_matches ~proc_root:proc ~identity ~observed:(member "observed" call)
+                               ~shell_pid:(member "shell_pid" call)
+                               ~profile_environment:(List.map (fun (k, v) -> (k, string v)) (U.to_assoc (member "profile" call)))
+                               ~unset:(List.map string (list (member "unset" call)))) );
+                      ])
+          in
+          same ~what exp actual)
+        (List.combine (list (member "calls" case)) (list expected)))
+    (List.combine (list (member "proc" input)) (list (member "proc" output)));
+  let r = vector "accountswitch-reports.json" in
+  let rin = member "input" r and rout = member "output" r in
+  List.iter2
+    (fun wire exp ->
+      same ~what:(string wire) exp
+        (opt (fun (s, a) -> `List [ `String s; opt (fun a -> `String a) a ]) (A.route_report (string wire))))
+    (list (member "route" rin)) (list (member "route" rout));
+  List.iter2
+    (fun c exp ->
+      same exp
+        (`Bool
+          (A.resume_report_matches ~operation:(string (member "operation" c)) ~conversation:(string (member "conversation" c))
+             (string (member "wire" c)))))
+    (list (member "resume" rin)) (list (member "resume" rout))
+
+(* ------------------------------------------------------------------- units *)
+
+let entry raw = Option.get (R.valid_entry (Yojson.Safe.from_string raw))
+
+let test_units () =
+  (* Python raises KeyError on an entry without an "agent" key; the port drops the entry. *)
+  Alcotest.(check bool) "no agent key" true (R.valid_entry (`Assoc [ ("name", `String "a"); ("cwd", `String "/"); ("created", `Int 1) ]) = None);
+  (* An integer too large for a float is not a number (math.isfinite raises OverflowError). *)
+  Alcotest.(check bool) "intlit created" true
+    (R.valid_entry
+       (`Assoc [ ("name", `String "a"); ("cwd", `String "/"); ("created", `Intlit "100000000000000000000000"); ("agent", `Null) ])
+    = None);
+  (* The restore intent: begin, bind, withdraw only along the typed path, against the file. *)
+  let e = entry {|{"name":"a","cwd":"/","created":1,"agent":null,"lost_at":5}|} in
+  let file = ref (Some (Yojson.Safe.to_string (`Assoc [ ("lost", `List [ R.entry_to_json e ]) ]))) in
+  let nonce = Option.get (R.Nonce.of_string (String.make 32 'a')) in
+  (match R.Restore.classify e with
+  | R.Restore.Unmarked offer -> (
+      match Snap.begin_restoring file offer nonce with
+      | Ok intent -> (
+          match Snap.bind_restoring file intent ~created:(`Int 9) with
+          | Ok bound -> Alcotest.(check string) "nonce kept" (String.make 32 'a') (R.Restore.bound_nonce bound :> string)
+          | Error _ -> Alcotest.fail "bind")
+      | Error _ -> Alcotest.fail "begin")
+  | _ -> Alcotest.fail "unmarked");
+  (* The listed session a bound marker designates must carry the birth date too. *)
+  let s = R.load (Mem_snapshot.read file) in
+  let bound = List.hd s.lost in
+  (match R.Restore.classify bound with
+  | R.Restore.Bound b ->
+      let listed created = [ `Assoc [ ("name", `String "a"); ("created", created); ("meta", `Assoc [ ("nonce", `String (String.make 32 'a')) ]) ] ] in
+      Alcotest.(check bool) "same birth" true (R.Restore.session_of (listed (`Int 9)) (`Bound b) <> None);
+      Alcotest.(check bool) "other birth" true (R.Restore.session_of (listed (`Int 8)) (`Bound b) = None)
+  | _ -> Alcotest.fail "bound");
+  (* A store that refuses the required write gives no intent: nothing may be created. *)
+  let module Refusing = struct
+    type t = unit
+
+    let read () = `Text (Yojson.Safe.to_string (`Assoc [ ("lost", `List [ R.entry_to_json e ]) ]))
+    let write_best_effort () _ = false
+    let write_required () _ = Error "read-only"
+  end in
+  let module Ro = R.Make (Refusing) in
+  (match R.Restore.classify e with
+  | R.Restore.Unmarked offer -> (
+      match Ro.begin_restoring () offer nonce with
+      | Error (`Write_failed _) -> ()
+      | _ -> Alcotest.fail "an intent without a durable write")
+  | _ -> Alcotest.fail "unmarked");
+  (* The registry update never replaces a newer version, and rewrites a dropped file. *)
+  (match R.Registry_update.decide (registry_read (Some {|{"version":2}|})) ~migrated:(fun () -> I.empty) Fun.id with
+  | R.Registry_update.Refuse_newer _ -> ()
+  | _ -> Alcotest.fail "newer version replaced");
+  (match R.Registry_update.decide (registry_read (Some "garbage")) ~migrated:(fun () -> I.empty) Fun.id with
+  | R.Registry_update.Write _ -> ()
+  | _ -> Alcotest.fail "corrupt registry kept");
+  (* procfs: a process owned by another user is refused before its environment is read. *)
+  let module Other = struct
+    include Proc
+
+    let stat p = Result.map (fun (s : A.stat) -> { s with uid = 0 }) (Proc.stat p)
+  end in
+  let module P = A.Make (Other) in
+  Fake.reset ();
+  Fake.add_file "/p/5/stat" "5 (x) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 0";
+  Fake.add_file "/p/5/environ" "HOME=/h";
+  (match P.process_environment ~proc_root:"/p" ~pid:5 ~selected:[ "HOME" ] with
+  | Error A.Different_owner -> ()
+  | _ -> Alcotest.fail "another owner");
+  (* Another user's OpenCode on the same store is not this user's writer (Python skips it too). *)
+  Fake.add_file "/p/5/comm" "opencode\n";
+  Fake.add_file "/p/5/environ" "XDG_DATA_HOME=/store";
+  Fake.add_dir "/store";
+  Alcotest.(check bool) "foreign writer" true (P.opencode_profiles_idle ~proc_root:"/p" ~roots:[ "/store" ]);
+  Alcotest.(check bool) "own writer" false (Procfs.opencode_profiles_idle ~proc_root:"/p" ~roots:[ "/store" ]);
+  Fake.add_file "/p/5/environ" "HOME=/h";
+  (match Procfs.process_environment ~proc_root:"/p" ~pid:5 ~selected:[ "HOME" ] with
+  | Ok ([ ("HOME", "/h") ], b) -> Alcotest.(check string) "start" "777" b.process_start
+  | _ -> Alcotest.fail "own process");
+  (* A management witness needs two successful lists. *)
+  let st = M.initial in
+  let listed mesh = M.Listed { mesh; external_ = []; order = None } in
+  let d1 = M.Witness.observe st ~disk:[] (listed [ `Assoc [ ("name", `String "a"); ("created", `Int 1) ] ]) ~recovery:`Null ~now:10. in
+  Alcotest.(check bool) "first list writes nothing" true (d1.write = None);
+  let d2 = M.Witness.observe d1.after_write_ok ~disk:[] (listed []) ~recovery:`Null ~now:20. in
+  Alcotest.(check int) "one stop" 1 (match d2.write with Some l -> List.length l | None -> 0)
+
+let () =
+  Alcotest.run "lifecycle"
+    [
+      ( "python vectors",
+        [
+          Alcotest.test_case "organize.clean" `Quick test_clean;
+          Alcotest.test_case "respawn entries" `Quick test_entries;
+          Alcotest.test_case "respawn record" `Quick test_record;
+          Alcotest.test_case "respawn restore" `Quick test_restore;
+          Alcotest.test_case "respawn claims" `Quick test_claims;
+          Alcotest.test_case "organize" `Quick test_organize;
+          Alcotest.test_case "management" `Quick test_management;
+          Alcotest.test_case "accountswitch" `Quick test_accountswitch;
+        ] );
+      ("units", [ Alcotest.test_case "typed paths and refusals" `Quick test_units ]);
+    ]
