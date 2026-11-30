@@ -375,6 +375,7 @@ module Make_routes (H : G7b_host.HOST) (K : KILL_ENV) = struct
     if not (G7b_body.valid_name name) then Error (http Bad_request)
     else
       let created_required = bad_request "created required" in
+      let* body = G7b_body.read body in
       let* created =
         match G7b_body.decode body with
         | Error _ -> Error created_required

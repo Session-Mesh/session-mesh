@@ -15,11 +15,20 @@ type reply = { status : int; body : Yojson.Safe.t; no_store : bool }
 
 val json : ?status:int -> ?no_store:bool -> Yojson.Safe.t -> reply
 
+val body_max : int
+(** [BODY_MAX], the application's [client_max_size]: 1 MiB. *)
+
+val read : string -> string G7b_error.r
+(** [request.read()]: a body longer than {!body_max} is aiohttp's 413
+    ([HTTPRequestEntityTooLarge]), before any decoding, as every route that
+    reads its body through aiohttp answers, with aiohttp 3.14's text. *)
+
 val decode : string -> (Yojson.Safe.t, Mesh_jsonl_value.error) result
-(** [request.json()]. *)
+(** [json.loads] of a body that {!read} accepted. *)
 
 val json_object : string -> Yojson.Safe.t G7b_error.r
-(** [json_object]: a JSON object, else 400 ["JSON object expected"]. *)
+(** [json_object]: {!read}, then a JSON object, else 400 ["JSON object
+    expected"]. *)
 
 val reply_json : reply G7b_error.r -> Yojson.Safe.t
 (** What the differential vectors compare: the status and the JSON body, or

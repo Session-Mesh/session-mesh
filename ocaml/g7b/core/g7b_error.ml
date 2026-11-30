@@ -10,6 +10,7 @@ type status =
   | Forbidden
   | Not_found
   | Conflict
+  | Payload_too_large
   | Internal_server_error
   | Service_unavailable
 
@@ -18,6 +19,7 @@ let code = function
   | Forbidden -> 403
   | Not_found -> 404
   | Conflict -> 409
+  | Payload_too_large -> 413
   | Internal_server_error -> 500
   | Service_unavailable -> 503
 
@@ -26,6 +28,7 @@ let reason = function
   | Forbidden -> "Forbidden"
   | Not_found -> "Not Found"
   | Conflict -> "Conflict"
+  | Payload_too_large -> "Request Entity Too Large"
   | Internal_server_error -> "Internal Server Error"
   | Service_unavailable -> "Service Unavailable"
 
@@ -74,7 +77,7 @@ let is_http = function
 
 let is_service_unavailable = function
   | Http { status = Service_unavailable; _ } -> true
-  | Http { status = Bad_request | Forbidden | Not_found | Conflict | Internal_server_error; _ }
+  | Http { status = Bad_request | Forbidden | Not_found | Conflict | Payload_too_large | Internal_server_error; _ }
   | Cancelled | Crash _ | Os_error _ | Whole_session_only _ | Accounts_unavailable _ | Switch_undone _ | Recovery_failed _
   | Target_start_unconfirmed _ | Fence_recovery_required _ | Account_context_changed ->
       false

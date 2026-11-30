@@ -178,10 +178,10 @@ let run c : json =
           | Some p -> [ ("phase", `Bool (G7b_launch.Phase.effect_started p)) ]
           | None -> [])
     | "kill" ->
-        let r = Routes.kill ~name:(Relaunch_vectors.s a "name") ~body:(Relaunch_vectors.s a "body") in
+        let r = Routes.kill ~name:(Relaunch_vectors.s a "name") ~body:(body_of a) in
         `Assoc [ ("trace", `List (List.rev !trace)); ("reply", G7b_body.reply_json r) ]
     | "organize" ->
-        let r = Routes.organize ~body:(Relaunch_vectors.s a "body") in
+        let r = Routes.organize ~body:(body_of a) in
         `Assoc [ ("trace", `List (List.rev !trace)); ("reply", G7b_body.reply_json r) ]
     | other -> `String ("unknown fn " ^ other)
   in

@@ -44,6 +44,7 @@ let status_of = function
   | 403 -> Forbidden
   | 404 -> Not_found
   | 409 -> Conflict
+  | 413 -> Payload_too_large
   | 500 -> Internal_server_error
   | _ -> Service_unavailable
 
@@ -150,3 +151,11 @@ let vibe_of = function
 let with_lock name f =
   record [ `String "lock"; `String name ];
   Fun.protect ~finally:(fun () -> record [ `String "unlock"; `String name ]) f
+
+(* A request body: [args.body], padded with spaces to [args.pad_to] bytes
+   (the bodies around [BODY_MAX] are not written out in the vectors). *)
+let body_of a =
+  let body = match field a "body" with `String s -> s | _ -> "" in
+  match field a "pad_to" with
+  | `Int n when n > String.length body -> body ^ String.make (n - String.length body) ' '
+  | _ -> body

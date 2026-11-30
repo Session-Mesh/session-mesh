@@ -165,6 +165,6 @@ let run c : json =
                (match field step "advance" with `Int n -> clock := !clock +. float_of_int n | `Float f -> clock := !clock +. f | _ -> ());
                G7b_body.reply_json (one (Relaunch_vectors.s step "body")))
              steps)
-    | _ -> G7b_body.reply_json (one (Relaunch_vectors.s a "body"))
+    | _ -> G7b_body.reply_json (one (body_of a))
   in
   `Assoc [ ("trace", `List (List.rev !trace)); ("reply", reply) ]

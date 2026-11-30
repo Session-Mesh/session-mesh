@@ -16,6 +16,7 @@ type status =
   | Forbidden  (** 403 *)
   | Not_found  (** 404 *)
   | Conflict  (** 409 *)
+  | Payload_too_large  (** 413: [HTTPRequestEntityTooLarge], a body over [client_max_size]. *)
   | Internal_server_error  (** 500 *)
   | Service_unavailable  (** 503 *)
 
