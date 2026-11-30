@@ -19,7 +19,17 @@ let member key (v : json) = match v with `Assoc l -> Option.value (List.assoc_op
 let section name (v : json) = match member name v with `List l -> l | _ -> failwith ("no section " ^ name)
 let string_of = function `String s -> s | _ -> failwith "string expected"
 
-(* [@@pad(n,text)@@] is [text] repeated [n] times. *)
+(* [@@pad(n,text)@@] is [text] repeated [n] times, and [@@at@@] is an at sign. *)
+let replace_all_at s =
+  let ls = 6 in
+  let b = Buffer.create (String.length s) in
+  let i = ref 0 in
+  while !i < String.length s do
+    if !i + ls <= String.length s && String.sub s !i ls = "@@at@@" then (Buffer.add_char b '@'; i := !i + ls)
+    else (Buffer.add_char b s.[!i]; incr i)
+  done;
+  Buffer.contents b
+
 let expand text =
   let b = Buffer.create (String.length text) in
   let n = String.length text in
@@ -42,7 +52,7 @@ let expand text =
     end
   in
   go 0;
-  Buffer.contents b
+  replace_all_at (Buffer.contents b)
 
 let replace_all ~sub ~by s =
   let ls = String.length sub in

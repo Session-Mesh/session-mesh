@@ -21,6 +21,7 @@ depends: [
   "eqaf"
   "mirage-crypto"
   "mirage-crypto-ec" {>= "2.2.0"}
+  "ptime"
   "base64"
   "cstruct"
   "yojson"

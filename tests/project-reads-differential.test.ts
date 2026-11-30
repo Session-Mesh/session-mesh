@@ -33,7 +33,7 @@ FILE = pathlib.Path(sys.argv[1])
 V = json.loads(FILE.read_text())
 
 def expand(text):
-    return re.sub(r"@@pad\\((\\d+),(.*?)\\)@@", lambda m: m.group(2) * int(m.group(1)), text)
+    return re.sub(r"@@pad\\((\\d+),(.*?)\\)@@", lambda m: m.group(2) * int(m.group(1)), text).replace("@@at@@", "@")
 
 def fresh_root():
     return os.path.realpath(tempfile.mkdtemp(dir=SCRATCH))
@@ -122,7 +122,7 @@ for c in V["digests"]:
     res["digests"].append(pa.producer_source(c["root"], c["task"])["id"])
 for c in V["urls"]:
     try:
-        res["urls"].append(list(pi.repository(c["source"])))
+        res["urls"].append(list(pi.repository(json.loads(expand(json.dumps(c["source"]))))))
     except pa.Refusal as error:
         res["urls"].append({"refusal": [error.status, error.code]})
     except (ValueError, TypeError, AttributeError):
