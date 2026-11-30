@@ -1,0 +1,6657 @@
+{
+ "scenarios": [
+  {
+   "name": "github page 1",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 8,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z",
+       "pull_request": {
+        "url": "x"
+       }
+      },
+      {
+       "number": 9,
+       "title": null
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/7"
+       }
+      ],
+      "partial": true,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "github page 3",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {
+    "page": 3
+   },
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 3,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/7"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 3,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=3"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "github empty page",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": []
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "github full page has more",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 1,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 2,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 3,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 4,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 5,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 6,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 8,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 9,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 10,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 11,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 12,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 13,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 14,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 15,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 16,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 17,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 18,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 19,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 20,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 21,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 22,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 23,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 24,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 25,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [
+       {
+        "id": "1",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/1"
+       },
+       {
+        "id": "2",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/2"
+       },
+       {
+        "id": "3",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/3"
+       },
+       {
+        "id": "4",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/4"
+       },
+       {
+        "id": "5",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/5"
+       },
+       {
+        "id": "6",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/6"
+       },
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/7"
+       },
+       {
+        "id": "8",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/8"
+       },
+       {
+        "id": "9",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/9"
+       },
+       {
+        "id": "10",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/10"
+       },
+       {
+        "id": "11",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/11"
+       },
+       {
+        "id": "12",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/12"
+       },
+       {
+        "id": "13",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/13"
+       },
+       {
+        "id": "14",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/14"
+       },
+       {
+        "id": "15",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/15"
+       },
+       {
+        "id": "16",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/16"
+       },
+       {
+        "id": "17",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/17"
+       },
+       {
+        "id": "18",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/18"
+       },
+       {
+        "id": "19",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/19"
+       },
+       {
+        "id": "20",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/20"
+       },
+       {
+        "id": "21",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/21"
+       },
+       {
+        "id": "22",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/22"
+       },
+       {
+        "id": "23",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/23"
+       },
+       {
+        "id": "24",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/24"
+       },
+       {
+        "id": "25",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/25"
+       }
+      ],
+      "partial": false,
+      "has_more": true,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "github full page 20 has no more",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {
+    "page": 20
+   },
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 1,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 2,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 3,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 4,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 5,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 6,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 8,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 9,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 10,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 11,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 12,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 13,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 14,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 15,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 16,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 17,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 18,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 19,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 20,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 21,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 22,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 23,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 24,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 25,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 20,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [
+       {
+        "id": "1",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/1"
+       },
+       {
+        "id": "2",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/2"
+       },
+       {
+        "id": "3",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/3"
+       },
+       {
+        "id": "4",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/4"
+       },
+       {
+        "id": "5",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/5"
+       },
+       {
+        "id": "6",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/6"
+       },
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/7"
+       },
+       {
+        "id": "8",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/8"
+       },
+       {
+        "id": "9",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/9"
+       },
+       {
+        "id": "10",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/10"
+       },
+       {
+        "id": "11",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/11"
+       },
+       {
+        "id": "12",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/12"
+       },
+       {
+        "id": "13",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/13"
+       },
+       {
+        "id": "14",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/14"
+       },
+       {
+        "id": "15",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/15"
+       },
+       {
+        "id": "16",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/16"
+       },
+       {
+        "id": "17",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/17"
+       },
+       {
+        "id": "18",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/18"
+       },
+       {
+        "id": "19",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/19"
+       },
+       {
+        "id": "20",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/20"
+       },
+       {
+        "id": "21",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/21"
+       },
+       {
+        "id": "22",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/22"
+       },
+       {
+        "id": "23",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/23"
+       },
+       {
+        "id": "24",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/24"
+       },
+       {
+        "id": "25",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/25"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 20,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=20"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "github 26 rows is invalid",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 1,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 2,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 3,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 4,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 5,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 6,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 8,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 9,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 10,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 11,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 12,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 13,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 14,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 15,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 16,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 17,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 18,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 19,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 20,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 21,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 22,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 23,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 24,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 25,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 26,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unavailable",
+     "code": "issue-reader-invalid"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "github result is an object",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": {}
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unavailable",
+     "code": "issue-reader-invalid"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "github rows not objects",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      1,
+      "x",
+      null,
+      [],
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/7"
+       }
+      ],
+      "partial": true,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "github only pull requests",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z",
+       "pull_request": null
+      },
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z",
+       "pull_request": {}
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "github bad rows are partial",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 0,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 7,
+       "title": 5,
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      },
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/7"
+       }
+      ],
+      "partial": true,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "github repository path",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b.c_d-e"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "a/b.c_d-e",
+      "items": [
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/a/b.c_d-e/issues/7"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/a/b.c_d-e/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "github issues url",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "a/b",
+      "items": [
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/a/b/issues/7"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/a/b/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "gitlab nested group",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/group/sub/repo"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        "workflow::review"
+       ],
+       "assignees": [
+        {
+         "username": "bob"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z",
+       "iid": 4,
+       "description": "GitLab body",
+       "id": 9007199254740996,
+       "project_id": 9007199254740992
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "gitlab",
+      "repository": "group/sub/repo",
+      "items": [
+       {
+        "id": "4",
+        "native_identity": {
+         "host": "gitlab.com",
+         "issue_id": "9007199254740996",
+         "node_id": null,
+         "project_id": "9007199254740992"
+        },
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "workflow::review"
+         }
+        ],
+        "assignees": [
+         "bob"
+        ],
+        "priority": null,
+        "description": "GitLab body",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://gitlab.com/group/sub/repo/-/issues/4"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/glab",
+      "argv": [
+       "api",
+       "--hostname",
+       "gitlab.com",
+       "--method",
+       "GET",
+       "projects/group%2Fsub%2Frepo/issues?scope=all&state=all&order_by=updated_at&sort=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "gitlab issues path",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/a/sub/b/-/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z",
+       "iid": 1
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "gitlab",
+      "repository": "a/sub/b",
+      "items": [
+       {
+        "id": "1",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [],
+        "priority": null,
+        "description": null,
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://gitlab.com/a/sub/b/-/issues/1"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/glab",
+      "argv": [
+       "api",
+       "--hostname",
+       "gitlab.com",
+       "--method",
+       "GET",
+       "projects/a%2Fsub%2Fb/issues?scope=all&state=all&order_by=updated_at&sort=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "gitlab pull_request key is kept",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/group/sub/repo"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z",
+       "iid": 1,
+       "pull_request": {}
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "gitlab",
+      "repository": "group/sub/repo",
+      "items": [
+       {
+        "id": "1",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [],
+        "priority": null,
+        "description": null,
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://gitlab.com/group/sub/repo/-/issues/1"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/glab",
+      "argv": [
+       "api",
+       "--hostname",
+       "gitlab.com",
+       "--method",
+       "GET",
+       "projects/group%2Fsub%2Frepo/issues?scope=all&state=all&order_by=updated_at&sort=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "gitlab page 2",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/group/sub/repo"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {
+    "page": 2
+   },
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z",
+       "iid": 1
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 2,
+     "status": "ok",
+     "issues": {
+      "provider": "gitlab",
+      "repository": "group/sub/repo",
+      "items": [
+       {
+        "id": "1",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [],
+        "priority": null,
+        "description": null,
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://gitlab.com/group/sub/repo/-/issues/1"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 2,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/glab",
+      "argv": [
+       "api",
+       "--hostname",
+       "gitlab.com",
+       "--method",
+       "GET",
+       "projects/group%2Fsub%2Frepo/issues?scope=all&state=all&order_by=updated_at&sort=desc&per_page=25&page=2"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "source changes during the read",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    null,
+    {
+     "by_source": {
+      "id": "forge",
+      "kind": "github",
+      "url": "https://github.com/a/second"
+     }
+    }
+   ],
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "stale",
+     "code": "source-changed"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "source same after the read",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    null,
+    {
+     "by_source": {
+      "id": "forge",
+      "kind": "github",
+      "url": "https://github.com/owner/repository/issues"
+     }
+    }
+   ],
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/7"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "source id differs after the read",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    null,
+    {
+     "by_source": {
+      "id": "other",
+      "kind": "github",
+      "url": "https://github.com/owner/repository/issues"
+     }
+    }
+   ],
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "refused",
+     "code": "unknown-source"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "source kind changes after the read",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    null,
+    {
+     "by_source": {
+      "id": "forge",
+      "kind": "gitlab",
+      "url": "https://gitlab.com/group/sub/repo"
+     }
+    }
+   ],
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "stale",
+     "code": "source-changed"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "source label changes after the read is not a change",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    null,
+    {
+     "by_source": {
+      "id": "forge",
+      "kind": "github",
+      "url": "https://github.com/owner/repository/issues",
+      "label": "x"
+     }
+    }
+   ],
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/7"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "wrong boot never runs the provider",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    {
+     "patch": {
+      "boot": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+     }
+    }
+   ],
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "stale",
+     "code": "context-changed"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "wrong revision",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    {
+     "patch": {
+      "revision": "cfg1_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+     }
+    }
+   ],
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "stale",
+     "code": "context-changed"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "wrong project",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    {
+     "patch": {
+      "project": {
+       "id": "foreign"
+      }
+     }
+    }
+   ],
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "stale",
+     "code": "context-changed"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "native refused",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    {
+     "patch": {
+      "status": "refused"
+     }
+    }
+   ],
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "refused",
+     "code": "native-refused"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "native unavailable kind",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    {
+     "patch": {
+      "kind": "x"
+     }
+    }
+   ],
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unavailable",
+     "code": "native-unavailable"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "native http failure",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    {
+     "http": "down"
+    }
+   ],
+   "cli": [],
+   "expect": {
+    "reply": null,
+    "http": [
+     503,
+     "down"
+    ],
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "native http failure on the recheck",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    null,
+    {
+     "http": "down again"
+    }
+   ],
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": null,
+    "http": [
+     503,
+     "down again"
+    ],
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "source unknown id",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "host_seq": [
+    {
+     "by_source": {
+      "id": "other",
+      "kind": "github",
+      "url": "https://github.com/owner/repository/issues"
+     }
+    }
+   ],
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "refused",
+     "code": "unknown-source"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "source settings wrong kind",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "by_kind": {
+    "source": {
+     "kind": "project",
+     "source": {
+      "id": "forge",
+      "kind": "github",
+      "url": "https://github.com/owner/repository/issues"
+     }
+    }
+   },
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "refused",
+     "code": "unknown-source"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "source missing",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "by_kind": {
+    "source": {
+     "kind": "source"
+    }
+   },
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "refused",
+     "code": "unknown-source"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "source not an object",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "by_kind": {
+    "source": {
+     "kind": "source",
+     "source": []
+    }
+   },
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unavailable",
+     "code": "issue-reader-invalid"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "source settings null",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "by_kind": {
+    "source": null
+   },
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unavailable",
+     "code": "issue-reader-invalid"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "provider linear",
+   "source": {
+    "id": "forge",
+    "kind": "linear",
+    "url": "https://linear.app/workspace/team/ABC"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unsupported",
+     "code": "issue-provider-unavailable"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "evil host",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com.evil.test/a/b"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unsupported",
+     "code": "issue-source-unavailable"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "url not a string",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": 5
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unavailable",
+     "code": "issue-reader-invalid"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "url null",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": null
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unsupported",
+     "code": "issue-source-unavailable"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "url brackets",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://[github.com/a/b"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unavailable",
+     "code": "issue-reader-invalid"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "no gh installed",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [],
+   "query": {},
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unsupported",
+     "code": "issue-cli-unavailable"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "no glab installed",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/group/sub/repo"
+   },
+   "bins": [
+    "gh"
+   ],
+   "query": {},
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unsupported",
+     "code": "issue-cli-unavailable"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "glab only",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/group/sub/repo"
+   },
+   "bins": [
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z",
+       "iid": 1
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "gitlab",
+      "repository": "group/sub/repo",
+      "items": [
+       {
+        "id": "1",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [],
+        "priority": null,
+        "description": null,
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://gitlab.com/group/sub/repo/-/issues/1"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/glab",
+      "argv": [
+       "api",
+       "--hostname",
+       "gitlab.com",
+       "--method",
+       "GET",
+       "projects/group%2Fsub%2Frepo/issues?scope=all&state=all&order_by=updated_at&sort=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "provider unsupported maps to cli unavailable",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "refuse": [
+      "unsupported",
+      "roster-runtime-unavailable"
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unsupported",
+     "code": "issue-cli-unavailable"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "provider failed maps to read unavailable",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "refuse": [
+      "failed",
+      "producer-invalid"
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unavailable",
+     "code": "issue-read-unavailable"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "provider refused maps to read unavailable",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "refuse": [
+      "unavailable",
+      "producer-refused"
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unavailable",
+     "code": "issue-read-unavailable"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "provider output limit maps to read unavailable",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "refuse": [
+      "failed",
+      "producer-output-limit"
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unavailable",
+     "code": "issue-read-unavailable"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "provider script exhausted",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "unavailable",
+     "code": "issue-reader-invalid"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "client already disconnected",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "closed": true,
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "cancelled",
+     "code": "issue-reader-disconnected"
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "labels and assignees are bounded",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "l0"
+        },
+        {
+         "name": "l1"
+        },
+        {
+         "name": "l2"
+        },
+        {
+         "name": "l3"
+        },
+        {
+         "name": "l4"
+        },
+        {
+         "name": "l5"
+        },
+        {
+         "name": "l6"
+        },
+        {
+         "name": "l7"
+        },
+        {
+         "name": "l8"
+        },
+        {
+         "name": "l9"
+        },
+        {
+         "name": "l10"
+        },
+        {
+         "name": "l11"
+        },
+        {
+         "name": "l12"
+        },
+        {
+         "name": "l13"
+        },
+        {
+         "name": "l14"
+        },
+        {
+         "name": "l15"
+        },
+        {
+         "name": "l16"
+        },
+        {
+         "name": "l17"
+        },
+        {
+         "name": "l18"
+        },
+        {
+         "name": "l19"
+        },
+        {
+         "name": "l20"
+        },
+        {
+         "name": "l21"
+        },
+        {
+         "name": "l22"
+        },
+        {
+         "name": "l23"
+        },
+        {
+         "name": "l24"
+        },
+        {
+         "name": "l25"
+        },
+        {
+         "name": "l26"
+        },
+        {
+         "name": "l27"
+        },
+        {
+         "name": "l28"
+        },
+        {
+         "name": "l29"
+        },
+        {
+         "name": "l30"
+        },
+        {
+         "name": "l31"
+        },
+        {
+         "name": "l32"
+        },
+        {
+         "name": "l33"
+        },
+        {
+         "name": "l34"
+        },
+        {
+         "name": "l35"
+        },
+        {
+         "name": "l36"
+        },
+        {
+         "name": "l37"
+        },
+        {
+         "name": "l38"
+        },
+        {
+         "name": "l39"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "u0"
+        },
+        {
+         "login": "u1"
+        },
+        {
+         "login": "u2"
+        },
+        {
+         "login": "u3"
+        },
+        {
+         "login": "u4"
+        },
+        {
+         "login": "u5"
+        },
+        {
+         "login": "u6"
+        },
+        {
+         "login": "u7"
+        },
+        {
+         "login": "u8"
+        },
+        {
+         "login": "u9"
+        },
+        {
+         "login": "u10"
+        },
+        {
+         "login": "u11"
+        },
+        {
+         "login": "u12"
+        },
+        {
+         "login": "u13"
+        },
+        {
+         "login": "u14"
+        },
+        {
+         "login": "u15"
+        },
+        {
+         "login": "u16"
+        },
+        {
+         "login": "u17"
+        },
+        {
+         "login": "u18"
+        },
+        {
+         "login": "u19"
+        },
+        {
+         "login": "u20"
+        },
+        {
+         "login": "u21"
+        },
+        {
+         "login": "u22"
+        },
+        {
+         "login": "u23"
+        },
+        {
+         "login": "u24"
+        },
+        {
+         "login": "u25"
+        },
+        {
+         "login": "u26"
+        },
+        {
+         "login": "u27"
+        },
+        {
+         "login": "u28"
+        },
+        {
+         "login": "u29"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "l0"
+         },
+         {
+          "name": "l1"
+         },
+         {
+          "name": "l2"
+         },
+         {
+          "name": "l3"
+         },
+         {
+          "name": "l4"
+         },
+         {
+          "name": "l5"
+         },
+         {
+          "name": "l6"
+         },
+         {
+          "name": "l7"
+         },
+         {
+          "name": "l8"
+         },
+         {
+          "name": "l9"
+         },
+         {
+          "name": "l10"
+         },
+         {
+          "name": "l11"
+         },
+         {
+          "name": "l12"
+         },
+         {
+          "name": "l13"
+         },
+         {
+          "name": "l14"
+         },
+         {
+          "name": "l15"
+         },
+         {
+          "name": "l16"
+         },
+         {
+          "name": "l17"
+         },
+         {
+          "name": "l18"
+         },
+         {
+          "name": "l19"
+         },
+         {
+          "name": "l20"
+         },
+         {
+          "name": "l21"
+         },
+         {
+          "name": "l22"
+         },
+         {
+          "name": "l23"
+         },
+         {
+          "name": "l24"
+         },
+         {
+          "name": "l25"
+         },
+         {
+          "name": "l26"
+         },
+         {
+          "name": "l27"
+         },
+         {
+          "name": "l28"
+         },
+         {
+          "name": "l29"
+         },
+         {
+          "name": "l30"
+         },
+         {
+          "name": "l31"
+         }
+        ],
+        "assignees": [
+         "u0",
+         "u1",
+         "u2",
+         "u3",
+         "u4",
+         "u5",
+         "u6",
+         "u7",
+         "u8",
+         "u9",
+         "u10",
+         "u11",
+         "u12",
+         "u13",
+         "u14",
+         "u15",
+         "u16",
+         "u17",
+         "u18",
+         "u19"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/7"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "control characters are stripped",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Readable\u001b title",
+       "state": "open",
+       "body": "Description\f retained",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Readable title",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "Description retained",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/7"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "unicode and big ids",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "日本語 🌍",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z",
+       "id": 18446744073709552000,
+       "node_id": "N_kw"
+      },
+      {
+       "number": 2,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": "# Exact description",
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z",
+       "id": 1
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "日本語 🌍",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/7"
+       },
+       {
+        "id": "2",
+        "native_identity": {
+         "host": "github.com",
+         "issue_id": "1",
+         "node_id": null,
+         "project_id": null
+        },
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "# Exact description",
+        "description_truncated": false,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/2"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  },
+  {
+   "name": "long description is truncated",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/owner/repository/issues"
+   },
+   "bins": [
+    "gh",
+    "glab"
+   ],
+   "query": {},
+   "cli": [
+    {
+     "result": [
+      {
+       "number": 7,
+       "title": "Read the issue 😀",
+       "state": "open",
+       "body": {
+        "$pad": [
+         40000,
+         "d"
+        ]
+       },
+       "labels": [
+        {
+         "name": "bug",
+         "color": "ff0000"
+        }
+       ],
+       "assignees": [
+        {
+         "login": "alice"
+        }
+       ],
+       "updated_at": "2026-11-17T01:00:00Z"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "reply": {
+     "kind": "mesh-project-issues-reply",
+     "version": 1,
+     "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "machine_id": "machine_one",
+     "project_id": "project_one",
+     "source_id": "forge",
+     "revision": "cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "page": 1,
+     "status": "ok",
+     "issues": {
+      "provider": "github",
+      "repository": "owner/repository",
+      "items": [
+       {
+        "id": "7",
+        "native_identity": null,
+        "title": "Read the issue 😀",
+        "state": "open",
+        "column": "todo",
+        "labels": [
+         {
+          "name": "bug",
+          "color": "#ff0000"
+         }
+        ],
+        "assignees": [
+         "alice"
+        ],
+        "priority": null,
+        "description": "$long:32768:25a47a53ef74",
+        "description_truncated": true,
+        "updated_at": "2026-11-17T01:00:00Z",
+        "url": "https://github.com/owner/repository/issues/7"
+       }
+      ],
+      "partial": false,
+      "has_more": false,
+      "page": 1,
+      "observed_at": "$iso"
+     }
+    },
+    "http": null,
+    "host_calls": [
+     {
+      "kind": "source",
+      "source_id": "forge"
+     },
+     {
+      "kind": "source",
+      "source_id": "forge"
+     }
+    ],
+    "cli_calls": [
+     {
+      "exe": "$ROOT/bin/gh",
+      "argv": [
+       "api",
+       "--hostname",
+       "github.com",
+       "--method",
+       "GET",
+       "repos/owner/repository/issues?state=all&sort=updated&direction=desc&per_page=25&page=1"
+      ]
+     }
+    ],
+    "left_over": {
+     "host": 0,
+     "cli": 0
+    }
+   }
+  }
+ ]
+}

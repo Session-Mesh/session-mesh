@@ -141,3 +141,274 @@ describe('project artifacts and issues: the pure checks', {skip}, () => {
     test(section, () => check(file, section, results[section]));
   }
 });
+
+const CTX = {project_id: 'project_one', source_id: 'roster', boot: 'a'.repeat(64), machine_id: 'machine_one',
+  revision: 'cfg1_' + 'b'.repeat(64)};
+
+// A scenario: the native host and the producer are scripted; what Python answers, and what it asked of both,
+// is the expected value.
+const SCENARIO = `
+class Scripted:
+    def __init__(self, root):
+        self.root, self.digests = root, {}
+
+    def subst(self, v):
+        if isinstance(v, str):
+            return v.replace("$ROOT", self.root)
+        if isinstance(v, list):
+            return [self.subst(x) for x in v]
+        if isinstance(v, dict):
+            if set(v) == {"$source"}:
+                root, task = v["$source"]
+                source = pa.producer_source(self.subst(root), task)
+                self.digests.setdefault(source["id"], "$source[%d]" % len(self.digests))
+                return source
+            if set(v) == {"$pad"}:
+                n, unit = v["$pad"]
+                return unit * n
+            return {self.subst(k): self.subst(x) for k, x in v.items()}
+        return v
+
+    def normal(self, v):
+        if isinstance(v, str):
+            return self.digests.get(v, v.replace(self.root, "$ROOT"))
+        if isinstance(v, list):
+            return [self.normal(x) for x in v]
+        if isinstance(v, dict):
+            return {self.normal(k): self.normal(x) for k, x in v.items()}
+        return v
+
+def host_reply(case, s, request, target, step):
+    by_kind = case.get("by_kind", {})
+    selector = case.get("selector")
+    defaults = {"project": {"kind": "project", "plan": {"repository": False, "source_ids": ["roster"]}},
+                "source": {"kind": "source", "source": {"id": "roster", "kind": "roster", "label": "Configured", "selector": selector}}}
+    settings = by_kind.get(target["kind"], defaults[target["kind"]]) if target["kind"] in by_kind else defaults[target["kind"]]
+    if step and ("by_kind_" + target["kind"]) in step:
+        settings = step["by_kind_" + target["kind"]]
+    reply = {"kind": "mesh-project-reply", "version": 1, "op": "project_read", "status": "ok", "boot": request["boot"],
+             "machine_id": request["machine_id"], "revision": request["revision"], "project": {"id": request["project_id"]},
+             "observation_settings": settings}
+    if step:
+        if "replace" in step:
+            return s.subst(step["replace"])
+        reply.update(s.subst(step.get("patch", {})))
+        for key in step.get("drop", []):
+            reply.pop(key, None)
+    return s.subst(reply)
+
+async def scenario(case):
+    from aiohttp import web
+    from types import SimpleNamespace
+    root = fresh_root()
+    apply_fs(root, case.get("fs", V.get("fs", [])))
+    s = Scripted(root)
+    for name in ("MESH_PROJECT_ROSTER_CLI", "MESH_PROJECT_ROSTER_PIPELINE_CLI"):
+        os.environ.pop(name, None)
+    os.environ.update(case.get("env", {}))
+    request = {**CTX, **case["query"]}
+    request = {**request, **{k: s.subst(v) for k, v in request.items() if isinstance(v, str)}}
+    host_calls, cli_calls = [], []
+    steps, script = list(case.get("host_seq", [])), [dict(item) for item in case.get("cli", [])]
+
+    async def host(body):
+        assert body["op"] == "project_read" and body["version"] == 1
+        host_calls.append(body["settings"])
+        step = steps.pop(0) if steps else None
+        if case.get("hang"):
+            await asyncio.Future()
+        if step and "http" in step:
+            raise web.HTTPServiceUnavailable(text=step["http"])
+        return host_reply(case, s, request, body["settings"], step)
+
+    async def run(self, executable, args, *, allow_list=False):
+        cli_calls.append({"exe": executable.replace(root, "$ROOT") if executable else executable, "argv": [a.replace(root, "$ROOT") for a in args]})
+        if not script:
+            raise ValueError("script exhausted")
+        item = script.pop(0)
+        if "refuse" in item:
+            raise pa.Refusal(*item["refuse"])
+        return s.subst(item["result"])
+
+    pa.Reader.run = run
+    pa.DEADLINE = case.get("deadline", 30)
+    reader = pa.Reader(host)
+    transport = SimpleNamespace(is_closing=lambda: True) if case.get("closed") else None
+    out = {"reply": None, "http": None}
+    try:
+        out["reply"] = await reader.request(pa.query(request), transport)
+    except web.HTTPException as error:
+        out["http"] = [error.status, error.text]
+    out["reply"] = s.normal(long_strings(out["reply"]))
+    out["host_calls"] = host_calls
+    out["cli_calls"] = cli_calls
+    out["left_over"] = {"host": len(steps), "cli": len(script)}
+    return out
+`;
+
+const ARTIFACT_SCENARIOS = `
+import projectartifacts as pa
+CTX = ${JSON.stringify(CTX)}
+${SCENARIO}
+async def main():
+    return [await scenario(case) for case in V["scenarios"]]
+emit(asyncio.run(main()))
+`;
+
+describe('project artifacts: the reader against scripted hosts and producers', {skip}, () => {
+  const file = path.join(VECTORS, 'artifacts.json');
+  const results = skip ? [] : python(ARTIFACT_SCENARIOS, file);
+  test('scenarios', () => check(file, 'scenarios', results));
+});
+
+const ISSUES = `
+import re
+import projectartifacts as pa
+import projectissues as pi
+CTX = ${JSON.stringify(CTX)}
+${SCENARIO}
+ISO = re.compile(r"^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d{6})?\\+00:00$")
+
+def prepare(case, root):
+    entries = [{"path": "bin/" + name, "kind": "file", "text": "#!/bin/sh\\n", "mode": "755"} for name in case.get("bins", [])]
+    apply_fs(root, case.get("fs", V.get("fs", [])) + entries)
+    os.environ["PATH"] = os.path.join(root, "bin")
+
+def issue_host(case, s, request, target, step, calls):
+    source = (step or {}).get("by_source", case["source"])
+    case = {**case, "by_kind": case.get("by_kind", {"source": {"kind": "source", "source": source}})}
+    if step and "by_source" in step:
+        step = {**step, "by_kind_source": {"kind": "source", "source": step["by_source"]}}
+    return host_reply(case, s, request, target, step)
+
+def scripted_run(s, root, script, cli_calls):
+    async def run(self, executable, args, *, allow_list=False):
+        cli_calls.append({"exe": executable.replace(root, "$ROOT") if executable else executable, "argv": [a.replace(root, "$ROOT") for a in args]})
+        if not script:
+            raise ValueError("script exhausted")
+        item = script.pop(0)
+        if "refuse" in item:
+            raise pa.Refusal(*item["refuse"])
+        return s.subst(item["result"])
+    return run
+
+def iso_normal(value):
+    if isinstance(value, dict):
+        return {k: ("$iso" if k == "observed_at" and isinstance(x, str) and ISO.match(x) else iso_normal(x)) for k, x in value.items()}
+    return value
+
+async def issue_scenario(case):
+    from aiohttp import web
+    from types import SimpleNamespace
+    root = fresh_root()
+    prepare(case, root)
+    s = Scripted(root)
+    request = {**CTX, "source_id": "forge", "page": 1, **case.get("query", {})}
+    request.pop("kind", None)
+    host_calls, cli_calls = [], []
+    steps, script = list(case.get("host_seq", [])), [dict(item) for item in case.get("cli", [])]
+    async def host(body):
+        host_calls.append(body["settings"])
+        step = steps.pop(0) if steps else None
+        if step and "http" in step:
+            raise web.HTTPServiceUnavailable(text=step["http"])
+        return issue_host(case, s, request, body["settings"], step, host_calls)
+    pa.Reader.run = scripted_run(s, root, script, cli_calls)
+    reader = pi.Reader(host)
+    transport = SimpleNamespace(is_closing=lambda: True) if case.get("closed") else None
+    out = {"reply": None, "http": None}
+    try:
+        out["reply"] = await reader.request(pi.query(request), transport)
+    except web.HTTPException as error:
+        out["http"] = [error.status, error.text]
+    out["reply"] = iso_normal(s.normal(long_strings(out["reply"])))
+    out["host_calls"], out["cli_calls"] = host_calls, cli_calls
+    out["left_over"] = {"host": len(steps), "cli": len(script)}
+    return out
+
+async def main():
+    return [await issue_scenario(case) for case in V["scenarios"]]
+emit(asyncio.run(main()))
+`;
+
+describe('project issues: the reader against scripted hosts and providers', {skip}, () => {
+  const file = path.join(VECTORS, 'issues.json');
+  const results = skip ? [] : python(ISSUES, file);
+  test('scenarios', () => check(file, 'scenarios', results));
+});
+
+const ROUTES = `
+import projectartifacts as pa
+import projectissues as pi
+from aiohttp import web, streams
+from aiohttp.test_utils import make_mocked_request
+from unittest import mock
+from types import SimpleNamespace
+CTX = ${JSON.stringify(CTX)}
+${SCENARIO}
+ISO = re.compile(r"^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d{6})?\\+00:00$")
+
+def iso_normal(value):
+    if isinstance(value, dict):
+        return {k: ("$iso" if k == "observed_at" and isinstance(x, str) and ISO.match(x) else iso_normal(x)) for k, x in value.items()}
+    return value
+
+async def route(case):
+    root = fresh_root()
+    entries = [{"path": "bin/" + name, "kind": "file", "text": "#!/bin/sh\\n", "mode": "755"} for name in case.get("bins", [])]
+    apply_fs(root, V["fs"] + entries)
+    s = Scripted(root)
+    issues = case["route"] == "issues"
+    for name in ("MESH_PROJECT_ROSTER_CLI", "MESH_PROJECT_ROSTER_PIPELINE_CLI"):
+        os.environ.pop(name, None)
+    os.environ.update(case.get("env", {}))
+    os.environ["PATH"] = os.path.join(root, "bin")
+    request = {**CTX, **({"page": 1, "source_id": "forge"} if issues else {}), **case.get("query", {})}
+    if issues:
+        request.pop("kind", None)
+    steps, script, cli_calls = list(case.get("host_seq", [])), [dict(item) for item in case.get("cli", [])], []
+    async def host(body):
+        step = steps.pop(0) if steps else None
+        if step and "http" in step:
+            raise web.HTTPServiceUnavailable(text=step["http"])
+        if issues:
+            by = {"source": {"kind": "source", "source": case["source"]}}
+            return host_reply({**case, "by_kind": case.get("by_kind", by)}, s, request, body["settings"], step)
+        return host_reply({**case, "selector": case.get("selector")}, s, request, body["settings"], step)
+    async def run(self, executable, args, *, allow_list=False):
+        if not script:
+            raise ValueError("script exhausted")
+        item = script.pop(0)
+        if "refuse" in item:
+            raise pa.Refusal(*item["refuse"])
+        return s.subst(item["result"])
+    pa.Reader.run = run
+    app = web.Application()
+    module = pi if issues else pa
+    app[pi.KEY if issues else pa.READER] = (pi if issues else pa).Reader(host)
+    data = (expand(case["body"]) if "body" in case else json.dumps(request)).encode()
+    payload = streams.StreamReader(mock.Mock(), 2 ** 16, loop=asyncio.get_running_loop())
+    payload.feed_data(data)
+    payload.feed_eof()
+    transport = mock.Mock()
+    transport.is_closing = lambda: False
+    http = make_mocked_request("POST", "/x", payload=payload, app=app, transport=transport)
+    try:
+        response = await module.handle(http)
+    except web.HTTPException as error:
+        return {"status": error.status, "text": None if error.status == 413 else error.text}
+    body = json.loads(response.body)
+    wire = response.body
+    return {"status": response.status, "content_type": response.content_type, "cache": response.headers.get("Cache-Control"),
+            "body": iso_normal(s.normal(long_strings(body))), "ascii_wire": all(b < 128 for b in wire) if issues and "issue-result-capacity" in wire.decode() else None}
+
+async def main():
+    return [await route(case) for case in V["routes"]]
+emit(asyncio.run(main()))
+`;
+
+describe('project artifacts and issues: the routes', {skip}, () => {
+  const file = path.join(VECTORS, 'routes.json');
+  const results = skip ? [] : python(ROUTES, file);
+  test('routes', () => check(file, 'routes', results));
+});
