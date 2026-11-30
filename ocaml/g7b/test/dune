@@ -4,7 +4,7 @@
 
 (test
  (name test_g7b)
- (modules test_g7b double relaunch_vectors native_vectors session_vectors restore_vectors action_vectors)
+ (modules test_g7b double relaunch_vectors native_vectors session_vectors restore_vectors action_vectors adopt_vectors)
  (libraries mesh_g7b_core mesh_g7b_relaunch mesh_g7b_lifecycle mesh_g7b_restore mesh_g7b_session_actions digestif yojson)
  (deps
   (glob_files vectors/*.json)))
@@ -44,3 +44,29 @@
    "Cannot create values of the private type G7b_relaunch.Target_ready.t"
    negative/native_without_request.ml
    "Some record fields are undefined: request_id")))
+
+; The proofs of G7b_adopt and G7b_rebind (negative/*_adopt.ml and the
+; fixtures named below), as above.
+
+(rule
+ (alias runtest)
+ (deps
+  negative_compile.sh
+  (glob_files negative/*.ml)
+  %{cmi:../lifecycle/g7b_adopt}
+  %{cmi:../restore/g7b_rebind}
+  %{cmi:../lifecycle/g7b_session}
+  %{cmi:../core/g7b_error})
+ (action
+  (run
+   sh
+   negative_compile.sh
+   %{ocamlc}
+   %{cmi:../lifecycle/g7b_adopt}:%{cmi:../restore/g7b_rebind}:%{cmi:../lifecycle/g7b_session}:%{cmi:../core/g7b_error}:%{lib:yojson:yojson.cmi}
+   negative/control_adopt.ml
+   negative/forged_dead.ml
+   "Cannot create values of the private type G7b_adopt.Dead.t"
+   negative/forged_revalidated.ml
+   "Cannot create values of the private type G7b_rebind.Revalidated.t"
+   negative/ownerless_rebind.ml
+   "has type unit but an expression was expected of type E.owner")))
