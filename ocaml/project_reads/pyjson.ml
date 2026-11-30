@@ -1,0 +1,147 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+type json = Yojson.Safe.t
+
+exception Shape
+
+let to_float : json -> float option = function
+  | `Int i -> Some (float_of_int i)
+  | `Intlit s -> float_of_string_opt s
+  | `Float f -> Some f
+  | `Bool b -> Some (if b then 1. else 0.)
+  | _ -> None
+
+let rec equal (a : json) (b : json) =
+  match (a, b) with
+  | `Null, `Null -> true
+  | `String x, `String y -> String.equal x y
+  | (`Int _ | `Intlit _ | `Float _ | `Bool _), (`Int _ | `Intlit _ | `Float _ | `Bool _) -> (
+      match (a, b) with
+      | `Int x, `Int y -> x = y
+      | `Intlit x, `Intlit y -> String.equal x y
+      | _ -> (
+          match (to_float a, to_float b) with
+          | Some x, Some y -> x = y
+          | _ -> false))
+  | `List xs, `List ys -> List.length xs = List.length ys && List.for_all2 equal xs ys
+  | `Assoc xs, `Assoc ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match List.assoc_opt key ys with Some other -> equal value other | None -> false)
+           xs
+  | _ -> false
+
+let is_one v = equal v (`Int 1)
+
+let truthy : json -> bool = function
+  | `Null -> false
+  | `Bool b -> b
+  | `Int i -> i <> 0
+  | `Intlit _ -> true
+  | `Float f -> f <> 0.
+  | `String s -> s <> ""
+  | `List l -> l <> []
+  | `Assoc l -> l <> []
+
+let get v key =
+  match v with `Assoc fields -> List.assoc_opt key fields | _ -> raise Shape
+
+let get_or_null v key = Option.value (get v key) ~default:`Null
+let get_obj_default v key = Option.value (get v key) ~default:(`Assoc [])
+let is_object = function `Assoc _ -> true | _ -> false
+let is_string = function `String _ -> true | _ -> false
+let string_member v key = match get v key with Some (`String s) -> Some s | _ -> None
+
+let iterate : json -> json list = function
+  | `List items -> items
+  | `Assoc [] | `String "" -> []
+  | _ -> raise Shape
+
+let has_key v key = Option.is_some (get v key)
+
+let is_continuation c = Char.code c land 0xC0 = 0x80
+
+let code_points s =
+  let n = ref 0 in
+  String.iter (fun c -> if not (is_continuation c) then incr n) s;
+  !n
+
+let take_code_points n s =
+  let len = String.length s in
+  let rec go i seen =
+    if i >= len then len
+    else if is_continuation s.[i] then go (i + 1) seen
+    else if seen = n then i
+    else go (i + 1) (seen + 1)
+  in
+  if n <= 0 then "" else String.sub s 0 (go 0 0)
+
+let is_ascii_set set ~min ~max s =
+  let n = String.length s in
+  n >= min && n <= max && String.for_all set s
+
+let wire_string s =
+  let b = Buffer.create (String.length s + 2) in
+  Buffer.add_char b '"';
+  String.iter
+    (function
+      | '"' -> Buffer.add_string b "\\\""
+      | '\\' -> Buffer.add_string b "\\\\"
+      | '\b' -> Buffer.add_string b "\\b"
+      | '\012' -> Buffer.add_string b "\\f"
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\r' -> Buffer.add_string b "\\r"
+      | '\t' -> Buffer.add_string b "\\t"
+      | c when Char.code c < 0x20 -> Buffer.add_string b (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char b c)
+    s;
+  Buffer.add_char b '"';
+  Buffer.contents b
+
+let rec wire_into b (v : json) =
+  match v with
+  | `String s -> Buffer.add_string b (wire_string s)
+  | `List items ->
+      Buffer.add_char b '[';
+      List.iteri
+        (fun i item ->
+          if i > 0 then Buffer.add_char b ',';
+          wire_into b item)
+        items;
+      Buffer.add_char b ']'
+  | `Assoc fields ->
+      Buffer.add_char b '{';
+      List.iteri
+        (fun i (key, value) ->
+          if i > 0 then Buffer.add_char b ',';
+          Buffer.add_string b (wire_string key);
+          Buffer.add_char b ':';
+          wire_into b value)
+        fields;
+      Buffer.add_char b '}'
+  | other -> Buffer.add_string b (Yojson.Safe.to_string other)
+
+let wire v =
+  let b = Buffer.create 256 in
+  wire_into b v;
+  Buffer.contents b
+
+type decode_error = Too_large | Invalid
+
+let limits max_bytes =
+  { Mesh_jsonl_value.max_bytes; max_depth = 512; invalid_utf8 = Reject }
+
+let lift = function
+  | Ok v -> Ok v
+  | Error Mesh_jsonl_value.Too_large -> Error Too_large
+  | Error (Too_deep | Invalid _) -> Error Invalid
+
+let decode_unique ~max_bytes text = lift (Mesh_jsonl_value.decode_no_duplicates (limits max_bytes) text)
+let decode ~max_bytes text = lift (Mesh_jsonl_value.decode (limits max_bytes) text)
+let contains_lone_surrogate text = Mesh_jsonl_value.replace_lone_surrogates text <> text

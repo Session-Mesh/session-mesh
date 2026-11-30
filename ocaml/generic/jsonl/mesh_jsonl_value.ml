@@ -157,19 +157,34 @@ let utf8_text limits text =
   | Drop -> Ok (drop_invalid_utf8 text)
   | Reject -> if String.is_valid_utf_8 text then Ok text else Error (Invalid "not UTF-8")
 
-let parse text =
+let rec has_duplicate_keys (json : Yojson.Safe.t) =
+  match json with
+  | `List items -> List.exists has_duplicate_keys items
+  | `Assoc fields ->
+      let seen = Hashtbl.create (List.length fields) in
+      List.exists
+        (fun (key, value) ->
+          Hashtbl.mem seen key || (Hashtbl.add seen key (); has_duplicate_keys value))
+        fields
+  | _ -> false
+
+let parse_with ~unique text =
   match Yojson.Safe.from_string text with
+  | json when unique -> if has_duplicate_keys json then Error (Invalid "a duplicate object key") else Ok json
   | json -> Ok (keep_last_keys json)
   | exception Yojson.Json_error message -> Error (Invalid message)
   | exception (Failure message | Invalid_argument message) -> Error (Invalid message)
   | exception End_of_file -> Error (Invalid "empty")
 
-let decode limits text =
+let decode_with ~unique limits text =
   if String.length text > limits.max_bytes then Error Too_large
   else
     Result.bind (utf8_text limits text) (fun text ->
         Result.bind (scan ~max_depth:limits.max_depth text) (fun unicode_escape ->
-            parse (if unicode_escape then replace_lone_surrogates text else text)))
+            parse_with ~unique (if unicode_escape then replace_lone_surrogates text else text)))
+
+let decode limits text = decode_with ~unique:false limits text
+let decode_no_duplicates limits text = decode_with ~unique:true limits text
 
 let encode ~max_bytes json =
   match Yojson.Safe.to_string json with

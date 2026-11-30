@@ -80,6 +80,12 @@ val decode : limits -> string -> (Yojson.Safe.t, error) result
 (** Length bound, UTF-8 policy, {!prescan}, {!replace_lone_surrogates}, then [Yojson.Safe.from_string],
     then {!keep_last_keys}. Never raises. *)
 
+val decode_no_duplicates : limits -> string -> (Yojson.Safe.t, error) result
+(** As {!decode}, but an object that repeats a key, at any depth, is
+    [Error (Invalid _)] instead of keeping the last value: Python's
+    [json.loads] with an [object_pairs_hook] that raises on a duplicate (the
+    project artifact and issue requests and the producer output). *)
+
 val encode : max_bytes:int -> Yojson.Safe.t -> (string, error) result
 (** Compact text without a newline (JSON strings escape theirs), or
     [Error Too_large], or [Error (Invalid _)] for a value that has no strict
