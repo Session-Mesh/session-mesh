@@ -307,8 +307,8 @@ for (const dirty of [false, true]) nativeTest(`ACK-v2 A→B→A retains the ${di
     }, {name: f.name, created: f.created}), {
       dirty: true, retained: true, reason: 'ineligible',
     }, 'the old dirty actor stays reviewable and fences a new A actor');
-    assert.equal(await f.page.locator('.pane.active .p-input-other-drafts .p-input-other-draft').count(), 1,
-      'same-incarnation old lease remains reachable from pane recovery');
+    assert.equal(await f.page.locator('.pane.active .p-input-review').count(), 0,
+      'the same-incarnation old lease is kept in memory, without a panel');
     await f.select(b.name);
     const fresh = {...f, name: b.name, created: b.created, snapshot: b.snapshot, submissions: b.submissions};
     await record(fresh, 'fresh'); await expectBuffer(fresh, 'fresh'); await waitRetired(fresh);
@@ -410,7 +410,7 @@ nativeTest('ACK-v2 occupied terminal report refuses before H and settles its rec
   });
 });
 
-nativeTest('ACK-v2 reconnects the retained dirty actor in place without replaying input', async () => {
+nativeTest('ACK-v2 resumes the retained dirty actor in place by itself without replaying input', async () => {
   await withNativeEditor(async f => {
     const b = await f.addEditor('native-B');
     const original = f.sockets.find(s => new URL(s.url).pathname === `/ws/${f.name}`)!;
@@ -430,10 +430,7 @@ nativeTest('ACK-v2 reconnects the retained dirty actor in place without replayin
       .findLast(frame => frame.t === 'h' && frame.dirty);
     assert.deepEqual(hold, {t: 'h', slot: actor.slot, generation: actor.generation, dirty: true},
       'the late hold binds the original actor, not the temporary view');
-    const resume = f.page.locator('.pane.active .p-input-other-drafts')
-      .getByRole('button', {name: 'Reconnect input', exact: true});
-    assert.equal(await resume.count(), 1, 'the same-incarnation draft offers safe reconnect');
-    await resume.click();
+    // Once the original socket is closed, the pane resumes the original actor by itself.
     await f.wait('in-place ACK reconnect', () => f.sockets.some(s =>
       s !== opened && s !== original && new URL(s.url).pathname === `/ws/${f.name}`));
     await f.page.waitForFunction(({name, created}) => active.conn?.terminal?.isBound(name, created)
@@ -470,12 +467,12 @@ nativeTest('ACK-v2 reconnect leaves replay-deferred typing on the current socket
         pending: active.inputAck.pendingBytes};
     });
     assert.deepEqual(queued, {retained: true, length: 1, dirty: false, pending: 0});
-    await f.page.locator('.pane.active .p-input-other-drafts')
-      .getByRole('button', {name: 'Reconnect input', exact: true}).click();
+    await f.page.evaluate(() => active.renderRetainedInput());
+    await f.page.waitForTimeout(50);
     assert.deepEqual(await f.page.evaluate(() => {
       const c = (window as any).queuedReconnectConnection;
       return {same: active.conn === c, length: c.queuedHumanInput?.length};
-    }), {same: true, length: 1}, 'reconnect refuses without discarding the deferred key');
+    }), {same: true, length: 1}, 'the automatic resume waits without discarding the deferred key');
     await f.page.evaluate(() => {
       active.conn.replayPending = false;
       active.flushReplayInput(active.conn);

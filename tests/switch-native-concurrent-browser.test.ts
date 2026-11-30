@@ -118,11 +118,10 @@ describe('fenced native switch with desktop and phone', {skip}, () => {
         const input = (active as any).inputAcks.get(`fenced-account\0${created}`)?.input;
         return input && ['review', 'uncertain', 'halted'].includes(input.state);
       }, sent.created, {timeout: 4000});
-      const retained = await phone.evaluate(created => {
-        const input = (active as any).inputAcks.get(`fenced-account\0${created}`)?.input;
-        return input && {bytes: input.pendingBytes, text: input.retainedText};
-      }, sent.created);
-      assert.deepEqual(retained, {bytes: 19, text: 'phone-during-switch'}, 'accepted input remains available for review on its original incarnation');
+      // The fenced copy is dropped by itself: never sent, never shown in a panel.
+      await phone.waitForFunction(created =>
+        !(active as any).inputAcks.get(`fenced-account\0${created}`)?.input.pendingBytes, sent.created, {timeout: 4000});
+      assert.equal(await phone.locator('.pane.active .p-input-review').count(), 0);
       assert.deepEqual(launchesIn(fake.log), launchesBefore, 'target has not launched while carry is held');
       assert.deepEqual(fs.readFileSync(transcript), original);
       assert.equal(fs.existsSync(rolloutIn(target, sid)), false);
@@ -152,111 +151,21 @@ describe('fenced native switch with desktop and phone', {skip}, () => {
       await phone.evaluate(() => active.conn!.ws!.close());
       await phone.waitForFunction(created => (active as any)?.conn?.created === created &&
         active?.conn?.ws?.readyState === WebSocket.OPEN, after.created, {timeout: 15000});
-      const previous = sent.created !== after.created;
-      const line = phone.locator('#line-text');
-      const retainedSelector = '.pane.active .p-input-drafts textarea';
-      const savedSelector = '.pane.active .p-input-other-draft textarea';
-      await phone.waitForFunction(({selector, text, previous}) =>
-        (!previous && (document.querySelector('#line-text') as HTMLTextAreaElement).value === text) ||
-        [...document.querySelectorAll<HTMLTextAreaElement>(selector)].some(field => field.readOnly && field.value === text),
-      {selector: retainedSelector + ', ' + savedSelector, text: 'phone-during-switch', previous});
-      const saved = await phone.evaluate(created =>
-        (active as any).recoveredLineDrafts.get('fenced-account\0' + created) === 'phone-during-switch', sent.created);
-      const editable = !previous && await line.inputValue() === 'phone-during-switch';
-      const draft = editable ? line : saved
-        ? phone.locator('.pane.active .p-input-other-draft').filter({has: phone.getByText('fenced-account', {exact: true})}).locator('textarea')
-        : phone.locator(retainedSelector);
-      if (previous) assert.equal(await line.inputValue(), '', 'the new incarnation editor stays empty');
-      assert.equal(await draft.inputValue(), 'phone-during-switch');
-      assert.equal(await draft.evaluate((field: HTMLTextAreaElement) => field.readOnly), !editable);
-      await phone.evaluate(() => {
-        const pane = active as any;
-        pane.inputAcks.set('another-session\0fixture', {input: {pendingBytes: 6, pendingHumanBytes: 6, retainedText: 'secret', state: 'review'}});
-        pane.renderRetainedInput();
-      });
-      assert.equal(await draft.count(), 1, 'another session is not treated as the current draft');
-      assert.equal(await draft.inputValue(), 'phone-during-switch');
-      assert.equal(await phone.getByText('another-session', {exact: true}).textContent(), 'another-session');
-      await phone.evaluate(() => { const pane = active as any; pane.inputAcks.delete('another-session\0fixture'); pane.renderRetainedInput(); });
-      await desktop.evaluate(() => {
-        const pane = active as any;
-        pane.inputAcks.set(`${pane.conn.name}\0desktop-fixture`, {recoveryBlocked: true, input: {pendingBytes: 13, pendingHumanBytes: 13, retainedText: 'desktop-draft', state: 'review'}});
-        pane.renderRetainedInput();
-      });
-      assert.equal(await desktop.locator('.pane.active .p-input-drafts textarea').inputValue(), 'desktop-draft');
-      assert.equal(await draft.inputValue(), 'phone-during-switch', 'desktop and phone drafts remain independent');
-      await desktop.evaluate(() => {
-        const pane = active as any;
-        const input = {pendingBytes: 8, pendingHumanBytes: 8, retainedText: 'old text', state: 'review', deliveryUncertain: false,
-          incompleteHumanInput: false, discard() { this.pendingBytes = 0; this.pendingHumanBytes = 0; }};
-        pane.inputAcks.set('closed-desktop\0fixture', {input}); pane.renderRetainedInput();
-      });
-      const desktopOther = desktop.locator('.pane.active .p-input-other-draft');
-      assert.equal(await desktopOther.locator('strong').textContent(), 'closed-desktop');
-      await desktopOther.getByRole('button', {name: 'Copy', exact: true}).click();
-      assert.equal(await desktop.evaluate(() => (window as any).__copiedDraft), 'old text');
-      await desktop.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('unavailable'); }; });
-      await desktopOther.getByRole('button', {name: 'Copy', exact: true}).click();
-      assert.deepEqual(await desktopOther.locator('textarea').evaluate((field: HTMLTextAreaElement) =>
-        [document.activeElement === field, field.selectionStart, field.selectionEnd]), [true, 0, 8], 'clipboard refusal selects text for manual copy');
-      await desktopOther.getByRole('button', {name: /Discard/}).click();
-      assert.equal(await desktopOther.count(), 0);
-      assert.equal(await desktop.locator('.pane.active .p-input-drafts textarea').inputValue(), 'desktop-draft');
-      await desktop.evaluate(() => { const pane = active as any; pane.inputAcks.delete(`${pane.conn.name}\0desktop-fixture`); pane.renderRetainedInput(); });
+      assert.equal(await phone.locator('#line-text').inputValue(), '', 'the dropped text is not put into the new incarnation');
+      assert.equal(await phone.locator('.pane.active .p-input-review').count(), 0, 'no retained-input panel');
       assert.deepEqual(await phone.evaluate(() => (window as any).__inputFrames), attempted, 'reconnection does not resend input');
-      await mesh.newShell('other-draft-session');
-      await phone.waitForFunction(() => document.querySelector('#list .loose .item[data-id="other-draft-session"]') !== null);
-      await phone.locator('#btn-menu').click();
-      await phone.locator('#list .loose .item[data-id="other-draft-session"]').click();
-      await phone.waitForFunction(() => (active as any)?.conn?.name === 'other-draft-session' && active?.conn?.ws?.readyState === WebSocket.OPEN);
-      assert.equal(await line.inputValue(), '', 'session A is not inserted into session B');
-      assert.equal(await phone.locator('.pane.active .p-input-drafts textarea').count(), 0, 'session A is not visible in B');
+      // A never-sent copy of a session that is gone is dropped without sending anything.
       await phone.evaluate(() => {
         const pane = active as any;
-        const input = {pendingBytes: 7, pendingHumanBytes: 7, retainedText: 'draft B', state: 'review', deliveryUncertain: false,
-          incompleteHumanInput: false, discard() { this.pendingBytes = 0; this.pendingHumanBytes = 0; }};
-        pane.inputAcks.set(`${pane.conn.name}\0fixture`, {input, recoveryBlocked: true});
+        const input = {pendingBytes: 6, pendingHumanBytes: 6, retainedText: 'secret', state: 'review', deliveryUncertain: false,
+          incompleteHumanInput: false, discard() { this.pendingBytes = 0; this.pendingHumanBytes = 0; return true; }};
+        (window as any).__goneInput = input;
+        pane.inputAcks.set('another-session\0fixture', {input});
         pane.renderRetainedInput();
       });
-      assert.equal(await phone.locator('.pane.active .p-input-drafts textarea').inputValue(), 'draft B');
-      assert.match(await phone.locator('.pane.active .p-input-state').innerText(), /7/);
-      await phone.locator('.pane.active .p-input-discard').click();
-      assert.equal(await phone.locator('.pane.active .p-input-drafts textarea').count(), 0);
-      const closedSessionCards = phone.locator('.pane.active .p-input-other-draft')
-        .filter({has: phone.locator('strong').filter({hasText: /^fenced-account$/})});
-      const other = closedSessionCards.filter({has: phone.locator('textarea')});
-      assert.equal(await other.locator('strong').textContent(), 'fenced-account');
-      assert.equal(await other.locator('textarea').inputValue(), 'phone-during-switch');
-      await other.getByRole('button', {name: 'Copy', exact: true}).click();
-      assert.equal(await phone.evaluate(() => (window as any).__copiedDraft), 'phone-during-switch');
-      assert.deepEqual(await phone.evaluate(() => (window as any).__inputFrames), attempted, 'copy never sends a frame');
-      await phone.locator('#btn-menu').click();
-      await phone.locator('#list .loose .item[data-id="fenced-account"]').click();
-      await phone.waitForFunction(() => (active as any)?.conn?.name === 'fenced-account' && active?.conn?.ws?.readyState === WebSocket.OPEN);
-      assert.equal(await draft.inputValue(), 'phone-during-switch', 'the recovered draft remains in its own session');
-      await phone.locator('#btn-menu').click();
-      await phone.locator('#list .loose .item[data-id="other-draft-session"]').click();
-      await phone.waitForFunction(() => (active as any)?.conn?.name === 'other-draft-session' && active?.conn?.ws?.readyState === WebSocket.OPEN);
-      const stopped = await request(mesh.socketPath, {op: 'kill_if', name: 'fenced-account', created: after.created}) as {ok:boolean};
-      assert.equal(stopped.ok, true);
-      await waitFor('original session gone', 10000, async () => !(await listing()));
-      assert.equal(await other.locator('textarea').inputValue(), 'phone-during-switch', 'closed session input remains copyable');
-      await phone.evaluate(() => {
-        const pane = active as any;
-        const input = {pendingBytes: 7, pendingHumanBytes: 7, retainedText: 'draft B', state: 'review', deliveryUncertain: false,
-          incompleteHumanInput: false, discard() { this.pendingBytes = 0; this.pendingHumanBytes = 0; }};
-        pane.inputAcks.set(`${pane.conn.name}\0fixture`, {input, recoveryBlocked: true}); pane.renderRetainedInput();
-      });
-      await other.getByRole('button', {name: /Discard/}).click();
-      assert.equal(await other.locator('textarea').count(), 0, 'discard removes the retained bytes');
-      if (await closedSessionCards.count()) {
-        const forget = closedSessionCards.getByRole('button', {name: 'Forget obsolete draft record'});
-        phone.once('dialog', dialog => dialog.accept());
-        await forget.click();
-      }
-      assert.equal(await closedSessionCards.count(), 0, 'forget removes only the chosen closed-session record');
-      assert.equal(await phone.locator('.pane.active .p-input-drafts textarea').inputValue(), 'draft B');
-      assert.deepEqual(await phone.evaluate(() => (window as any).__inputFrames), attempted, 'discard never sends a frame');
+      await phone.waitForFunction(() => (window as any).__goneInput.pendingBytes === 0);
+      assert.equal(await phone.locator('.pane.active .p-input-review').count(), 0);
+      assert.deepEqual(await phone.evaluate(() => (window as any).__inputFrames), attempted, 'dropping never sends a frame');
     } finally {
       try {
         fs.writeFileSync(release, 'release');

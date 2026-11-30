@@ -107,7 +107,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     });
   }});
 
-  test('v2 wins, gates I/H before capability, resumes exact binding and requires review for uncertain input', async () => {
+  test('v2 wins, gates I/H before capability, drops unadmitted input and resumes exact binding for its late receipt', async () => {
     const page = await open();
     await page.locator('#list .item[data-id="v2-terminal"]').click();
     await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
@@ -122,12 +122,15 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       f.kind === 'binary' || JSON.parse(f.data as string).t === 'h')), []);
     await page.evaluate(() => window.__v2Sockets.at(-1)!.announce());
     await page.waitForFunction(() => active.inputAck?.binding?.generation === 17);
-    assert.equal(await page.evaluate(() => active.inputAck?.state), 'review');
+    // Unadmitted bytes are dropped by itself once the actor is bound: never sent, no panel.
+    await page.waitForFunction(() => active.inputAck?.state === 'ready' && active.inputAck.pendingBytes === 0);
+    assert.match(await page.locator('#flash').textContent() ?? '', /was not sent/);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f =>
       f.kind === 'control' && JSON.parse(f.data as string).t === 'h').map(f => JSON.parse(f.data as string))),
     [{t: 'h', slot: 4, generation: 17, dirty: false}]);
     assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary')), []);
-    await page.locator('.p-input-retry').click();
+    await page.evaluate(() => active.send('RETAINED-BEFORE-CAP'));
     assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f =>
       f.kind === 'control' && JSON.parse(f.data as string).t === 'h').map(f => JSON.parse(f.data as string))),
     [{t: 'h', slot: 4, generation: 17, dirty: false},
@@ -164,7 +167,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.context().close();
   });
 
-  test('a refused first capability retains the draft without I/H or an automatic new actor', async () => {
+  test('a refused first capability drops the unadmitted copy without I/H and opens one fresh actor', async () => {
     const page = await open();
     await page.locator('#list .item[data-id="v2-terminal"]').click();
     await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
@@ -174,17 +177,19 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
         supported: false, created: Number(new URL(active.conn!.ws.url).searchParams.get('input_ack_created'))});
       window.__v2Sockets.at(-1)!.close();
     });
-    assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 14);
-    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 1);
+    // The refused actor's unadmitted copy is dropped and one fresh v2 actor opens by itself.
+    await page.waitForFunction(() => window.__v2Sockets.length === 2);
+    assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack=2&input_ack_mode=new/);
+    assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 0);
+    assert.match(await page.locator('#flash').textContent() ?? '', /was not sent/);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
+    await page.evaluate(() => window.__v2Sockets.at(-1)!.announce({t: 'input_capability', version: 2,
+      supported: false, created: Number(new URL(active.conn!.ws.url).searchParams.get('input_ack_created'))}));
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 2, 'a second refusal opens no further actor');
     assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary')), []);
     assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f =>
       f.kind === 'control' && JSON.parse(f.data as string).t === 'h')), []);
-    assert.equal(await page.evaluate(() => !active.el.querySelector<HTMLElement>('.p-input-review')?.hidden), true);
-    assert.match(await page.locator('.p-input-state').textContent() ?? '', /not admitted/i);
-    await page.locator('.p-input-discard').click();
-    await page.locator('.p-input-retry').click();
-    await page.waitForFunction(() => window.__v2Sockets.length === 2);
-    assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack=2&input_ack_mode=new/);
     await page.unrouteAll({behavior: 'wait'});
     await page.context().close();
   });
@@ -200,10 +205,12 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
         slot: 4, generation: 17});
       window.__v2Sockets.at(-1)!.close();
     });
+    await page.waitForFunction(() => window.__v2Sockets.length === 2);
+    assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack=2&input_ack_mode=new/,
+      'the fresh actor is v2 again, never v1 or raw');
     assert.equal(await page.evaluate(() => active.inputAck?.binding), null);
-    assert.equal(await page.evaluate(() => active.inputAck?.pendingBytes), 8);
+    assert.equal(await page.evaluate(() => active.inputAck?.pendingBytes), 0);
     assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary')), []);
-    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 1);
     await page.unrouteAll({behavior: 'wait'});
     await page.context().close();
   });
@@ -223,15 +230,17 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       created: Number(new URL(window.__v2Sockets.at(-1)!.url).searchParams.get('input_ack_created')),
       slot: 4, generation: 17, actor_nonce: 'ffffffffffffffffffffffffffffffff',
     }));
-    assert.equal(await page.evaluate(() => active.inputAck?.binding?.actorNonce),
-      '0123456789abcdef0123456789abcdef');
-    assert.ok((await page.evaluate(() => active.inputAck?.pendingBytes))! > 0);
-    assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1);
+    // The old actor is blocked; its uncertain copy is dropped and a fresh actor opens.
+    await page.waitForFunction(() => window.__v2Sockets.length === 3);
+    assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack=2&input_ack_mode=new/);
+    assert.equal(await page.evaluate(() => active.inputAck?.pendingBytes), 0);
+    assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1,
+      'the old input is never replayed');
     await page.unrouteAll({behavior: 'wait'});
     await page.context().close();
   });
 
-  test('refused v2 resume of an ACKed partial draft requires a warning before new input binding', async () => {
+  test('refused v2 resume of an ACKed partial draft opens a fresh input binding only when typing again', async () => {
     const page = await open();
     await page.locator('#list .item[data-id="v2-terminal"]').click();
     await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
@@ -255,16 +264,24 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       JSON.parse(frame.data as string).dirty === false).length);
     const before = await clean();
     assert.equal(await page.evaluate(() => reloadHolds().some(h => h.kind === 'input-draft')), true);
-    let warning = '';
-    page.once('dialog', dialog => { warning = dialog.message(); return dialog.dismiss(); });
-    await page.locator('.p-input-retry').click();
-    assert.match(warning, /already[- ]sent.*unfinished/i);
-    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 2);
+    const dialogs: string[] = [];
+    page.on('dialog', dialog => { dialogs.push(dialog.message()); void dialog.dismiss(); });
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 2, 'a refused resume does not reattach by itself');
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     assert.equal(await page.evaluate(() => active.inputLease.dirty), true);
-    assert.equal(await clean(), before, 'refused resume and dismissed rebind cannot clean the old actor');
-    page.once('dialog', dialog => { warning = dialog.message(); return dialog.accept(); });
-    await page.locator('.p-input-retry').click();
+    assert.equal(await clean(), before, 'a refused resume cannot clean the old actor');
+    // Typing again opens a fresh actor; the key itself is not sent.
+    await page.evaluate(() => active.send('x'));
     await page.waitForFunction(() => window.__v2Sockets.length === 3);
+    assert.deepEqual(dialogs, []);
+    // Against a host that refuses again, repeated keys do not reattach on every key.
+    await page.evaluate(() => window.__v2Sockets.at(-1)!.announce({t: 'input_capability', version: 2,
+      supported: false, created: Number(new URL(window.__v2Sockets.at(-1)!.url).searchParams.get('input_ack_created'))}));
+    await page.waitForFunction(() => active.inputAck?.state === 'halted');
+    for (const key of ['a', 'b', 'c', 'd', 'e']) await page.evaluate(k => active.send(k), key);
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 3, 'typing again is throttled');
     assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack=2&input_ack_mode=new/);
     assert.equal(await clean(), before, 'an explicit fresh actor cannot release the old native lease');
     await page.evaluate(() => window.__v2Sockets.at(-1)!.announce({
@@ -281,7 +298,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.context().close();
   });
 
-  test('a retained actor refused before capability stops reconnecting and keeps uncertain input', async () => {
+  test('a retained actor refused before capability drops its uncertain copy and reattaches once as a new actor', async () => {
     const page = await open();
     await page.locator('#list .item[data-id="v2-terminal"]').click();
     await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
@@ -292,19 +309,15 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.waitForFunction(() => window.__v2Sockets.length === 2);
     assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack_mode=resume/);
     await page.evaluate(() => window.__v2Sockets.at(-1)!.close());
-    await page.waitForFunction(() => !active.el.querySelector<HTMLElement>('.p-input-review')?.hidden);
-    await page.waitForTimeout(2000);
-    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 2, 'no automatic reattachment after refusal');
-    assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 9);
-    assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1,
-      'the uncertain frame was not replayed');
-    assert.equal(await page.locator('.p-input-retry').isVisible(), false);
-    await page.locator('.p-input-discard').click();
-    page.once('dialog', dialog => dialog.accept());
-    await page.locator('.p-input-retry').click();
+    // The refused actor's uncertain copy is dropped; one fresh actor opens, never a resume.
     await page.waitForFunction(() => window.__v2Sockets.length === 3);
     assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack_mode=new/);
-    assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1);
+    await page.waitForTimeout(2000);
+    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 3, 'no further reattachment');
+    assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 0);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
+    assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1,
+      'the uncertain frame was not replayed');
     await page.unrouteAll({behavior: 'wait'});
     await page.context().close();
   });
@@ -334,10 +347,11 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       window.__v2Sockets.at(-1)!.close(); });
     await page.waitForFunction(() => window.__v2Sockets.length === 3);
     await page.waitForTimeout(2500);
-    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 3);
-    assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 9);
+    // After the bounded retry the copy is dropped and one fresh actor opens; nothing is resumed.
+    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 4);
+    assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack_mode=new/);
+    assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 0);
     assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1);
-    assert.equal(await page.locator('.p-input-retry').isVisible(), false);
     await page.unrouteAll({behavior: 'wait'});
     await page.context().close();
   });
@@ -364,9 +378,8 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.equal(await page.evaluate(() => active.inputLease.dirty), true);
     await page.evaluate(() => (active as typeof active & {show(name: string): void}).show('no-ack-terminal'));
     await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN && !active.inputAck);
-    const forget = page.locator('.pane.active .p-input-forget-draft');
-    assert.equal(await forget.isVisible(), false,
-      'a draft belonging to a different session is not a current-session action');
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0,
+      'a draft belonging to a different session is not shown in this session');
     await page.evaluate(() => (active as typeof active & {show(name: string): void}).show('v2-terminal'));
     await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
     // Simulate a replacement of this same session whose host has no ACK.
@@ -379,14 +392,13 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       syncPanesWithListing(true);
     });
     await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN && !active.inputAck);
-    await forget.waitFor({state: 'hidden'});
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mesh-obsolete-input-log') || '[]')
       .some((entry: {name: string}) => entry.name === 'v2-terminal')), true);
     await page.unrouteAll({behavior: 'wait'});
     await page.context().close();
   });
 
-  for (const scenario of ['desktop', 'desktop without ACK', 'phone', 'phone with a second replacement'] as const) test(`retained text from a previous incarnation stays in read-only review without replay (${scenario})`, async () => {
+  for (const scenario of ['desktop', 'desktop without ACK', 'phone', 'phone with a second replacement'] as const) test(`retained text from a previous incarnation is dropped without replay or panel (${scenario})`, async () => {
     const phone = scenario.startsWith('phone');
     const legacy = scenario === 'desktop without ACK';
     const page = await open(phone);
@@ -414,10 +426,10 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       if (noAck) socket.boundAndReplay();
       else socket.announce();
     }, legacy);
-    const review = page.locator('.p-input-drafts textarea[data-previous="true"]');
-    await review.waitFor();
-    assert.equal(await review.inputValue(), 'RECOVER THIS TEXT');
-    assert.equal(await review.evaluate((field: HTMLTextAreaElement) => field.readOnly), true);
+    // The previous incarnation's copy is dropped by itself: never replayed, never imported, no panel.
+    await page.waitForFunction(created =>
+      !active.inputAcks.get(`v2-terminal\0${created}`)?.input.pendingBytes, oldCreated);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     assert.equal(await page.locator('#dlg-compose').isVisible(), false);
     if (phone) {
       assert.equal(await page.locator('#line-text').inputValue(), 'existing draft', 'never overwrite existing text');
@@ -431,7 +443,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       await page.waitForFunction(count => window.__v2Sockets.length > count && active?.conn?.ws?.readyState === WebSocket.OPEN, sockets);
       await page.evaluate(() => window.__v2Sockets.at(-1)!.announce());
       assert.equal(await page.locator('#line-text').inputValue(), '');
-      assert.equal(await review.inputValue(), 'RECOVER THIS TEXT');
+      assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     }
     assert.equal(await page.evaluate(() => window.__v2Frames.filter(frame => frame.kind === 'binary').length), 1,
       'the replacement never replays the previous input');
@@ -462,7 +474,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.context().close();
   });
 
-  test('discarding recovered phone text releases its hold after a storage round trip', async () => {
+  test('recovered phone text of a live session stays in memory, without a panel, after a storage round trip', async () => {
     const page = await open(true);
     await page.locator('#btn-menu').click();
     await page.locator('#list .item[data-id="v2-terminal"]').click();
@@ -488,9 +500,13 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     const originalLease = await page.evaluateHandle(() => active.inputLease);
     const frameCount = await page.evaluate(() => window.__v2Frames.length);
     await page.evaluate(() => active.show('parked-draft-target'));
-    const card = page.locator('.p-input-other-draft').filter({has: page.locator('textarea')});
-    assert.equal(await card.locator('textarea').inputValue(), 'RETAINED PHONE TEXT');
-    await card.getByRole('button', {name: 'Discard input', exact: true}).click();
+    await page.waitForFunction(() => active.conn?.name === 'parked-draft-target');
+    await page.waitForTimeout(100);
+    // The live session's draft stays in memory for its return; no card shows it elsewhere.
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
+    assert.equal(await page.evaluate(() => [...active.recoveredLineDrafts.values()].map(d => d.text).join()),
+      'RETAINED PHONE TEXT');
+    // Leaving the terminal releases the editor draft's reservation, as before.
     assert.equal(await originalLease.evaluate(lease => lease.dirty), false);
     assert.deepEqual(await page.evaluate(start => window.__v2Frames.slice(start)
       .filter(frame => frame.kind === 'control' && new URL(frame.url).pathname.endsWith('/v2-terminal'))
@@ -500,7 +516,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.context().close();
   });
 
-  test('previous-incarnation text remains reviewable when the obsolete-draft log cannot be written', async () => {
+  test('previous-incarnation input is dropped without replay when the obsolete-draft log cannot be written', async () => {
     const page = await open();
     await page.locator('#list .item[data-id="v2-terminal"]').click();
     await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
@@ -525,9 +541,9 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.evaluate(() => refresh());
     await page.waitForFunction(() => window.__v2Sockets.length >= 2 && active?.conn?.ws?.readyState === WebSocket.OPEN);
     await page.evaluate(() => window.__v2Sockets.at(-1)!.announce());
-    const review = page.locator('.p-input-drafts textarea[data-previous="true"]');
-    await review.waitFor();
-    assert.equal(await review.inputValue(), 'KEEP THIS TEXT');
+    await page.waitForFunction(created =>
+      !active.inputAcks.get(`v2-terminal\0${created}`)?.input.pendingBytes, oldCreated);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     assert.equal(await page.locator('#dlg-compose').isVisible(), false);
     assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1);
     await page.unrouteAll({behavior: 'wait'});
@@ -636,21 +652,18 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     });
   }
 
-  test('a missing first capability leaves input unadmitted and requires explicit fresh disposition', async () => {
+  test('a missing first capability never admits input, drops it and opens one fresh actor', async () => {
     const page = await open();
     await page.locator('#list .item[data-id="v2-terminal"]').click();
     await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
     await page.evaluate(() => active.send('WAITING'));
-    await page.waitForFunction(() => active.inputAck?.blocked === true, undefined, {timeout: 8000});
-    assert.equal(await page.evaluate(() => active.inputAck?.pendingBytes), 7);
+    // After the capability timeout the unadmitted copy is dropped and one fresh actor opens.
+    await page.waitForFunction(() => window.__v2Sockets.length === 2, undefined, {timeout: 8000});
+    assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack=2&input_ack_mode=new/);
+    assert.equal(await page.evaluate(() => active.inputAck?.pendingBytes), 0);
     assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f =>
       f.kind === 'binary' || JSON.parse(f.data as string).t === 'h')), []);
-    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 1);
-    assert.match(await page.locator('.p-input-state').textContent() ?? '', /not admitted/i);
-    await page.locator('.p-input-discard').click();
-    await page.locator('.p-input-retry').click();
-    await page.waitForFunction(() => window.__v2Sockets.length === 2);
-    assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack=2&input_ack_mode=new/);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     await page.unrouteAll({behavior: 'wait'});
     await page.context().close();
   });

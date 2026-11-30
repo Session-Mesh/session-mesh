@@ -58,10 +58,10 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       const geometry = () => page.evaluate(() => {
         const {x, y, width, height} = active.el.querySelector('.term')!.getBoundingClientRect();
         return {x, y, width, height, rows: active.term.rows, cols: active.term.cols,
-          reviewHidden: active.el.querySelector<HTMLElement>('.p-input-review')!.hidden};
+          panel: active.el.querySelector('.p-input-review') !== null};
       });
       const baseline = await geometry();
-      assert.equal(baseline.reviewHidden, true);
+      assert.equal(baseline.panel, false, 'no retained-input panel exists');
       const samples = [];
       for (const key of ['x', 'y']) {
         await page.keyboard.press(key);
@@ -81,7 +81,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     } finally { await page.context().close(); }
   });
 
-  test('an attached browser no longer prevents acquisition, fenced bytes await review', async () => {
+  test('an attached browser no longer prevents acquisition, fenced bytes are dropped without a panel', async () => {
     await mesh.newShell('ack-browser');
     const page = await mesh.openPage('ack-browser', VIEWPORT);
     await page.waitForFunction(() => active?.inputAck?.state === 'ready');
@@ -108,20 +108,21 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       return live.some(s => s.name === 'ack-browser' && s.attached === 1);
     });
     assert.deepEqual(await control('switch_input_acquire'), {ok: true});
-    await page.evaluate(() => active.send("printf 'FENCED-should-not-run\\n'\r"));
-    await page.waitForFunction(() => active.inputAck?.state === 'review');
-    const pending = await page.evaluate(() => ({
-      bytes: active.inputAck?.pendingBytes,
-      visible: !active.el.querySelector<HTMLElement>('.p-input-review')?.hidden,
-    }));
-    assert.ok((pending.bytes ?? 0) > 0);
-    assert.equal(pending.visible, true);
+    await page.evaluate(() => active.send("printf 'FENCED-%s\\n' should-not-run\r"));
+    // The host refused the bytes: the copy is dropped by itself, with a passing notice only.
+    await page.waitForFunction(() => active.inputAck?.state === 'ready' && active.inputAck.pendingBytes === 0);
+    assert.match(await page.locator('#flash').textContent() ?? '', /was not sent/);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     assert.deepEqual(await control('switch_input_release'), {ok: true});
-    // Release never submits retained bytes; the person must explicitly retry.
-    assert.equal(await page.evaluate(() => active.inputAck?.state), 'review');
-    await page.locator('.p-input-retry').click();
-    await page.waitForFunction(() => active.inputAck?.pendingBytes === 0);
-    await waitForRow(page, 'FENCED-should-not-run');
+    // Release never submits the dropped bytes; typing again does.
+    await page.evaluate(() => active.send("printf 'TYPED-%s\\n' again\r"));
+    await waitForRow(page, 'TYPED-again');
+    assert.equal(await page.evaluate(() => {
+      const buffer = active.term.buffer.active;
+      for (let y = 0; y < buffer.length; y++)
+        if (buffer.getLine(y)?.translateToString(true) === 'FENCED-should-not-run') return true;
+      return false;
+    }), false, 'the fenced command never ran');
     await page.context().close();
   });
 
@@ -136,6 +137,8 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
         return send.call(this, data);
       };
     });
+    const sockets: string[] = [];
+    page.on('websocket', socket => sockets.push(socket.url()));
     await page.waitForFunction(() => active?.inputAck?.state === 'ready');
     const initial = await page.evaluate(() => ({
       url: active.conn!.ws.url, binding: active.inputAck!.binding,
@@ -161,50 +164,54 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.evaluate(() => active.send('OFFLINE-NO-ADMISSION'));
     assert.equal(await page.evaluate(() => active.inputAck?.pendingBytes), beforeReconnect! + 20,
       'offline input is retained locally for review');
-    assert.equal(await page.locator('.pane.active .p-input-review').isVisible(), true);
-    assert.match(await page.locator('.pane.active .p-input-drafts textarea').inputValue(), /OFFLINE-NO-ADMISSION/);
-    await page.waitForFunction(() => active.conn?.ws?.readyState === 1 &&
-      active.conn.v2AwaitingCapability === false);
-    const recovered = new URL(await page.evaluate(() => active.conn!.ws.url)).searchParams;
-    assert.equal(recovered.get('input_ack'), '2');
-    assert.equal(recovered.get('input_ack_mode'), 'resume');
-    assert.equal(recovered.get('input_ack_nonce'), initial.binding.actorNonce);
-    assert.equal(recovered.get('input_ack_slot'), String(initial.binding.slot));
-    assert.equal(recovered.get('input_ack_generation'), String(initial.binding.generation));
-    assert.equal(await page.evaluate(() => active.inputAck?.state), 'uncertain');
-    assert.ok((await page.evaluate(() => active.inputAck?.pendingBytes))! > 0);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0, 'no retained-input panel');
+    const previous = await page.evaluate(() => {
+      const pane = active as InputPane & {inputAcks: Map<string, {id: string; input: object; lease: object}>};
+      const entry = pane.inputAcks.get(`ack-uncertain\0${pane.conn!.created}`)!;
+      (window as typeof window & {__oldInput?: object}).__oldInput = entry.input;
+      return entry.id;
+    });
+    const dialogs: string[] = [];
+    page.on('dialog', dialog => { dialogs.push(dialog.message()); void dialog.dismiss(); });
+    // The resumed attachment confirms the actor; the copy whose receipt was lost is then
+    // dropped by itself and input continues on a fresh actor, with nothing replayed.
+    await page.waitForFunction(id => {
+      const pane = active as InputPane & {inputAcks: Map<string, {id: string}>};
+      return active.conn?.ws?.readyState === 1 && active.inputAck?.state === 'ready' &&
+        active.inputAck.pendingBytes === 0 && pane.inputAcks.get(`ack-uncertain\0${pane.conn!.created}`)?.id !== id;
+    }, previous);
+    assert.equal(await page.evaluate(() => {
+      const old = (window as typeof window & {__oldInput?: {state: string; pendingBytes: number}}).__oldInput!;
+      return `${old.state}:${old.pendingBytes}`;
+    }), 'halted:0', 'the old actor halts and never sends another frame');
+    assert.deepEqual(dialogs, [], 'nothing asks the person to decide');
+    const resumed = sockets.map(url => new URL(url).searchParams).find(params => params.get('input_ack_mode') === 'resume');
+    assert.ok(resumed, 'the reconnect first resumes the same actor');
+    assert.equal(resumed.get('input_ack_nonce'), initial.binding.actorNonce);
+    assert.equal(resumed.get('input_ack_slot'), String(initial.binding.slot));
+    assert.equal(resumed.get('input_ack_generation'), String(initial.binding.generation));
+    assert.equal(new URL(sockets.at(-1)!).searchParams.get('input_ack_mode'), 'new', 'then a fresh actor takes over');
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0, 'no retained-input panel');
     assert.deepEqual((await page.evaluate(() => window.__ackFrames)).filter(
       text => text.includes('UNCERTAIN-ONCE')), ['echo UNCERTAIN-ONCE\r'],
     'reconnecting must not replay an uncertain input frame');
     assert.equal((await page.evaluate(() => window.__ackFrames)).some(text => text.includes('OFFLINE-NO-ADMISSION')),
       false, 'offline input is not automatically sent on reconnect');
-    await page.locator('.pane.active .p-input-discard').click();
-    assert.equal(await page.evaluate(() => active.inputAck?.state), 'halted');
-    assert.equal(await page.evaluate(() => active.inputLease?.dirty), true,
-      'discarding an uncertain browser copy cannot prove the host has no unfinished human input');
     const rows = await request(mesh.socketPath, {op: 'list_bound'}) as
       {name: string; created: number; creation_receipt: string}[];
     const row = rows.find(s => s.name === 'ack-uncertain');
     assert.ok(row);
+    assert.equal(await page.evaluate(() => active.conn!.created), row.created, 'the same incarnation');
     assert.equal((await request(mesh.socketPath, {op: 'switch_input_acquire',
       name: row.name, created: row.created, creation_receipt: row.creation_receipt,
       fence_id: fence}) as {reason?: string}).reason, 'input_pending',
-    'the native dirty lease must survive a local uncertain discard');
-    const previousId = await page.evaluate(() => active.inputAcks.get(`ack-uncertain\0${active.conn!.created}`)?.id);
-    let warning = '';
-    page.once('dialog', dialog => { warning = dialog.message(); return dialog.accept(); });
-    await page.locator('.p-input-retry').click();
-    assert.match(warning, /already-sent terminal draft is unfinished/);
-    await page.waitForFunction(() => active.conn?.ws?.readyState === 1 &&
-      active.inputAck?.state === 'ready');
-    assert.notEqual(await page.evaluate(() => active.inputAcks.get(`ack-uncertain\0${active.conn!.created}`)?.id),
-      previousId, 'a deliberate reconnect needs a new actor');
+    'the native dirty lease must survive a local uncertain drop');
     await page.evaluate(() => active.send("printf 'AFTER-REVIEW\\n'\r"));
     await waitForRow(page, 'AFTER-REVIEW');
     await page.context().close();
   });
 
-  test('a fenced phone shows its bounded retained-input choice without covering the terminal', async () => {
+  test('a fenced phone drops refused input without a panel above the terminal', async () => {
     await mesh.newShell('ack-phone');
     const page = await mesh.openPage('ack-phone', {width: 390, height: 780}, undefined, undefined,
       {phone: true});
@@ -216,20 +223,17 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     const control = (op: string) => request(mesh.socketPath,
       {op, name: entry.name, created: entry.created, creation_receipt: entry.creation_receipt, fence_id: fence});
     assert.deepEqual(await control('switch_input_acquire'), {ok: true});
+    const before = await page.locator('.pane.active .term').boundingBox();
     await page.evaluate(() => active.send('phone input\r'));
-    await page.waitForFunction(() => active.inputAck?.state === 'review');
-    const [review, terminal] = await Promise.all([
-      page.locator('.p-input-review').boundingBox(),
-      page.locator('.pane.active .term').boundingBox(),
-    ]);
-    assert.ok(review && terminal && review.width <= 390 && review.y + review.height <= terminal.y,
-      `review strip must fit above the terminal: ${JSON.stringify({review, terminal})}`);
-    await page.locator('.p-input-discard').click();
+    await page.waitForFunction(() => active.inputAck?.state === 'ready' && active.inputAck.pendingBytes === 0);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
+    assert.deepEqual(await page.locator('.pane.active .term').boundingBox(), before,
+      'the terminal does not move');
     assert.deepEqual(await control('switch_input_release'), {ok: true});
     await page.context().close();
   });
 
-  test('a reported sequence error requires discard before reconnecting a new attachment', async () => {
+  test('a reported sequence error drops the copy and reconnects a fresh attachment by itself', async () => {
     await mesh.newShell('ack-rejected');
     const page = await mesh.openPage('ack-rejected', VIEWPORT);
     await page.waitForFunction(() => active?.inputAck?.state === 'ready');
@@ -249,21 +253,17 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
         }
         original.call(socket, event);
       };
+      (window as typeof window & {__firstInput?: unknown}).__firstInput = active.inputAck;
       active.send('x');
     });
-    await page.waitForFunction(() => active.inputAck?.state === 'halted');
-    assert.ok((await page.evaluate(() => active.inputAck?.pendingBytes))! > 0);
-    assert.equal(await page.locator('.p-input-retry').isVisible(), false,
-      'a halted attachment with retained input cannot retry it');
-    await page.locator('.p-input-discard').click();
-    assert.equal(await page.locator('.p-input-retry').isVisible(), true,
-      'discard makes explicit reconnection available');
-    let warning = '';
-    page.once('dialog', dialog => { warning = dialog.message(); return dialog.accept(); });
-    await page.locator('.p-input-retry').click();
-    assert.match(warning, /already-sent terminal draft is unfinished/);
+    const dialogs: string[] = [];
+    page.on('dialog', dialog => { dialogs.push(dialog.message()); void dialog.dismiss(); });
+    // The halted actor's copy is dropped and a fresh attachment opens by itself.
     await page.waitForFunction(() => active.conn?.ws?.readyState === 1 &&
-      active.inputAck?.state === 'ready');
+      active.inputAck !== (window as typeof window & {__firstInput?: unknown}).__firstInput &&
+      active.inputAck?.state === 'ready' && active.inputAck.pendingBytes === 0);
+    assert.deepEqual(dialogs, []);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     await settle(page);
     assert.equal(await page.evaluate(() =>
       active.sendRaw(new TextEncoder().encode("\x15printf 'RECONNECTED\\n'\r"), true)), true,
@@ -272,7 +272,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.context().close();
   });
 
-  test('v2 input_rejected closes its own socket and retains uncertain input', async () => {
+  test('v2 input_rejected closes its own socket and drops uncertain input, then reattaches once', async () => {
     await mesh.newShell('ack-input-rejected');
     const page = await mesh.openPage('ack-input-rejected', VIEWPORT);
     const errors: Error[] = [];
@@ -281,6 +281,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.evaluate(() => {
       const socket = active.conn!.ws;
       (window as typeof window & {__rejectedSocket?: WebSocket}).__rejectedSocket = socket;
+      (window as typeof window & {__rejectedInput?: unknown}).__rejectedInput = active.inputAck;
       const original = socket.onmessage!;
       socket.onmessage = event => {
         if (typeof event.data === 'string' && event.data.includes('"t": "input_ack"')) return;
@@ -289,10 +290,18 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       active.send('RETAIN-REJECTED');
       original.call(socket, new MessageEvent('message', {data: JSON.stringify({t: 'input_rejected'})}));
     });
-    await page.waitForFunction(() => active.inputAck?.state === 'uncertain' &&
-      (window as typeof window & {__rejectedSocket?: WebSocket}).__rejectedSocket?.readyState === WebSocket.CLOSED);
-    assert.equal(await page.evaluate(() => active.inputAck?.blocked), true);
-    assert.ok((await page.evaluate(() => active.inputAck?.pendingBytes))! > 0);
+    // The rejected actor is blocked: its copy is dropped, it never sends again, and
+    // one fresh attachment opens for the same incarnation.
+    await page.waitForFunction(() => {
+      const w = window as typeof window & {__rejectedSocket?: WebSocket; __rejectedInput?: unknown};
+      return w.__rejectedSocket?.readyState === WebSocket.CLOSED && active.inputAck !== w.__rejectedInput &&
+        active.inputAck?.state === 'ready' && active.inputAck.pendingBytes === 0 && active.conn?.ws?.readyState === 1;
+    });
+    assert.deepEqual(await page.evaluate(() => {
+      const old = (window as typeof window & {__rejectedInput?: {state: string; blocked: boolean; pendingBytes: number}}).__rejectedInput!;
+      return [old.state, old.blocked, old.pendingBytes];
+    }), ['halted', true, 0]);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     assert.deepEqual(errors, []);
     assert.equal(await page.evaluate(() => new URL(active.conn!.ws.url).searchParams.get('input_ack')), '2');
     await page.context().close();
@@ -322,12 +331,12 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       original.call(socket, new MessageEvent('message', {data: JSON.stringify({t: 'input_rejected'})}));
       pane.oldLease = [...pane.inputAcks.values()][0]!.lease;
     });
-    await page.locator('.p-input-discard').click();
-    await page.waitForFunction(() => active.inputAck?.state === 'halted' &&
-      active.inputAck.pendingBytes === 0 && active.conn?.ws?.readyState === WebSocket.CLOSED);
-    page.once('dialog', dialog => dialog.accept());
-    await page.locator('.p-input-retry').click();
-    await page.waitForFunction(() => active.inputAck?.state === 'ready');
+    // The rejected actor is dropped and replaced without any action.
+    await page.waitForFunction(() => {
+      const pane = active as InputPane & {inputAcks: Map<string, {lease: unknown}>; oldLease?: unknown};
+      return active.inputAck?.state === 'ready' && active.conn?.ws?.readyState === WebSocket.OPEN &&
+        [...pane.inputAcks.values()].every(entry => entry.lease !== pane.oldLease);
+    });
     const controls = await page.evaluate(() => {
       const pane = active as InputPane & {oldLease: {reconnect(): void; release(): void}};
       const sent = (window as typeof window & {__leaseControls: string[]}).__leaseControls;
@@ -358,8 +367,8 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.evaluate(() => (active as InputPane & {show(name: string): void}).show('ack-new-draft'));
     await page.waitForFunction(() => active.inputAck?.state === 'ready' && active.inputAck?.binding &&
       !active.conn?.v2AwaitingCapability && (active as InputPane & {id: string}).id === 'ack-new-draft');
-    assert.equal(await page.locator('.pane.active .p-input-forget-draft').isVisible(), false,
-      'another session’s draft is never offered as a current-session action');
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0,
+      'another session’s draft is never shown in this session');
     await page.evaluate(() => (active as InputPane & {show(name: string): void}).show('ack-old-draft'));
     await page.waitForFunction(() => active.inputAck?.state === 'ready' && active.inputAck?.binding &&
       !active.conn?.v2AwaitingCapability && active.inputLease?.dirty &&
@@ -379,22 +388,16 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.waitForFunction(previous => active.conn?.created !== previous &&
       active.inputAck?.state === 'ready' && active.inputAck?.binding &&
       !active.conn?.v2AwaitingCapability && active.conn?.ws?.readyState === WebSocket.OPEN, old.created);
-    const stale = page.locator('.pane.active .p-input-forget-draft');
-    await stale.waitFor({state: 'hidden'});
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mesh-obsolete-input-log') || '[]')
       .some((entry: {name: string}) => entry.name === 'ack-old-draft')), true);
-    const transientDrafts = await page.evaluate(() => {
-      active.send('CURRENT-DRAFT');
-      return active.el.querySelectorAll('.p-input-drafts textarea').length;
-    });
-    assert.equal(transientDrafts, 0, 'ordinary input in flight does not add a review field beside an obsolete draft');
+    await page.evaluate(() => active.send('CURRENT-DRAFT'));
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     await page.waitForFunction(() => active.inputAck?.pendingBytes === 0 && active.inputLease?.dirty);
     const result = await page.evaluate(() => {
       (window as typeof window & {__leaseControls: string[]}).__leaseControls.length = 0;
       return [...(active as InputPane & {inputAcks: Map<string, {lease: {dirty: boolean}}>}).inputAcks.keys()];
     });
     assert.equal(result.length, 1);
-    assert.equal(await stale.isVisible(), false);
     assert.equal(await page.evaluate(() => (active as InputPane & {inputAcks: Map<string, unknown>}).inputAcks.size), 1);
     assert.equal(await page.evaluate(() => active.inputLease?.dirty), true,
       'an existing current draft still blocks reload');
@@ -403,7 +406,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.context().close();
   });
 
-  for (const phone of [false, true]) test(`closed session's acknowledged draft can be forgotten (${phone ? 'phone' : 'desktop'})`, async () => {
+  for (const phone of [false, true]) test(`closed session's acknowledged draft record is forgotten by itself (${phone ? 'phone' : 'desktop'})`, async () => {
     const suffix = phone ? 'phone' : 'desktop';
     const old = `dirty-old-${suffix}`, current = `dirty-current-${suffix}`;
     await mesh.newShell(old);
@@ -431,22 +434,17 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       await page.waitForFunction(name => (active as any)?.conn?.name === name
         && active.inputAck?.state === 'ready' && active.inputAck.binding
         && !active.conn?.v2AwaitingCapability, current);
+      await page.evaluate(() => { (window as any).__draftControls = []; });
+      assert.equal(await page.evaluate(() => reloadHolds().some(h => h.kind === 'input-draft')), true,
+        'the live session keeps its draft record, in memory only');
+      assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
       assert.deepEqual(await request(mesh.socketPath, {op: 'kill_if', name: old, created: entry.created}), {ok: true});
       await waitFor('old session gone', 10000, async () => !(await request(mesh.socketPath, {op: 'list'}) as {name:string}[]).some(row => row.name === old));
-      const card = page.locator('.pane.active .p-input-other-draft');
-      assert.equal(await card.locator('strong').textContent(), old);
-      assert.equal(await card.locator('textarea').count(), 0, 'acknowledged bytes are not claimed to be recoverable');
-      const forget = card.getByRole('button', {name: /Forget obsolete draft/});
-      assert.equal(await forget.isVisible(), true);
-      assert.equal(await page.evaluate(() => reloadHolds().some(h => h.kind === 'input-draft')), true);
-      await page.evaluate(() => { (window as any).__draftControls = []; });
-      page.once('dialog', dialog => dialog.dismiss());
-      await forget.click();
-      assert.equal(await card.count(), 1, 'cancelling preserves the record');
-      page.once('dialog', dialog => dialog.accept());
-      await forget.click();
-      assert.equal(await card.count(), 0);
-      assert.equal(await page.evaluate(() => reloadHolds().some(h => h.kind === 'input-draft')), false);
+      // The session is gone: its browser record is forgotten by itself, with no card to click.
+      await page.waitForFunction(() => !reloadHolds().some(h => h.kind === 'input-draft'));
+      assert.equal(await page.evaluate(name => [...(active as any).inputAcks.keys()].some((key: string) =>
+        key.startsWith(name + '\0')), old), false);
+      assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
       assert.equal(await page.evaluate(() => reloadHolds().length), 0, 'no other recovery hold remains');
       assert.deepEqual(await page.evaluate(() => (window as any).__draftControls), [], 'forget sends no remote lease release');
     } finally { await page.context().close(); }
@@ -476,8 +474,9 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       };
       active.send('\r');
     });
-    await page.waitForFunction(() => active.inputAck?.state === 'review');
-    await page.locator('.p-input-discard').click();
+    // Refused, never delivered: the copy is dropped by itself; the partial draft keeps its lease.
+    await page.waitForFunction(() => active.inputAck?.state === 'ready' && active.inputAck.pendingBytes === 0);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     assert.equal(await page.evaluate(() => active.inputLease?.dirty), true);
     await page.context().close();
   });
@@ -514,10 +513,11 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       syncPanesWithListing(true);
     }, old);
     await page.waitForFunction(previous => active.conn?.created === previous + 1, old);
-    assert.ok((await page.evaluate(() => active.inputAcks.get(`ack-replace\0${active.conn!.created - 1}`)?.input.pendingBytes))! > 0);
+    // The previous incarnation's copy is dropped by itself, never sent to the new one.
+    await page.waitForFunction(() => !active.inputAcks.get(`ack-replace\0${active.conn!.created - 1}`)?.input.pendingBytes);
     assert.equal((await page.evaluate(() => window.__ackFrames)).filter(x => x === 'OLD-UNACKED').length, 1);
     assert.equal(await page.evaluate(() => active.inputAck?.pendingBytes), 0);
-    assert.match(await page.locator('.p-input-state').textContent() ?? '', /Previous incarnation/);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     assert.equal(await page.evaluate(() => active.inputLease?.dirty), false,
       'the old actor retains its dirty lease independently of the fresh incarnation');
     await page.context().close();
@@ -565,7 +565,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.context().close();
   });
 
-  test('an acknowledged partial draft and post-discard dirty lease block automatic reload and warn on close', async () => {
+  test('an acknowledged partial draft blocks automatic reload and warns on close; a lost receipt keeps its lease', async () => {
     await mesh.newShell('ack-dirty-draft');
     const page = await mesh.openPage('ack-dirty-draft', VIEWPORT);
     await page.waitForFunction(() => active?.inputAck?.state === 'ready');
@@ -590,14 +590,21 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
         if (typeof event.data === 'string' && event.data.includes('"t": "input_ack"')) return;
         original.call(socket, event);
       };
+      const w = window as typeof window & {__droppedInput?: unknown; __droppedLease?: unknown};
+      w.__droppedInput = active.inputAck; w.__droppedLease = active.inputLease;
       active.send('UNCONFIRMED');
       socket.close();
     });
-    await page.waitForFunction(() => active.inputAck?.state === 'uncertain' && active.inputAck.pendingBytes > 0);
-    await page.locator('.pane.active .p-input-discard').click();
-    assert.equal(await page.evaluate(() => active.inputLease?.dirty), true);
-    assert.equal(await page.evaluate(() => reloadHolds().some(h => h.kind === 'input-draft')), true);
-    assert.equal(await page.evaluate(() => safeToReload()), false);
+    // The lost receipt is resolved by itself: the copy is dropped, the old actor halts and
+    // keeps its native lease (never released), and a fresh actor takes over the input.
+    await page.waitForFunction(() => {
+      const w = window as typeof window & {__droppedInput?: {state: string; pendingBytes: number}};
+      return w.__droppedInput?.state === 'halted' && w.__droppedInput.pendingBytes === 0 &&
+        active.inputAck !== w.__droppedInput && active.inputAck?.state === 'ready';
+    });
+    assert.equal(await page.evaluate(() =>
+      (window as typeof window & {__droppedLease?: {dirty: boolean}}).__droppedLease?.dirty), true);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     await page.context().close();
   });
 
@@ -722,5 +729,50 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       async () => (await control('switch_input_acquire') as {ok?: boolean}).ok === true);
     assert.deepEqual(await control('switch_input_release'), {ok: true});
     await page.context().close();
+  });
+
+  // Issue #336: a web server restart between a write and its receipt used to leave a
+  // retained-input panel on the pane until someone clicked it.
+  test('a web server restart before the receipt leaves no panel and sends the input once', async () => {
+    await mesh.newShell('ack-restart');
+    const page = await mesh.openPage('ack-restart', VIEWPORT, () => {
+      window.__ackFrames = [];
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        if (new URL(this.url).searchParams.get('input_ack') === '2' && data instanceof Uint8Array)
+          window.__ackFrames.push(new TextDecoder().decode(data.subarray(4)));
+        return send.call(this, data);
+      };
+    });
+    try {
+      await page.waitForFunction(() => active?.inputAck?.state === 'ready' && active.inputAck.binding &&
+        !active.conn?.v2AwaitingCapability);
+      const dialogs: string[] = [];
+      page.on('dialog', dialog => { dialogs.push(dialog.message()); void dialog.dismiss(); });
+      await page.evaluate(() => {
+        const socket = active.conn!.ws, original = socket.onmessage!;
+        socket.onmessage = event => {
+          if (typeof event.data === 'string' && event.data.includes('"t": "input_ack"')) return;
+          original.call(socket, event);
+        };
+        (window as typeof window & {__lostInput?: unknown}).__lostInput = active.inputAck;
+        active.send("printf 'RESTART-%s\\n' once\r");
+      });
+      await page.waitForFunction(() => active.inputAck?.state === 'sending' && active.inputAck.pendingBytes > 0);
+      await mesh.restartServer();
+      await page.waitForFunction(() => {
+        const lost = (window as typeof window & {__lostInput?: {state: string; pendingBytes: number}}).__lostInput!;
+        return lost.state === 'halted' && lost.pendingBytes === 0 && active.inputAck !== lost &&
+          active.inputAck?.state === 'ready' && active.conn?.ws?.readyState === WebSocket.OPEN;
+      }, undefined, {timeout: 20000});
+      await waitForRow(page, 'RESTART-once');
+      assert.equal(await page.locator('.pane.active .p-input-review').count(), 0, 'no retained-input panel');
+      assert.deepEqual(dialogs, []);
+      assert.equal((await page.evaluate(() => window.__ackFrames)).filter(frame => frame.includes('RESTART-')).length, 1,
+        'the write whose receipt was lost is never sent again');
+      assert.equal(await page.evaluate(() => reloadHolds().some(h => h.kind === 'input-ack')), false);
+      await page.evaluate(() => active.sendRaw(new TextEncoder().encode("\x15printf 'AFTER-%s\\n' restart\r"), true));
+      await waitForRow(page, 'AFTER-restart');
+    } finally { await page.context().close(); }
   });
 });

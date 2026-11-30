@@ -103,8 +103,8 @@ describe('ordinary terminal incarnation recovery without dictation', {skip}, () 
       await page.evaluate(() => active.conn.ws.close());
       await page.waitForFunction(() => (window as unknown as SavedPage).oldConnection.ws.readyState === WebSocket.CLOSED);
       assert.equal(await page.evaluate(() => active.sendRaw(new TextEncoder().encode('disconnected-input'))), true);
-      await page.waitForFunction(() => [...document.querySelectorAll('.p-input-drafts textarea')]
-        .some(field => (field as HTMLTextAreaElement).value.includes('disconnected-input')));
+      await page.waitForFunction(() => [...active.inputAcks.values()].some(entry =>
+        entry.input.retainedText.includes('disconnected-input')));
       await call(`/api/kill/${name}`, {created: original});
       const replacementInput = await create(name, 'new');
       release();
@@ -112,8 +112,10 @@ describe('ordinary terminal incarnation recovery without dictation', {skip}, () 
       await waitForReplacementBinding(page, original);
       await settle(page);
       assert.equal(await page.evaluate(() => active.inputLease !== (window as unknown as SavedPage).oldLease), true);
-      assert.equal(await page.evaluate(() => [...active.inputAcks.values()].some(entry =>
-        entry.input.retainedText.includes('disconnected-input'))), true, 'old input remains available for review');
+      // The old incarnation's unsent copy is dropped by itself, never sent to the replacement.
+      await page.waitForFunction(() => ![...active.inputAcks.values()].some(entry =>
+        entry.input.retainedText.includes('disconnected-input')));
+      assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
       await assertFreshInput(page, replacementInput);
     } finally {release(); await page.context().close();}
   });

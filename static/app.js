@@ -400,6 +400,10 @@ function listedInputVersion(session) {
   if (v2Attempted.has(`${session.id}\0${session.created}`)) return 0;
   return session.pty_capabilities.includes("acknowledged_input_v1") ? 1 : 0;
 }
+// The listing observed live sessions: a missing row then means the session is gone.
+function listingObserved() {
+  return inventoryLoaded && lastListing?.management?.state === "observed" && !Progress.pending(lastListing);
+}
 function listedInputAcknowledgement(session) { return listedInputVersion(session) !== 0; }
 const ackAttempted = new Set();
 const v2Attempted = new Set();
@@ -602,6 +606,10 @@ function logObsoleteInput(name, created) {
   } catch { return false; }
 }
 
+// How long a confirmed attachment may still deliver the receipt of an earlier write.
+const RECEIPT_GRACE_MS = 3000;
+// Typing on a halted actor opens a fresh one at most this often.
+const HALTED_RECONNECT_MS = 5000;
 function canRebindRetainedAck(entry) {
   // A CLOSING socket can still hold the native actor.
   return entry.input.version === 2 && !!entry.input.binding && !entry.input.blocked &&
@@ -614,58 +622,8 @@ class Pane {
     this.el = $("#pane-tpl").content.firstElementChild.cloneNode(true);
     this.inputAcks = new Map();
     this.recoveredLineDrafts = new Map();
-    $(".p-input-retry", this.el).addEventListener("click", () => {
-      if (this.inputAck?.state === "halted" && this.inputAck.pendingBytes === 0) {
-        const c = this.conn;
-        const session = c && find(c.name);
-        if (!c || session?.created !== c.created ||
-            !listedInputAcknowledgement(session)) return;
-        const key = `${c.name}\0${c.created}`;
-        if (this.inputAck.version === 2 && this.inputLease?.dirty &&
-            !confirm(t("conn.inputRebindDraftConfirm"))) return;
-        // A discarded uncertain frame may have reached the native input queue.
-        // Do not send H(false) merely because the local copy was discarded.
-        this.inputAcks.delete(key);
-        this.inputLeases.delete(key);
-        this.attach(c.name);
-        flash(t("conn.inputNewAttachment"));
-      } else if (this.inputAck?.canRetry) {
-        const hold = this.inputAck.version === 2 && this.inputAck.binding &&
-          !this.conn?.v2AwaitingCapability && this.inputAck.pendingHumanBytes > 0 &&
-          !this.inputLease?.dirty;
-        if (hold) this.inputLease?.hold();
-        const retried = this.inputAck.retry();
-        if (!retried && hold) this.inputLease?.release();
-        if (retried) this.renderRetainedInput();
-      }
-    });
-    $(".p-input-discard", this.el).addEventListener("click", () => {
-      for (const [, entry] of this.activeSessionInputs()) {
-        if (entry.input.pendingBytes) {
-          const uncertain = entry.input.deliveryUncertain;
-          entry.input.discard();
-          if (!uncertain && !entry.input.incompleteHumanInput) entry.lease?.release();
-        }
-      }
-      this.renderRetainedInput();
-    });
-    const forgetDraft = document.createElement("button");
-    forgetDraft.type = "button";
-    forgetDraft.className = "p-input-forget-draft";
-    $(".p-input-review", this.el).append(forgetDraft);
-    const otherDrafts = document.createElement("div");
-    otherDrafts.className = "p-input-other-drafts";
-    $(".p-input-review", this.el).append(otherDrafts);
-    forgetDraft.addEventListener("click", () => {
-      const obsolete = this.obsoleteDirtyInput();
-      if (!obsolete || !confirm(t("conn.inputForgetOldDraftConfirm"))) return;
-      // This forgets only the browser's stale record; it cannot release or
-      // complete the old actor's native lease or the terminal's draft.
-      this.inputAcks.delete(obsolete.key);
-      this.inputLeases.delete(obsolete.key);
-      this.renderRetainedInput();
-      renderReloadStatus();
-    });
+    this.autoReconnectInputs = new WeakSet();
+    this.unresolvedSince = new WeakMap();
     this.defaultEmptyHtml = $(".empty", this.el).innerHTML;
     this.termEl = $(".term", this.el);
     $(".demo-offer button", this.el).addEventListener("click", () => {
@@ -1126,7 +1084,11 @@ class Pane {
         return false;
       }
       if (this.inputAck.state === "halted" || this.inputAck.blocked) {
-        flash(t("conn.inputUnavailable"));
+        // A halted v2 actor never sends again. Typing opens a fresh one (a refused resume
+        // can bind anew); this key is not sent. A v1 host that refused ACK would refuse again.
+        flash(t(this.inputAck.version === 2 && !MeshPaneActions.terminalReportsOnly(bytes) &&
+          this.requestHaltedReconnect()
+          ? "conn.inputNotSent" : "conn.inputUnavailable"));
         return false;
       }
       const retainedBytes = [...this.inputAcks.values()]
@@ -1146,200 +1108,146 @@ class Pane {
       return retained;
   }
 
+  // Retained input settles by itself; no panel asks the person to retry or discard it.
+  // Nothing is sent again: a copy whose delivery is unknown is dropped (its actor then
+  // halts and never sends another frame), unsent text goes back to the editor of the
+  // same incarnation or is dropped, and input continues on a fresh attachment.
   renderRetainedInput() {
-    const container = $(".p-input-review", this.el);
     let stale = this.obsoleteDirtyInput();
     while (stale && logObsoleteInput(this.conn.name, stale.key.split("\0")[1])) {
       this.inputAcks.delete(stale.key);
       this.inputLeases.delete(stale.key);
       stale = this.obsoleteDirtyInput();
     }
-    const entries = this.activeSessionInputs().map(([, entry]) => entry).filter((entry) => entry.input.pendingBytes);
-    const pending = entries.reduce((total, entry) => total + entry.input.pendingBytes, 0);
-    const current = this.inputAck;
-    const obsolete = this.obsoleteDirtyInput();
-    const viewName = `${this.conn?.name ?? ""}\0`, viewActor = `${this.conn?.name}\0${this.conn?.created}\0`;
-    const other = [...this.inputAcks].filter(([key, entry]) => {
-      const foreign = !key.startsWith(viewName), pending = entry.input.pendingBytes;
-      if (key.split("\0").length === 2) return foreign && (pending || entry.lease?.dirty);
-      // Do not resize another terminal during a normal late ACK. Once the
-      // retained route is gone, outstanding input needs an explicit decision.
-      if (entry.input.retainedConnection) return false;
-      return foreign ? pending > 0 : key.startsWith(viewActor) && entry.lease?.dirty && !pending;
-    });
-    const saved = [...(this.recoveredLineDrafts || [])];
-    const composeDraft = this.recoveredComposeDraft;
-    const savedCompose = composeDraft && !this.recoveredComposeOwner &&
-      (composeDraft.name !== this.conn?.name || composeDraft.created !== this.conn?.created) ? composeDraft : null;
-    const forgetDraft = $(".p-input-forget-draft", container);
-    forgetDraft.textContent = t("conn.inputForgetOldDraft");
-    forgetDraft.hidden = !obsolete;
-    // Routine ACKs must not move the terminal under the cursor or a finger.
-    // Retained input needing review, including from an old attachment, still needs a choice.
-    const reviewPending = entries.some(({ input }) => input !== current || input.state !== "sending");
-    container.hidden = !reviewPending && current?.state !== "halted" && !obsolete && !other.length && !saved.length && !savedCompose;
     if (touch && this.conn && this.recoveredLineDrafts?.has(`${this.conn.name}\0${this.conn.created}`))
       setTimeout(() => restoreSavedLine(this), 0);
-    if (!this.restoreOldInputScheduled && current?.editableRetainedText) {
-      this.restoreOldInputScheduled = true;
-      setTimeout(() => { this.restoreOldInputScheduled = false; restoreOldInputToEditor(this); }, 0);
-    }
-    const otherContainer = $(".p-input-other-drafts", container);
-    const otherState = JSON.stringify([other.map(([key, entry]) =>
-      [key, entry.input.pendingBytes, entry.input.pendingHumanBytes, entry.input.deliveryUncertain, entry.input.retainedText, !!entry.lease?.dirty]),
-      saved.map(([key, draft]) => [key, draft.text])]);
-    if (this.otherDraftsState !== otherState || this.otherDraftsCompose !== savedCompose || !this.otherDraftsEntries ||
-        other.some(([key, entry], i) => this.otherDraftsEntries[i]?.[0] !== key || this.otherDraftsEntries[i]?.[1] !== entry)) {
-      this.otherDraftsState = otherState;
-      this.otherDraftsEntries = other;
-      this.otherDraftsCompose = savedCompose;
-      otherContainer.replaceChildren();
-      for (const [key, entry] of other) {
-        const card = document.createElement("section");
-        card.className = "p-input-other-draft";
-        const heading = document.createElement("strong");
-        heading.textContent = key.split("\0", 1)[0];
-        const summary = document.createElement("span");
-        summary.textContent = entry.input.pendingBytes
-          ? t("conn.inputRetained", { count: entry.input.pendingBytes,
-            state: t(entry.input.deliveryUncertain ? "conn.inputUncertain" : "conn.inputReview") })
-          : t("conn.inputObsoleteDraft");
-        card.append(heading, summary);
-        if (entry.input.pendingHumanBytes) {
-          const label = document.createElement("label");
-          label.textContent = t("conn.inputCopyDraft");
-          const text = document.createElement("textarea");
-          text.readOnly = true; text.spellcheck = false; text.value = entry.input.retainedText;
-          label.append(text); card.append(label);
-          const copy = document.createElement("button");
-          copy.type = "button"; copy.className = "btn ghost sm"; copy.textContent = t("common.copy");
-          copy.addEventListener("click", async () => {
-            if (this.inputAcks.get(key) !== entry) return;
-            try { await navigator.clipboard.writeText(text.value); flash(t("clipboard.copied")); }
-            catch { text.focus(); text.select(); flash(t("clipboard.copyDenied")); }
-          });
-          card.append(copy);
+    this.scheduleRetainedInputResolution();
+  }
+
+  // Deferred: rendering runs from the input actor's own state callback and inside attach().
+  scheduleRetainedInputResolution() {
+    if (this.retainedResolutionScheduled) return;
+    this.retainedResolutionScheduled = true;
+    setTimeout(() => { this.retainedResolutionScheduled = false; this.resolveRetainedInput(); }, 0);
+  }
+
+  // Drop one actor's retained copy, as the former Discard action did. After an
+  // uncertain delivery the native lease is kept: the host may hold unfinished input.
+  dropRetainedInput(entry) {
+    const uncertain = entry.input.deliveryUncertain;
+    if (!entry.input.discard()) return false;
+    if (!uncertain && !entry.input.incompleteHumanInput) entry.lease?.release();
+    return true;
+  }
+
+  // True once this copy has waited RECEIPT_GRACE_MS; re-checks itself until then.
+  waitedForReceipt(input) {
+    const since = this.unresolvedSince.get(input), now = Date.now();
+    if (since === undefined) this.unresolvedSince.set(input, now);
+    const left = since === undefined ? RECEIPT_GRACE_MS : since + RECEIPT_GRACE_MS - now;
+    if (left <= 0) return true;
+    setTimeout(() => this.scheduleRetainedInputResolution(), left + 1);
+    return false;
+  }
+
+  resolveRetainedInput() {
+    const c = this.conn;
+    let unsent = false, changed = false;
+    // A session or incarnation is gone only when an observed listing says so.
+    const gone = (name, created) => {
+      if (!listingObserved()) return false;
+      const session = find(name);
+      return !session || String(session.created) !== String(created);
+    };
+    for (const [key, entry] of [...this.inputAcks]) {
+      if (this.inputAcks.get(key) !== entry) continue;
+      const input = entry.input, current = !!c && input === this.inputAck &&
+        key === `${c.name}\0${c.created}`;
+      const [name, created, ...actor] = key.split("\0");
+      // A detached socket can still deliver this actor's late ACK.
+      if (input.retainedConnection || !input.pendingBytes || input.state === "sending")
+        this.unresolvedSince.delete(input);
+      if (input.retainedConnection) continue;
+      if (!input.pendingBytes) {
+        // An earlier actor of this incarnation holding an unfinished draft resumes in place
+        // once its own socket is closed: nothing is replayed, the draft stays where it is.
+        if (c && !current && entry.lease?.dirty && key.startsWith(`${c.name}\0${c.created}\0`) &&
+            canRebindRetainedAck(entry) && this.reconnectRetainedInput(key, entry)) return;
+        // The browser record of an unfinished draft in a session or incarnation that is
+        // gone: forget the record only; the native lease expires by itself.
+        if (!current && !actor.length && entry.lease?.dirty && gone(name, created)) {
+          this.inputAcks.delete(key); this.inputLeases.delete(key); changed = true;
         }
-        if (entry.input.pendingBytes) {
-          const discard = document.createElement("button");
-          discard.type = "button"; discard.className = "btn ghost sm";
-          discard.textContent = t(entry.input.deliveryUncertain ? "conn.inputDiscardUnknown" : "conn.inputDiscard");
-          discard.addEventListener("click", () => {
-            if (this.inputAcks.get(key) !== entry || !entry.input.pendingBytes) return;
-            const uncertain = entry.input.deliveryUncertain;
-            entry.input.discard();
-            if (!uncertain && !entry.input.incompleteHumanInput) entry.lease?.release();
-            this.renderRetainedInput();
-            renderReloadStatus();
-          });
-          card.append(discard);
+        continue;
+      }
+      if (input.state === "sending") continue;
+      if (current && !input.blocked && input.state !== "halted" && !c.ended && !gone(name, created)) {
+        if (!input.attached) {
+          // The socket is down and will reconnect: the resumed actor decides.
+          if (!c.terminal?.isOpen()) { this.unresolvedSince.delete(input); continue; }
+          // An open socket that has not confirmed this actor gets the same grace.
+          if (!this.waitedForReceipt(input)) continue;
+        } else if (input.deliveryUncertain) {
+          // A resumed actor can still receive the receipt of its earlier write.
+          if (!this.waitedForReceipt(input)) continue;
+        } else if (input.editableRetainedText) {
+          // Never sent: move it back into the editor of this same actor.
+          if (active !== this) continue;
+          restoreOldInputToEditor(this);
+          if (!input.pendingBytes) { changed = true; continue; }
         }
-        if (entry.lease?.dirty && !entry.input.pendingBytes) {
-          const sameIncarnation = key.startsWith(`${this.conn?.name}\0${this.conn?.created}\0`);
-          const action = document.createElement("button");
-          action.type = "button"; action.className = "btn ghost sm";
-          action.textContent = t(sameIncarnation ? "conn.inputReconnect" : "conn.inputForgetOldDraft");
-          action.addEventListener("click", () => {
-            if (this.inputAcks.get(key) !== entry || entry.input.pendingBytes || !entry.lease?.dirty) return;
-            if (sameIncarnation) {
-              if (!this.reconnectRetainedInput(key, entry)) flash(t("conn.inputUnavailable"));
-              return;
-            }
-            if (!confirm(t("conn.inputForgetOldDraftConfirm"))) return;
-            this.inputAcks.delete(key);
-            this.inputLeases.delete(key);
-            this.renderRetainedInput();
-            renderReloadStatus();
-          });
-          card.append(action);
-        }
-        otherContainer.append(card);
+      } else if (!current && !input.deliveryUncertain && !gone(name, created)) {
+        // Never sent, for a session that is still there: kept until the pane returns to it.
+        continue;
       }
-      const reviewDrafts = saved.map(([key, draft]) => ({
-        name: draft.name, value: draft.text,
-        matches: () => this.recoveredLineDrafts.get(key) === draft,
-        discard: () => { releaseDiscardedEditorDraft(draft); this.recoveredLineDrafts.delete(key); },
-      }));
-      if (savedCompose) reviewDrafts.push({
-        name: savedCompose.name, value: savedCompose.text,
-        matches: () => this.recoveredComposeDraft === savedCompose && !this.recoveredComposeOwner,
-        discard: () => {
-          releaseDiscardedEditorDraft({pane: this, ...savedCompose});
-          this.recoveredComposeDraft = null;
-        },
-      });
-      for (const {name, value, matches, discard: removeDraft} of reviewDrafts) {
-        const card = document.createElement("section"); card.className = "p-input-other-draft";
-        const heading = document.createElement("strong"); heading.textContent = name;
-        const label = document.createElement("label"); label.textContent = t("conn.inputCopyDraft");
-        const field = document.createElement("textarea"); field.readOnly = true; field.value = value;
-        label.append(field); card.append(heading, label);
-        const copy = document.createElement("button"); copy.type = "button"; copy.className = "btn ghost sm";
-        copy.textContent = t("common.copy");
-        copy.addEventListener("click", async () => {
-          if (!matches()) return;
-          try { await navigator.clipboard.writeText(value); flash(t("clipboard.copied")); }
-          catch { field.focus(); field.select(); flash(t("clipboard.copyDenied")); }
-        });
-        const discard = document.createElement("button"); discard.type = "button"; discard.className = "btn ghost sm";
-        discard.textContent = t("conn.inputDiscard");
-        discard.addEventListener("click", () => {
-          if (!matches()) return;
-          removeDraft(); this.renderRetainedInput(); renderReloadStatus();
-        });
-        card.append(copy, discard); otherContainer.append(card);
-      }
+      // Drop the copy. Uncertain input is never sent again; its actor halts.
+      this.unresolvedSince.delete(input);
+      const uncertain = input.deliveryUncertain;
+      if (current) this.autoReconnectInputs.add(input);
+      if (this.dropRetainedInput(entry)) { changed = true; if (!uncertain) unsent = true; }
     }
-    const drafts = $(".p-input-drafts", container);
-    const texts = [];
-    if (!container.hidden && this.conn?.name) {
-      for (const [key, entry] of this.activeSessionInputs()) {
-        if (!entry.input.pendingHumanBytes) continue;
-        // In-flight input does not need review. Showing it while another draft
-        // keeps this panel open makes the terminal resize on every ACK.
-        if (entry.input === current && entry.input.state === "sending") continue;
-        texts.push({ text: entry.input.retainedText, previous:
-          !key.startsWith(`${this.conn.name}\0${this.conn.created}\0`) &&
-          key !== `${this.conn.name}\0${this.conn.created}` });
-      }
+    // Editor drafts kept for a session or incarnation that is gone have nowhere to return.
+    for (const [key, draft] of [...(this.recoveredLineDrafts || [])]) {
+      if (!gone(draft.name, draft.created)) continue;
+      releaseDiscardedEditorDraft(draft); this.recoveredLineDrafts.delete(key); changed = unsent = true;
     }
-    const existing = [...drafts.querySelectorAll("textarea")];
-    if (drafts.dataset.session !== (this.conn?.name ?? "") || existing.length !== texts.length ||
-        existing.some((field, i) => field.value !== texts[i].text || field.dataset.previous !== String(texts[i].previous))) {
-      drafts.replaceChildren();
-      drafts.dataset.session = this.conn?.name ?? "";
-      for (const {text, previous} of texts) {
-        const label = document.createElement("label");
-        label.textContent = t(previous ? "conn.inputCopyPreviousDraft" : "conn.inputCopyDraft");
-        const textarea = document.createElement("textarea");
-        textarea.dataset.previous = String(previous);
-        textarea.readOnly = true;
-        textarea.spellcheck = false;
-        textarea.value = text;
-        label.append(textarea);
-        drafts.append(label);
-      }
+    const compose = this.recoveredComposeDraft;
+    if (compose && !this.recoveredComposeOwner && gone(compose.name, compose.created)) {
+      releaseDiscardedEditorDraft({pane: this, ...compose});
+      this.recoveredComposeDraft = null; changed = unsent = true;
     }
-    if (container.hidden) return;
-    $(".p-input-discard", container).textContent = t(entries.some((entry) =>
-      entry.input.state === "uncertain") ? "conn.inputDiscardUnknown" : "conn.inputDiscard");
-    $(".p-input-discard", container).hidden = !pending;
-    const retry = $(".p-input-retry", container);
-    retry.textContent = t(current?.state === "halted" ? "conn.inputReconnect" : "conn.inputRetry");
-    retry.hidden = !current ||
-      (current.version === 2 && current.blocked && current.state !== "halted") ||
-      (current.state === "halted" ? current.pendingBytes !== 0 : !current.canRetry) ||
-      (!this.conn?.terminal?.isOpen() && !(current.version === 2 && current.state === "halted"));
-    const state = entries.some((entry) => entry.input !== current)
-      ? t("conn.inputStale")
-      : obsolete ? t("conn.inputObsoleteDraft")
-      : t(current?.version === 2 && !current.binding
-        ? (current.blocked ? "conn.inputV2Unconfirmed" : "conn.inputV2Awaiting")
-        : current?.state === "uncertain" ? "conn.inputUncertain"
-        : current?.state === "sending" ? "conn.inputSending"
-          : current?.state === "halted" ? "conn.inputHalted" : "conn.inputReview");
-    $(".p-input-state", container).textContent = pending
-      ? t("conn.inputRetained", { count: pending, state }) : state;
+    if (unsent) flash(t("conn.inputNotSent"), 4000);
+    if (c && this.inputAck?.state === "halted" && !this.inputAck.pendingBytes &&
+        this.autoReconnectInputs.has(this.inputAck)) {
+      this.autoReconnectInputs.delete(this.inputAck);
+      this.requestHaltedReconnect();
+    }
+    if (changed) renderReloadStatus();
+  }
+
+  // Typing on a halted actor asks for a fresh one, at most every few seconds, and later:
+  // this may run from inside the replay flush.
+  requestHaltedReconnect() {
+    const now = Date.now();
+    if (this.haltedReconnectAt && now - this.haltedReconnectAt < HALTED_RECONNECT_MS) return false;
+    this.haltedReconnectAt = now;
+    setTimeout(() => this.reconnectHaltedInput(), 0);
+    return true;
+  }
+
+  // Open a fresh input actor for the same incarnation. Nothing retained is carried over.
+  reconnectHaltedInput() {
+    const c = this.conn, session = c && find(c.name);
+    if (!localMeshEffectsAllowed() || !c || c.closed || c.ended ||
+        this.inputAck?.state !== "halted" || this.inputAck.pendingBytes ||
+        session?.created !== c.created || !listedInputAcknowledgement(session)) return false;
+    const key = `${c.name}\0${c.created}`;
+    // A dropped uncertain frame may have reached the native input queue.
+    // Do not send H(false) merely because the local copy was dropped.
+    this.inputAcks.delete(key);
+    this.inputLeases.delete(key);
+    this.attach(c.name);
+    return true;
   }
 
   activeSessionInputs() {
@@ -1376,7 +1284,7 @@ class Pane {
     current.lease.retire();
     this.inputAcks.delete(key); this.inputLeases.delete(key);
     this.inputAcks.set(currentKey, entry); this.inputLeases.set(currentKey, entry.lease);
-    this.attach(c.name, {focusTerminal: true});
+    this.attach(c.name, {focusTerminal: active === this});
     return true;
   }
 
@@ -6234,6 +6142,8 @@ function consumeOpens() {
 // The panes after a listing: an adopted session followed, an ended terminal attached again, headers redrawn.
 function syncPanesWithListing(observedInventory) {
   for (const p of panes) {
+    // Retained input of a session or incarnation that is gone settles from the listing.
+    if (observedInventory && p.inputAcks?.size) p.scheduleRetainedInputResolution();
     if (p.back && data.moved?.[p.back]) p.back = data.moved[p.back];   // adopted: back to its new id
     if (!p.id || isAdjacentPane(p.id)) { p.header(); continue; }
     const moved = data.moved?.[p.id];

@@ -250,7 +250,7 @@ async def test_unannounced_ack_never_sends_legacy_input_or_claims_a_lease(
             await tab.evaluate("""value => {
               data.mesh.find(session => session.id === 'no-ack').pty_capabilities = value;
             }""", capabilities)
-            await tab.locator(".pane.active .p-input-retry").click()
+            await tab.evaluate("active.reconnectHaltedInput()")
             assert "input_ack=1" in await tab.evaluate("active.conn.ws.url")
             assert len(fake.attachments) == 1
     finally:
