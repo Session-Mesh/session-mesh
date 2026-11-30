@@ -1,0 +1,4061 @@
+{
+ "queries": [
+  {
+   "kind": "artifacts",
+   "name": "list ok",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "read ok",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-read\",\"ref\":\"abc_-123\"}",
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "read with cursor and mission",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-read\",\"ref\":\"r\",\"cursor\":\"c\",\"roadmap_task_id\":\"VA\"}",
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "read without ref",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-read\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "list with ref",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"ref\":\"r\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "empty object",
+   "body": "{}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "not an object",
+   "body": "[]",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "null",
+   "body": "null",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "extra field root",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"root\":\"/etc\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "extra field task",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"task\":\"foreign\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "extra field scope",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"scope\":\"project\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "extra field executable",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"executable\":\"/bin/sh\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "mission with dots",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"roadmap_task_id\":\"../VA\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "mission null",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"roadmap_task_id\":null}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "mission 81 chars",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"roadmap_task_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "mission 80 chars",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"roadmap_task_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "ref 4096",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-read\",\"ref\":\"@@pad(4096,x)@@\"}",
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "ref 4097",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-read\",\"ref\":\"@@pad(4097,x)@@\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "cursor 8192",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"cursor\":\"@@pad(8192,x)@@\"}",
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "cursor 8193",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"cursor\":\"@@pad(8193,x)@@\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "cursor null",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"cursor\":null}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "cursor empty",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"cursor\":\"\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "cursor with dot",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"cursor\":\"a.b\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "kind other",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-write\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "kind missing",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "boot short",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "boot upper",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "boot missing",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "revision without prefix",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "revision wrong prefix",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg2_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "project id slash",
+   "body": "{\"project_id\":\"a/b\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "machine id empty",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "source id number",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":7,\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "source id 81",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "source id newline",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"abc\\n\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "duplicate kind",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "duplicate nested ignored by shape",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"roadmap_task_id\":\"a\",\"roadmap_task_id\":\"b\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "whitespace around",
+   "body": "  \n{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}\t ",
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "empty body",
+   "body": "",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "truncated",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "comment",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\" /* c */}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "invalid utf8 byte escaped",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"ros\\ud800ter\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "artifacts",
+   "name": "nan value",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"artifact-list\",\"x\":NaN}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "page 1",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":1}",
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "page 20",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":20}",
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "page 0",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":0}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "page 21",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":21}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "page true",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":true}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "page 1.0",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":1.0}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "page string",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":\"1\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "page null",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":null}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "page missing",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "extra url",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":1,\"url\":\"https://evil.test\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "extra kind",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":1,\"kind\":\"artifact-list\"}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "boot old",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"old\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":1}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "revision old",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"old\",\"page\":1}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "source id traversal",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"../../other\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":1}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "duplicate page",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":1,\"page\":2}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "big page",
+   "body": "{\"project_id\":\"project_one\",\"source_id\":\"roster\",\"boot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"machine_id\":\"machine_one\",\"revision\":\"cfg1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"page\":100000000000000000000}",
+   "expect": {
+    "valid": false
+   }
+  },
+  {
+   "kind": "issues",
+   "name": "not an object",
+   "body": "3",
+   "expect": {
+    "valid": false
+   }
+  }
+ ],
+ "digests": [
+  {
+   "root": "/a/b",
+   "task": "t",
+   "expect": "f02726bf829d8720b25fd2c42442342232ac6bb60abd863b191c9f45a72f5e42"
+  },
+  {
+   "root": "/a/b",
+   "task": null,
+   "expect": "fda248338f19d326210eca407bc9e86cfe0510cb0e611ddd38e9bda18a2f00fd"
+  },
+  {
+   "root": "/",
+   "task": "x",
+   "expect": "69e87babdf44d4fe7e07ccd293fda8fb5648297b7afafdaada719bc341a239fd"
+  },
+  {
+   "root": "/tmp/with \"quote\"",
+   "task": "x",
+   "expect": "52f84c79fc2f00e967d296b017d884aa6dbb1e2735ca35527d1ed7e913995559"
+  },
+  {
+   "root": "/tmp/back\\slash",
+   "task": "x",
+   "expect": "7fc569ffad3207e118ebce3e6635bba4836301781a9beaf5eafbd5f1c207c20f"
+  },
+  {
+   "root": "/tmp/tab\tnl\ncr\rbs\bff\f",
+   "task": "x",
+   "expect": "8c323344d09700c6bb293f21b14b540faf60804e995427352a66b085b9da7d65"
+  },
+  {
+   "root": "/tmp/ctl\u0001\u001f",
+   "task": "x",
+   "expect": "1a99e64fa210b15adbc08a46bc5bb33780f69eada4d6d178b6dc7ac7312fca6b"
+  },
+  {
+   "root": "/tmp/café 🌍 中文",
+   "task": "x",
+   "expect": "73717bf681f7dcf27642c5f1bb4cef92c1158708a8ba3c4dc9a74c43b7e17ddf"
+  },
+  {
+   "root": "/tmp/ends/",
+   "task": "x",
+   "expect": "30c88469c0fe99b99123c8b5de56b2bc7b637aaca044434d402fc08d4bb9de5a"
+  },
+  {
+   "root": "/tmp/  ",
+   "task": "x",
+   "expect": "bfcd80f361dc2472aad32c7f31e63de749a48a0f8ae9adbb16a2231867c44973"
+  },
+  {
+   "root": "/tmp/slash/ok",
+   "task": "a-b-c",
+   "expect": "1e6d37f86bc0f18245fd5293cc55bce8486c37745f82acc48a614e988d67a59a"
+  }
+ ],
+ "urls": [
+  {
+   "name": "github \"https://github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"https://github.com/a/b/\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b/"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"https://github.com/a/b/issues\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b/issues"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"https://github.com/a/b/issues/\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b/issues/"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"https://github.com/a/b//\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b//"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"https://github.com//a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com//a/b"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"https://github.com/a/b/issues/7\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b/issues/7"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/a\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"http://github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "http://github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"HTTPS://github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "HTTPS://github.com/a/b"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"https://GitHub.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://GitHub.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com./a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com./a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com:443/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com:443/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com.evil.test/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com.evil.test/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://user@github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://user@github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://user:pw@github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://user:pw@github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/a/b?state=all\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b?state=all"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/a/b?\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b?"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"https://github.com/a/b#frag\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b#frag"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/a/b#\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b#"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"https://github.com/a/../b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/../b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/./b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/./b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/a/b/extra\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b/extra"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/a/%2fsecret\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/%2fsecret"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/a/b c\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b c"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/a/b\\n\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b\n"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \" https://github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": " https://github.com/a/b"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"\\thttps://github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "\thttps://github.com/a/b"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"https://git\\thub.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://git\thub.com/a/b"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"https://github.com/a/b\\r\\n\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b\r\n"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"\\u0001https://github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "\u0001https://github.com/a/b"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "github \"https://127.0.0.1/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://127.0.0.1/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://[::1]/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://[::1]/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://[github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://[github.com/a/b"
+   },
+   "expect": "error"
+  },
+  {
+   "name": "github \"https://github.com]/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com]/a/b"
+   },
+   "expect": "error"
+  },
+  {
+   "name": "github \"//github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "//github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": ""
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https:github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https:github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https:///github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https:///github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/a/b.c_d-e\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b.c_d-e"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/b.c_d-e"
+   ]
+  },
+  {
+   "name": "github \"https://github.com/@@pad(100,a)@@/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/@@pad(100,a)@@/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/@@pad(101,a)@@/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/@@pad(101,a)@@/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/café/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/café/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/a/b/issues/issues\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b/issues/issues"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/issues/issues\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/issues/issues"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "issues/issues"
+   ]
+  },
+  {
+   "name": "github \"https://github.com/a/issues\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/issues"
+   },
+   "expect": [
+    "github",
+    "github.com",
+    "a/issues"
+   ]
+  },
+  {
+   "name": "github \"ftp://github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "ftp://github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"1https://github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "1https://github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"x-y.z+1://github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "x-y.z+1://github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "github \"https://github.com/a/b?x=1#y\"",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": "https://github.com/a/b?x=1#y"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/a/b"
+   },
+   "expect": [
+    "gitlab",
+    "gitlab.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/a/sub/b/-/issues\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/a/sub/b/-/issues"
+   },
+   "expect": [
+    "gitlab",
+    "gitlab.com",
+    "a/sub/b"
+   ]
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/a/sub/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/a/sub/b"
+   },
+   "expect": [
+    "gitlab",
+    "gitlab.com",
+    "a/sub/b"
+   ]
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/a/b/-/issues/\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/a/b/-/issues/"
+   },
+   "expect": [
+    "gitlab",
+    "gitlab.com",
+    "a/b"
+   ]
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/-/issues\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/-/issues"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/a/-/issues\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/a/-/issues"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/a/b/-/issues/3\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/a/b/-/issues/3"
+   },
+   "expect": [
+    "gitlab",
+    "gitlab.com",
+    "a/b/-/issues/3"
+   ]
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/a/b/issues\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/a/b/issues"
+   },
+   "expect": [
+    "gitlab",
+    "gitlab.com",
+    "a/b/issues"
+   ]
+  },
+  {
+   "name": "gitlab \"https://github.com/a/b\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/g/s/t/r\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/g/s/t/r"
+   },
+   "expect": [
+    "gitlab",
+    "gitlab.com",
+    "g/s/t/r"
+   ]
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/a/../b\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/a/../b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/a/b?x\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/a/b?x"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/-/-/issues\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/-/-/issues"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "gitlab \"https://gitlab.com/a/b/-\"",
+   "source": {
+    "id": "forge",
+    "kind": "gitlab",
+    "url": "https://gitlab.com/a/b/-"
+   },
+   "expect": [
+    "gitlab",
+    "gitlab.com",
+    "a/b/-"
+   ]
+  },
+  {
+   "name": "kind linear",
+   "source": {
+    "id": "forge",
+    "kind": "linear",
+    "url": "https://linear.app/workspace/team/ABC"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-provider-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "kind missing",
+   "source": {
+    "id": "forge",
+    "url": "https://github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-provider-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "kind number",
+   "source": {
+    "id": "forge",
+    "kind": 7,
+    "url": "https://github.com/a/b"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-provider-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "url missing",
+   "source": {
+    "id": "forge",
+    "kind": "github"
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "url null",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": null
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "url false",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": false
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "url zero",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": 0
+   },
+   "expect": {
+    "refusal": [
+     "unsupported",
+     "issue-source-unavailable"
+    ]
+   }
+  },
+  {
+   "name": "url empty list",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": []
+   },
+   "expect": "error"
+  },
+  {
+   "name": "url number",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": 5
+   },
+   "expect": "error"
+  },
+  {
+   "name": "url true",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": true
+   },
+   "expect": "error"
+  },
+  {
+   "name": "url list",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": [
+     "https://github.com/a/b"
+    ]
+   },
+   "expect": "error"
+  },
+  {
+   "name": "url object",
+   "source": {
+    "id": "forge",
+    "kind": "github",
+    "url": {
+     "a": 1
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "name": "source not an object",
+   "source": 7,
+   "expect": "error"
+  },
+  {
+   "name": "source null",
+   "source": null,
+   "expect": "error"
+  },
+  {
+   "name": "source list",
+   "source": [],
+   "expect": "error"
+  }
+ ],
+ "rows": [
+  {
+   "name": "github basic",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github closed",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"closed\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "closed",
+    "column": "done",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github not planned",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"closed\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"state_reason\":\"not_planned\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "closed",
+    "column": "cancelled",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github completed",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"closed\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"state_reason\":\"completed\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "closed",
+    "column": "done",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github reason not string",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"closed\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"state_reason\":[\"not_planned\"]}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "closed",
+    "column": "done",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github opened state",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"opened\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "opened",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github future state",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"future-state\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "future-state",
+    "column": "unknown",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github state null",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":null,\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github state missing",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github state long",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"@@pad(100,x)@@\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "column": "unknown",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github number 0",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":0,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github number big",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":9007199254740992,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github number max",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":9007199254740991,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "9007199254740991",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/9007199254740991"
+   }
+  },
+  {
+   "name": "github number string",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":\"7\",\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github number float",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7.0,\"title\":\"t\",\"state\":\"open\",\"updated_at\":\"x\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github number true",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":true,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github number missing",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github number null",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":null,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github number negative",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":-3,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github number huge literal",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":100000000000000000000,\"title\":\"t\",\"state\":\"open\",\"updated_at\":\"x\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github title null",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":null,\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github title missing",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github title number",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":5,\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": "error"
+  },
+  {
+   "name": "github title controls",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Readable\\u001b title\\u0000xyz\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Readable titlexyz",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github title keeps newline tab",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"a\\nb\\tc\\rd\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "a\nb\tc\rd",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github title long",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"@@pad(300,t)@@\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github title long emoji",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"@@pad(300,😀)@@\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github title controls then long",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"@@pad(100,\\u0001)@@@@pad(300,t)@@\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github body 27",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":27,\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github body null",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":null,\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github body missing",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github body exact limit",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"@@pad(32768,d)@@\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "$long:32768:25a47a53ef74",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github body over limit",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"@@pad(32769,d)@@\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "$long:32768:25a47a53ef74",
+    "description_truncated": true,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github body emoji limit",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"@@pad(32769,😀)@@\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "$long:32768:a8e29b973ea9",
+    "description_truncated": true,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github body controls over limit",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001@@pad(32760,d)@@\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "$long:32760:53f39b9fee4e",
+    "description_truncated": true,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github body empty",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github description ignored",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"description\":\"gitlab only\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github updated_at missing",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}]}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github updated_at null",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":null}",
+   "expect": "error"
+  },
+  {
+   "name": "github updated_at number",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":5}",
+   "expect": "error"
+  },
+  {
+   "name": "github updated_at long",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"@@pad(100,u)@@\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github labels none",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github labels not list",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":\"bug\",\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github labels null",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":null,\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github labels dict",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":{\"name\":\"x\"},\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github labels mixed",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[null,{\"name\":\"<svg onload=alert(1)>\",\"color\":\"url(evil)\"},\"plain\",5,{\"name\":\"n\",\"color\":\"#00FF00\"},{\"name\":\"m\",\"color\":\"abcdef\"},{\"name\":\"k\",\"color\":\"##abcdef\"},{\"name\":\"j\",\"color\":\"abcde\"},{\"name\":\"i\",\"color\":\"abcdefg\"},{\"name\":\"h\",\"color\":7},{\"name\":null},{\"color\":\"ffffff\"},{\"name\":\"g\",\"color\":\"ABCDEF\\n\"},{\"name\":\"f\",\"color\":\"#abcdeg\"},{\"name\":\"e\",\"color\":\"#abcdef \"},[]],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "<svg onload=alert(1)>"
+     },
+     {
+      "name": "plain"
+     },
+     {
+      "name": "n",
+      "color": "#00FF00"
+     },
+     {
+      "name": "m",
+      "color": "#abcdef"
+     },
+     {
+      "name": "k"
+     },
+     {
+      "name": "j"
+     },
+     {
+      "name": "i"
+     },
+     {
+      "name": "h"
+     },
+     {
+      "name": "g"
+     },
+     {
+      "name": "f"
+     },
+     {
+      "name": "e"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github labels 40",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"l0\"},{\"name\":\"l1\"},{\"name\":\"l2\"},{\"name\":\"l3\"},{\"name\":\"l4\"},{\"name\":\"l5\"},{\"name\":\"l6\"},{\"name\":\"l7\"},{\"name\":\"l8\"},{\"name\":\"l9\"},{\"name\":\"l10\"},{\"name\":\"l11\"},{\"name\":\"l12\"},{\"name\":\"l13\"},{\"name\":\"l14\"},{\"name\":\"l15\"},{\"name\":\"l16\"},{\"name\":\"l17\"},{\"name\":\"l18\"},{\"name\":\"l19\"},{\"name\":\"l20\"},{\"name\":\"l21\"},{\"name\":\"l22\"},{\"name\":\"l23\"},{\"name\":\"l24\"},{\"name\":\"l25\"},{\"name\":\"l26\"},{\"name\":\"l27\"},{\"name\":\"l28\"},{\"name\":\"l29\"},{\"name\":\"l30\"},{\"name\":\"l31\"},{\"name\":\"l32\"},{\"name\":\"l33\"},{\"name\":\"l34\"},{\"name\":\"l35\"},{\"name\":\"l36\"},{\"name\":\"l37\"},{\"name\":\"l38\"},{\"name\":\"l39\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "l0"
+     },
+     {
+      "name": "l1"
+     },
+     {
+      "name": "l2"
+     },
+     {
+      "name": "l3"
+     },
+     {
+      "name": "l4"
+     },
+     {
+      "name": "l5"
+     },
+     {
+      "name": "l6"
+     },
+     {
+      "name": "l7"
+     },
+     {
+      "name": "l8"
+     },
+     {
+      "name": "l9"
+     },
+     {
+      "name": "l10"
+     },
+     {
+      "name": "l11"
+     },
+     {
+      "name": "l12"
+     },
+     {
+      "name": "l13"
+     },
+     {
+      "name": "l14"
+     },
+     {
+      "name": "l15"
+     },
+     {
+      "name": "l16"
+     },
+     {
+      "name": "l17"
+     },
+     {
+      "name": "l18"
+     },
+     {
+      "name": "l19"
+     },
+     {
+      "name": "l20"
+     },
+     {
+      "name": "l21"
+     },
+     {
+      "name": "l22"
+     },
+     {
+      "name": "l23"
+     },
+     {
+      "name": "l24"
+     },
+     {
+      "name": "l25"
+     },
+     {
+      "name": "l26"
+     },
+     {
+      "name": "l27"
+     },
+     {
+      "name": "l28"
+     },
+     {
+      "name": "l29"
+     },
+     {
+      "name": "l30"
+     },
+     {
+      "name": "l31"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github label name long",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"@@pad(300,n)@@\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github label name controls",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"a\\u0001b\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "ab"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github assignees mixed",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[null,{\"login\":\"alice\"},\"bob\",{\"username\":\"carol\"},{\"login\":7},{\"login\":null},{\"login\":\"a\\u0001b\"},[]],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice",
+     "ab"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github assignees 30",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"u0\"},{\"login\":\"u1\"},{\"login\":\"u2\"},{\"login\":\"u3\"},{\"login\":\"u4\"},{\"login\":\"u5\"},{\"login\":\"u6\"},{\"login\":\"u7\"},{\"login\":\"u8\"},{\"login\":\"u9\"},{\"login\":\"u10\"},{\"login\":\"u11\"},{\"login\":\"u12\"},{\"login\":\"u13\"},{\"login\":\"u14\"},{\"login\":\"u15\"},{\"login\":\"u16\"},{\"login\":\"u17\"},{\"login\":\"u18\"},{\"login\":\"u19\"},{\"login\":\"u20\"},{\"login\":\"u21\"},{\"login\":\"u22\"},{\"login\":\"u23\"},{\"login\":\"u24\"},{\"login\":\"u25\"},{\"login\":\"u26\"},{\"login\":\"u27\"},{\"login\":\"u28\"},{\"login\":\"u29\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "u0",
+     "u1",
+     "u2",
+     "u3",
+     "u4",
+     "u5",
+     "u6",
+     "u7",
+     "u8",
+     "u9",
+     "u10",
+     "u11",
+     "u12",
+     "u13",
+     "u14",
+     "u15",
+     "u16",
+     "u17",
+     "u18",
+     "u19"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github assignees not list",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":{\"login\":\"x\"},\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github assignees null",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":null,\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github id exact",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":9007199254740996,\"node_id\":\"I_node123\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": {
+     "host": "github.com",
+     "issue_id": "9007199254740996",
+     "node_id": "I_node123",
+     "project_id": null
+    },
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github id 2^64-1",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":18446744073709552000,\"node_id\":\"N\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github id 2^64",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":1,\"title\":\"t\",\"state\":\"open\",\"updated_at\":\"x\",\"id\":18446744073709551616}",
+   "expect": {
+    "id": "1",
+    "native_identity": null,
+    "title": "t",
+    "state": "open",
+    "column": "todo",
+    "labels": [],
+    "assignees": [],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://github.com/a/b/issues/1"
+   }
+  },
+  {
+   "name": "github id 2^64 literal",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":1,\"title\":\"t\",\"state\":\"open\",\"updated_at\":\"x\",\"id\":18446744073709551615,\"node_id\":\"x\"}",
+   "expect": {
+    "id": "1",
+    "native_identity": {
+     "host": "github.com",
+     "issue_id": "18446744073709551615",
+     "node_id": "x",
+     "project_id": null
+    },
+    "title": "t",
+    "state": "open",
+    "column": "todo",
+    "labels": [],
+    "assignees": [],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://github.com/a/b/issues/1"
+   }
+  },
+  {
+   "name": "github id 2^63",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":1,\"title\":\"t\",\"state\":\"open\",\"updated_at\":\"x\",\"id\":9223372036854775808}",
+   "expect": {
+    "id": "1",
+    "native_identity": {
+     "host": "github.com",
+     "issue_id": "9223372036854775808",
+     "node_id": null,
+     "project_id": null
+    },
+    "title": "t",
+    "state": "open",
+    "column": "todo",
+    "labels": [],
+    "assignees": [],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://github.com/a/b/issues/1"
+   }
+  },
+  {
+   "name": "github id 2^62",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":1,\"title\":\"t\",\"state\":\"open\",\"updated_at\":\"x\",\"id\":4611686018427387904}",
+   "expect": {
+    "id": "1",
+    "native_identity": {
+     "host": "github.com",
+     "issue_id": "4611686018427387904",
+     "node_id": null,
+     "project_id": null
+    },
+    "title": "t",
+    "state": "open",
+    "column": "todo",
+    "labels": [],
+    "assignees": [],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://github.com/a/b/issues/1"
+   }
+  },
+  {
+   "name": "github id 2^62-1",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":1,\"title\":\"t\",\"state\":\"open\",\"updated_at\":\"x\",\"id\":4611686018427387903}",
+   "expect": {
+    "id": "1",
+    "native_identity": {
+     "host": "github.com",
+     "issue_id": "4611686018427387903",
+     "node_id": null,
+     "project_id": null
+    },
+    "title": "t",
+    "state": "open",
+    "column": "todo",
+    "labels": [],
+    "assignees": [],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://github.com/a/b/issues/1"
+   }
+  },
+  {
+   "name": "github id null",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":null}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github id true",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":true}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github id 0",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":0}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github id -1",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":-1}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github id \"123\"",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":\"123\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github id 1.5",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":1.5}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github id [1]",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":[1]}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github id {}",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":{}}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github node id bad chars",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":5,\"node_id\":\"a b\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": {
+     "host": "github.com",
+     "issue_id": "5",
+     "node_id": null,
+     "project_id": null
+    },
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github node id empty",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":5,\"node_id\":\"\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": {
+     "host": "github.com",
+     "issue_id": "5",
+     "node_id": null,
+     "project_id": null
+    },
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github node id 240",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":5,\"node_id\":\"@@pad(240,a)@@\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": {
+     "host": "github.com",
+     "issue_id": "5",
+     "node_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "project_id": null
+    },
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github node id 241",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":5,\"node_id\":\"@@pad(241,a)@@\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": {
+     "host": "github.com",
+     "issue_id": "5",
+     "node_id": null,
+     "project_id": null
+    },
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github node id all chars",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":5,\"node_id\":\"aZ09_+/=:-\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": {
+     "host": "github.com",
+     "issue_id": "5",
+     "node_id": "aZ09_+/=:-",
+     "project_id": null
+    },
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github node id number",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":5,\"node_id\":7}",
+   "expect": {
+    "id": "7",
+    "native_identity": {
+     "host": "github.com",
+     "issue_id": "5",
+     "node_id": null,
+     "project_id": null
+    },
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github project id ignored",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"id\":5,\"project_id\":9}",
+   "expect": {
+    "id": "7",
+    "native_identity": {
+     "host": "github.com",
+     "issue_id": "5",
+     "node_id": null,
+     "project_id": null
+    },
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github pull request key ignored by issue",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\",\"pull_request\":{\"url\":\"x\"}}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "gitlab basic",
+   "kind": "gitlab",
+   "repo": "group/sub/repo",
+   "row": "{\"iid\":4,\"title\":\"T\",\"state\":\"opened\",\"description\":\"GitLab body\",\"labels\":[\"workflow::review\"],\"assignees\":[{\"username\":\"bob\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "4",
+    "native_identity": null,
+    "title": "T",
+    "state": "opened",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "workflow::review"
+     }
+    ],
+    "assignees": [
+     "bob"
+    ],
+    "priority": null,
+    "description": "GitLab body",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://gitlab.com/group/sub/repo/-/issues/4"
+   }
+  },
+  {
+   "name": "gitlab closed",
+   "kind": "gitlab",
+   "repo": "g/r",
+   "row": "{\"iid\":4,\"title\":\"T\",\"state\":\"closed\",\"description\":\"d\",\"updated_at\":\"x\"}",
+   "expect": {
+    "id": "4",
+    "native_identity": null,
+    "title": "T",
+    "state": "closed",
+    "column": "done",
+    "labels": [],
+    "assignees": [],
+    "priority": null,
+    "description": "d",
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://gitlab.com/g/r/-/issues/4"
+   }
+  },
+  {
+   "name": "gitlab not planned reason",
+   "kind": "gitlab",
+   "repo": "g/r",
+   "row": "{\"iid\":4,\"title\":\"T\",\"state\":\"closed\",\"state_reason\":\"not_planned\",\"updated_at\":\"x\"}",
+   "expect": {
+    "id": "4",
+    "native_identity": null,
+    "title": "T",
+    "state": "closed",
+    "column": "cancelled",
+    "labels": [],
+    "assignees": [],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://gitlab.com/g/r/-/issues/4"
+   }
+  },
+  {
+   "name": "gitlab number key is iid",
+   "kind": "gitlab",
+   "repo": "g/r",
+   "row": "{\"number\":4,\"title\":\"T\",\"state\":\"opened\",\"updated_at\":\"x\"}",
+   "expect": "error"
+  },
+  {
+   "name": "gitlab project id",
+   "kind": "gitlab",
+   "repo": "g/r",
+   "row": "{\"iid\":7,\"id\":9007199254740996,\"project_id\":9007199254740992,\"node_id\":\"x\",\"title\":\"T\",\"state\":\"opened\",\"updated_at\":\"x\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": {
+     "host": "gitlab.com",
+     "issue_id": "9007199254740996",
+     "node_id": null,
+     "project_id": "9007199254740992"
+    },
+    "title": "T",
+    "state": "opened",
+    "column": "todo",
+    "labels": [],
+    "assignees": [],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://gitlab.com/g/r/-/issues/7"
+   }
+  },
+  {
+   "name": "gitlab project id 0",
+   "kind": "gitlab",
+   "repo": "g/r",
+   "row": "{\"iid\":7,\"id\":5,\"project_id\":0,\"title\":\"T\",\"state\":\"opened\",\"updated_at\":\"x\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": {
+     "host": "gitlab.com",
+     "issue_id": "5",
+     "node_id": null,
+     "project_id": null
+    },
+    "title": "T",
+    "state": "opened",
+    "column": "todo",
+    "labels": [],
+    "assignees": [],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://gitlab.com/g/r/-/issues/7"
+   }
+  },
+  {
+   "name": "gitlab project id big literal",
+   "kind": "gitlab",
+   "repo": "g/r",
+   "row": "{\"iid\":7,\"id\":5,\"project_id\":18446744073709551615,\"title\":\"T\",\"state\":\"opened\",\"updated_at\":\"x\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": {
+     "host": "gitlab.com",
+     "issue_id": "5",
+     "node_id": null,
+     "project_id": "18446744073709551615"
+    },
+    "title": "T",
+    "state": "opened",
+    "column": "todo",
+    "labels": [],
+    "assignees": [],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://gitlab.com/g/r/-/issues/7"
+   }
+  },
+  {
+   "name": "gitlab body ignored",
+   "kind": "gitlab",
+   "repo": "g/r",
+   "row": "{\"iid\":7,\"body\":\"github\",\"title\":\"T\",\"state\":\"opened\",\"updated_at\":\"x\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "T",
+    "state": "opened",
+    "column": "todo",
+    "labels": [],
+    "assignees": [],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://gitlab.com/g/r/-/issues/7"
+   }
+  },
+  {
+   "name": "gitlab assignees login ignored",
+   "kind": "gitlab",
+   "repo": "g/r",
+   "row": "{\"iid\":7,\"assignees\":[{\"login\":\"x\"},{\"username\":\"y\"}],\"title\":\"T\",\"state\":\"opened\",\"updated_at\":\"x\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "T",
+    "state": "opened",
+    "column": "todo",
+    "labels": [],
+    "assignees": [
+     "y"
+    ],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://gitlab.com/g/r/-/issues/7"
+   }
+  },
+  {
+   "name": "row not an object list",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "[1]",
+   "expect": "error"
+  },
+  {
+   "name": "row not an object null",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "null",
+   "expect": "error"
+  },
+  {
+   "name": "row not an object string",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "\"x\"",
+   "expect": "error"
+  },
+  {
+   "name": "row empty",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{}",
+   "expect": "error"
+  },
+  {
+   "name": "github unicode title",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":7,\"title\":\"café 日本語 🌍\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "café 日本語 🌍",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/a/b/issues/7"
+   }
+  },
+  {
+   "name": "github duplicate keys last wins",
+   "kind": "github",
+   "repo": "a/b",
+   "row": "{\"number\":1,\"number\":2,\"title\":\"t\",\"state\":\"open\",\"updated_at\":\"x\"}",
+   "expect": {
+    "id": "2",
+    "native_identity": null,
+    "title": "t",
+    "state": "open",
+    "column": "todo",
+    "labels": [],
+    "assignees": [],
+    "priority": null,
+    "description": null,
+    "description_truncated": false,
+    "updated_at": "x",
+    "url": "https://github.com/a/b/issues/2"
+   }
+  },
+  {
+   "name": "github repo in url",
+   "kind": "github",
+   "repo": "owner/with.dot_and-dash",
+   "row": "{\"number\":7,\"title\":\"Read the issue 😀\",\"state\":\"open\",\"body\":\"# Exact description\",\"labels\":[{\"name\":\"bug\",\"color\":\"ff0000\"}],\"assignees\":[{\"login\":\"alice\"}],\"updated_at\":\"2026-11-17T01:00:00Z\"}",
+   "expect": {
+    "id": "7",
+    "native_identity": null,
+    "title": "Read the issue 😀",
+    "state": "open",
+    "column": "todo",
+    "labels": [
+     {
+      "name": "bug",
+      "color": "#ff0000"
+     }
+    ],
+    "assignees": [
+     "alice"
+    ],
+    "priority": null,
+    "description": "# Exact description",
+    "description_truncated": false,
+    "updated_at": "2026-11-17T01:00:00Z",
+    "url": "https://github.com/owner/with.dot_and-dash/issues/7"
+   }
+  }
+ ],
+ "roots": [
+  {
+   "path": "$ROOT/pipeline",
+   "expect": {
+    "ok": "$ROOT/pipeline"
+   }
+  },
+  {
+   "path": "$ROOT/pipeline/",
+   "expect": {
+    "ok": "$ROOT/pipeline"
+   }
+  },
+  {
+   "path": "$ROOT/pipeline//",
+   "expect": {
+    "ok": "$ROOT/pipeline"
+   }
+  },
+  {
+   "path": "$ROOT//pipeline",
+   "expect": {
+    "ok": "$ROOT/pipeline"
+   }
+  },
+  {
+   "path": "$ROOT/./pipeline",
+   "expect": {
+    "ok": "$ROOT/pipeline"
+   }
+  },
+  {
+   "path": "$ROOT/pipeline/.",
+   "expect": {
+    "ok": "$ROOT/pipeline"
+   }
+  },
+  {
+   "path": "$ROOT/a/./b/../c",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "$ROOT/pipeline/..",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "$ROOT/missing",
+   "expect": {
+    "refusal": [
+     "unavailable",
+     "source-unavailable"
+    ]
+   }
+  },
+  {
+   "path": "$ROOT/missing/child",
+   "expect": {
+    "refusal": [
+     "unavailable",
+     "source-unavailable"
+    ]
+   }
+  },
+  {
+   "path": "$ROOT/file",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "$ROOT/file/child",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "$ROOT/link",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "$ROOT/link/child",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "$ROOT/linkdir/child",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "$ROOT/dir/../dir",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "$ROOT/deep/a/b/c",
+   "expect": {
+    "ok": "$ROOT/deep/a/b/c"
+   }
+  },
+  {
+   "path": "$ROOT/deep/a/b/c/",
+   "expect": {
+    "ok": "$ROOT/deep/a/b/c"
+   }
+  },
+  {
+   "path": "$ROOT/space dir",
+   "expect": {
+    "ok": "$ROOT/space dir"
+   }
+  },
+  {
+   "path": "$ROOT/unié",
+   "expect": {
+    "ok": "$ROOT/unié"
+   }
+  },
+  {
+   "path": "$ROOT/nul\u0000x",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "relative/path",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "pipeline",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "/",
+   "expect": {
+    "ok": "/"
+   }
+  },
+  {
+   "path": "//",
+   "expect": {
+    "ok": "//"
+   }
+  },
+  {
+   "path": "///",
+   "expect": {
+    "ok": "/"
+   }
+  },
+  {
+   "path": "////tmp",
+   "expect": {
+    "ok": "/tmp"
+   }
+  },
+  {
+   "path": "/..",
+   "expect": {
+    "refusal": [
+     "refused",
+     "unsafe-source"
+    ]
+   }
+  },
+  {
+   "path": "/.",
+   "expect": {
+    "ok": "/"
+   }
+  },
+  {
+   "path": "$ROOT/dir/.",
+   "expect": {
+    "ok": "$ROOT/dir"
+   }
+  },
+  {
+   "path": "$ROOT/noperm/child",
+   "expect": {
+    "ok": "$ROOT/noperm/child"
+   }
+  }
+ ],
+ "fs": [
+  {
+   "path": "pipeline",
+   "kind": "dir"
+  },
+  {
+   "path": "file",
+   "kind": "file",
+   "text": "x"
+  },
+  {
+   "path": "dir",
+   "kind": "dir"
+  },
+  {
+   "path": "link",
+   "kind": "symlink",
+   "target": "dir"
+  },
+  {
+   "path": "linkdir",
+   "kind": "symlink",
+   "target": "$ROOT/dir"
+  },
+  {
+   "path": "deep/a/b/c",
+   "kind": "dir"
+  },
+  {
+   "path": "space dir",
+   "kind": "dir"
+  },
+  {
+   "path": "unié",
+   "kind": "dir"
+  },
+  {
+   "path": "a/b",
+   "kind": "dir"
+  },
+  {
+   "path": "noperm",
+   "kind": "dir"
+  },
+  {
+   "path": "noperm/child",
+   "kind": "dir"
+  }
+ ]
+}

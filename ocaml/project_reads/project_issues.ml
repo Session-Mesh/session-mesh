@@ -113,6 +113,7 @@ module Repository = struct
         let url =
           match Pyjson.get source "url" with
           | Some (`String s) -> s
+          | Some (`List _ | `Assoc _) -> raise Pyjson.Shape (* unhashable: lru_cache raises TypeError *)
           | Some other when Pyjson.truthy other -> raise Pyjson.Shape
           | Some _ | None -> "" (* urlsplit of a false value is an empty URL *)
         in

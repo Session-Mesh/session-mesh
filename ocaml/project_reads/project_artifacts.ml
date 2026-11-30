@@ -382,3 +382,8 @@ let handle t ~body ~disconnected =
                     (Pyjson.wire
                        (reply q (Refused (Refusal.v Failed Result_capacity))))
                 else json_reply wire))
+
+let source_id_of_text root task =
+  let task = match task with Some t -> `String t | None -> `Null in
+  Digestif.SHA256.(
+    to_hex (digest_string (Pyjson.wire (`List [ `String "artifact-source/v1"; `String root; `String "task"; task ]))))

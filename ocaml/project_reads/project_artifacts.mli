@@ -105,3 +105,6 @@ val handle : t -> body:string -> disconnected:(unit -> bool) option -> http_repl
     not one valid query (duplicate fields included) is 400 [Invalid project
     request]; otherwise the reply, capped by {!reply_bytes} to a
     [result-capacity] failure. *)
+
+val source_id_of_text : string -> string option -> string
+(** The digest of {!producer_source} for any text (for the vectors). *)
