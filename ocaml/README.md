@@ -15,10 +15,6 @@ The project-tracking commands `work-mcp`, `work-read` and `work-write` have thei
 | `mesh-profile` | Manages backend account profiles and migrates existing aliases. | The web server and users running `mesh-profile migrate`. |
 | `mesh-claude-wake` | Answers one JSON request on standard input: whether Claude will deliver Mesh's wake line without asking (`delivers`), the launch command with or without the messaging socket (`launch`), `clear-socket`, `socket-path`, and the capability, entry-argument and shell-command questions of `agentcap.py`. | Tests only for now: the Python modules `claudepolicy.py`, `claudewake.py` and `agentcap.py` still serve the web server (see [Library: claude_wake](#library-claude_wake)). |
 
-## Library: claude_wake
-
-`claude_wake/` (`mesh_claude_wake`, program `mesh-claude-wake`) is the OCaml port of `claudepolicy.py`, of the launch side of `claudewake.py` (version check, socket path, socket directory, `launch_command`, `clear_socket`) and of `agentcap.py`. It is not wired yet: the web server still calls the Python modules, and the wake itself (`Poster` and the remembered lines of `wakestate.py`) stays in Python, as it lives in the server's event loop. `tests/claude-wake-native.test.ts` recomputes the vectors the OCaml tests replay from the Python modules, and compares the program with `claudepolicy.delivers_automatically` on 300 generated settings worlds; the OCaml suites run with `dune runtest claude_wake`. Domain values are abstract types (`Mesh_wake_types`: absolute paths, nonces, socket paths, directories checked private, the `crossSessionInbound` value), the verdicts are closed variants, and the library is built with non-exhaustive matches as errors.
-
 ## Library: worklog
 
 `worklog/` is a library only (`session_mesh.worklog`, no program yet): it reads and writes a
@@ -242,6 +238,10 @@ Tests:
     ranges;
   - `tests/web-front-terminal.test.ts`;
   - the scenarios of `tests/ws-terminal-differential.test.ts`.
+
+## Library: claude_wake
+
+`claude_wake/` (`mesh_claude_wake`, program `mesh-claude-wake`) is the OCaml port of `claudepolicy.py`, of the launch side of `claudewake.py` (version check, socket path, socket directory, `launch_command`, `clear_socket`) and of `agentcap.py`. It is not wired yet: the web server still calls the Python modules, and the wake itself (`Poster` and the remembered lines of `wakestate.py`) stays in Python, as it lives in the server's event loop. `tests/claude-wake-native.test.ts` recomputes the vectors the OCaml tests replay from the Python modules, and compares the program with `claudepolicy.delivers_automatically` on 300 generated settings worlds; the OCaml suites run with `dune runtest claude_wake`. Domain values are abstract types (`Mesh_wake_types`: absolute paths, nonces, socket paths, directories checked private, the `crossSessionInbound` value), the verdicts are closed variants, and the library is built with non-exhaustive matches as errors.
 
 ## work-read
 

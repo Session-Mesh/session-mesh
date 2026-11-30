@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {nativeMeshCommand} from './helpers/native-cli.ts';
+import {nativeProbe} from './native-probe.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const FIXTURE = path.join(REPO, 'ocaml', 'claude_wake', 'test', 'fixtures', 'vectors.json');
@@ -118,8 +118,8 @@ print(json.dumps(out))
 const INPUT = {shlex: SHLEX, join: JOIN, norm: NORM, pjoin: PJOIN, strip: STRIP, agents: AGENTS, argvs: ARGVS, nonces: NONCES, features: FEATURES, json_syntax: JSON_SYNTAX};
 
 function native(request: unknown, env?: NodeJS.ProcessEnv): any {
-  const [program, ...args] = nativeMeshCommand('mesh-claude-wake');
-  const result = spawnSync(program, args, {input: JSON.stringify(request), encoding: 'utf8', env: env ?? {PATH: process.env.PATH}});
+  const program = nativeProbe('MESH_CLAUDE_WAKE_CMD');
+  const result = spawnSync(program, [], {input: JSON.stringify(request), encoding: 'utf8', env: env ?? {PATH: process.env.PATH}});
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 }
@@ -156,7 +156,7 @@ print(json.dumps([str(claudewake.socket_path(Path(data["dir"]), n)) for n in dat
 });
 
 test('the program refuses what is not a closed, well-typed request', () => {
-  const [program, ...args] = nativeMeshCommand('mesh-claude-wake');
+  const program = nativeProbe('MESH_CLAUDE_WAKE_CMD');
   for (const bad of ['', '[]', '{}', '{"op":"nope"}', '{"op":"capability","agent":"x","feature":"resume"}',
     '{"op":"capability","agent":"claude","feature":"resume","extra":1}', '{"op":"socket-path","directory":"rel","nonce":"' + 'a'.repeat(32) + '"}',
     '{"op":"socket-path","directory":"/tmp","nonce":"ABC"}',
@@ -169,7 +169,7 @@ test('the program refuses what is not a closed, well-typed request', () => {
     '{"op":"socket-path","directory":"/tmp/x\\udcff","nonce":"' + 'a'.repeat(32) + '"}',
     '{"op":"clear-socket","directory":"/tmp/x\\udcff","nonce":"' + 'a'.repeat(32) + '"}',
     '{"op":"entry-args","agent":"claude","argv":["claude","\\ud800"]}']) {
-    const result = spawnSync(program, args, {input: bad, encoding: 'utf8'});
+    const result = spawnSync(program, [], {input: bad, encoding: 'utf8'});
     assert.equal(result.status, 2, bad);
     assert.equal(result.stdout, '', bad);
   }
