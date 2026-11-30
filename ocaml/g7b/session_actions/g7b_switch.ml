@@ -11,7 +11,6 @@ type json = Yojson.Safe.t
 type accounts_failure = { message : string; code : string option; candidates : json list option }
 
 let accounts_error (f : accounts_failure) = Accounts_unavailable { message = f.message; code = f.code }
-let refused ?candidates message code = { message; code = Some code; candidates }
 
 module type ENV = sig
   include G7b_host.HOST
@@ -236,11 +235,6 @@ let is_ses s =
 
 (* [type(v) is int] *)
 let py_int = function `Int i -> Some i | `Intlit _ -> Some max_int | _ -> None
-
-let unwrap_accounts = function
-  | Ok (Ok v) -> Ok (Ok v)
-  | Ok (Error f) -> Ok (Error f)
-  | Error e -> Error e
 
 module Make (E : ENV) = struct
   let ( let+ ) r f = match r with Ok (Ok v) -> f v | Ok (Error af) -> Error (accounts_error af) | Error e -> Error e

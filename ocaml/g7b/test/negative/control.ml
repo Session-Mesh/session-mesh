@@ -15,3 +15,10 @@ let ready_created (r : G7b_relaunch.Target_ready.t) = r.created
 let native : unit G7b_relaunch.switch =
   Native
     { target = None; carry = Carry (fun () -> Ok ()); source_context = (); target_context = (); request_id = "r"; operator = false }
+
+let evidence (e : G7b_action_routes.matched G7b_action_routes.Evidence.t) = G7b_action_routes.Evidence.to_json e
+
+module Operator (E : G7b_action_routes.ENV) = struct
+  let decide id (c : E.claim) = E.decide_claimed id c
+  let decision (o : E.owner) r = let module R = G7b_action_routes.Make (E) in R.decision o r
+end
