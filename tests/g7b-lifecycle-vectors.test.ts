@@ -27,7 +27,7 @@ const skip = spawnSync(PYTHON, ['-I', '-c', 'import aiohttp'], {encoding: 'utf8'
 
 const DRIVER = String.raw`
 import asyncio, contextlib, copy, io, types
-import server, ptyhost, sessiontoken, accountswitch, claudewake, organize, respawn, board, opens, fsutil
+import server, ptyhost, sessiontoken, accountswitch, claudewake, organize, respawn, board, opens, fsutil, agentmail
 from unittest import mock
 from aiohttp import web, streams
 from aiohttp.test_utils import make_mocked_request
@@ -310,6 +310,107 @@ def install_session():
         return out(stub("rename_folder"))
     respawn.rename_folder = rename_folder
 
+def install_restore():
+    async def sessions(organisation_lock=None, **kw):
+        rec("sessions")
+        return out(stub("sessions")) or {"mesh": [], "external": []}
+    server.sessions = sessions
+
+    async def declared_accounts():
+        rec("declared_accounts")
+        return out(stub("declared_accounts"))
+    server.declared_accounts = declared_accounts
+
+    def lost_entry(name):
+        rec("lost_entry", name)
+        return out(stub("lost_entry"))
+    respawn.lost_entry = lost_entry
+
+    def identity(name):
+        def run(entry):
+            rec(name, entry.get("name"))
+            got = out(stub(name))
+            if isinstance(got, list) and len(got) == 2:
+                return got[0], got[1] if isinstance(got[1], str) else None
+            return entry, None
+        return run
+    respawn.restore_identity = identity("restore_identity")
+    server._restore_identity = identity("restore_identity_on_disk")
+
+    def by_rank(names):
+        rec("by_rank", list(names))
+        got = out(stub("by_rank"))
+        return [n for n in got if isinstance(n, str)] if isinstance(got, list) else list(names)
+    respawn.by_rank = by_rank
+
+    def drop_lost(names, *, required=False):
+        rec("drop_lost", list(names), required)
+        return out(stub("drop_lost"))
+    respawn.drop_lost = drop_lost
+
+    def offer_mismatch(entry, expected):
+        got = out(stub("offer_mismatch"))
+        return [k for k in got if isinstance(k, str)] if isinstance(got, list) else []
+    respawn.offer_mismatch = offer_mismatch
+
+    def parse_expected(raw):
+        if isinstance(raw, dict) and isinstance(raw.get("name"), str):
+            return raw
+        raise ValueError("expected: an object")
+    respawn.parse_expected = parse_expected
+
+    def intent(name):
+        def run(*args):
+            rec(name, *args)
+            o = stub(name)
+            if o.get("raise") == "lookup":
+                raise LookupError("x")
+            return out(o)
+        return run
+    respawn.begin_restoring = intent("begin_restoring")
+    respawn.bind_restoring = intent("bind_restoring")
+    respawn.clear_restoring = intent("clear_restoring")
+
+    async def verified_restore_context(entry):
+        rec("verified_restore_context", entry.get("name"))
+        return out(stub("verified_restore_context"))
+    server._verified_restore_context = verified_restore_context
+
+    def resume_argv(agent, context=None):
+        rec("resume_argv", agent.get("session_id"))
+        got = out(stub("resume_argv"))
+        if isinstance(got, list):
+            return [w for w in got if isinstance(w, str)]
+        return [str(agent["type"]), "--resume", str(agent["session_id"])]
+    server._resume_argv = resume_argv
+
+    def transfer_incarnation(old, new):
+        rec("transfer_mail", old, new)
+        o = stub("transfer_mail")
+        if o.get("raise") == "mail":
+            raise agentmail.MailError("mail")
+        return bool(out(o))
+    agentmail.transfer_incarnation = transfer_incarnation
+    respawn.mail_retention_ended = lambda entry, now=None: bool(S["case"].get("retention_ended"))
+
+    def board_transfer(n, c, n2, c2):
+        rec("board_transfer", n, c, n2, c2)
+        return out(stub("board_transfer"))
+    board.transfer = board_transfer
+
+    def board_remove(n, c):
+        rec("board_remove", n, c)
+        return out(stub("board_remove"))
+    S["board_remove"] = board_remove
+    server._purge_board_signal = lambda name: rec("purge_board", name)
+    server._purge_board_open = lambda name: None
+
+    def view(live, prune=True, read_at=None):
+        rec("organize_view", live)
+        got = out(stub("organize_view"))
+        return got if isinstance(got, dict) and "folders" in got and got["folders"] is not None else {"folders": []}
+    organize.view = view
+
 async def mk(method, path, body, match_info=None):
     loop = asyncio.get_running_loop()
     payload = streams.StreamReader(mock.Mock(_reading_paused=False), 2**16, loop=loop)
@@ -444,8 +545,18 @@ async def run_relaunch(c):
         return await server._settings_process_binding(source, a["agent"])
     raise RuntimeError("unknown fn")
 
-RUNNERS = {"relaunch": run_relaunch, "session": run_session}
-HANDLERS = ("kill", "organize")
+async def run_restore(c):
+    a = c["args"]
+    board.remove = S["board_remove"]
+    server.HIST_RESUMING.clear()
+    server.HIST_RESUMING.update(("claude", sid) for sid in c.get("resuming", []))
+    server.HELD_OFFERS.clear()
+    request = await mk("POST", "/api/restore", a["body"])
+    fn = {"restore": server.api_restore, "discard": server.api_restore_discard}[c["fn"]]
+    return await handler(fn, request)
+
+RUNNERS = {"relaunch": run_relaunch, "session": run_session, "restore": run_restore}
+HANDLERS = ("kill", "organize", "restore", "discard")
 
 async def run_case(section, c):
     TRACE.clear()
@@ -458,7 +569,7 @@ async def run_case(section, c):
         phase = {"effect_started": False, "directory": None, "identity": None}
         token = server._LEGACY_SWITCH_PHASE.set(phase)
     S["phase"] = phase
-    server.new_session = ORIGINAL["stub_new_session" if section == "relaunch" else "new_session"]
+    server.new_session = ORIGINAL["new_session" if section == "session" else "stub_new_session"]
     key = "result"
     try:
         if c["fn"] in HANDLERS:
@@ -478,6 +589,7 @@ async def run_case(section, c):
 def main():
     install()
     install_session()
+    install_restore()
     results = []
     with contextlib.redirect_stdout(io.StringIO()):
         for c in INPUT["cases"]:
@@ -790,7 +902,89 @@ function sessionCases(): Case[] {
   return bases.flatMap((b) => mutations(b, r, 10));
 }
 
-const SECTIONS: Record<string, () => Case[]> = {relaunch: relaunchCases, session: sessionCases};
+// ------------------------------------------------------------------- restore
+
+function restoreCases(): Case[] {
+  const r = rng(7303);
+  const bases: Case[] = [];
+  const org = {label: 'L', folder: 'F', rank: 2};
+  const entry = (o: object = {}) => ({name: 'w', created: 50.5, cwd: '/w', org: {...org},
+    agent: {type: 'claude', session_id: UUID}, ...o});
+  const live = (o: object = {}) => ({name: 'w', created: 70.25, meta: {known_agent: 'claude', nonce: 'n-new'}, ...o});
+  const page = (name: string, body: object | string, stubs: Record<string, unknown[]>, host: unknown[], extra: object = {}) =>
+    bases.push({name, fn: 'restore', args: {body: typeof body === 'string' ? body : JSON.stringify(body)}, host,
+      stubs: {sessions: [{ok: {mesh: [{agent: {session_id: 'other-sid'}}, {agent: null}], external: []}}], ...stubs}, ...extra});
+  const one = {lost_entry: [{ok: entry()}], new_session: [{ok: 'w'}], transfer_mail: [{ok: true}], organize_view: [{ok: {folders: ['F']}}],
+    organize_apply: [{ok: null}, {ok: null}]};
+  page('page/ok', {names: ['w']}, clone(one), [listed(live()), listed(live()), listed(live())]);
+  page('page/shell', {names: ['w']}, {...clone(one), lost_entry: [{ok: entry({agent: null, org: {label: '', folder: null, rank: null}})}]},
+    [listed(live({meta: {}})), listed(live())]);
+  page('page/not-found-conversation', {names: ['w']}, {...clone(one), restore_identity_on_disk:
+    [{ok: [entry({agent: {type: 'codex', session_id: null}}), 'not found']}]}, [listed(live()), listed(live()), listed(live())]);
+  page('page/renamed', {names: ['w']}, {...clone(one), new_session: [{ok: 'w-2'}]},
+    [listed(live({name: 'w-2'})), listed(live({name: 'w-2'})), listed(live())]);
+  page('page/mail-not-exact', {names: ['w']}, clone(one), [listed(live({meta: {known_agent: 'codex'}})), listed(live())]);
+  page('page/mail-error', {names: ['w']}, {...clone(one), transfer_mail: [{raise: 'mail'}]}, [listed(live()), listed(live())]);
+  page('page/mail-expired', {names: ['w']}, {...clone(one), transfer_mail: [{ok: false}]}, [listed(live()), listed(live())],
+    {retention_ended: true});
+  page('page/running', {names: ['w']}, clone(one), [], {stubs: {sessions: [{ok: {mesh: [{agent: {session_id: UUID}}], external: []}}],
+    lost_entry: [{ok: entry()}]}});
+  page('page/resuming', {names: ['w']}, clone(one), [], {resuming: [UUID]});
+  page('page/restoring', {names: ['w']}, {...clone(one), lost_entry: [{ok: entry({restoring: null})}]}, []);
+  page('page/pi', {names: ['w']}, {...clone(one), lost_entry: [{ok: entry({account: 'work', agent: {type: 'pi', session_id: UUID}})}]}, []);
+  page('page/uncertain', {names: ['w', 'v']}, {...clone(one), lost_entry: [{ok: entry()}, {ok: entry({name: 'v', agent: {type: 'claude', session_id: UUID}})}],
+    new_session: [{raise: {http: 503, class: 'creation_uncertain', text: 'unknown'}}]}, []);
+  page('page/two', {names: ['w', 'v', 'w']}, {...clone(one), lost_entry: [{ok: entry()}, {ok: entry({name: 'v', agent: {type: 'claude', session_id: UUID}})}],
+    new_session: [{ok: 'w'}, {ok: 'v'}]}, [listed(live()), listed(live()), listed(live())]);
+  page('page/refused', {names: ['w']}, {...clone(one), new_session: [{raise: {http: 409, text: 'no'}}]}, []);
+  page('page/bound-shell', {names: ['w']}, {...clone(one), lost_entry: [{ok: entry({agent: {type: 'claude', session_id: null},
+    default_context_revision: 'b'.repeat(64)})}], validate_default_restore: [{ok: null}]}, []);
+  page('page/account', {names: ['w']}, {...clone(one), lost_entry: [{ok: entry({account: 'work', account_context_revision: 'a'.repeat(64)})}],
+    verified_restore_context: [{ok: CTX}]}, [listed(live()), listed(live()), listed(live())]);
+  page('page/legacy-account', {names: ['w']}, {...clone(one), lost_entry: [{ok: entry({account: 'work'})}]},
+    [listed(live()), listed(live()), listed(live())]);
+  for (const body of ['', '[]', '{"names": "w"}', '{"names": ["a b"]}', `{"names": ${JSON.stringify(Array(51).fill('w'))}}`,
+    '{"names": [1]}', '{"names": []}']) page(`page/body ${body.slice(0, 20)}`, body, {}, []);
+  // the guarded path
+  const exp = {name: 'w', created: 50.5, agent_kind: 'claude', resume_id: UUID, cwd: '/w'};
+  const exact = (name: string, expected: object, stubs: Record<string, unknown[]>, host: unknown[], extra: object = {}) =>
+    page(name, {names: [(expected as {name: string}).name], expected}, {new_nonce: [{ok: 'n-new'}], ...stubs}, host, extra);
+  const xone = {lost_entry: [{ok: entry()}], new_session: [{ok: 'w'}], transfer_mail: [{ok: true}],
+    organize_view: [{ok: {folders: ['F']}}], begin_restoring: [{ok: null}]};
+  exact('exact/ok', exp, clone(xone), [listed(), listed(live()), listed(live())]);
+  exact('exact/occupied', exp, clone(xone), [listed(live({meta: {}}))]);
+  exact('exact/marked', exp, {...clone(xone), lost_entry: [{ok: entry({restoring: {nonce: 'n-old'}})}]},
+    [listed(live({meta: {known_agent: 'claude', nonce: 'n-old'}})), listed(live())]);
+  exact('exact/marked-bound', exp, {...clone(xone), lost_entry: [{ok: entry({restoring: {nonce: 'n-old', created: 70.25}})}]},
+    [listed(live({meta: {known_agent: 'claude', nonce: 'n-old'}})), listed(live())]);
+  exact('exact/marked-gone', exp, {...clone(xone), lost_entry: [{ok: entry({restoring: {nonce: 'n-old', created: 1}})}]},
+    [listed(live({meta: {known_agent: 'claude', nonce: 'n-old'}}))]);
+  exact('exact/marked-malformed', exp, {...clone(xone), lost_entry: [{ok: entry({restoring: {created: 1}})}]}, [listed()]);
+  exact('exact/mismatch', exp, {...clone(xone), offer_mismatch: [{ok: ['cwd', 'resume_id']}]}, []);
+  exact('exact/resume-mismatch', {...exp, resume_id: null}, clone(xone), []);
+  exact('exact/contested', exp, {...clone(xone), restore_identity_on_disk: [{ok: [entry(), 'contested']}]}, []);
+  exact('exact/no-conversation', {...exp, resume_id: null}, {...clone(xone), lost_entry: [{ok: entry({agent: {type: 'claude', session_id: null}})}]}, []);
+  exact('exact/shell', {...exp, agent_kind: 'shell', resume_id: null}, {...clone(xone), lost_entry: [{ok: entry({agent: null})}]},
+    [listed(), listed(live({meta: {nonce: 'n-new'}})), listed(live())]);
+  exact('exact/intent-fails', exp, {...clone(xone), begin_restoring: [{raise: 'oserror'}], clear_restoring: [{raise: 'lookup'}]}, [listed()]);
+  exact('exact/create-refused', exp, {...clone(xone), new_session: [{raise: {http: 409, text: 'Name already taken'}}]}, [listed()]);
+  exact('exact/create-503', exp, {...clone(xone), new_session: [{raise: {http: 503, text: 'pi runtime'}}]}, [listed()]);
+  exact('exact/create-uncertain', exp, {...clone(xone), new_session: [{raise: {http: 503, class: 'creation_uncertain', text: 'u'}}]}, [listed()]);
+  exact('exact/bound', exp, {...clone(xone), lost_entry: [{ok: entry({account: 'work', account_context_revision: 'a'.repeat(64)})}],
+    verified_restore_context: [{ok: CTX}, {raise: {http: 409, text: 'changed'}}]}, [listed()]);
+  exact('exact/running', exp, clone(xone), [], {resuming: [UUID]});
+  exact('exact/mail-fails', exp, {...clone(xone), transfer_mail: [{raise: 'mail'}]}, [listed(), listed(live())]);
+  exact('exact/pi', exp, {...clone(xone), lost_entry: [{ok: entry({account: 'work', agent: {type: 'pi', session_id: UUID}})}]}, []);
+  page('exact/bad-body', {names: ['w'], expected: exp, more: 1}, {}, []);
+  page('exact/bad-names', {names: ['v'], expected: exp}, {}, []);
+  page('exact/bad-expected', {names: ['w'], expected: 5}, {}, []);
+  // discard
+  bases.push({name: 'discard/ok', fn: 'discard', args: {body: JSON.stringify({names: ['w', 'v']})}, host: [],
+    stubs: {lost_entry: [{ok: entry()}, {ok: null}], drop_lost: [{ok: null}], board_remove: [{ok: null}]}});
+  return bases.flatMap((b) => mutations(b, r, 10));
+}
+
+const SECTIONS: Record<string, () => Case[]> = {relaunch: relaunchCases, session: sessionCases, restore: restoreCases};
 
 describe('g7b lifecycle vectors (Python server.py vs ocaml/g7b)', {skip}, () => {
   for (const [section, make] of Object.entries(SECTIONS)) {
