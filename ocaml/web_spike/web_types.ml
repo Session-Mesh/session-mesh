@@ -41,6 +41,7 @@ module Cookie_generation = struct
   type t = int
 
   let initial = 0
+  let of_int n = if n >= 0 then Ok n else Error `Negative_generation
   let next g = g + 1
   let to_int g = g
 
