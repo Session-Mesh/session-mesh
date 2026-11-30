@@ -41,7 +41,7 @@
   eqaf
   ; Web Push (webpush/): AES-GCM and P-256 ECDH/ECDSA.
   mirage-crypto
-  mirage-crypto-ec
+  (mirage-crypto-ec (>= 2.2.0))
   base64
   cstruct
   yojson
