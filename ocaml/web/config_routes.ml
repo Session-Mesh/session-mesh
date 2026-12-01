@@ -269,35 +269,12 @@ let usable_recent_folders t (values : Yojson.Safe.t) =
           | _ -> None)
         folders
 
-(* runner_settings_projection: the recent folders replaced by the usable
-   ones, once each; the bounds are maps of each key to its bound
-   (RUNNER_MAX_LENGTH, RUNNER_MAX_ENTRIES), which
-   G5_config_view.runner_settings_projection writes as bare integers *)
+(* runner_settings_projection *)
 let runner_projection t (values : Yojson.Safe.t) : Yojson.Safe.t =
-  let fields = match values with `Assoc l -> l | _ -> [] in
-  let recent =
-    Option.value (List.assoc_opt "recent_folders" fields) ~default:(`List [])
-  in
-  let usable =
-    List.fold_left
-      (fun acc f -> if List.mem f acc then acc else acc @ [ f ])
-      []
-      (usable_recent_folders t recent)
-  in
-  let replaced = `List (List.map (fun f -> `String f) usable) in
-  let fields =
-    if List.mem_assoc "recent_folders" fields then
-      List.map
-        (fun (k, v) -> if k = "recent_folders" then (k, replaced) else (k, v))
-        fields
-    else fields @ [ ("recent_folders", replaced) ]
-  in
-  `Assoc
-    [
-      ("values", `Assoc fields);
-      ("max_length", `Assoc [ ("operator_name", `Int 40) ]);
-      ("max_entries", `Assoc [ ("recent_folders", `Int 8) ]);
-    ]
+  G5_config_view.runner_settings_projection ~values
+    ~usable_recent_folders:(usable_recent_folders t)
+    ~max_length:G5_config_view.runner_max_length
+    ~max_entries:G5_config_view.runner_max_entries
 
 let failure (e : Launch_settings.error) : C.write_failure =
   match e with

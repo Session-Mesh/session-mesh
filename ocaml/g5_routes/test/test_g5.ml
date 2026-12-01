@@ -562,12 +562,20 @@ let view () =
                 options_error = str_opt "options_error" c;
               }
         | "runner" ->
+            (* no bound in the case: Python's own constants *)
+            let bounds k c =
+              match Util.member k c with
+              | `Null when k = "max_length" -> G5_config_view.runner_max_length
+              | `Null -> G5_config_view.runner_max_entries
+              | v ->
+                  List.map (fun (key, n) -> (key, Util.to_int n)) (Util.to_assoc v)
+            in
             let usable = List.map Util.to_string (list_of "usable" c) in
             G5_config_view.runner_settings_projection
               ~values:(Util.member "values" c)
               ~usable_recent_folders:(fun _ -> usable)
-              ~max_length:(int_of "max_length" c)
-              ~max_entries:(int_of "max_entries" c)
+              ~max_length:(bounds "max_length" c)
+              ~max_entries:(bounds "max_entries" c)
         | "finish" ->
             let prov = Util.member "provisioning" c in
             let provisioning =
