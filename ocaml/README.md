@@ -633,6 +633,36 @@ organisation, so the two routes move with the listing producer, the board and de
 `tests/web-front-state-differential.test.ts` compares it with `server.py` byte for byte. Python removed at: final
 cutover.
 
+## Lifecycle routes on the front
+
+`front_lifecycle/` (`mesh_front_lifecycle`) instantiates the lifecycle libraries of `g7b/` with real effects: the PTY
+host through `Pty_client` (its transport failures read as `ptyhost.request`'s), the files of `MESH_CONF_DIR` under
+the locks the Python modules take (`mesh.json` with `organize.py`'s in-process lock and a BSD `flock` on
+`mesh.json.lock`; `sessions-snapshot.json` with `respawn.py`'s lock; the conversation-name registry served in
+process by `Conversation_protocol`), run in a system thread as server.py's `asyncio.to_thread`, and the
+application's `organisation_lock` and `restore_lock` as Eio mutexes. `web/lifecycle/` (`mesh_web_lifecycle`) binds
+`POST /api/organize` and `GET /api/restore/rebind` and writes aiohttp's answers (`web.json_response`, the HTTP
+errors' texts, aiohttp's 500).
+
+`mesh-web` does not bind them: `server.py`, behind it, writes the same files under its own in-process locks, so the
+group moves when `server.py` stops serving it. The test server `web/lifecycle/test/front_lifecycle_web.exe` (native
+probe `MESH_FRONT_LIFECYCLE_WEB`, through `Front_main.run ~extra_native`) binds them, and
+`tests/web-front-lifecycle-differential.test.ts` compares it with `server.py`, each with its own real native PTY host
+and configuration directory. The other routes of the group stay forwarded until their effects exist natively:
+
+| Route | Missing effect |
+|---|---|
+| `POST /api/kill/{name}` | `_describe_with_hooks` (`discover.describe`): the conversation names observed before the kill |
+| `POST /api/new` | the launch preparations (`_prepare_codex_hook_trust`, `_pi_runtime`, `_opencode_command`, `_gemini_command`, `_prepare_vibe`, the Claude wake launch line), the account helpers (`mesh-platform accounts`), the identity-registry store, `_record_recent_folder` |
+| `POST /api/adopt` | `sessions()` (the listing producer), the restart-when-idle owner (`PENDING`, `idle_watcher`) |
+| `POST /api/restore` | `sessions()`, the identity-registry store, the mail and board transfers, the open queue (`opens.py`) |
+| `POST /api/restore/discard` | the open queue (`opens.py`): `_purge_board_open` |
+| `POST /api/restore/rebind` | the account helper (`_profile_launch_context`) and the identity-registry read |
+| `/api/session-actions/*` (9) | an owner of the session-request store and its tasks, the relaunch effects with the holder carry (`Respawn_snapshot.Holder_carry`, `settle`), the fence files and switch processes |
+
+Tests: `dune runtest front_lifecycle` (the file effects), the differential test above. Python removed at: final
+cutover.
+
 ## mesh-history
 
 One process, one request per input line, one response per line; the protocol is documented in
