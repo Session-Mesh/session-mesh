@@ -232,7 +232,7 @@ function vectors(docs: string, token: string): Vector[] {
     viewOf('view page: a Makefile', 'Makefile'),
     viewOf('view page: diff', 'change.diff'),
     viewOf('view page: diff raw', 'change.diff', '?raw=1'),
-    viewOf('view page: diff as an image', 'change.diff', '', ['Sec-Fetch-Dest: image']),
+    viewOf('view page: text as an image', 'notes.txt', '', ['Sec-Fetch-Dest: image']),
     viewOf('view page: patch with NUL', 'nul.patch'),
     viewOf('view page: html', 'page.html'),
     viewOf('view page: html in a frame', 'page.html', '', ['Sec-Fetch-Dest: iframe']),
