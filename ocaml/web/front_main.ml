@@ -41,7 +41,14 @@ let native_g4_g7a ~net ~clock ~mgr ~install_dir (config : Front_env.t) =
               Mesh_server_auth.Origin.Trust_forwarded_host
             else Mesh_server_auth.Origin.Keep_host_proxies_only))
 
-let run ?(native_listing = false) ?(native_config = false) ~native_events () =
+type extra_native =
+  sw:Eio.Switch.t ->
+  env:Eio_unix.Stdenv.base ->
+  config:Front_env.t ->
+  Route_handler.native list
+
+let run ?(extra_native : extra_native option) ?(native_listing = false)
+    ?(native_config = false) ~native_events () =
   let static =
     match Sys.argv with
     | [| _; dir |] -> (
@@ -235,8 +242,13 @@ let run ?(native_listing = false) ?(native_config = false) ~native_events () =
           | Ok c -> Some c
           | Error message -> fail message
       in
+      let extra =
+        match extra_native with
+        | None -> []
+        | Some build -> build ~sw ~env:(env :> Eio_unix.Stdenv.base) ~config
+      in
       let native =
-        state
+        state @ extra
         @ G1_routes.routes
             (G1_routes.real_backends ~net ~clock ~mgr ~getenv:Sys.getenv_opt
                ~install_dir ~pty_socket:config.pty_socket)

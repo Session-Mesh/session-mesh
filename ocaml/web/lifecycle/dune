@@ -1,0 +1,21 @@
+; The lifecycle routes (group G7b) answered by the front on
+; mesh_front_lifecycle. mesh-web does not bind them yet; the test server of
+; test/ does (ocaml/README.md, "Lifecycle routes on the front").
+
+(library
+ (name mesh_web_lifecycle)
+ (optional)
+ (wrapped false)
+ (flags
+  (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a -open Mesh_server_auth))
+ (libraries
+  mesh_web_front
+  mesh_front_lifecycle
+  mesh_g7b_core
+  mesh_pty_client
+  mesh_py_json
+  mesh_server_auth
+  mesh_websocket_http
+  http
+  eio
+  eio.unix))
