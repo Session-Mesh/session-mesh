@@ -12,6 +12,7 @@
  (libraries
   mesh_g7b_core
   mesh_g7b_lifecycle
+  mesh_g7b_restore
   mesh_lifecycle
   mesh_pty_client
   mesh_py_json

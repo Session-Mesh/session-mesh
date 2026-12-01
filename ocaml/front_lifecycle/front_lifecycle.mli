@@ -18,7 +18,7 @@
     One {!t} per server: the locks serialise the requests of all the routes
     built on it.
 
-    Bound: [POST /api/organize]. The other routes of the group stay
+    Bound: [POST /api/organize], [GET /api/restore/rebind]. The other routes of the group stay
     forwarded (ocaml/README.md, "Lifecycle routes on the front"): each needs
     an effect that has no native implementation yet. *)
 
@@ -44,3 +44,10 @@ val organize : t -> body:string -> G7b_body.reply G7b_error.r
     a folder rename, [respawn.rename_folder] with the rollback of the
     organisation when the snapshot cannot be written. [body] is the request
     body as read, at most {!G7b_body.body_max} + 1 bytes. *)
+
+val restore_rebind_offers : t -> 'owner -> G7b_body.reply G7b_error.r
+(** [api_restore_rebind_offers]: under the organisation lock,
+    [respawn.legacy_rebind_offers] (the lost entries of a legacy account
+    whose directory exists), [Cache-Control: no-store]. ['owner] is the
+    proof that the caller is the owner's browser
+    ([G7b_rebind.ENV.owner]): only the route's guard makes one. *)

@@ -24,7 +24,8 @@ val respond : request:Http.Request.t -> G7b_body.reply G7b_error.r -> Ws_http.re
 (** The answer aiohttp writes for a lifecycle handler's outcome. *)
 
 val routes : Front_lifecycle.t -> Route_handler.native list
-(** [POST /api/organize]. *)
+(** [POST /api/organize] (owner), [GET /api/restore/rebind] (the owner's
+    browser). *)
 
 val extra_native : Front_main.extra_native
 (** {!routes} on a {!Front_lifecycle.t} built from the server's
