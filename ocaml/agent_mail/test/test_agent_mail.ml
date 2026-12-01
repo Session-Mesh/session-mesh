@@ -238,6 +238,17 @@ let mail_op (mail, file, offers, _token) op =
   | "write_file" ->
       write_file file (show (member "json" op));
       ok `Null
+  | "write_named" ->
+      write_file
+        (Filename.concat (Filename.dirname file) (str (member "name" op)))
+        (str (member "text" op));
+      ok `Null
+  | "read_named" ->
+      ok
+        (`String
+           (In_channel.with_open_bin
+              (Filename.concat (Filename.dirname file) (str (member "name" op)))
+              In_channel.input_all))
   | "state" -> if Sys.file_exists file then ok (read_json file) else ok `Null
   | "files" ->
       ok

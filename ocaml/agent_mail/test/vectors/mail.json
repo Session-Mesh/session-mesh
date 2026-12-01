@@ -37930,6 +37930,168 @@
      }
     }
    ]
+  },
+  {
+   "name": "stale-temporary-backup-is-replaced",
+   "ops": [
+    {
+     "call": "write_named",
+     "name": "agent-mail.json.v3.bak.tmp",
+     "text": "{partial"
+    },
+    {
+     "call": "write_named",
+     "name": "agent-mail.json",
+     "text": "{\"version\":3,\"next_seq\":1,\"messages\":[],\"wakes\":[],\"consent_requests\":[],\"always_policies\":[]}"
+    },
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "x",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 3
+    },
+    {
+     "call": "files"
+    },
+    {
+     "call": "read_named",
+     "name": "agent-mail.json.v3.bak"
+    }
+   ],
+   "expect": [
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 3,
+      "seq": 1
+     }
+    },
+    {
+     "ok": [
+      "agent-mail.json",
+      "agent-mail.json.v3.bak"
+     ]
+    },
+    {
+     "ok": "{\"version\":3,\"next_seq\":1,\"messages\":[],\"wakes\":[],\"consent_requests\":[],\"always_policies\":[]}"
+    }
+   ]
+  },
+  {
+   "name": "existing-backup-is-kept",
+   "ops": [
+    {
+     "call": "write_named",
+     "name": "agent-mail.json.v3.bak",
+     "text": "oldest"
+    },
+    {
+     "call": "write_named",
+     "name": "agent-mail.json",
+     "text": "{\"version\":3,\"next_seq\":1,\"messages\":[],\"wakes\":[],\"consent_requests\":[],\"always_policies\":[]}"
+    },
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "x",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 3
+    },
+    {
+     "call": "files"
+    },
+    {
+     "call": "read_named",
+     "name": "agent-mail.json.v3.bak"
+    }
+   ],
+   "expect": [
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 3,
+      "seq": 1
+     }
+    },
+    {
+     "ok": [
+      "agent-mail.json",
+      "agent-mail.json.v3.bak"
+     ]
+    },
+    {
+     "ok": "oldest"
+    }
+   ]
   }
  ]
 }
