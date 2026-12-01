@@ -1,0 +1,29 @@
+; discover.describe as Python performs it on Linux, for every agent kind
+; (Claude, Codex, Pi, OpenCode, Gemini, Antigravity, Copilot, Vibe): the
+; same files read in the same order, the same fields in the same order. The
+; front's listing producer (ocaml/front_listing) describes its sessions with
+; it; tests/front-listing-describe-differential.test.ts compares it with
+; discover.py.
+
+(library
+ (name mesh_agent_discover)
+ (wrapped false)
+ (modules mesh_agent_discover_fs mesh_agent_discover)
+ (flags
+  (:standard -w +8+9+11+26+27+32..39 -warn-error +a))
+ (foreign_stubs
+  (language c)
+  (names mesh_agent_discover_stubs)
+  (flags :standard -Wall -Wextra))
+ (libraries
+  mesh_agent
+  mesh_agent_codex
+  mesh_discover
+  mesh_history_index
+  mesh_jsonl
+  mesh_python_text
+  mesh_py_json
+  sqlite3
+  yojson
+  unix
+  threads.posix))

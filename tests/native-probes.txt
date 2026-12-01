@@ -15,6 +15,7 @@
 MESH_FRONT_CONFIG_WEB web/test/front_config_web.exe
 MESH_FRONT_FILES_PROBE web/test/front_files_probe.exe
 MESH_FRONT_LISTING_WEB web/test/front_listing_web.exe
+MESH_DISCOVER_DESCRIBE_PROBE mesh_sessions/discover/test/describe_probe.exe
 MESH_FRONT_STATE_WEB web/test/front_state_web.exe
 MESH_PTY_CLIENT_PROBE pty_client/test/pty_client_probe.exe
 MESH_EVENT_CMD bin/mesh_event_main.exe
