@@ -44,6 +44,9 @@ let write dir name text =
   if not (Sys.file_exists parent) then Sys.mkdir parent 0o700;
   Out_channel.with_open_bin path (fun oc -> output_string oc text)
 
+let root dir =
+  match Static_policy.root dir with Ok r -> r | Error e -> Alcotest.fail e
+
 let fixture () =
   let dir = Filename.temp_dir "g8-client-" "" in
   List.iter (fun n -> write dir n ("file " ^ n)) client_files;
@@ -53,7 +56,7 @@ let version t = (Client_version.current t :> string)
 
 let hash () =
   let dir = fixture () in
-  let t = Client_version.create dir in
+  let t = Client_version.create (root dir) in
   Alcotest.(check string) "server.py's hash" "18920b76b07e" (version t);
   Alcotest.(check string)
     "the same while nothing changes" "18920b76b07e" (version t);
@@ -72,7 +75,7 @@ let hash () =
 
 let changes () =
   let dir = fixture () in
-  let t = Client_version.create dir in
+  let t = Client_version.create (root dir) in
   let before = version t in
   List.iter
     (fun name ->
@@ -86,7 +89,7 @@ let changes () =
 
 let raises () =
   let dir = fixture () in
-  let t = Client_version.create dir in
+  let t = Client_version.create (root dir) in
   Unix.mkdir (Filename.concat dir "i18n") 0o700;
   Unix.mkdir (Filename.concat dir "i18n/odd.json") 0o700;
   (match Client_version.current t with
@@ -103,9 +106,6 @@ let raises () =
   | _ -> Alcotest.fail "a missing client file was hashed"
   | exception (Sys_error _ | Unix.Unix_error _) -> ()
 
-let root dir =
-  match Static_policy.root dir with Ok r -> r | Error e -> Alcotest.fail e
-
 let page () =
   let dir = fixture () in
   write dir "index.html"
@@ -117,7 +117,7 @@ let page () =
   Unix.utimes (Filename.concat dir "app.js") 1_700_000_000.75 1_700_000_000.75;
   Unix.utimes (Filename.concat dir "themes.css") 1_600_000_000. 1_600_000_000.;
   Unix.utimes (Filename.concat dir "style.css") 1_500_000_000. 1_500_000_000.;
-  let t = Client_version.create dir in
+  let t = Client_version.create (root dir) in
   let v = version t in
   Alcotest.(check string)
     "stamped, every occurrence, newlines read as read_text reads them"
@@ -134,7 +134,7 @@ let page () =
 let not_utf8 () =
   let dir = fixture () in
   write dir "index.html" "<p>\xff</p>";
-  match G8_routes.index_html (root dir) (Client_version.create dir) with
+  match G8_routes.index_html (root dir) (Client_version.create (root dir)) with
   | _ -> Alcotest.fail "a page that is not UTF-8 was served"
   | exception Sys_error _ -> ()
 

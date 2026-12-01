@@ -671,9 +671,26 @@ let serve ~fs ~root request ~path =
         | resolved when not (inside resolved) -> text_refusal request ~csp 404
         | resolved -> file_response ~fs request ~csp resolved)
 
-let serve_file ~fs ?content_type ?cache_control request path =
-  let fields =
-    (match content_type with Some t -> [ ("Content-Type", t) ] | None -> [])
-    @ match cache_control with Some c -> [ ("Cache-Control", c) ] | None -> []
-  in
-  file_response ~fs request ~csp:fields path
+type app_file = Service_worker | Manifest | Favicon
+
+(* service_worker(), manifest() and the favicon's lambda: the file under
+   STATIC and the headers given to FileResponse *)
+let app_file_spec = function
+  | Service_worker ->
+      ( "sw.js",
+        [
+          ("Content-Type", "text/javascript; charset=utf-8");
+          ("Cache-Control", "no-cache");
+        ] )
+  | Manifest ->
+      ( "manifest.webmanifest",
+        [
+          ("Content-Type", "application/manifest+json");
+          ("Cache-Control", "no-cache");
+        ] )
+  | Favicon -> ("favicon.svg", [])
+
+let serve_app_file ~fs ~root request file =
+  let name, fields = app_file_spec file in
+  file_response ~fs request ~csp:fields
+    (Filename.concat (Static_policy.root_path root) name)

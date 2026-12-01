@@ -22,8 +22,8 @@ type t
 type version = private string
 (** 12 lowercase hexadecimal digits. *)
 
-val create : string -> t
-(** {b pre} the static directory's absolute path. *)
+val create : Static_policy.root -> t
+(** The cache of the static directory, empty. *)
 
 val client_files : t -> string list
 (** [client_files()]: the names, relative to the static directory. *)

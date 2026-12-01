@@ -39,7 +39,7 @@ type version = string
 type signature = (string * int * int) list
 type t = { dir : string; mutable cache : signature * version }
 
-let create dir = { dir; cache = ([], "") }
+let create root = { dir = Static_policy.root_path root; cache = ([], "") }
 
 (* (STATIC / "i18n").glob("*.json"): every entry whose name ends with .json,
    whatever its kind; nothing when the directory cannot be listed. Sorted by

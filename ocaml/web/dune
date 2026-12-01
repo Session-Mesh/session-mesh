@@ -13,6 +13,8 @@
   mime_table
   file_stat
   static_files
+  client_version
+  g8_routes
   route_handler
   json_api
   host_request
@@ -31,8 +33,6 @@
   py_request
   g4_routes
   g7a_routes
-  client_version
-  g8_routes
   front_terminal
   reverse_proxy)
  (foreign_stubs
