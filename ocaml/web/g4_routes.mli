@@ -41,6 +41,26 @@ type backends = {
 val routes : backends -> Route_handler.native list
 (** The three native routes, in registry order. *)
 
+(** {1 For the other agent mail routes ({!Mail_routes})} *)
+
+val context :
+  backends ->
+  Auth.agent Auth.request ->
+  Route_handler.context ->
+  (json * json list, Json_api.reply) result
+(** [_agent_mail_context]: the caller's [{id, created, agent}] and the live
+    identities, or the reply [server.py] gives (the host's refusals, ["Invalid
+    session list"], 403 for a session that has no mailbox). *)
+
+val live_listing :
+  backends -> Route_handler.context -> (json list, Json_api.reply) result
+(** [_agent_mail_live(await host({"op": "list"}))]. *)
+
+val failure : Route_handler.context -> Mesh_agent_mail.error -> Json_api.reply
+(** [_agent_mail_failure]. *)
+
+val identity_json : json -> Mesh_mail_ids.Identity.t option
+
 (** {1 For the tests} *)
 
 val mail_live : json -> (json list, unit) result
