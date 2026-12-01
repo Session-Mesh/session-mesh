@@ -693,10 +693,46 @@ and configuration directory. The other routes of the group stay forwarded:
 | `POST /api/restore/discard` | Blocked: the open queue (`_purge_board_open`). |
 | `POST /api/new` | Not attempted (size). Libraries to instantiate: `Launch_settings` (roots, presets, stored options, recent folders), the Claude wake launch line (`Mesh_claude_wake.launch_command`), the account environment and profile context (`G5_aliases`, with a runner of `mesh-platform accounts`), the identity registry and the launch claim (`Mesh_identity`, `Respawn_snapshot.claim_change`). Not found under `ocaml/`: `_pi_runtime`, `_opencode_command`, `_gemini_command`, `_copilot_command`, `_prepare_vibe`, `_mesh_reach_env`. |
 | `POST /api/restore/rebind` | Not attempted (size): `G5_aliases.profile_launch_context` with the `mesh-platform accounts` runner, the identity-registry read, the transcript search. |
-| `/api/session-actions/*` (9) | Not attempted (size): an owner of the session-request store and its tasks (`Session_requests` is the library), the relaunch effects with the holder carry of `G7b_relaunch` (`hold_across_stop`, `settle`, `Respawn_snapshot.Holder_carry` passed to `record_change`), the fence files and the switch processes. |
+| `/api/session-actions/*` (8) | See "Session-action routes on the front": two bound, six waiting for the listing, the launch and relaunch effects or the accounts cache. |
 
 Tests: `dune runtest front_lifecycle` (the file effects), the differential test above. Python removed at: final
 cutover.
+
+## Session-action routes on the front
+
+`front_lifecycle/session_request_db.ml` is the session-request store of `sessionrequests.py` on its own file,
+`session-requests.sqlite3`: the same schema, triggers and SQL statements, the same custody checks (a private regular
+file in a private directory, `-wal` and `-shm` included), a damaged database set aside (three copies kept), the same
+restart barrier on open (an execution in flight becomes `execution_unknown`). A database written by one server opens
+in the other. Its operations are checked call by call against the state machine `Session_requests` of
+`server_state/` (`dune runtest front_lifecycle`), itself checked against the Python. It uses the `sqlite3` binding
+(now a runtime dependency; `caqti-driver-sqlite3` already brings it) for the store's user function
+`mesh_retain_terminal`.
+
+`front_lifecycle/front_session_actions.ml` instantiates `G7b_action_routes` and `G7b_session_actions` on the store
+(each call in a system thread), the application's tasks (one fibre per request id under the server's switch: a
+disconnected caller neither cancels nor replays an action), the recovery lock, the PTY host, the fence evidence files
+and the agent's identity (`_agent_mail_context` on the session of its token). The effects with no native
+implementation yet are a parameter, `PENDING`: the session listing (`_describe_with_hooks`), the launch and relaunch
+effects, the account, settings and profile programs, flow events, the OpenCode checkpoint repair. `Unwired` fails
+each closed. `web/lifecycle/session_action_routes.ml` writes the HTTP side.
+
+The test server `front_lifecycle_web.exe` binds the two routes whose every branch runs on a real effect, and
+`tests/web-front-session-actions-differential.test.ts` compares it with `server.py` (the front opens the database
+`server.py` wrote). On `Unwired`, approved requests are not scheduled at start. The other routes are written and
+stay forwarded:
+
+| Route | Native | Why it stays forwarded |
+|---|---|---|
+| `POST /api/session-actions/{request_id}/claim` | test server | |
+| `GET /api/session-actions/operator/switch/{request_id}` | test server | |
+| `GET`, `POST /api/session-actions/@self/request` | no | The control view (`GET ?view=control`), a settings request and an account-switch request read the listing; the latter two also the settings program and the accounts program. `?id=`, create and restart need only the store. |
+| `POST /api/session-actions/{request_id}/decision` | no | An approval runs the action: the launch effects of `POST /api/new` (create) or the listing and the relaunch with `G7b_relaunch`'s holder carry (restart, settings, switch). Refusals and rejections need only the store. |
+| `POST /api/session-actions/{request_id}/recover-fence` | no | The OpenCode checkpoint repair (`_recover_opencode_checkpoint`: the switch profile context, the process environment, the OpenCode route). Release without a checkpoint and the abandon path need only native effects. |
+| `POST /api/session-actions/operator/switch` | no | The listing (twice), the switch profile context, the profile helper, then an approved switch runs. |
+| `GET /api/session-actions/@self/accounts` | no | The declared-accounts cache (`_ACCOUNTS`: `mesh-platform accounts list`, the protected roots); no handler in `G7b_action_routes`. |
+
+Python removed at: final cutover.
 
 ## mesh-history
 

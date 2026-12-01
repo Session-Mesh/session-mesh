@@ -1,0 +1,515 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(* The session-request store (Session_request_db) and the execution of an approved request
+   (Front_session_actions.run_scheduled):
+
+   - every operation of the SQLite store against the state machine of Mesh_server_state.Session_requests,
+     itself checked against sessionrequests.py: the same scripted calls with the same clock, ids and lease
+     secrets, compared answer by answer and listing by listing;
+   - the custody checks, the set-aside of a damaged database and the restart barrier on open;
+   - the tasks, with a scripted PTY host and a double of the effects that are not native yet (a launch that
+     succeeds, a listing with no agent): an approved create runs once and completes, a restart without its
+     agent fails as server.py records it, and on Unwired an approval fails closed. *)
+
+module Db = Session_request_db
+module SR = Mesh_server_state.Session_requests
+
+type json = Yojson.Safe.t
+
+let scratch () =
+  let dir = Filename.temp_dir "session-requests-" "" in
+  Unix.chmod dir 0o700;
+  dir
+
+let rec remove path =
+  match Unix.lstat path with
+  | { st_kind = Unix.S_DIR; _ } ->
+      Array.iter (fun n -> remove (Filename.concat path n)) (Sys.readdir path);
+      Unix.rmdir path
+  | _ -> Unix.unlink path
+  | exception Unix.Unix_error _ -> ()
+
+let json = Alcotest.testable (fun f j -> Format.pp_print_string f (Yojson.Safe.to_string j)) ( = )
+
+(* ---- the store against the state machine ---- *)
+
+type world = {
+  db : Db.t;
+  mutable oracle : SR.t;
+  clock : float ref;
+  next : string ref;  (* the token both draw next *)
+  mutable count : int;
+}
+
+let token_of i n = (* deterministic URL-safe tokens of the right lengths *) Printf.sprintf "t%0*d" (n - 1) i
+
+let fresh w n =
+  w.count <- w.count + 1;
+  w.next := token_of w.count n;
+  !(w.next)
+
+let now w = Option.get (Mesh_server_state.Instant.of_seconds !(w.clock))
+let public = G7b_action_routes.public
+let view_json v = SR.public_to_yojson v
+
+let source id created agent =
+  `Assoc [ ("agent", `String agent); ("created", `Float created); ("cwd", `String "/home/u"); ("id", `String id) ]
+
+let src v = Option.get (SR.Source.of_yojson v)
+let enabled = [ "claude"; "codex"; "pi"; "opencode"; "codex-yolo" ]
+let resumable = [ "claude"; "codex"; "opencode" ]
+
+let compare_lists w label =
+  let db = List.map public (Db.pending w.db) in
+  let o, views = SR.pending w.oracle ~now:(now w) in
+  w.oracle <- o;
+  Alcotest.check (Alcotest.list json) (label ^ ": pending") (List.map view_json views) db;
+  let db = List.map public (Db.approved w.db) in
+  let o, views = SR.approved w.oracle ~now:(now w) in
+  w.oracle <- o;
+  Alcotest.check (Alcotest.list json) (label ^ ": approved") (List.map view_json views) db
+
+let opt_view = function Some v -> view_json v | None -> `Null
+let opt_row = function Some r -> public r | None -> `Null
+
+let create w label ?current ?conversation ?binding ?(unique = false) s body =
+  let id = fresh w 24 in
+  let db =
+    Db.create w.db ~source:s body ~enabled_agent:(fun p -> List.mem p enabled) ~resumable:(fun a -> List.mem a resumable)
+      ?current_account:current ?conversation ?switch_binding:binding ~unique_active_switch:unique ()
+  in
+  let oracle =
+    SR.create w.oracle ~now:(now w) ~id:(Option.get (SR.Request_id.of_token id)) ~source:(src s) ~body
+      ~enabled_agents:enabled ~resumable
+      ?current_account:(Option.bind current SR.Account.of_string)
+      ?conversation ?switch_binding:binding ~unique_active_switch:unique ()
+  in
+  (match (db, oracle) with
+  | Ok row, Ok (o, v) ->
+      w.oracle <- o;
+      Alcotest.check json (label ^ ": created") (view_json v) (public row)
+  | Error m, Error e -> Alcotest.(check string) (label ^ ": refused") (SR.error_message e) m
+  | Ok row, Error e -> Alcotest.failf "%s: the store created %s, the machine refused %s" label (Yojson.Safe.to_string row) (SR.error_message e)
+  | Error m, Ok _ -> Alcotest.failf "%s: the store refused %s, the machine created" label m);
+  compare_lists w label;
+  match db with Ok row -> (match G7b_py.item row "id" with `String id -> id | _ -> "") | Error _ -> ""
+
+let status w label id =
+  let o, v = SR.status w.oracle ~now:(now w) ~id:(SR.Request_id.key id) in
+  w.oracle <- o;
+  Alcotest.check json (label ^ ": status") (opt_view v) (opt_row (Db.status w.db id))
+
+let own w label id s =
+  let o, v = SR.own w.oracle ~now:(now w) ~id:(SR.Request_id.key id) ~source:(src s) in
+  w.oracle <- o;
+  Alcotest.check json (label ^ ": own") (opt_view v) (opt_row (Db.own w.db id s))
+
+(* the secret a claim draws, or the one presented for a renewal *)
+let claim w label id tab ?nonce () =
+  let secret = fresh w 32 in
+  let db = Db.claim w.db id ~tab_nonce:tab ~claim_nonce:nonce in
+  match SR.Tab_nonce.of_string tab with
+  | None ->
+      Alcotest.(check bool) (label ^ ": tab refused") true (db = Error "Invalid tab identity");
+      None
+  | Some tab_nonce ->
+      let o, grant =
+        SR.claim w.oracle ~now:(now w) ~id:(SR.Request_id.key id) ~tab_nonce
+          ?claim_nonce:(Option.map SR.Lease_secret.key nonce) ~fresh:(Option.get (SR.Lease_secret.of_token secret)) ()
+      in
+      w.oracle <- o;
+      let expected =
+        match grant with
+        | Some g ->
+            `Assoc
+              [
+                ("request", view_json g.request); ("tab_nonce", `String tab);
+                ("claim_nonce", `String (SR.Lease_secret.to_string g.claim_nonce));
+                ("lease_expires_at", `Float g.lease_expires_at);
+              ]
+        | None -> `Null
+      in
+      let got =
+        match db with
+        | Ok (Some c) -> (
+            match Db.claim_json c with
+            | `Assoc l -> `Assoc (List.map (fun (k, v) -> if k = "request" then (k, public v) else (k, v)) l)
+            | j -> j)
+        | Ok None -> `Null
+        | Error m -> `String m
+      in
+      Alcotest.check json (label ^ ": claim") expected got;
+      compare_lists w label;
+      Option.map (fun (g : SR.grant) -> SR.Lease_secret.to_string g.claim_nonce) grant
+
+let decide w label id ~approve nonce ?options ?revision () =
+  let o, v =
+    SR.decide w.oracle ~now:(now w) ~id:(SR.Request_id.key id) ~approve ~claim_nonce:(SR.Lease_secret.key nonce)
+      ?approved_options:options ?options_revision:revision ()
+  in
+  w.oracle <- o;
+  let db =
+    Db.decide w.db id ~approve ~claim_nonce:nonce ~approved_options:options
+      ~options_revision:(match revision with Some r -> `String r | None -> `Null)
+  in
+  Alcotest.check json (label ^ ": decide") (opt_view v) (opt_row db);
+  let o, v = SR.existing_decision w.oracle ~now:(now w) ~id:(SR.Request_id.key id) ~approve ~claim_nonce:(SR.Lease_secret.key nonce) in
+  w.oracle <- o;
+  Alcotest.check json (label ^ ": existing decision") (opt_view v) (opt_row (Db.existing_decision w.db id ~approve ~claim_nonce:nonce));
+  compare_lists w label
+
+let execute w label id ?result ?error ?(detail = []) () =
+  let o, v = SR.begin_execution w.oracle ~now:(now w) ~id:(SR.Request_id.key id) in
+  w.oracle <- o;
+  let db = Db.begin_execution w.db id in
+  Alcotest.check json (label ^ ": begin") (opt_view (Option.map fst v))
+    (opt_row (Option.map (function `Assoc l -> `Assoc (List.remove_assoc "_approved_options" l) | j -> j) db));
+  (match (v, db) with
+  | Some (_, Some options), Some row ->
+      Alcotest.check json (label ^ ": the approved options")
+        (`List (List.map (fun s -> `String s) options))
+        (G7b_py.item row "_approved_options")
+  | _ -> ());
+  let o, v = SR.finish w.oracle ~now:(now w) ~id:(SR.Request_id.key id) ?result ?error ~detail () in
+  w.oracle <- o;
+  Alcotest.check json (label ^ ": finish") (opt_view v) (opt_row (Db.finish w.db id ~result ~error ~detail));
+  compare_lists w label
+
+let with_world f =
+  let dir = scratch () in
+  let clock = ref 1_700_000_000.25 and next = ref "" in
+  let db =
+    match
+      Db.open_store ~clock:(fun () -> !clock) ~token:(fun _ -> !next) ~retain_terminal:(fun _ -> false)
+        (Filename.concat dir "session-requests.sqlite3")
+    with
+    | Ok db -> db
+    | Error _ -> Alcotest.fail "open"
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      Db.close db;
+      remove dir)
+    (fun () -> f { db; oracle = SR.empty (); clock; next; count = 0 })
+
+let tab c = String.make 32 c
+let rev c = String.make 64 c
+
+let binding ?(backend = "claude") ?(conversation = "11111111-2222-4333-8444-555555555555") ?initiator ~from ~target () =
+  `Assoc
+    ([
+       ("backend", `String backend); ("conversation", `String conversation); ("agent_pid", `Int 42);
+       ("agent_start", `String "1234");
+       ("source", `Assoc [ ("id", `String from); ("context_revision", `String (rev 'a')) ]);
+       ("target", `Assoc [ ("id", `String target); ("context_revision", `String (rev 'b')) ]);
+     ]
+    @ match initiator with Some i -> [ ("initiator", `String i) ] | None -> [])
+
+let against_the_machine () =
+  with_world @@ fun w ->
+  let a1 = source "agent1" 1_700_000_000.5 "claude" and a2 = source "agent2" 1_700_000_001. "codex" in
+  let pi = source "pi1" 1_700_000_002. "pi" and oc = source "oc1" 1_700_000_003. "opencode" in
+  let shell = source "sh1" 1_700_000_004. "shell" in
+  let b l = `Assoc l and s x = `String x in
+  (* every refusal of the body, in Python's order *)
+  List.iteri
+    (fun i (who, body, current, conversation, bind) ->
+      ignore (create w (Printf.sprintf "refusal %d" i) ?current ?conversation ?binding:bind who body))
+    [
+      (a1, `List [], None, None, None); (a1, b [ ("action", s "restart"); ("x", `Int 1) ], None, None, None);
+      (a1, b [ ("action", s "explode") ], None, None, None); (a1, b [], None, None, None);
+      (a1, b [ ("action", s "switch_account"); ("account", s "work"); ("model", s "m") ], Some "default", None, None);
+      (a1, b [ ("action", s "switch_account"); ("account", s "Work") ], Some "default", None, None);
+      (shell, b [ ("action", s "switch_account"); ("account", s "work") ], Some "default", None, None);
+      (a1, b [ ("action", s "switch_account"); ("account", s "work") ], None, None, None);
+      (a1, b [ ("action", s "switch_account"); ("account", s "work") ], Some "work", None, None);
+      (pi, b [ ("action", s "switch_account"); ("account", s "work") ], Some "default", None, None);
+      (oc, b [ ("action", s "switch_account"); ("account", s "work") ], Some "other", None, None);
+      ( a1, b [ ("action", s "switch_account"); ("account", s "work") ], Some "default", None,
+        Some (binding ~from:"default" ~target:"elsewhere" ()) );
+      ( a1, b [ ("action", s "switch_account"); ("account", s "work") ], Some "default", None,
+        Some (binding ~initiator:"agent" ~from:"default" ~target:"work" ()) );
+      ( oc, b [ ("action", s "switch_account"); ("account", s "work") ], Some "other", None,
+        Some (binding ~backend:"opencode" ~from:"other" ~target:"work" ()) );
+      (a1, b [ ("action", s "restart"); ("account", s "work") ], None, None, None);
+      (a1, b [ ("action", s "restart") ], None, None, Some (binding ~from:"default" ~target:"work" ()));
+      (a1, b [ ("action", s "restart"); ("model", s "-bad") ], None, None, None);
+      (a1, b [ ("action", s "restart"); ("model", `Int 3) ], None, None, None);
+      (a1, b [ ("action", s "settings"); ("model", s "m") ], None, None, None);
+      (pi, b [ ("action", s "settings"); ("model", s "m") ], None, Some "c", None);
+      (a1, b [ ("action", s "settings"); ("model", s "m"); ("name", s "x") ], None, Some "c", None);
+      (a1, b [ ("action", s "settings"); ("effort", s "max") ], None, Some "c", None);
+      (a1, b [ ("action", s "settings"); ("model", `Null) ], None, Some "c", None);
+      (a1, b [ ("action", s "settings") ], None, Some "c", None);
+      (a1, b [ ("action", s "restart"); ("effort", s "low") ], None, None, None);
+      (a1, b [ ("action", s "create"); ("preset", `List []) ], None, None, None);
+      (a1, b [ ("action", s "create"); ("preset", s "codex-yolo") ], None, None, None);
+      (a1, b [ ("action", s "create"); ("preset", s "nope") ], None, None, None);
+      (a1, b [ ("action", s "create"); ("preset", s "claude"); ("name", s "bad name") ], None, None, None);
+      (a1, b [ ("action", s "restart"); ("preset", s "claude") ], None, None, None);
+      (pi, b [ ("action", s "restart") ], None, None, None);
+    ];
+  (* each kind of request *)
+  let restart = create w "restart" a1 (b [ ("action", s "restart"); ("model", s "opus") ]) in
+  let created = create w "create" a1 (b [ ("action", s "create"); ("preset", s "codex"); ("name", s "helper") ]) in
+  let settings = create w "settings" a2 ~conversation:"conv-1" (b [ ("action", s "settings"); ("effort", s "high") ]) in
+  let legacy = create w "legacy switch" a2 ~current:"default" (b [ ("action", s "switch_account"); ("account", s "work") ]) in
+  let native =
+    create w "native switch" a1 ~current:"default" ~unique:true
+      ~binding:(binding ~initiator:"operator" ~from:"default" ~target:"work" ())
+      (b [ ("action", s "switch_account"); ("account", s "work") ])
+  in
+  ignore
+    (create w "second switch" a1 ~current:"default" ~unique:true
+       ~binding:(binding ~from:"default" ~target:"work" ())
+       (b [ ("action", s "switch_account"); ("account", s "work") ]));
+  own w "own" restart a1;
+  own w "own, another source" restart a2;
+  own w "own, created as an int" restart (source "agent1" 1_700_000_000.5 "claude");
+  status w "status unknown" "nobody";
+  (* leases *)
+  ignore (claim w "bad tab" restart "ABC" ());
+  let secret = Option.get (claim w "claim" restart (tab 'a') ()) in
+  ignore (claim w "claim again" restart (tab 'a') ());
+  ignore (claim w "renew, other tab" restart (tab 'b') ~nonce:secret ());
+  ignore (claim w "renew, wrong secret" restart (tab 'a') ~nonce:"x" ());
+  ignore (claim w "renew, non-ASCII" restart (tab 'a') ~nonce:"\xc3\xa9" ());
+  ignore (claim w "renew" restart (tab 'a') ~nonce:secret ());
+  ignore (claim w "secret for a pending request" created (tab 'a') ~nonce:secret ());
+  decide w "decide with another secret" restart ~approve:true "nope" ();
+  decide w "approve" restart ~approve:true secret ();
+  decide w "approve again" restart ~approve:true secret ();
+  decide w "reject after the approval" restart ~approve:false secret ();
+  execute w "restart runs" restart ~result:(`Assoc [ ("id", s "agent1") ]) ();
+  execute w "runs once" restart ~result:(`Assoc [ ("id", s "x") ]) ();
+  let c = Option.get (claim w "claim create" created (tab 'c') ()) in
+  decide w "approve a create without options" created ~approve:true c ();
+  decide w "approve a create" created ~approve:true c ~options:[ "--x"; "é" ] ~revision:"r1" ();
+  execute w "create fails" created ~error:"Action failed"
+    ~detail:[ ("code", s "c"); ("error", s "first"); ("id", s "n") ] ();
+  let st = Option.get (claim w "claim settings" settings (tab 'd') ()) in
+  decide w "approve settings" settings ~approve:true st ();
+  status w "settings approved" settings;
+  let n = Option.get (claim w "claim native" native (tab 'e') ()) in
+  decide w "approve native" native ~approve:true n ();
+  status w "native approved" native;
+  let l = Option.get (claim w "claim legacy" legacy (tab 'f') ()) in
+  decide w "reject legacy" legacy ~approve:false l ();
+  status w "legacy rejected" legacy;
+  (* time: a lease expires, an approval expires, pending requests expire, terminal ones too *)
+  let late = create w "late" a2 (b [ ("action", s "restart") ]) in
+  let lease = Option.get (claim w "claim late" late (tab '1') ()) in
+  w.clock := !(w.clock) +. 46.;
+  status w "lease expired" late;
+  decide w "decide on an expired lease" late ~approve:true lease ();
+  w.clock := !(w.clock) +. 900.;
+  status w "approval expired" settings;
+  status w "native expired" native;
+  status w "pending expired" late;
+  w.clock := !(w.clock) +. 901.;
+  status w "terminal expired" restart;
+  (* quotas *)
+  for i = 0 to 16 do
+    ignore (create w (Printf.sprintf "quota %d" i) a1 (b [ ("action", s "restart") ]))
+  done;
+  for i = 0 to 120 do
+    let who = source (Printf.sprintf "s%d" i) 1_700_000_100. "codex" in
+    ignore (create w (Printf.sprintf "global quota %d" i) who (b [ ("action", s "restart") ]))
+  done
+
+(* the terminal budget: 256 kept, the oldest evicted first *)
+let terminal_budget () =
+  with_world @@ fun w ->
+  let ids =
+    List.init 260 (fun i ->
+        w.clock := !(w.clock) +. 0.5;
+        let who = source (Printf.sprintf "b%d" (i mod 100)) 1_700_000_000. "codex" in
+        let id = create w (Printf.sprintf "budget %d" i) who (`Assoc [ ("action", `String "restart") ]) in
+        let secret = Option.get (claim w "budget claim" id (tab 'a') ()) in
+        decide w "budget reject" id ~approve:false secret ();
+        id)
+  in
+  List.iteri (fun i id -> if i < 6 || i > 254 then status w (Printf.sprintf "budget status %d" i) id) ids
+
+(* ---- opening ---- *)
+
+let open_at path = Db.open_store ~retain_terminal:(fun _ -> false) path
+
+let refused label expected path =
+  match open_at path with
+  | Error (Db.Refused m) -> Alcotest.(check string) label expected m
+  | Error (Db.Unusable m) -> Alcotest.failf "%s: unusable %s" label m
+  | Ok db ->
+      Db.close db;
+      Alcotest.failf "%s: opened" label
+
+let custody () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  let path = Filename.concat dir "session-requests.sqlite3" in
+  Unix.chmod dir 0o755;
+  refused "a shared directory" ("Configuration directory is not private: " ^ dir) path;
+  Unix.chmod dir 0o700;
+  Unix.symlink "/etc/hostname" path;
+  refused "a symbolic link" ("Request storage is not a regular file: " ^ path) path;
+  Unix.unlink path;
+  Out_channel.with_open_gen [ Open_creat; Open_wronly ] 0o644 path ignore;
+  Unix.chmod path 0o644;
+  refused "a shared file" ("Request storage is not private: " ^ path) path;
+  Unix.chmod path 0o600;
+  (match open_at path with Ok db -> Db.close db | Error _ -> Alcotest.fail "an empty private file");
+  Alcotest.(check int) "the file private" 0o600 (Unix.stat path).st_perm;
+  (* a file that is not a database: set aside once, a new store made *)
+  Out_channel.with_open_gen [ Open_trunc; Open_wronly ] 0o600 path (fun oc -> output_string oc (String.make 4096 'x'));
+  (match open_at path with Ok db -> Db.close db | Error _ -> Alcotest.fail "a damaged file");
+  let aside = Array.to_list (Sys.readdir dir) |> List.filter (String.starts_with ~prefix:"session-requests.sqlite3.corrupt-") in
+  Alcotest.(check int) "set aside" 1 (List.length aside);
+  (* the restart barrier: an execution in flight is unknown, a settings approval of an older server failed *)
+  let db = Sqlite3.db_open path in
+  let exec sql = ignore (Sqlite3.exec db sql) in
+  exec
+    "INSERT INTO session_requests (id, action, source_json, state, created_at) VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', \
+     'restart', '{}', 'executing', 1e10), ('bbbbbbbbbbbbbbbbbbbbbbbb', 'switch_account', '{}', 'pending', 1e10)";
+  exec "DROP TRIGGER settings_legacy_insert";
+  exec "INSERT INTO session_requests (id, action, source_json, state, created_at) VALUES ('cccccccccccccccccccccccc', 'settings', '{}', 'approved', 1e10)";
+  ignore (Sqlite3.db_close db);
+  match open_at path with
+  | Error _ -> Alcotest.fail "reopen"
+  | Ok store ->
+      Fun.protect ~finally:(fun () -> Db.close store) @@ fun () ->
+      let state id = G7b_py.item (Option.get (Db.status store id)) "state" and result id = G7b_py.item (Option.get (Db.status store id)) "result" in
+      Alcotest.check json "unknown" (`String "execution_unknown") (state "aaaaaaaaaaaaaaaaaaaaaaaa");
+      Alcotest.check json "unknown's result" (`Assoc [ ("error", `String "Execution result unknown after restart") ]) (result "aaaaaaaaaaaaaaaaaaaaaaaa");
+      Alcotest.check json "pending kept" (`String "pending") (state "bbbbbbbbbbbbbbbbbbbbbbbb");
+      Alcotest.check json "upgrade" (`Assoc [ ("error", `String "Settings approval invalidated during upgrade") ]) (result "cccccccccccccccccccccccc")
+
+(* ---- the tasks, on a scripted host and a double of the pending effects ---- *)
+
+let listed = ref (`List [])
+
+module Transport = struct
+  let request ?timeout:_ body =
+    match G7b_py.get_or_null body "op" with `String "list" -> Ok !listed | _ -> Ok (`Assoc [ ("ok", `Bool true) ])
+end
+
+module Host = G7b_host.Make (Transport)
+
+let launched = ref []
+
+module Double (H : G7b_host.HOST) : Front_session_actions.PENDING = struct
+  include Front_session_actions.Unwired (H)
+
+  let describe _ = `Assoc [ ("mesh", `List []); ("external", `List []) ]
+  let is_dir _ = true
+  let allows_cwd _ = true
+  let agent_enabled p = p = "codex"
+  let resumable a = a = "codex"
+  let stored_options _ = Ok []
+  let agent_type p = Ok p
+  let effective_launch _ options = Ok ("codex" :: options)
+
+  let new_session (start : G7b_launch.start) =
+    launched := start.base :: !launched;
+    listed :=
+      `List
+        [
+          `Assoc
+            [
+              ("name", `String start.base); ("pid", `Int 7); ("cwd", `String "/w"); ("created", `Float 5.);
+              ("activity", `Float 5.); ("attached", `Int 0); ("meta", `Assoc [ ("nonce", `String "n") ]);
+            ];
+        ];
+    Ok start.base
+
+  let flow_record _ = Ok ()
+end
+
+let tasks () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let conf_dir = Lifecycle_stores.conf_dir dir in
+  let store =
+    match Db.open_store ~retain_terminal:(Front_session_actions.retain_terminal conf_dir) (Db.file conf_dir) with
+    | Ok s -> s
+    | Error _ -> Alcotest.fail "open"
+  in
+  let make pending =
+    Front_session_actions.create_on_host ~sw ~sleep:(Eio.Time.sleep (Eio.Stdenv.clock env)) ~host:(module Host) ~conf_dir ~store
+      ~pending
+  in
+  let double = make (fun h -> let module H = (val h : G7b_host.HOST) in (module Double (H) : Front_session_actions.PENDING)) in
+  let unwired = make (fun h -> let module H = (val h : G7b_host.HOST) in (module Front_session_actions.Unwired (H) : Front_session_actions.PENDING)) in
+  let source = `Assoc [ ("agent", `String "codex"); ("created", `Float 1.); ("cwd", `String "/w"); ("id", `String "a1") ] in
+  let initial =
+    `List
+      [
+        `Assoc
+          [
+            ("name", `String "a1"); ("pid", `Int 3); ("cwd", `String "/w"); ("created", `Float 1.); ("activity", `Float 1.);
+            ("attached", `Int 0); ("meta", `Assoc [ ("known_agent", `String "codex") ]);
+          ];
+      ]
+  in
+  listed := initial;
+  let approved body ?options () =
+    let id =
+      match
+        Db.create store ~source body ~enabled_agent:(fun p -> p = "codex") ~resumable:(fun a -> a = "codex") ()
+      with
+      | Ok row -> (match G7b_py.item row "id" with `String i -> i | _ -> "")
+      | Error m -> Alcotest.fail m
+    in
+    let c = Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab 'a') ~claim_nonce:None)) in
+    ignore (Db.decide store id ~approve:true ~claim_nonce:c.claim_nonce ~approved_options:options ~options_revision:(`String ""));
+    id
+  in
+  let state r = G7b_py.item r "state" and result r = G7b_py.item r "result" in
+  (* a restart whose agent the listing does not show: server.py's refusal, recorded *)
+  let restart = approved (`Assoc [ ("action", `String "restart") ]) () in
+  (match Front_session_actions.run_scheduled double restart with
+  | Ok r ->
+      Alcotest.check json "restart failed" (`String "failed") (state r);
+      Alcotest.check json "its error" (`Assoc [ ("error", `String "Agent to resume unavailable") ]) (result r)
+  | Error e -> Alcotest.fail (G7b_error.message e));
+  (* an approved create, asked twice at once: one launch, completed *)
+  let create = approved (`Assoc [ ("action", `String "create"); ("preset", `String "codex"); ("name", `String "helper") ]) ~options:[] () in
+  let both = Eio.Fiber.pair (fun () -> Front_session_actions.run_scheduled double create) (fun () -> Front_session_actions.run_scheduled double create) in
+  (match both with
+  | Ok a, Ok b ->
+      Alcotest.check json "the same outcome" a b;
+      Alcotest.check json "completed" (`String "completed") (state a);
+      Alcotest.check json "its result" (`Assoc [ ("id", `String "helper") ]) (result a)
+  | _ -> Alcotest.fail "create");
+  Alcotest.(check (list string)) "one launch" [ "helper" ] !launched;
+  (* once finished, asking again does not run it again *)
+  ignore (Front_session_actions.run_scheduled double create);
+  Alcotest.(check (list string)) "still one launch" [ "helper" ] !launched;
+  (* on Unwired, an approval fails closed: nothing launched *)
+  listed := initial;
+  let other = approved (`Assoc [ ("action", `String "create"); ("preset", `String "codex"); ("name", `String "other") ]) ~options:[] () in
+  (match Front_session_actions.run_scheduled unwired other with
+  | Ok r ->
+      Alcotest.check json "failed" (`String "failed") (state r);
+      Alcotest.check json "Action failed" (`Assoc [ ("error", `String "Action failed") ]) (result r)
+  | Error e -> Alcotest.fail (G7b_error.message e));
+  Alcotest.(check (list string)) "nothing launched" [ "helper" ] !launched;
+  Db.close store
+
+let () =
+  Alcotest.run "session_actions"
+    [
+      ( "store",
+        [
+          Alcotest.test_case "against the state machine" `Quick against_the_machine;
+          Alcotest.test_case "terminal budget" `Quick terminal_budget;
+          Alcotest.test_case "custody and reopening" `Quick custody;
+        ] );
+      ("tasks", [ Alcotest.test_case "run once, on doubles" `Quick tasks ]);
+    ]
