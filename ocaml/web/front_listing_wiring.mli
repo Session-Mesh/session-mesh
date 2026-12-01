@@ -7,7 +7,9 @@
 
 (** The state hub with the native listing producer ({!Listing_producer}), and
     its routes: [GET /api/sessions] and [POST /api/event] (
-    {!State_routes.routes}).
+    {!State_routes.routes}), and [GET /api/portfolio/diff/{selector}]
+    ({!Portfolio_diff_route}) on the store the producer mints its selectors
+    with.
 
     {b Not bound by [mesh-web].} The producer writes the recovery snapshot, the
     identity registry, the organisation, the witnessed-stop ledger and the
