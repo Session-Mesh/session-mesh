@@ -127,9 +127,11 @@ let organize t ~body =
 (* respawn.usable: the entry's directory exists now *)
 let usable (e : Respawn_snapshot.entry) = try Sys.is_directory e.cwd with Sys_error _ -> false
 
-let restore_rebind_offers (type o) t (owner : o) =
+type owner_browser = Mesh_server_auth.Auth.browser_owner Mesh_server_auth.Auth.request
+
+let restore_rebind_offers t (owner : owner_browser) =
   let module E = struct
-    type owner = o
+    type owner = owner_browser
 
     let with_restore_lock f = with_lock t.restore_lock f
     let with_organisation_lock f = with_lock t.organisation_lock f
