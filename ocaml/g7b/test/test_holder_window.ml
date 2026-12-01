@@ -36,9 +36,11 @@ let carry_enabled = ref true
 let wall = ref 1_000.
 let now () = !wall
 
-(* The carry of the restart in progress, until it is settled: what the
-   wiring passes to [Respawn_snapshot.record_change] ([~carried]). *)
+(* The carry of the restart in progress, until it is settled, then the
+   settled carries the wiring retains ([Holder_carry.retained]): what it
+   passes to [Respawn_snapshot.record_change] ([~carried]). *)
 let outstanding : RS.Holder_carry.t list ref = ref []
+let settled : RS.Holder_carry.t list ref = ref []
 
 (* [w]'s entry is bound to its created ([initial_created], as a listing
    leaves it) or keyed by its nonce alone (a launch claim no listing has
@@ -67,8 +69,9 @@ module Relaunch_env = struct
   include Relaunch_vectors.Env
 
   let hold_across_stop ~source ~created =
-    hold_event "hold";
-    if not !carry_enabled then Ok ignore
+    if not !carry_enabled then (
+      hold_event "hold";
+      Ok ignore)
     else
       let stopped =
         {
@@ -77,12 +80,17 @@ module Relaunch_env = struct
           nonce = (match field (field source "meta") "nonce" with `String s -> Some s | _ -> None);
         }
       in
-      let after, carried = RS.Holder_carry.carry !registry ~stopped ~created:(float_of created) ~now:(now ()) in
-      registry := after;
-      outstanding := Option.to_list carried;
-      Ok
-        (fun () ->
-          match carried with Some c -> registry := RS.Holder_carry.release !registry c | None -> ())
+      match RS.Holder_carry.carry !registry ~stopped ~created:(float_of created) ~now:(now ()) with
+      | Error Registry_full ->
+          hold_event "hold_refused";
+          Error (G7b_error.conflict "Identity registry full")
+      | Ok (after, carried) ->
+          hold_event "hold";
+          registry := after;
+          outstanding := Option.to_list carried;
+          Ok
+            (fun () ->
+              match carried with Some c -> registry := RS.Holder_carry.release !registry c | None -> ())
 
   let release_hold release =
     hold_event "release";
@@ -91,6 +99,7 @@ module Relaunch_env = struct
 
   let keep_hold _ =
     hold_event "keep";
+    settled := List.map RS.Holder_carry.settled !outstanding @ !settled;
     outstanding := []
 end
 
@@ -155,26 +164,31 @@ let new_reply = ok
 (* A host list read just before the stop (it lists [w] at its old created)
    and recorded [Mesh_identity.grace] and more after the carry, with the
    outstanding carries ([exempt]) or none. *)
-let stale_record ~exempt =
+let stale_record ?(fresh = false) ~exempt () =
   wall := !wall +. I.grace +. 1.;
   let w = (`String "w", `Float old_created) in
+  let seen, read_at =
+    if fresh then ([], now () -. 1.) (* read after the carry: [w] has ended since *)
+    else ([ w ], now () -. I.grace -. 2.)
+  in
   let _, change =
     RS.record_change
-      ~carried:(if exempt then !outstanding else [])
-      ~mesh:[] ~nonces:[ (w, nonce) ] ~seen:[ w ] ~after:(RS.load `Missing) ~now:(now ())
-      ~read_at:(now () -. I.grace -. 2.)
+      ~carried:(if exempt then !outstanding @ !settled else [])
+      ~mesh:[] ~nonces:[ (w, nonce) ] ~seen ~after:(RS.load `Missing) ~now:(now ()) ~read_at
   in
-  registry := change !registry
+  registry := change !registry;
+  settled := List.filter (RS.Holder_carry.retained !registry) !settled
 
 (* The stop, a History resume in the window (its host list read before or
    after the stop), the start ([start_reply]: acknowledged, refused, or
    lost), then another History resume once the restart ended. The host
    answers each step from its own script. [stale]: a stale host list
    recorded between the stop and the resume. *)
-let window ?stale ?(initial_nonce_only = false) ~carry ~listed ~start_reply () =
+let window ?stale ?after_settle ?(initial_nonce_only = false) ~carry ~listed ~start_reply () =
   carry_enabled := carry;
   wall := 1_000.;
   outstanding := [];
+  settled := [];
   nonce_only := initial_nonce_only;
   registry := initial ();
   reset (`Assoc [ ("stubs", `Assoc [ ("new_nonce", `List [ `Assoc [ ("ok", `String (String.make 32 'b')) ]; `Assoc [ ("ok", `String (String.make 32 'c')) ] ]) ]) ]);
@@ -185,7 +199,7 @@ let window ?stale ?(initial_nonce_only = false) ~carry ~listed ~start_reply () =
   (* the registry file with the carried entry reads back as written *)
   let text = Yojson.Safe.to_string (I.to_json !registry) in
   if fst (I.of_json ~formats:RS.formats (Yojson.Safe.from_string text)) <> !registry then failwith "carried registry does not read back";
-  Option.iter (fun exempt -> stale_record ~exempt) stale;
+  Option.iter (fun exempt -> stale_record ~exempt ()) stale;
   let resume () =
     host_script := [ reply (`List [ listed ]); reply (`List [ listed ]); new_reply ];
     history_resume ()
@@ -198,6 +212,9 @@ let window ?stale ?(initial_nonce_only = false) ~carry ~listed ~start_reply () =
   in
   R.settle held;
   ignore started;
+  (* [after_settle]: a host list recorded a grace and more after the
+     settlement, read before the carry (stale) or after it (fresh) *)
+  Option.iter (fun (fresh, exempt) -> stale_record ~fresh ~exempt ()) after_settle;
   let holder_after = (!registry).entries in
   let after = resume () in
   { claim; after; ops = host_ops (); holder_after }
@@ -275,5 +292,50 @@ let () =
   check "a stale list, a refused start: the registry is Python's" (kept_no.holder_after = (initial ()).entries);
   check "a settled restart leaves no outstanding carry" (!outstanding = []);
   check "hold events are consistent" (hold_violations () = []);
+  (* The same stale list recorded once the restart settled: the settled
+     carry still covers the lists read before it. *)
+  let late_unexempt = window ~after_settle:(false, false) ~carry:true ~listed:w_after_stop ~start_reply:acknowledged () in
+  check "a stale list after the settlement, not exempt: the carried entry is pruned" (late_unexempt.after = Ok "proj-claude");
+  let late = window ~after_settle:(false, true) ~carry:true ~listed:w_after_stop ~start_reply:acknowledged () in
+  check "a stale list after the settlement: the conversation stays held" (late.after = running);
+  check "a stale list after the settlement: the settled carry is retained" (List.length !settled = 1);
+  let late_lost = window ~after_settle:(false, true) ~carry:true ~listed:w_after_stop ~start_reply:lost () in
+  check "a stale list after a lost start reply: the conversation stays held" (late_lost.after = running);
+  (* A list read after the carry prunes the carried entry as Python prunes
+     any entry, and the wiring forgets the carry. *)
+  let fresh = window ~after_settle:(true, true) ~carry:true ~listed:w_after_stop ~start_reply:acknowledged () in
+  check "a list read after the carry without the session prunes the carried entry"
+    (not (List.exists (fun (e : I.entry) -> e.session.created = Some new_created) (!registry).entries)
+    && fresh.after = Ok "proj-claude");
+  check "a pruned settled carry is no longer retained" (!settled = []);
+  (* A full registry: the carry is refused, nothing is evicted and nothing
+     is started. *)
+  carry_enabled := true;
+  wall := 1_000.;
+  outstanding := [];
+  settled := [];
+  nonce_only := false;
+  let other i =
+    {
+      I.Claim.session = { name = Printf.sprintf "s%d" i; created = Some (float_of_int (300 + i)); nonce = None };
+      agent = "claude";
+      id = Printf.sprintf "%08d-2222-3333-4444-555555555555" i;
+      source = I.Chosen;
+      evidence = "launch:session_id";
+      agent_started = None;
+      holds_open = false;
+    }
+  in
+  let full =
+    List.fold_left (fun r i -> I.merge ~formats:RS.formats r (other i) ~now:500.) (initial ()) (List.init (I.max_entries - 1) succ)
+  in
+  registry := full;
+  reset (`Assoc []);
+  host_script := [ reply (`Assoc [ ("ok", `Bool true); ("created", `Float new_created) ]) ];
+  let stopped = R.stop_agent ~source ~known_agent:"claude" () in
+  check "a full registry: the registry is full" (List.length full.entries = I.max_entries);
+  check "a full registry: the restart is not started" (Result.is_error stopped && not (List.mem (`String "start_if") (host_ops ())));
+  check "a full registry: no entry is evicted, none added" (!registry = full);
+  check "a full registry: hold events are consistent" (hold_violations () = []);
   Printf.printf "holder window: %d checks failed\n" !failures;
   if !failures > 0 then exit 1
