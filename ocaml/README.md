@@ -223,6 +223,10 @@ For each request, `mesh-web`:
    - `/ws/<name>` with the websocket libraries (`Front_terminal`);
    - `/static` as aiohttp's `add_static` and `FileResponse` do (`Static_files`), with the
      Content-Security-Policy of each file;
+   - the interface page and the installable-app files, native routes of group G8 (`G8_routes`):
+     `GET /` (`index.html` with the client version of `Client_version` and the `?v=` stamps),
+     `/sw.js`, `/manifest.webmanifest` and `/favicon.svg` (`FileResponse` with their fields). The
+     six `/api/transcribe*` routes stay forwarded: the dictation worker is a child of `server.py`;
    - the native routes (`Route_handler`): a handler typed by its route's auth class, given the
      proof the admission built, so it never sees an unadmitted request. Their requests and replies
      go through `Json_api` (the body read once under the route's own bound, aiohttp's error
@@ -266,6 +270,8 @@ Tests:
     and by `server.py` on the same files (vectors in `tests/web-front-g4-g7a-vectors.json`);
   - `tests/web-front-static.test.ts`, every file under `static/`, conditional requests and
     ranges;
+  - `tests/web-front-g8-differential.test.ts`, the G8 page and app files answered by the front
+    with no `server.py` behind it, against `server.py` on its port;
   - `tests/web-front-terminal.test.ts`;
   - `tests/web-front-g1-differential.test.ts`, the G1 routes answered by the front with no
     `server.py` behind it, against `server.py` on its port (vectors in
