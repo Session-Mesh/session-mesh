@@ -29,6 +29,7 @@ depends: [
   "caqti-driver-sqlite3"
   "uutf"
   "uucp"
+  "uunf"
   "eio" {>= "1.4"}
   "eio_main" {>= "1.4"}
   "eio_posix" {>= "1.4"}

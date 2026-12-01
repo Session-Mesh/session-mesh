@@ -33,11 +33,15 @@
   py_request
   g4_routes
   g7a_routes
+  py_unicode
+  external_url
+  upload_store
+  files_routes
   front_terminal
   reverse_proxy)
  (foreign_stubs
   (language c)
-  (names mesh_web_stat))
+  (names mesh_web_stat mesh_web_upload))
  (flags
   (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a -open Mesh_server_auth))
  (libraries
@@ -65,6 +69,8 @@
   mesh_session_state
   uri
   mesh_agent_mail
+  uucp
+  uunf
   yojson
   digestif
   cohttp-eio
