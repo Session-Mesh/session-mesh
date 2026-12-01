@@ -13,4 +13,4 @@
  (flags
   (:standard -open Mesh_server_auth))
  (build_if %{lib-available:cohttp-eio})
- (libraries mesh_web_front mesh_web_lifecycle mesh_front_lifecycle mesh_pty_client mesh_server_auth alcotest eio eio_main))
+ (libraries mesh_web_front mesh_web_lifecycle mesh_front_lifecycle mesh_g7b_core mesh_pty_client mesh_server_auth alcotest eio eio_main unix))
