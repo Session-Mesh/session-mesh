@@ -586,6 +586,33 @@ protocol, a child process or a test double). The two do not depend on each other
 the database through a `mirror` record and the database reads the index through a `view` record.
 `tests/history-ocaml-differential.test.ts` compares both with the Python modules.
 
+## Front state, cluster 5: the History owner and the idle watcher
+
+- `history_sqlite/` (`mesh_history_sqlite`): the SQLite reads of `history.py`, OpenCode's store as a
+  `Mesh_history_opencode.STORE` and the thread titles of codex's state databases, both read-only.
+  `tests/history-sqlite-differential.test.ts` compares the index built on them with `history.py`.
+- `front_history/` (`mesh_front_history`): `Front_history`, the owner of the History index in the front
+  (the index, the `history.json` cache, the `mesh-history` database, the scan future, the literal search
+  process and the OpenCode store search). The index and the database layer are used only under one
+  mutex (`Mesh_history_index.guard`), from system threads; a scan releases it between two transcripts.
+  Requests are a closed GADT (`Front_history.request`). `History_db_local` serves the database in the
+  front's own process (`Mesh_history_protocol.handle_line` on the store) instead of a child
+  `mesh-history`; the file is created with mode 0600.
+- `web/history_routes.ml`: `GET /api/history`, `GET /api/history/search`, `GET` and
+  `DELETE /api/history/{agent}/{sid}` on the owner, with the conversation-name registry called in
+  process (`Conversation_protocol.execute`). `mesh-web` does not bind them: `server.py` runs unmodified
+  behind the front, scans at startup, writes the same cache and feeds its own database, and its listing
+  reads its own index, which only its History routes refresh. They move with the listing, at the flip.
+  `POST /api/history/resume` stays forwarded; `History_routes.RESUME` is the interface its owner
+  implements. The test server `web/test/front_history_web.exe` binds the four routes, and
+  `tests/web-front-history-differential.test.ts` compares them with `server.py` byte for byte.
+- `idle_watch/` (`mesh_idle_watch`): the idle watcher (`PENDING`, `DONE`, `RESUMING`, `pending.json`,
+  `idle_watcher`, `_watch_one`, the state of `api_adopt`'s modes), one owner fibre with typed requests;
+  nothing starts it (the adopt route belongs to the lifecycle routes). `tests/idle-watch-differential.test.ts`
+  runs `server.py`'s own loop against it.
+
+Python removed at: final cutover.
+
 ## Library: server_state
 
 `server_state/` is a library only (`mesh_server_state`, no program): the pure state logic of four modules that the

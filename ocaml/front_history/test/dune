@@ -1,0 +1,10 @@
+(test
+ (name test_front_history)
+ (libraries
+  mesh_front_history
+  mesh_history_index
+  alcotest
+  eio
+  eio_main
+  yojson
+  unix))

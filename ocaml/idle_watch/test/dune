@@ -1,0 +1,11 @@
+(test
+ (name test_idle_watch)
+ (modules test_idle_watch)
+ (libraries mesh_idle_watch alcotest eio eio_main yojson unix))
+
+; The probe of tests/idle-watch-differential.test.ts.
+
+(executable
+ (name idle_watch_probe)
+ (modules idle_watch_probe)
+ (libraries mesh_idle_watch eio eio_main yojson))

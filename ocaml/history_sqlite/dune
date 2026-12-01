@@ -1,0 +1,9 @@
+; The SQLite reads of the History index (history.py): the OpenCode store
+; (Mesh_history_opencode.STORE) and the codex thread titles, both read-only.
+
+(library
+ (name mesh_history_sqlite)
+ (wrapped false)
+ (flags
+  (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
+ (libraries mesh_history_index sqlite3 mtime mtime.clock.os unix))

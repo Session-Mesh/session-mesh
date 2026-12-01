@@ -48,7 +48,7 @@ type extra_native =
   Route_handler.native list
 
 let run ?(extra_native : extra_native option) ?(native_listing = false)
-    ?(native_config = false) ~native_events () =
+    ?native_history ?(native_config = false) ~native_events () =
   let static =
     match Sys.argv with
     | [| _; dir |] -> (
@@ -247,8 +247,20 @@ let run ?(extra_native : extra_native option) ?(native_listing = false)
         | None -> []
         | Some build -> build ~sw ~env:(env :> Eio_unix.Stdenv.base) ~config
       in
+      let history =
+        Option.map
+          (fun live_where -> (History_web.create (), live_where))
+          native_history
+      in
+      let history_routes =
+        match history with
+        | None -> []
+        | Some (h, live_where) ->
+            History_web.start ~sw ~clock h;
+            History_web.routes ~mgr:(Eio.Stdenv.process_mgr env) ~live_where h
+      in
       let native =
-        state @ extra
+        state @ extra @ history_routes
         @ G1_routes.routes
             (G1_routes.real_backends ~net ~clock ~mgr ~getenv:Sys.getenv_opt
                ~install_dir ~pty_socket:config.pty_socket)
@@ -346,6 +358,7 @@ let run ?(extra_native : extra_native option) ?(native_listing = false)
           Front_terminal.revoke_all terminals Term_session.Restart;
           Option.iter Front_state.shutdown !hub;
           Front_config.shutdown config_hub;
+          Option.iter (fun (h, _) -> History_web.shutdown h) history;
           (* the close frames, then the end *)
           Eio.Time.sleep clock 0.5)
         (fun () ->

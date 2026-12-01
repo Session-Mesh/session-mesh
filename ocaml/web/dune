@@ -42,6 +42,8 @@
   config_host
   config_report
   config_routes
+  history_routes
+  history_web
   front_terminal
   reverse_proxy)
  (foreign_stubs
@@ -81,6 +83,11 @@
   base64
   uucp
   uunf
+  mesh_front_history
+  mesh_history_index
+  mesh_history_sqlite
+  conversation_protocol
+  mesh_py_json
   yojson
   digestif
   cohttp-eio

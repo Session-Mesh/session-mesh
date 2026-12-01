@@ -138,8 +138,13 @@ let opencode_of_store (module S : Mesh_history_opencode.STORE) =
 
 type key = Agent.t * string option
 
+type guard = { locked : 'a. (unit -> 'a) -> 'a }
+
+let unguarded = { locked = (fun f -> f ()) }
+
 type t = {
   env : env;
+  guard : guard;
   mutable mirror : mirror;
   opencode : opencode;
   codex_threads : db:string -> ((string * string) list, unit) result;
@@ -167,10 +172,11 @@ let save_every = 60.
 let quiet_seconds = 120.
 
 let create ?(mirror = no_mirror) ?(opencode = no_opencode)
-    ?(codex_titles = fun ~db:_ -> Error ()) env =
+    ?(codex_titles = fun ~db:_ -> Error ()) ?(guard = unguarded) env =
   let gen = env.now_ns () / 1000 in
   {
     env;
+    guard;
     mirror;
     opencode;
     codex_threads = codex_titles;
@@ -629,13 +635,19 @@ let opencode_known t =
       if Py.has_prefix ~prefix:"opencode:" k then (k, e) :: acc else acc)
     t.files []
 
+(* Each step of a scan holds the guard, one at a time: the index stays readable
+   between two transcripts, as history.py's _lock is held only briefly. The
+   OpenCode store is read without it (its puts take it). *)
 let refresh t =
-  t.failed_files <- 0;
-  if not t.loaded then step t "cache" ~is_file:false (fun () -> load_cache t) ();
+  let g f = t.guard.locked f in
+  g (fun () ->
+      t.failed_files <- 0;
+      if not t.loaded then step t "cache" ~is_file:false (fun () -> load_cache t) ());
   let changed = ref false in
   let seen = Hashtbl.create 64 in
   let srcs =
-    step t "sources" ~is_file:false (fun () -> Some (sources t)) None
+    g (fun () ->
+        step t "sources" ~is_file:false (fun () -> Some (sources t)) None)
   in
   let stopped = ref false in
   List.iter
@@ -644,47 +656,62 @@ let refresh t =
         if Atomic.get t.stop then stopped := true
         else
           let c =
-            step t ("file " ^ path) ~is_file:true
-              (fun () -> refresh_file t path agent seen)
-              false
+            g (fun () ->
+                step t ("file " ^ path) ~is_file:true
+                  (fun () -> refresh_file t path agent seen)
+                  false)
           in
           changed := c || !changed;
-          Hashtbl.replace seen path ()))
+          g (fun () -> Hashtbl.replace seen path ())))
     (Option.value ~default:[] srcs);
   if !stopped then !changed
-  else
+  else (
+    (* OpenCode's store is read outside the guard, as _oc_sync reads it
+       outside _lock: only its puts and the step's own record take it *)
+    let known = g (fun () -> opencode_known t) in
     let oc =
-      step t "opencode" ~is_file:false
-        (fun () ->
-          t.opencode.oc_sync ~now:(t.env.now ()) ~known:(opencode_known t)
-            ~broken:t.broken_oc ~seen
-            ~put:(fun k e -> put t k e)
-            ~rand:t.env.rand)
-        false
+      match
+        t.opencode.oc_sync ~now:(t.env.now ()) ~known ~broken:t.broken_oc ~seen
+          ~put:(fun k e -> g (fun () -> put t k e))
+          ~rand:t.env.rand
+      with
+      | r ->
+          g (fun () -> step t "opencode" ~is_file:false (fun () -> r) false)
+      | exception Out_of_memory -> raise Out_of_memory
+      | exception e ->
+          g (fun () -> step t "opencode" ~is_file:false (fun () -> raise e) false)
     in
     changed := oc || !changed;
-    if Hashtbl.mem t.failed_steps "opencode" then
-      Hashtbl.iter
-        (fun k _ ->
-          if Py.has_prefix ~prefix:"opencode:" k then Hashtbl.replace seen k ())
-        t.files;
-    Hashtbl.filter_map_inplace
-      (fun p v -> if Hashtbl.mem seen p then Some v else None)
-      t.broken_files;
-    Hashtbl.filter_map_inplace
-      (fun p v -> if Hashtbl.mem seen p then Some v else None)
-      t.broken_oc;
+    g (fun () ->
+        if Hashtbl.mem t.failed_steps "opencode" then
+          Hashtbl.iter
+            (fun k _ ->
+              if Py.has_prefix ~prefix:"opencode:" k then
+                Hashtbl.replace seen k ())
+            t.files;
+        Hashtbl.filter_map_inplace
+          (fun p v -> if Hashtbl.mem seen p then Some v else None)
+          t.broken_files;
+        Hashtbl.filter_map_inplace
+          (fun p v -> if Hashtbl.mem seen p then Some v else None)
+          t.broken_oc);
     if srcs <> None then
       changed :=
-        step t "drop" ~is_file:false (fun () -> drop_vanished t seen) false
+        g (fun () ->
+            step t "drop" ~is_file:false (fun () -> drop_vanished t seen) false)
         || !changed;
-    ignore (step t "codex titles" ~is_file:false (fun () -> codex_titles t) []);
-    ignore (step t "agy folders" ~is_file:false (fun () -> agy_cwds t) []);
+    g (fun () ->
+        ignore
+          (step t "codex titles" ~is_file:false (fun () -> codex_titles t) []));
+    g (fun () ->
+        ignore (step t "agy folders" ~is_file:false (fun () -> agy_cwds t) []));
     if not (Atomic.get t.stop) then
-      step t "database" ~is_file:false (fun () -> t.mirror.finish ()) ();
-    if t.dirty && t.env.mono () -. t.saved >= save_every then
-      step t "cache save" ~is_file:false (fun () -> save_cache t) ();
-    !changed
+      g (fun () ->
+          step t "database" ~is_file:false (fun () -> t.mirror.finish ()) ());
+    g (fun () ->
+        if t.dirty && t.env.mono () -. t.saved >= save_every then
+          step t "cache save" ~is_file:false (fun () -> save_cache t) ());
+    !changed)
 
 (* ---- listing and detail *)
 
@@ -1121,7 +1148,8 @@ let search_ids t paths =
     [] paths
 
 let search_opencode t q ~cancelled =
-  t.opencode.oc_search q ~cancelled ~known:(fun k -> Hashtbl.mem t.files k)
+  t.opencode.oc_search q ~cancelled ~known:(fun k ->
+      t.guard.locked (fun () -> Hashtbl.mem t.files k))
 
 let db_search t q = t.mirror.search q 200
 let db_stats t = t.mirror.stats ()

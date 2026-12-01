@@ -65,6 +65,27 @@
  (modules front_listing_web)
  (optional)
  (libraries mesh_web_front))
+; Test server: mesh-web with the four History routes native on a History
+; owner (native probe MESH_FRONT_HISTORY_WEB).
+
+(executable
+ (name front_history_web)
+ (modules front_history_web)
+ (optional)
+ (libraries mesh_web_front))
+
+(test
+ (name history_routes_test)
+ (modules history_routes_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries
+  mesh_web_front
+  mesh_front_history
+  mesh_history_index
+  alcotest
+  eio
+  eio_main
+  yojson))
 
 (test
  (name state_routes_test)
