@@ -7,7 +7,20 @@
 
 (** The body of [mesh-web]: read the environment, listen, admit, dispatch. *)
 
-val run : native_events:bool -> ?native_config:bool -> unit -> unit
+type extra_native =
+  sw:Eio.Switch.t ->
+  env:Eio_unix.Stdenv.base ->
+  config:Front_env.t ->
+  Route_handler.native list
+(** More native routes, built once the server's switch and environment exist
+    (the test servers of the route groups bound outside [mesh-web]). *)
+
+val run :
+  ?extra_native:extra_native ->
+  native_events:bool ->
+  ?native_config:bool ->
+  unit ->
+  unit
 (** [native_events]: also answer [POST /api/event] on a state hub
     ({!State_routes.event_routes}). [mesh-web] passes [false]; only the test
     server of [web/test] passes [true]. [native_config] (false by default):

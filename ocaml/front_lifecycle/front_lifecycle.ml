@@ -1,0 +1,127 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+open G7b_error
+
+type json = Yojson.Safe.t
+
+module Stores = Lifecycle_stores
+
+type t = {
+  conf : Stores.conf_dir;
+  organisation_lock : Eio.Mutex.t;
+  restore_lock : Eio.Mutex.t;
+  host : (module G7b_host.HOST);
+}
+
+let host_transport ~clock (module P : Pty_client.TRANSPORT) : (module G7b_host.TRANSPORT) =
+  let module C = Pty_client.Make (P) in
+  (module struct
+    let request ?timeout json =
+      match C.request_json ~clock ?timeout json with
+      | Ok reply -> Ok reply
+      | Error Pty_error.Not_sent -> Error G7b_host.Not_sent
+      | Error Pty_error.Bad_reply -> Error G7b_host.Bad_reply
+      | Error (Pty_error.Closed | Pty_error.Timed_out) -> Error G7b_host.Unreachable
+  end)
+
+let create ~clock ~pty ~conf_dir =
+  let module T = (val host_transport ~clock pty) in
+  {
+    conf = conf_dir;
+    organisation_lock = Eio.Mutex.create ();
+    restore_lock = Eio.Mutex.create ();
+    host = (module G7b_host.Make (T));
+  }
+
+(* app["organisation_lock"], app["restore_lock"]: asyncio locks, released however the block ends *)
+let with_lock lock f =
+  Eio.Mutex.lock lock;
+  Fun.protect ~finally:(fun () -> Eio.Mutex.unlock lock) f
+
+(* asyncio.to_thread: the stores block (flock, fsync) *)
+let in_thread f = Eio_unix.run_in_systhread ~label:"lifecycle-store" f
+
+let os_error e = Os_error (Lifecycle_files.repr_error e)
+
+(* fsutil.conversation_optional: a reply of another shape is the helper's RuntimeError *)
+let conversation t ~op fields =
+  match Stores.conversation t.conf ~op fields with
+  | Ok (Stores.Result _ | Stores.Registry_unreadable) -> Ok ()
+  | Error text -> Error (Crash ("RuntimeError: " ^ text))
+
+(* {s["name"]: s["created"] for s in sessions}: KeyError or TypeError on a row of another shape *)
+let live_of (listed : json) : Organize_core.live G7b_error.r =
+  guard @@ fun () ->
+  Ok
+    (List.map
+       (fun s ->
+         match G7b_py.item s "name" with
+         | `String name -> (name, G7b_py.item s "created")
+         | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `List _ | `Assoc _ ->
+             raise (G7b_py.Crash "TypeError: a session name that is not a str"))
+       (G7b_py.list_items listed))
+
+(* organize.apply(body, live) and its conversation-name record of a rename, in one thread as Python's *)
+let organize_apply t body listed =
+  match Organize_core.parse body with
+  | Error e -> Error (bad_request (Organize_core.error_message e))
+  | Ok _ -> (
+      let* live = live_of listed in
+      let record = function
+        | None -> Ok ()
+        | Some (ev : Organize_core.rename_event) ->
+            conversation t ~op:"rename"
+              [ ("name", `String ev.r_name); ("created", ev.r_created); ("old", ev.r_old); ("new", `String ev.r_new) ]
+      in
+      match
+        in_thread (fun () ->
+            match Stores.Organize.apply t.conf body live with
+            | Error (`Refused e) -> Error (bad_request (Organize_core.error_message e))
+            | Error (`Write_failed e) -> Error (Os_error e)
+            | Error (`View_failed (event, e)) ->
+                let* () = record event in
+                Error (Os_error e)
+            | Ok (view, event) ->
+                let* () = record event in
+                Ok (Organize_core.view_to_json view))
+      with
+      | result -> result
+      | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e))
+
+let organize_clean = function
+  | `String s -> `String (Lifecycle_text.clean s)
+  | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `List _ | `Assoc _ -> `String ""
+
+let rename_folder t old_ new_ =
+  match (old_, new_) with
+  | `String old_name, `String new_name -> (
+      match in_thread (fun () -> Stores.Respawn.rename_folder t.conf ~old_name ~new_name) with
+      | Ok () -> Ok ()
+      | Error e -> Error (Os_error e)
+      | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e))
+  | _ -> Error (Crash "TypeError: a folder name that is not a str")
+
+let not_wired what = Error (Crash ("not wired natively: " ^ what))
+
+let organize t ~body =
+  let module H = (val t.host) in
+  let module K = struct
+    (* POST /api/kill/{name} is not bound: [_describe_with_hooks] (discover.describe) has no native
+       implementation, and the conversation names it observes before the kill would be lost. *)
+    let observe_names _ = not_wired "_describe_with_hooks"
+    let close_conversation _ _ = not_wired "conversation close"
+    let forget_killed _ _ = not_wired "board and open-queue cleanup"
+    let organize_apply body live = organize_apply t body live
+    let organize_clean = organize_clean
+    let rename_folder old_ new_ = rename_folder t old_ new_
+    let with_organisation_lock f = with_lock t.organisation_lock f
+  end in
+  let module R = G7b_session.Make_routes (H) (K) in
+  R.organize ~body
+
+let _ = fun t -> t.restore_lock
