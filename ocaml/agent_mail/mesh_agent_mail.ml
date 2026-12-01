@@ -677,6 +677,35 @@ let all_some l =
 
 let unique l = List.length (List.sort_uniq compare l) = List.length l
 
+let current_version = 4
+
+(* The file as it was before its first migration, as [<file>.v<N>.bak] (0600).
+   An existing backup is kept: it holds the oldest copy. A failure refuses the
+   migration. *)
+let backup_before_migration t contents version =
+  let backup = Printf.sprintf "%s.v%d.bak" t.env.file version in
+  let refused () =
+    fail (Storage "Could not back up agent messages before migration")
+  in
+  match
+    Unix.openfile backup
+      [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ]
+      0o600
+  with
+  | exception Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+  | exception Unix.Unix_error _ -> refused ()
+  | fd -> (
+      match
+        let n = Unix.write_substring fd contents 0 (String.length contents) in
+        if n <> String.length contents then raise (Unix.Unix_error (Unix.EIO, "write", backup));
+        Unix.fsync fd
+      with
+      | () -> Unix.close fd
+      | exception Unix.Unix_error _ ->
+          Unix.close fd;
+          (try Unix.unlink backup with Unix.Unix_error _ -> ());
+          refused ())
+
 let load ?recovery_ids ?expected_digest t =
   let invalid () =
     match recovery_ids with
@@ -695,18 +724,31 @@ let load ?recovery_ids ?expected_digest t =
         | Some d when Digestif.SHA256.(to_hex (digest_string contents)) <> d ->
             fail (Storage "Legacy recovery refused: mailbox changed")
         | _ -> ());
-        match decode_file contents with Ok j -> `Json j | Error _ -> `Invalid)
+        match decode_file contents with
+        | Ok j -> `Json (j, contents)
+        | Error _ -> `Invalid)
   in
   match parsed with
   | `Empty -> empty_state ()
   | `Invalid -> invalid ()
-  | `Json raw -> (
+  | `Json (raw, contents) -> (
       let version =
         match raw with `Assoc l -> List.assoc_opt "version" l | _ -> None
       in
+      (* Written by a newer Mesh: never read as corrupt, never moved aside or
+         overwritten. *)
+      (match version with
+      | Some (`Int v) when v > current_version ->
+          fail
+            (Storage
+               "Agent messages were written by a newer version, refusing to change them")
+      | _ -> ());
       (match recovery_ids with
       | Some _ when not (version = Some (`Int 2) || version = Some (`Int 3)) ->
           fail (Storage "Legacy recovery refused: mailbox is not legacy")
+      | _ -> ());
+      (match version with
+      | Some (`Int (1 | 2 | 3 as v)) -> backup_before_migration t contents v
       | _ -> ());
       let suppressed = match recovery_ids with Some ids -> ids | None -> [] in
       if version = Some (`Int 1) then

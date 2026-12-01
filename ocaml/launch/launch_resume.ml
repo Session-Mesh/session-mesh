@@ -324,7 +324,6 @@ let codex_args args =
   @ [
       A.flag Config;
       A.value (Config_item "tui.raw_output_mode=false");
-      A.bypass Hook_trust_bypass;
     ]
 
 let bare install fs (kind : R.t) sid =

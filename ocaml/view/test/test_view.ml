@@ -253,6 +253,17 @@ let test_lexical_step fx =
   let missing = ok (V.admit t cap ~rest:(Filename.dirname (rest_of (doc fx)) ^ "/missing.md")) in
   refused V.Not_found (V.locate t missing)
 
+let test_other_agents_logins fx =
+  let t = setup fx in
+  List.iter
+    (fun rel ->
+      let file = Filename.concat fx.home rel in
+      mkdir_p (Filename.dirname file);
+      write file "secret";
+      refused V.Forbidden (V.admit t (capability V.File file) ~rest:(rest_of file)))
+    [ ".vibe/.env"; ".copilot/config.json"; ".gemini/mcp-oauth-tokens.json";
+      ".local/share/opencode/auth.json" ]
+
 (* ------------------------------------------------------------- fresh identities *)
 
 let test_rotated_key fx =
@@ -697,7 +708,7 @@ let () =
           fs "a name-only directory renamed into place" test_name_only_directory_renamed_in;
           fs "no descriptor leaks" test_no_descriptor_leak; fs "descriptor naming" test_descriptor_is;
         ] );
-      ("capability", [ fs "the lexical step" test_lexical_step ]);
+      ("capability", [ fs "the lexical step" test_lexical_step; fs "other agents' logins" test_other_agents_logins ]);
       ( "identities",
         [
           fs "a rotated key" test_rotated_key; fs "an unreadable walked entry" test_unreadable_walked_entry;

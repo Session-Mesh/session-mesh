@@ -32,5 +32,5 @@
   {"case": {"op":"resume","kind":"codex","argv":["codex","--zz","-c","mcp_servers.x-board.command=\"/o/bin/x-board-mcp\"","-c","mcp_servers.x-board.env_vars=[\"X\"]"],"sid":"3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b"},
    "python": {"refused":"the saved command has an option Mesh cannot read (--zz) and names -c: resume refused rather than restarted without -c"}},
   {"case": {"op":"resume","kind":"codex","argv":["codex","--zz","-c","mcp_servers.x-board.command=\"/o/bin/x-board-mcp\"","-c","mcp_servers.x-board.env_vars=[\"X_SESSION_TOKEN\"]"],"sid":"3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b"},
-   "python": {"ok":["codex","resume","3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b","--no-alt-screen","-c","tui.raw_output_mode=false","--dangerously-bypass-hook-trust"]}}
+   "python": {"ok":["codex","resume","3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b","--no-alt-screen","-c","tui.raw_output_mode=false"]}}
 ]

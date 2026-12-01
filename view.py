@@ -157,7 +157,8 @@ DENY_UNDER_HOME = (
     ".config/rclone", ".terraform.d/credentials.tfrc.json", ".vault-token",
     # coding agents' logins
     ".claude/.credentials.json", ".claude.json", ".codex/auth.json", ".gemini/oauth_creds.json",
-    ".pi/agent/auth.json",
+    ".pi/agent/auth.json", ".vibe/.env", ".copilot/config.json", ".gemini/mcp-oauth-tokens.json",
+    ".local/share/opencode/auth.json",
     # forges and package registries
     ".config/gh", ".config/glab-cli", ".config/hub", ".netrc", ".git-credentials",
     ".config/git/credentials", ".npmrc", ".yarnrc.yml", ".pypirc", ".cargo/credentials.toml",
