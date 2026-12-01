@@ -1,0 +1,161 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(* Push_owner with an HTTP double: the test notification that the
+   differential test cannot send (it would reach a real push service), and the
+   answer tokens, which no route issues until the notifier runs in the
+   front. *)
+
+module W = Mesh_webpush.Webpush
+
+let temp_dir () =
+  let dir = Filename.temp_file "push-owner-" "" in
+  Sys.remove dir;
+  Unix.mkdir dir 0o700;
+  dir
+
+let sub endpoint =
+  (* a point of the curve: the public half of a fresh key *)
+  let p256dh = W.Vapid_key.public (W.Vapid_key.generate ~random:W.Files.urandom)
+  and auth =
+    Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet
+      (String.make 16 '\009')
+  in
+  match
+    W.Subscription.parse
+      (`Assoc
+         [
+           ("endpoint", `String endpoint);
+           ("keys", `Assoc [ ("p256dh", `String p256dh); ("auth", `String auth) ]);
+         ])
+  with
+  | Ok s -> s
+  | Error _ -> Alcotest.fail "subscription"
+
+let owner ?(buttons = false) ~posts dir =
+  let clock = ref 1_000_000. in
+  ( Push_owner.create
+      {
+        Push_owner.conf_dir = dir;
+        getenv =
+          (function
+          | "MESH_ANSWER_BUTTONS" when buttons -> Some "1" | _ -> None);
+        post =
+          (fun ~url ~headers ~body ->
+            posts := (url, headers, String.length body) :: !posts;
+            if String.ends_with ~suffix:"/gone" url then 410 else 201);
+        random = W.Files.urandom;
+        now = (fun () -> !clock);
+        log = ignore;
+      },
+    clock )
+
+let test_send () =
+  Eio_main.run @@ fun _ ->
+  let dir = temp_dir () in
+  let posts = ref [] in
+  let t, _ = owner ~posts dir in
+  let ok = sub "https://fcm.googleapis.com/fcm/send/ok"
+  and gone = sub "https://fcm.googleapis.com/fcm/send/gone" in
+  Alcotest.(check bool) "new device: minimal" false (Push_owner.add t ok ~detail:None);
+  Alcotest.(check bool) "flag kept" true (Push_owner.add t gone ~detail:(Some true));
+  Alcotest.(check int) "sent" 1 (Push_owner.send_test t ok);
+  Alcotest.(check int) "refused for good" 0 (Push_owner.send_test t gone);
+  let stored = W.Files.load_subs (Filename.concat dir "push.json") in
+  Alcotest.(check (list string))
+    "the refused device is dropped"
+    [ "https://fcm.googleapis.com/fcm/send/ok" ]
+    (List.map (fun s -> W.Endpoint.to_string (W.Subs.endpoint s)) stored);
+  (match !posts with
+  | [ (url, headers, size); _ ] ->
+      Alcotest.(check string) "url" "https://fcm.googleapis.com/fcm/send/gone" url;
+      Alcotest.(check (option string))
+        "encoding" (Some "aes128gcm")
+        (List.assoc_opt "Content-Encoding" headers);
+      Alcotest.(check bool) "padded body" true (size > 100);
+      Alcotest.(check bool)
+        "vapid" true
+        (match List.assoc_opt "Authorization" headers with
+        | Some v -> String.starts_with ~prefix:"vapid t=" v
+        | None -> false)
+  | _ -> Alcotest.fail "two posts");
+  let key = Push_owner.public_key t in
+  Alcotest.(check bool) "key kept" true (key = Push_owner.public_key t);
+  Alcotest.(check int)
+    "key file 0600" 0o600
+    ((Unix.stat (Filename.concat dir "vapid.pem")).st_perm land 0o777)
+
+let session =
+  `Assoc
+    [
+      ("id", `String "s1");
+      ("kind", `String "mesh");
+      ( "agent",
+        `Assoc
+          [
+            ("status", `String "waiting");
+            ("waiting_for", `String "input needed");
+            ("choices", `List [ `String "Yes"; `String "No"; `String "Later" ]);
+            ("ask_id", `String "toolu_1");
+          ] );
+    ]
+
+let message = `Assoc [ ("title", `String "t"); ("body", `String "b"); ("id", `String "s1") ]
+
+let token_of = function
+  | `Assoc l -> (
+      match List.assoc_opt "token" l with Some (`String t) -> Some t | _ -> None)
+  | _ -> None
+
+let test_tokens () =
+  Eio_main.run @@ fun _ ->
+  let posts = ref [] in
+  let off, _ = owner ~posts (temp_dir ()) in
+  Alcotest.(check bool)
+    "buttons off: no token" true
+    (token_of (Push_owner.issue off ~message ~session) = None);
+  let t, clock = owner ~buttons:true ~posts (temp_dir ()) in
+  let token =
+    match token_of (Push_owner.issue t ~message ~session) with
+    | Some s -> s
+    | None -> Alcotest.fail "a token"
+  in
+  Alcotest.(check int) "token_urlsafe(18)" 24 (String.length token);
+  (match Push_owner.redeem t ~token ~action:(`String "1") with
+  | Ok (entry, 1) -> Alcotest.(check string) "session" "s1" entry.id
+  | Ok _ | Error _ -> Alcotest.fail "redeemed");
+  (match Push_owner.redeem t ~token ~action:(`Int 0) with
+  | Error W.Actions.Gone -> ()
+  | Ok _ | Error (W.Actions.Bad_action | W.Actions.Not_waiting) ->
+      Alcotest.fail "single use");
+  let token =
+    Option.get (token_of (Push_owner.issue t ~message ~session))
+  in
+  (match Push_owner.redeem t ~token ~action:(`Int 2) with
+  | Error W.Actions.Bad_action -> ()
+  | Ok _ | Error (W.Actions.Gone | W.Actions.Not_waiting) ->
+      Alcotest.fail "only the first two choices");
+  (match Push_owner.redeem t ~token ~action:(`Int 0) with
+  | Error W.Actions.Gone -> ()
+  | Ok _ | Error (W.Actions.Bad_action | W.Actions.Not_waiting) ->
+      Alcotest.fail "spent by the refusal");
+  let token = Option.get (token_of (Push_owner.issue t ~message ~session)) in
+  clock := !clock +. 601.;
+  match Push_owner.redeem t ~token ~action:(`Int 0) with
+  | Error W.Actions.Gone -> ()
+  | Ok _ | Error (W.Actions.Bad_action | W.Actions.Not_waiting) ->
+      Alcotest.fail "expired after 600 s"
+
+let () =
+  Alcotest.run "push_owner"
+    [
+      ( "push owner",
+        [
+          Alcotest.test_case "test notification" `Quick test_send;
+          Alcotest.test_case "answer tokens" `Quick test_tokens;
+        ] );
+    ]

@@ -19,6 +19,8 @@ val run :
   ?extra_native:extra_native ->
   ?native_listing:bool ->
   ?native_history:History_routes.live_where ->
+  ?native_wake:bool ->
+  ?native_push:bool ->
   ?native_config:bool ->
   native_events:bool ->
   unit ->
@@ -32,6 +34,10 @@ val run :
     owner ({!Config_routes}).
 
     [native_history]: also answer the four History routes on a History owner
-    ({!History_routes}), with this liveness check for DELETE. [mesh-web]
-    passes none; only the test server [web/test/front_history_web.exe] passes
-    one. *)
+    ({!History_routes}), with this liveness check for DELETE.
+    [native_wake] (default [false]): also own the agent mail wakes
+    ({!Mail_wake}) and answer {!Mail_routes} on them, with the open queue's
+    agent routes ({!Open_routes}). [native_push] (default [false]): answer
+    {!Push_routes} on a push owner ({!Push_owner}).
+
+    [mesh-web] passes none of them; only the test servers of [web/test] do. *)

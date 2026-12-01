@@ -21,6 +21,9 @@ MESH_FRONT_LIFECYCLE_WEB web/lifecycle/test/front_lifecycle_web.exe
 MESH_FRONT_HISTORY_WEB web/test/front_history_web.exe
 MESH_HISTORY_SQLITE_PROBE history_sqlite/test/history_sqlite_probe.exe
 MESH_IDLE_WATCH_PROBE idle_watch/test/idle_watch_probe.exe
+MESH_OPEN_QUEUE_PROBE front_state/test/open_queue_probe.exe
+MESH_FRONT_PUSH_WEB web/test/front_push_web.exe
+MESH_FRONT_WAKE_WEB web/test/front_wake_web.exe
 MESH_FRONT_STATE_WEB web/test/front_state_web.exe
 MESH_PTY_CLIENT_PROBE pty_client/test/pty_client_probe.exe
 MESH_EVENT_CMD bin/mesh_event_main.exe

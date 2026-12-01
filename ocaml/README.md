@@ -765,6 +765,31 @@ server.py opens the store the front wrote); `dune runtest front_lifecycle`: the 
 on `Unwired`), the fence recovery on a scripted host (evidence, the terminal, the release retries and refusals, the
 abandon path, an orphan). Not run by any test: the agent's identity (`_agent_mail_context`) and the four unbound
 HTTP handlers. Python removed at: final cutover.
+## Front owners: agent mail wakes, push notifier, open queue
+
+Three more owners of `server.py`'s in-process state, for the step where the front is the only server
+(`web/mail_wake.ml`, `web/push_owner.ml`, `front_state/open_queue.ml`):
+
+- `Mail_wake`: what `app["agent_wakes"]` and `app["pi_wakes"]` hold. The dispatcher's run loop
+  (`Mesh_agent_wake.Dispatcher`) with its trigger and the lock `mutate` takes, the targets of `_agent_wake_live`
+  built from the hub's event state (`Front_state.Idle_facts`, `Still_idle`), `wake_notify` (Pi stream, deferral
+  without a finished turn, `notify_if`, `cancel_submit`), and the Pi connections (`Mesh_pi_wake`) with the NDJSON
+  stream written as aiohttp's chunked `StreamResponse`. `Mail_routes` answers the ten agent mail routes that write
+  the mailbox or hold a stream. Not here yet: the Claude socket poster (`claudewake.Poster`) and the Codex `queue`
+  wake; a terminal's lease release does not call the trigger.
+- `Push_owner`: `vapid.pem`, `push.json` under one lock, the answer tokens (`ACTIONS`). `Push_routes` answers the
+  five `/api/push/*` routes. The notifier loop needs the listing producer; the HTTPS client is the hub's stub.
+- `Open_queue`: `opens.OPENS` and its incarnation tables, on the hub's owner (`Front_state.Open_record`,
+  `Open_discard`, `Open_snapshot`). `Open_routes` answers the board open and refresh and the demo open agent routes.
+  `POST /api/open`, `POST /api/stat` and `POST /api/demo-scene/@self/open-named` need the viewer policy and the demo
+  catalogue in the front.
+
+`mesh-web` binds none of these routes: while `server.py` runs, its dispatcher claims the wakes in the same mailbox,
+its notifier writes `push.json`, its listing reads its own queue, and a Pi stream must be held by the process whose
+dispatcher writes to it. The test servers `web/test/front_wake_web.exe` and `web/test/front_push_web.exe` bind them
+with no `server.py` behind; `tests/web-front-wake-differential.test.ts`, `tests/web-front-push-differential.test.ts`
+and `tests/front-open-queue-vectors.test.ts` compare them with `server.py` and `opens.py`. Python removed at: final
+cutover.
 
 ## mesh-history
 
