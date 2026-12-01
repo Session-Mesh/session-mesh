@@ -27,6 +27,19 @@ export function request(options:http.RequestOptions,body:string|Buffer=''){
 // What the server may ask of the PTY host while a test requires "no mutation, no input": reading the listing and
 // the update notice (the sessions listing reads both).
 export const readOnlyOp=(op:string)=>op==='list'||op==='update_notice';
+// The worker reads the live session inventory within one second and, when it cannot, answers 503 "unavailable";
+// the server answers the same when the worker closes its connection while the audio is still being sent. Both
+// are a transient refusal: a retry with the same request identity is the recovery (matching attempts share one
+// preparation). The request is repeated only while the answer is exactly that; any other answer, a specific
+// refusal such as session_busy included, is returned at once.
+export async function untilAvailable(send:()=>Promise<{status:number;body:any}>){
+  const deadline=performance.now()+READINESS_MS;
+  for(;;){
+    const reply=await send();
+    if(!(reply.status===503&&reply.body?.error?.code==='unavailable')||performance.now()>=deadline)return reply;
+    await delay(50);
+  }
+}
 export const identityHeaders=()=>({'X-Mesh-Dictation-Client':randomUUID(),'X-Mesh-Request-Id':randomUUID(),'X-Mesh-Session':'alpha','X-Mesh-Created':'1','Content-Type':'audio/webm'});
 export const python=()=>process.env.MESH_PYTHON??(fs.existsSync('.venv/bin/python')?path.resolve('.venv/bin/python'):
   (process.env.PATH??'').split(path.delimiter).map(dir=>path.resolve(dir,'python3')).find(file=>{try{fs.accessSync(file,fs.constants.X_OK);return true;}catch{return false;}})??'python3');
@@ -215,7 +228,7 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
       await delay(10);
     }
     const auth={Authorization:`Bearer ${token}`};
-    return {call,close,auth,token,config,directory,port,child,ops,onInventory:(handler:typeof inventoryHandler)=>inventoryHandler=handler,get errors(){return errors;},get upstreamCalls(){return upstreamCalls;},get peakUpstream(){return peakUpstream;},get inventoryCalls(){return inventoryCalls;},setCreated:(n:number)=>created=n,setMalformed:(v:boolean)=>malformed=v,setResponse:(type:string,body:string)=>response={type,body},holdUpstream:()=>{holdUpstream=true;},releaseUpstream:()=>{upstreamReleases.shift()!();}};
+    return {call,retry:(p:string,method='GET',headers:any={},body:string|Buffer='')=>untilAvailable(()=>call(p,method,headers,body)),transcribe:(headers:any,body:string|Buffer)=>untilAvailable(()=>call('/api/transcribe','POST',headers,body)),close,auth,token,config,directory,port,child,ops,onInventory:(handler:typeof inventoryHandler)=>inventoryHandler=handler,get errors(){return errors;},get upstreamCalls(){return upstreamCalls;},get peakUpstream(){return peakUpstream;},get inventoryCalls(){return inventoryCalls;},setCreated:(n:number)=>created=n,setMalformed:(v:boolean)=>malformed=v,setResponse:(type:string,body:string)=>response={type,body},holdUpstream:()=>{holdUpstream=true;},releaseUpstream:()=>{upstreamReleases.shift()!();}};
   }catch(error){await close();throw error;}
 }
 

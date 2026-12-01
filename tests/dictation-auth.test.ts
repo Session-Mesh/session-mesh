@@ -13,7 +13,7 @@ import {randomUUID, randomBytes, createHmac} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {configuration,Fault} from '../backend/dictation.ts';
 import {createRelayClaims, liveInventory, startService} from '../backend/dictation-service.ts';
-import {READINESS_MS,fixture,identityHeaders,readOnlyOp,request,until,processBirth,processState, staticDictationInventory} from '../checks/dictation-fixture.ts';
+import {fixture,untilAvailable,identityHeaders,readOnlyOp,request,until,processBirth,processState, staticDictationInventory} from '../checks/dictation-fixture.ts';
 
 for(const [label,kind,malformed,expected] of [
   ['accepts a valid C inventory frame',67,false,true],
@@ -213,7 +213,7 @@ test('actual server default-off requires no Node; owner only config and safe dis
   const f=await fixture(false,true,'/nonexistent/node');
   try{
     assert.deepEqual((await f.call('/api/transcribe/config','GET',f.auth)).body,{enabled:false,disabled_reason:'not_configured'});
-    assert.equal((await f.call('/api/transcribe','POST',{...f.auth,...identityHeaders()},'a')).body.error.code,'disabled');
+    assert.equal((await f.transcribe({...f.auth,...identityHeaders()},'a')).body.error.code,'disabled');
     assert.equal(fs.readdirSync(f.directory).some(n=>n.startsWith('mesh-dictation-')),false);
   }finally{await f.close();}
 });
@@ -241,20 +241,6 @@ test('configured Node is a plain executable path, not a command or shell fragmen
     assert.equal(fs.existsSync(marker),false);
   }finally{fs.rmSync(directory,{recursive:true,force:true});}
 });
-
-// The worker reads the live session inventory within one second and, when it cannot, answers 503 "unavailable";
-// the server answers the same when the worker closes its connection while the audio is still being sent. Both
-// are the documented transient refusal: a retry with the same request identity is the recovery (matching attempts
-// share one preparation). A loaded machine meets them, so a request is repeated until it is admitted or refused
-// for another reason; the assertions after it are on that final answer.
-async function untilAvailable(send:()=>Promise<{status:number;body:any}>){
-  const deadline=performance.now()+READINESS_MS;
-  for(;;){
-    const reply=await send();
-    if(!(reply.status===503&&reply.body?.error?.code==='unavailable')||performance.now()>=deadline)return reply;
-    await delay(50);
-  }
-}
 
 test('actual HTTP adapter denies session/document/Origin, discards forged private headers; generation and page isolation',async()=>{
   const f=await fixture();
@@ -298,7 +284,7 @@ test('logout preserves device-only semantics and closes bound sockets before ret
     const login=await f.call(`/login?token=${encodeURIComponent(f.token)}`);
     const cookie=login.headers['set-cookie']![0]!.split(';')[0]!;
     const headers={Cookie:cookie,...identityHeaders()};
-    const admitted=await f.call('/api/transcribe','POST',headers,'audio');assert.equal(admitted.status,202);
+    const admitted=await f.transcribe(headers,'audio');assert.equal(admitted.status,202);
     const route=`/api/transcribe/${admitted.body.job_id}`;
     await until(async()=>(await f.call(route,'GET',headers)).body.state==='ready');
     const frames:{kind:number;data:Buffer}[]=[];
@@ -338,7 +324,7 @@ test('logout preserves device-only semantics and closes bound sockets before ret
     assert.equal(frames.find(frame=>frame.kind===8)!.data.readUInt16BE(0),1008);
     assert.equal((await f.call(route,'GET',headers)).status,401,'old cookie is revoked');
     assert.equal((await f.call(route,'GET',{...headers,...f.auth,Cookie:''})).status,404,'master auth survives, old job does not');
-    assert.equal((await f.call('/api/transcribe','POST',{...f.auth,...identityHeaders()},'fresh audio')).status,202);
+    assert.equal((await f.transcribe({...f.auth,...identityHeaders()},'fresh audio')).status,202);
     assert.ok(f.ops.every(op=>readOnlyOp(op)||op==='attach_if'),'no native input or mutation from retirement: '+JSON.stringify(f.ops));
   }finally{socket?.destroy();await f.close();}
 });
@@ -369,7 +355,7 @@ http.createServer=function(options,listener){return original.call(this,options,(
     const cookie=login.headers['set-cookie']![0]!.split(';')[0]!;
     const identity=identityHeaders();
     const headers={...f.auth,...identity},json={...headers,'Content-Type':'application/json'};
-    const admitted=await f.call('/api/transcribe','POST',headers,'old audio');assert.equal(admitted.status,202);
+    const admitted=await f.transcribe(headers,'old audio');assert.equal(admitted.status,202);
     const route=`/api/transcribe/${admitted.body.job_id}`;
     await until(async()=>(await f!.call(route,'GET',headers)).body.state==='ready');
     fs.writeFileSync(trace,'');fs.writeFileSync(marker,'slow');
@@ -411,7 +397,7 @@ http.createServer=function(options,listener){return original.call(this,options,(
     assert.equal((await f.call(`/api/transcribe/request/${headers['X-Mesh-Request-Id']}`,'GET',headers)).status,404);
     f.setResponse('application/json','{"text":"fresh transcript"}');
     const next={...f.auth,...identityHeaders()};
-    const replacement=await f.call('/api/transcribe','POST',next,'new audio');assert.equal(replacement.status,202);
+    const replacement=await f.transcribe(next,'new audio');assert.equal(replacement.status,202);
     assert.notEqual(replacement.body.job_id,admitted.body.job_id);
     const nextRoute=`/api/transcribe/${replacement.body.job_id}`;
     await until(async()=>(await f!.call(nextRoute,'GET',next)).body.state==='ready');
@@ -511,7 +497,7 @@ http.createServer=function(options,listener){fs.writeFileSync(${JSON.stringify(p
     assert.equal((await f.call('/api/transcribe/config','GET',f.auth)).status,200,
       'the delayed comparison must not replace the now-authoritative principal');
     assert.equal(f.upstreamCalls,0,'no old inference reaches the upstream');
-    assert.equal((await f.call('/api/transcribe','POST',{...f.auth,...identityHeaders()},'new audio')).status,202);
+    assert.equal((await f.transcribe({...f.auth,...identityHeaders()},'new audio')).status,202);
     assert.equal(fs.readFileSync(pid,'utf8'),worker);
   }finally{fs.writeFileSync(release,'go');await f.close();fs.rmSync(directory,{recursive:true,force:true});}
 });
@@ -556,7 +542,7 @@ test('actual pre/post-upload incarnation and malformed inventory fail closed wit
   const f=await fixture();
   try{
     const headers={...f.auth,...identityHeaders()};
-    f.setCreated(2);assert.equal((await f.call('/api/transcribe','POST',headers,'a')).body.error.code,'stale_session');
+    f.setCreated(2);assert.equal((await f.transcribe(headers,'a')).body.error.code,'stale_session');
     f.setCreated(1);
     const before=f.inventoryCalls;
     const pending=new Promise<any>((resolve,reject)=>{
@@ -574,7 +560,7 @@ for(const external of [false,true])test(`actual ${external?'external generation 
   try{
     const identity=identityHeaders();
     const headers={...f.auth,...identity};
-    const admitted=await f.call('/api/transcribe','POST',headers,'old audio');assert.equal(admitted.status,202);
+    const admitted=await f.transcribe(headers,'old audio');assert.equal(admitted.status,202);
     const route=`/api/transcribe/${admitted.body.job_id}`;
     await until(async()=>(await f.call(route,'GET',headers)).body.state==='ready');
     if(external){
@@ -585,7 +571,7 @@ for(const external of [false,true])test(`actual ${external?'external generation 
     const cookie=login.headers['set-cookie']![0]!.split(';')[0]!;
     const next={Cookie:cookie,...identityHeaders()};
     const old=await f.call(route,'GET',{Cookie:cookie,...identity});assert.equal(old.status,404);assert.equal(old.body.text,undefined);
-    const replacement=await f.call('/api/transcribe','POST',next,'new audio');
+    const replacement=await f.transcribe(next,'new audio');
     assert.equal(replacement.status,202,JSON.stringify(replacement.body));
     assert.notEqual(replacement.body.job_id,admitted.body.job_id);
   }finally{await f.close();}
@@ -613,7 +599,7 @@ http.createServer=function(options,listener){return create.call(this,options,(re
     assert.equal((await f.call(`/api/transcribe/request/${headers['X-Mesh-Request-Id']}`,'GET',headers)).status,404);
     assert.equal((await f.call('/api/logout-all','POST',f.auth,'{}')).status,200);
     const next={...f.auth,...identityHeaders()};
-    const replacement=await f.call('/api/transcribe','POST',next,'new');assert.equal(replacement.status,202,JSON.stringify(replacement.body));
+    const replacement=await f.transcribe(next,'new');assert.equal(replacement.status,202,JSON.stringify(replacement.body));
     upload!.end('b');assert.equal(await old,401);
     assert.equal((await f.call(`/api/transcribe/request/${next['X-Mesh-Request-Id']}`,'GET',next)).body.job_id,replacement.body.job_id);
     await until(async()=>(await f.call(`/api/transcribe/${replacement.body.job_id}`,'GET',next)).body.state==='ready');
@@ -686,11 +672,11 @@ test('actual logout-all retires queued work without oversubscribing a processing
   const f=await fixture();f.holdUpstream();
   try{
     const running={...f.auth,...identityHeaders()};
-    const first=await f.call('/api/transcribe','POST',running,'running');assert.equal(first.status,202);
+    const first=await f.transcribe(running,'running');assert.equal(first.status,202);
     await until(()=>f.upstreamCalls===1);
     f.setCreated(2);
     const queued={...f.auth,...identityHeaders(),'X-Mesh-Created':'2'};
-    const second=await f.call('/api/transcribe','POST',queued,'queued');assert.equal(second.status,202);
+    const second=await f.transcribe(queued,'queued');assert.equal(second.status,202);
     assert.equal((await f.call(`/api/transcribe/${second.body.job_id}`,'GET',queued)).body.state,'queued');
     assert.equal((await f.call('/api/logout-all','POST',f.auth,'{}')).status,200);
     f.setCreated(3);
@@ -699,7 +685,7 @@ test('actual logout-all retires queued work without oversubscribing a processing
       const old=await f.call(`/api/transcribe/${id}`,'GET',original);assert.equal(old.status,404);assert.equal(old.body.text,undefined);
     }
     assert.equal((await f.call('/internal/principal','POST',next,'{"revision":99}')).status,404);
-    const replacement=await f.call('/api/transcribe','POST',next,'new');assert.equal(replacement.status,202);
+    const replacement=await f.transcribe(next,'new');assert.equal(replacement.status,202);
     assert.equal((await f.call(`/api/transcribe/${replacement.body.job_id}`,'GET',next)).body.state,'queued');
     assert.equal(f.upstreamCalls,1,'old running request still occupies the actual worker');
     f.releaseUpstream();await until(()=>f.upstreamCalls===2);
@@ -727,7 +713,7 @@ test('actual cookie adapter rejects stale login and revalidates authorization af
     });
     assert.equal(await pending,401);
     assert.equal(f.upstreamCalls,0);
-    const replacement=await f.call('/api/transcribe','POST',{...f.auth,...identityHeaders()},'a');
+    const replacement=await f.transcribe({...f.auth,...identityHeaders()},'a');
     assert.equal(replacement.status,202,'rejected preparation releases its global session reservation');
   }finally{await f.close();}
 });
@@ -772,10 +758,10 @@ test('actual adapter returns typed upload/MIME/metadata/body failures rather tha
       [{'X-Mesh-Created':''},400,'invalid_request'],
       [{'X-Mesh-Request-Id':['a','b']},400,'invalid_request'],
       [{'X-Mesh-Dictation-Client':'bad'},400,'invalid_request'],
-    ] as const){const res=await f.call('/api/transcribe','POST',{...headers,...extra},'x');assert.equal(res.status,status);assert.equal(res.body.error.code,code);}
-    const empty=await f.call('/api/transcribe','POST',headers,'');assert.equal(empty.status,400);assert.equal(empty.body.error.code,'invalid_request');
-    const large=await f.call('/api/transcribe','POST',headers,Buffer.alloc(8388609,1));assert.equal(large.status,413,JSON.stringify(large.body));assert.equal(large.body.error.code,'audio_too_large');
-    const valid=await f.call('/api/transcribe','POST',headers,'x');assert.equal(valid.status,202,JSON.stringify(valid.body));
+    ] as const){const res=await f.transcribe({...headers,...extra},'x');assert.equal(res.status,status);assert.equal(res.body.error.code,code);}
+    const empty=await f.transcribe(headers,'');assert.equal(empty.status,400);assert.equal(empty.body.error.code,'invalid_request');
+    const large=await f.transcribe(headers,Buffer.alloc(8388609,1));assert.equal(large.status,413,JSON.stringify(large.body));assert.equal(large.body.error.code,'audio_too_large');
+    const valid=await f.transcribe(headers,'x');assert.equal(valid.status,202,JSON.stringify(valid.body));
   }finally{await f.close();}
 });
 
@@ -785,7 +771,7 @@ test('actual adapter rejects ambiguous Origin and Host headers before admission'
     const origin=`http://127.0.0.1:${f.port}`,headers={...f.auth,...identityHeaders()};
     for(const extra of [['Host',`127.0.0.1:${f.port}`,'Origin',origin,'Origin',origin],
       ['Host',`127.0.0.1:${f.port}`,'Host',`127.0.0.1:${f.port}`]]){
-      const result=await f.call('/api/transcribe','POST',[...Object.entries(headers).flat(),...extra],'audio');
+      const result=await f.transcribe([...Object.entries(headers).flat(),...extra],'audio');
       assert.ok([400,403].includes(result.status),JSON.stringify(result));
     }
     assert.equal(f.upstreamCalls,0);

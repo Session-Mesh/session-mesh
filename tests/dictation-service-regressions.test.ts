@@ -111,12 +111,12 @@ test('actual HTTP inserted settlement validates ownership, exact JSON, readiness
   try{
     f.holdUpstream();f.setResponse('application/json','{"text":"private inserted transcript"}');
     const headers={...f.auth,...identityHeaders()},json={...headers,'Content-Type':'application/json'};
-    const admitted=await f.call('/api/transcribe','POST',headers,'audio');assert.equal(admitted.status,202);
-    const route=`/api/transcribe/${admitted.body.job_id}`,settle=(body:unknown,h=json)=>f.call(`${route}/settle`,'POST',h,JSON.stringify(body));
+    const admitted=await f.transcribe(headers,'audio');assert.equal(admitted.status,202);
+    const route=`/api/transcribe/${admitted.body.job_id}`,settle=(body:unknown,h=json)=>f.retry(`${route}/settle`,'POST',h,JSON.stringify(body));
     await until(()=>f.upstreamCalls===1);
     const nonready=await settle({outcome:'inserted'});assert.equal(nonready.status,409);assert.equal(nonready.body.error.code,'invalid_state');
-    assert.equal((await f.call('/api/transcribe','POST',{...f.auth,...identityHeaders()},'audio')).body.error.code,'session_busy');
-    f.releaseUpstream();await until(async()=>(await f.call(route,'GET',headers)).body.state==='ready');
+    assert.equal((await f.transcribe({...f.auth,...identityHeaders()},'audio')).body.error.code,'session_busy');
+    f.releaseUpstream();await until(async()=>(await f.retry(route,'GET',headers)).body.state==='ready');
     for(const body of [{outcome:'inserted',extra:true},{outcome:'INSERTED'},{outcome:null},{outcome:['inserted']},{outcome:true},{},['inserted']])
       assert.equal((await settle(body)).status,400,JSON.stringify(body));
     const foreign=await settle({outcome:'inserted'},{...json,'X-Mesh-Dictation-Client':randomUUID()});
@@ -124,12 +124,12 @@ test('actual HTTP inserted settlement validates ownership, exact JSON, readiness
     const settled=await settle({outcome:'inserted'});assert.equal(settled.status,200);
     assert.equal(settled.body.state,'settled');assert.equal(settled.body.outcome,'inserted');assert.equal(settled.body.text,null);
     assert.deepEqual((await settle({outcome:'inserted'})).body,settled.body);
-    assert.deepEqual((await f.call(route,'GET',headers)).body,settled.body);
-    assert.deepEqual((await f.call(`/api/transcribe/request/${headers['X-Mesh-Request-Id']}`,'GET',headers)).body,settled.body);
+    assert.deepEqual((await f.retry(route,'GET',headers)).body,settled.body);
+    assert.deepEqual((await f.retry(`/api/transcribe/request/${headers['X-Mesh-Request-Id']}`,'GET',headers)).body,settled.body);
     for(const outcome of ['submitted','discarded'])assert.equal((await settle({outcome})).status,409);
-    const next=await f.call('/api/transcribe','POST',{...f.auth,...identityHeaders()},'fresh audio');
+    const next=await f.transcribe({...f.auth,...identityHeaders()},'fresh audio');
     assert.equal(next.status,202);assert.notEqual(next.body.job_id,admitted.body.job_id);
-    assert.equal((await f.call('/api/logout-all','POST',f.auth,'{}')).status,200);
+    assert.equal((await f.retry('/api/logout-all','POST',f.auth,'{}')).status,200);
     const revoked=await settle({outcome:'inserted'});assert.equal(revoked.status,404);assert.equal(revoked.body.text,undefined);
     assert.ok(f.ops.every(readOnlyOp),'settlement never sends PTY input: '+JSON.stringify(f.ops));
     assert.doesNotMatch(f.errors,/private inserted transcript/);
@@ -220,7 +220,7 @@ for(const [label,type,text] of [
     assert.ok(Buffer.byteLength(text)<=32768);
     f.setResponse(type,upstream);
     const headers={...f.auth,...identityHeaders()};
-    const admission=await f.call('/api/transcribe','POST',headers,'audio');
+    const admission=await f.transcribe(headers,'audio');
     assert.equal(admission.status,202,JSON.stringify(admission.body));
     // Exercise the actual worker and relay, including JSON escaping overhead.
     const failures:string[]=[];
@@ -258,7 +258,7 @@ http.createServer=function(options,listener){return create.call(this,options,(re
   const worker=Number(fs.readFileSync(identity,'utf8')),birth=processBirth(worker);assert.ok(birth);
   try{
     const headers={...f.auth,...identityHeaders(),'X-Mesh-Session':'nonexistent'};
-    const ordinary=await f.call('/api/transcribe','POST',headers,'audio');
+    const ordinary=await f.transcribe(headers,'audio');
     assert.equal(ordinary.status,409);assert.equal(ordinary.body.error.code,'stale_session');
     assert.deepEqual(JSON.parse(fs.readFileSync(trace,'utf8')),
       {method:'POST',encoded:false,admission:false,preflight:true});
@@ -281,25 +281,25 @@ http.createServer=function(options,listener){return create.call(this,options,(re
         ['DELETE',`/api/transcribe/${id}`],['PATCH',`/api/transcribe/${id}/settle`],
         ['OPTIONS',`/api/transcribe/${id}`],
       ]){
-        const result=await f.call(route,method,headers,method==='POST'?'audio':'');
+        const result=await f.retry(route,method,headers,method==='POST'?'audio':'');
         if(![400,404,405].includes(result.status)||result.body?.preparation||result.body?.job)leaks.push(`${method} ${route}: ${result.status} ${JSON.stringify(result.body)}`);
       }
     }
     const relayed=fs.readFileSync(trace,'utf8').trim();
-    assert.equal((await f.call('/api/transcribe/config','GET',f.auth)).body.enabled,true);
+    assert.equal((await f.retry('/api/transcribe/config','GET',f.auth)).body.enabled,true);
     assert.equal(processBirth(worker),birth,'malformed probes must not replace or kill the worker');
     assert.equal(f.upstreamCalls,0);
     assert.deepEqual(leaks,[],'encoded public route reached a different private operation');
     assert.equal(relayed,'','reject malformed raw paths before starting any private HTTP upload');
     const valid={...f.auth,...identityHeaders()};
-    const job=await f.call('/api/transcribe','POST',valid,'audio');assert.equal(job.status,202);
+    const job=await f.transcribe(valid,'audio');assert.equal(job.status,202);
     const id=job.body.job_id.toUpperCase();
-    await until(async()=>(await f.call(`/api/transcribe/${id}`,'GET',valid)).body.state==='ready');
+    await until(async()=>(await f.retry(`/api/transcribe/${id}`,'GET',valid)).body.state==='ready');
     assert.equal(f.upstreamCalls,1,'only the subsequent normal recording may reach inference');
-    assert.equal((await f.call(`/api/transcribe/${id}`,'GET',valid)).status,200);
-    assert.equal((await f.call(`/api/transcribe/request/${valid['X-Mesh-Request-Id'].toUpperCase()}`,'GET',valid)).status,200);
-    assert.equal((await f.call(`/api/transcribe/${id}/cancel`,'POST',{...valid,'Content-Type':'application/json'},'{}')).status,200);
-    assert.equal((await f.call(`/api/transcribe/${id}/settle`,'POST',{...valid,'Content-Type':'application/json'},'{"outcome":"discarded"}')).status,200);
+    assert.equal((await f.retry(`/api/transcribe/${id}`,'GET',valid)).status,200);
+    assert.equal((await f.retry(`/api/transcribe/request/${valid['X-Mesh-Request-Id'].toUpperCase()}`,'GET',valid)).status,200);
+    assert.equal((await f.retry(`/api/transcribe/${id}/cancel`,'POST',{...valid,'Content-Type':'application/json'},'{}')).status,200);
+    assert.equal((await f.retry(`/api/transcribe/${id}/settle`,'POST',{...valid,'Content-Type':'application/json'},'{"outcome":"discarded"}')).status,200);
     await until(()=>f.ops.every(readOnlyOp));
   }finally{await f.close();}
 });
