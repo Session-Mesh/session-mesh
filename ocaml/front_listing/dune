@@ -20,9 +20,7 @@
   mesh_lifecycle
   mesh_identity
   mesh_agent
-  mesh_agent_claude
-  mesh_agent_codex
-  mesh_sessions
+  mesh_agent_discover
   mesh_project_reads
   mesh_py_json
   mesh_safe_file

@@ -57,7 +57,10 @@ let start ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir ~getenv =
         Listing_producer.hub;
         host;
         files;
-        describe = Listing_describe.create ~home ~self_pid:(Unix.getpid ());
+        describe =
+          Listing_describe.create ~home
+            ~cache_dir:(Result.to_option (Mesh_paths.cache_dir getenv))
+            ~getenv ~self_pid:(Unix.getpid ());
         observability = Listing_observability.create_real ~mono:real.mono;
         portfolio =
           Portfolio.Store.create

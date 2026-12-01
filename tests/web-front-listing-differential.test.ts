@@ -5,7 +5,7 @@
 // (ocaml/front_listing, web/test/front_listing_web.exe) against server.py. Each server has its own home (its
 // configuration folder is written by its round: recovery snapshot, identity registry, mesh.json, witnessed
 // stops, conversation names) seeded alike, and its own scripted PTY host process, both driven by one control
-// file, so that they list the same real processes (sleeping shells, a fake Claude and a fake Codex started by
+// file, so that they list the same real processes (sleeping shells, a fake Claude, Codex, Gemini and Antigravity started by
 // this test) in the same order. The front runs with no server.py behind it.
 //
 // Every answer is compared on its status, its headers (but those each server writes for itself) and its body:
@@ -309,7 +309,7 @@ async function scenario(isolated: boolean): Promise<void> {
     fs.mkdirSync(dirB, {recursive: true});
     const bin = path.join(work, 'bin');
     fs.mkdirSync(bin);
-    for (const agent of ['claude', 'codex', 'gemini']) {
+    for (const agent of ['claude', 'codex', 'gemini', 'agy']) {
       fs.writeFileSync(path.join(bin, agent), '#!/bin/sh\nsleep 1000\n', {mode: 0o755});
     }
     const shellPid = startLeader('sleep', ['1000'], dirA, children);
@@ -483,6 +483,22 @@ async function scenario(isolated: boolean): Promise<void> {
       request(side, 'GET', '/api/sessions', {kind: 'bearer'}),
     ]), true);
 
+    // agents described by their own readers: a Gemini (its start time) and an Antigravity named by --conversation
+    {
+      const geminiPid = startLeader(path.join(bin, 'gemini'), [], dirA, children);
+      const agyPid = startLeader(path.join(bin, 'agy'), ['--conversation', 'agyconversation01'], dirB, children);
+      await sleep(200);
+      sessions = [...sessions,
+        {name: 'gem1', created: base + 7, pid: geminiPid, cwd: dirA, meta: {nonce: nonce('8'), agent: 'gemini'}},
+        {name: 'agy1', created: base + 8, pid: agyPid, cwd: dirB, meta: {nonce: nonce('7'), agent: 'agy'}}];
+      setHost('normal', sessions);
+      const [withAgents] = await one('listing with Gemini and Antigravity', get());
+      assert.equal(withAgents!.mesh.find((r: {name: string}) => r.name === 'gem1').agent.type, 'gemini');
+      assert.equal(withAgents!.mesh.find((r: {name: string}) => r.name === 'agy1').agent.session_id, 'agyconversation01');
+      assert.equal(withAgents!.mesh.every((r: {ready: boolean}) => r.ready), true);
+      await one('listing with Gemini and Antigravity, again', get());
+    }
+
     // the files each round wrote
     const files = ['sessions-snapshot.json', 'session-identities.json', 'mesh.json', 'management-sessions.json', 'conversation-names.json'];
     for (const file of files) {
@@ -493,22 +509,6 @@ async function scenario(isolated: boolean): Promise<void> {
     }
     assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}\n--- python output\n${py.output().slice(-3000)}\n--- front output\n${fr.output().slice(-3000)}`);
 
-    // Deliberate difference: a session running an agent no adapter describes here (Gemini) is not described by
-    // the front: its round fails closed and writes nothing (no recovery entry without its conversation), where
-    // server.py describes it. The session is listed (ready: false) from the host's list alone.
-    {
-      const geminiPid = startLeader(path.join(bin, 'gemini'), [], dirA, children);
-      await sleep(200);
-      const before = fs.readFileSync(path.join(fr.where.confDir, 'sessions-snapshot.json'), 'utf8');
-      setHost('normal', [...sessions, {name: 'gem1', created: base + 7, pid: geminiPid, cwd: dirA, meta: {nonce: nonce('8'), agent: 'gemini'}}]);
-      const answer = (side: Side): Promise<Record<string, any>> => exchange(side.port, request(side, 'GET', '/api/sessions', {kind: 'bearer'}), {quiet: 90_000})
-        .then(({data}) => JSON.parse(parseResponse(data).body.toString('utf8')));
-      const [viaPython, viaFront] = [await answer(py), await answer(fr)];
-      assert.equal(viaPython.mesh.find((r: {name: string}) => r.name === 'gem1').agent.type, 'gemini');
-      assert.equal(viaFront.mesh.find((r: {name: string}) => r.name === 'gem1').ready, false);
-      assert.match(fr.output(), /Unsupported_agent\("gemini"\)/);
-      assert.equal(fs.readFileSync(path.join(fr.where.confDir, 'sessions-snapshot.json'), 'utf8'), before, 'nothing recorded');
-    }
     console.log(`listing differential: ${compared} compared, 0 differ (${isolated ? 'own PID namespace' : 'in place'})`);
   } finally {
     for (const side of sides) {

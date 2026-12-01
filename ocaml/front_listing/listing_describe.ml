@@ -6,43 +6,36 @@
 (******************************************************************************)
 
 module Round = Mesh_agent_round
-module Describe = Mesh_sessions_describe
+module Discover = Mesh_agent_discover
 
 type json = Yojson.Safe.t
 
-exception Unsupported_agent of string
-
 type t = {
-  registry : Mesh_agent.Registry.t;
+  discover : Discover.t;
   self_pid : int;
   mutable host_pids : int list;
   lock : Mutex.t;
 }
 
-let create ~home ~self_pid =
-  let roots = Mesh_agent_roots.of_home home in
-  let registry =
-    Mesh_agent.Registry.create
-      [
-        Mesh_agent.adapter (module Mesh_agent_claude) roots;
-        Mesh_agent.adapter (module Mesh_agent_codex) roots;
-      ]
-  in
-  { registry; self_pid; host_pids = []; lock = Mutex.create () }
+let create ~home ~cache_dir ~getenv ~self_pid =
+  { discover = Discover.create ~home ~cache_dir ~getenv; self_pid; host_pids = []; lock = Mutex.create () }
 
-type round = { table : Round.t }
+type round = { table : Round.t; view : Discover.view }
 
-let round t ~sessions =
-  match Round.read Mesh_pty_processes.live with
+(* discover's own reads of /proc: the command line split as Python splits it
+   (a last word without its final NUL dropped), the folder by readlink *)
+let platform =
+  {
+    Mesh_pty_processes.live with
+    command_line = (fun pid -> Ok (Mesh_agent_discover_fs.proc_cmdline pid));
+  }
+
+let round t ~sessions:_ =
+  match Round.read platform with
   | Error _ -> failwith "listing: the process table cannot be read"
-  | Ok table ->
-      List.iter
-        (fun adapter ->
-          (* the caches keep twice the sessions listed, and the external terminals *)
-          Mesh_agent.resize adapter ~sessions:(sessions + 32);
-          Mesh_agent.prepare adapter table)
-        (Mesh_agent.Registry.adapters t.registry);
-      { table }
+  | Ok table -> { table; view = Discover.view t.discover table }
+
+let finish t = Discover.save_rollout_meta t.discover
 
 let note_host_parents t r raw =
   List.iter
@@ -58,50 +51,14 @@ let note_host_parents t r raw =
       | _ -> ())
     raw
 
-let describe t r ~name ~created ~pid =
-  let row = Describe.row t.registry r.table { Mesh_agent.name; created; pid } in
-  if not (Describe.supported row) then
-    raise (Unsupported_agent (Option.value ~default:"?" (Describe.kind row)));
-  Describe.json row
+let describe t r ~pid = Discover.describe t.discover r.view ~sid:pid
 
 let read_file path =
   match In_channel.with_open_bin path In_channel.input_all with
   | text -> Some text
   | exception Sys_error _ -> None
 
-let proc_start pid =
-  let ticks =
-    Option.bind
-      (read_file (Printf.sprintf "/proc/%d/stat" pid))
-      (fun text ->
-        match String.rindex_opt text ')' with
-        | None -> None
-        | Some i ->
-            let rest = String.sub text (i + 1) (String.length text - i - 1) in
-            let fields =
-              List.filter (( <> ) "")
-                (String.split_on_char ' '
-                   (String.map (function '\n' | '\t' -> ' ' | c -> c) rest))
-            in
-            Option.bind (List.nth_opt fields 19) int_of_string_opt)
-  in
-  let btime =
-    Option.bind (read_file "/proc/stat") (fun text ->
-        String.split_on_char '\n' text
-        |> List.find_map (fun line ->
-            match List.filter (( <> ) "") (String.split_on_char ' ' line) with
-            | "btime" :: v :: _ -> int_of_string_opt v
-            | _ -> None))
-  in
-  match (ticks, btime) with
-  | Some t, Some b ->
-      let hz =
-        match Listing_observability.Proc.clock_ticks () with
-        | Some hz -> hz
-        | None -> 100
-      in
-      float_of_int b +. (float_of_int t /. float_of_int hz)
-  | _ -> 0.
+let proc_start pid = Mesh_agent_discover_fs.(start_value (proc_start pid))
 
 (* discover.tty_of on Linux *)
 let tty_of pid =
@@ -213,11 +170,7 @@ let external_sessions t r =
               match host with
               | None -> None
               | Some host -> (
-                  let d =
-                    describe t r
-                      ~name:(Printf.sprintf "t%d" p.pid)
-                      ~created:0. ~pid:p.pid
-                  in
+                  let d = describe t r ~pid:p.pid in
                   match d with
                   | `Assoc fields ->
                       Some
