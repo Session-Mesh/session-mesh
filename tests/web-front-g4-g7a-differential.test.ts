@@ -182,7 +182,7 @@ esac
 const keepAlive = (request: Buffer): Buffer => Buffer.from(request.toString('latin1').replace('Connection: close\r\n', ''), 'latin1');
 
 function normalise(response: Parsed, where: Scratch): {status: number; headers: [string, string][]; body: string} {
-  const body = response.body.toString('utf8').replaceAll(where.scratch, '<scratch>');
+  const body = response.body.toString('latin1').replaceAll(where.scratch, '<scratch>');
   const headers = response.headers.filter(([name]) => !VOLATILE.has(name))
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return {status: response.status, headers, body};
