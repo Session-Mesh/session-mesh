@@ -80,32 +80,50 @@ let add_string ~ensure_ascii buf s =
   go (Uutf.decoder ~encoding:`UTF_8 (`String (String.sub s start (String.length s - start))));
   Buffer.add_char buf '"'
 
-let dumps ?(ensure_ascii = true) ?(sort_keys = false) ?(compact = false) v =
+let dumps ?(ensure_ascii = true) ?(sort_keys = false) ?(compact = false) ?indent v =
   let buf = Buffer.create 256 in
-  let item_sep = if compact then "," else ", " and key_sep = if compact then ":" else ": " in
-  let rec go = function
+  (* with an indent, Python's separators are (",", ": ") *)
+  let item_sep = if compact || indent <> None then "," else ", " and key_sep = if compact then ":" else ": " in
+  let newline level =
+    match indent with
+    | Some n ->
+        Buffer.add_char buf '\n';
+        Buffer.add_string buf (String.make (n * level) ' ')
+    | None -> ()
+  in
+  let rec go level = function
     | `Null -> Buffer.add_string buf "null"
     | `Bool b -> Buffer.add_string buf (if b then "true" else "false")
     | `Int n -> Buffer.add_string buf (string_of_int n)
     | `Intlit s -> Buffer.add_string buf s
     | `Float f -> Buffer.add_string buf (float_repr f)
     | `String s -> add_string ~ensure_ascii buf s
+    | `List [] -> Buffer.add_string buf "[]"
     | `List l ->
         Buffer.add_char buf '[';
-        List.iteri (fun i x -> if i > 0 then Buffer.add_string buf item_sep; go x) l;
+        List.iteri
+          (fun i x ->
+            if i > 0 then Buffer.add_string buf item_sep;
+            newline (level + 1);
+            go (level + 1) x)
+          l;
+        newline level;
         Buffer.add_char buf ']'
+    | `Assoc [] -> Buffer.add_string buf "{}"
     | `Assoc l ->
         let l = if sort_keys then List.stable_sort (fun (a, _) (b, _) -> compare a b) l else l in
         Buffer.add_char buf '{';
         List.iteri
           (fun i (k, x) ->
             if i > 0 then Buffer.add_string buf item_sep;
+            newline (level + 1);
             add_string ~ensure_ascii buf k;
             Buffer.add_string buf key_sep;
-            go x)
+            go (level + 1) x)
           l;
+        newline level;
         Buffer.add_char buf '}'
     | `Tuple _ | `Variant _ -> Buffer.add_string buf "null"
   in
-  go v;
+  go 0 v;
   Buffer.contents buf

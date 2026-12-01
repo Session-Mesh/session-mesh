@@ -2,3 +2,10 @@
  (name test_observability)
  (modules test_observability)
  (libraries mesh_front_listing mesh_discover alcotest yojson unix))
+
+; MESH_FRONT_LISTING_ROUTES_PROBE: tests/front-listing-routes-differential.test.ts
+
+(executable
+ (name routes_probe)
+ (modules routes_probe)
+ (libraries mesh_front_listing mesh_py_json yojson))
