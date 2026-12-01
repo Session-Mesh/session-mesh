@@ -28,9 +28,11 @@
       [server.py]'s in-memory copy (changed by [/api/config/launch]), and the
       runner settings file is written under [server.py]'s [LAUNCH_WRITE_LOCK] by
       the session launches too (no file lock: two writers would lose updates);
-    - [POST /api/external-open]: [urllib.parse.urlsplit]'s NFKC check of a
-      non-ASCII host needs a Unicode normalizer this build does not have;
-    - [POST /api/upload]: not ported in this step.
+      {!Config_routes} answers them on the front's configuration owner, bound by
+      a test server only.
+
+    [POST /api/upload] and [POST /api/external-open] are answered by
+    {!Files_routes}.
 
     {b State.} The session-opened documents ([session-opened-documents.json])
     stay [server.py]'s: [/api/open] records them. The front reads the table

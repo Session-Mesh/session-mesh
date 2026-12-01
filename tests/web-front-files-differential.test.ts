@@ -289,8 +289,11 @@ async function observe(where: Where, token: string, v: Vector): Promise<Observed
   } catch (error) { response = `unparsed (${(error as Error).message}): ${JSON.stringify(data.toString('latin1').slice(0, 200))}`; }
   // the opener is started and not waited for: give it time to write
   let opened: string | null = null;
-  for (let i = 0; v.path.startsWith('/api/external-open') && i < 20; i += 1) {
-    try { opened = fs.readFileSync(where.opened, 'utf8'); break; } catch { await sleep(25); }
+  // up to 3 s after a 200 (the opener was started), 200 ms otherwise (it must not run)
+  const started = (response as {status?: number}).status === 200;
+  for (let i = 0; v.path.startsWith('/api/external-open') && i < (started ? 120 : 8); i += 1) {
+    try { opened = fs.readFileSync(where.opened, 'utf8'); if (opened.endsWith('\n')) break; } catch { /* not yet */ }
+    await sleep(25);
   }
   return {response, uploads: tree(where.uploads, where.scratch.scratch), outside: tree(where.outside, where.scratch.scratch), opened};
 }
