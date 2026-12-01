@@ -739,6 +739,124 @@ let foreground_gemini_is_a_node_script () =
      exec -a node /bin/sh \"$HOME/gemini.js\"\n"
     ~accepted:"gemini" ~refused:[ "claude"; "vibe" ]
 
+(* One frame from an attached connection: its kind and payload. A silent
+   connection fails on the socket's receive timeout. *)
+let read_frame socket =
+  let head = read_exactly socket 5 in
+  let payload =
+    read_exactly socket (Int32.to_int (Bytes.get_int32_be head 1))
+  in
+  (Bytes.get head 0, Bytes.to_string payload)
+
+(* Attach and consume the single control reply: what follows is the stream. *)
+let attach_stream fixture name =
+  let socket = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+  Unix.setsockopt_float socket Unix.SO_RCVTIMEO 5.;
+  Unix.connect socket (Unix.ADDR_UNIX fixture.socket_path);
+  write_all socket
+    (frame 'C'
+       (Yojson.Basic.to_string
+          (`Assoc
+             [
+               ("op", `String "attach");
+               ("name", `String name);
+               ("rows", `Int 24);
+               ("cols", `Int 80);
+             ])));
+  let kind, payload = read_frame socket in
+  expect "attached"
+    (kind = 'C' && member "ok" (Yojson.Basic.from_string payload) = `Bool true);
+  socket
+
+let new_with_command fixture session_pids name command =
+  ignore
+    (new_session fixture session_pids
+       (Yojson.Basic.to_string
+          (`Assoc
+             [
+               ("op", `String "new");
+               ("name", `String name);
+               ("cwd", `String fixture.home);
+               ("command", command);
+             ])))
+
+(* Attached input: after the single control reply, only data frames, then one
+   exit frame carrying the status, then end of stream. The shell is a plain
+   interactive bash, without login profiles or startup files. *)
+let attached_input_one_control_reply_then_data_and_exit () =
+  with_fixture "#!/bin/sh\nexec /bin/bash --noprofile --norc -i\n"
+    (fun fixture session_pids ->
+      with_host fixture (fun _ ->
+          new_with_command fixture session_pids "typed" `Null;
+          let socket = attach_stream fixture "typed" in
+          Fun.protect
+            ~finally:(fun () -> Unix.close socket)
+            (fun () ->
+              expect "first frame is the empty data frame"
+                (read_frame socket = ('D', ""));
+              for _ = 1 to 128 do
+                write_all socket (frame 'D' "")
+              done;
+              (* The marker is absent from the echoed command, so seeing it
+                 proves execution. *)
+              write_all socket (frame 'D' "printf 'T43_%s\\n' OK\r");
+              let seen = Buffer.create 256 in
+              while not (contains (Buffer.contents seen) "T43_OK") do
+                match read_frame socket with
+                | 'D', payload -> Buffer.add_string seen payload
+                | kind, _ ->
+                    failwith
+                      (Printf.sprintf
+                         "unexpected control/exit frame after attach: %C" kind)
+              done;
+              write_all socket (frame 'D' "exit 7\r");
+              let rec until_exit () =
+                match read_frame socket with
+                | 'D', _ -> until_exit ()
+                | 'X', payload -> payload
+                | kind, _ ->
+                    failwith
+                      (Printf.sprintf "unexpected second control frame: %C"
+                         kind)
+              in
+              expect "exit status is carried by the exit frame"
+                (Yojson.Basic.from_string (until_exit ())
+                = `Assoc [ ("code", `Int 7) ]);
+              expect "stream ends after the exit frame"
+                (Bytes.length
+                   (try read_exactly socket 1
+                    with Connection_closed -> Bytes.empty)
+                = 0))))
+
+(* A session started with an empty command runs the user's shell as is: the
+   host types nothing, in particular no carriage return. The program reports
+   whether input reached it within two seconds. *)
+let empty_startup_command_types_no_carriage_return () =
+  let program =
+    "#!/bin/bash\n\
+     echo READY\n\
+     if read -t 2 -n 1 x; then echo GOT_INPUT; else echo NO_INPUT; fi\n\
+     sleep 60\n"
+  in
+  with_fixture program (fun fixture session_pids ->
+      with_host fixture (fun _ ->
+          new_with_command fixture session_pids "empty" (`String "");
+          let socket = attach_stream fixture "empty" in
+          Fun.protect
+            ~finally:(fun () -> Unix.close socket)
+            (fun () ->
+              let data = Buffer.create 256 in
+              let has needle = contains (Buffer.contents data) needle in
+              while not (has "NO_INPUT" || has "GOT_INPUT") do
+                match read_frame socket with
+                | 'D', payload -> Buffer.add_string data payload
+                | kind, _ ->
+                    failwith (Printf.sprintf "unexpected frame %C" kind)
+              done;
+              expect
+                ("no input typed: " ^ String.escaped (Buffer.contents data))
+                (has "NO_INPUT"))))
+
 let () =
   let argv = Sys.argv in
   if Array.length argv < 2 then
@@ -799,5 +917,10 @@ let () =
             kill_ends_a_program_ignoring_sighup;
           Alcotest.test_case "an abandoned input lease expires" `Quick
             abandoned_lease_expires;
+          Alcotest.test_case
+            "attached input: one control reply, then data and the exit code"
+            `Quick attached_input_one_control_reply_then_data_and_exit;
+          Alcotest.test_case "an empty startup command types no carriage return"
+            `Quick empty_startup_command_types_no_carriage_return;
         ] );
     ]
