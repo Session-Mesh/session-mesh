@@ -207,10 +207,9 @@ codex ... -c 'hooks.SessionStart=[{hooks=[{type="command",command="<bin>/work-re
 
 Mesh writes no Codex file: not `config.toml`, not `hooks.json`, nothing under `/etc`.
 
-- **Hook review on launch.** Mesh supplies the hook-review bypass on Codex CLI 0.135.0 and later
-  so a new or restored terminal can start unattended. Codex still applies its project trust rules.
-  Review the hooks in a trusted project before starting or restoring a session. Older CLI versions
-  and commands started outside Mesh follow their own hook-review behavior.
+- **Hook review on launch.** Mesh does not skip Codex's hook review. A new or restored terminal
+  shows Codex's prompt when a hook is new or changed, and waits for an answer; the trust belongs to
+  the Codex home ([Codex hooks: trust once per Codex home](operations.md#codex-hooks-trust-once-per-codex-home)).
 - **A stable definition.** The trust covers the command, so the command holds nothing that changes from one
   launch to the next: no session name, no token, no environment value. It does change with the
   installation directory (a move from a source install to a release, for example). Codex prompts for trust

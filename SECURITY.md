@@ -152,11 +152,10 @@ install.
   tracker server the mesh adds beside the board (`mesh-work`, the `work-mcp` program) never reads
   the token and empties it in its own process at start, so the `git` it runs does not inherit it;
   Codex, Gemini CLI and Vibe do not pass it to that server at all ([docs/work-mcp.md](docs/work-mcp.md#registration)).
-- **Codex hook review for Mesh launches.** Mesh starts and restores supported Codex CLI versions
-  with the Codex hook-review bypass. Codex still applies its project trust rules. Within a trusted
-  project, an enabled new or changed hook can run as the session user on launch without a separate
-  hook approval. Mesh does not validate project hook definitions. Trust the hooks in a project
-  before launching or restoring a Codex session there.
+- **Codex hook review for Mesh launches.** Mesh does not skip Codex's hook review: a new or changed
+  hook, including the one Mesh adds, is reviewed in Codex's own prompt. A launch option that skips
+  the review is refused. Mesh does not validate project hook definitions: review the hooks of a
+  project before trusting them.
 - **Documents written by agents.** HTML, Markdown and source files shown in the interface are served
   from an opaque-origin sandbox with a restrictive Content Security Policy. A document cannot read
   the login cookie, drive the terminals or call the mesh's API. Its script cannot use `fetch`, XHR,
@@ -180,7 +179,8 @@ install.
     `~/.config/gcloud`, `~/.boto`, `~/.s3cfg`, `~/.config/rclone`,
     `~/.terraform.d/credentials.tfrc.json`, `~/.vault-token`;
   - coding agents' logins: `~/.claude/.credentials.json`, `~/.claude.json`, `~/.codex/auth.json`,
-    `~/.gemini/oauth_creds.json`, `~/.pi/agent/auth.json`;
+    `~/.gemini/oauth_creds.json`, `~/.gemini/mcp-oauth-tokens.json`, `~/.pi/agent/auth.json`,
+    `~/.vibe/.env`, `~/.copilot/config.json`, `~/.local/share/opencode/auth.json`;
   - forges and package registries: `~/.config/gh`, `~/.config/glab-cli`, `~/.config/hub`,
     `~/.netrc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.npmrc`, `~/.yarnrc.yml`,
     `~/.pypirc`, `~/.cargo/credentials.toml`, `~/.cargo/credentials`, `~/.gem/credentials`,

@@ -1853,7 +1853,11 @@ configuration folder (`~/.config/session-mesh`), one JSON array of arguments per
   `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `-a never`,
   `-s danger-full-access`, `-c approval_policy="never"`, `-c sandbox_mode="danger-full-access"`;
   for Claude `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`,
-  `--permission-mode bypassPermissions`) and the ones that pick the conversation
+  `--permission-mode bypassPermissions`; for OpenCode `--auto`; for Antigravity
+  `--dangerously-skip-permissions`; for Copilot `--yolo`, `--allow-all`, `--allow-all-tools`,
+  `--allow-all-paths`, `--allow-all-urls`; for Gemini `--yolo`, `-y`, `--approval-mode yolo`; for
+  Vibe `--auto-approve`, `--yolo`, `--approval-policy auto-approve`, `--agent auto-approve`) and the
+  ones that pick the conversation
   (`--session-id`, `--continue`, `--resume`, `--fork-session`, Pi's `--session`, `--session-dir`,
   `--fork`, and a Codex subcommand). The check reads the parsed arguments, so `--sandbox=…`,
   `-a=never` and `-c 'approval_policy="never"'` are recognised like their spaced forms. A refused
@@ -2119,11 +2123,10 @@ Limits of this version:
 
 ## Codex hooks: trust once per Codex home
 
-Mesh supplies the hook-review bypass for Codex CLI 0.135.0 and later when starting or restoring a
-session. Codex still applies project trust and can run enabled hooks in trusted projects without
-another prompt. See the [Codex hook trust boundary](../SECURITY.md).
+Mesh does not skip Codex's hook review when starting or restoring a session, so a restored session
+waits at the prompt until it is answered. See the [Codex hook trust boundary](../SECURITY.md).
 
-With an older Codex CLI, new or changed hooks still need review. For example, the first session in
+New or changed hooks need review. For example, the first session in
 a Codex home may show this prompt for the read-only project context hook
 ([Codex](agent-hooks.md#codex)):
 

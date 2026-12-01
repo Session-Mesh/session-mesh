@@ -26,6 +26,28 @@ def test_refuses_bypass_options_after_a_positional_word(options):
     assert launchplan.refusal("codex", options)
 
 
+@pytest.mark.parametrize("kind,options", [
+    ("opencode", ["--auto"]), ("agy", ["--dangerously-skip-permissions"]),
+    ("copilot", ["--yolo"]), ("copilot", ["--allow-all"]), ("copilot", ["--allow-all-tools"]),
+    ("copilot", ["--allow-all-paths"]), ("copilot", ["--allow-all-urls"]),
+    ("gemini", ["--yolo"]), ("gemini", ["-y"]), ("gemini", ["--approval-mode", "yolo"]),
+    ("gemini", ["--approval-mode=yolo"]), ("gemini", ["hello", "--yolo"]),
+    ("vibe", ["--auto-approve"]), ("vibe", ["--yolo"]),
+    ("vibe", ["--approval-policy", "auto-approve"]), ("vibe", ["--agent=auto-approve"]),
+])
+def test_no_approval_options_of_the_other_agents_are_refused(kind, options):
+    assert launchplan.refusal(kind, options)
+
+
+@pytest.mark.parametrize("kind,options", [
+    ("gemini", ["--approval-mode", "plan"]), ("gemini", ["--sandbox"]),
+    ("vibe", ["--approval-policy", "ask"]), ("vibe", ["--smart-approve"]),
+    ("copilot", ["--allow-tool", "shell(git:*)"]), ("opencode", ["--model", "m"]),
+])
+def test_other_options_of_the_other_agents_are_accepted(kind, options):
+    assert launchplan.refusal(kind, options) is None
+
+
 def test_allows_safe_options_after_a_positional_word():
     assert launchplan.refusal("codex", ["hello", "--ask-for-approval", "on-request"]) is None
 
