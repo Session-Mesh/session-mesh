@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {switchSource, switchTargets, sameSwitchSource} from '../static/account-switch-picker.ts';
+import {switchSource, switchBlocker, switchTargets, sameSwitchSource} from '../static/account-switch-picker.ts';
 
 const revision = 'a'.repeat(64);
 const source = {kind: 'mesh', id: 'one', created: 123, account: 'work', account_context_revision: revision,
@@ -70,4 +70,31 @@ test("OpenCode switches only between qualified named OpenCode V2 profiles", () =
     {...profiles[1]!, backend: "opencode-v2"},
     {...profiles[1]!, backend: "opencode-v2", id: "unqualified", label: "Unqualified", switch_qualified: false},
   ]).map(profile => profile.id), ["other"]);
+});
+
+test('an ineligible session names one reason, and none exactly when a switch is offered', () => {
+  assert.equal(switchBlocker(source, true), null);
+  const unbound = {...source, account_context_revision: undefined};
+  assert.equal(switchBlocker(unbound, true), 'noRevision', 'a session launched before the profile migration');
+  assert.equal(switchBlocker({...unbound, switch_qualified: false}, true), 'noRevision');
+  assert.equal(switchBlocker({...source, account: null, default_context_revision: undefined}, true), 'noRevision');
+  assert.equal(switchBlocker({...source, agent: {...source.agent, status: 'busy'}}, true), 'busy');
+  assert.equal(switchBlocker({...source, agent: {...source.agent, foreground: false}}, true), 'busy');
+  assert.equal(switchBlocker({...source, agent: {...source.agent, session_id: null}}, true), 'noConversation');
+  assert.equal(switchBlocker({...source, agent: {...source.agent, session_id: 'short'}}, true), 'noConversation');
+  assert.equal(switchBlocker({...source, switch_waiting_for: 'opencode_inbox',
+    agent: {...source.agent, status: 'busy'}}, true), 'opencodePending');
+  assert.equal(switchBlocker({...source, switch_qualified: false}, true), 'unavailable');
+  assert.equal(switchBlocker(source, false), 'unavailable');
+  assert.equal(switchBlocker({...source, kind: 'history'}, true), 'unavailable');
+  assert.equal(switchBlocker(null, true), 'unavailable');
+  assert.equal(switchBlocker({...source, account: null, agent: {...source.agent, type: 'pi'},
+    default_context_revision: revision}, true), 'unavailable');
+  for (const changed of [{}, {kind: 'history'}, {created: null}, {switch_qualified: false}, {id: 'a b'},
+    {agent: {...source.agent, status: 'busy'}}, {agent: {...source.agent, pid: null}},
+    {agent: {...source.agent, started: 0}}, {agent: {...source.agent, session_id: null}},
+    {agent: null}, {account_context_revision: null}]) {
+    const session = {...source, ...changed};
+    assert.equal(switchBlocker(session, true) === null, switchSource(session, true) !== null, JSON.stringify(changed));
+  }
 });

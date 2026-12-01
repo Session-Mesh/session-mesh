@@ -1326,7 +1326,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
         await page.evaluate(() => refresh());
         await page.waitForFunction(() => {
           const badge = document.querySelector<HTMLButtonElement>("#panes .pane.active .p-account");
-          return badge?.disabled && badge.getAttribute("aria-label")?.includes("after OpenCode processes its pending message");
+          return badge?.getAttribute("aria-disabled") === "true" && badge.getAttribute("aria-label")?.includes("after OpenCode processes its pending message");
         });
         return checkpoint;
       };

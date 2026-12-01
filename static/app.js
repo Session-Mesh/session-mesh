@@ -2578,9 +2578,12 @@ class Pane {
     const badge = $(".p-account", this.el);
     showAccountBadge(badge, mesh ? s : null);
     const authority = !!(mesh && rowAuthoritative(s) && localMeshEffectsAllowed());
-    badge.disabled = !MeshPaneActions.switchSource(s, authority)
+    // Not `disabled`: a click on an ineligible badge says why instead of doing nothing.
+    const switchBlocked = !MeshPaneActions.switchSource(s, authority)
       && !(authority && accountSwitchPicker.hasReceipt(s));
-    const waitingForOpenCode = badge.disabled && s?.switch_waiting_for === "opencode_inbox";
+    badge.disabled = false;
+    badge.setAttribute("aria-disabled", String(switchBlocked));
+    const waitingForOpenCode = switchBlocked && s?.switch_waiting_for === "opencode_inbox";
     const switchLabel = waitingForOpenCode
       ? t("accountSwitch.openCodePending", { account: badge.textContent })
       : t("accountSwitch.open", { account: badge.textContent });
@@ -5673,7 +5676,7 @@ const accountSwitchPicker = MeshPaneActions.createAccountSwitchPicker($("#dlg-ac
   },
   label: s => label(s),
   t, serverText,
-  notice: text => flash(text),
+  notice: text => flash(text, 6000),
   profiles: async () => {
     const response = await requestLocal("/api/accounts/profiles", { cache: "no-store" });
     const body = await response.json();
@@ -5701,7 +5704,7 @@ const accountSwitchPicker = MeshPaneActions.createAccountSwitchPicker($("#dlg-ac
 });
 document.addEventListener("click", event => {
   const badge = event.target?.closest?.("#panes .pane .p-account");
-  if (!badge || badge.disabled) return;
+  if (!badge) return;
   const pane = panes.find(p => p.el === badge.closest(".pane"));
   if (!pane) return;
   accountSwitchPane = pane;

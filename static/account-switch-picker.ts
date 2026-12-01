@@ -5,7 +5,7 @@ type Agent = {type?: unknown; status?: unknown; session_id?: unknown; foreground
   pid?: unknown; started?: unknown};
 type Session = {kind?: unknown; id?: unknown; created?: unknown; account?: unknown;
   account_context_revision?: unknown; default_context_revision?: unknown; switch_qualified?: unknown;
-  agent?: Agent | null};
+  agent?: Agent | null; switch_waiting_for?: unknown};
 type SwitchBackend = 'claude' | 'codex' | 'pi' | 'opencode';
 export type SwitchSource = {id: string; created: number; agent: SwitchBackend; account: string;
   context_revision: string; conversation: string; agent_pid: number; agent_started: number};
@@ -38,6 +38,29 @@ export function switchSource(session: Session | null | undefined, authoritative:
   return {id: session.id, created: session.created, agent: session.agent.type, account,
     context_revision: revision, conversation: session.agent.session_id,
     agent_pid: session.agent.pid, agent_started: session.agent.started};
+}
+
+export type SwitchBlocker = 'unavailable' | 'noRevision' | 'opencodePending' | 'busy' | 'noConversation';
+
+/** Why a session offers no switch, for a one-line notice; null exactly when `switchSource` is non-null.
+ * Presentation only: the server decides. */
+export function switchBlocker(session: Session | null | undefined, authoritative: boolean): SwitchBlocker | null {
+  if (switchSource(session, authoritative) !== null) return null;
+  if (!authoritative || session?.kind !== 'mesh' || typeof session.id !== 'string'
+    || !/^[A-Za-z0-9_-]{1,48}$/.test(session.id) || !switchBackend(session.agent?.type)) return 'unavailable';
+  const account = session.account == null || session.account === '' ? 'default' : session.account;
+  if (!accountId(account) || ((session.agent.type === 'pi' || session.agent.type === 'opencode') && account === 'default'))
+    return 'unavailable';
+  const revision = account === 'default' ? session.default_context_revision : session.account_context_revision;
+  if (!digest(revision)) return 'noRevision';
+  if (session.switch_qualified !== true) return 'unavailable';
+  if (session.switch_waiting_for === 'opencode_inbox') return 'opencodePending';
+  if (session.agent.status !== 'idle' || session.agent.foreground !== true) return 'busy';
+  const conversation = session.agent.session_id;
+  if (typeof conversation !== 'string' || conversation === ''
+    || !(session.agent.type === 'opencode' ? /^ses_[A-Za-z0-9]{1,96}$/ : /^[0-9A-Za-z][0-9A-Za-z_-]{7,63}$/).test(conversation))
+    return 'noConversation';
+  return 'unavailable';
 }
 
 export function sameSwitchSource(snapshot: SwitchSource, current: Session | null | undefined,
@@ -246,7 +269,11 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
         }
       }
       const source = snapshot && switchSource(snapshot.session, snapshot.authoritative);
-      if (!source) return;
+      if (!source) {
+        const reason = snapshot ? switchBlocker(snapshot.session, snapshot.authoritative) : null;
+        if (reason) ports.notice(ports.t(`accountSwitch.reason.${reason}`));
+        return;
+      }
       const attempt = ++sequence;
       let profiles: readonly Profile[];
       try { profiles = await ports.profiles(); }
