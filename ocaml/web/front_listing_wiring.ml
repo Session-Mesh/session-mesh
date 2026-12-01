@@ -51,6 +51,12 @@ let start ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir ~getenv =
     lexists (Filename.concat conf_dir "backend-profiles.json")
     || lexists (Filename.concat conf_dir "backend-profiles.migrated")
   in
+  (* one store: the round mints the selectors, the diff route resolves them *)
+  let portfolio =
+    Portfolio.Store.create
+      ~key:(Front_state.diff_selector_key hub)
+      ~random:real.random_bytes
+  in
   let producer =
     Listing_producer.make
       {
@@ -62,10 +68,7 @@ let start ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir ~getenv =
             ~cache_dir:(Result.to_option (Mesh_paths.cache_dir getenv))
             ~getenv ~self_pid:(Unix.getpid ());
         observability = Listing_observability.create_real ~mono:real.mono;
-        portfolio =
-          Portfolio.Store.create
-            ~key:(Front_state.diff_selector_key hub)
-            ~random:real.random_bytes;
+        portfolio;
         observer =
           Portfolio.process_observer ~mgr:(Eio.Stdenv.process_mgr env) ~clock;
         root = install_dir;
@@ -86,5 +89,7 @@ let start ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir ~getenv =
       ~sessions_wait:
         (State_routes.sessions_wait_setting (getenv "MESH_SESSIONS_WAIT"))
       ~wait_complete:(getenv "MESH_TEST_SESSIONS_COMPLETE" = Some "1")
+    @ Portfolio_diff_route.routes hub portfolio
+        ~mgr:(Eio.Stdenv.process_mgr env) ~clock ~install_dir
   in
   (hub, routes)
