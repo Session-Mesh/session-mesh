@@ -59,7 +59,15 @@ let dir_path d = d
 let keep_days = 14
 
 (* _private_dir: 0700 whatever the umask; a symbolic link raises (ELOOP) *)
+let rec make_parents path =
+  let parent = Filename.dirname path in
+  if parent <> path && not (Sys.file_exists parent) then begin
+    make_parents parent;
+    try Unix.mkdir parent 0o777 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+  end
+
 let private_dir path =
+  make_parents path;
   (try Unix.mkdir path 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
   let fd = open_dir_nofollow path in
   Fun.protect

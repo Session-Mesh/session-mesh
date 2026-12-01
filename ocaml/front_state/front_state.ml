@@ -328,8 +328,11 @@ let read t key =
 let read_loop t (module P : PRODUCER) =
   let rec loop () =
     Flag.wait t.read_wanted;
-    (match read t "request" with
-    | r -> call t (Membership { read = r; builder = P.membership r.raw })
+    (match
+       let r = read t "request" in
+       call t (Membership { read = r; builder = P.membership r.raw })
+     with
+    | () -> ()
     | exception (Eio.Cancel.Cancelled _ as c) -> raise c
     | exception exn ->
         t.effects.log ("sessions: host read: " ^ Printexc.to_string exn));

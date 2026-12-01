@@ -144,10 +144,36 @@ let binding t =
   | Error message ->
       failwith ("the cookie generation cannot be read: " ^ message)
 
-let https t view =
+(* public_origin(request) when a forwarded header is repeated: Python reads
+   the first of each *)
+let first_origin t (ctx : Route_handler.context) view =
+  let scheme = Request_view.scheme view and host = Request_view.host view in
+  match Request_view.peer view with
+  | Request_view.Remote | Request_view.Unix_socket -> (scheme, host)
+  | Request_view.Loopback -> (
+      let forwarded_host = first_header ctx.request "x-forwarded-host"
+      and forwarded_proto = first_header ctx.request "x-forwarded-proto" in
+      let forwarded_scheme =
+        match forwarded_proto with
+        | Some "http" -> Request_view.Http
+        | Some "https" -> Request_view.Https
+        | Some _ | None -> scheme
+      in
+      match t.proxy_trust with
+      | Origin.Trust_forwarded_host ->
+          ( forwarded_scheme,
+            match forwarded_host with Some h when h <> "" -> h | _ -> host )
+      | Origin.Keep_host_proxies_only -> (
+          match forwarded_host with
+          | Some h when String.equal h host -> (forwarded_scheme, host)
+          | Some _ | None -> (scheme, host)))
+
+let https t ctx view =
   match Origin.public_origin t.proxy_trust view with
   | Ok (Request_view.Https, _) -> true
-  | Ok (Request_view.Http, _) | Error `Ambiguous -> false
+  | Ok (Request_view.Http, _) -> false
+  | Error `Ambiguous -> (
+      match first_origin t ctx view with Request_view.Https, _ -> true | Request_view.Http, _ -> false)
 
 (* secrets.token_urlsafe(32) *)
 let token_urlsafe bytes =
@@ -464,7 +490,7 @@ let elevate t (proof : Auth.browser_owner Auth.request)
                 binding = binding t;
                 secret = t.secret;
                 nonce;
-                https = https t view;
+                https = https t ctx view;
                 body;
               }))
 
@@ -671,30 +697,6 @@ let dirs_recent t (proof : Auth.browser_owner Auth.request)
       | _ -> respond ctx (G5_http.exn 400 ~text:"Invalid fields"))
 
 (* ------------------------------------------------------------ GET /api/config *)
-
-(* public_origin(request) when a forwarded header is repeated: Python reads
-   the first of each *)
-let first_origin t (ctx : Route_handler.context) view =
-  let scheme = Request_view.scheme view and host = Request_view.host view in
-  match Request_view.peer view with
-  | Request_view.Remote | Request_view.Unix_socket -> (scheme, host)
-  | Request_view.Loopback -> (
-      let forwarded_host = first_header ctx.request "x-forwarded-host"
-      and forwarded_proto = first_header ctx.request "x-forwarded-proto" in
-      let forwarded_scheme =
-        match forwarded_proto with
-        | Some "http" -> Request_view.Http
-        | Some "https" -> Request_view.Https
-        | Some _ | None -> scheme
-      in
-      match t.proxy_trust with
-      | Origin.Trust_forwarded_host ->
-          ( forwarded_scheme,
-            match forwarded_host with Some h when h <> "" -> h | _ -> host )
-      | Origin.Keep_host_proxies_only -> (
-          match forwarded_host with
-          | Some h when String.equal h host -> (forwarded_scheme, host)
-          | Some _ | None -> (scheme, host)))
 
 (* api_config *)
 let config t report (proof : Auth.browser_owner Auth.request)

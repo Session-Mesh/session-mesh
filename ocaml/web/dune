@@ -12,7 +12,6 @@
   static_policy
   mime_table
   file_stat
-  client_version
   static_files
   client_version
   g8_routes
@@ -76,7 +75,6 @@
   mesh_front_config
   mesh_launch
   mesh_webpush
-  digestif
   base64
   uucp
   uunf
