@@ -48,7 +48,10 @@ content changes (Python rewrites the same content after each listing).
 `mesh-web` does not run it: its round writes the files `server.py`'s own round writes while `server.py` runs
 behind the front. The test server `web/test/front_listing_web.exe` (`Front_main.run ~native_listing:true`) runs it
 with both routes native and no `server.py`, and `tests/web-front-listing-differential.test.ts` compares it with
-`server.py` byte for byte, in its own PID namespace. Python removed at: final cutover.
+`server.py` byte for byte, in its own PID namespace. The same test server answers
+`GET /api/portfolio/diff/{selector}` (`web/portfolio_diff_route.ml`) on the store the round mints its selectors
+with, and `tests/web-front-portfolio-diff-differential.test.ts` compares it with `server.py`, both servers running
+from one scratch install root with fake Git observers. Python removed at: final cutover.
 
 ## Library: worklog
 

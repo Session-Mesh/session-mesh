@@ -29,6 +29,7 @@
   g5_accounts_front
   state_routes
   front_state_effects
+  portfolio_diff_route
   front_listing_wiring
   front_main
   py_request
