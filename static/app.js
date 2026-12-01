@@ -6984,6 +6984,8 @@ function histCardHtml(d, live) {
       ${live ? `<button class="btn primary" data-hact="goto" data-to="${esc(live.id)}">${esc(live.kind === "mesh" ? t("history.card.openTerminal") : t("history.card.showTerminal", { host: live.host }))}</button>`
         : canResume ? `<button class="btn primary" data-hact="resume">${esc(t("history.card.resumeHere"))}</button>
            ${room && localMeshEffectsAllowed() ? `<button class="btn" data-hact="resume-col">${esc(t("history.card.resumeInColumn"))}</button>` : ""}` : ""}
+      ${!live && canResume && Array.isArray(d.accounts) && d.accounts.length ? `<label class="hist-account">${esc(t("history.card.account"))}
+        <select data-hist-account>${d.in_default_account === false ? "" : `<option value="">${esc(t("history.card.accountDefault"))}</option>`}${d.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join("")}</select></label>` : ""}
       <div class="cmd"><code title="${esc(cmd)}">${esc(cmd)}</code><button class="btn ghost" data-hact="copy" data-cmd="${esc(cmd)}">${esc(t("common.copy"))}</button>
         ${live || !canDelete ? "" : `<button class="btn ghost danger" data-hact="delete">${esc(t("history.card.delete"))}</button>`}</div>
     </div>
@@ -7001,8 +7003,10 @@ async function histAction(pane, act, btn) {
   } else if (act === "resume" || act === "resume-col") {
     btn.disabled = true;
     let id;
+    // only a conversation also kept in an account's folder offers the choice; no choice is the default account
+    const account = btn.closest(".card")?.querySelector("[data-hist-account]")?.value || null;
     try {
-      const r = await requestLocal("/api/history/resume", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: d.agent, id: d.id }) });
+      const r = await requestLocal("/api/history/resume", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: d.agent, id: d.id, ...(account ? { account } : {}) }) });
       if (!r.ok) throw new Error(serverText(await r.text()));
       ({ id } = await r.json());
     } catch (e) { alert(e.message); btn.disabled = false; return; }

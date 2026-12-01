@@ -1521,3 +1521,4 @@ body.projecting #btn-new { background: #c5b1f4; border-color: #c5b1f4; color: #1
 @media (prefers-reduced-motion: reduce) {
   .dictation-label[data-state="processing"]::before, #dictation-status[data-state="processing"]::before { animation: none; }
 }
+.hist-account { display: inline-flex; gap: .4em; align-items: center; margin: 0 .5em; }
