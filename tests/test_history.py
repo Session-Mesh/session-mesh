@@ -388,6 +388,105 @@ async def test_resume_starts_once_with_the_mesh_argv(hist, resume_env, client, a
     assert [c[3:] for c in resume_env] == [("claude", "claude"), ("codex", "codex")]
 
 
+@pytest.fixture
+def account_resume_env(hist, monkeypatch):
+    """Native profiles on: ``work`` resolves to a profile whose config root is under the test folder."""
+    config = hist.root / "profile-work" / "claude"
+    started, contexts = [], []
+
+    async def fake_new_session(base, cwd, command=None, agent=None, known_agent=None, conversation=None, **kwargs):
+        started.append({"cwd": cwd, "command": command, "known_agent": known_agent, **kwargs})
+        return "mesh-account"
+
+    async def nowhere(sid, agent=None):
+        return None
+
+    async def fake_context(account, agent, expected_revision=None):
+        contexts.append((account, agent))
+        if account != "work":
+            raise server.web.HTTPBadRequest(text=server.ACCOUNT_REFUSED)
+        return {"id": account, "roots": {"config": str(config), "history": str(hist.root / "pi-history")},
+                "context_revision": "c" * 64}
+
+    monkeypatch.setattr(server, "new_session", fake_new_session)
+    monkeypatch.setattr(server, "live_where", nowhere)
+    monkeypatch.setattr(server, "_profile_launch_context", fake_context)
+    monkeypatch.setattr(server, "HIST_RESUMING", set())
+    return started, config, contexts
+
+
+async def test_resume_with_an_account_needs_the_transcript_in_its_folder(
+        hist, account_resume_env, client, auth_cookie):
+    started, config, _ = account_resume_env
+    hist.claude(cwd=str(hist.root))
+    history.refresh()
+    resp = await client.post("/api/history/resume", json={"agent": "claude", "id": SID, "account": "work"},
+                             headers=auth_cookie)
+    assert resp.status == 409
+    assert started == []
+    project = config / "projects" / "-home-x"
+    project.mkdir(parents=True)
+    (project / f"{SID}.jsonl").write_text("{}\n")
+    resp = await client.post("/api/history/resume", json={"agent": "claude", "id": SID, "account": "work"},
+                             headers=auth_cookie)
+    assert resp.status == 200, await resp.text()
+    assert (await resp.json()) == {"id": "mesh-account"}
+    assert len(started) == 1
+    assert started[0]["account"] == "work" and started[0]["account_revision"] == "c" * 64
+    assert shlex.split(started[0]["command"])[:3] == ["claude", "--resume", SID]
+
+
+async def test_resume_with_an_account_is_refused_without_native_profiles(
+        hist, account_resume_env, client, auth_cookie, monkeypatch):
+    started, _, _ = account_resume_env
+
+    async def off(account, agent, expected_revision=None):
+        return None   # what _profile_launch_context answers when native profile mode is off
+
+    monkeypatch.setattr(server, "_profile_launch_context", off)
+    hist.claude(cwd=str(hist.root))
+    history.refresh()
+    resp = await client.post("/api/history/resume", json={"agent": "claude", "id": SID, "account": "work"},
+                             headers=auth_cookie)
+    assert resp.status == 409
+    assert started == []
+
+
+@pytest.mark.parametrize("account", ["Work", "w" * 33, "a b", 7, ["work"], ""])
+async def test_resume_rejects_a_malformed_account(hist, account_resume_env, client, auth_cookie, account):
+    started, _, contexts = account_resume_env
+    hist.claude(cwd=str(hist.root))
+    history.refresh()
+    resp = await client.post("/api/history/resume", json={"agent": "claude", "id": SID, "account": account},
+                             headers=auth_cookie)
+    assert resp.status == 400
+    assert started == [] and contexts == []
+
+
+async def test_resume_with_an_unknown_account_or_agent_starts_nothing(
+        hist, account_resume_env, client, auth_cookie):
+    started, config, _ = account_resume_env
+    hist.claude(cwd=str(hist.root))
+    hist.codex(cwd=str(hist.root))
+    history.refresh()
+    resp = await client.post("/api/history/resume", json={"agent": "claude", "id": SID, "account": "other"},
+                             headers=auth_cookie)
+    assert resp.status == 400
+    resp = await client.post("/api/history/resume", json={"agent": "gemini", "id": SID, "account": "work"},
+                             headers=auth_cookie)
+    assert resp.status == 404   # no such conversation in the index; nothing started
+    assert started == []
+
+
+async def test_resume_without_an_account_is_unchanged_by_the_option(hist, resume_env, client, auth_cookie):
+    hist.claude(cwd=str(hist.root))
+    history.refresh()
+    resp = await client.post("/api/history/resume", json={"agent": "claude", "id": SID, "account": None},
+                             headers=auth_cookie)
+    assert resp.status == 200, await resp.text()
+    assert len(resume_env) == 1
+
+
 async def test_resume_failure_allows_a_retry(hist, resume_env, client, auth_cookie):
     resp = await client.post("/api/history/resume", json={"agent": "claude", "id": SID}, headers=auth_cookie)
     assert resp.status == 404
