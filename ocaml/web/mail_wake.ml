@@ -31,6 +31,8 @@ type deps = {
   mono : unit -> float;
   within : float -> (unit -> unit) -> bool;
   log : string -> unit;
+  claude : Claude_poster.t;
+  codex : Codex_wake.t;
 }
 
 type t = {
@@ -65,8 +67,13 @@ let blocking t f = t.deps.blocking f
 let mutate t f =
   Eio.Mutex.use_ro t.lock (fun () -> t.deps.blocking f)
 
-let unconfirmed _ = []
-let note_inbox_read _ ~name:_ ~created:_ = ()
+(* claude_wakes.unconfirmed() | codex_wakes.unconfirmed() *)
+let unconfirmed t =
+  Claude_poster.unconfirmed t.deps.claude @ Codex_wake.unconfirmed t.deps.codex
+
+let note_inbox_read t ~name ~created =
+  Claude_poster.note_inbox_read t.deps.claude ~name ~created;
+  Codex_wake.note_inbox_read t.deps.codex ~name ~created
 let get = Pyjson.get
 
 (* Python's == between two decoded JSON numbers *)
@@ -88,7 +95,33 @@ let capable_declaration (item : json) =
       && List.mem "human_input_lease_v1" strings
   | Some _ | None -> false
 
-(* _agent_wake_live, without the Claude poster and the Codex queue *)
+let number = function
+  | `Int n -> Some (float_of_int n)
+  | `Float f -> Some f
+  | _ -> None
+
+(* _claude_wake_housekeeping: the sockets and the remembered lines of
+   incarnations the host no longer lists *)
+let housekeeping t listed =
+  let items = match listed with `List l -> l | _ -> [] in
+  let claude = t.deps.claude in
+  ignore
+    (Claude_poster.sweep claude
+       (List.map
+          (fun item ->
+            match get item "meta" with
+            | Some (`Assoc _ as meta) -> Option.value (get meta "nonce") ~default:`Null
+            | Some _ | None -> `Null)
+          items));
+  Claude_poster.retain claude
+    (List.filter_map
+       (fun item ->
+         match (get item "name", Option.bind (get item "created") number) with
+         | Some (`String n), Some c -> Some (n, c)
+         | _ -> None)
+       items)
+
+(* _agent_wake_live *)
 let targets t =
   match t.deps.host (`Assoc [ ("op", `String "list") ]) with
   | Host_request.Refused _ | Host_request.Refused_not_text
@@ -100,6 +133,8 @@ let targets t =
       | Error () -> None
       | Ok live ->
           let items = match listed with `List l -> l | _ -> [] in
+          let codex_exact = Codex_wake.exact_for t.deps.codex ~listed:items ~live in
+          housekeeping t listed;
           (* {(name, created): item}: the last of a key wins *)
           let item_of identity =
             List.fold_left
@@ -123,7 +158,24 @@ let targets t =
                  let agent =
                    match get identity "agent" with Some (`String a) -> a | _ -> ""
                  in
+                 let thread =
+                   match (get identity "id", Option.bind (get identity "created") number) with
+                   | Some (`String id), Some created ->
+                       List.find_map
+                         (fun (n, c, th) ->
+                           if n = id && Float.equal c created then Some th else None)
+                         codex_exact
+                   | _ -> None
+                 in
                  let extra =
+                   match thread with
+                   | Some thread when agent = "codex" ->
+                       (* no idle signal, so nothing is typed: codex queue *)
+                       [
+                         ("wake_codex", `Assoc [ ("thread", `String thread) ]);
+                         ("wake_capable", `Bool true);
+                       ]
+                   | Some _ | None ->
                    if agent <> "pi" && not (List.mem agent wake_presets) then
                      [ ("wake_unsupported", `Bool true); ("wake_capable", `Bool false) ]
                    else if List.mem agent wake_presets then
@@ -147,11 +199,28 @@ let targets t =
                              match f.idle_generation with Some g -> `Int g | None -> `Null )
                        | None -> (`Null, `Null)
                      in
-                     [
-                       ("idle_since", idle_since);
-                       ("idle_generation", idle_generation);
-                       ("wake_capable", `Bool (capable_declaration item));
-                     ]
+                     let nonce =
+                       match get item "meta" with
+                       | Some (`Assoc _ as meta) -> Option.value (get meta "nonce") ~default:`Null
+                       | Some _ | None -> `Null
+                     in
+                     (* server-derived from this incarnation's nonce, never
+                        from a request *)
+                     let socket =
+                       match Claude_poster.target t.deps.claude nonce with
+                       | None -> []
+                       | Some path ->
+                           let turn =
+                             match facts with
+                             | Some { turn = Some k; _ } ->
+                                 `String (Mesh_session_state.Hook_event.kind_to_string k)
+                             | Some { turn = None; _ } | None -> `Null
+                           in
+                           [ ("wake_socket", `Assoc [ ("path", `String path); ("turn", turn) ]) ]
+                     in
+                     [ ("idle_since", idle_since); ("idle_generation", idle_generation) ]
+                     @ socket
+                     @ [ ("wake_capable", `Bool (capable_declaration item)) ]
                    else
                      let connected =
                        match G4_routes.identity_json identity with
@@ -179,11 +248,39 @@ let notify t (r : Wake.request) =
         | Pi.Accepted -> { Wake.ok = true; accepted = true; reason = None }
         | Pi.Not_connected -> refusal "not_connected"
         | Pi.Not_confirmed -> refusal "not_confirmed")
-  | "codex" ->
-      (* never reached: without the Codex queue a Codex target is
-         wake_unsupported *)
-      Error `Transport_failure
+  | "codex" -> Ok (Codex_wake.post t.deps.codex r ~wake:(List.assoc_opt "wake_codex" r.extras))
   | _ -> (
+      let name = Name.to_string r.name and created = Stamp.to_float r.created in
+      let socket =
+        match List.assoc_opt "wake_socket" r.extras with
+        | Some (`Assoc _ as w) -> (
+            match (get w "path", get w "turn") with
+            | Some (`String path), turn ->
+                Some
+                  {
+                    Claude_poster.path;
+                    turn = (match turn with Some (`String s) -> Some s | _ -> None);
+                  }
+            | _ -> None)
+        | Some _ | None -> None
+      in
+      (* No keystroke: one fixed line on the session's own socket; once a line
+         was written for this batch nothing is ever typed for it. None (no
+         line could be written) falls back to the typed notice. *)
+      let posted =
+        if
+          socket <> None
+          || Claude_poster.holds t.deps.claude ~name ~created
+               ~notification_id:(Hex32.to_string r.notification_id)
+        then
+          Claude_poster.post t.deps.claude ~name ~created:(Stamp.to_json r.created)
+            ~notification_id:(Hex32.to_string r.notification_id) ~count:r.count socket
+        else None
+      in
+      match posted with
+      | Some Claude_poster.Accepted -> Ok { Wake.ok = true; accepted = true; reason = None }
+      | Some (Claude_poster.Refused reason) -> Ok (refusal reason)
+      | None ->
       match List.assoc_opt "idle_since" r.extras with
       | None | Some `Null -> Ok (refusal "not_idle")
       | Some _ -> (

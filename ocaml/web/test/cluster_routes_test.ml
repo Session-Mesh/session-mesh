@@ -53,6 +53,23 @@ let routes () =
         mono = (fun () -> 0.);
         within = (fun _ _ -> false);
         log = ignore;
+        claude =
+          Claude_poster.create
+            {
+              Claude_poster.directory = "/nonexistent/claude-wake";
+              confirm_seconds = 20.;
+              clock = (fun () -> 1.);
+              send = (fun ~path:_ _ -> false);
+            };
+        codex =
+          Codex_wake.create
+            {
+              Codex_wake.conf_dir = "/nonexistent";
+              getenv = (fun _ -> None);
+              host_list = (fun () -> None);
+              blocking = (fun f -> f ());
+              log = ignore;
+            };
       }
   in
   let mail_routes = Mail_routes.routes { Mail_routes.wake; host; flow_record = ignore } in
