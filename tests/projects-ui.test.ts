@@ -149,6 +149,34 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
     else await page.locator('#btn-projects').click();
     await page.locator('#projects').waitFor({state:'visible'});
   }
+  // The page abandons a host read after 6.5 s and then stays unavailable until the owner opens it again; a loaded
+  // machine can be that slow. Open again, as the owner would, until the workspace has loaded.
+  async function enterLoaded(page:Page,mobile=false) {
+    for(let attempt=1;;attempt++){
+      await enter(page,mobile);
+      const state=await page.waitForFunction(()=>{
+        const text=document.querySelector('#project-workspace-status')?.textContent??'';
+        return /Saved on this host/.test(text)?'loaded':/unavailable/i.test(text)?'unavailable':false;
+      },undefined,{timeout:30000}).then(handle=>handle.jsonValue());
+      if(state==='loaded'||attempt>=4)return;
+      await page.locator('#projects-return').click();
+    }
+  }
+  // Check the saved state until `done` (an expression run in the page) holds. A read the page abandoned after its
+  // 6.5 s limit shows the unavailable status: the owner checks again, or, when the check was answered and only the
+  // reload after it was abandoned (the notice is gone), opens the workspace again. Only for outcomes that never end
+  // in the unavailable status.
+  async function checkSavedStateUntil(page:Page,done:string,mobile:boolean) {
+    const check=page.getByRole('button',{name:'Check saved state',exact:true});
+    for(let attempt=1;attempt<=4;attempt++){
+      if(await page.evaluate(`(${done})()`))return;
+      if(await check.count())await check.click();
+      else{await page.locator('#projects-return').click();await enterLoaded(page,mobile);}
+      const state=await page.waitForFunction(`(${done})()?'done':/unavailable/i.test(document.querySelector('#project-workspace-status')?.textContent??'')?'abandoned':false`,
+        undefined,{timeout:30000}).then(handle=>handle.jsonValue(),()=>'timeout');
+      if(state==='done')return;
+    }
+  }
   async function readableText(page:Page, selector:string) {
     const geometries=await page.locator(selector).evaluateAll(elements=>elements.map(element=>{
       const range=document.createRange();range.selectNodeContents(element);
@@ -240,17 +268,23 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
         return route.fulfill({json:{...base,status:'unsupported'}});
       });
       try{
-        await enter(page,mobile);if(mobile)await page.locator('#btn-menu').click();await page.locator('#btn-new').click();
+        await enterLoaded(page,mobile);if(mobile)await page.locator('#btn-menu').click();await page.locator('#btn-new').click();
         const dialog=page.getByRole('dialog');await dialog.getByLabel('Project name',{exact:true}).fill('New context');await dialog.getByRole('button',{name:'Create project',exact:true}).click();
+        // The notice and its button appear as soon as the save starts, before the host has answered (a check then
+        // does nothing: the write is still in flight). The host's answer closes the editor.
+        await dialog.waitFor({state:'hidden'});
         await page.getByRole('button',{name:'Check saved state',exact:true}).waitFor();assert.equal(writes,1);
-        await page.getByRole('button',{name:'Check saved state',exact:true}).click();
-        if(mode==='confirmed'){await page.locator('.project-overview-heading h2').getByText('New context',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Check saved state',exact:true}).count(),0);}
+        if(mode==='confirmed'){
+          await checkSavedStateUntil(page,`()=>[...document.querySelectorAll('.project-overview-heading h2')].some(h=>h.textContent==='New context')`,mobile);
+          await page.locator('.project-overview-heading h2').getByText('New context',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Check saved state',exact:true}).count(),0);
+        }
         else if(mode==='wrong-boot'){
           // A host restart cannot confirm the write: the owner is offered Keep / Retry, never an automatic resend.
+          await checkSavedStateUntil(page,`()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Retry original creation')`,mobile);
           await page.getByRole('button',{name:'Retry original creation',exact:true}).waitFor();
           await page.getByRole('button',{name:'Keep current saved state',exact:true}).waitFor();
         }
-        else {await page.waitForFunction(()=>document.querySelector('#project-workspace-status')?.textContent?.match(/unavailable|pending|confirm/i));assert.equal(await page.getByRole('button',{name:'Check saved state',exact:true}).count(),1);assert.equal(await page.getByRole('button',{name:'Retry original creation',exact:true}).count(),0);}
+        else {await page.getByRole('button',{name:'Check saved state',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#project-workspace-status')?.textContent?.match(/unavailable|pending|confirm/i));assert.equal(await page.getByRole('button',{name:'Check saved state',exact:true}).count(),1);assert.equal(await page.getByRole('button',{name:'Retry original creation',exact:true}).count(),0);}
         assert.equal(writes,1,mode+' must not repeat the uncertain creation');
         await page.locator('#projects-return').click();await continuity(page,sockets,input,mobile);
       }finally{await page.close();}

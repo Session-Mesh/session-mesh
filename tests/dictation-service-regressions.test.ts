@@ -10,7 +10,7 @@ import http from 'node:http';
 import {spawn} from 'node:child_process';
 import {randomBytes,randomUUID} from 'node:crypto';
 import vm from 'node:vm';
-import {fixture,identityHeaders,processBirth,request,until, staticDictationInventory} from '../checks/dictation-fixture.ts';
+import {fixture,identityHeaders,processBirth,readOnlyOp,request,until, staticDictationInventory} from '../checks/dictation-fixture.ts';
 import {Dictation,configuration,Fault} from '../backend/dictation.ts';
 
 const insertedConfig=(extra={})=>configuration({MESH_WHISPER_URL:'http://127.0.0.1:1/fixed',...extra})!;
@@ -131,7 +131,7 @@ test('actual HTTP inserted settlement validates ownership, exact JSON, readiness
     assert.equal(next.status,202);assert.notEqual(next.body.job_id,admitted.body.job_id);
     assert.equal((await f.call('/api/logout-all','POST',f.auth,'{}')).status,200);
     const revoked=await settle({outcome:'inserted'});assert.equal(revoked.status,404);assert.equal(revoked.body.text,undefined);
-    assert.ok(f.ops.every(op=>op==='list'),'settlement never sends PTY input');
+    assert.ok(f.ops.every(readOnlyOp),'settlement never sends PTY input: '+JSON.stringify(f.ops));
     assert.doesNotMatch(f.errors,/private inserted transcript/);
   }finally{await f.close();}
 });
@@ -300,7 +300,7 @@ http.createServer=function(options,listener){return create.call(this,options,(re
     assert.equal((await f.call(`/api/transcribe/request/${valid['X-Mesh-Request-Id'].toUpperCase()}`,'GET',valid)).status,200);
     assert.equal((await f.call(`/api/transcribe/${id}/cancel`,'POST',{...valid,'Content-Type':'application/json'},'{}')).status,200);
     assert.equal((await f.call(`/api/transcribe/${id}/settle`,'POST',{...valid,'Content-Type':'application/json'},'{"outcome":"discarded"}')).status,200);
-    await until(()=>f.ops.every(op=>op==='list'));
+    await until(()=>f.ops.every(readOnlyOp));
   }finally{await f.close();}
 });
 
