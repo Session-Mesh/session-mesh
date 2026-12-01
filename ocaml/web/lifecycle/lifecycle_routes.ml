@@ -43,7 +43,15 @@ let with_body (ctx : Route_handler.context) f =
 let organize lifecycle (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
   with_body ctx (fun body -> Front_lifecycle.organize lifecycle ~body)
 
-let routes lifecycle = Route_handler.[ Native (Route_registry.post_api_organize, organize lifecycle) ]
+let rebind_offers lifecycle (owner : Auth.browser_owner Auth.request) (ctx : Route_handler.context) =
+  respond ~request:ctx.request (Front_lifecycle.restore_rebind_offers lifecycle owner)
+
+let routes lifecycle =
+  Route_handler.
+    [
+      Native (Route_registry.post_api_organize, organize lifecycle);
+      Native (Route_registry.get_api_restore_rebind, rebind_offers lifecycle);
+    ]
 
 let extra_native ~sw:_ ~env ~config =
   let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in

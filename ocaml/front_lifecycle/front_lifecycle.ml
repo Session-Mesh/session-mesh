@@ -124,4 +124,34 @@ let organize t ~body =
   let module R = G7b_session.Make_routes (H) (K) in
   R.organize ~body
 
-let _ = fun t -> t.restore_lock
+(* respawn.usable: the entry's directory exists now *)
+let usable (e : Respawn_snapshot.entry) = try Sys.is_directory e.cwd with Sys_error _ -> false
+
+let restore_rebind_offers (type o) t (owner : o) =
+  let module E = struct
+    type owner = o
+
+    let with_restore_lock f = with_lock t.restore_lock f
+    let with_organisation_lock f = with_lock t.organisation_lock f
+
+    (* respawn.legacy_rebind_offers, under respawn's lock, in a thread *)
+    let legacy_rebind_offers () =
+      match
+        in_thread (fun () ->
+            `List (Respawn_snapshot.legacy_rebind_offers ~usable (Stores.Respawn.current t.conf)))
+      with
+      | offers -> Ok offers
+      | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
+
+    (* POST /api/restore/rebind is not bound: the account helper ([_profile_launch_context]) and the
+       identity registry read ([respawn.restore_identity]) have no real effect here yet. *)
+    let parse_expected _ = not_wired "respawn.parse_expected"
+    let lost_entry _ = not_wired "respawn.lost_entry"
+    let offer_mismatch _ _ = not_wired "respawn.offer_mismatch"
+    let restore_identity _ = not_wired "respawn.restore_identity"
+    let profile_launch_context ~account:_ ~agent:_ ~revision:_ = not_wired "_profile_launch_context"
+    let conversation_found_in_root ~root:_ ~data:_ ~pattern:_ = not_wired "_conversation_found_in_root"
+    let rebind_offer _ = not_wired "respawn.rebind_offer"
+  end in
+  let module R = G7b_rebind.Make (E) in
+  R.offers owner
