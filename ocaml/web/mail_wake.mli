@@ -34,12 +34,13 @@
     turn, else sent to the PTY host ([notify_if]), and a typed notice whose
     turn is no longer the last one has its Enter withdrawn ([cancel_submit]).
 
-    {b Not yet here} (each listed in the pull request): the Claude socket
-    poster ([claudewake.Poster]: no socket target, nothing held, nothing
-    unconfirmed) and the Codex [queue] wake (a Codex session is
-    [wake_unsupported], as in Python when [MESH_CODEX_QUEUE_WAKE] is unset).
-    The trigger of a terminal's human-input lease release ([websocket_handler])
-    is not wired to {!trigger}. *)
+    {b Claude and Codex.} A Claude session with Mesh's messaging socket is
+    woken by one line on it ({!Claude_poster}): once a line was written for a
+    batch, nothing is typed for it. A Codex session whose conversation is known
+    exactly is woken by [codex queue] when [MESH_CODEX_QUEUE_WAKE=1]
+    ({!Codex_wake}); otherwise it is [wake_unsupported]. A terminal's clean
+    human-input lease release calls {!trigger} ({!Front_terminal.create}'s
+    [wake]). *)
 
 type json = Yojson.Safe.t
 type t
@@ -55,6 +56,8 @@ type deps = {
       (** [within s f]: run [f] for at most [s] seconds; [false] when the time
           ran out *)
   log : string -> unit;
+  claude : Claude_poster.t;  (** [app["claude_wakes"]] *)
+  codex : Codex_wake.t;  (** [app["codex_wakes"]] *)
 }
 
 val create : deps -> t
@@ -80,11 +83,10 @@ val mail : t -> Mesh_agent_mail.t
 val blocking : t -> (unit -> 'a) -> 'a
 
 val unconfirmed : t -> (string * float) list
-(** [claude_wakes.unconfirmed() | codex_wakes.unconfirmed()]: empty until the
-    poster and the Codex wake are here. *)
+(** [claude_wakes.unconfirmed() | codex_wakes.unconfirmed()]. *)
 
 val note_inbox_read : t -> name:string -> created:float -> unit
-(** [note_inbox_read] of both: nothing to confirm until they are here. *)
+(** [note_inbox_read] of both: the agent looked at its inbox. *)
 
 (** {1 Pi streams} *)
 

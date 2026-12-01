@@ -14,10 +14,11 @@
     generation on disk and the registration for revocation, with nothing that
     yields between them ({!Term_session.Make.admit}), then the relay.
 
-    {b Transitional, runtime only.} [server.py]'s agent-wake dispatcher is not
-    told when a browser releases the human input lease (its [trigger]): it
-    retries a readiness-deferred wake every second on its own, so such a wake
-    can start up to a second later than before. *)
+    {b Transitional, runtime only.} In [mesh-web], [server.py]'s agent-wake
+    dispatcher is not told when a browser releases the human input lease (its
+    [trigger]): it retries a readiness-deferred wake every second on its own,
+    so such a wake can start up to a second later than before. Where the front
+    owns the wakes ({!Mail_wake}), [wake] is its trigger. *)
 
 type t
 
@@ -25,9 +26,13 @@ val create :
   clock:_ Eio.Time.clock ->
   pty:(module Term_session.PTY) ->
   ?ws_config:Ws_conn.config ->
+  ?wake:(unit -> unit) ->
   Front_auth.t ->
   t
-(** [ws_config] defaults to {!Ws_conn.default_config}. *)
+(** [ws_config] defaults to {!Ws_conn.default_config}. [wake] is called when a
+    socket releases the human input lease cleanly ([websocket_handler]'s
+    [agent_wakes.trigger()]: a [dirty: false] lease frame it forwarded);
+    default: nothing. *)
 
 val handle :
   t ->

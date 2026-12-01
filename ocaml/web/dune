@@ -44,6 +44,8 @@
   config_routes
   history_routes
   history_web
+  claude_poster
+  codex_wake
   mail_wake
   mail_routes
   push_owner
@@ -85,6 +87,8 @@
   mesh_agent_mail
   mesh_front_config
   mesh_launch
+  mesh_claude_wake
+  mesh_py_json
   mesh_webpush
   base64
   uucp
