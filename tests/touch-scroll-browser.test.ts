@@ -228,7 +228,7 @@ describe('touch scrolling on a phone', {skip}, () => {
     await tab.waitForFunction(() => (window as any).__heldReports.length > 0, undefined, {timeout: 3000});
     assert.ok(await tab.evaluate(() => active.inputAck.state === 'sending'
       && active.inputAck.pendingBytes > 0 && active.inputAck.pendingHumanBytes === 0
-      && (document.querySelector('.pane.active .p-input-review') as HTMLElement).hidden));
+      && document.querySelector('.pane.active .p-input-review') === null));
     await finger(tab, 'touchEnd', x, top);
     await finger(tab, 'touchStart', x, top);
     assert.ok(await tab.evaluate(([px, py]) => document.elementFromPoint(px!, py!)!.closest('.term') !== null, [x, top]));
