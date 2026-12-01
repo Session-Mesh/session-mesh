@@ -42,8 +42,22 @@ export async function openPhone(desk: Desk, home: string, command: string, ready
   await page.waitForFunction(id => document.querySelector(`#list .item[data-id="${id}"]`) !== null, name, {timeout: 30000});
   await page.evaluate(id => (document.querySelector(`#list .item[data-id="${id}"]`) as HTMLElement).click(), name);
   await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 30000});
-  await page.evaluate(text => active.send(text), command);
-  await page.waitForFunction(ready, undefined, {timeout: 30000});
+  // An open socket is not an attached terminal: `active.send` returns nothing, drops the bytes or
+  // retains them for review until the terminal is open and bound and no replay is under way, and the shell
+  // takes input once its first prompt is drawn. Send once, when all of that holds.
+  await page.waitForFunction(() => {
+    const c = active?.conn, b = active?.term?.buffer?.active;
+    if (!c?.terminal?.isOpen() || !c.terminal.isBound(c.name, c.created)) return false;
+    if (c.initializing || c.waitingListing || c.replaying || c.draining || c.replayPending || c.v2AwaitingCapability) return false;
+    if (!b) return false;
+    for (let i = 0; i < b.length; i++) if (b.getLine(i)!.translateToString(true).trim() !== '') return true;
+    return false;
+  }, undefined, {timeout: 30000});
+  await page.evaluate(text => { active.send(text); }, command);
+  await page.waitForFunction(ready, undefined, {timeout: 30000}).catch(async (error: Error) => {
+    error.message += `\nbuffer: ${JSON.stringify((await bufferLines(page)).filter(Boolean).slice(0, 20))}`;
+    throw error;
+  });
   await page.waitForTimeout(300);
   return Object.assign(page, {cdp: await context.newCDPSession(page)});
 }
