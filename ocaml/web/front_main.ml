@@ -133,25 +133,57 @@ let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail
   in
   (wake, Mail_routes.routes { Mail_routes.wake; host; flow_record })
 
-(* The push notifier's state (Push_owner, Push_routes): the test server only,
-   while server.py's notifier writes push.json. *)
-let push_routes (config : Front_env.t) =
-  Push_routes.routes
-    (Push_owner.create
-       {
-         Push_owner.conf_dir = config.conf_dir;
-         getenv = Sys.getenv_opt;
-         post =
-           (fun ~url ~headers ~body ->
-             match Front_state.Https.post Front_state.Https.stub ~url ~headers ~body with
-             | Ok status -> status
-             | Error Front_state.Https.Not_available -> 0);
-         random = Mesh_webpush.Webpush.Files.urandom;
-         now = Wall_clock.now;
-         log = print_endline;
-       })
+(* The push notifier's state (Push_owner, Push_routes), with the HTTPS client
+   (Push_https) and, given a listing, the notifier (Push_watcher): the test
+   server only, while server.py's notifier writes push.json. *)
+let push_routes ~sw ~net ~clock ?push_listing (config : Front_env.t) =
+  let https = Push_https.create ~net ~clock ~log:print_endline in
+  let owner =
+    Push_owner.create
+      {
+        Push_owner.conf_dir = config.conf_dir;
+        getenv = Sys.getenv_opt;
+        post = Push_https.post https;
+        random = Mesh_webpush.Webpush.Files.urandom;
+        now = Wall_clock.now;
+        log = print_endline;
+      }
+  in
+  (match push_listing with
+  | Some listing when Push_owner.available owner ->
+      Eio.Fiber.fork_daemon ~sw (fun () ->
+          Push_watcher.run
+            {
+              Push_watcher.owner;
+              listing;
+              sleep = Eio.Time.sleep clock;
+              now = Wall_clock.now;
+              log = print_endline;
+            })
+  | Some _ | None -> ());
+  let act =
+    Option.map
+      (fun listing ->
+        {
+          Push_routes.mesh =
+            (fun () ->
+              match listing () with
+              | Some (`Assoc fields) -> (
+                  match List.assoc_opt "mesh" fields with
+                  | Some (`List rows) -> Some rows
+                  | _ -> Some [])
+              | Some _ | None -> None);
+          type_into =
+            (fun ~name data ->
+              Push_keystroke.type_into ~net ~clock ~pty_socket:config.pty_socket
+                ~name data);
+          log = print_endline;
+        })
+      push_listing
+  in
+  Push_routes.routes ?act owner
 
-let run ?(native_wake = false) ?(native_push = false)
+let run ?(native_wake = false) ?(native_push = false) ?push_listing
     ?(native_config = false) ~native_events () =
   let static =
     match Sys.argv with
@@ -362,8 +394,7 @@ let run ?(native_wake = false) ?(native_push = false)
       in
       let native =
         state
-        @ (if native_push then
-             push_routes config
+        @ (if native_push then push_routes ~sw ~net ~clock ?push_listing config
            else [])
         @ G1_routes.routes
             (G1_routes.real_backends ~net ~clock ~mgr ~getenv:Sys.getenv_opt

@@ -90,7 +90,13 @@ let unsubscribe owner _proof (ctx : Route_handler.context) =
   let removed = Push_owner.remove owner (endpoint fields) in
   respond (json_reply (`Assoc [ ("ok", `Bool true); ("removed", `Bool removed) ]))
 
-let act owner _proof (ctx : Route_handler.context) =
+type act_backend = {
+  mesh : unit -> Yojson.Safe.t list option;
+  type_into : name:string -> string -> (unit, string) result;
+  log : string -> unit;
+}
+
+let act ?backend owner _proof (ctx : Route_handler.context) =
   if not (Push_owner.answer_buttons owner) then
     respond
       (Json_api.text 403
@@ -104,19 +110,41 @@ let act owner _proof (ctx : Route_handler.context) =
     match Push_owner.redeem owner ~token ~action:(field fields "action") with
     | Error refusal ->
         Json_api.text (W.Actions.status refusal) (W.Actions.message refusal)
-    | Ok (_entry, _index) ->
-        (* Unreachable until the notifier issues tokens here (Push_owner): the
-           check against the listing and the keystroke come with it. Never
-           type without that check. *)
-        Json_api.text (W.Actions.status W.Actions.Not_waiting)
-          (W.Actions.message W.Actions.Not_waiting)
+    | Ok (entry, index) -> (
+        let not_waiting =
+          Json_api.text (W.Actions.status W.Actions.Not_waiting)
+            (W.Actions.message W.Actions.Not_waiting)
+        in
+        match backend with
+        | None ->
+            (* no listing to check the session against: never type *)
+            not_waiting
+        | Some backend -> (
+            match backend.mesh () with
+            | None -> Json_api.error ~request:ctx.request Json_api.Internal_server_error
+            | Some mesh -> (
+                match W.Actions.confirm entry mesh with
+                | Error refusal ->
+                    Json_api.text (W.Actions.status refusal) (W.Actions.message refusal)
+                | Ok () -> (
+                    match
+                      backend.type_into ~name:entry.id (string_of_int (index + 1))
+                    with
+                    | Error text -> Json_api.text 503 ("Session unreachable: " ^ text)
+                    | Ok () ->
+                        let choice = List.nth entry.choices index in
+                        backend.log
+                          (Printf.sprintf "push: answered %s with choice %d (%s)" entry.id
+                             (index + 1)
+                             (match choice with `String s -> s | v -> Pyjson.dumps_default v));
+                        json_reply (`Assoc [ ("ok", `Bool true); ("choice", choice) ])))))
 
-let routes owner =
+let routes ?act:backend owner =
   Route_handler.
     [
       Native (Route_registry.get_api_push_key, key owner);
       Native (Route_registry.post_api_push_subscribe, subscribe owner);
       Native (Route_registry.post_api_push_unsubscribe, unsubscribe owner);
       Native (Route_registry.post_api_push_detail, detail owner);
-      Native (Route_registry.post_api_push_act, act owner);
+      Native (Route_registry.post_api_push_act, act ?backend owner);
     ]
