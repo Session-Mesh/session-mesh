@@ -43,6 +43,9 @@ type providers = {
   session_requests : unit -> json option;
   agent_mail_consent : unit -> json option;
   release_pruning : unit -> unit;  (** [agentmail.release_pruning] *)
+  history_newest : Listing_routes.newest_for;
+      (** [history.newest_for], for [_apply_history_identity]: the History
+          index is another cluster's; the test server answers none. *)
 }
 
 val empty_providers : native_profile_mode:(unit -> bool) -> providers

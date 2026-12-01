@@ -507,6 +507,17 @@ async function scenario(isolated: boolean): Promise<void> {
       compared += 1;
       if (d) failures.push(`file ${d}`);
     }
+    // the layout of the files both write with json.dumps(indent=1): their text, clocks and generations masked
+    for (const file of ['sessions-snapshot.json', 'session-identities.json']) {
+      const texts = sides.map(side => skeleton(fs.readFileSync(path.join(side.where.confDir, file), 'utf8'), side)
+        .replace(/("(?:host)": )"[0-9]+:[0-9]+"/g, '$1"<HOST>"'));
+      compared += 1;
+      if (texts[0] !== texts[1]) {
+        let i = 0;
+        while (texts[0]![i] === texts[1]![i]) i += 1;
+        failures.push(`file text ${file} differs at ${i}:\n  python …${texts[0]!.slice(Math.max(0, i - 300), i + 300)}\n  front  …${texts[1]!.slice(Math.max(0, i - 300), i + 300)}`);
+      }
+    }
     assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}\n--- python output\n${py.output().slice(-3000)}\n--- front output\n${fr.output().slice(-3000)}`);
 
     console.log(`listing differential: ${compared} compared, 0 differ (${isolated ? 'own PID namespace' : 'in place'})`);

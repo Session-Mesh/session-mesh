@@ -23,6 +23,9 @@ type t = {
   snapshot_lock : Mutex.t;  (** respawn._lock *)
   identity_lock : Mutex.t;  (** respawn._identity_thread_lock *)
   mutable listed : R.Listed_memo.t;  (** respawn._LAST_LISTED *)
+  integral_created : (string * float, unit) Hashtbl.t;
+      (** The incarnations whose [created] the host or the registry file gave
+          as an integer: Python keeps that integer, {!Mesh_identity} a float. *)
 }
 
 let conf_dir t = t.conf_dir
@@ -156,6 +159,60 @@ let usable_entry (e : R.entry) = usable e.cwd
 
 let identity_file t = path t "session-identities.json"
 
+(* an incarnation's [created] as Python wrote it: an integer stays one *)
+let created_lock = Mutex.create ()
+
+let note_created t name (created : Yojson.Safe.t) =
+  match (name, created) with
+  | `String n, `Int i -> Mutex.protect created_lock (fun () -> Hashtbl.replace t.integral_created (n, float_of_int i) ())
+  | _ -> ()
+
+let note_registry_text t text =
+  match Yojson.Safe.from_string text with
+  | `Assoc fields -> (
+      match List.assoc_opt "entries" fields with
+      | Some (`List entries) ->
+          List.iter
+            (fun e ->
+              match Listing_rows.member "session" e with
+              | `Assoc _ as s -> note_created t (Listing_rows.member "name" s) (Listing_rows.member "created" s)
+              | _ -> ())
+            entries
+      | Some _ | None -> ())
+  | _ -> ()
+  | exception Yojson.Json_error _ -> ()
+
+(* json.dumps({"version": 1, **registry}, indent=1), the integer [created] of
+   an incarnation restored *)
+let registry_text t registry =
+  let restore = function
+    | `Assoc fields as session -> (
+        match (List.assoc_opt "name" fields, List.assoc_opt "created" fields) with
+        | Some (`String n), Some (`Float f) when Float.is_integer f && Mutex.protect created_lock (fun () -> Hashtbl.mem t.integral_created (n, f)) ->
+            `Assoc (List.map (fun (k, v) -> if k = "created" then (k, `Int (int_of_float f)) else (k, v)) fields)
+        | _ -> session)
+    | other -> other
+  in
+  let json =
+    match I.to_json registry with
+    | `Assoc fields ->
+        `Assoc
+          (List.map
+             (function
+               | "entries", `List entries ->
+                   ( "entries",
+                     `List
+                       (List.map
+                          (function
+                            | `Assoc e -> `Assoc (List.map (fun (k, v) -> if k = "session" then (k, restore v) else (k, v)) e)
+                            | other -> other)
+                          entries) )
+               | kv -> kv)
+             fields)
+    | other -> other
+  in
+  Py_json.dumps ~indent:1 json
+
 (* respawn._identity_locked: the thread lock, then lockf on <file>.lock *)
 let with_identity_lock t f =
   Mutex.protect t.identity_lock (fun () ->
@@ -182,7 +239,7 @@ let read_identities t : R.Registry_update.read =
   | Error Mesh_safe_file.Missing -> R.Registry_update.Missing
   | Ok (Some text) when String.length text <= I.max_bytes ->
       let registry, writable, corrupt =
-        if String.is_valid_utf_8 text then R.Registry_update.decode text
+        if String.is_valid_utf_8 text then (note_registry_text t text; R.Registry_update.decode text)
         else (I.empty, true, true)
       in
       R.Registry_update.Read { registry; writable; dropped = corrupt }
@@ -213,7 +270,7 @@ let update_identities t ~before change =
         | R.Registry_update.Write { before = r; after } -> (
             match
               atomic_write (identity_file t)
-                (Yojson.Safe.pretty_to_string (I.to_json after))
+                (registry_text t after)
             with
             | () ->
                 (match read with
@@ -242,6 +299,7 @@ let record t ~mesh ~host ~seen ~nonces ~order =
   let now = t.wall () in
   let read_at = now -. (t.mono () -. order) in
   let host = match host with Some h -> `String h | None -> `Null in
+  List.iter (fun (n, c) -> note_created t n c) seen;
   let old, next, durable =
     Mutex.protect t.snapshot_lock (fun () ->
         let old =
@@ -255,7 +313,7 @@ let record t ~mesh ~host ~seen ~nonces ~order =
           ||
           match
             atomic_write (snapshot_file t)
-              (Yojson.Safe.pretty_to_string (R.state_to_json next))
+              (Py_json.dumps ~indent:1 (R.state_to_json next))
           with
           | () -> true
           | exception (Unix.Unix_error _ as e) ->
@@ -436,4 +494,5 @@ let create ~conf_dir ~wall ~mono ~log =
     snapshot_lock = Mutex.create ();
     identity_lock = Mutex.create ();
     listed = R.Listed_memo.empty;
+    integral_created = Hashtbl.create 16;
   }
