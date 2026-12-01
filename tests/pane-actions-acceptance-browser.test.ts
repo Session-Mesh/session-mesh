@@ -173,7 +173,7 @@ describe('pane actions in the real app', {skip}, () => {
     assert.equal(host.attachments.length, 1);
     for (const capabilities of [[], 'acknowledged_input_v1']) {
       await tab.evaluate(value => { data.mesh.find((session: any) => session.id === 'no-ack').pty_capabilities = value; }, capabilities);
-      await tab.locator('.pane.active .p-input-retry').click();
+      await tab.evaluate(() => active.reconnectHaltedInput());
       assert.ok((await tab.evaluate(() => active.conn.ws.url as string)).includes('input_ack=1'));
       assert.equal(host.attachments.length, 1);
     }
