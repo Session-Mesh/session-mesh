@@ -11,6 +11,7 @@
   mesh_resume_profile
   mesh_python_text
   uucp
+  uunf
   digestif
   yojson
   unix))

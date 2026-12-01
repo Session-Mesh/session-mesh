@@ -12,6 +12,7 @@
 # from tests/native-probe.ts, which fails, never skips, when the program is not there.
 #
 # The list may be empty: nothing is built and nothing is set.
+MESH_FRONT_CONFIG_WEB web/test/front_config_web.exe
 MESH_FRONT_FILES_PROBE web/test/front_files_probe.exe
 MESH_FRONT_STATE_WEB web/test/front_state_web.exe
 MESH_PTY_CLIENT_PROBE pty_client/test/pty_client_probe.exe

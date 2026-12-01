@@ -39,6 +39,8 @@ type invalid =
   | Runner_not_object of string
   | Runner_would_exceed
   | Folders_expected
+  | Runner_text of string
+  | Unknown_runner_setting
   | Options_not_v1
   | Options_not_a_map
   | Options_unknown_preset of string
@@ -68,6 +70,8 @@ let options_max_bytes = 16 * 1024
 let options_max_tokens = 32
 let options_max_token = 512
 let recent_max = 8
+let operator_name_max = 40
+let runner_max_marks = 3
 
 (* Unicode, as Python 3.12 (Unicode 15.0.0) sees it *)
 
@@ -223,6 +227,12 @@ let invalid_message = function
       Printf.sprintf "%s: the settings would exceed %d bytes"
         runner_settings_file max_bytes
   | Folders_expected -> "recent_folders: a list of folders is expected"
+  | Runner_text key ->
+      Printf.sprintf
+        "%s: at most %d characters, no control, bidi or invisible character, \
+         at most %d combining marks in a row"
+        key operator_name_max runner_max_marks
+  | Unknown_runner_setting -> "unknown runner setting"
   | Options_not_v1 -> agent_options_file ^ " must be exactly v1"
   | Options_not_a_map ->
       agent_options_file ^ ": options must map known presets to tokens"
@@ -971,7 +981,7 @@ let path_name path =
   | Some i -> String.sub p (i + 1) (String.length p - i - 1)
   | None -> p
 
-let stored_runner_settings path =
+let stored_runner_settings ?(any_version = false) path =
   let name = path_name path in
   match read_file ~limit:max_bytes path with
   | Error Unix.ENOENT -> Ok []
@@ -983,7 +993,8 @@ let stored_runner_settings path =
         | Error _ -> invalid (Runner_not_json name)
         | Ok (J.Object fields) -> (
             match List.assoc_opt "v" fields with
-            | Some v when not (J.python_equal v python_one) ->
+            | Some v when (not any_version) && not (J.python_equal v python_one)
+              ->
                 Error (Other_runner_version name)
             | _ -> Ok fields)
         | Ok _ -> invalid (Runner_not_object name))
@@ -1018,6 +1029,139 @@ let add_recent_folders path folders ~newest =
   else
     let* () = atomic_write path text 0o600 in
     Ok recent
+
+(* Runner settings: the operator's name, and every setting read back *)
+
+(* invisible or blank-looking characters of other categories
+   (_INVISIBLE_MARKS) *)
+let invisible_mark cp =
+  List.mem cp
+    [
+      0x034F;
+      0x115F;
+      0x1160;
+      0x180B;
+      0x180C;
+      0x180D;
+      0x180F;
+      0x2800;
+      0x3164;
+      0xFFA0;
+      0xFFFC;
+    ]
+  || (cp >= 0xFE00 && cp < 0xFE10)
+  || (cp >= 0xE0100 && cp < 0xE01F0)
+
+let is_mark u =
+  match category u with
+  | `Mn | `Me -> true
+  | `Cc | `Cf | `Cs | `Co | `Cn | `Zl | `Zp | `Ll | `Lm | `Lo | `Lt | `Lu | `Mc
+  | `Nd | `Nl | `No | `Pc | `Pd | `Pe | `Pf | `Pi | `Po | `Ps | `Sc | `Sk | `Sm
+  | `So | `Zs ->
+      false
+
+(* _mark_run_too_long *)
+let mark_run_too_long cps =
+  let rec go run = function
+    | [] -> false
+    | u :: rest ->
+        let run = if is_mark u then run + 1 else 0 in
+        run > runner_max_marks || go run rest
+  in
+  go 0 cps
+
+let nfc_python s =
+  (* uunf may be of a later Unicode version than Python 3.12's 15.0: a
+     character assigned since is refused below as unassigned either way *)
+  Uunf_string.normalize_utf_8 `NFC s
+
+(* _runner_text *)
+let runner_text key = function
+  | J.String s -> (
+      let text = Mesh_python_text.unicode_strip (nfc_python s) in
+      match decode_utf8 text with
+      | Some cps
+        when List.length cps <= operator_name_max
+             && (not (mark_run_too_long cps))
+             && not
+                  (List.exists
+                     (fun u -> hidden u || invisible_mark (Uchar.to_int u))
+                     cps) ->
+          Ok (J.String text)
+      | Some _ | None -> invalid (Runner_text key))
+  | _ -> invalid (Runner_text key)
+
+(* _runner_values: each setting's stored value when valid, else its default,
+   in the order of the defaults *)
+let runner_values stored =
+  let operator_name =
+    match List.assoc_opt "operator_name" stored with
+    | Some v -> (
+        match runner_text "operator_name" v with
+        | Ok t -> t
+        | Error _ -> J.String "")
+    | None -> J.String ""
+  in
+  let recent_folders =
+    match List.assoc_opt "recent_folders" stored with
+    | Some (J.List entries) ->
+        runner_folders
+          (List.filter_map
+             (function J.String s -> Some s | _ -> None)
+             entries)
+    | Some _ | None -> []
+  in
+  [
+    ("operator_name", operator_name);
+    ("recent_folders", J.List (List.map (fun s -> J.String s) recent_folders));
+  ]
+
+let read_runner_settings path =
+  let stored =
+    match stored_runner_settings ~any_version:true (pathlib path) with
+    | Ok stored -> stored
+    | Error _ -> []
+  in
+  J.Object (runner_values stored)
+
+let write_runner_settings path changes =
+  let path = pathlib path in
+  match changes with
+  | J.Object (_ :: _ as fields)
+    when List.for_all (fun (k, _) -> k = "operator_name") fields ->
+      let rec check acc = function
+        | [] -> Ok (List.rev acc)
+        | (k, v) :: rest -> (
+            match runner_text k v with
+            | Ok t -> check (replace_or_append k t acc) rest
+            | Error e -> Error e)
+      in
+      let* changed = check [] fields in
+      let* stored =
+        match stored_runner_settings path with
+        | Error (Other_runner_version _ as e) -> Error e
+        | Error _ -> Ok []
+        | Ok stored -> Ok stored
+      in
+      let merged =
+        List.fold_left
+          (fun acc (k, v) -> replace_or_append k v acc)
+          (replace_or_append "v" (J.Int 1) stored)
+          changed
+      in
+      let text =
+        J.encode ~ensure_ascii:false J.Indent2 (J.Object merged) ^ "\n"
+      in
+      if String.length text > max_bytes then invalid Runner_would_exceed
+      else
+        let* () = atomic_write path text 0o600 in
+        Ok
+          (J.Object
+             (runner_values
+                (List.fold_left
+                   (fun acc (k, v) -> replace_or_append k v acc)
+                   stored changed)))
+  | _ -> invalid Unknown_runner_setting
 
 (* Agent launch options *)
 
