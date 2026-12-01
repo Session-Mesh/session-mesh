@@ -502,6 +502,198 @@ let tasks () =
   Alcotest.(check (list string)) "nothing launched" [ "helper" ] !launched;
   Db.close store
 
+
+(* ---- the owner's fence recovery, on a scripted host ---- *)
+
+module Auth = Mesh_server_auth.Auth
+
+(* an owner proof, made as admission makes it (a machine bearer) *)
+module Owner_double = struct
+  type t = Auth.owner_evidence option
+
+  let prove t _ = t
+
+  type sign_in_proof = unit
+
+  let sign_in _ ~scheme:_ () = Ok []
+  let sign_out_cookies = []
+  let revoke_browser_sessions _ = Ok ()
+end
+
+module Admit = Auth.Admit (Owner_double)
+
+let owner_proof target =
+  let master =
+    match Mesh_server_auth.Master_token.of_file_text (String.make 43 'm' ^ "\n") with
+    | Ok t -> t
+    | Error _ -> Alcotest.fail "master"
+  in
+  let view =
+    match Mesh_server_auth.Request_target.parse target with
+    | Error `Bad_target -> Alcotest.fail target
+    | Ok target -> (
+        match
+          Mesh_server_auth.Request_view.make ~meth:Mesh_server_auth.Http_method.Post ~target ~headers:[ ("Host", "h") ]
+            ~peer:Mesh_server_auth.Request_view.Loopback ~scheme:Mesh_server_auth.Request_view.Http
+        with
+        | Ok v -> v
+        | Error _ -> Alcotest.fail "view")
+  in
+  match
+    Result.bind
+      (Admit.decide
+         { Auth.session_key = master; proxy_trust = Mesh_server_auth.Origin.Keep_host_proxies_only }
+         (Some Auth.Machine_bearer)
+         ~list_sessions:(fun () -> Error `Unavailable)
+         view)
+      (Auth.guard Auth.Owner)
+  with
+  | Ok proof -> proof
+  | Error _ -> Alcotest.fail "owner proof"
+
+(* the host's answers to list_bound and to each switch_input_release, in order *)
+let bound = ref (`List [])
+let releases : json list ref = ref []
+let sent : json list ref = ref []
+
+module Fence_transport = struct
+  let request ?timeout:_ body =
+    sent := body :: !sent;
+    match G7b_py.get_or_null body "op" with
+    | `String "list_bound" -> Ok !bound
+    | `String "switch_input_release" -> (
+        match !releases with
+        | r :: rest ->
+            releases := rest;
+            Ok r
+        | [] -> Ok (`Assoc [ ("ok", `Bool true) ]))
+    | _ -> Ok (`List [])
+end
+
+module Fence_host = G7b_host.Make (Fence_transport)
+
+let fences () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let conf_dir = Lifecycle_stores.conf_dir dir in
+  let store =
+    match Db.open_store ~retain_terminal:(Front_session_actions.retain_terminal conf_dir) (Db.file conf_dir) with
+    | Ok s -> s
+    | Error _ -> Alcotest.fail "open"
+  in
+  let t =
+    Front_session_actions.create_on_host ~sw ~sleep:(Eio.Time.sleep (Eio.Stdenv.clock env)) ~host:(module Fence_host)
+      ~conf_dir ~store ~pending:(fun h ->
+        let module H = (val h : G7b_host.HOST) in
+        (module Front_session_actions.Unwired (H) : Front_session_actions.PENDING))
+  in
+  let source = `Assoc [ ("agent", `String "claude"); ("created", `Float 7.5); ("cwd", `String "/w"); ("id", `String "a1") ] in
+  let switch =
+    match
+      Db.create store ~source
+        (`Assoc [ ("action", `String "switch_account"); ("account", `String "work") ])
+        ~enabled_agent:(fun _ -> true) ~resumable:(fun a -> a = "claude") ~current_account:"default" ()
+    with
+    | Ok row -> (match G7b_py.item row "id" with `String i -> i | _ -> "")
+    | Error m -> Alcotest.fail m
+  in
+  let restart =
+    match
+      Db.create store ~source (`Assoc [ ("action", `String "restart") ]) ~enabled_agent:(fun _ -> true)
+        ~resumable:(fun a -> a = "claude") ()
+    with
+    | Ok row -> (match G7b_py.item row "id" with `String i -> i | _ -> "")
+    | Error m -> Alcotest.fail m
+  in
+  let fences = Filename.concat dir "switch-fences" in
+  Unix.mkdir fences 0o700;
+  let evidence_path id = Filename.concat fences (Digestif.SHA256.(to_hex (digest_string id)) ^ ".json") in
+  let write path text = Out_channel.with_open_bin path (fun oc -> output_string oc text) in
+  let evidence ?(name = "a1") ?(created = "7.5") id =
+    write (evidence_path id)
+      (Printf.sprintf {|{"name": "%s", "created": %s, "creation_receipt": "r-1", "fence_id": "f-1"}|} name created)
+  in
+  let recover ?(body = {|{"action": "release_fence"}|}) id =
+    let target = "/api/session-actions/" ^ id ^ "/recover-fence" in
+    let r = { G7b_action_routes.meth = "POST"; query = []; headers = [ ("Host", "h") ]; body; match_info = [ ("request_id", id) ] } in
+    G7b_body.reply_json (Front_session_actions.recover_fence t (owner_proof target) r)
+  in
+  let reply ?(status = 409) text = `Assoc [ ("status", `Int status); ("text", `String text) ] in
+  let ok = `Assoc [ ("status", `Int 200); ("body", `Assoc [ ("ok", `Bool true) ]); ("no_store", `Bool true) ] in
+  let terminal = `Assoc [ ("name", `String "a1"); ("creation_receipt", `String "r-1"); ("created", `Float 9.25) ] in
+  Alcotest.check json "a body other than an explicit release" (reply ~status:400 "Explicit fence release required")
+    (recover ~body:{|{"action": "release_fence", "x": 1}|} switch);
+  Alcotest.check json "no evidence" (reply ~status:404 "No recoverable fence evidence") (recover switch);
+  Alcotest.check json "not a switch" (reply ~status:404 "404: Not Found") (recover restart);
+  evidence ~name:"other" switch;
+  Alcotest.check json "evidence of another session" (reply "Fence evidence does not match the request") (recover switch);
+  evidence switch;
+  bound := `List [];
+  Alcotest.check json "the terminal gone" (reply "Original terminal not found; fence was not released") (recover switch);
+  bound := `List [ terminal; terminal ];
+  Alcotest.check json "two terminals" (reply "Original terminal not found; fence was not released") (recover switch);
+  bound := `List [ terminal ];
+  releases := [ `Assoc [ ("ok", `Bool false); ("reason", `String "fence_mismatch") ] ];
+  Alcotest.check json "released by another owner"
+    (reply "Fence may already be released or held by another owner; inspect before another action")
+    (recover switch);
+  releases := [ `Assoc [ ("ok", `Bool false); ("reason", `String "nope") ] ];
+  Alcotest.check json "release refused"
+    (reply ~status:503 "Fence release could not be confirmed; inspect before another action")
+    (recover switch);
+  Alcotest.(check bool) "the evidence kept" true (Sys.file_exists (evidence_path switch));
+  (* an OpenCode checkpoint: its repair is not native, so the fence is kept *)
+  let checkpoint = Filename.remove_extension (evidence_path switch) ^ ".checkpoint" in
+  write checkpoint {|{"fence_id": "f-1", "created": 9.25}|};
+  Alcotest.check json "a checkpoint to repair (not native: refused)"
+    (reply "OpenCode target checkpoint could not be repaired; fence was not released")
+    (recover switch);
+  Alcotest.check json "abandon a checkpoint (not native: refused)"
+    (reply "OpenCode target exit could not be confirmed; fence was not released")
+    (recover ~body:{|{"action": "abandon_opencode_checkpoint"}|} switch);
+  Sys.remove checkpoint;
+  (* released after the host drained its control input: the evidence deleted, the created time the terminal's *)
+  sent := [];
+  releases := [ `Assoc [ ("ok", `Bool false); ("reason", `String "control_pending") ]; `Assoc [ ("ok", `Bool true) ] ];
+  Alcotest.check json "released" ok (recover switch);
+  Alcotest.(check bool) "the evidence deleted" false (Sys.file_exists (evidence_path switch));
+  Alcotest.check json "the release names the terminal's incarnation"
+    (`Assoc
+      [
+        ("op", `String "switch_input_release"); ("name", `String "a1"); ("created", `Float 9.25);
+        ("creation_receipt", `String "r-1"); ("fence_id", `String "f-1");
+      ])
+    (List.hd !sent);
+  Alcotest.check json "released once" (reply ~status:404 "No recoverable fence evidence") (recover switch);
+  (* abandoned: the target process is gone (no such pid), the checkpoint kept as the Python keeps it *)
+  evidence switch;
+  write checkpoint {|{"fence_id": "f-1", "created": 9.25, "peer": {"process_pid": 4194303, "process_start": "1"}}|};
+  Alcotest.check json "abandoned, the target gone" ok (recover ~body:{|{"action": "abandon_opencode_checkpoint"}|} switch);
+  Alcotest.(check bool) "the checkpoint kept" true (Sys.file_exists checkpoint);
+  Alcotest.(check bool) "the evidence deleted after the abandon" false (Sys.file_exists (evidence_path switch));
+  (* this very process, with its own start time: it may still be live *)
+  evidence switch;
+  let own_start =
+    let text = In_channel.with_open_bin "/proc/self/stat" In_channel.input_all in
+    let rest = String.sub text (String.rindex text ')' + 1) (String.length text - String.rindex text ')' - 1) in
+    List.nth (List.filter (fun f -> f <> "") (String.split_on_char ' ' rest)) 19
+  in
+  write checkpoint
+    (Printf.sprintf {|{"fence_id": "f-1", "created": 9.25, "peer": {"process_pid": %d, "process_start": "%s"}}|} (Unix.getpid ()) own_start);
+  Alcotest.check json "abandon refused, the target live"
+    (reply "OpenCode target exit could not be confirmed; fence was not released")
+    (recover ~body:{|{"action": "abandon_opencode_checkpoint"}|} switch);
+  Sys.remove checkpoint;
+  Sys.remove (evidence_path switch);
+  (* an orphan: evidence named by its hash, no request *)
+  let orphan = String.make 64 'a' in
+  write (Filename.concat fences (orphan ^ ".json")) {|{"name": "zz", "created": 1, "creation_receipt": "r-1", "fence_id": "f-2"}|};
+  bound := `List [ `Assoc [ ("name", `String "zz"); ("creation_receipt", `String "r-1"); ("created", `Int 3) ] ];
+  Alcotest.check json "an orphan released" ok (recover ("sha256-" ^ orphan));
+  Db.close store
+
 let () =
   Alcotest.run "session_actions"
     [
@@ -512,4 +704,5 @@ let () =
           Alcotest.test_case "custody and reopening" `Quick custody;
         ] );
       ("tasks", [ Alcotest.test_case "run once, on doubles" `Quick tasks ]);
+      ("fences", [ Alcotest.test_case "recovery, on a scripted host" `Quick fences ]);
     ]

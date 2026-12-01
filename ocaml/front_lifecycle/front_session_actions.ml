@@ -19,8 +19,7 @@ module type PENDING = sig
   val options_revision : unit -> string
   val profiles_list : unit -> json option G7b_error.r
   val proc_start : json -> json G7b_error.r
-  val assert_target_gone : json option -> unit G7b_error.r
-  val recover_opencode_checkpoint : json option -> json -> unit G7b_error.r
+  val recover_opencode_checkpoint : json -> json -> unit G7b_error.r
   val flow_record : json -> unit G7b_error.r
 end
 
@@ -88,7 +87,6 @@ module Unwired (H : G7b_host.HOST) : PENDING = struct
   let options_revision () = refuse "AGENT_OPTIONS_REVISION"
   let profiles_list () = unwired "_profile_run"
   let proc_start _ = unwired "discover.proc_start"
-  let assert_target_gone _ = unwired "_assert_opencode_recovery_target_gone"
   let recover_opencode_checkpoint _ _ = unwired "_recover_opencode_checkpoint"
   let flow_record _ = unwired "_flow_record"
 end
@@ -255,6 +253,38 @@ let agent_mail_live listed =
 
 type proof = Owner_proof of owner | Browser_proof of browser
 
+(* [_assert_opencode_recovery_target_gone]: the checkpoint's target process is gone, or /proc shows another
+   process under its pid; every other outcome (no checkpoint, a malformed one, an unreadable /proc, the same
+   process) is the ValueError or OSError the route refuses *)
+let assert_target_gone evidence =
+  let refuse m = Error (Crash ("ValueError: " ^ m)) in
+  match evidence with
+  | None -> refuse "No verified OpenCode target"
+  | Some evidence -> (
+      guard @@ fun () ->
+      let peer = G7b_py.item evidence "peer" in
+      let pid = G7b_py.item peer "process_pid" and started = G7b_py.item peer "process_start" in
+      let digits s = s <> "" && String.for_all (fun c -> c >= '0' && c <= '9') s in
+      match (pid, started) with
+      | `Int pid, `String started when pid > 0 && digits started -> (
+          match In_channel.with_open_bin (Printf.sprintf "/proc/%d/stat" pid) In_channel.input_all with
+          | exception Sys_error _ when not (Sys.file_exists (Printf.sprintf "/proc/%d" pid)) -> Ok ()
+          | exception Sys_error m -> Error (Os_error m)
+          | text -> (
+              match String.rindex_opt text ')' with
+              | None -> refuse "Invalid OpenCode process observation"
+              | Some i ->
+                  let fields =
+                    String.sub text (i + 1) (String.length text - i - 1)
+                    |> String.split_on_char ' '
+                    |> List.concat_map (String.split_on_char '\n')
+                    |> List.filter (fun f -> f <> "")
+                  in
+                  match List.nth_opt fields 19 with
+                  | Some start when digits start && start <> started -> Ok ()
+                  | Some _ | None -> refuse "OpenCode target may still be live"))
+      | _ -> refuse "Invalid OpenCode target incarnation")
+
 (* fsutil.read_bounded(path, 4096): a longer file is None and text that is not UTF-8 a ValueError,
    which the callers refuse as they refuse an unreadable file *)
 let read_bounded path =
@@ -363,8 +393,11 @@ end)
 
   let proc_start = S.proc_start
   let profiles_list = S.profiles_list
-  let assert_target_gone = S.assert_target_gone
-  let recover_opencode_checkpoint = S.recover_opencode_checkpoint
+  let assert_target_gone = assert_target_gone
+
+  (* [_recover_opencode_checkpoint]: nothing to repair without a checkpoint *)
+  let recover_opencode_checkpoint evidence fence =
+    match evidence with None -> Ok () | Some evidence -> S.recover_opencode_checkpoint evidence fence
 
   let sleep d =
     t.sleep d;

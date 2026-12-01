@@ -12,6 +12,8 @@
  (modules test_session_actions)
  (libraries
   mesh_front_lifecycle
+  mesh_server_auth
+  digestif
   mesh_server_state
   mesh_g7b_core
   mesh_g7b_session_actions
