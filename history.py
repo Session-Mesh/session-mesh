@@ -766,15 +766,63 @@ _FEEDS = {"claude": _claude_line, "codex": _codex_line, "pi": _pi_line, "gemini"
           "copilot": _copilot_line, "agy": _agy_line}
 
 
+_account_roots = ()   # ((agent, absolute folder), ...): the config folders of the native account profiles
+
+
+def set_account_roots(roots):
+    """Index the Claude and Codex conversations kept in the account profiles' folders too (``roots``:
+    (agent, folder) pairs; others and relative folders are ignored). True when the set changed, so that the
+    next scan picks the folders up."""
+    global _account_roots
+    wanted = tuple(sorted({(a, str(r)) for a, r in roots
+                           if a in ("claude", "codex") and isinstance(r, str) and os.path.isabs(r)}))
+    changed = wanted != _account_roots
+    _account_roots = wanted
+    return changed
+
+
+def _account_globs(agent, root):
+    return (f"{root}/projects/*/*.jsonl" if agent == "claude"
+            else f"{root}/sessions/*/*/*/rollout-*.jsonl")
+
+
+def account_detail(agent, sid, root):
+    """What the transcript of conversation ``sid`` in the folder ``root`` (an account's config folder) says,
+    read from the file itself and not from the index: {"cwd", "path"}, or None when the folder holds no such
+    transcript or its content does not name that conversation. The index is not touched."""
+    if agent not in ("claude", "codex") or not isinstance(root, str) or not os.path.isabs(root):
+        return None
+    name = f"{sid}.jsonl" if agent == "claude" else f"rollout-*-{sid}.jsonl"
+    pattern = (f"{glob.escape(root)}/projects/*/{glob.escape(name)}" if agent == "claude"
+               else f"{glob.escape(root)}/sessions/*/*/*/rollout-*-{glob.escape(sid)}.jsonl")
+    for path in sorted(glob.glob(pattern)):
+        if not os.path.isfile(path):
+            continue
+        entry = _parse(path, agent, None)
+        found = entry and entry["s"]
+        if found and found.get("id") == sid and isinstance(found.get("cwd"), str):
+            return {"cwd": found["cwd"], "path": path}
+    return None
+
+
+def account_holders(agent, sid):
+    """The configured account folders (by their (agent, folder) pair) holding an indexed transcript of the
+    conversation."""
+    paths = holders((agent, sid))
+    return sorted({root for a, root in _account_roots if a == agent
+                   for path in paths if path.startswith(root.rstrip("/") + "/")})
+
+
 def _sources():
     out = [(p, "claude") for p in glob.glob(f"{CLAUDE}/projects/*/*.jsonl")]
     out += [(p, "codex") for p in glob.glob(f"{CODEX}/sessions/*/*/*/rollout-*.jsonl")]
+    out += [(p, a) for a, root in _account_roots for p in glob.glob(_account_globs(a, glob.escape(root)))]
     out += [(str(p), "pi") for p in _pi_root().glob("*/*.jsonl")]
     out += [(str(p), "gemini") for root in _gemini_roots() for p in root.glob("*/chats/session-*.jsonl")]
     out += [(str(p), "copilot") for p in _copilot_root().glob("*/events.jsonl")]
     out += [(str(p), "agy") for base in _agy_roots() for p in base.glob("brain/*/.system_generated/logs/transcript.jsonl")]
     out += [(str(p), "vibe") for p in _vibe_root().glob("*/meta.json")]
-    return out
+    return list(dict.fromkeys(out))
 
 
 def _stat(path, agent):
@@ -1312,7 +1360,8 @@ def delete(agent, sid):
 
 
 def _search_roots():
-    return [str(d) for d in (CLAUDE / "projects", CODEX / "sessions", _pi_root(), *_gemini_roots(), _copilot_root(),
+    accounts = (Path(root) / ("projects" if a == "claude" else "sessions") for a, root in _account_roots)
+    return [str(d) for d in (CLAUDE / "projects", CODEX / "sessions", *accounts, _pi_root(), *_gemini_roots(), _copilot_root(),
                              *(b / "brain" for b in _agy_roots()), _vibe_root()) if d.is_dir()]
 
 

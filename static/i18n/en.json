@@ -492,6 +492,8 @@
   "history.card.pinGuessed": "This pin was derived from the newest conversation in the folder since the agent started, not reported by the agent: check it is the right one before resuming.",
   "history.card.recap": "Recap",
   "history.card.resumeHere": "Resume here",
+  "history.card.account": "Account",
+  "history.card.accountDefault": "Default account",
   "history.card.resumeInColumn": "Resume in a column",
   "history.card.runningIn": "This conversation is running right now in {host}.",
   "history.card.runningInMesh": "This conversation is running right now in the mesh.",

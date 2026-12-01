@@ -492,6 +492,8 @@
   "history.card.pinGuessed": "Cette épingle vient de la conversation la plus récente du dossier depuis le démarrage de l'agent, non déclarée par l'agent : vérifiez que c'est la bonne avant de la reprendre.",
   "history.card.recap": "Récap",
   "history.card.resumeHere": "Reprendre ici",
+  "history.card.account": "Compte",
+  "history.card.accountDefault": "Compte par défaut",
   "history.card.resumeInColumn": "Reprendre dans une colonne",
   "history.card.runningIn": "Cette conversation tourne en ce moment dans {host}.",
   "history.card.runningInMesh": "Cette conversation tourne en ce moment dans le mesh.",

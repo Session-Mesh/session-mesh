@@ -3,6 +3,7 @@
 
 """history.py and the /api/history routes, on transcripts written into a temporary home."""
 
+import asyncio
 import json
 import shlex
 import shutil
@@ -415,25 +416,98 @@ def account_resume_env(hist, monkeypatch):
     return started, config, contexts
 
 
-async def test_resume_with_an_account_needs_the_transcript_in_its_folder(
-        hist, account_resume_env, client, auth_cookie):
+def _account_transcript(config, agent, sid, cwd):
+    if agent == "claude":
+        folder = config / "projects" / "-alias"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{sid}.jsonl"
+        lines = _claude_lines(sid, cwd)
+    else:
+        folder = config / "sessions" / "2026" / "10" / "01"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"rollout-2026-10-01T10-00-00-{sid}.jsonl"
+        lines = [{"type": "session_meta", "timestamp": "2026-10-01T10:00:00Z",
+                  "payload": {"id": sid, "cwd": cwd, "cli_version": "0.1", "source": "cli"}}]
+    path.write_text("".join(json.dumps(x) + "\n" for x in lines))
+    return path
+
+
+@pytest.mark.parametrize("agent,sid", [("claude", SID), ("codex", CODEX_SID)])
+async def test_resume_with_an_account_finds_a_conversation_only_that_account_holds(
+        hist, account_resume_env, client, auth_cookie, agent, sid, tmp_path):
     started, config, _ = account_resume_env
-    hist.claude(cwd=str(hist.root))
+    work = tmp_path / "project"
+    work.mkdir()
+    # the default account's index knows nothing of the conversation
     history.refresh()
-    resp = await client.post("/api/history/resume", json={"agent": "claude", "id": SID, "account": "work"},
+    resp = await client.post("/api/history/resume", json={"agent": agent, "id": sid, "account": "work"},
                              headers=auth_cookie)
     assert resp.status == 409
     assert started == []
-    project = config / "projects" / "-home-x"
-    project.mkdir(parents=True)
-    (project / f"{SID}.jsonl").write_text("{}\n")
-    resp = await client.post("/api/history/resume", json={"agent": "claude", "id": SID, "account": "work"},
+    _account_transcript(config, agent, sid, str(work))
+    resp = await client.post("/api/history/resume", json={"agent": agent, "id": sid, "account": "work"},
                              headers=auth_cookie)
     assert resp.status == 200, await resp.text()
     assert (await resp.json()) == {"id": "mesh-account"}
     assert len(started) == 1
+    assert started[0]["cwd"] == str(work)   # from the transcript of the account's folder
     assert started[0]["account"] == "work" and started[0]["account_revision"] == "c" * 64
-    assert shlex.split(started[0]["command"])[:3] == ["claude", "--resume", SID]
+    assert shlex.split(started[0]["command"])[:2] == (["claude", "--resume"] if agent == "claude" else ["codex", "resume"])
+
+
+async def test_account_folders_are_indexed_and_offered_as_a_choice(hist, monkeypatch, tmp_path):
+    config = tmp_path / "profile-work" / "claude"
+    work = tmp_path / "project"
+    work.mkdir()
+    hist.claude(cwd=str(work))                              # also in the default account
+    _account_transcript(config, "claude", SID, str(work))
+    other = "11111111-2222-3333-4444-555555555555"
+    _account_transcript(config, "claude", other, str(work))  # only in the account
+    assert history.set_account_roots([("claude", str(config)), ("claude", "relative"), ("gemini", str(config))])
+    assert not history.set_account_roots([("claude", str(config))])
+    history.refresh()
+    assert history.detail("claude", other)["cwd"] == str(work)
+    assert len(history.holders(("claude", SID))) == 2
+    assert history.account_holders("claude", SID) == [str(config)]
+    assert history.account_holders("claude", other) == [str(config)]
+    history.set_account_roots([])
+    history.refresh()
+    assert history.detail("claude", other) is None
+    assert len(history.holders(("claude", SID))) == 1
+
+
+async def test_history_detail_lists_the_accounts_holding_a_conversation(
+        hist, monkeypatch, client, auth_cookie, tmp_path):
+    config = tmp_path / "profile-work" / "claude"
+    work = tmp_path / "project"
+    work.mkdir()
+    hist.claude(cwd=str(work))
+    _account_transcript(config, "claude", SID, str(work))
+    only = "11111111-2222-3333-4444-555555555555"
+    _account_transcript(config, "claude", only, str(work))
+
+    async def declared():
+        return server._ACCOUNTS["accounts"]
+
+    monkeypatch.setattr(fsutil, "conversation_request", lambda *args, **kwargs: {})
+    monkeypatch.setattr(server, "_native_profile_mode", lambda: True)
+    monkeypatch.setattr(server, "declared_accounts", declared)
+    monkeypatch.setitem(server._ACCOUNTS, "accounts", [{"id": "work", "label": "Work",
+                                                         "claude_config_dir": str(config)}])
+    for sid, in_default in ((SID, True), (only, False)):
+        await asyncio.sleep(0)
+        for _ in range(50):   # the scan that follows the first request indexes the account folder
+            resp = await client.get(f"/api/history/claude/{sid}", headers=auth_cookie)
+            if resp.status == 200:
+                break
+            await asyncio.sleep(0.1)
+        assert resp.status == 200, await resp.text()
+        body = await resp.json()
+        assert body["accounts"] == [{"id": "work", "label": "Work"}]
+        assert body["in_default_account"] is in_default
+    monkeypatch.setattr(server, "_native_profile_mode", lambda: False)
+    resp = await client.get(f"/api/history/claude/{SID}", headers=auth_cookie)
+    assert "accounts" not in await resp.json()
 
 
 async def test_resume_with_an_account_is_refused_without_native_profiles(
@@ -474,7 +548,7 @@ async def test_resume_with_an_unknown_account_or_agent_starts_nothing(
     assert resp.status == 400
     resp = await client.post("/api/history/resume", json={"agent": "gemini", "id": SID, "account": "work"},
                              headers=auth_cookie)
-    assert resp.status == 404   # no such conversation in the index; nothing started
+    assert resp.status == 400   # an account does not apply to this agent; nothing started
     assert started == []
 
 
