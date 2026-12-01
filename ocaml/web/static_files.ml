@@ -492,7 +492,8 @@ let file_response ~fs request ~csp path =
                       | Some (start, count) -> (206, start, count)
                     in
                     let fields =
-                      [ ("Content-Type", content_type path) ]
+                      (if List.mem_assoc "Content-Type" csp then []
+                       else [ ("Content-Type", content_type path) ])
                       @ (match encoding with
                         | Some e ->
                             [
@@ -669,3 +670,10 @@ let serve ~fs ~root request ~path =
         match lenient_realpath dir (pathlib_segments name) with
         | resolved when not (inside resolved) -> text_refusal request ~csp 404
         | resolved -> file_response ~fs request ~csp resolved)
+
+let serve_file ~fs ?content_type ?cache_control request path =
+  let fields =
+    (match content_type with Some t -> [ ("Content-Type", t) ] | None -> [])
+    @ match cache_control with Some c -> [ ("Cache-Control", c) ] | None -> []
+  in
+  file_response ~fs request ~csp:fields path

@@ -88,3 +88,17 @@ val descriptor_response :
     descriptor holds, [fields] ([Content-Type] included) on every answer, no
     compressed sibling. {b post} the descriptor is closed once the answer is
     written (or at once when the action is not a stream). *)
+val serve_file :
+  fs:_ Eio.Path.t ->
+  ?content_type:string ->
+  ?cache_control:string ->
+  Http.Request.t ->
+  string ->
+  Ws_http.response_action
+(** [web.FileResponse(path, headers=...)] of one file the server names (not a
+    request path: no [/static] policy, no containment check), with the same
+    conditional requests, ranges and compressed siblings as {!serve}. The
+    [Content-Type] and [Cache-Control] given are written on every answer (304,
+    412, 416 and the empty 403 and 404 included), as aiohttp keeps the
+    constructor's headers; a given [Content-Type] replaces the guessed one.
+    {b pre} [path] is absolute. *)

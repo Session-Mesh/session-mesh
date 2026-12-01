@@ -31,6 +31,8 @@
   py_request
   g4_routes
   g7a_routes
+  client_version
+  g8_routes
   front_terminal
   reverse_proxy)
  (foreign_stubs
@@ -64,6 +66,7 @@
   uri
   mesh_agent_mail
   yojson
+  digestif
   cohttp-eio
   http
   eio

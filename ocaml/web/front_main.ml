@@ -167,6 +167,7 @@ let run ~native_events () =
                  | Host_request.Refused_not_text ->
                      failwith "a PTY host refusal that is not text"))
         @ native_g4_g7a ~net ~clock ~mgr ~install_dir config
+        @ G8_routes.routes ~fs static
       in
       let auth =
         match Front_auth.create ~net ~clock ~static ~native config with

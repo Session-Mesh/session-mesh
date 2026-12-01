@@ -42,6 +42,22 @@ let g2 =
 let g6 =
   G6_routes.routes { G6_routes.home = unused; blocking = (fun f -> f ()) }
 
+(* A static directory for the G8 routes: [files] written under a new temporary
+   directory. *)
+let static_dir files =
+  let dir = Filename.temp_dir "g8-static-" "" in
+  List.iter
+    (fun (name, text) ->
+      let path = Filename.concat dir name in
+      let parent = Filename.dirname path in
+      if not (Sys.file_exists parent) then Sys.mkdir parent 0o700;
+      Out_channel.with_open_bin path (fun oc -> output_string oc text))
+    files;
+  dir
+
+let root_of dir =
+  match Static_policy.root dir with Ok r -> r | Error e -> Alcotest.fail e
+
 (* The G3 and G5 handlers, built on values none of these tests calls. *)
 let with_natives f =
   Eio_main.run @@ fun env ->
@@ -77,7 +93,10 @@ let with_natives f =
   in
   Fun.protect
     ~finally:(fun () -> try Unix.rmdir conf with Unix.Unix_error _ -> ())
-    (fun () -> f (g1 @ g2 @ g6 @ G3_routes.routes g3 @ G5_accounts_front.routes g5))
+    (fun () ->
+      f
+        (g1 @ g2 @ g6 @ G3_routes.routes g3 @ G5_accounts_front.routes g5
+        @ G8_routes.routes ~fs:(Eio.Stdenv.fs env) (root_of (static_dir []))))
 
 (* The cutover list of group G1. GET /api/portfolio/diff/{selector} is not in
    it: its selectors are signed with server.py's per-process key. *)
@@ -158,7 +177,28 @@ let cutover_g2 =
 
 (* Group G6: the documents list. *)
 let cutover_g6 = [ "GET /api/docs" ]
-let cutover = cutover_g1 @ cutover_g2 @ cutover_g6 @ cutover_g3_g5
+(* Group G8: the interface page and the app files. *)
+let cutover_g8 =
+  [
+    "GET /";
+    "GET /sw.js";
+    "GET /manifest.webmanifest";
+    "GET /favicon.svg";
+  ]
+
+(* The six /api/transcribe routes stay forwarded: the dictation worker is a
+   child of server.py. *)
+let dictation =
+  [
+    "GET /api/transcribe/config";
+    "POST /api/transcribe";
+    "GET /api/transcribe/request/{request_id}";
+    "GET /api/transcribe/{job_id}";
+    "POST /api/transcribe/{job_id}/cancel";
+    "POST /api/transcribe/{job_id}/settle";
+  ]
+
+let cutover = cutover_g1 @ cutover_g2 @ cutover_g6 @ cutover_g3_g5 @ cutover_g8
 
 (* Kept forwarded on purpose: the board writes and the open requests publish to
    server.py's signal registry and open queue; the History routes use its
@@ -179,7 +219,7 @@ let kept_forwarded =
     "POST /api/history/resume";
     "GET /api/history/{agent}/{sid}";
     "DELETE /api/history/{agent}/{sid}";
-  ] @ forwarded_g3_g5
+  ] @ forwarded_g3_g5 @ dictation
 
 let own =
   [
