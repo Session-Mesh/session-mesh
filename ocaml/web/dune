@@ -49,6 +49,9 @@
   mail_wake
   mail_routes
   push_owner
+  push_https
+  push_watcher
+  push_keystroke
   push_routes
   open_routes
   wall_clock
@@ -90,6 +93,12 @@
   mesh_claude_wake
   mesh_py_json
   mesh_webpush
+  mesh_server_state
+  tls-eio
+  tls
+  ca-certs
+  domain-name
+  mirage-crypto-rng.unix
   base64
   uucp
   uunf

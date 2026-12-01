@@ -778,7 +778,13 @@ Three more owners of `server.py`'s in-process state, for the step where the fron
   the mailbox or hold a stream. Not here yet: the Claude socket poster (`claudewake.Poster`) and the Codex `queue`
   wake; a terminal's lease release does not call the trigger.
 - `Push_owner`: `vapid.pem`, `push.json` under one lock, the answer tokens (`ACTIONS`). `Push_routes` answers the
-  five `/api/push/*` routes. The notifier loop needs the listing producer; the HTTPS client is the hub's stub.
+  five `/api/push/*` routes; `/api/push/act` checks a redeemed token against the listing and types the choice
+  (`Push_keystroke`, `type_into`). `Push_watcher` is the notifier loop (`push_watcher`, `deliveries`: every 5 s,
+  the listing's changes to every device, the answer buttons issued to the detailed ones) on a listing given to it,
+  and `Push_https` its HTTPS client (`tls-eio`, the system's trust anchors through `ca-certs`, `SSL_CERT_FILE`
+  honoured as OpenSSL does, no redirect followed, 15 s). Until the listing producer is on the hub only the test
+  server runs the notifier, on a copy of `server.py`'s listing; `tests/web-front-push-watcher-differential.test.ts`
+  compares what both deliver to a local push service, in a private network namespace.
 - `Open_queue`: `opens.OPENS` and its incarnation tables, on the hub's owner (`Front_state.Open_record`,
   `Open_discard`, `Open_snapshot`). `Open_routes` answers the board open and refresh and the demo open agent routes.
   `POST /api/open`, `POST /api/stat` and `POST /api/demo-scene/@self/open-named` need the viewer policy and the demo
@@ -1018,7 +1024,7 @@ comparing them.
 Not ported: the codex rollout matching (`_CodexView`, neighbours, open rollouts), the Pi, OpenCode, Gemini, Agy,
 Copilot and Vibe `*_info` readers (files and SQLite), the transcript tail and parse caches, the rollout meta file,
 `describe` and `external_sessions`, the listing itself (`_listing`, `_list_sessions`), `api_event`'s PTY-host effects,
-the push watcher's loop, and the routes.
+and the routes. The push watcher's loop is `web/push_watcher.ml` (see "Front owners").
 
 ## Dependencies and pins
 
@@ -1030,6 +1036,9 @@ The dependencies are declared in `dune-project`; `session_mesh.opam` is generate
   `cohttp-lwt-unix` (with `cohttp`, `cohttp-lwt`, `lwt`, `uri`) and, for demo scenes, `uutf` and
   `uucp`.
 - **`webpush/`:** `mirage-crypto` and `mirage-crypto-ec` (AES-GCM, P-256 ECDH and ECDSA), `digestif` (HMAC), `base64`.
+- **`mesh-web` (`web/`):** `cohttp-eio`; for the push notifier's HTTPS client `tls-eio`, `tls`, `ca-certs`,
+  `domain-name` and `mirage-crypto-rng`. Test dependencies in `dune-project` like `cohttp-eio`, while nothing
+  starts `mesh-web` by default; the library is built only where they are installed.
 - **`project_reads` and `work_api`:** `eio` and `eio_main`, `digestif` (source digests and diff-selector MACs), `base64`, `ptime` (the `observed_at` of an issue page).
 - **Libraries checked by the tests:** `base64` (demo artifacts).
 - **Tests only:** `alcotest`, `qcheck-core`, `quint-connect` 0.3.0 or later (the opam package that installs the `ocaml-quint-connect` library).
