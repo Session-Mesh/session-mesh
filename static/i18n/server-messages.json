@@ -364,6 +364,18 @@
     "key": "server.accountProfileResumeUnknown"
   },
   {
+    "pattern": "^An account applies to Claude, Codex and Pi conversations only$",
+    "key": "server.accountResumeAgentUnsupported"
+  },
+  {
+    "pattern": "^Account profiles are not enabled; resume refused$",
+    "key": "server.accountResumeProfilesDisabled"
+  },
+  {
+    "pattern": "^The conversation is not in this account's folder; resume refused$",
+    "key": "server.accountResumeNotInFolder"
+  },
+  {
     "pattern": "^Account profile context changed; restart refused$",
     "key": "server.accountProfileRestartChanged"
   },
