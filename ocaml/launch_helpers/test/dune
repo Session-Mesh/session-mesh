@@ -1,0 +1,13 @@
+; The launch helpers: unit tests on an in-memory system (test_launch_helpers),
+; and the probe tests/launch-helpers-differential.test.ts runs beside server.py
+; on the same worlds (lh_probe).
+
+(test
+ (name test_launch_helpers)
+ (modules test_launch_helpers mem_sys)
+ (libraries mesh_launch_helpers mesh_launch alcotest yojson unix))
+
+(executable
+ (name lh_probe)
+ (modules lh_probe)
+ (libraries mesh_launch_helpers mesh_launch yojson unix))
