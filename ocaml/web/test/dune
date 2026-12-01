@@ -64,3 +64,12 @@
  (modules front_files_probe)
  (optional)
  (libraries mesh_web_front))
+
+; Test server: mesh-web with the four /api/config writes native on the
+; configuration owner (native probe MESH_FRONT_CONFIG_WEB).
+
+(executable
+ (name front_config_web)
+ (modules front_config_web)
+ (optional)
+ (libraries mesh_web_front))
