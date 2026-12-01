@@ -77,10 +77,11 @@
       ([plain_folder] refuses them, [python_repr] escapes them), as Python 3.12
       sees them.
 
-    {b Not ported}: the operator name ([_runner_text], [read_runner_settings],
-    [write_runner_settings]). It needs Unicode NFC normalisation, which no
-    dependency of this project provides (uunf is not one), and Python's 15.0
-    tables. The web server keeps the Python functions until that is ported.
+    The operator name ([_runner_text]) is normalised with uunf (NFC), whose
+    Unicode version may be later than 15.0: a character assigned since is
+    hidden either way, so it is refused on both sides; a composition that a
+    later version adds between two characters of 15.0 or earlier is not
+    clamped (none is known).
 
     The caller serialises the writes, as in Python. Nothing here reads the
     process environment or the home directory by itself: both are passed. *)
@@ -118,6 +119,8 @@ type invalid =
   | Runner_not_object of string
   | Runner_would_exceed
   | Folders_expected
+  | Runner_text of string
+  | Unknown_runner_setting
   | Options_not_v1
   | Options_not_a_map
   | Options_unknown_preset of string  (** The key, as given. *)
@@ -288,6 +291,20 @@ val add_recent_folders :
   string -> string list -> newest:bool -> (string list, error) result
 (** Never repairs: a file that cannot be read whole, or of another version, is
     an error and is left as it is. *)
+
+val read_runner_settings : string -> Launch_json.t
+(** [read_runner_settings]: [{"operator_name", "recent_folders"}], each its
+    stored value when valid, else its default; a missing, unreadable or broken
+    file, of any version, gives the defaults. *)
+
+val write_runner_settings :
+  string -> Launch_json.t -> (Launch_json.t, error) result
+(** [write_runner_settings]: the owner's changes (a non-empty object of
+    [operator_name] only: NFC, trimmed, at most 40 code points, no hidden or
+    invisible character, at most 3 combining marks in a row) merged over the
+    stored object, every other key kept, written atomically ([0600]); a file
+    that cannot be read is replaced, one of another version refused
+    ({!Other_runner_version}). {pre}The caller serialises the writes. *)
 
 (** {1 Agent launch options} *)
 

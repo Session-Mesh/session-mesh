@@ -41,7 +41,7 @@ let native_g4_g7a ~net ~clock ~mgr ~install_dir (config : Front_env.t) =
               Mesh_server_auth.Origin.Trust_forwarded_host
             else Mesh_server_auth.Origin.Keep_host_proxies_only))
 
-let run ~native_events () =
+let run ~native_events ?(native_config = false) () =
   let static =
     match Sys.argv with
     | [| _; dir |] -> (
@@ -116,6 +116,34 @@ let run ~native_events () =
             prerr_endline ("mesh-web: " ^ message);
             exit 2
       in
+      let g3 =
+        match
+          G3_wiring.create ~fs ~clock ~mgr ~getenv:Sys.getenv_opt ~install_dir
+            ~static_dir:(Static_policy.root_path static)
+            ~conf_dir:config.conf_dir
+        with
+        | Ok g3 -> g3
+        | Error message ->
+            prerr_endline ("mesh-web: " ^ message);
+            exit 2
+      in
+      let proxy_trust =
+        if config.trust_proxy then Mesh_server_auth.Origin.Trust_forwarded_host
+        else Mesh_server_auth.Origin.Keep_host_proxies_only
+      in
+      let configuration =
+        if not native_config then None
+        else
+          match
+            Config_routes.of_environment ~sw ~conf_dir:config.conf_dir
+              ~getenv:Sys.getenv_opt ~proxy_trust
+              ~deny:(fun () -> G3_routes.with_policy g3 View_policy.deny_list)
+          with
+          | Ok c -> Some c
+          | Error message ->
+              prerr_endline ("mesh-web: " ^ message);
+              exit 2
+      in
       let native =
         state
         @ G1_routes.routes
@@ -123,17 +151,7 @@ let run ~native_events () =
                ~install_dir ~pty_socket:config.pty_socket)
         @ G2_routes.routes g2
         @ G6_routes.routes (G6_routes.real_backends ~getenv:Sys.getenv_opt)
-        @ G3_routes.routes
-            (match
-               G3_wiring.create ~fs ~clock ~mgr ~getenv:Sys.getenv_opt
-                 ~install_dir
-                 ~static_dir:(Static_policy.root_path static)
-                 ~conf_dir:config.conf_dir
-             with
-            | Ok g3 -> g3
-            | Error message ->
-                prerr_endline ("mesh-web: " ^ message);
-                exit 2)
+        @ G3_routes.routes g3
         @ Files_routes.routes
             (match Mesh_paths.cache_dir Sys.getenv_opt with
             | Ok cache_dir ->
@@ -155,10 +173,7 @@ let run ~native_events () =
                }
              in
              G5_accounts_front.create ~mgr ~clock ~conf_dir:config.conf_dir
-               ~proxy_trust:
-                 (if config.trust_proxy then
-                    Mesh_server_auth.Origin.Trust_forwarded_host
-                  else Mesh_server_auth.Origin.Keep_host_proxies_only)
+               ~proxy_trust
                ~helper:(fun () ->
                  match
                    Mesh_work_api.helper_command installation "mesh-profile"
@@ -176,6 +191,7 @@ let run ~native_events () =
                      failwith "a PTY host refusal that is not text"))
         @ native_g4_g7a ~net ~clock ~mgr ~install_dir config
         @ G8_routes.routes ~fs static
+        @ match configuration with Some c -> Config_routes.routes c | None -> []
       in
       let auth =
         match Front_auth.create ~net ~clock ~static ~native config with
@@ -209,8 +225,9 @@ let run ~native_events () =
             | Front_auth.Forward_then_revoke_sockets ->
                 (* api_logout_all closes server.py's sockets; these are ours *)
                 forward connection request body pass ~on_status:(fun status ->
-                    if status >= 200 && status < 300 then
-                      Front_terminal.revoke_all terminals Term_session.Logout)
+                    if status >= 200 && status < 300 then (
+                      Front_terminal.revoke_all terminals Term_session.Logout;
+                      Option.iter Config_routes.clear_elevations configuration))
             | Front_auth.Terminal owner ->
                 Front_terminal.handle terminals ~sw connection request owner
             | Front_auth.Static path ->

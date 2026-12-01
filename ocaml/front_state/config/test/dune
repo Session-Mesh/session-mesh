@@ -1,0 +1,3 @@
+(test
+ (name front_config_test)
+ (libraries mesh_front_config mesh_g5_routes mesh_launch alcotest eio eio_main))

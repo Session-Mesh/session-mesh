@@ -1,0 +1,11 @@
+; The front's configuration owner (Front_config): the elevation window, the
+; launch settings and agent options server.py keeps in memory, and the write
+; lock of their files, held by one owner fiber as the state hub's other
+; owners (ocaml/README.md, "Library: front_config").
+
+(library
+ (name mesh_front_config)
+ (wrapped false)
+ (flags
+  (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
+ (libraries mesh_g5_routes mesh_launch yojson eio))

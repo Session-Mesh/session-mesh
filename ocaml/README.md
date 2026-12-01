@@ -759,6 +759,34 @@ accounts cache they read and change are `server.py`'s memory. The busy counter a
 are the front's own. `tests/web-front-g5-differential.test.ts` compares the answers and the
 helper's arguments, environment and input with `server.py`'s.
 
+## Library: front_config (configuration owner) and the front's file routes
+
+`front_state/config/` (`mesh_front_config`) is the configuration state `server.py` keeps in memory: the elevation
+window (`ELEVATIONS`, `ELEVATION_FAILURES`), the launch settings in force and their revision, the owner's stored
+agent options (or the error that makes every launch refuse), and `LAUNCH_WRITE_LOCK`. As in `front_state`, one owner
+fiber holds the values and answers a closed GADT of requests (`Front_config.request`); the owner does no I/O. The
+files are written by `launch_settings` in a system thread under `with_write_lock`, and the new values are applied
+before the lock is released; the lock stays usable after a failed write, and a write is not cancelled between the
+file and the owner.
+
+`web/config_routes.ml` answers `POST /api/config/elevate`, `/elevate/revoke`, `/launch` (and its runner settings
+form), `/launch-options`, `GET /api/dirs` and `POST /api/dirs/recent` on that owner. `mesh-web` does not bind them:
+`server.py` keeps its own copy of the launch settings and agent options, which every launch reads (`/api/new`, the
+session actions, restore), and writes the runner settings file after `/api/new` under its own process-local lock, so
+a write answered by the front would not reach it. They move together with the launch routes; `GET /api/config`
+(the configuration report) is not ported yet. The test server `web/test/front_config_web.exe` binds the six routes,
+and `tests/web-front-config-differential.test.ts` compares a sequence of requests with `server.py`, with the files
+written after each. `front_state/config/test` checks the elevation window's time bounds on an injected clock.
+`launch_settings` gains `read_runner_settings` and `write_runner_settings` (the operator name, NFC with uunf).
+
+`web/files_routes.ml` answers `POST /api/upload` and `POST /api/external-open`, which hold no state of `server.py`:
+`mesh-web` binds them. `Upload_store` keeps `_store_upload`'s day directories, exclusive numbered names and cleanup
+without following links (`mesh_web_upload.c` opens a directory with `O_NOFOLLOW`); `External_url` follows
+`urllib.parse.urlsplit` of Python 3.12. `Py_unicode` gives Python 3.12's `\w` and the NFKC check of a network
+location from `uucp` and `uunf`, clamped to Unicode 15.0; `tests/web-front-files-differential.test.ts` compares both
+routes with `server.py` (the uploads tree and the opener's arguments included) and both tables with Python 3.12 over
+every code point. Python removed at: final cutover.
+
 ## Libraries: webpush, session_state and discover (G7a)
 
 Three libraries (`webpush/`, `session_state/`, `discover/`, plus `py_json/`, Python's `json.dumps`) port the pure cores
