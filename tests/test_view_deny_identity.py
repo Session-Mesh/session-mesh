@@ -69,7 +69,8 @@ CREDENTIAL_FILES = (
     ".aws/credentials", ".netrc",
     # agent and cloud logins, package registry tokens
     ".claude/.credentials.json", ".claude.json", ".codex/auth.json", ".gemini/oauth_creds.json",
-    ".pi/agent/auth.json", ".config/gcloud/credentials.db",
+    ".pi/agent/auth.json", ".vibe/.env", ".copilot/config.json", ".gemini/mcp-oauth-tokens.json",
+    ".local/share/opencode/auth.json", ".config/gcloud/credentials.db",
     ".config/gcloud/legacy_credentials/me/adc.json", ".azure/msal_token_cache.json", ".npmrc",
     ".yarnrc.yml", ".pypirc", ".cargo/credentials.toml", ".cargo/credentials", ".gem/credentials",
     ".config/git/credentials", ".config/glab-cli/config.yml", ".config/hub", ".config/rclone/rclone.conf",

@@ -279,6 +279,34 @@ def test_v1_file_migrates_without_message_loss(mailbox):
     assert migrated["wakes"][0]["through_seq"] == 1
 
 
+def test_migration_keeps_a_backup_of_the_old_file(mailbox):
+    mailbox.parent.mkdir(parents=True)
+    old = json.dumps({"version": 3, "next_seq": 2, "messages": [], "wakes": [],
+                      "consent_requests": [], "always_policies": []})
+    mailbox.write_text(old, encoding="utf-8")
+    alpha = identity("alpha", 1.0)
+    agentmail.send(alpha, identity("beta", 2.0), "task", "x", [alpha, identity("beta", 2.0)], now=3.0)
+
+    backup = mailbox.with_name(mailbox.name + ".v3.bak")
+    assert backup.read_text(encoding="utf-8") == old
+    assert backup.stat().st_mode & 0o777 == 0o600
+    assert json.loads(mailbox.read_text(encoding="utf-8"))["version"] == 4
+
+
+def test_a_newer_file_is_refused_and_left_in_place(mailbox):
+    mailbox.parent.mkdir(parents=True)
+    newer = json.dumps({"version": 5, "future": [1, 2, 3]})
+    mailbox.write_text(newer, encoding="utf-8")
+    alpha = identity("alpha", 1.0)
+
+    with pytest.raises(agentmail.MailStorageError):
+        agentmail.claim_wake(alpha, [alpha])
+    with pytest.raises(agentmail.MailStorageError):
+        agentmail.send(alpha, identity("beta", 2.0), "task", "x", [alpha, identity("beta", 2.0)], now=3.0)
+    assert mailbox.read_text(encoding="utf-8") == newer
+    assert not any(".corrupt" in path.name or ".bak" in path.name for path in mailbox.parent.iterdir())
+
+
 def test_corrupt_v2_wake_is_quarantined_fail_closed(mailbox):
     mailbox.parent.mkdir(parents=True)
     mailbox.write_text(json.dumps({"version": 2, "next_seq": 1, "messages": [],

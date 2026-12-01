@@ -15,6 +15,7 @@ import fcntl
 import hashlib
 import json
 import math
+import os
 import re
 import secrets
 import threading
@@ -193,6 +194,31 @@ def _corrupt():
     return _empty_state()
 
 
+_CURRENT_VERSION = 4
+
+
+def _backup_before_migration(contents, version):
+    """Keep the file as it was before its first migration, as ``<file>.v<N>.bak`` (0600).
+
+    An existing backup is kept: it holds the oldest copy. A failure refuses the migration."""
+    backup = FILE.with_name(f"{FILE.name}.v{version}.bak")
+    try:
+        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return
+    except OSError as exc:
+        raise MailStorageError("Could not back up agent messages before migration") from exc
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(contents)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError as exc:
+        with contextlib.suppress(OSError):
+            backup.unlink()
+        raise MailStorageError("Could not back up agent messages before migration") from exc
+
+
 def _migrate_v1(raw):
     """Preserve the original messages and assign each a sequence number."""
     if not isinstance(raw, dict) or set(raw) != {"version", "messages"} \
@@ -293,8 +319,14 @@ def _load(*, recovery_ids=None, expected_digest=None):
         return _empty_state()
     except (OSError, ValueError):
         return invalid()
+    version = raw.get("version") if isinstance(raw, dict) else None
+    if type(version) is int and version > _CURRENT_VERSION:
+        # Written by a newer Mesh: never read it as corrupt, never move it aside or overwrite it.
+        raise MailStorageError("Agent messages were written by a newer version, refusing to change them")
     if recovery_ids is not None and (not isinstance(raw, dict) or raw.get("version") not in (2, 3)):
         raise MailStorageError("Legacy recovery refused: mailbox is not legacy")
+    if type(version) is int and version in (1, 2, 3):
+        _backup_before_migration(contents, version)
     if isinstance(raw, dict) and raw.get("version") == 1:
         migrated = _migrate_v1(raw)
         if migrated is None:

@@ -231,13 +231,15 @@ def codex_args(args=()):
     Replace recorded raw-output settings, including Mesh's former forced-true
     default, with ordinary rich rendering. This avoids relying on the ordering
     of repeated CLI configuration values. The rebuilt process alone receives
-    the override; users can still enable /raw interactively.
+    the override; users can still enable /raw interactively. A recorded
+    hook-trust bypass is dropped: Mesh never adds it, so Codex's own
+    hook-trust prompt applies.
     """
     args = agentmcp.without_codex_config(args, [agentmcp.RAW_OUTPUT_KEY])
     if CODEX_INLINE not in args:
         args.append(CODEX_INLINE)
     return [*[arg for arg in args if arg != CODEX_HOOK_TRUST_BYPASS],
-            "-c", CODEX_STANDARD_OUTPUT, CODEX_HOOK_TRUST_BYPASS]
+            "-c", CODEX_STANDARD_OUTPUT]
 
 
 # Public for the small number of command builders and their tests.  The value

@@ -139,8 +139,8 @@ describe('Codex launches carry the project context hook', () => {
     assert.deepEqual(hookItems(launch.args), [hookItem(rigged!.bin)]);
     const at = launch.args.indexOf(hookItem(rigged!.bin));
     assert.equal(launch.args[at - 1], '-c');
-    assert.deepEqual(launch.args.slice(0, 5), [
-      '--no-alt-screen', '-c', 'tui.raw_output_mode=false', '--dangerously-bypass-hook-trust', '-c',
+    assert.deepEqual(launch.args.slice(0, 4), [
+      '--no-alt-screen', '-c', 'tui.raw_output_mode=false', '-c',
     ]);
     assertNoSecret(launch);
     assert.equal(launch.codexHome, 'unset', 'the default account keeps its own Codex home');
