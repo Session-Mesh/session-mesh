@@ -125,51 +125,56 @@ let identity_json v =
 let respond = Json_api.respond
 let bad_request = Py_request.bare_status 400
 
+(* _agent_mail_context: the live listing, and the caller's incarnation in it *)
+let context backends agent (ctx : Route_handler.context) =
+  match live_listing backends ctx with
+  | Error reply -> Error reply
+  | Ok live -> (
+      let session = Auth.agent_session agent in
+      let name =
+        Session_token.Session_name.to_string
+          (Session_token.live_session session)
+      and created = Session_token.live_created session in
+      let source =
+        List.find_opt
+          (fun identity ->
+            get identity "id" = Some (`String name)
+            &&
+            match get identity "created" with
+            | Some c -> Py_request.number_equal c created
+            | None -> false)
+          live
+      in
+      match source with
+      | None -> Error (Json_api.text 403 "Only agent sessions can use messaging")
+      | Some source -> Ok (source, live))
+
 let peers backends agent (ctx : Route_handler.context) =
   if not (Py_request.query_empty (Py_request.query ctx.request)) then
     respond bad_request
   else
     respond
     @@
-    match live_listing backends ctx with
+    match context backends agent ctx with
     | Error reply -> reply
-    | Ok live -> (
-        let session = Auth.agent_session agent in
-        let name =
-          Session_token.Session_name.to_string
-            (Session_token.live_session session)
-        and created = Session_token.live_created session in
-        let source =
-          List.find_opt
-            (fun identity ->
-              get identity "id" = Some (`String name)
-              &&
-              match get identity "created" with
-              | Some c -> Py_request.number_equal c created
-              | None -> false)
-            live
+    | Ok (source, live) -> (
+        let result =
+          match identity_json source with
+          | None -> Error Mail.Not_live
+          | Some source ->
+              backends.blocking (fun () ->
+                  Mail.Agent.peers backends.mail ~source
+                    ~live:(Mail.Live.of_json_list live))
         in
-        match source with
-        | None -> Json_api.text 403 "Only agent sessions can use messaging"
-        | Some source -> (
-            let result =
-              match identity_json source with
-              | None -> Error Mail.Not_live
-              | Some source ->
-                  backends.blocking (fun () ->
-                      Mail.Agent.peers backends.mail ~source
-                        ~live:(Mail.Live.of_json_list live))
-            in
-            match result with
-            | Ok peers ->
-                Py_request.no_store_json
-                  (`Assoc
-                     [
-                       ( "peers",
-                         `List (List.map Mesh_mail_ids.Identity.to_json peers)
-                       );
-                     ])
-            | Error e -> failure ctx e))
+        match result with
+        | Ok peers ->
+            Py_request.no_store_json
+              (`Assoc
+                 [
+                   ( "peers",
+                     `List (List.map Mesh_mail_ids.Identity.to_json peers) );
+                 ])
+        | Error e -> failure ctx e)
 
 let consent backends _owner (ctx : Route_handler.context) =
   if not (Py_request.query_empty (Py_request.query ctx.request)) then

@@ -56,3 +56,15 @@ val real_backends :
   conf_dir:string ->
   proxy_trust:Origin.proxy_trust ->
   backends
+
+val flow_write :
+  clock:_ Eio.Time.clock ->
+  mgr:_ Eio_unix.Process.mgr ->
+  getenv:(string -> string option) ->
+  install_dir:string ->
+  conf_dir:string ->
+  string ->
+  program_answer
+(** [_flow_run("write", event)]: [mesh-history --flow-write] with the event on
+    its standard input, under the same four places as [--flow-read]
+    ([FLOW_SLOTS]). *)
