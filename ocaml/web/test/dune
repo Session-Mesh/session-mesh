@@ -47,6 +47,24 @@
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front alcotest eio eio_main))
 
+; Test server: mesh-web with the push routes native (native probe
+; MESH_FRONT_PUSH_WEB).
+
+(executable
+ (name front_push_web)
+ (modules front_push_web)
+ (optional)
+ (libraries mesh_web_front))
+
+; Test server: mesh-web with the hub's event route and the agent mail wakes
+; native (native probe MESH_FRONT_WAKE_WEB).
+
+(executable
+ (name front_wake_web)
+ (modules front_wake_web)
+ (optional)
+ (libraries mesh_web_front))
+
 ; Test server: mesh-web with the hub's event route native (native probe
 ; MESH_FRONT_STATE_WEB).
 
@@ -102,3 +120,20 @@
  (modules config_report_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front alcotest yojson unix))
+; Push_owner with an HTTP double: the test notification and the answer tokens.
+
+(test
+ (name push_owner_test)
+ (modules push_owner_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_webpush base64 eio_main unix alcotest yojson))
+
+; The routes of the wake owner, the push owner and the open queue.
+
+(test
+ (name cluster_routes_test)
+ (modules cluster_routes_test)
+ (flags
+  (:standard -open Mesh_server_auth))
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_front_state mesh_pty_client mesh_server_auth mesh_agent_mail alcotest))

@@ -113,6 +113,15 @@ type recorded =
   | Stale
   | Applied of { previous : Hook_event.kind option }
 
+(** What the wake dispatcher reads of an incarnation's hook events
+    ([_agent_wake_live]): its last finished turn, the generation of that turn
+    and the current kind. *)
+type idle = {
+  idle_since : float option;  (** [event_state.idle_since] *)
+  idle_generation : int option;  (** [event_state.idle_generation] *)
+  turn : Hook_event.kind option;  (** [event_state.current_type] *)
+}
+
 type _ request =
   | Take_token : Event_state.Incarnation.t -> bool request
   | Foreign :
@@ -157,6 +166,21 @@ type _ request =
   | Round_started : unit request
   | Round_finished : unit request
   | Set_extras : extras -> unit request
+  | Idle_facts : Event_state.Incarnation.t -> idle request
+  | Still_idle : { name : string; generation : int option } -> bool request
+  | Open_record : {
+      session : string;
+      identity : float;
+      command : Open_queue.command;
+    }
+      -> bool request
+  | Open_discard : {
+      family : Open_queue.family;
+      session : string;
+      identity : float option;
+    }
+      -> unit request
+  | Open_snapshot : (string * float) list option -> Yojson.Safe.t list request
 
 (* A message: the request and where its answer goes. *)
 type message =
@@ -176,6 +200,7 @@ type owned = {
   sessions : Sessions_state.t;
   events : Event_state.t;
   mutable signals : Signals.t;
+  opens : Open_queue.t;
 }
 
 type t = {
@@ -207,6 +232,7 @@ let create effects =
         sessions = Sessions_state.create ~now:(effects.wall ()) ~instance;
         events = Event_state.create ();
         signals = Signals.create Signal_bus.Limit.default;
+        opens = Open_queue.create ~now:(effects.wall ());
       };
     inbox = Eio.Stream.create max_int;
     wanted = Flag.create ();
@@ -280,6 +306,20 @@ let handle : type a. t -> a request -> a =
       Sessions_state.set_extras o.sessions ?update:x.update
         ?session_requests:x.session_requests
         ?agent_mail_consent:x.agent_mail_consent ()
+  | Idle_facts inc ->
+      let wall = e.wall () and mono = e.mono () in
+      {
+        idle_since = Event_state.idle_since o.events inc ~wall ~mono;
+        idle_generation = Event_state.idle_generation o.events inc ~wall ~mono;
+        turn = Event_state.current_type o.events inc;
+      }
+  | Still_idle { name; generation } ->
+      Event_state.still_idle o.events ~name generation
+  | Open_record { session; identity; command } ->
+      Open_queue.record o.opens ~now:(e.wall ()) ~session ~identity command
+  | Open_discard { family; session; identity } ->
+      Open_queue.discard o.opens ~now:(e.wall ()) family ~session ~identity
+  | Open_snapshot live -> Open_queue.snapshot o.opens ~now:(e.wall ()) ~live
 
 let owner t =
   let rec loop () =

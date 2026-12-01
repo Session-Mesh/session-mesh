@@ -40,6 +40,12 @@
   config_host
   config_report
   config_routes
+  mail_wake
+  mail_routes
+  push_owner
+  push_routes
+  open_routes
+  wall_clock
   front_terminal
   reverse_proxy)
  (foreign_stubs
@@ -78,6 +84,8 @@
   base64
   uucp
   uunf
+  ptime
+  ptime.clock.os
   yojson
   digestif
   cohttp-eio

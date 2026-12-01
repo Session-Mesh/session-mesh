@@ -234,6 +234,15 @@ type recorded =
   | Stale
   | Applied of { previous : Mesh_session_state.Hook_event.kind option }
 
+(** What the wake dispatcher reads of an incarnation's hook events
+    ([_agent_wake_live]): its last finished turn, the generation of that turn
+    and the current kind. *)
+type idle = {
+  idle_since : float option;  (** [event_state.idle_since] *)
+  idle_generation : int option;  (** [event_state.idle_generation] *)
+  turn : Mesh_session_state.Hook_event.kind option;  (** [event_state.current_type] *)
+}
+
 (** Every request the owner answers, indexed by its answer. Closed: a new
     operation is a new constructor and the owner's match is exhaustive. *)
 type _ request =
@@ -288,6 +297,27 @@ type _ request =
   | Round_started : unit request
   | Round_finished : unit request
   | Set_extras : extras -> unit request
+  | Idle_facts : Mesh_session_state.Event_state.Incarnation.t -> idle request
+      (** for the wake dispatcher (ocaml/web/mail_wake.ml) *)
+  | Still_idle : { name : string; generation : int option } -> bool request
+      (** [event_state.still_idle], after a typed notice *)
+  | Open_record : {
+      session : string;
+      identity : float;
+      command : Open_queue.command;
+    }
+      -> bool request
+      (** [record_board_open], [record_board_refresh],
+          [record_demo_scene_open] (the open queue, {!Open_queue}) *)
+  | Open_discard : {
+      family : Open_queue.family;
+      session : string;
+      identity : float option;
+    }
+      -> unit request
+      (** [discard_board_open], [discard_demo_scene_open] *)
+  | Open_snapshot : (string * float) list option -> Yojson.Safe.t list request
+      (** [opens.snapshot(live)], for the listing *)
 
 val call : t -> 'a request -> 'a
 (** Send the request to the owner and wait for its answer.

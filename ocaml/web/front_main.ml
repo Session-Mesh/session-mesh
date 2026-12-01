@@ -14,19 +14,22 @@ let usage () =
   prerr_endline "usage: mesh-web STATIC_DIR";
   exit 2
 
+(* The mailbox: one per process, shared by the G4 read routes and the wake
+   owner (its lock and its pruning hold are the process's). *)
+let mailbox (config : Front_env.t) =
+  Mesh_agent_mail.create
+    {
+      Mesh_agent_mail.file = Filename.concat config.conf_dir "agent-mail.json";
+      now = Wall_clock.now;
+      token = Mesh_agent_mail.default_token;
+      (* respawn.mail_offers comes with the listing producer: until then
+         nothing is pruned *)
+      offers = (fun () -> None);
+    }
+
 (* Groups G4 and G7a: the routes the front answers (G4_routes, G7a_routes). *)
-let native_g4_g7a ~net ~clock ~mgr ~install_dir (config : Front_env.t) =
+let native_g4_g7a ~net ~clock ~mgr ~install_dir ~mail (config : Front_env.t) =
   let pty = Term_session.unix_pty ~net config.pty_socket in
-  let mail =
-    Mesh_agent_mail.create
-      {
-        Mesh_agent_mail.file = Filename.concat config.conf_dir "agent-mail.json";
-        now = Unix.gettimeofday;
-        token = Mesh_agent_mail.default_token;
-        (* the front never prunes: these routes only read the mailbox *)
-        offers = (fun () -> None);
-      }
-  in
   G4_routes.routes
     {
       G4_routes.host = (fun body -> Host_request.request pty ~clock body);
@@ -41,7 +44,61 @@ let native_g4_g7a ~net ~clock ~mgr ~install_dir (config : Front_env.t) =
               Mesh_server_auth.Origin.Trust_forwarded_host
             else Mesh_server_auth.Origin.Keep_host_proxies_only))
 
-let run ~native_events ?(native_config = false) () =
+(* The agent mail wakes on the hub (Mail_wake, Mail_routes): the test server
+   only, while server.py's dispatcher owns the mailbox's wakes. *)
+let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail
+    (config : Front_env.t) hub =
+  let pty = Term_session.unix_pty ~net config.pty_socket in
+  let host body = Host_request.request pty ~clock body in
+  let effects = Front_state.effects hub in
+  let wake =
+    Mail_wake.create
+      {
+        Mail_wake.hub;
+        mail;
+        host;
+        blocking = (fun f -> Eio_unix.run_in_systhread ~label:"agent-mail" f);
+        mono = effects.mono;
+        within =
+          (fun seconds f ->
+            match Eio.Time.with_timeout clock seconds (fun () -> Ok (f ())) with
+            | Ok () -> true
+            | Error `Timeout -> false);
+        log = (fun line -> print_endline line);
+      }
+  in
+  Mail_wake.start ~sw wake;
+  let flow_record event =
+    match
+      G7a_routes.flow_write ~clock ~mgr ~getenv:Sys.getenv_opt ~install_dir
+        ~conf_dir:config.conf_dir event
+    with
+    | G7a_routes.Answered { code = 0; _ } -> ()
+    | G7a_routes.Answered _ | G7a_routes.No_answer ->
+        print_endline "flow: unable to record event"
+  in
+  (wake, Mail_routes.routes { Mail_routes.wake; host; flow_record })
+
+(* The push notifier's state (Push_owner, Push_routes): the test server only,
+   while server.py's notifier writes push.json. *)
+let push_routes (config : Front_env.t) =
+  Push_routes.routes
+    (Push_owner.create
+       {
+         Push_owner.conf_dir = config.conf_dir;
+         getenv = Sys.getenv_opt;
+         post =
+           (fun ~url ~headers ~body ->
+             match Front_state.Https.post Front_state.Https.stub ~url ~headers ~body with
+             | Ok status -> status
+             | Error Front_state.Https.Not_available -> 0);
+         random = Mesh_webpush.Webpush.Files.urandom;
+         now = Wall_clock.now;
+         log = print_endline;
+       })
+
+let run ?(native_wake = false) ?(native_push = false)
+    ?(native_config = false) ~native_events () =
   let static =
     match Sys.argv with
     | [| _; dir |] -> (
@@ -91,16 +148,39 @@ let run ~native_events ?(native_config = false) () =
       let install_dir =
         Filename.dirname (Unix.realpath (Static_policy.root_path static))
       in
+      let mail = mailbox config in
       let hub = ref None in
+      let wake = ref None in
       let state =
-        if native_events then begin
+        if native_events || native_wake then begin
+          let effects =
+            Front_state_effects.real ~net ~clock ~pty_socket:config.pty_socket
+          in
           let h =
             Front_state.create
-              (Front_state_effects.real ~net ~clock ~pty_socket:config.pty_socket)
+              {
+                effects with
+                wake_trigger =
+                  (fun () -> Option.iter Mail_wake.trigger !wake);
+              }
           in
           Front_state.start ~sw h;
           hub := Some h;
-          State_routes.event_routes h
+          let mail_routes =
+            if native_wake then begin
+              let w, routes =
+                native_mail_wake ~sw ~net ~clock
+                  ~mgr:(Eio.Stdenv.process_mgr env)
+                  ~install_dir ~mail config h
+              in
+              wake := Some w;
+              routes
+            end
+            else []
+          in
+          (if native_events then State_routes.event_routes h else [])
+          @ mail_routes
+          @ if native_wake then Open_routes.routes h else []
         end
         else []
       in
@@ -228,6 +308,9 @@ let run ~native_events ?(native_config = false) () =
       in
       let native =
         state
+        @ (if native_push then
+             push_routes config
+           else [])
         @ G1_routes.routes
             (G1_routes.real_backends ~net ~clock ~mgr ~getenv:Sys.getenv_opt
                ~install_dir ~pty_socket:config.pty_socket)
@@ -243,7 +326,7 @@ let run ~native_events ?(native_config = false) () =
                 prerr_endline message;
                 exit 2)
         @ G5_accounts_front.routes accounts
-        @ native_g4_g7a ~net ~clock ~mgr ~install_dir config
+        @ native_g4_g7a ~net ~clock ~mgr ~install_dir ~mail config
         @ G8_routes.routes ~fs static
         @ match configuration with Some c -> Config_routes.routes c | None -> []
       in
@@ -323,6 +406,7 @@ let run ~native_events ?(native_config = false) () =
         (fun () ->
           Eio.Condition.await_no_mutex stopping;
           Front_terminal.revoke_all terminals Term_session.Restart;
+          Option.iter Mail_wake.shutdown !wake;
           Option.iter Front_state.shutdown !hub;
           Front_config.shutdown config_hub;
           (* the close frames, then the end *)

@@ -7,10 +7,18 @@
 
 (** The body of [mesh-web]: read the environment, listen, admit, dispatch. *)
 
-val run : native_events:bool -> ?native_config:bool -> unit -> unit
+val run :
+  ?native_wake:bool ->
+  ?native_push:bool ->
+  ?native_config:bool ->
+  native_events:bool ->
+  unit ->
+  unit
 (** [native_events]: also answer [POST /api/event] on a state hub
-    ({!State_routes.event_routes}). [mesh-web] passes [false]; only the test
-    server of [web/test] passes [true]. [native_config] (false by default):
-    also answer the four [/api/config] writes on the configuration owner
-    ({!Config_routes}); only the test server [web/test/front_config_web] sets
-    it. *)
+    ({!State_routes.event_routes}). [native_wake] (default [false]): also own
+    the agent mail wakes ({!Mail_wake}) and answer {!Mail_routes} on them,
+    with the open queue's agent routes ({!Open_routes}).
+    [native_push] (default [false]): answer {!Push_routes} on a push owner
+    ({!Push_owner}). [native_config] (false by default): also answer the four
+    [/api/config] writes on the configuration owner ({!Config_routes}).
+    [mesh-web] passes none of them; only the test servers of [web/test] do. *)
