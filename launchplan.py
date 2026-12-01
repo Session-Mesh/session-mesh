@@ -70,11 +70,20 @@ _YOLO_FLAGS = MappingProxyType({
     "codex": frozenset({"--yolo", "--dangerously-bypass-approvals-and-sandbox",
                         "--dangerously-bypass-hook-trust"}),
     "claude": frozenset({"--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"}),
+    # Read from each CLI's --help (opencode, agy, copilot, gemini, vibe); pi has no such option.
+    "opencode": frozenset({"--auto"}),
+    "agy": frozenset({"--dangerously-skip-permissions"}),
+    "copilot": frozenset({"--yolo", "--allow-all", "--allow-all-tools", "--allow-all-paths",
+                          "--allow-all-urls"}),
+    "gemini": frozenset({"--yolo", "-y"}),
+    "vibe": frozenset({"--auto-approve", "--yolo"}),
 })
 _YOLO_PAIRS = MappingProxyType({
     "codex": frozenset({("-a", "never"), ("--ask-for-approval", "never"),
                         ("-s", "danger-full-access"), ("--sandbox", "danger-full-access")}),
     "claude": frozenset({("--permission-mode", "bypassPermissions")}),
+    "gemini": frozenset({("--approval-mode", "yolo")}),
+    "vibe": frozenset({("--approval-policy", "auto-approve"), ("--agent", "auto-approve")}),
 })
 # ``codex -c key=value`` reaches the same class through its configuration overrides.
 _YOLO_OVERRIDES = frozenset({("approval_policy", "never"), ("ask_for_approval", "never"),

@@ -18704,7 +18704,8 @@
     },
     {
      "ok": [
-      "agent-mail.json.corrupt-N"
+      "agent-mail.json.corrupt-N",
+      "agent-mail.json.v1.bak"
      ]
     },
     {
@@ -18791,7 +18792,8 @@
     },
     {
      "ok": [
-      "agent-mail.json.corrupt-N"
+      "agent-mail.json.corrupt-N",
+      "agent-mail.json.v2.bak"
      ]
     },
     {
@@ -37803,7 +37805,8 @@
     },
     {
      "ok": [
-      "agent-mail.json"
+      "agent-mail.json",
+      "agent-mail.json.v3.bak"
      ]
     },
     {
@@ -37863,6 +37866,67 @@
        }
       ],
       "always_policies": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "newer-version-refused-in-place",
+   "ops": [
+    {
+     "call": "write_file",
+     "json": {
+      "version": 5,
+      "next_seq": 1,
+      "messages": [],
+      "future": true
+     }
+    },
+    {
+     "call": "inbox",
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ]
+    },
+    {
+     "call": "files"
+    },
+    {
+     "call": "state"
+    }
+   ],
+   "expect": [
+    {
+     "ok": null
+    },
+    {
+     "error": "storage"
+    },
+    {
+     "ok": [
+      "agent-mail.json"
+     ]
+    },
+    {
+     "ok": {
+      "version": 5,
+      "next_seq": 1,
+      "messages": [],
+      "future": true
      }
     }
    ]

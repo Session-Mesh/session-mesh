@@ -34,10 +34,9 @@ let flag_word = function
   | Mcp_config -> "--mcp-config"
   | Extension -> "-e"
 
-type bypass = Hook_trust_bypass | Yolo
+type bypass = Yolo
 
 let bypass_word = function
-  | Hook_trust_bypass -> "--dangerously-bypass-hook-trust"
   | Yolo -> "--yolo"
 
 type value =

@@ -27,7 +27,7 @@ type error =
 val build : Launch_install.t -> Launch_agent.Preset.t -> (t, error) result
 (** [build(kind)]. Claude: [claude --settings <Mesh hooks>] and, with the board
     bridge installed, [--mcp-config <servers>]. Codex:
-    {!Launch_resume.codex_args} (so [--dangerously-bypass-hook-trust] last
+    {!Launch_resume.codex_args} (so [-c tui.raw_output_mode=false] last
     before the bridge items), [--yolo] first for [codex-yolo] only, then the
     bridge's [-c] items and the project context hook. Pi: [pi -e builtin:mcp].
     Others: the bare name. The argv starts with the preset's executable by

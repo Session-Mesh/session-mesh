@@ -123,7 +123,16 @@ let yolo_flags : Ag.t -> string list = function
       [
         "--dangerously-skip-permissions"; "--allow-dangerously-skip-permissions";
       ]
-  | Opencode | Agy | Copilot | Gemini | Pi | Vibe -> []
+  | Opencode -> [ "--auto" ]
+  | Agy -> [ "--dangerously-skip-permissions" ]
+  | Copilot ->
+      [
+        "--yolo"; "--allow-all"; "--allow-all-tools"; "--allow-all-paths";
+        "--allow-all-urls";
+      ]
+  | Gemini -> [ "--yolo"; "-y" ]
+  | Vibe -> [ "--auto-approve"; "--yolo" ]
+  | Pi -> []
 
 let yolo_pairs : Ag.t -> (string * string) list = function
   | Codex ->
@@ -134,7 +143,9 @@ let yolo_pairs : Ag.t -> (string * string) list = function
         ("--sandbox", "danger-full-access");
       ]
   | Claude -> [ ("--permission-mode", "bypassPermissions") ]
-  | Opencode | Agy | Copilot | Gemini | Pi | Vibe -> []
+  | Gemini -> [ ("--approval-mode", "yolo") ]
+  | Vibe -> [ ("--approval-policy", "auto-approve"); ("--agent", "auto-approve") ]
+  | Opencode | Agy | Copilot | Pi -> []
 
 let yolo_overrides =
   [

@@ -14,7 +14,7 @@ import server
 from resumeargs import CLAUDE_INLINE, CODEX_INLINE, claude_args, codex_args, build_resume_profile, resume_argv
 
 SID = "S"
-CODEX_MESH_ARGS = [CODEX_INLINE, "-c", "tui.raw_output_mode=false", "--dangerously-bypass-hook-trust"]
+CODEX_MESH_ARGS = [CODEX_INLINE, "-c", "tui.raw_output_mode=false"]
 
 
 @pytest.mark.parametrize("argv,expected", [
@@ -86,7 +86,7 @@ def test_resume_normalizes_legacy_raw_output_without_losing_other_options(entry,
                 "--no-alt-screen", "-m", "gpt", "-c", "model_reasoning_effort=high"]
     assert resume_argv("codex", original, SID) == [
         "codex", "resume", SID, "--sandbox", "read-only", "--no-alt-screen", "-m", "gpt",
-        "-c", "model_reasoning_effort=high", "-c", "tui.raw_output_mode=false", "--dangerously-bypass-hook-trust"]
+        "-c", "model_reasoning_effort=high", "-c", "tui.raw_output_mode=false"]
 
 
 def test_claude_keeps_its_own_settings_instead_of_the_inline_ones():

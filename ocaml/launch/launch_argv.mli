@@ -8,7 +8,7 @@
 (** The vocabulary of a command line Mesh builds: the conversation a resume
     names, Mesh's own flags and the values it builds. The arguments themselves
     ({!Launch_resume.Arg}) are constructed only by {!Launch_resume}, which owns
-    the saved words and the two flags that lift a safety check ({!bypass}); no
+    the saved words and the flag that lifts a safety check ({!bypass}); no
     code adds a flag by building a string. *)
 
 type conversation
@@ -37,10 +37,6 @@ val flag_word : flag -> string
 (** The flags that lift a safety check. A value of this type is harmless: only
     {!Launch_resume} turns one into an argument. *)
 type bypass =
-  | Hook_trust_bypass
-      (** [--dangerously-bypass-hook-trust]: at the end of every Codex command,
-          after the saved words with every copy of it removed
-          ({!Launch_resume.codex_args}), as [resumeargs] adds it. *)
   | Yolo
       (** [--yolo]: only the [codex-yolo] preset
           ({!Launch_resume.Arg.preset_bypass}). *)

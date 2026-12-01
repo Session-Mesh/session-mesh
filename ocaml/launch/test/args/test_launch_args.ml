@@ -80,12 +80,11 @@ let codex_tail =
     "--no-alt-screen";
     "-c";
     "tui.raw_output_mode=false";
-    "--dangerously-bypass-hook-trust";
   ]
 
 let test_codex_bypass () =
   Alcotest.(check words)
-    "always last"
+    "never added, a recorded copy is removed"
     ([ "-m"; "o3" ] @ codex_tail)
     (Launch_resume.Arg.render
        (Launch_resume.codex_args
@@ -476,7 +475,7 @@ let test_plan () =
   Alcotest.(check words)
     "yolo first, then the Mesh tail"
     ([ "codex"; "--yolo" ] @ codex_tail)
-    (List.filteri (fun i _ -> i < 6) codex);
+    (List.filteri (fun i _ -> i < 5) codex);
   Alcotest.(check bool)
     "board item" true
     (List.mem
@@ -511,7 +510,34 @@ let test_plan () =
     "subcommand anywhere" (Some "resume")
     (refusal Codex [ "--search"; "resume" ]);
   Alcotest.(check (option string))
-    "vibe selector" (Some "-c") (refusal Vibe [ "-c" ])
+    "vibe selector" (Some "-c") (refusal Vibe [ "-c" ]);
+  List.iter
+    (fun (kind, tokens, expected) ->
+      Alcotest.(check (option string))
+        (String.concat " " tokens) expected (refusal kind tokens))
+    [
+      (Opencode, [ "--auto" ], Some "--auto");
+      (Agy, [ "--dangerously-skip-permissions" ], Some "--dangerously-skip-permissions");
+      (Copilot, [ "--yolo" ], Some "--yolo");
+      (Copilot, [ "--allow-all" ], Some "--allow-all");
+      (Copilot, [ "--allow-all-tools" ], Some "--allow-all-tools");
+      (Copilot, [ "--allow-all-paths" ], Some "--allow-all-paths");
+      (Copilot, [ "--allow-all-urls" ], Some "--allow-all-urls");
+      (Gemini, [ "--yolo" ], Some "--yolo");
+      (Gemini, [ "-y" ], Some "-y");
+      (Gemini, [ "--approval-mode"; "yolo" ], Some "--approval-mode yolo");
+      (Gemini, [ "--approval-mode=yolo" ], Some "--approval-mode yolo");
+      (Gemini, [ "hello"; "--yolo" ], Some "--yolo");
+      (Vibe, [ "--auto-approve" ], Some "--auto-approve");
+      (Vibe, [ "--yolo" ], Some "--yolo");
+      (Vibe, [ "--approval-policy"; "auto-approve" ], Some "--approval-policy auto-approve");
+      (Vibe, [ "--agent=auto-approve" ], Some "--agent auto-approve");
+      (Gemini, [ "--approval-mode"; "plan" ], None);
+      (Gemini, [ "--sandbox" ], None);
+      (Vibe, [ "--approval-policy"; "ask" ], None);
+      (Vibe, [ "--smart-approve" ], None);
+      (Copilot, [ "--allow-tool"; "shell(git:*)" ], None);
+    ]
 
 let test_text () =
   Alcotest.(check (result words unit))

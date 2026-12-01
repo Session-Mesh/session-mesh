@@ -36,8 +36,7 @@ def test_codex_profile_normalizes_legacy_raw_output_to_rich_rendering():
     profile = build_resume_profile("codex", ["codex", "--sandbox", "read-only",
                                            "-c", "tui.raw_output_mode=true"], SID)
     assert profile["arguments"] == ["resume", SID, "--sandbox", "read-only",
-                                      "--no-alt-screen", "-c", "tui.raw_output_mode=false",
-                                      "--dangerously-bypass-hook-trust"]
+                                      "--no-alt-screen", "-c", "tui.raw_output_mode=false"]
 
 
 @pytest.mark.parametrize("argv", [

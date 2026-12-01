@@ -120,7 +120,8 @@ let deny_under_home =
     ".aws"; ".kube"; ".docker"; ".azure"; ".oci"; ".config/gcloud"; ".boto"; ".s3cfg";
     ".config/rclone"; ".terraform.d/credentials.tfrc.json"; ".vault-token";
     ".claude/.credentials.json"; ".claude.json"; ".codex/auth.json"; ".gemini/oauth_creds.json";
-    ".pi/agent/auth.json";
+    ".pi/agent/auth.json"; ".vibe/.env"; ".copilot/config.json"; ".gemini/mcp-oauth-tokens.json";
+    ".local/share/opencode/auth.json";
     ".config/gh"; ".config/glab-cli"; ".config/hub"; ".netrc"; ".git-credentials";
     ".config/git/credentials"; ".npmrc"; ".yarnrc.yml"; ".pypirc"; ".cargo/credentials.toml";
     ".cargo/credentials"; ".gem/credentials";

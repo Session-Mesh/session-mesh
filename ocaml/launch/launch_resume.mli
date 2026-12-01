@@ -25,8 +25,7 @@ module Arg : sig
     | Program of Launch_agent.Agent.t
     | Flag of Launch_argv.flag
     | Bypass of Launch_argv.bypass
-        (** Built here only: [Hook_trust_bypass] by {!codex_args}, [Yolo] by
-            {!preset_bypass}. *)
+        (** Built here only: [Yolo] by {!preset_bypass}. *)
     | Resume_equals of Launch_argv.conversation
         (** [--resume=<id>] (Copilot). *)
     | Conversation of Launch_argv.conversation
@@ -80,8 +79,8 @@ val codex_args : string list -> Arg.t list
 (** [codex_args(args)]: the words without any [tui.raw_output_mode] item and
     without [--dangerously-bypass-hook-trust] (also where it is the value of
     another option, as Python filters words), [--no-alt-screen] added when
-    absent, then [-c tui.raw_output_mode=false --dangerously-bypass-hook-trust]
-    at the end, always. *)
+    absent, then [-c tui.raw_output_mode=false] at the end, always. Mesh does
+    not add the hook-trust bypass: Codex's own prompt applies. *)
 
 val resume_argv :
   install ->
