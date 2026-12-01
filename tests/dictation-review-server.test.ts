@@ -159,7 +159,7 @@ test('deep child TMPDIR does not lengthen the private worker socket or break the
   const socket=c.socket();assert.ok(Buffer.byteLength(socket)<100,socket);
   assert.equal(fs.statSync(path.dirname(socket)).mode&0o777,0o700);
   const headers={...f.auth,...identityHeaders()};
-  const admitted=await f.call('/api/transcribe','POST',headers,'synthetic audio');assert.equal(admitted.status,202);
+  const admitted=await f.transcribe(headers,'synthetic audio');assert.equal(admitted.status,202);
   await until(async()=>(await f.call(`/api/transcribe/${admitted.body.job_id}`,'GET',headers)).body.state==='ready');
   assert.equal(f.upstreamCalls,1);
 });
@@ -173,7 +173,7 @@ for(const credential of ['cookie','master'] as const)test(`worker loss during ${
   let priorJob:string|undefined;
   if(phase==='preparation reply'){
     const seed={...f.auth,...identityHeaders()};
-    const old=await f.call('/api/transcribe','POST',seed,'existing audio');
+    const old=await f.transcribe(seed,'existing audio');
     assert.equal(old.status,202);priorJob=old.body.job_id;
     await until(async()=>(await f.call(`/api/transcribe/${priorJob}`,'GET',seed)).body.state==='ready');
   }
