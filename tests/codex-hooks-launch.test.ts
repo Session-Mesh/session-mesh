@@ -191,7 +191,7 @@ describe('Codex launches carry the project context hook', () => {
       assert.deepEqual(resumed.args.slice(0, 2), ['resume', sid]);
       assert.equal(resumed.codexHome, alias, 'the resume runs under the alias\'s Codex home');
       assert.deepEqual(resumed.credentials, []);
-      assert.ok(resumed.args.includes('--dangerously-bypass-hook-trust'));
+      assert.ok(!resumed.args.includes('--dangerously-bypass-hook-trust'));
       assert.deepEqual(hookItems(resumed.args), [hookItem(rigged!.bin)], 'exactly one hook item on the resume');
       assertNoSecret(resumed);
     });
@@ -206,7 +206,7 @@ describe('MESH_PROJECT_HOOKS=0', () => {
     for (const [preset, name] of [['codex', 'o-fresh'], ['codex-yolo', 'o-yolo']]) {
       const launch = await create(rigged!, {preset, name});
       assert.deepEqual(hookItems(launch.args), [], preset);
-      assert.ok(!launch.args.includes('--dangerously-bypass-hook-trust'), 'older Codex launches without the flag');
+      assert.ok(!launch.args.includes('--dangerously-bypass-hook-trust'), 'Mesh never adds the flag');
       assert.ok(launch.args.includes('tui.raw_output_mode=false'), 'the launch is otherwise the usual one');
     }
   });
