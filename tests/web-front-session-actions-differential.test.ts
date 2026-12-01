@@ -44,26 +44,22 @@ type Normal = {status: number; headers: [string, string][]; body: string; masked
 
 /** A lease secret and its expiry differ by side: their form is checked, then they are masked. */
 function mask(body: string, side: string): {body: string; masked: boolean} {
-  let value: unknown;
-  try { value = JSON.parse(body); } catch { return {body, masked: false}; }
   let masked = false;
-  const walk = (node: unknown): unknown => {
-    if (Array.isArray(node)) return node.map(walk);
-    if (node === null || typeof node !== 'object') return node;
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(node as Record<string, unknown>)) {
-      if (key === 'claim_nonce' && typeof item === 'string') {
-        assert.match(item, SECRET, `${side}: a lease secret of 24 random bytes`);
-        out[key] = '<secret>'; masked = true;
-      } else if (key === 'lease_expires_at' && typeof item === 'number' && !SEEDED_EXPIRIES.has(item)) {
-        assert.ok(Number.isFinite(item) && Math.abs(item - Date.now() / 1000) < 3600, `${side}: a lease expiry near now`);
-        out[key] = '<expiry>'; masked = true;
-      } else out[key] = walk(item);
-    }
-    return out;
-  };
-  const result = walk(value);
-  return masked ? {body: JSON.stringify(result), masked} : {body, masked};
+  // in the raw text, so that the rest of the body (separators, escapes, number forms) is still compared byte for byte
+  const text = body
+    .replace(/"claim_nonce": ?"([^"]*)"/g, (whole, secret: string) => {
+      assert.match(secret, SECRET, `${side}: a lease secret of 24 random bytes`);
+      masked = true;
+      return whole.replace(secret, '<secret>');
+    })
+    .replace(/"lease_expires_at": ?(-?[0-9][0-9.eE+-]*)/g, (whole, digits: string) => {
+      const value = Number(digits);
+      if (SEEDED_EXPIRIES.has(value)) return whole;
+      assert.ok(Number.isFinite(value) && Math.abs(value - Date.now() / 1000) < 3600, `${side}: a lease expiry near now`);
+      masked = true;
+      return whole.replace(digits, '"<expiry>"');
+    });
+  return {body: text, masked};
 }
 
 const SEEDED_EXPIRIES = new Set<number>();
@@ -312,6 +308,16 @@ test('the front answers the session-action routes it binds as server.py does, on
     fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
     front.token = python.token;
+    // each server makes its own store on a configuration directory that has none: the same schema and modes
+    await front.startServer();
+    // the routes are bound once the store is open: an answer from one says the front made it
+    const probe = await front.send(http('GET', '/api/session-actions/operator/switch/nobody', front.token, 'cookie'));
+    assert.equal(probe.status, 404, 'the status route answers on the new store');
+    await front.stopServer();
+    assert.deepEqual(front.schema(), python.schema(), 'the schema of a new store');
+    const fresh = (side: Side): Record<string, string> => { const {db, dir} = side.modes(); return {db: db!, dir: dir!}; };
+    assert.deepEqual(fresh(front), fresh(python), 'the modes of a new store');
+    for (const suffix of ['', '-wal', '-shm']) fs.rmSync(front.database + suffix, {force: true});
 
     // server.py writes the agents' requests (the route stays forwarded by the front)
     const created: string[] = [];
@@ -475,6 +481,18 @@ test('the front answers the session-action routes it binds as server.py does, on
     assert.deepEqual(front.rows([r3]), python.rows([r3]), 'the rows after the requests');
     assert.deepEqual(front.schema(), python.schema(), 'the schema after the requests');
     assert.deepEqual(front.modes(), python.modes(), 'the file modes after the requests');
+
+    // server.py opens the store the front wrote
+    for (const suffix of ['', '-wal', '-shm']) {
+      fs.rmSync(python.database + suffix, {force: true});
+      if (fs.existsSync(front.database + suffix)) fs.copyFileSync(front.database + suffix, python.database + suffix);
+    }
+    for (const side of sides) await side.startHost();
+    for (const side of sides) await side.startServer();
+    await status("status, server.py on the front's store", op(opDone));
+    await claim("claim, server.py on the front's store", agSwitch, () => ({tab_nonce: TAB('9')}));
+    for (const side of sides) await side.stopServer();
+    assert.deepEqual(front.rows(), python.rows(), "the rows once server.py opened the front's store");
     assert.ok(created.length === 6);
 
     assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);

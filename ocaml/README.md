@@ -697,7 +697,12 @@ stay forwarded:
 | `POST /api/session-actions/operator/switch` | no | The listing (twice), the switch profile context, the profile helper, then an approved switch runs. |
 | `GET /api/session-actions/@self/accounts` | no | The declared-accounts cache (`_ACCOUNTS`: `mesh-platform accounts list`, the protected roots); no handler in `G7b_action_routes`. |
 
-Python removed at: final cutover.
+Tests: the differential test above (the front also makes a new store with server.py's schema and modes, and
+server.py opens the store the front wrote); `dune runtest front_lifecycle`: the store call by call against
+`Session_requests`, its custody and reopening, approved requests run once on doubles of `PENDING` (and fail closed
+on `Unwired`), the fence recovery on a scripted host (evidence, the terminal, the release retries and refusals, the
+abandon path, an orphan). Not run by any test: the agent's identity (`_agent_mail_context`) and the four unbound
+HTTP handlers. Python removed at: final cutover.
 
 ## mesh-history
 

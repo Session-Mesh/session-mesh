@@ -42,11 +42,9 @@ module type PENDING = sig
   val proc_start : json -> json G7b_error.r
   (** [discover.proc_start]. *)
 
-  val assert_target_gone : json option -> unit G7b_error.r
-  (** [_assert_opencode_recovery_target_gone]. *)
-
-  val recover_opencode_checkpoint : json option -> json -> unit G7b_error.r
-  (** [_recover_opencode_checkpoint]. *)
+  val recover_opencode_checkpoint : json -> json -> unit G7b_error.r
+  (** [_recover_opencode_checkpoint] of a checkpoint that exists (without one
+      it does nothing, natively). *)
 
   val flow_record : json -> unit G7b_error.r
   (** [_flow_record] (flow events). *)
