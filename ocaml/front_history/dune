@@ -1,0 +1,20 @@
+; The front's owner of the History index (Front_history): the index of
+; history.py, its history.json cache and the mesh-history database of
+; history_db.py, with the scan and search state server.py keeps for the History
+; routes (ocaml/README.md, "Library: front_history").
+
+(library
+ (name mesh_front_history)
+ (wrapped false)
+ (flags
+  (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
+ (libraries
+  mesh_history_index
+  mesh_history_db_sync
+  mesh_history
+  yojson
+  eio
+  eio.unix
+  cstruct
+  threads.posix
+  unix))

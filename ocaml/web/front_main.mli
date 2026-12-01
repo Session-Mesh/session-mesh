@@ -18,6 +18,7 @@ type extra_native =
 val run :
   ?extra_native:extra_native ->
   ?native_listing:bool ->
+  ?native_history:History_routes.live_where ->
   ?native_config:bool ->
   native_events:bool ->
   unit ->
@@ -28,4 +29,9 @@ val run :
     hub runs the native listing producer and answers [GET /api/sessions] and
     [POST /api/event] ({!Front_listing_wiring}). [native_config] (false by
     default): also answer the four [/api/config] writes on the configuration
-    owner ({!Config_routes}). *)
+    owner ({!Config_routes}).
+
+    [native_history]: also answer the four History routes on a History owner
+    ({!History_routes}), with this liveness check for DELETE. [mesh-web]
+    passes none; only the test server [web/test/front_history_web.exe] passes
+    one. *)

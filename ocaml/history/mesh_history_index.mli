@@ -79,10 +79,18 @@ val opencode_of_store : (module Mesh_history_opencode.STORE) -> opencode
 
 type t
 
+type guard = { locked : 'a. (unit -> 'a) -> 'a }
+(** Mutual exclusion around the index's state, for an owner that reads the
+    index from one thread while another scans it. *)
+
+val unguarded : guard
+(** [locked f] is [f ()]: one user at a time, by the caller's own discipline. *)
+
 val create :
   ?mirror:mirror ->
   ?opencode:opencode ->
   ?codex_titles:(db:string -> ((string * string) list, unit) result) ->
+  ?guard:guard ->
   env ->
   t
 (** [codex_titles ~db] gives the [(id, title)] rows of a codex state database
@@ -91,7 +99,18 @@ val create :
 
 val refresh : t -> bool
 (** [history.refresh]: scan; [true] when anything changed. Every step is
-    isolated; a step that raises is counted and the scan goes on. *)
+    isolated; a step that raises is counted and the scan goes on.
+
+    {b Guard.} Each step (one transcript, the drops, the titles, the
+    database, the cache save) runs under [guard.locked], and the guard is
+    released between two steps: another thread that takes the same guard
+    reads the index between two transcripts. The OpenCode store is read
+    without the guard; each of its puts takes it, as [_oc_sync] takes
+    [_lock]. A step holds the guard for its whole run, where [history.py]
+    holds [_lock] only for each [_put]: a reader waits for the parse and the
+    database write of one transcript, and for the database step at the end
+    of a scan ([history_db]'s readers give up on a busy helper after 0.25 s
+    and answer from the index). The caller must not hold the guard. *)
 
 val request_stop : t -> unit
 val clear_stop : t -> unit
@@ -149,7 +168,8 @@ val search_ids : t -> string list -> string list
     for its [meta.json]). *)
 
 val search_opencode : t -> string -> cancelled:(unit -> bool) -> string list
-(** [history.search_db]. *)
+(** [history.search_db]. Takes the guard for each lookup of a known
+    conversation: the caller must not hold it (the store search may take 20 s). *)
 
 val db_search : t -> string -> string list option
 val db_stats : t -> Yojson.Safe.t

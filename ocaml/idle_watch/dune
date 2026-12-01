@@ -1,0 +1,11 @@
+; The idle watcher of server.py (restart a terminal's agent in the mesh once it
+; is idle: PENDING, DONE, pending.json, idle_watcher, _watch_one, the state of
+; api_adopt), held by one owner fiber under Eio, its effects values the tests
+; replace. Library ahead of the server: nothing instantiates it in mesh-web.
+
+(library
+ (name mesh_idle_watch)
+ (wrapped false)
+ (flags
+  (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
+ (libraries mesh_py_json mesh_jsonl yojson eio unix))
