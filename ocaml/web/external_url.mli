@@ -29,3 +29,7 @@ val opener : path:string option -> t -> (string * string list) option
     [gio open URL], each looked up as [shutil.which] does on [path] (the
     server's [PATH]; unset: the C library's default search path, as
     [os.confstr("CS_PATH")]); [None] when neither is there. *)
+
+val which : path:string option -> string -> string option
+(** [shutil.which(cmd)] for a command without a directory part, on [path]
+    ([PATH]; [os.defpath] when unset, none when empty). *)

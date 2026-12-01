@@ -280,6 +280,11 @@ val write_update :
 
 (** {1 Runner settings: the recent folders} *)
 
+val atomic_write : string -> string -> int -> (unit, error) result
+(** [fsutil.atomic_write(path, text, mode)]: a unique temporary file beside
+    [path] (0600, flushed), its mode set, then renamed over [path]; the
+    folder created when missing. [Error (Os_error _)] when it fails. *)
+
 val runner_settings_file : string
 
 val plain_folder : string -> bool

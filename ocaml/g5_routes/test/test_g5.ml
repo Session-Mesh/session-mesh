@@ -568,7 +568,9 @@ let view () =
               | `Null when k = "max_length" -> G5_config_view.runner_max_length
               | `Null -> G5_config_view.runner_max_entries
               | v ->
-                  List.map (fun (key, n) -> (key, Util.to_int n)) (Util.to_assoc v)
+                  List.map
+                    (fun (key, n) -> (key, Util.to_int n))
+                    (Util.to_assoc v)
             in
             let usable = List.map Util.to_string (list_of "usable" c) in
             G5_config_view.runner_settings_projection

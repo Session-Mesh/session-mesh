@@ -140,8 +140,8 @@ let qualify ~conf_dir sessions profiles =
 
 (* ------------------------------------------------------------ the helper *)
 
-let create ~mgr ~clock ~helper ~conf_dir ~list_sessions ~proxy_trust =
-  let slots = Eio.Semaphore.make 4 in
+let create ~hub ~mgr ~clock ~helper ~conf_dir ~list_sessions ~proxy_trust =
+  let slots = Front_config.helper_slots hub in
   let run invocation =
     match helper () with
     | None -> None
@@ -181,7 +181,13 @@ let create ~mgr ~clock ~helper ~conf_dir ~list_sessions ~proxy_trust =
           qualify ~conf_dir sessions profiles)
     else None
   in
-  { env = { A.run; qualify; pending = ref 0 }; proxy_trust }
+  {
+    env = { A.run; qualify; pending = Front_config.helper_pending hub };
+    proxy_trust;
+  }
+
+let provision_capabilities t =
+  A.provision_capabilities ~pending:t.env.pending ~run:t.env.run
 
 (* ------------------------------------------------------------ the routes *)
 

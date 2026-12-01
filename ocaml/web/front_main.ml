@@ -116,9 +116,27 @@ let run ~native_events ?(native_config = false) () =
             prerr_endline ("mesh-web: " ^ message);
             exit 2
       in
+      (* the configuration owner: the accounts cache, the account helper's
+         slots and the protection's background refresh are used by the view
+         and account routes, so it runs in every front; its six configuration
+         routes and GET /api/config are bound by the test server only *)
+      let config_hub =
+        match
+          Config_routes.hub_of_environment ~conf_dir:config.conf_dir
+            ~getenv:Sys.getenv_opt
+        with
+        | Ok hub -> hub
+        | Error message ->
+            prerr_endline ("mesh-web: " ^ message);
+            exit 2
+      in
       let g3 =
         match
-          G3_wiring.create ~fs ~clock ~mgr ~getenv:Sys.getenv_opt ~install_dir
+          G3_wiring.create ~hub:config_hub
+            ~history:
+              (if native_config then View_accounts.Write
+               else View_accounts.Read_only)
+            ~fs ~clock ~mgr ~getenv:Sys.getenv_opt ~install_dir
             ~static_dir:(Static_policy.root_path static)
             ~conf_dir:config.conf_dir
         with
@@ -127,22 +145,86 @@ let run ~native_events ?(native_config = false) () =
             prerr_endline ("mesh-web: " ^ message);
             exit 2
       in
+      Front_config.start ~sw config_hub
+        ~protection:
+          {
+            Front_config.refresh =
+              (fun () -> ignore (View_accounts.refresh (G3_routes.accounts g3)));
+            sleep = Eio.Time.sleep clock;
+          };
       let proxy_trust =
         if config.trust_proxy then Mesh_server_auth.Origin.Trust_forwarded_host
         else Mesh_server_auth.Origin.Keep_host_proxies_only
       in
+      let pty = Term_session.unix_pty ~net config.pty_socket in
+      let home =
+        match Sys.getenv_opt "HOME" with
+        | Some h -> h
+        | None -> (Unix.getpwuid (Unix.getuid ())).pw_dir
+      in
+      let accounts =
+        let installation =
+          { Mesh_work_api.getenv = Sys.getenv_opt; home; install_dir }
+        in
+        G5_accounts_front.create ~hub:config_hub ~mgr ~clock
+          ~conf_dir:config.conf_dir ~proxy_trust
+          ~helper:(fun () ->
+            match Mesh_work_api.helper_command installation "mesh-profile" with
+            | Ok found -> found
+            | Error `Not_absolute -> None)
+          ~list_sessions:(fun () ->
+            match
+              Host_request.request pty ~clock
+                (`Assoc [ ("op", `String "list") ])
+            with
+            | Host_request.Reply listing -> Some listing
+            | Host_request.Refused _ | Host_request.Unreachable -> None
+            | Host_request.Refused_not_text ->
+                failwith "a PTY host refusal that is not text")
+      in
+      let fail message =
+        prerr_endline ("mesh-web: " ^ message);
+        exit 2
+      in
       let configuration =
         if not native_config then None
         else
+          let cache_dir =
+            match Mesh_paths.cache_dir Sys.getenv_opt with
+            | Ok d -> d
+            | Error message -> fail message
+          in
+          let facts =
+            match
+              Config_report.create ~getenv:Sys.getenv_opt ~install_dir
+                ~conf_dir:config.conf_dir ~pty_socket:config.pty_socket
+                ~cache_dir
+                ~port:(Front_env.Port.to_int config.port)
+                ~trust_proxy:config.trust_proxy
+                ~client_version:(Client_version.create static)
+            with
+            | Ok facts -> facts
+            | Error message -> fail message
+          in
+          let report =
+            {
+              Config_routes.facts;
+              host =
+                (fun () ->
+                  Config_host.report ~socket:config.pty_socket ~pty ~clock);
+              provisioning =
+                (fun () -> G5_accounts_front.provision_capabilities accounts);
+            }
+          in
           match
-            Config_routes.of_environment ~sw ~conf_dir:config.conf_dir
-              ~getenv:Sys.getenv_opt ~proxy_trust
+            Config_routes.of_environment ~hub:config_hub
+              ~accounts:(G3_routes.accounts g3) ~report
+              ~conf_dir:config.conf_dir ~getenv:Sys.getenv_opt ~proxy_trust
               ~deny:(fun () -> G3_routes.with_policy g3 View_policy.deny_list)
+              ()
           with
           | Ok c -> Some c
-          | Error message ->
-              prerr_endline ("mesh-web: " ^ message);
-              exit 2
+          | Error message -> fail message
       in
       let native =
         state
@@ -160,35 +242,7 @@ let run ~native_events ?(native_config = false) () =
             | Error message ->
                 prerr_endline message;
                 exit 2)
-        @ G5_accounts_front.routes
-            (let pty = Term_session.unix_pty ~net config.pty_socket in
-             let installation =
-               {
-                 Mesh_work_api.getenv = Sys.getenv_opt;
-                 home =
-                   (match Sys.getenv_opt "HOME" with
-                   | Some h -> h
-                   | None -> (Unix.getpwuid (Unix.getuid ())).pw_dir);
-                 install_dir;
-               }
-             in
-             G5_accounts_front.create ~mgr ~clock ~conf_dir:config.conf_dir
-               ~proxy_trust
-               ~helper:(fun () ->
-                 match
-                   Mesh_work_api.helper_command installation "mesh-profile"
-                 with
-                 | Ok found -> found
-                 | Error `Not_absolute -> None)
-               ~list_sessions:(fun () ->
-                 match
-                   Host_request.request pty ~clock
-                     (`Assoc [ ("op", `String "list") ])
-                 with
-                 | Host_request.Reply listing -> Some listing
-                 | Host_request.Refused _ | Host_request.Unreachable -> None
-                 | Host_request.Refused_not_text ->
-                     failwith "a PTY host refusal that is not text"))
+        @ G5_accounts_front.routes accounts
         @ native_g4_g7a ~net ~clock ~mgr ~install_dir config
         @ G8_routes.routes ~fs static
         @ match configuration with Some c -> Config_routes.routes c | None -> []
@@ -270,6 +324,7 @@ let run ~native_events ?(native_config = false) () =
           Eio.Condition.await_no_mutex stopping;
           Front_terminal.revoke_all terminals Term_session.Restart;
           Option.iter Front_state.shutdown !hub;
+          Front_config.shutdown config_hub;
           (* the close frames, then the end *)
           Eio.Time.sleep clock 0.5)
         (fun () ->

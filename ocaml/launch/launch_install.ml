@@ -121,21 +121,30 @@ let get k v =
 let str = function J.String s -> s | _ -> raise (Bad "a string was expected")
 let list = function J.List l -> l | _ -> raise (Bad "a list was expected")
 
+let runtime_bin ~env ~source_dir =
+  match truthy (env "MESH_BIN_DIR") with
+  | Some d when not (Launch_text.is_abs d) -> Error Relative_bin_dir
+  | Some d -> Ok (Launch_fs.normpath d)
+  | None -> Ok (join (Launch_fs.normpath source_dir) "bin")
+
+let executable_in ~env ~source_dir runtime_bin name =
+  let bundled = join runtime_bin name in
+  if truthy (env "MESH_BIN_DIR") <> None || is_file bundled then bundled
+  else join (switch_bin ~env ~source_dir) name
+
+let mesh_executable ~env ~source_dir name =
+  match runtime_bin ~env ~source_dir with
+  | Error e -> Error e
+  | Ok bin -> (
+      match executable_in ~env ~source_dir bin name with
+      | path -> Ok path
+      | exception Unresolved what -> Error (Switch_unresolved what))
+
 let load ~env ~source_dir ~hooks =
-  let runtime_bin =
-    match truthy (env "MESH_BIN_DIR") with
-    | Some d when not (Launch_text.is_abs d) -> Error Relative_bin_dir
-    | Some d -> Ok (Launch_fs.normpath d)
-    | None -> Ok (join (Launch_fs.normpath source_dir) "bin")
-  in
-  match runtime_bin with
+  match runtime_bin ~env ~source_dir with
   | Error e -> Error e
   | Ok runtime_bin -> (
-      let mesh_executable name =
-        let bundled = join runtime_bin name in
-        if truthy (env "MESH_BIN_DIR") <> None || is_file bundled then bundled
-        else join (switch_bin ~env ~source_dir) name
-      in
+      let mesh_executable = executable_in ~env ~source_dir runtime_bin in
       let abs_env name =
         match env name with Some v -> Launch_text.is_abs v | None -> false
       in

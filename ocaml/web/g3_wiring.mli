@@ -10,6 +10,8 @@
     the account protection's program, the files [view.py] reads. *)
 
 val create :
+  hub:Front_config.t ->
+  history:View_accounts.history ->
   fs:_ Eio.Path.t ->
   clock:_ Eio.Time.clock ->
   mgr:_ Eio_unix.Process.mgr ->
@@ -20,4 +22,6 @@ val create :
   (G3_routes.t, string) result
 (** {b violators} an unreadable master token. {b violates} [Error] with the
     reason. A missing page template is reported, and only the pages that need
-    it fail ({!G3_routes.create}). *)
+    it fail ({!G3_routes.create}). The account protection keeps its cache on
+    [hub] ({!View_accounts}); [history]: whether this process writes
+    [accounts-protected.json]. *)

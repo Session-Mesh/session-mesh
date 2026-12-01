@@ -21,7 +21,8 @@ let darwin_user_temp_dir () =
   | (Unix.WEXITED _ | Unix.WSIGNALED _ | Unix.WSTOPPED _), _ -> None
   | exception (Unix.Unix_error _ | Sys_error _) -> None
 
-let create ~fs ~clock ~mgr ~getenv ~install_dir ~static_dir ~conf_dir =
+let create ~hub ~history ~fs ~clock ~mgr ~getenv ~install_dir ~static_dir
+    ~conf_dir =
   let ( let* ) = Result.bind in
   let* token = Front_auth.read_token (Filename.concat conf_dir "token") in
   let files = G3_routes.read_files ~static_dir in
@@ -60,7 +61,7 @@ let create ~fs ~clock ~mgr ~getenv ~install_dir ~static_dir ~conf_dir =
     | None -> View_policy.deny_account_files policy folders
   in
   let accounts =
-    View_accounts.create ~conf_dir
+    View_accounts.create ~hub ~history ~conf_dir
       ~list_accounts:
         (View_accounts.run_program ~mgr ~clock ~command
            ~env:(Mesh_work_api.child_env ~getenv)

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The four configuration writes (POST /api/config/elevate, /elevate/revoke, /launch, /launch-options) answered
-// on the front's configuration owner (ocaml/front_state/config, ocaml/web/config_routes.ml) against server.py.
+// The configuration routes (GET /api/config, POST /api/config/elevate, /elevate/revoke, /launch, /launch-options,
+// GET /api/dirs, POST /api/dirs/recent) answered on the front's configuration owner (ocaml/front_state/config,
+// ocaml/web/config_routes.ml) against server.py. Each side has a PTY host stand-in on its socket (this process,
+// answering what its mode names) and a mesh-platform stand-in declaring an account alias, so the report's host
+// facts and the aliases' login files in the deny list are compared too.
 // The test server web/test/front_config_web.exe binds them, with no server.py behind it (a forwarded request is
 // answered 502). One sequence of requests runs on both, each request sent to both in turn; each side keeps its
 // own elevation cookie. Compared: status, headers (the elevation nonce written <nonce>), body, and the three files
@@ -12,6 +15,7 @@ import assert from 'node:assert/strict';
 import {type ChildProcess, spawn} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
@@ -25,7 +29,10 @@ const NONCE = 'ab'.repeat(16);
 
 type Auth = 'cookie' | 'bearer' | 'none' | 'session-token' | 'cookie-and-authorization';
 
-type Side = {scratch: Scratch; settings: string; options: string; runner: string; elevation: string | null; token: string};
+type HostMode = 'list' | 'not-a-list' | 'refused' | 'not-json' | 'other-kind' | 'close' | 'absent';
+
+type Side = {scratch: Scratch; settings: string; options: string; runner: string; elevation: string | null; token: string;
+  python: boolean; host: {mode: HostMode; server: net.Server | null; socket: string; connections: Set<net.Socket>}; platform: string};
 
 type Vector = {
   name: string;
@@ -36,7 +43,10 @@ type Vector = {
   auth?: Auth;
   elevated?: boolean;          // send this side's elevation cookie (default: true)
   headers?: string[];
-  setup?: (side: Side) => void;
+  setup?: (side: Side) => void | Promise<void>;
+  // server.py refreshes the aliases at start and at each listing round, the front before it judges a folder:
+  // a GET /api/config sent to server.py alone first makes it read them now (declared_accounts)
+  barrier?: boolean;
 };
 
 function sessionToken(master: string): string {
@@ -75,13 +85,112 @@ const launchBody = (agents: unknown, roots: (side: Side) => unknown) => (side: S
 const options = (agentOptions: unknown, revision: (side: Side) => string = side => sha(side.options) ?? '') =>
   (side: Side): string => JSON.stringify({revision: revision(side), agent_options: agentOptions});
 const home = (side: Side, rel = ''): string => path.join(side.scratch.home, rel);
+const C = '/api/config';
+const get = (name: string, p: string, more: Partial<Vector> = {}): Vector => ({name, path: p, method: 'GET', body: '', contentType: null, ...more});
+const hostMode = (mode: HostMode) => (side: Side): void => { side.host.mode = mode; };
+const platformMode = (mode: string) => (side: Side): void => { fs.writeFileSync(path.join(side.platform, 'mode'), mode); };
+
+/** The PTY host stand-in: one C frame in, the reply the side's mode names. */
+function startHost(side: Side): Promise<void> {
+  const reply = (socket: net.Socket): void => {
+    const frame = (kind: string, payload: string): Buffer => {
+      const body = Buffer.from(payload, 'utf8');
+      const head = Buffer.alloc(5);
+      head.write(kind, 0, 'latin1');
+      head.writeUInt32BE(body.length, 1);
+      return Buffer.concat([head, body]);
+    };
+    switch (side.host.mode) {
+      case 'list': socket.end(frame('C', JSON.stringify([{name: 'a', pty_capabilities: ['zeta', 'alpha', 'x'.repeat(65), 3]},
+        {name: 'b', pty_capabilities: ['beta', 'alpha']}, 'odd']))); break;
+      case 'not-a-list': socket.end(frame('C', '{"sessions": []}')); break;
+      case 'refused': socket.end(frame('C', '{"error": "busy"}')); break;
+      case 'not-json': socket.end(frame('C', '[1, 2')); break;
+      case 'other-kind': socket.end(frame('O', '[]')); break;
+      case 'close': socket.end(); break;
+      case 'absent': socket.destroy(); break;
+    }
+  };
+  const server = net.createServer(socket => {
+    let data = Buffer.alloc(0);
+    side.host.connections.add(socket);
+    socket.on('close', () => side.host.connections.delete(socket));
+    socket.on('error', () => {});
+    socket.on('data', chunk => {
+      data = Buffer.concat([data, chunk]);
+      if (data.length >= 5 && data.length >= 5 + data.readUInt32BE(1)) reply(socket);
+    });
+  });
+  side.host.server = server;
+  fs.mkdirSync(path.dirname(side.host.socket), {recursive: true, mode: 0o700});
+  return new Promise((resolve, reject) => { server.once('error', reject); server.listen(side.host.socket, () => resolve()); });
+}
+
+/** Stop listening (no process on the socket: server.py's HostNotReached), or listen again. */
+async function hostPresent(side: Side, present: boolean): Promise<void> {
+  if (!present) {
+    const closed = new Promise(resolve => side.host.server ? side.host.server.close(resolve) : resolve(undefined));
+    for (const socket of side.host.connections) socket.destroy();
+    await closed;
+    side.host.server = null;
+    fs.rmSync(side.host.socket, {force: true});
+  } else if (!side.host.server) await startHost(side);
+}
+
+/** mesh-profile: profiles.provision-capabilities answers what ./profile-mode names (no file: the helper is absent). */
+function fakeProfile(side: Side): void {
+  const managed = {id: 'cloud', label: 'Cloud', backend: 'codex', enabled: true, context_revision: 'a'.repeat(64),
+    switch_qualified: false, managed: true};
+  const envelope = (value: unknown, exit = 0): string => `printf '%s\\n' '${JSON.stringify(value)}'; exit ${exit}`;
+  const answers: Record<string, string> = {
+    offers: envelope({http_status: 200, version: 1, ok: true, data: {backends: ['codex'], profiles: [managed]}}),
+    'not-managed': envelope({http_status: 200, version: 1, ok: true, data: {backends: ['codex'], profiles: [{...managed, managed: false}]}}),
+    refused: envelope({http_status: 503, version: 1, ok: false, code: 'backend-store-busy'}, 1),
+  };
+  const cases = Object.entries(answers).map(([mode, action]) => `  ${mode}) ${action};;`).join('\n');
+  const script = path.join(side.platform, 'mesh-profile');
+  fs.writeFileSync(script, `#!/bin/sh\nd='${side.platform}'\nprintf '%s\\n' "$@" > "$d/profile-argv"\ncat > /dev/null\n`
+    + `case "$(cat "$d/profile-mode")" in\n${cases}\nesac\nexit 3\n`, {mode: 0o700});
+  fs.writeFileSync(path.join(side.platform, 'profile-mode'), 'none');
+  side.scratch.env.MESH_MESH_PROFILE_CMD = script;
+}
+const profileMode = (mode: string) => (side: Side): void => { fs.writeFileSync(path.join(side.platform, 'profile-mode'), mode); };
+
+/** mesh-platform: answers what ./mode names; the alias's Codex home is <home>/acct. */
+function fakePlatform(side: Side): void {
+  fs.mkdirSync(side.platform, {recursive: true, mode: 0o700});
+  const alias = (more: object = {}) => JSON.stringify({accounts: [{id: 'work', label: 'Work', claude_config_dir: null,
+    codex_home: home(side, 'acct'), ...more}]});
+  const answers: Record<string, string> = {
+    none: `printf '%s\\n' '{"accounts": []}'; exit 0`,
+    alias: `printf '%s\\n' '${alias()}'; exit 0`,
+    second: `printf '%s\\n' '${JSON.stringify({accounts: [{id: 'work', label: 'Work', claude_config_dir: null, codex_home: home(side, 'acct')},
+      {id: 'late', label: 'Late', claude_config_dir: home(side, 'late'), codex_home: null}]})}'; exit 0`,
+    refuse: `printf '%s\\n' '{"error":"refused"}'; exit 1`,
+  };
+  const cases = Object.entries(answers).map(([mode, action]) => `  ${mode}) ${action};;`).join('\n');
+  const script = path.join(side.platform, 'mesh-platform');
+  fs.writeFileSync(script, `#!/bin/sh\nd='${side.platform}'\ncase "$(cat "$d/mode")" in\n${cases}\nesac\nexit 3\n`, {mode: 0o700});
+  fs.writeFileSync(path.join(side.platform, 'mode'), 'alias');
+  side.scratch.env.MESH_MESH_PLATFORM_CMD = script;
+}
 
 function vectors(): Vector[] {
   const E = '/api/config/elevate';
   const R = '/api/config/elevate/revoke';
   const L = '/api/config/launch';
   const O = '/api/config/launch-options';
+  const touchAccounts = (s: Side): void => {
+    const file = path.join(s.scratch.confDir, 'accounts.json');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8') + ' ');
+  };
   return [
+    get('config, not elevated', C),
+    get('config, a query', `${C}?a=1`),
+    get('config, an empty query', `${C}?`),
+    get('config, bearer', C, {auth: 'bearer'}),
+    get('config, a session token', C, {auth: 'session-token'}),
+    get('config, no credential', C, {auth: 'none'}),
     {name: 'launch, not elevated', path: L, body: launchBody(['claude'], s => [home(s, 'dev')])},
     {name: 'options, not elevated', path: O, body: options({claude: '--model opus'})},
     {name: 'elevate, a wrong token', path: E, body: JSON.stringify({token: 'x'.repeat(40)})},
@@ -103,6 +212,27 @@ function vectors(): Vector[] {
     {name: 'elevate', path: E, body: elevate},
     {name: 'elevate again', path: E, body: elevate},
     {name: 'elevate behind an HTTPS proxy', path: E, body: elevate, headers: ['X-Forwarded-Proto: https', `X-Forwarded-Host: ${HOST}`]},
+    get('config, elevated', C),
+    get('config, behind an HTTPS proxy', C, {headers: ['X-Forwarded-Proto: https', `X-Forwarded-Host: ${HOST}`]}),
+    get('config, a forwarded host repeated', C, {headers: ['X-Forwarded-Proto: https', `X-Forwarded-Host: ${HOST}`, 'X-Forwarded-Host: other.test']}),
+    get('config, the PTY host answers no list', C, {setup: hostMode('not-a-list')}),
+    get('config, the PTY host refuses', C, {setup: hostMode('refused')}),
+    get('config, the PTY host answers no JSON', C, {setup: hostMode('not-json')}),
+    get('config, the PTY host answers another frame', C, {setup: hostMode('other-kind')}),
+    get('config, the PTY host closes', C, {setup: hostMode('close')}),
+    get('config, no PTY host', C, {setup: s => hostPresent(s, false)}),
+    get('config, the PTY host back', C, {setup: async s => { await hostPresent(s, true); s.host.mode = 'list'; }}),
+    get('config, push subscriptions and a VAPID key', C, {setup: s => {
+      fs.writeFileSync(path.join(s.scratch.confDir, 'push.json'), JSON.stringify([
+        {endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: 'k', auth: 'a'}, {endpoint: 'http://evil.test/x'}, 5]));
+      fs.writeFileSync(path.join(s.scratch.confDir, 'vapid.pem'), 'not read here\n', {mode: 0o600});
+    }}),
+    get('config, managed offers', C, {setup: profileMode('offers')}),
+    get('config, an offer not managed', C, {setup: profileMode('not-managed')}),
+    get('config, the helper refuses', C, {setup: profileMode('refused')}),
+    get('config, the helper answers nothing', C, {setup: profileMode('none')}),
+    get('config, the aliases refused', C, {setup: s => { platformMode('refuse')(s); touchAccounts(s); }, barrier: true}),
+    get('config, the aliases back', C, {setup: s => { platformMode('alias')(s); touchAccounts(s); }, barrier: true}),
     {name: 'launch, not elevated by this cookie', path: L, body: launchBody(['claude'], s => [home(s, 'dev')]), elevated: false},
     {name: 'launch, wrong fields', path: L, body: '{"revision": "x"}'},
     {name: 'launch, revision not a string', path: L, body: s => JSON.stringify({revision: 1, enabled_agents: ['claude'], workspace_roots: [home(s, 'dev')]})},
@@ -117,6 +247,18 @@ function vectors(): Vector[] {
     {name: 'launch, roots not a list', path: L, body: launchBody(['claude'], () => 'x')},
     {name: 'launch, 32769 bytes', path: L, body: '{' + ' '.repeat(32767) + '}'},
     {name: 'launch', path: L, body: launchBody(['claude', 'codex'], s => [home(s, 'dev'), home(s, 'work')])},
+    // the alias's login entry <home>/acct/auth.json (a folder here): never a root, never listed, never a recent
+    // folder, though no document was viewed (the front read the aliases only on /view and /api/ls before)
+    {name: 'launch, the alias\'s folder as a root', path: L, body: launchBody(['claude'], s => [home(s, 'dev'), home(s, 'acct')])},
+    get('dirs, the alias\'s folder a root', '/api/dirs'),
+    {name: 'recent folders, the alias\'s login entry', path: '/api/dirs/recent', body: s => JSON.stringify({folders: [home(s, 'acct/auth.json'), home(s, 'acct/sub')]})},
+    {name: 'launch, the alias\'s login entry as a root', path: L, body: launchBody(['claude'], s => [home(s, 'acct/auth.json')])},
+    {name: 'launch, through a link to it', path: L, body: launchBody(['claude'], s => [home(s, 'to-login')])},
+    // an alias declared after start
+    {name: 'launch, an alias declared since', path: L, body: launchBody(['claude'], s => [home(s, 'late/.claude.json')]),
+      setup: s => { platformMode('second')(s); touchAccounts(s); }, barrier: true},
+    get('config, two aliases', C),
+    {name: 'launch, back to two roots', path: L, body: launchBody(['claude', 'codex'], s => [home(s, 'dev'), home(s, 'work')])},
     {name: 'dirs', path: '/api/dirs', method: 'GET', body: '', contentType: null, setup: s => {
       for (const [dir, age] of [['dev/p1', 50], ['dev/zz', 10], ['dev/aa', 30], ['work/w1', 20], ['dev/.hidden', 5]] as const) {
         fs.mkdirSync(home(s, dir), {recursive: true});
@@ -203,11 +345,20 @@ type Observed = {response: unknown; files: Record<string, string | null>};
 function normalise(text: string, side: Side, revisions: string[]): string {
   let out = text.replaceAll(side.scratch.scratch, '<scratch>');
   for (const r of revisions) if (r) out = out.replaceAll(r, '<rev>');
+  // each side listens on its own port; an elevation's seconds left depend on when each side granted it
+  out = out.replaceAll(`"port": ${side.scratch.port},`, '"port": <port>,')
+    .replace(/"active": true, "seconds_left": [1-9][0-9]*/g, '"active": true, "seconds_left": <left>');
   return out.replace(/mesh_elev=[A-Za-z0-9_-]{43};/g, 'mesh_elev=<nonce>;');
 }
 
+const owner = (side: Side): string => `mesh_auth=${crypto.createHmac('sha256', side.token).update('session-mesh').digest('hex')}`;
+
 async function observe(side: Side, v: Vector): Promise<Observed> {
-  v.setup?.(side);
+  await v.setup?.(side);
+  if (v.barrier && side.python) {
+    const {data} = await exchange(side.scratch.port, `GET ${C} HTTP/1.1\r\nHost: ${HOST}\r\nCookie: ${owner(side)}\r\nConnection: close\r\n\r\n`);
+    assert.equal(parseResponse(data).status, 200, 'the barrier');
+  }
   const before = [sha(side.settings), sha(side.options)].filter((x): x is string => x !== null);
   const {data} = await exchange(side.scratch.port, requestOf(v, side), {quiet: 3000});
   const revisions = [...before, sha(side.settings), sha(side.options)].filter((x): x is string => x !== null);
@@ -226,14 +377,19 @@ async function observe(side: Side, v: Vector): Promise<Observed> {
   const read = (file: string): string | null => {
     try { return normalise(fs.readFileSync(file, 'utf8'), side, revisions); } catch { return null; }
   };
-  return {response, files: {settings: read(side.settings), options: read(side.options), runner: read(side.runner)}};
+  return {response, files: {settings: read(side.settings), options: read(side.options), runner: read(side.runner),
+    protected: read(path.join(side.scratch.confDir, 'accounts-protected.json'))}};
 }
 
-async function prepare(prefix: string, configured: boolean): Promise<Side> {
+async function prepare(prefix: string, configured: boolean, python: boolean): Promise<Side> {
   const scratch = await scratchHome(prefix);
   fs.mkdirSync(scratch.confDir, {recursive: true, mode: 0o700});
-  for (const dir of ['dev/p1', 'work', 'other']) fs.mkdirSync(path.join(scratch.home, dir), {recursive: true});
+  for (const dir of ['dev/p1', 'work', 'other', 'acct/auth.json', 'acct/sub', 'late/.claude.json']) {
+    fs.mkdirSync(path.join(scratch.home, dir), {recursive: true});
+  }
   fs.symlinkSync(path.join(scratch.home, 'dev'), path.join(scratch.home, 'link-to-dev'));
+  fs.symlinkSync(path.join(scratch.home, 'acct', 'auth.json'), path.join(scratch.home, 'to-login'));
+  fs.writeFileSync(path.join(scratch.confDir, 'accounts.json'), '{}\n', {mode: 0o600});
   const settings = path.join(scratch.home, 'launch-settings.json');
   const options = path.join(scratch.confDir, 'agent-launch-options.json');
   if (configured) {
@@ -245,7 +401,13 @@ async function prepare(prefix: string, configured: boolean): Promise<Side> {
     delete scratch.env.MESH_LAUNCH_SETTINGS;
     fs.writeFileSync(options, '{"v": 1, "options": {"claude": "not a list"}}\n', {mode: 0o600});
   }
-  return {scratch, settings, options, runner: path.join(scratch.confDir, 'settings.json'), elevation: null, token: ''};
+  const side: Side = {scratch, settings, options, runner: path.join(scratch.confDir, 'settings.json'), elevation: null, token: '',
+    python, host: {mode: 'list', server: null, socket: path.join(scratch.home, 'run', 'session-mesh', 'ptyhost.sock'), connections: new Set()},
+    platform: path.join(scratch.scratch, 'platform')};
+  fakePlatform(side);
+  fakeProfile(side);
+  await startHost(side);
+  return side;
 }
 
 async function startConfigWeb(env: NodeJS.ProcessEnv, port: number): Promise<{child: ChildProcess; stop: () => Promise<void>; output: () => string}> {
@@ -271,8 +433,8 @@ async function startConfigWeb(env: NodeJS.ProcessEnv, port: number): Promise<{ch
 /** The vectors in turn on server.py and on the test server; the bodies server.py gave, by vector name. */
 async function compare(configured: boolean, all: Vector[], statusesSeen: number[]): Promise<Map<string, string>> {
   const tag = configured ? 'c' : 'u';
-  const direct = await prepare(`front-config-py${tag}-`, configured);
-  const front = await prepare(`front-config-na${tag}-`, configured);
+  const direct = await prepare(`front-config-py${tag}-`, configured, true);
+  const front = await prepare(`front-config-na${tag}-`, configured, false);
   let python: ChildProcess | undefined;
   let mesh: {stop: () => Promise<void>; output: () => string} | undefined;
   const bodies = new Map<string, string>();
@@ -285,8 +447,19 @@ async function compare(configured: boolean, all: Vector[], statusesSeen: number[
     fs.writeFileSync(path.join(front.scratch.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.scratch.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
     mesh = await startConfigWeb(front.scratch.env, front.scratch.port);
+    // the start refresh, before any request: the alias's folder in the history each server writes
+    for (const side of [direct, front]) {
+      const file = path.join(side.scratch.confDir, 'accounts-protected.json');
+      for (let attempt = 0; ; attempt += 1) {
+        let text = '';
+        try { text = fs.readFileSync(file, 'utf8'); } catch {}
+        if (text.includes(home(side, 'acct'))) break;
+        assert.ok(attempt < 400, `${side.python ? 'server.py' : 'the front'} refreshed the aliases at start`);
+        await sleep(25);
+      }
+    }
     const control = parseResponse((await exchange(front.scratch.port,
-      `GET /api/config HTTP/1.1\r\nHost: ${HOST}\r\nCookie: mesh_auth=${crypto.createHmac('sha256', token).update('session-mesh').digest('hex')}\r\nConnection: close\r\n\r\n`)).data);
+      `GET /api/sessions HTTP/1.1\r\nHost: ${HOST}\r\nCookie: mesh_auth=${crypto.createHmac('sha256', token).update('session-mesh').digest('hex')}\r\nConnection: close\r\n\r\n`)).data);
     assert.equal(control.status, 502, 'the test server has no backend');
 
     const failures: string[] = [];
@@ -304,6 +477,7 @@ async function compare(configured: boolean, all: Vector[], statusesSeen: number[
   } finally {
     await mesh?.stop();
     if (python) await stopServer(python);
+    for (const side of [direct, front]) await hostPresent(side, false);
     removeScratch(direct.scratch.scratch);
     removeScratch(front.scratch.scratch);
   }
@@ -316,13 +490,36 @@ test('the front answers the configuration writes as server.py does', {timeout: 3
   assert.match(bodies.get('dirs')!, /^\["<scratch>\/home\/dev", "<scratch>\/home\/work", "<scratch>\/home\/dev\/zz", "<scratch>\/home\/dev\/aa", "<scratch>\/home\/dev\/p1"/,
     'the folders are listed newest first');
   assert.match(bodies.get('elevate behind an HTTPS proxy')!, /seconds_left/);
+  // what server.py answered, so that a comparison of two empty or failed answers cannot pass
+  assert.match(bodies.get('dirs, the alias\'s folder a root')!, /^\["<scratch>\/home\/dev", "<scratch>\/home\/acct", "<scratch>\/home\/dev\/p1", "<scratch>\/home\/acct\/sub"\]$/,
+    'the alias\'s login entry is not listed');
+  assert.match(bodies.get('recent folders, the alias\'s login entry')!, /^\{"recent_folders": \["<scratch>\/home\/acct\/sub"\]\}$/);
+  for (const name of ['launch, the alias\'s login entry as a root', 'launch, through a link to it', 'launch, an alias declared since']) {
+    assert.match(bodies.get(name)!, /cannot be a work folder/, name);
+  }
+  const config = (name: string): string => bodies.get(name)!;
+  assert.match(config('config, not elevated'), /"host": \{"running": true, "reply_valid": true, "kind": "other", "executable": "[^"]+", "version": null, "capabilities": \["alpha", "beta", "zeta"\]\}/);
+  assert.match(config('config, not elevated'), /"accounts": \[\{"id": "work", "label": "Work", "claude": false, "codex": true\}\], "accounts_available": true/);
+  assert.match(config('config, not elevated'), /"elevation": \{"active": false, "seconds_left": 0, "duration": 600\}/);
+  assert.match(config('config, elevated'), /"elevation": \{"active": true, "seconds_left": <left>/);
+  assert.match(config('config, behind an HTTPS proxy'), /"request_scheme": "https", "request_host": "mesh.test"/);
+  assert.match(config('config, the PTY host answers no list'), /"running": true, "reply_valid": false/);
+  assert.match(config('config, the PTY host refuses'), /"running": true, "reply_valid": true, "kind": "other", "executable": "[^"]+", "version": null, "capabilities": \[\]/);
+  assert.match(config('config, no PTY host'), /"host_socket_present": false[^]*"host": \{"running": false, "reply_valid": true, "kind": null/);
+  assert.match(config('config, push subscriptions and a VAPID key'), /"notifications": \{"vapid_key_present": true, "subscriptions": 1\}/);
+  assert.match(config('config, managed offers'), /"capabilities": \{"account_settings": true, "profile_provision": \["codex"\]\}[^]*"managed_profile_offers": \[\{"id": "cloud"/);
+  assert.doesNotMatch(config('config, an offer not managed'), /profile_provision|managed_profile_offers/);
+  assert.match(config('config, the aliases refused'), /"accounts": \[\], "accounts_available": false/);
+  assert.match(config('config, two aliases'), /"id": "late", "label": "Late", "claude": true, "codex": false/);
   console.log(`config writes: ${all.length} vectors, 0 differ`);
 });
 
 test('without launch settings, and with agent options that cannot be read', {timeout: 300_000}, async () => {
   const E = '/api/config/elevate';
   const all: Vector[] = [
+    get('config', C),
     {name: 'elevate', path: E, body: elevate},
+    get('config, elevated', C),
     {name: 'dirs', path: '/api/dirs', method: 'GET', body: '', contentType: null, setup: s => {
       for (const [dir, age] of [['dev/p1', 50], ['dev/zz', 10], ['other/o1', 5]] as const) {
         fs.mkdirSync(home(s, dir), {recursive: true});
@@ -337,6 +534,7 @@ test('without launch settings, and with agent options that cannot be read', {tim
     {name: 'recent folders', path: '/api/dirs/recent', body: s => JSON.stringify({folders: [home(s, 'other/o1'), home(s, 'dev/p1')]})},
   ];
   const bodies = await compare(false, all, [200]);
+  assert.match(bodies.get('config')!, /"launch_settings": null[^]*"agent_options_error": "[^"]+"/);
   assert.match(bodies.get('dirs')!, /^\["<scratch>\/home", "<scratch>\/home\/dev\/zz", "<scratch>\/home\/dev\/p1"\]$/);
   console.log(`config writes, not configured: ${all.length} vectors, 0 differ`);
 });

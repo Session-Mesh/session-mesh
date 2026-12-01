@@ -31,6 +31,18 @@ type error =
 
 val error_message : error -> string
 
+val runtime_bin :
+  env:(string -> string option) -> source_dir:string -> (string, error) result
+(** [agentmcp.runtime_bin()]: [MESH_BIN_DIR] normalised, or [source_dir/bin]. *)
+
+val mesh_executable :
+  env:(string -> string option) ->
+  source_dir:string ->
+  string ->
+  (string, error) result
+(** [agentmcp.mesh_executable(name)], read now: the bundled program when
+    [MESH_BIN_DIR] is set or it is a file, else the opam switch's. *)
+
 val load :
   env:(string -> string option) ->
   source_dir:string ->
