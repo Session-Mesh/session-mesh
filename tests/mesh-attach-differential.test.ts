@@ -315,7 +315,7 @@ describe('mesh-attach on a terminal', {skip: !HAS_SCRIPT && 'script(1) of util-l
   });
 
   test('a window change is sent as a resize frame', async () => {
-    const one = await same(attached('alpha', {stream: [{kind: 'D', payload: 'ready'}], endWhen: received => received.some(f => f.kind === 'R'), act: 'resize'}), 'resize', 'tty', false);
+    const one = await same(attached('alpha', {stream: [{kind: 'D', payload: 'ready'}], endWhen: received => received.some(f => f.kind === 'R' && f.payload.toString() === '{"rows": 50, "cols": 90}'), act: 'resize'}), 'resize', 'tty', false);
     assert.deepEqual(JSON.parse(one.received).resizes, ['{"rows": 50, "cols": 90}']);
   });
 
