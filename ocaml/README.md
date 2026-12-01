@@ -24,12 +24,26 @@ The project-tracking commands `work-mcp`, `work-read` and `work-write` have thei
 what `server.py`'s round does to build `GET /api/sessions` (`produce_round`: `_listing`, `_list_sessions`,
 `_record_listing`, and the I/O of `SessionsState._members`). `Listing_host` reads the PTY host's list with the
 host's identity (peer credentials of the socket, `ptyhost.host_identity`); `Listing_describe` reads the process
-table and describes each session and each external terminal with the Claude and Codex adapters of `mesh_sessions`;
-`Listing_files` reads and writes the organisation (`mesh.json`, BSD `flock`), the recovery snapshot, the identity
-registry (with the hook claims of `POST /api/event`), the witnessed-stop ledger and the conversation names;
-`Listing_observability` is `observability.py`; `Listing_producer` runs a round in Python's order and signs the
-portfolio diff selectors with the hub's key. A session running an agent with no adapter here (Pi, OpenCode,
-Gemini, Antigravity, Copilot, Vibe) fails the round, which then publishes and writes nothing.
+table and describes each session and each external terminal with `mesh_agent_discover`
+(`mesh_sessions/discover/`), a port of `discover.describe` as Python performs it on Linux for every agent kind
+(Claude, Codex, Pi, OpenCode, Gemini, Antigravity, Copilot, Vibe): the same files, the same SQL on OpenCode's store,
+the rollout header cache `codex-rollout-meta.json` in Python's layout, the fields in Python's order. It does not
+use the `mesh-sessions` adapters, whose differences from `discover.py` are documented in
+[docs/sessions-protocol.md](../docs/sessions-protocol.md). `Listing_routes` is `_apply_opencode_routes` and
+`_apply_history_identity` (`history.newest_for` is a provider: the History index is another cluster's).
+`Listing_files` reads and writes the organisation (`mesh.json`, BSD `flock`), the recovery snapshot and the identity
+registry (both as `json.dumps(indent=1)` writes them, with the hook claims of `POST /api/event`), the
+witnessed-stop ledger and the conversation names; `Listing_observability` is `observability.py`;
+`Listing_producer` runs a round in Python's order and signs the portfolio diff selectors with the hub's key.
+
+Differences from `discover.py`, none of which the differential tests reach: JSON is decoded by the shared decoder
+(`Mesh_jsonl_value`: an escaped lone surrogate reads as U+FFFD, a byte order mark or UTF-16 text is refused, as
+`ocaml/discover`); a transcript, rollout or metadata path that is a FIFO or a device is not opened (Python opens it
+and may block the listing); two rollouts written at the same instant are taken in directory order, where Python
+takes the order of a `set`, which changes from one run to the next; a path that is not UTF-8 loses its invalid bytes
+in `cwd`; an exception Python lets escape `describe` (a rollout removed between its listing and its `getmtime`, a
+conversation id that is not text compared as text) fails the round. The identity registry is written only when its
+content changes (Python rewrites the same content after each listing).
 
 `mesh-web` does not run it: its round writes the files `server.py`'s own round writes while `server.py` runs
 behind the front. The test server `web/test/front_listing_web.exe` (`Front_main.run ~native_listing:true`) runs it
