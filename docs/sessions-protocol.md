@@ -205,6 +205,10 @@ rollout open, the other exact claims are `contested` and the guesses are withdra
 
 ### Differences from the Python listing
 
+These differences are this program's. The front's native listing does not use its adapters: it describes sessions
+with `mesh_agent_discover` (`ocaml/mesh_sessions/discover/`), which reproduces `discover.describe` for every agent
+kind and is compared with it byte for byte (`ocaml/README.md`, "Library: front_listing").
+
 The rows are equal to those of `discover.describe` for the same processes and files, except in the cases
 below. In most of them this program reports less (a field left out) or keeps more (a value Python has
 lost). The others report a different value; they are marked **differs**.
