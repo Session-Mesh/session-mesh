@@ -339,8 +339,9 @@ aliases' login folders are refreshed as `server.py` refreshes them (`web/view_ac
 the same `mesh-platform accounts list` and the same checks). The front only reads
 `accounts-protected.json` and `session-opened-documents.json`, which `server.py` keeps writing:
 `/api/open` (which records the session-opened documents) and `/api/stat` stay in `server.py`, and
-the front reads the table again before each description it signs. Every other G3 route stays
-forwarded (`g3_routes.mli` gives the reason for each). `tests/web-front-g3-differential.test.ts`
+the front reads the table again before each description it signs. Every other G3 route but
+`/api/upload` and `/api/external-open` (see [Library: front_config](#library-front_config-configuration-owner-and-the-fronts-file-routes))
+stays forwarded (`g3_routes.mli` gives the reason for each). `tests/web-front-g3-differential.test.ts`
 compares the front's answers with `server.py`'s, byte for byte, with no `server.py` behind the
 front.
 

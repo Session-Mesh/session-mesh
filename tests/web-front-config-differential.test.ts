@@ -102,6 +102,7 @@ function vectors(): Vector[] {
     {name: 'elevate, foreign origin', path: E, body: elevate, headers: ['Origin: https://evil.test']},
     {name: 'elevate', path: E, body: elevate},
     {name: 'elevate again', path: E, body: elevate},
+    {name: 'elevate behind an HTTPS proxy', path: E, body: elevate, headers: ['X-Forwarded-Proto: https', `X-Forwarded-Host: ${HOST}`]},
     {name: 'launch, not elevated by this cookie', path: L, body: launchBody(['claude'], s => [home(s, 'dev')]), elevated: false},
     {name: 'launch, wrong fields', path: L, body: '{"revision": "x"}'},
     {name: 'launch, revision not a string', path: L, body: s => JSON.stringify({revision: 1, enabled_agents: ['claude'], workspace_roots: [home(s, 'dev')]})},
@@ -228,17 +229,23 @@ async function observe(side: Side, v: Vector): Promise<Observed> {
   return {response, files: {settings: read(side.settings), options: read(side.options), runner: read(side.runner)}};
 }
 
-async function prepare(prefix: string): Promise<Side> {
+async function prepare(prefix: string, configured: boolean): Promise<Side> {
   const scratch = await scratchHome(prefix);
   fs.mkdirSync(scratch.confDir, {recursive: true, mode: 0o700});
   for (const dir of ['dev/p1', 'work', 'other']) fs.mkdirSync(path.join(scratch.home, dir), {recursive: true});
   fs.symlinkSync(path.join(scratch.home, 'dev'), path.join(scratch.home, 'link-to-dev'));
   const settings = path.join(scratch.home, 'launch-settings.json');
-  fs.writeFileSync(settings, JSON.stringify({v: 1, workspace_roots: [path.join(scratch.home, 'dev')],
-    enabled_agents: ['claude', 'codex', 'pi']}, null, 2) + '\n', {mode: 0o600});
-  scratch.env.MESH_LAUNCH_SETTINGS = settings;
-  return {scratch, settings, options: path.join(scratch.confDir, 'agent-launch-options.json'),
-    runner: path.join(scratch.confDir, 'settings.json'), elevation: null, token: ''};
+  const options = path.join(scratch.confDir, 'agent-launch-options.json');
+  if (configured) {
+    fs.writeFileSync(settings, JSON.stringify({v: 1, workspace_roots: [path.join(scratch.home, 'dev')],
+      enabled_agents: ['claude', 'codex', 'pi']}, null, 2) + '\n', {mode: 0o600});
+    scratch.env.MESH_LAUNCH_SETTINGS = settings;
+  } else {
+    // no launch settings, and agent options that cannot be read: every launch refuses
+    delete scratch.env.MESH_LAUNCH_SETTINGS;
+    fs.writeFileSync(options, '{"v": 1, "options": {"claude": "not a list"}}\n', {mode: 0o600});
+  }
+  return {scratch, settings, options, runner: path.join(scratch.confDir, 'settings.json'), elevation: null, token: ''};
 }
 
 async function startConfigWeb(env: NodeJS.ProcessEnv, port: number): Promise<{child: ChildProcess; stop: () => Promise<void>; output: () => string}> {
@@ -261,11 +268,14 @@ async function startConfigWeb(env: NodeJS.ProcessEnv, port: number): Promise<{ch
   throw new Error(`front_config_web did not listen:\n${output}`);
 }
 
-test('the front answers the configuration writes as server.py does', {timeout: 300_000}, async () => {
-  const direct = await prepare('front-config-py-');
-  const front = await prepare('front-config-na-');
+/** The vectors in turn on server.py and on the test server; the bodies server.py gave, by vector name. */
+async function compare(configured: boolean, all: Vector[], statusesSeen: number[]): Promise<Map<string, string>> {
+  const tag = configured ? 'c' : 'u';
+  const direct = await prepare(`front-config-py${tag}-`, configured);
+  const front = await prepare(`front-config-na${tag}-`, configured);
   let python: ChildProcess | undefined;
   let mesh: {stop: () => Promise<void>; output: () => string} | undefined;
+  const bodies = new Map<string, string>();
   try {
     const started = await runServer(direct.scratch);
     python = started.child;
@@ -280,27 +290,53 @@ test('the front answers the configuration writes as server.py does', {timeout: 3
     assert.equal(control.status, 502, 'the test server has no backend');
 
     const failures: string[] = [];
-    const statuses = new Map<number, number>();
-    const all = vectors();
-    let dirsBody = '';
+    const statuses = new Set<number>();
     for (const v of all) {
       const expected = await observe(direct, v);
       const actual = await observe(front, v);
-      const status = (actual.response as {status?: number}).status ?? 0;
-      statuses.set(status, (statuses.get(status) ?? 0) + 1);
-      if (v.name === 'dirs') dirsBody = (expected.response as {body?: string}).body ?? '';
+      statuses.add((actual.response as {status?: number}).status ?? 0);
+      bodies.set(v.name, (expected.response as {body?: string}).body ?? '');
       try { assert.deepEqual(actual, expected); }
       catch { failures.push(`${v.name}:\n  python ${JSON.stringify(expected).slice(0, 2000)}\n  front  ${JSON.stringify(actual).slice(0, 2000)}`); }
     }
     assert.deepEqual(failures, [], failures.join('\n') + '\n' + mesh.output().slice(0, 4000));
-    for (const status of [200, 400, 401, 403, 409, 413, 415, 429]) assert.ok(statuses.has(status), `a ${status} was compared`);
-    assert.match(dirsBody, /^\["<scratch>\/home\/dev", "<scratch>\/home\/work", "<scratch>\/home\/dev\/zz", "<scratch>\/home\/dev\/aa", "<scratch>\/home\/dev\/p1"/,
-      'the folders are listed newest first');
-    console.log(`config writes: ${all.length} vectors, 0 differ`);
+    for (const status of statusesSeen) assert.ok(statuses.has(status), `a ${status} was compared`);
   } finally {
     await mesh?.stop();
     if (python) await stopServer(python);
     removeScratch(direct.scratch.scratch);
     removeScratch(front.scratch.scratch);
   }
+  return bodies;
+}
+
+test('the front answers the configuration writes as server.py does', {timeout: 300_000}, async () => {
+  const all = vectors();
+  const bodies = await compare(true, all, [200, 400, 401, 403, 409, 413, 415, 429]);
+  assert.match(bodies.get('dirs')!, /^\["<scratch>\/home\/dev", "<scratch>\/home\/work", "<scratch>\/home\/dev\/zz", "<scratch>\/home\/dev\/aa", "<scratch>\/home\/dev\/p1"/,
+    'the folders are listed newest first');
+  assert.match(bodies.get('elevate behind an HTTPS proxy')!, /seconds_left/);
+  console.log(`config writes: ${all.length} vectors, 0 differ`);
+});
+
+test('without launch settings, and with agent options that cannot be read', {timeout: 300_000}, async () => {
+  const E = '/api/config/elevate';
+  const all: Vector[] = [
+    {name: 'elevate', path: E, body: elevate},
+    {name: 'dirs', path: '/api/dirs', method: 'GET', body: '', contentType: null, setup: s => {
+      for (const [dir, age] of [['dev/p1', 50], ['dev/zz', 10], ['other/o1', 5]] as const) {
+        fs.mkdirSync(home(s, dir), {recursive: true});
+        const at = Date.now() / 1000 - age * 3600;
+        fs.utimesSync(home(s, dir), at, at);
+      }
+    }},
+    {name: 'launch, not configured', path: '/api/config/launch', body: s => JSON.stringify({revision: '', enabled_agents: ['claude'], workspace_roots: [home(s, 'dev')]})},
+    {name: 'options, refused while the file cannot be read', path: '/api/config/launch-options', body: options({claude: '--model opus'}, () => '')},
+    {name: 'options, with the broken file\'s revision', path: '/api/config/launch-options', body: options({claude: '--model opus'})},
+    {name: 'runner settings', path: '/api/config/launch', body: '{"settings": {"operator_name": "Ed"}}'},
+    {name: 'recent folders', path: '/api/dirs/recent', body: s => JSON.stringify({folders: [home(s, 'other/o1'), home(s, 'dev/p1')]})},
+  ];
+  const bodies = await compare(false, all, [200]);
+  assert.match(bodies.get('dirs')!, /^\["<scratch>\/home", "<scratch>\/home\/dev\/zz", "<scratch>\/home\/dev\/p1"\]$/);
+  console.log(`config writes, not configured: ${all.length} vectors, 0 differ`);
 });
