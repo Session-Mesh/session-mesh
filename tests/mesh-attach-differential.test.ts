@@ -173,7 +173,9 @@ function runTty(impl: Implementation, one: Case): Promise<Observed> {
       finished = true;
       clearTimeout(timer);
       const data = Buffer.concat(host.received.filter(item => item.kind === 'D').map(item => item.payload)).toString('latin1');
-      const resizes = host.received.filter(item => item.kind === 'R').map(item => item.payload.toString());
+      // stty applies rows and columns one after the other, so a window change can reach the host as an intermediate
+      // size first: only the final size is compared, which is what the host ends up with.
+      const resizes = host.received.filter(item => item.kind === 'R').map(item => item.payload.toString()).slice(-1);
       const result = {status, stdout: Buffer.concat(out).toString('latin1'), stderr: Buffer.concat(err).toString('latin1')};
       const observed = {result, requests: maskNew([...host.requests], masterOf(one)), received: JSON.stringify({data, resizes}), conf: snapshot(conf)};
       fs.rmSync(conf, {recursive: true, force: true});
