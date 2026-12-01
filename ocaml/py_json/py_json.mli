@@ -14,10 +14,13 @@
     - [sort_keys] (default false) orders object keys by code point, as Python
       orders [str] (here: by UTF-8 bytes, the same order).
     - [compact] (default false) is [separators=(",", ":")].
+    - [indent] is [indent=n]: each item on its own line, indented [n] spaces
+      per level, items separated by [","]; an empty list or object stays
+      [[]] or [{}].
     - Floats are written as [repr(float)] does ([1e+16], [1e-05], [1.0],
       [NaN], [Infinity]). *)
 
-val dumps : ?ensure_ascii:bool -> ?sort_keys:bool -> ?compact:bool -> Yojson.Safe.t -> string
+val dumps : ?ensure_ascii:bool -> ?sort_keys:bool -> ?compact:bool -> ?indent:int -> Yojson.Safe.t -> string
 
 val float_repr : float -> string
 (** [repr(float)]. *)

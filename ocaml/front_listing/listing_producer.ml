@@ -20,6 +20,7 @@ type providers = {
   session_requests : unit -> json option;
   agent_mail_consent : unit -> json option;
   release_pruning : unit -> unit;
+  history_newest : Listing_routes.newest_for;
 }
 
 let empty_providers ~native_profile_mode =
@@ -32,6 +33,7 @@ let empty_providers ~native_profile_mode =
     session_requests = (fun () -> Some (`List []));
     agent_mail_consent = (fun () -> Some (`List []));
     release_pruning = ignore;
+    history_newest = (fun ~kind:_ ~cwd:_ ~since:_ ~exclude:_ -> None);
   }
 
 type blocking = { run : 'a. (unit -> 'a) -> 'a }
@@ -318,6 +320,10 @@ let round config ~recorded (read : Front_state.host_read) =
       |> Reported.apply_reported_state ~now:(Unix.gettimeofday ())
            ~agy_quiet:config.agy_quiet
       |> Reported.apply_copilot_hooks
+      |> fun mesh ->
+      config.blocking.run (fun () ->
+          Listing_routes.apply_opencode_routes mesh
+          |> Listing_routes.apply_history_identity config.providers.history_newest)
     else data.mesh
   in
   let mesh =
