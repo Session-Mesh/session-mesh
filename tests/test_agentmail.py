@@ -5,6 +5,8 @@
 
 import json
 import hashlib
+import os
+from pathlib import Path
 
 import pytest
 
@@ -291,6 +293,74 @@ def test_migration_keeps_a_backup_of_the_old_file(mailbox):
     assert backup.read_text(encoding="utf-8") == old
     assert backup.stat().st_mode & 0o777 == 0o600
     assert json.loads(mailbox.read_text(encoding="utf-8"))["version"] == 4
+
+
+def _old_v3_file(mailbox):
+    mailbox.parent.mkdir(parents=True)
+    old = json.dumps({"version": 3, "next_seq": 2, "messages": [], "wakes": [],
+                      "consent_requests": [], "always_policies": []})
+    mailbox.write_text(old, encoding="utf-8")
+    return old
+
+
+def test_a_backup_is_complete_when_it_has_its_final_name(mailbox, monkeypatch):
+    old = _old_v3_file(mailbox)
+    backup = mailbox.with_name(mailbox.name + ".v3.bak")
+    seen = []
+    real_link = os.link
+
+    def link(source, destination, *args, **kwargs):
+        seen.append((Path(source).name, Path(source).read_bytes()))
+        assert not backup.exists()
+        return real_link(source, destination, *args, **kwargs)
+
+    monkeypatch.setattr(os, "link", link)
+    alpha = identity("alpha", 1.0)
+    agentmail.send(alpha, identity("beta", 2.0), "task", "x", [alpha, identity("beta", 2.0)], now=3.0)
+
+    assert seen == [(backup.name + ".tmp", old.encode())]
+    assert backup.read_text(encoding="utf-8") == old
+    assert not list(mailbox.parent.glob("*.tmp"))
+
+
+def test_a_failed_backup_refuses_the_migration_and_leaves_no_final_backup(mailbox, monkeypatch):
+    old = _old_v3_file(mailbox)
+    backup = mailbox.with_name(mailbox.name + ".v3.bak")
+
+    def failing_fsync(_fd):
+        raise OSError("simulated stop")
+
+    monkeypatch.setattr(os, "fsync", failing_fsync)
+    alpha = identity("alpha", 1.0)
+    with pytest.raises(agentmail.MailStorageError):
+        agentmail.send(alpha, identity("beta", 2.0), "task", "x", [alpha, identity("beta", 2.0)], now=3.0)
+
+    assert not backup.exists()
+    assert not list(mailbox.parent.glob("*.tmp"))
+    assert mailbox.read_text(encoding="utf-8") == old
+
+
+def test_a_stale_temporary_backup_is_replaced_and_never_taken_for_the_backup(mailbox):
+    old = _old_v3_file(mailbox)
+    backup = mailbox.with_name(mailbox.name + ".v3.bak")
+    stale = mailbox.with_name(backup.name + ".tmp")
+    stale.write_text("{partial", encoding="utf-8")
+    alpha = identity("alpha", 1.0)
+    agentmail.send(alpha, identity("beta", 2.0), "task", "x", [alpha, identity("beta", 2.0)], now=3.0)
+
+    assert backup.read_text(encoding="utf-8") == old
+    assert not stale.exists()
+
+
+def test_an_existing_backup_is_kept(mailbox):
+    _old_v3_file(mailbox)
+    backup = mailbox.with_name(mailbox.name + ".v3.bak")
+    backup.write_text("oldest", encoding="utf-8")
+    alpha = identity("alpha", 1.0)
+    agentmail.send(alpha, identity("beta", 2.0), "task", "x", [alpha, identity("beta", 2.0)], now=3.0)
+
+    assert backup.read_text(encoding="utf-8") == "oldest"
+    assert not list(mailbox.parent.glob("*.tmp"))
 
 
 def test_a_newer_file_is_refused_and_left_in_place(mailbox):

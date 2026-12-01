@@ -109,6 +109,12 @@ def mail_scenario(sc):
                 agentmail.FILE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 agentmail.FILE.write_text(json.dumps(op["json"]))
                 out = None
+            elif call == "write_named":
+                agentmail.FILE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                (agentmail.FILE.parent / op["name"]).write_text(op["text"])
+                out = None
+            elif call == "read_named":
+                out = (agentmail.FILE.parent / op["name"]).read_text()
             elif call == "state":
                 out = json.loads(agentmail.FILE.read_text()) if agentmail.FILE.exists() else None
             elif call == "files":

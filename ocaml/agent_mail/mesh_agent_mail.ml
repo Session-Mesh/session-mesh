@@ -680,31 +680,51 @@ let unique l = List.length (List.sort_uniq compare l) = List.length l
 let current_version = 4
 
 (* The file as it was before its first migration, as [<file>.v<N>.bak] (0600).
-   An existing backup is kept: it holds the oldest copy. A failure refuses the
-   migration. *)
+   The copy is written and synced under a temporary name, then linked to its
+   final name, so a backup under the final name is always complete. An existing
+   backup is kept: it holds the oldest copy. A stale temporary left by an
+   interrupted call is replaced. A failure refuses the migration. *)
 let backup_before_migration t contents version =
   let backup = Printf.sprintf "%s.v%d.bak" t.env.file version in
-  let refused () =
-    fail (Storage "Could not back up agent messages before migration")
-  in
-  match
-    Unix.openfile backup
-      [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ]
-      0o600
-  with
-  | exception Unix.Unix_error (Unix.EEXIST, _, _) -> ()
-  | exception Unix.Unix_error _ -> refused ()
-  | fd -> (
-      match
+  let temporary = backup ^ ".tmp" in
+  let unlink_quietly path = try Unix.unlink path with Unix.Unix_error _ -> () in
+  let write_temporary () =
+    let fd =
+      Unix.openfile temporary
+        [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ]
+        0o600
+    in
+    Fun.protect
+      ~finally:(fun () -> try Unix.close fd with Unix.Unix_error _ -> ())
+      (fun () ->
         let n = Unix.write_substring fd contents 0 (String.length contents) in
-        if n <> String.length contents then raise (Unix.Unix_error (Unix.EIO, "write", backup));
-        Unix.fsync fd
-      with
-      | () -> Unix.close fd
-      | exception Unix.Unix_error _ ->
-          Unix.close fd;
-          (try Unix.unlink backup with Unix.Unix_error _ -> ());
-          refused ())
+        if n <> String.length contents then
+          raise (Unix.Unix_error (Unix.EIO, "write", temporary));
+        Unix.fsync fd)
+  in
+  let sync_directory () =
+    let fd = Unix.openfile (Filename.dirname backup) [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
+    Fun.protect
+      ~finally:(fun () -> try Unix.close fd with Unix.Unix_error _ -> ())
+      (fun () -> Unix.fsync fd)
+  in
+  let result =
+    try
+      unlink_quietly temporary;
+      if Sys.file_exists backup then Ok ()
+      else begin
+        write_temporary ();
+        (try Unix.link temporary backup
+         with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+        sync_directory ();
+        Ok ()
+      end
+    with Unix.Unix_error _ -> Error ()
+  in
+  unlink_quietly temporary;
+  match result with
+  | Ok () -> ()
+  | Error () -> fail (Storage "Could not back up agent messages before migration")
 
 let load ?recovery_ids ?expected_digest t =
   let invalid () =

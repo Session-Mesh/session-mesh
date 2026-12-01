@@ -200,23 +200,40 @@ _CURRENT_VERSION = 4
 def _backup_before_migration(contents, version):
     """Keep the file as it was before its first migration, as ``<file>.v<N>.bak`` (0600).
 
-    An existing backup is kept: it holds the oldest copy. A failure refuses the migration."""
+    The copy is written and synced under a temporary name, then linked to its final name, so a
+    backup under the final name is always complete. An existing backup is kept: it holds the oldest
+    copy. A stale temporary left by an interrupted call is replaced. A failure refuses the migration."""
     backup = FILE.with_name(f"{FILE.name}.v{version}.bak")
+    temporary = FILE.with_name(f"{backup.name}.tmp")
+    refused = MailStorageError("Could not back up agent messages before migration")
     try:
-        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        return
-    except OSError as exc:
-        raise MailStorageError("Could not back up agent messages before migration") from exc
-    try:
+        with contextlib.suppress(FileNotFoundError):
+            temporary.unlink()
+        if backup.exists():
+            return
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as handle:
             handle.write(contents)
             handle.flush()
             os.fsync(handle.fileno())
+        try:
+            os.link(temporary, backup)
+        except FileExistsError:
+            pass
+        _sync_directory(FILE.parent)
     except OSError as exc:
+        raise refused from exc
+    finally:
         with contextlib.suppress(OSError):
-            backup.unlink()
-        raise MailStorageError("Could not back up agent messages before migration") from exc
+            temporary.unlink()
+
+
+def _sync_directory(directory):
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _migrate_v1(raw):
