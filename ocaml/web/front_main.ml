@@ -41,7 +41,7 @@ let native_g4_g7a ~net ~clock ~mgr ~install_dir (config : Front_env.t) =
               Mesh_server_auth.Origin.Trust_forwarded_host
             else Mesh_server_auth.Origin.Keep_host_proxies_only))
 
-let run ~native_events ?(native_config = false) () =
+let run ?(native_listing = false) ?(native_config = false) ~native_events () =
   let static =
     match Sys.argv with
     | [| _; dir |] -> (
@@ -93,7 +93,16 @@ let run ~native_events ?(native_config = false) () =
       in
       let hub = ref None in
       let state =
-        if native_events then begin
+        if native_listing then begin
+          let h, routes =
+            Front_listing_wiring.start ~sw ~env ~config
+              ~static_dir:(Static_policy.root_path static) ~install_dir
+              ~getenv:Sys.getenv_opt
+          in
+          hub := Some h;
+          routes
+        end
+        else if native_events then begin
           let h =
             Front_state.create
               (Front_state_effects.real ~net ~clock ~pty_socket:config.pty_socket)

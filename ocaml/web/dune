@@ -29,6 +29,7 @@
   g5_accounts_front
   state_routes
   front_state_effects
+  front_listing_wiring
   front_main
   py_request
   g4_routes
@@ -64,6 +65,7 @@
   mesh_g5_routes
   mesh_g7b_session_actions
   mesh_front_state
+  mesh_front_listing
   mesh_pty_client
   mesh_discover
   mtime

@@ -157,6 +157,7 @@ type _ request =
   | Round_started : unit request
   | Round_finished : unit request
   | Set_extras : extras -> unit request
+  | Purge_board_signals : (string * float) list -> unit request
 
 (* A message: the request and where its answer goes. *)
 type message =
@@ -280,6 +281,14 @@ let handle : type a. t -> a request -> a =
       Sessions_state.set_extras o.sessions ?update:x.update
         ?session_requests:x.session_requests
         ?agent_mail_consent:x.agent_mail_consent ()
+  | Purge_board_signals live ->
+      let next, _ =
+        Signals.discard_if o.signals (fun reference created ->
+            match List.assoc_opt reference.Signal_bus.id live with
+            | Some c -> c <> created
+            | None -> true)
+      in
+      o.signals <- next
 
 let owner t =
   let rec loop () =

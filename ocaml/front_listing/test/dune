@@ -1,0 +1,4 @@
+(test
+ (name test_observability)
+ (modules test_observability)
+ (libraries mesh_front_listing mesh_discover alcotest yojson unix))

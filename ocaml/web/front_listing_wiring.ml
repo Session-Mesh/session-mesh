@@ -1,0 +1,87 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+module Portfolio = Mesh_project_reads.Portfolio
+
+(* os.path.lexists: a dangling link counts *)
+let lexists path =
+  match Unix.lstat path with _ -> true | exception Unix.Unix_error _ -> false
+
+let start ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir ~getenv =
+  let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
+  let real =
+    Front_state_effects.real ~net ~clock ~pty_socket:config.pty_socket
+  in
+  let host =
+    Listing_host.create ~socket:config.pty_socket
+      ~list:(fun () ->
+        real.Front_state.host (`Assoc [ ("op", `String "list") ]))
+      ~wall:real.wall ~mono:real.mono
+  in
+  let conf_dir = config.conf_dir in
+  let files =
+    Listing_files.create ~conf_dir ~wall:real.wall ~mono:real.mono ~log:real.log
+  in
+  let effects =
+    {
+      real with
+      Front_state.read_host = (fun () -> Listing_host.read host);
+      claim_conversation =
+        (fun claim ->
+          try
+            Eio_unix.run_in_systhread (fun () ->
+                Listing_files.claim files claim)
+          with (Unix.Unix_error _ | Sys_error _ | Failure _) as e ->
+            real.log
+              ("event: conversation of " ^ claim.Front_state.name
+             ^ " not recorded: " ^ Printexc.to_string e));
+    }
+  in
+  let hub = Front_state.create effects in
+  let home =
+    match getenv "HOME" with
+    | Some h when h <> "" -> h
+    | Some _ | None -> (Unix.getpwuid (Unix.getuid ())).Unix.pw_dir
+  in
+  let native_profile_mode () =
+    lexists (Filename.concat conf_dir "backend-profiles.json")
+    || lexists (Filename.concat conf_dir "backend-profiles.migrated")
+  in
+  let producer =
+    Listing_producer.make
+      {
+        Listing_producer.hub;
+        host;
+        files;
+        describe = Listing_describe.create ~home ~self_pid:(Unix.getpid ());
+        observability = Listing_observability.create_real ~mono:real.mono;
+        portfolio =
+          Portfolio.Store.create
+            ~key:(Front_state.diff_selector_key hub)
+            ~random:real.random_bytes;
+        observer =
+          Portfolio.process_observer ~mgr:(Eio.Stdenv.process_mgr env) ~clock;
+        root = install_dir;
+        home;
+        agy_quiet =
+          Mesh_session_state.Reported_state.agy_quiet_seconds
+            (getenv "MESH_AGY_QUIET_SECONDS");
+        blocking =
+          { Listing_producer.run = (fun f -> Eio_unix.run_in_systhread f) };
+        providers = Listing_producer.empty_providers ~native_profile_mode;
+      }
+  in
+  Front_state.start ~sw ~producer hub;
+  let version = Listing_client_version.create ~static:static_dir in
+  let routes =
+    State_routes.routes hub
+      ~client_version:(fun () -> Listing_client_version.get version)
+      ~sessions_wait:
+        (State_routes.sessions_wait_setting (getenv "MESH_SESSIONS_WAIT"))
+      ~wait_complete:(getenv "MESH_TEST_SESSIONS_COMPLETE" = Some "1")
+  in
+  (hub, routes)
