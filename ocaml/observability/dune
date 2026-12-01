@@ -1,0 +1,13 @@
+; The pure core of observability.py: the current-only, privacy-preserving
+; observation of the CPU and the resident memory of mesh agent sessions, which
+; the listing adds to the management projection. The clock, the process table
+; and the reads of /proc are arguments (Collector.EFFECTS, Procfs.FS); the
+; only C is Real's sysconf. The Python module stays in use until the OCaml
+; front server replaces its caller (ocaml/README.md, "Library: observability").
+
+(library
+ (name mesh_observability)
+ (libraries mesh_discover mesh_py_json mesh_jsonl yojson uutf unix)
+ (foreign_stubs
+  (language c)
+  (names mesh_observability_sysconf)))

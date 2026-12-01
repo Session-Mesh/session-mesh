@@ -1,0 +1,9 @@
+(executable
+ (name observability_probe)
+ (modules observability_probe)
+ (libraries mesh_observability mesh_discover mesh_jsonl yojson))
+
+(test
+ (name test_observability)
+ (modules test_observability)
+ (libraries mesh_observability mesh_discover alcotest yojson uutf unix))

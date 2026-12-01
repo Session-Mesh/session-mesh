@@ -1245,6 +1245,48 @@ Copilot and Vibe `*_info` readers (files and SQLite), the transcript tail and pa
 `describe` and `external_sessions`, the listing itself (`_listing`, `_list_sessions`), `api_event`'s PTY-host effects,
 and the routes. The push watcher's loop is `web/push_watcher.ml` (see "Front owners").
 
+## Library: observability
+
+`observability/` (`mesh_observability`) ports `observability.py` ahead of the OCaml front server: the current-only,
+privacy-preserving CPU and resident-memory observation of mesh agent sessions that the listing adds to the
+`management` field of `/api/sessions` (`server.py` calls `observability.enrich`). Nothing is persisted and no argv or
+transcript is read. The clocks, the process table, the association of a shell with its agent and the reads of `/proc`
+are arguments (`Collector.EFFECTS`, `Procfs.FS`); the library keeps only the memory-only baselines and cached samples
+of a `Collector.t`. Python removed at: the cutover of the listing route (`/api/sessions`), with `tests/test_observability.py`.
+
+| Module | Python | What it holds |
+|---|---|---|
+| `Collector` | `Collector`, `enrich` | Tracking (at most 200 identities, sorted), the before/after process-table witnesses, the 10-second cache, the CPU rate between two samples, the lifecycle duration and the `metrics` and `observability` members of the answer. |
+| `Metric` | `_metric` | The only metric shape: closed state, source and reason. |
+| `Procfs` | `_read_process`, `_read_start_ticks`, `_parse_stat` | Reads of `/proc/<pid>/stat` and `statm` through `FS`, with the incarnation checked before and after. |
+| `Session_agent` | `_comm_only_session_agent` | The direct Claude or Codex of a terminal session by `comm`, never by argv. |
+| `Pytext`, `Num` | `str.split`, `int()`, int/float arithmetic | The Python text and number rules the above rely on. |
+| `Real`, `Wire` | | The machine's `/proc`, `sysconf` and platform (one small C stub); the shared strict decoder and `json.dumps`. |
+
+The listing producer calls `Collector.enrich` on the decoded `raw` (the PTY host's session list) and `management` objects
+where `server.py` calls `observability.enrich`, with the effects of `Real` and the producer's own clocks and process
+table. Types: `Metric.t` makes a state, source or reason outside the closed sets, an observed metric without a value, a
+date or a window, and an absent metric with a value unrepresentable; `Num.t` is finite; `Pid.t` is positive; `Agent.t`
+is `Claude | Codex`; `Procfs.Start_ticks.t`, `Cpu_ticks.t`, `Rss.t` and `Clock_hz.t` are validated where Python validates
+them. Only checked at run time: the shape of the JSON rows (as in Python they are read with `dict.get`), and the
+integers of a `Procfs.Reading.t`, which `Collector` validates as Python does.
+
+Not stricter than Python, except where listed. Differences on inputs the listing can meet:
+
+- an integer of 62 bits or more in a field the module reads (`created`, `time`, `pid`, a reading) is read as "not a
+  usable number" (Python's integers have no bound); a CPU tick count above 2^53 is `procfs-unavailable` (Python's exact
+  division and a float division can differ in the last bit: 2.8 million CPU-years at 100 Hz);
+- a lifecycle duration that is not finite (the difference of two huge floats): Python's `_metric` raises `ValueError`
+  and the listing fails; `Collector.enrich` returns `Error Non_finite_metric` and the caller decides;
+- `now` and `monotonic` are floats (an integer `now` would print without a fraction in Python);
+- a page size that is not positive makes a reading `None` (Python multiplies; `sysconf` never says so).
+
+`dune runtest ocaml/observability` ports `tests/test_observability.py`. `tests/observability-differential.test.ts` runs
+the real module and `ocaml/observability/test/observability_probe.exe` on the same scenarios (fake process tables,
+associations, readings and start ticks, odd values, wedged readers as failing reads, `/proc` layouts built in a temporary
+directory with Python's `open` redirected to it, and a real process) and compares the enriched listings byte for byte
+and every call made to an effect.
+
 ## Dependencies and pins
 
 The dependencies are declared in `dune-project`; `session_mesh.opam` is generated from it.
