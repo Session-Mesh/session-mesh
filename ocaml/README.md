@@ -12,6 +12,9 @@ The project-tracking commands `work-mcp`, `work-read` and `work-write` have thei
 | `mesh-history` | The History index: a SQLite database (FTS5 full-text search) driven over stdin/stdout in JSON lines. | The web server (`history.py`), which feeds it the parsed conversations and reads listings and searches from it; without the program it keeps the JSON cache and ripgrep. |
 | `mesh-logout-all` | The command that signs every browser out: it asks the local mesh, with the master token, to raise the cookie generation, and raises it in `cookie-generation` itself when no mesh answers. | The user, through `~/.local/bin/mesh-logout-all`, which `./install.sh` links to the release's program (bundle or native programs) or, for a source install, to the opam switch's. It replaces the Python script `bin/mesh-logout-all`. |
 | `mesh-open` | Opens a local file in a panel. It uses the session token when supplied and checks for a session shell in its ancestry before it will read the master token. | Users and agents, through the release executable or the opam switch. |
+| `mesh-event` | The agent hook relay: translates one Claude, Codex, Gemini, Antigravity, Copilot or Vibe hook into a bounded event for `POST /api/event`; never fails the agent. | The agents' hooks, through the path the launch code names. Not shipped yet: the Python script `bin/mesh-event` is (see "Libraries: the command-line clients"). |
+| `mesh-rename` | Renames a mesh session or files it in a folder, through `POST /api/organize` with the master token. | Users and agents, in a session. Not shipped yet: `bin/mesh-rename` is. |
+| `mesh-attach` | Opens, joins or lists mesh sessions from any local terminal. | Users. Not shipped yet: `bin/mesh-attach` is. |
 | `mesh-profile` | Manages backend account profiles and migrates existing aliases. | The web server and users running `mesh-profile migrate`. |
 | `mesh-claude-wake` | Answers one JSON request on standard input: whether Claude will deliver Mesh's wake line without asking (`delivers`), the launch command with or without the messaging socket (`launch`), `clear-socket`, `socket-path`, and the capability, entry-argument and shell-command questions of `agentcap.py`. | Tests only for now: the Python modules `claudepolicy.py`, `claudewake.py` and `agentcap.py` still serve the web server (see [Library: claude_wake](#library-claude_wake)). |
 
@@ -381,6 +384,82 @@ preparation, files, the clock) is a module parameter. `dune runtest g7b` replays
 `g7b/test/vectors`, which the `tests/g7b-*-vectors.test.ts` files produce from the Python with every
 effect scripted (the ordered trace of host requests and effects, and the outcome), and checks the
 type-level claims in `g7b/test/negative`.
+
+## Libraries: the command-line clients (`session_cli/`)
+
+`session_cli/` (`mesh_session_cli`) holds the three programs that were extensionless Python scripts
+in `bin/`, ported at behaviour parity: `mesh-event` (the agent hook relay), `mesh-rename` and
+`mesh-attach`. Each is a library behind a thin executable of `bin/` (`mesh_event_main`,
+`mesh_rename_main`, `mesh_attach_main`, public names `mesh-event`, `mesh-rename`, `mesh-attach`).
+The Python scripts stay in `bin/` and in the bundles until the final cleanup; the native programs
+carry the same names so that they replace them at install (see "The switch" below).
+
+| Program | Contract (what the script does, kept) |
+|---|---|
+| `mesh-event` | `mesh-event claude\|gemini\|vibe`, `agy HOOK`, `copilot HOOK` (hook JSON on standard input), `codex ... JSON` (last argument). Needs `MESH_SESSION_TOKEN`, else nothing is read. Sends one bounded event to `POST /api/event` of `127.0.0.1:$MESH_PORT` (`Authorization: MeshSession`), within 1.9 s of its start, whatever the answer. Always exits 0 and prints nothing, except an agy hook, which prints the JSON answer agy waits for before anything else; `MESH_EVENT_DEBUG=1` says why nothing was sent, on standard error. |
+| `mesh-rename` | `mesh-rename NEW NAME`, `-s SESSION`, `--clear`, `--folder FOLDER`: argparse's command line (status 2 on a usage error), the PTY host's list (status 1 when it does not answer), the target (`-s`, else the session whose shell is an ancestor, else `$MESH_SESSION` when it names a live session), then `POST /api/organize` with the master token for the folder (add, move) and the rename, each printing its line. |
+| `mesh-attach` | `mesh-attach` (new session in the current directory), `NAME`, `-l`, `-h` (only the first argument counts). Lists with the owner's labels and folders (`mesh.json`, read under its `flock`); attaches a terminal in raw mode, relaying input, output and window changes; exit 0 on a detach or when the session's shell ends, 3 when the PTY host goes away, 1 on any refusal. |
+
+Types (`session_cli/*.mli`):
+
+- `Event_translate`: `kind` (the five states, `kind_to_wire`), `command` (one constructor per agent
+  command line), `Event_id.t` (at most 64 code points) and `Detail.t` (built only by `Detail.make`,
+  which trims it to 2048 bytes of compact UTF-8 JSON, longest string first, ties by the larger key):
+  an oversize envelope cannot be built. The translation of each agent is a pure function from a decoded
+  payload to `envelope option`; Python's `dict.get` of an unhashable value is `Hook_failure`.
+- `Event_cli.env`, `Rename_cli.env`, `Attach_cli.env`: every effect (environment, standard streams,
+  clock, PTY host, local HTTP, files, terminal) is a field, with an in-memory double in
+  `session_cli/test`. `Event_cli.decode_hook` reads the hook as `json.loads` reads bytes (UTF-8 with or
+  without a byte order mark, UTF-16, UTF-32), through the shared decoder (`Mesh_jsonl_value.decode`).
+- `Rename_args`: `outcome` is `Parsed | Help | Usage_error`; the parser is argparse's own algorithm
+  (Python 3.12's, the version of the bundles, ported for the five arguments of the script: abbreviations, `--opt=value`, `-sVALUE`,
+  chained flags, `--`, one positional taken once). `Rename_cli`: `Folder.t` (stripped, never empty),
+  `Label.t`, and the closed `operation` of `/api/organize`.
+- `Attach_text.command` (`Help | List_sessions | Attach | New_session`), `start_hint`,
+  `Pty_host.failure` (`Unreachable`: Python's `OSError` family; `Protocol`: what Python lets escape as
+  an exception), `Pty_host.kind` (closed frame kinds with their bounds), `Frame_buffer` (pure, bounds
+  checked on the header), `Session_credentials.nonce`, `Attach_session.outcome`
+  (`Detached | Host_lost | Interrupted`). Raw mode, the window size, the monotonic clock and `flock` are
+  four small C stubs (`session_cli_stubs.c`): `Unix.terminal_io` cannot clear `IEXTEN` as `tty.setraw`
+  does, and `Unix.lockf` does not exclude the server's `flock`.
+
+Runtime-checked only: the contents of a host reply beyond its shape (`name`, `pid`, `cwd`...), the
+length and content of hook text fields (trimmed, not typed), and the terminal itself.
+
+Differences from the scripts, all on inputs no agent or host produces, or on text that is not a
+contract:
+
+- Where Python ends with an uncaught exception (a PTY host that closes mid-reply or answers something
+  that is not a control frame, a refused attach, an invalid reply of the local mesh, a token that is
+  not UTF-8, a `mesh.json` entry that is not an object) the programs print a one-line message and exit
+  with the same status 1.
+- The text in parentheses after `session-mesh is not responding` is the system's message, not urllib's
+  exception text; one 10-second deadline covers a whole request where urllib's applies to each socket
+  wait.
+- `mesh-event` reads a lone surrogate escape (`\ud800`) as U+FFFD where Python keeps it (and then
+  drops the event if it lands in the detail), and stops at 990 levels of nesting (Python 3.12's
+  recursion limit; newer Pythons go further). A header value of a token with a control character other
+  than a line break is refused (`Mesh_local_http`) where `http.client` sends it.
+- The help and usage of `mesh-rename` wrap as for an 80-column terminal; Python wraps at the terminal's
+  width (`COLUMNS`) when it is narrower than 77.
+
+Python removed at: the final cleanup (the scripts, `ruff.toml`'s lines for them and the Python wrappers
+of the bundle). Tests: `dune runtest session_cli` (doubles) and the differential tests against the real
+scripts, `tests/mesh-event-differential.test.ts`, `tests/mesh-rename-differential.test.ts` and
+`tests/mesh-attach-differential.test.ts` (a stub PTY host, a stub local mesh, `python3 -I` from a
+scratch directory; the terminal cases run under `script(1)` and only on Linux).
+
+### The switch
+
+The bundle builder writes a Python wrapper for each of the three at `bin/<name>`
+(`scripts/build-bundle.sh`), so the native programs are not listed in the native lists yet. At the
+switch, each name moves from the wrapper loop to the native loop in the same files that list
+`mesh-open` and `mesh-logout-all` (PR description).
+
+In a source install the hook command is `runtime_bin()/mesh-event` (`agentmcp.py`, `resumeargs.py`,
+`server.py`, `launch_install.ml`), which is `<checkout>/bin/mesh-event`: once the script is deleted those
+sites resolve it like `mesh_executable` does for `mesh-board-mcp` (the bundle's `bin/`, else the opam
+switch's), or the installer links it into `bin/`.
 
 ## mesh-logout-all
 
