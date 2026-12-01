@@ -1,0 +1,4 @@
+(test
+ (name test_front_lifecycle)
+ (modules test_front_lifecycle astring_like)
+ (libraries mesh_front_lifecycle mesh_worklog alcotest yojson unix))
