@@ -9,6 +9,27 @@ The entries of changes merged since the move to changelog fragments are the file
 [changelog.d/](changelog.d/) until the next release is cut; see
 [docs/changelog-fragments.md](docs/changelog-fragments.md).
 
+## 0.2.1
+
+Corrective release (security and upgrade notes below). Codex's own hook review is no longer skipped, the document panel and the launch options guard cover more coding agents, and the agent mailbox is backed up before a migration.
+
+**Upgrade note.** A Codex session that Mesh starts or restores now waits at Codex's hook review prompt until you answer it; the answer is stored once per Codex home. The mailbox migration keeps a copy of the previous file as `agent-mail.json.v<N>.bak`.
+
+**Security note.** The changes to the hook review, the document panel's protected list and the launch options guard each close a case where an agent's own safeguard or credentials were less protected than for Codex and Claude.
+
+- **Mesh no longer skips Codex's hook review.** Codex sessions started or restored by Mesh show
+  Codex's own prompt for a new or changed hook and wait for an answer. See
+  [Codex hooks](docs/operations.md#codex-hooks-trust-once-per-codex-home).
+- **The agent mailbox is backed up before a migration and a newer file is left untouched.** The
+  previous file is kept as `agent-mail.json.v<N>.bak`; a file written by a newer version is refused
+  with an error instead of being moved aside as corrupt.
+- **Launch options that turn off approvals are refused for OpenCode, Antigravity, Copilot, Gemini
+  and Vibe too.** Until now only Codex and Claude were checked. See
+  [Launch options](docs/operations.md).
+- **The document panel refuses more coding agents' login files.** The Vibe, Copilot, Gemini
+  (MCP tokens) and OpenCode credential files are added to the protected list. See
+  [SECURITY.md](SECURITY.md).
+
 ## 0.2.0
 
 - **The sessions filter stays in sight while you type on a phone.** Tapping the filter opens the
