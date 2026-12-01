@@ -57,6 +57,20 @@ let lifecycle () =
   Alcotest.check_raises "after shutdown" Front_config.Shut_down (fun () ->
       ignore (Front_config.call t Front_config.Launch))
 
+(* a cancelled switch stops the owner: a later call fails instead of waiting
+   for a reply that cannot come *)
+let cancelled () =
+  let t = hub () in
+  Eio_main.run @@ fun _ ->
+  (try
+     Eio.Switch.run @@ fun sw ->
+     Front_config.start ~sw t;
+     ignore (Front_config.call t Front_config.Launch);
+     Eio.Switch.fail sw Exit
+   with Exit -> ());
+  Alcotest.check_raises "after the owner is gone" Front_config.Shut_down
+    (fun () -> ignore (Front_config.call t Front_config.Launch))
+
 let window () =
   Eio_main.run @@ fun _ ->
   Eio.Switch.run @@ fun sw ->
@@ -205,6 +219,7 @@ let () =
       ( "owner",
         [
           Alcotest.test_case "lifecycle" `Quick lifecycle;
+          Alcotest.test_case "cancelled owner" `Quick cancelled;
           Alcotest.test_case "elevation window" `Quick window;
           Alcotest.test_case "write lock" `Quick lock;
           Alcotest.test_case "protection refresh" `Quick protection;

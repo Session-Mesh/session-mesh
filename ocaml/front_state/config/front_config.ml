@@ -183,13 +183,29 @@ let protect t { refresh; sleep } =
   in
   loop ()
 
+(* The owner is gone (stopped or cancelled): refuse new calls and fail the
+   ones still queued, so that no caller waits for a reply that cannot come *)
+let owner_gone t =
+  t.running <- false;
+  let rec drain () =
+    match Eio.Stream.take_nonblocking t.inbox with
+    | Some (Message (_, reply)) ->
+        Eio.Promise.resolve reply (Error Shut_down);
+        drain ()
+    | None -> ()
+  in
+  drain ()
+
 let start ~sw ?protection t =
   if t.running then invalid_arg "Front_config.start: started twice";
   t.running <- true;
   Eio.Fiber.fork_daemon ~sw (fun () ->
-      Eio.Fiber.first
-        (fun () -> Eio.Promise.await (fst t.stop))
-        (fun () -> owner t);
+      Fun.protect
+        ~finally:(fun () -> owner_gone t)
+        (fun () ->
+          Eio.Fiber.first
+            (fun () -> Eio.Promise.await (fst t.stop))
+            (fun () -> owner t));
       `Stop_daemon);
   Option.iter
     (fun p ->

@@ -309,6 +309,11 @@ async function prepare(prefix: string): Promise<Where> {
   fs.mkdirSync(scratch.env.MESH_CACHE_DIR!, {recursive: true, mode: 0o700});
   fs.mkdirSync(scratch.confDir, {recursive: true, mode: 0o700});
   // only the fake openers: the desktop's own opener must never run
+  // the restricted PATH must still find the interpreter the server is launched with (python3 when MESH_PYTHON is unset)
+  if (!process.env.MESH_PYTHON) {
+    const found = (process.env.PATH ?? '').split(path.delimiter).map(d => path.join(d, 'python3')).find(f => fs.existsSync(f));
+    if (found) fs.symlinkSync(found, path.join(bin, 'python3'));
+  }
   scratch.env.PATH = bin;
   installOpener(where, 'xdg-open');
   return where;
