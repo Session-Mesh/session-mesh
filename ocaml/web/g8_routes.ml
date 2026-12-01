@@ -97,23 +97,21 @@ let index root version (_ : Auth.owner Auth.request) (_ : Route_handler.context)
          ])
     ~status:`OK html
 
-let file_route ~fs root ?content_type ?cache_control name
-    (_ : Auth.unauthenticated Auth.request) (context : Route_handler.context) =
-  Static_files.serve_file ~fs ?content_type ?cache_control context.request
-    (Filename.concat (Static_policy.root_path root) name)
+let file_route ~fs root file (_ : Auth.unauthenticated Auth.request)
+    (context : Route_handler.context) =
+  Static_files.serve_app_file ~fs ~root context.request file
 
 let routes ~fs root =
-  let version = Client_version.create (Static_policy.root_path root) in
+  let version = Client_version.create root in
   Route_handler.
     [
       Native (Route_registry.get_root, index root version);
       Native
         ( Route_registry.get_sw_js,
-          file_route ~fs root ~content_type:"text/javascript; charset=utf-8"
-            ~cache_control:"no-cache" "sw.js" );
+          file_route ~fs root Static_files.Service_worker );
       Native
         ( Route_registry.get_manifest_webmanifest,
-          file_route ~fs root ~content_type:"application/manifest+json"
-            ~cache_control:"no-cache" "manifest.webmanifest" );
-      Native (Route_registry.get_favicon_svg, file_route ~fs root "favicon.svg");
+          file_route ~fs root Static_files.Manifest );
+      Native
+        (Route_registry.get_favicon_svg, file_route ~fs root Static_files.Favicon);
     ]

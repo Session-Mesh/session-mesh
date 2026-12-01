@@ -88,17 +88,27 @@ val descriptor_response :
     descriptor holds, [fields] ([Content-Type] included) on every answer, no
     compressed sibling. {b post} the descriptor is closed once the answer is
     written (or at once when the action is not a stream). *)
-val serve_file :
+
+(** The files [server.py] serves outside [/static], each a [FileResponse] of a
+    fixed file under the static directory. *)
+type app_file =
+  | Service_worker
+      (** [/sw.js]: [sw.js], [text/javascript; charset=utf-8],
+          [Cache-Control: no-cache] *)
+  | Manifest
+      (** [/manifest.webmanifest]: [manifest.webmanifest],
+          [application/manifest+json], [Cache-Control: no-cache] *)
+  | Favicon  (** [/favicon.svg]: [favicon.svg], the guessed type *)
+
+val serve_app_file :
   fs:_ Eio.Path.t ->
-  ?content_type:string ->
-  ?cache_control:string ->
+  root:Static_policy.root ->
   Http.Request.t ->
-  string ->
+  app_file ->
   Ws_http.response_action
-(** [web.FileResponse(path, headers=...)] of one file the server names (not a
-    request path: no [/static] policy, no containment check), with the same
-    conditional requests, ranges and compressed siblings as {!serve}. The
-    [Content-Type] and [Cache-Control] given are written on every answer (304,
-    412, 416 and the empty 403 and 404 included), as aiohttp keeps the
-    constructor's headers; a given [Content-Type] replaces the guessed one.
-    {b pre} [path] is absolute. *)
+(** [web.FileResponse(STATIC / name, headers=...)]: no [/static] policy, with
+    the same conditional requests, ranges and compressed siblings as {!serve}.
+    The constructor's [Content-Type] and [Cache-Control] are written on every
+    answer (304, 412, 416 and the empty 403 and 404 included), as aiohttp
+    keeps them; a given [Content-Type] replaces the guessed one. The file is
+    one of a closed set: no request text names it. *)

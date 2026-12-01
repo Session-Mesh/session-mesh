@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import {type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import type net from 'node:net';
+import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
@@ -49,11 +49,48 @@ function requestOf(v: Vector, token: string): string {
     (v.headers ?? []).map(h => `${h}\r\n`).join('') + 'Connection: close\r\n\r\n';
 }
 
-function normalise(response: Parsed): {status: number; headers: [string, string][]; body: string} {
+/** The status, fields and body; `rest`: what followed the response on the connection (nothing, after a HEAD or a 304 too). */
+function normalise(response: Parsed): {status: number; headers: [string, string][]; body: string; rest: string} {
   const headers = response.headers.filter(([name]) => !VOLATILE.has(name))
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return {status: response.status, headers, body: response.body.toString('latin1')};
+  return {status: response.status, headers, body: response.body.toString('latin1'), rest: response.rest.toString('latin1')};
 }
+
+/** Every response in `data`, one after the other; HEAD answers where `heads` says so. */
+function responses(data: Buffer, heads: boolean[]): Parsed[] {
+  const out: Parsed[] = [];
+  let rest = data;
+  while (rest.length > 0) {
+    const parsed = parseResponse(rest, heads[out.length] ?? false);
+    out.push({...parsed, rest: Buffer.alloc(0)});
+    rest = parsed.rest;
+  }
+  return out;
+}
+
+/** Each request in turn on one connection, the next written once the previous response is complete. */
+function conversation(port: number, requests: string[]): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    let data = Buffer.alloc(0);
+    let at = 0;
+    let next = 0;
+    const socket = net.connect({host: '127.0.0.1', port}, () => { socket.write(requests[next++]!); });
+    const timer = setTimeout(() => { socket.destroy(); resolve(data); }, 10_000);
+    socket.on('data', chunk => {
+      data = Buffer.concat([data, chunk]);
+      let parsed: Parsed | undefined;
+      try { parsed = parseResponse(data.subarray(at), requests[next - 1]!.startsWith('HEAD ')); } catch { return; }
+      at = data.length - parsed.rest.length;
+      if (next < requests.length) socket.write(requests[next++]!);
+    });
+    socket.on('end', () => { clearTimeout(timer); resolve(data); });
+    socket.on('error', error => {
+      if ((error as NodeJS.ErrnoException).code === 'ECONNRESET') { clearTimeout(timer); resolve(data); } else reject(error);
+    });
+  });
+}
+
+const keepAlive = (request: string): string => request.replace('Connection: close\r\n', '');
 
 const header = (r: Parsed, name: string): string | undefined => r.headers.find(([n]) => n === name)?.[1];
 
@@ -138,10 +175,12 @@ test('mesh-web answers the G8 page and app files as server.py does', {timeout: 3
       ['/sw.js', 'cookie'], ['/favicon.svg', 'wrong-bearer']] as const) {
       const first = await send(direct, requestOf({name: route, method: 'GET', path: route, auth}, token));
       assert.equal(first.status, 200, route);
+      assert.ok(header(first, 'etag') && header(first, 'last-modified'), `${route}: server.py's validators`);
       vectors.push(...fileVectors(route, auth, header(first, 'etag')!, header(first, 'last-modified')!));
     }
 
     const failures: string[] = [];
+    const statuses = new Set<number>();
     let compared = 0;
     for (const v of vectors) {
       const request = requestOf(v, token);
@@ -152,12 +191,34 @@ test('mesh-web answers the G8 page and app files as server.py does', {timeout: 3
       const expected = await observe(direct, 'server.py');
       const actual = await observe(front, 'the front');
       compared += 1;
+      if (expected !== undefined) statuses.add((expected as {status: number}).status);
       if (expected === undefined || actual === undefined) continue;
       try { assert.deepEqual(actual, expected); }
       catch { failures.push(`${v.name}:\n  python ${JSON.stringify(expected).slice(0, 700)}\n  front  ${JSON.stringify(actual).slice(0, 700)}`); }
     }
     assert.deepEqual(failures, [], failures.join('\n'));
     assert.equal(compared, vectors.length);
+    // the vectors reach every answer: not only 200s
+    assert.deepEqual([...statuses].sort(), [200, 206, 302, 304, 401, 405, 412, 416], 'the statuses server.py gave');
+
+    // several requests on one connection: in turn and pipelined, a HEAD, a 304 and a 206 among them
+    const byName = (name: string): string => requestOf(vectors.find(v => v.name === name)!, token);
+    const sequence = ['/ by cookie', '/sw.js HEAD', '/sw.js If-None-Match: its ETag', '/ HEAD',
+      '/manifest.webmanifest Range: the first 10 bytes', '/favicon.svg GET', '/ no credential'];
+    const requests = sequence.map((name, i) => (i < sequence.length - 1 ? keepAlive(byName(name)) : byName(name)));
+    const heads = requests.map(r => r.startsWith('HEAD '));
+    for (const pipelined of [false, true]) {
+      const observe = async (where: Scratch): Promise<unknown> => {
+        const data = pipelined ? (await exchange(where.port, requests.join(''), {quiet: 3000})).data
+          : await conversation(where.port, requests);
+        try { return responses(data, heads).map(normalise); }
+        catch (error) { return `unparsed (${(error as Error).message})`; }
+      };
+      const expected = await observe(direct);
+      const actual = await observe(front);
+      assert.equal((expected as unknown[]).length, requests.length, `every request answered by server.py (pipelined: ${pipelined})`);
+      assert.deepEqual(actual, expected, `one connection (pipelined: ${pipelined})`);
+    }
 
     // the page carries the version server.py computes on the same files, and its stamps
     const page = (await send(front, requestOf(PAGE[0]!, token))).body.toString('utf8');
@@ -165,7 +226,11 @@ test('mesh-web answers the G8 page and app files as server.py does', {timeout: 3
     assert.ok(version, 'the page carries a client version');
     assert.ok(!page.includes('__CLIENT_VERSION__'));
     assert.match(page, /<script src="\/static\/app\.js\?v=\d+"><\/script>/);
-    console.log(`G8 differential: ${compared} vectors, 0 differ; client version ${version}`);
+    // and the version server.py announces in /api/sessions: the page (the front) and the listing (server.py) agree
+    const sessions = await send(direct, `GET /api/sessions HTTP/1.1\r\nHost: ${HOST}\r\nAuthorization: Bearer ${token}\r\nConnection: close\r\n\r\n`);
+    assert.equal(sessions.status, 200, sessions.body.toString('utf8'));
+    assert.equal(JSON.parse(sessions.body.toString('utf8')).client_version, version);
+    console.log(`G8 differential: ${compared} vectors and 2 connections of ${requests.length} requests, 0 differ; client version ${version}`);
   } finally {
     await mesh?.stop();
     if (python) await stopServer(python);

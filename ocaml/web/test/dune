@@ -5,6 +5,14 @@
  (libraries mesh_web_front mesh_server_auth alcotest eio))
 
 (test
+ (name g8_routes_test)
+ (modules g8_routes_test)
+ (flags
+  (:standard -open Mesh_server_auth))
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_server_auth alcotest unix))
+
+(test
  (name native_routes_test)
  (modules native_routes_test)
  (flags
@@ -68,9 +76,3 @@
   alcotest
   http
   yojson))
- (name g8_routes_test)
- (modules g8_routes_test)
- (flags
-  (:standard -open Mesh_server_auth))
- (build_if %{lib-available:cohttp-eio})
- (libraries mesh_web_front mesh_server_auth alcotest unix))
