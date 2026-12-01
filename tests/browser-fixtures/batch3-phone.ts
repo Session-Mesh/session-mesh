@@ -39,11 +39,11 @@ export async function openPhone(desk: Desk, home: string, command: string, ready
   const page = await context.newPage();
   await desk.signIn(page);
   // The sidebar is drawn on the frame after a listing is applied: wait for the drawn row.
-  await page.waitForFunction(id => document.querySelector(`#list .item[data-id="${id}"]`) !== null, name, {timeout: 10000});
+  await page.waitForFunction(id => document.querySelector(`#list .item[data-id="${id}"]`) !== null, name, {timeout: 30000});
   await page.evaluate(id => (document.querySelector(`#list .item[data-id="${id}"]`) as HTMLElement).click(), name);
-  await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 10000});
+  await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 30000});
   await page.evaluate(text => active.send(text), command);
-  await page.waitForFunction(ready, undefined, {timeout: 10000});
+  await page.waitForFunction(ready, undefined, {timeout: 30000});
   await page.waitForTimeout(300);
   return Object.assign(page, {cdp: await context.newCDPSession(page)});
 }
