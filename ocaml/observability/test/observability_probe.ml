@@ -110,7 +110,7 @@ let enrich_request request =
     let read_start_ticks pid =
       note (`List [ `String "start_ticks"; `Int (Pid.to_int pid) ]);
       let v = match next starts (string_of_int (Pid.to_int pid)) with Some v -> v | None -> start_default in
-      match v with `Int i -> Some i | _ -> None
+      match v with `Int i -> Some i | `String "pid" -> Some (Pid.to_int pid) | _ -> None
 
     let clock_ticks () = match clock with `Int i -> Some i | _ -> None
   end in
