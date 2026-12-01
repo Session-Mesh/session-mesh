@@ -44,6 +44,20 @@ val load :
 val event_helper : t -> string
 (** [resumeargs.MESH_EVENT]: [runtime_bin()/mesh-event], absolute. *)
 
+val board : t -> string
+(** [agentmcp.BOARD_MCP]: the board bridge's path, installed or not. *)
+
+val work : t -> string
+(** [agentmcp.WORK_MCP]. *)
+
+val state_hooks : t -> Launch_agent.Agent.t -> (string * string option) list
+(** [agentmcp.hook_entries(agent, "state")] as (native event, label), in the
+    table's order; the label is [None] when the row has none. *)
+
+val timeout : t -> Launch_agent.Agent.t -> Launch_json.t option
+(** [agentmcp.hook_timeout(agent)]; [None] for a row whose timeout is [null]
+    or missing (Python raises there). *)
+
 val claude_state_events : t -> string list
 
 val claude_timeout : t -> Launch_json.t

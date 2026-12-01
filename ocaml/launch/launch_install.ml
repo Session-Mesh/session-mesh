@@ -29,6 +29,10 @@ type t = {
   work : string;
   codex_env_vars : string list;
   work_env_vars : string list;
+  state_hooks : (Launch_agent.Agent.t * (string * string option) list) list;
+      (** (native event, label) of each agent's [state] subscriptions. *)
+  timeouts : (Launch_agent.Agent.t * J.t option) list;
+      (** [timeout.value], [None] when the row's timeout is [null]. *)
 }
 
 type error =
@@ -163,6 +167,19 @@ let load ~env ~source_dir ~hooks =
               | None -> raise (Bad "unknown subscribed event"))
             subscribed
         in
+        let labelled agent =
+          let row = source agent in
+          List.map
+            (fun (event, native) ->
+              match
+                List.find_opt
+                  (fun e -> member "event" e = Some (J.String event))
+                  (list (get "events" row))
+              with
+              | Some e -> (native, Option.map str (member "label" e))
+              | None -> raise (Bad "unknown subscribed event"))
+            (entries agent "state")
+        in
         let timeout agent = get "value" (get "timeout" (source agent)) in
         let project =
           match
@@ -233,12 +250,33 @@ let load ~env ~source_dir ~hooks =
               if abs_env "MESH_MCP_TRACE_JOURNAL" then
                 [ "MESH_MCP_TRACE_JOURNAL" ]
               else []);
+            state_hooks =
+              List.map
+                (fun a -> (a, labelled (Launch_agent.Agent.to_string a)))
+                Launch_agent.Agent.all;
+            timeouts =
+              List.map
+                (fun a ->
+                  ( a,
+                    match
+                      member "timeout" (source (Launch_agent.Agent.to_string a))
+                    with
+                    | None | Some J.Null -> None
+                    | Some t -> member "value" t ))
+                Launch_agent.Agent.all;
           }
       with
       | Bad what -> Error (Bad_hook_table what)
       | Unresolved what -> Error (Switch_unresolved what))
 
 let event_helper t = t.event_helper
+let board t = t.board
+let work t = t.work
+
+let state_hooks t agent =
+  try List.assoc agent t.state_hooks with Not_found -> []
+
+let timeout t agent = try List.assoc agent t.timeouts with Not_found -> None
 let claude_state_events t = t.claude_state_events
 let claude_timeout t = t.claude_timeout
 let codex_timeout t = t.codex_timeout

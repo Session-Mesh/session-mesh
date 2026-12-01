@@ -326,6 +326,33 @@ Requirements on the caller that will replace the Python routes:
   and written as `env -u` before the command) is still done by `server.py`; it moves with the
   launch and resume routes, and that Python code is removed at their cutover.
 
+## Library: launch_helpers
+
+`launch_helpers/` (`mesh_launch_helpers`, no program) ports the six helpers `POST /api/new` runs
+before it asks the PTY host for a session: `_mesh_reach_env` (`Lh_common.mesh_reach_env`),
+`_pi_runtime` (`Lh_pi`, with `pimcp.prepare`), `_opencode_command` (`Lh_opencode`, with the
+OpenCode parts of `agentmcp.py`), `_gemini_command` (`Lh_gemini`, the private `GEMINI_CLI_HOME`
+overlay), `_copilot_command` (`Lh_copilot`) and `_prepare_vibe` (`Lh_vibe`, the read-only hooks
+directory and `VIBE_MCP_SERVERS`). It is not wired: `server.py` still calls its own helpers, and
+they are removed with the route at the final cutover.
+
+Every effect goes through one record, `Lh_sys.t`: the file system, the programs probed (`pi
+--version`, `opencode --version`, `opencode api get`), `secrets.token_hex`, tempfile's candidate
+names, the `mesh-platform accounts opencode-launch-capabilities` call and OpenCode's conversation
+store. `Lh_sys.unix` is the real one; `discover.opencode_session_exists` has no port yet, so the
+caller passes it. Errors are `Lh_error.t`: the HTTP status and text `server.py` answers, with
+`GeminiSettingsRefused` kept apart (a restore batch reports it for one entry) and `Crash` for an
+exception aiohttp turns into a 500.
+
+`dune runtest launch_helpers` runs the helpers on an in-memory system (`test/mem_sys.ml`).
+`tests/launch-helpers-differential.test.ts` runs `server.py`'s helpers and the probe
+`launch_helpers/test/lh_probe.exe` on the same worlds (files, environment, fake programs that log
+their argv, directory and environment) and compares the answers and every file left behind. Two
+texts are compared up to a normalised part: Gemini's "could not be read as JSON (reason)", whose
+reason is the decoder's own wording, and the descriptor number in "[Errno 21] Is a directory: N".
+Runtime-only: `Lh_os_error.errno` uses Linux's numbers, and `1e400` in a Gemini settings file is
+refused (Yojson reads it as infinity; Python accepts it and writes `Infinity`).
+
 ## mesh-sessions
 
 `mesh_sessions/` holds the program `mesh-sessions`, which describes the sessions of the session list

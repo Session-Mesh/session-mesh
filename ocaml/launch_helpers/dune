@@ -1,0 +1,13 @@
+; The launch helpers server.py's POST /api/new runs before it asks the PTY
+; host for a session (_mesh_reach_env, _pi_runtime, _opencode_command,
+; _gemini_command, _copilot_command, _prepare_vibe) and the parts of
+; agentmcp.py and pimcp.py they call, as a typed library. Every effect (files,
+; programs, randomness, the accounts helper, OpenCode's store) goes through
+; Lh_sys.t. The Python stays until the front server owns POST /api/new.
+
+(library
+ (name mesh_launch_helpers)
+ (wrapped false)
+ (flags
+  (:standard -w +8+9+11 -warn-error +8+9+11))
+ (libraries mesh_launch mesh_py_json yojson unix))
