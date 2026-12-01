@@ -303,7 +303,8 @@ async def sec_view(cases):
             out.append(server.launch_projection())
         elif k == "runner":
             server._usable_recent_folders = lambda folders: list(c["usable"])
-            launchsettings.RUNNER_MAX_LENGTH = c["max_length"]; launchsettings.RUNNER_MAX_ENTRIES = c["max_entries"]
+            if "max_length" in c:   # otherwise launchsettings' own bounds
+                launchsettings.RUNNER_MAX_LENGTH = c["max_length"]; launchsettings.RUNNER_MAX_ENTRIES = c["max_entries"]
             out.append(server.runner_settings_projection(c["values"]))
         elif k == "finish":
             server.config_report = lambda origin, host_report: json.loads(json.dumps(c["report"]))
@@ -755,9 +756,12 @@ describe('configuration report', {skip}, () => {
         options_revision: r.pick(['', 'o1']), options_error: r.pick([null, 'corrupt']), revision: r.pick([null, 'r1']),
         defaults: {v: 1, workspace_roots: ['/ws/u'], enabled_agents: ['claude']}});
     }
+    // first, before any case replaces them: launchsettings' own bounds
+    cases.push({fn: 'runner', values: {operator_name: 'Ada', recent_folders: ['/a']}, usable: ['/a']});
     for (let i = 0; i < 40; i++) {
       const values = r.pick([{}, {operator_name: 'Ada'}, {operator_name: 'é', recent_folders: ['/a', '/b']}, {recent_folders: []}, {recent_folders: ['/x', '/x'], other: 1}]);
-      cases.push({fn: 'runner', values, usable: r.pick([[], ['/a'], ['/a', '/b', '/a'], ['é']]), max_length: 40, max_entries: r.pick([10, 12])});
+      cases.push({fn: 'runner', values, usable: r.pick([[], ['/a'], ['/a', '/b', '/a'], ['é']]), max_length: {operator_name: 40},
+        max_entries: r.pick([{recent_folders: 8}, {recent_folders: 12, other: 3}])});
     }
     for (let i = 0; i < 60; i++) {
       const provisioning = r.pick([{backends: [], profiles: []}, {backends: ['codex'], profiles: [managed()]}, {backends: ['codex'], profiles: []}]);

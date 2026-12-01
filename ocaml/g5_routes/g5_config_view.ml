@@ -115,6 +115,10 @@ let launch_projection l : tree =
       ("agent_options_editable", `Bool (l.options_error = None));
     ]
 
+let runner_max_length = [ ("operator_name", 40) ]
+let runner_max_entries = [ ("recent_folders", 8) ]
+let bounds l : tree = `Assoc (List.map (fun (k, n) -> (k, `Int n)) l)
+
 let runner_settings_projection ~values ~usable_recent_folders ~max_length
     ~max_entries : tree =
   let fields = match values with `Assoc l -> l | _ -> [] in
@@ -140,8 +144,8 @@ let runner_settings_projection ~values ~usable_recent_folders ~max_length
   `Assoc
     [
       ("values", `Assoc fields);
-      ("max_length", `Int max_length);
-      ("max_entries", `Int max_entries);
+      ("max_length", bounds max_length);
+      ("max_entries", bounds max_entries);
     ]
 
 let elevation ~seconds_left : tree =

@@ -56,14 +56,22 @@ val launch_projection : launch -> tree
 (** [launch_projection]: options are joined with [shlex.join], presets and
     agents sorted, [editable] is "has a revision". *)
 
+val runner_max_length : (string * int) list
+(** [launchsettings.RUNNER_MAX_LENGTH]: [operator_name], 40 characters. *)
+
+val runner_max_entries : (string * int) list
+(** [launchsettings.RUNNER_MAX_ENTRIES]: [recent_folders], 8 entries. *)
+
 val runner_settings_projection :
   values:tree ->
   usable_recent_folders:(tree -> string list) ->
-  max_length:int ->
-  max_entries:int ->
+  max_length:(string * int) list ->
+  max_entries:(string * int) list ->
   tree
 (** [runner_settings_projection]: [recent_folders] replaced by the usable ones
-    without repeats. *)
+    without repeats; [max_length] and [max_entries] are written as the maps of
+    each key to its bound ([RUNNER_MAX_LENGTH], [RUNNER_MAX_ENTRIES]), in the
+    given order. *)
 
 (** {1 The report} *)
 
