@@ -13,20 +13,24 @@
     [Sec-Fetch-Site], query, content type, body, the busy counter, the helper's
     envelope) runs in [api_accounts]'s order.
 
-    Kept forwarded, with the reason: the five [/api/config] routes. The
-    elevation window ([ELEVATIONS], read by all five), [LAUNCH_SETTINGS] and
-    [AGENT_OPTIONS] (which [/api/config/launch] and [launch-options] replace and
-    every session launch reads) and the accounts cache are [server.py]'s
-    in-memory state.
+    Kept forwarded by [mesh-web], with the reason: the five [/api/config]
+    routes. The elevation window ([ELEVATIONS], read by all five),
+    [LAUNCH_SETTINGS] and [AGENT_OPTIONS] (which [/api/config/launch] and
+    [launch-options] replace and every session launch reads) are [server.py]'s
+    in-memory state while it runs behind the front; their owner here is
+    {!Front_config} ({!Config_routes}, bound by a test server).
 
     {b Differences.} The busy counter (12 runs waiting or running) and the four
-    helper slots are this process's: while [server.py] also runs the helper for
-    [/api/config] and the managed launches, up to twice as many helpers may run
-    as with [server.py] alone. *)
+    helper slots are the configuration owner's ({!Front_config.helper_slots},
+    {!Front_config.helper_pending}), shared with [GET /api/config]'s
+    provisioning answer when the front answers it. While [server.py] also runs
+    the helper for its own [/api/config] and the managed launches, up to twice
+    as many helpers may run as with [server.py] alone. *)
 
 type t
 
 val create :
+  hub:Front_config.t ->
   mgr:_ Eio_unix.Process.mgr ->
   clock:_ Eio.Time.clock ->
   helper:(unit -> string option) ->
@@ -45,6 +49,9 @@ val qualify :
     [switch_qualified], true when it is enabled, not managed, and its backend is
     one a listed session could switch natively ([_native_switch_available]). A
     listing that is not a valid PTY host list counts as no session. *)
+
+val provision_capabilities : t -> G5_accounts_route.capabilities
+(** [_provision_capabilities()] on the shared slots and counter. *)
 
 val routes : t -> Route_handler.native list
 (** The twelve routes, in registry order. *)

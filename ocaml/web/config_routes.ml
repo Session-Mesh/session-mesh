@@ -8,8 +8,17 @@
 module J = Launch_json
 module C = G5_config_route
 
+(* what GET /api/config reads beside the owner *)
+type report = {
+  facts : Config_report.t;
+  host : unit -> Yojson.Safe.t;  (** [await _config_host()] *)
+  provisioning : unit -> G5_accounts_route.capabilities;
+}
+
 type t = {
   hub : Front_config.t;
+  accounts : View_accounts.t;
+  report : report option;
   owner_auth : Legacy_owner.t;
   secret : string;
   getenv : string -> string option;
@@ -20,10 +29,12 @@ type t = {
   random_bytes : int -> string;
 }
 
-let create ~hub ~owner_auth ~secret ~getenv ~home ~conf_dir ~deny ~proxy_trust
-    ~random_bytes =
+let create ~hub ~accounts ?report ~owner_auth ~secret ~getenv ~home ~conf_dir
+    ~deny ~proxy_trust ~random_bytes () =
   {
     hub;
+    accounts;
+    report;
     owner_auth;
     secret;
     getenv;
@@ -222,6 +233,17 @@ let launch_view t : G5_config_view.launch =
   }
 
 let launch_projection t () = G5_config_view.launch_projection (launch_view t)
+
+(* declared_accounts(), awaited where a folder is judged: the aliases' login
+   folders in the deny list before a root, a recent folder or a listed folder
+   is accepted (server.py relies on its background refresh there). A failure
+   is logged; the folders protected before stay protected. *)
+let refreshed t =
+  match View_accounts.refresh t.accounts with
+  | Ok () | Error `Protection_unavailable -> ()
+  | exception (Eio.Cancel.Cancelled _ as c) -> raise c
+  | exception exn ->
+      prerr_endline ("accounts refresh failed: " ^ Printexc.to_string exn)
 
 (* _startable_dir: a folder a session may start in, resolved *)
 let startable ~home ~places ~settings folder =
@@ -488,6 +510,7 @@ let deps t view ctx =
 let launch t (proof : Auth.browser_owner Auth.request)
     (ctx : Route_handler.context) =
   let view = Auth.view proof in
+  refreshed t;
   guarded @@ fun () -> respond ctx (C.launch (deps t view ctx) (owner ()))
 
 let launch_options t (proof : Auth.browser_owner Auth.request)
@@ -600,6 +623,7 @@ let project_dirs ~home_typed ~deny ~settings ?(per_parent = 80)
       take total out
 
 let dirs t (_ : Auth.owner Auth.request) (_ : Route_handler.context) =
+  refreshed t;
   let deny = t.deny () in
   let settings = (Front_config.call t.hub Front_config.Launch).settings in
   let listed =
@@ -622,6 +646,7 @@ let dirs_recent t (proof : Auth.browser_owner Auth.request)
   | Ok body -> (
       match body with
       | [ ("folders", `List folders) ] when List.length folders <= 8 ->
+          refreshed t;
           respond ctx
             (Front_config.with_write_lock t.hub (fun () ->
                  let usable = usable_recent_folders t (`List folders) in
@@ -645,18 +670,103 @@ let dirs_recent t (proof : Auth.browser_owner Auth.request)
                        (`Assoc [ ("error", `String "settings-unreadable") ])))
       | _ -> respond ctx (G5_http.exn 400 ~text:"Invalid fields"))
 
+(* ------------------------------------------------------------ GET /api/config *)
+
+(* public_origin(request) when a forwarded header is repeated: Python reads
+   the first of each *)
+let first_origin t (ctx : Route_handler.context) view =
+  let scheme = Request_view.scheme view and host = Request_view.host view in
+  match Request_view.peer view with
+  | Request_view.Remote | Request_view.Unix_socket -> (scheme, host)
+  | Request_view.Loopback -> (
+      let forwarded_host = first_header ctx.request "x-forwarded-host"
+      and forwarded_proto = first_header ctx.request "x-forwarded-proto" in
+      let forwarded_scheme =
+        match forwarded_proto with
+        | Some "http" -> Request_view.Http
+        | Some "https" -> Request_view.Https
+        | Some _ | None -> scheme
+      in
+      match t.proxy_trust with
+      | Origin.Trust_forwarded_host ->
+          ( forwarded_scheme,
+            match forwarded_host with Some h when h <> "" -> h | _ -> host )
+      | Origin.Keep_host_proxies_only -> (
+          match forwarded_host with
+          | Some h when String.equal h host -> (forwarded_scheme, host)
+          | Some _ | None -> (scheme, host)))
+
+(* api_config *)
+let config t report (proof : Auth.browser_owner Auth.request)
+    (ctx : Route_handler.context) =
+  let view = Auth.view proof in
+  if has_query view then respond ctx (G5_http.exn 400)
+  else
+    let origin =
+      match Origin.public_origin t.proxy_trust view with
+      | Ok origin -> origin
+      | Error `Ambiguous -> first_origin t ctx view
+    in
+    let host = report.host () in
+    (* the aliases before the report (server.py reads them after it, and
+       relies on its background refresh for the recent folders shown) *)
+    refreshed t;
+    let launch = Front_config.call t.hub Front_config.Launch in
+    let base =
+      Config_report.report report.facts ~origin ~host
+        ~launch_settings:launch.settings ~launch:(launch_projection t ())
+        ~runner_settings:
+          (runner_projection t
+             (of_launch_json
+                (Launch_settings.read_runner_settings (runner_settings_path t))))
+    in
+    let accounts = View_accounts.accounts t.accounts in
+    let file =
+      match accounts.file with
+      | Front_config.Absent -> `Absent
+      | Front_config.Refused -> `Refused
+      | Front_config.Read_whole -> `Ok
+    in
+    let projection =
+      G5_aliases.projection
+        {
+          G5_aliases.accounts = accounts.declared;
+          launch_profiles = accounts.launch_profiles;
+        }
+    in
+    let accounts_available =
+      G5_config_view.accounts_available ~file
+        ~native:(View_accounts.native_profile_mode t.accounts)
+    in
+    let provisioning = report.provisioning () in
+    let elevation_left =
+      Front_config.call t.hub
+        (Front_config.Seconds_left
+           { binding = binding t; cookie = elevation_cookie view })
+    in
+    respond ctx
+      (G5_http.json
+         (G5_config_view.finish ~report:base ~accounts:projection
+            ~accounts_available ~provisioning ~elevation_left))
+
 let clear_elevations t = Front_config.call t.hub Front_config.Clear_elevations
 
 let routes t =
-  Route_handler.
-    [
-      Native (Route_registry.post_api_config_elevate, elevate t);
-      Native (Route_registry.post_api_config_elevate_revoke, revoke t);
-      Native (Route_registry.post_api_config_launch, launch t);
-      Native (Route_registry.post_api_config_launch_options, launch_options t);
-      Native (Route_registry.get_api_dirs, dirs t);
-      Native (Route_registry.post_api_dirs_recent, dirs_recent t);
-    ]
+  (match t.report with
+    | Some report ->
+        [
+          Route_handler.Native (Route_registry.get_api_config, config t report);
+        ]
+    | None -> [])
+  @ Route_handler.
+      [
+        Native (Route_registry.post_api_config_elevate, elevate t);
+        Native (Route_registry.post_api_config_elevate_revoke, revoke t);
+        Native (Route_registry.post_api_config_launch, launch t);
+        Native (Route_registry.post_api_config_launch_options, launch_options t);
+        Native (Route_registry.get_api_dirs, dirs t);
+        Native (Route_registry.post_api_dirs_recent, dirs_recent t);
+      ]
 
 (* ------------------------------------------------------------ wiring *)
 
@@ -666,13 +776,14 @@ let monotonic () =
 let random_bytes n =
   In_channel.with_open_bin "/dev/urandom" (fun ic -> really_input_string ic n)
 
-let of_environment ~sw ~conf_dir ~getenv ~proxy_trust ~deny =
+let home_of getenv =
+  match getenv "HOME" with
+  | Some h when h <> "" -> h
+  | Some _ | None -> (Unix.getpwuid (Unix.getuid ())).pw_dir
+
+let hub_of_environment ~conf_dir ~getenv =
   let ( let* ) = Result.bind in
-  let home =
-    match getenv "HOME" with
-    | Some h when h <> "" -> h
-    | Some _ | None -> (Unix.getpwuid (Unix.getuid ())).pw_dir
-  in
+  let home = home_of getenv in
   let* settings, revision =
     Result.map_error Launch_settings.message
       (Launch_settings.load_with_revision ~env:getenv ~home)
@@ -688,6 +799,15 @@ let of_environment ~sw ~conf_dir ~getenv ~proxy_trust ~deny =
         prerr_endline ("launch options: " ^ message);
         { Front_config.stored = []; revision = None; error = Some message }
   in
+  Ok
+    (Front_config.create
+       { Front_config.mono = monotonic; log = prerr_endline }
+       ~launch:{ Front_config.settings; revision }
+       ~options)
+
+let of_environment ~hub ~accounts ?report ~conf_dir ~getenv ~proxy_trust ~deny
+    () =
+  let ( let* ) = Result.bind in
   let token_file = Filename.concat conf_dir "token" in
   let* text =
     try Ok (In_channel.with_open_bin token_file In_channel.input_all)
@@ -702,15 +822,9 @@ let of_environment ~sw ~conf_dir ~getenv ~proxy_trust ~deny =
     Legacy_owner.Generation_cache.create ~warn:prerr_endline
       (Filename.concat conf_dir "cookie-generation")
   in
-  let hub =
-    Front_config.create
-      { Front_config.mono = monotonic; log = prerr_endline }
-      ~launch:{ Front_config.settings; revision }
-      ~options
-  in
-  Front_config.start ~sw hub;
   Ok
-    (create ~hub
+    (create ~hub ~accounts ?report
        ~owner_auth:(Legacy_owner.create token generation)
        ~secret:(Mesh_python_text.unicode_strip text)
-       ~getenv ~home ~conf_dir ~deny ~proxy_trust ~random_bytes)
+       ~getenv ~home:(home_of getenv) ~conf_dir ~deny ~proxy_trust ~random_bytes
+       ())

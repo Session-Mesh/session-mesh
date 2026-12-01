@@ -112,6 +112,93 @@ let lock () =
   Alcotest.(check (list int)) "one writer at a time" [ 2; 1 ] !order;
   Front_config.shutdown t
 
+(* the background refresh on an injected clock: at start, then 5 s after
+   each refresh ends; a failing refresh is logged and the next one runs *)
+let protection () =
+  Eio_main.run @@ fun _ ->
+  Eio.Switch.run @@ fun sw ->
+  let logged = ref [] in
+  let t =
+    Front_config.create
+      {
+        Front_config.mono = (fun () -> 0.);
+        log = (fun l -> logged := l :: !logged);
+      }
+      ~launch:
+        {
+          Front_config.settings = Launch_settings.unconfigured;
+          revision = None;
+        }
+      ~options:{ Front_config.stored = []; revision = None; error = None }
+  in
+  let refreshes = ref 0 and sleeps = ref [] in
+  let wake = Eio.Stream.create max_int in
+  let refresh () =
+    incr refreshes;
+    if !refreshes = 2 then failwith "program gone"
+  in
+  let sleep s =
+    sleeps := s :: !sleeps;
+    Eio.Stream.take wake
+  in
+  Front_config.start ~sw t ~protection:{ Front_config.refresh; sleep };
+  Eio.Fiber.yield ();
+  Alcotest.(check int) "a refresh at start" 1 !refreshes;
+  Eio.Fiber.yield ();
+  Alcotest.(check int) "nothing before the period" 1 !refreshes;
+  Eio.Stream.add wake ();
+  Eio.Fiber.yield ();
+  Alcotest.(check int) "the second, which fails" 2 !refreshes;
+  Alcotest.(check bool)
+    "its failure logged" true
+    (List.exists
+       (fun l -> String.starts_with ~prefix:"listing account refresh failed" l)
+       !logged);
+  Eio.Stream.add wake ();
+  Eio.Fiber.yield ();
+  Alcotest.(check int) "the loop goes on" 3 !refreshes;
+  Alcotest.(check (list (float 0.))) "5 s after each end" [ 5.; 5.; 5. ] !sleeps;
+  Front_config.shutdown t;
+  Eio.Fiber.yield ();
+  Eio.Fiber.yield ();
+  Eio.Stream.add wake ();
+  Eio.Fiber.yield ();
+  Alcotest.(check int) "none after shutdown" 3 !refreshes
+
+let accounts () =
+  Eio_main.run @@ fun _ ->
+  Eio.Switch.run @@ fun sw ->
+  let t = hub () in
+  Front_config.start ~sw t;
+  let a = Front_config.call t Front_config.Accounts in
+  Alcotest.(check bool) "unread at start" true (a = Front_config.accounts_unread);
+  let set =
+    {
+      a with
+      Front_config.file = Front_config.Refused;
+      protected = Some [ "/p" ];
+    }
+  in
+  Front_config.call t (Front_config.Set_accounts set);
+  Alcotest.(check bool)
+    "kept" true
+    (Front_config.call t Front_config.Accounts = set);
+  (* one refresh at a time *)
+  let order = ref [] in
+  Eio.Fiber.both
+    (fun () ->
+      Front_config.with_accounts_refresh t (fun () ->
+          Eio.Fiber.yield ();
+          order := 1 :: !order))
+    (fun () ->
+      Front_config.with_accounts_refresh t (fun () -> order := 2 :: !order));
+  Alcotest.(check (list int)) "in turn" [ 2; 1 ] !order;
+  Alcotest.(check int) "12 runs" 12 Front_config.helper_max_pending;
+  Alcotest.(check bool)
+    "one counter" true
+    (Front_config.helper_pending t == Front_config.helper_pending t);
+  Front_config.shutdown t
+
 let () =
   Alcotest.run "front_config"
     [
@@ -120,5 +207,7 @@ let () =
           Alcotest.test_case "lifecycle" `Quick lifecycle;
           Alcotest.test_case "elevation window" `Quick window;
           Alcotest.test_case "write lock" `Quick lock;
+          Alcotest.test_case "protection refresh" `Quick protection;
+          Alcotest.test_case "accounts cache" `Quick accounts;
         ] );
     ]

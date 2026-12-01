@@ -12,6 +12,7 @@
   static_policy
   mime_table
   file_stat
+  client_version
   static_files
   client_version
   g8_routes
@@ -37,12 +38,14 @@
   external_url
   upload_store
   files_routes
+  config_host
+  config_report
   config_routes
   front_terminal
   reverse_proxy)
  (foreign_stubs
   (language c)
-  (names mesh_web_stat mesh_web_upload))
+  (names mesh_web_stat mesh_web_upload mesh_web_peercred))
  (flags
   (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a -open Mesh_server_auth))
  (libraries
@@ -72,6 +75,8 @@
   mesh_agent_mail
   mesh_front_config
   mesh_launch
+  mesh_webpush
+  digestif
   base64
   uucp
   uunf

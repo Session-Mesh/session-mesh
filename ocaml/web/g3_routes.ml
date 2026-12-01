@@ -48,6 +48,8 @@ let read_files ~static_dir =
   | files -> Ok files
   | exception Sys_error message -> Error message
 
+let accounts t = t.accounts
+
 let create ~policy ~token ~accounts ~static_dir ~files ~fs =
   {
     policy;

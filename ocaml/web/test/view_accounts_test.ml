@@ -11,8 +11,23 @@
 
 let digest = String.make 64 'a'
 
+let hub () =
+  Front_config.create
+    { Front_config.mono = (fun () -> 0.); log = ignore }
+    ~launch:
+      { Front_config.settings = Launch_settings.unconfigured; revision = None }
+    ~options:{ Front_config.stored = []; revision = None; error = None }
+
+(* a started owner, for the test's length *)
+let started = ref None
+
 let with_conf f =
   Eio_main.run @@ fun _env ->
+  Eio.Switch.run @@ fun sw ->
+  let h = hub () in
+  Front_config.start ~sw h;
+  started := Some h;
+  Fun.protect ~finally:(fun () -> Front_config.shutdown h) @@ fun () ->
   let conf = Filename.temp_dir "view-accounts-" "" in
   Fun.protect
     ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote conf)))
@@ -30,7 +45,10 @@ type run = {
   mutable sleeps : float list;
 }
 
-let make conf =
+let current_hub () =
+  match !started with Some h -> h | None -> Alcotest.fail "no owner"
+
+let make ?(history = View_accounts.Read_only) conf =
   let r = { calls = 0; answers = []; applied = []; sleeps = [] } in
   let list_accounts () =
     r.calls <- r.calls + 1;
@@ -42,7 +60,8 @@ let make conf =
         a
   in
   let t =
-    View_accounts.create ~conf_dir:conf ~list_accounts
+    View_accounts.create ~hub:(current_hub ()) ~history ~conf_dir:conf
+      ~list_accounts
       ~apply:(fun folders -> r.applied <- folders :: r.applied)
       ~sleep:(fun s -> r.sleeps <- s :: r.sleeps)
       ~log:ignore
@@ -161,7 +180,8 @@ let raised_once () =
   write (Filename.concat conf "accounts.json") "{}";
   let failed = ref false in
   let t =
-    View_accounts.create ~conf_dir:conf
+    View_accounts.create ~hub:(current_hub ()) ~history:View_accounts.Read_only
+      ~conf_dir:conf
       ~list_accounts:(fun () ->
         if not !failed then (
           failed := true;
@@ -175,6 +195,46 @@ let raised_once () =
   (* the lock is still usable and the next refresh reads the aliases *)
   ok_or_fail (View_accounts.refresh t)
 
+(* the only server: _protected_folders, the file written as json.dumps
+   writes it, only when the folders change; the cache on the owner *)
+let writer () =
+  with_conf @@ fun conf ->
+  let history = Filename.concat conf "accounts-protected.json" in
+  write history {|["/srv/old-alias", 7, "/srv/old-alias"]|};
+  write (Filename.concat conf "accounts.json") "{}";
+  let t, r = make ~history:View_accounts.Write conf in
+  r.answers <-
+    [
+      View_accounts.Answered
+        {
+          code = 0;
+          output =
+            {|{"accounts": [{"id": "work", "label": "Work", "claude_config_dir": "/srv/work", "codex_home": null}]}|};
+        };
+    ];
+  ok_or_fail (View_accounts.refresh t);
+  Alcotest.(check string)
+    "written as json.dumps" {|["/srv/old-alias", "/srv/work"]|} (read history);
+  Alcotest.(check int) "0600" 0o600 ((Unix.stat history).Unix.st_perm land 0o777);
+  let cache = View_accounts.accounts t in
+  Alcotest.(check (option (list string)))
+    "the owner's cache"
+    (Some [ "/srv/old-alias"; "/srv/work" ])
+    cache.protected;
+  Alcotest.(check bool) "read whole" true (cache.file = Front_config.Read_whole);
+  (* the file is read the first time only: later, the folders of the last
+     refresh are merged, and unchanged folders leave the file as it is *)
+  write history "[]";
+  write (Filename.concat conf "accounts.json") "{ }";
+  r.answers <-
+    [ View_accounts.Answered { code = 0; output = {|{"accounts": []}|} } ];
+  ok_or_fail (View_accounts.refresh t);
+  Alcotest.(check string) "not written again" "[]" (read history);
+  Alcotest.(check (list string))
+    "the earlier folders protected"
+    [ "/srv/old-alias"; "/srv/work" ]
+    (last r)
+
 let () =
   Alcotest.run "view_accounts"
     [
@@ -186,5 +246,6 @@ let () =
           Alcotest.test_case "program unavailable" `Quick unavailable_retried;
           Alcotest.test_case "an exception leaves the lock usable" `Quick
             raised_once;
+          Alcotest.test_case "the only server writes the history" `Quick writer;
         ] );
     ]

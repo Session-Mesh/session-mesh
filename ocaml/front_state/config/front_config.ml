@@ -21,6 +21,25 @@ type options = {
 }
 
 type owner = G5_config_route.Owner.t
+type accounts_file = Absent | Refused | Read_whole
+type signature = Not_read | Signature of string option
+
+type accounts = {
+  signature : signature;
+  file : accounts_file;
+  declared : G5_aliases.Alias.t list;
+  launch_profiles : G5_aliases.Launch_profile.t list option;
+  protected : string list option;
+}
+
+let accounts_unread =
+  {
+    signature = Not_read;
+    file = Absent;
+    declared = [];
+    launch_profiles = None;
+    protected = None;
+  }
 
 type _ request =
   | Seconds_left : {
@@ -53,6 +72,8 @@ type _ request =
   | Set_launch : launch -> unit request
   | Options : options request
   | Set_options : options -> unit request
+  | Accounts : accounts request
+  | Set_accounts : accounts -> unit request
 
 type message =
   | Message : 'a request * ('a, exn) result Eio.Promise.u -> message
@@ -62,6 +83,7 @@ type owned = {
   mutable elevation : Elevation.t;
   mutable launch : launch;
   mutable options : options;
+  mutable accounts : accounts;
 }
 
 type t = {
@@ -69,6 +91,9 @@ type t = {
   owned : owned;
   inbox : message Eio.Stream.t;
   lock : Eio.Mutex.t;
+  accounts_lock : Eio.Mutex.t;
+  slots : Eio.Semaphore.t;
+  pending : int ref;
   mutable running : bool;
   stop : unit Eio.Promise.t * unit Eio.Promise.u;
 }
@@ -78,9 +103,18 @@ exception Shut_down
 let create effects ~launch ~options =
   {
     effects;
-    owned = { elevation = Elevation.create (); launch; options };
+    owned =
+      {
+        elevation = Elevation.create ();
+        launch;
+        options;
+        accounts = accounts_unread;
+      };
     inbox = Eio.Stream.create max_int;
     lock = Eio.Mutex.create ();
+    accounts_lock = Eio.Mutex.create ();
+    slots = Eio.Semaphore.make 4;
+    pending = ref 0;
     running = false;
     stop = Eio.Promise.create ();
   }
@@ -107,6 +141,8 @@ let handle : type a. t -> a request -> a =
   | Set_launch l -> o.launch <- l
   | Options -> o.options
   | Set_options x -> o.options <- x
+  | Accounts -> o.accounts
+  | Set_accounts a -> o.accounts <- a
 
 let owner t =
   let rec loop () =
@@ -128,14 +164,41 @@ let call t request =
   Eio.Stream.add t.inbox (Message (request, resolver));
   match Eio.Promise.await promise with Ok v -> v | Error exn -> raise exn
 
-let start ~sw t =
+type protection = { refresh : unit -> unit; sleep : float -> unit }
+
+let protection_period = 5.
+
+(* _schedule_listing_account_refresh, without a listing to start it: a
+   refresh, then the next one protection_period after it ended *)
+let protect t { refresh; sleep } =
+  let rec loop () =
+    (match refresh () with
+    | () -> ()
+    | exception (Eio.Cancel.Cancelled _ as c) -> raise c
+    | exception exn ->
+        t.effects.log
+          ("listing account refresh failed: " ^ Printexc.to_string exn));
+    sleep protection_period;
+    loop ()
+  in
+  loop ()
+
+let start ~sw ?protection t =
   if t.running then invalid_arg "Front_config.start: started twice";
   t.running <- true;
   Eio.Fiber.fork_daemon ~sw (fun () ->
       Eio.Fiber.first
         (fun () -> Eio.Promise.await (fst t.stop))
         (fun () -> owner t);
-      `Stop_daemon)
+      `Stop_daemon);
+  Option.iter
+    (fun p ->
+      Eio.Fiber.fork_daemon ~sw (fun () ->
+          Eio.Fiber.first
+            (fun () -> Eio.Promise.await (fst t.stop))
+            (fun () -> protect t p);
+          `Stop_daemon))
+    protection
 
 let shutdown t =
   if t.running then begin
@@ -145,8 +208,14 @@ let shutdown t =
 
 (* Eio.Mutex.use_rw would poison the lock on an exception: lock and unlock
    by hand, so that a failed write leaves it usable *)
-let with_write_lock t f =
-  Eio.Mutex.lock t.lock;
+let locked lock f =
+  Eio.Mutex.lock lock;
   Fun.protect
-    ~finally:(fun () -> Eio.Mutex.unlock t.lock)
+    ~finally:(fun () -> Eio.Mutex.unlock lock)
     (fun () -> Eio.Cancel.protect f)
+
+let with_write_lock t f = locked t.lock f
+let with_accounts_refresh t f = locked t.accounts_lock f
+let helper_max_pending = 4 + 8
+let helper_slots t = t.slots
+let helper_pending t = t.pending

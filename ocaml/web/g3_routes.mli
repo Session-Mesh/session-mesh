@@ -71,6 +71,9 @@ val create :
     the front's own, without them; [server.py] would not start): a page that
     needs one is then aiohttp's 500, every other answer is unchanged. *)
 
+val accounts : t -> View_accounts.t
+(** The account protection the view routes refresh. *)
+
 val with_policy : t -> (View_policy.t -> 'a) -> 'a
 (** The function on a system thread, under the policy's lock. *)
 

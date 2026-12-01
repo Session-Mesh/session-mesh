@@ -755,30 +755,48 @@ Python with the server's dependencies, `MESH_PYTHON`).
 In `mesh-web` (`web/g5_accounts_front.ml`, opt-in front), `G5_accounts_route` answers the twelve
 `/api/accounts/*` routes, running `mesh-profile` as `server.py` runs it (closed arguments, the same
 three environment variables, the first line of output, its own process group killed afterwards).
-The five `/api/config` routes stay forwarded: the elevation window, the launch settings and the
-accounts cache they read and change are `server.py`'s memory. The busy counter and the helper slots
-are the front's own. `tests/web-front-g5-differential.test.ts` compares the answers and the
+The five `/api/config` routes stay forwarded by `mesh-web`: the elevation window and the launch
+settings they read and change are `server.py`'s memory while it runs behind the front. The busy
+counter and the helper slots are the configuration owner's (`Front_config`). `tests/web-front-g5-differential.test.ts` compares the answers and the
 helper's arguments, environment and input with `server.py`'s.
 
 ## Library: front_config (configuration owner) and the front's file routes
 
 `front_state/config/` (`mesh_front_config`) is the configuration state `server.py` keeps in memory: the elevation
 window (`ELEVATIONS`, `ELEVATION_FAILURES`), the launch settings in force and their revision, the owner's stored
-agent options (or the error that makes every launch refuse), and `LAUNCH_WRITE_LOCK`. As in `front_state`, one owner
-fiber holds the values and answers a closed GADT of requests (`Front_config.request`); the owner does no I/O. The
-files are written by `launch_settings` in a system thread under `with_write_lock`, and the new values are applied
+agent options (or the error that makes every launch refuse), `LAUNCH_WRITE_LOCK`, the accounts cache (`_ACCOUNTS`:
+the declared aliases, their launch profiles, the state of `accounts.json`, the protected folders) with the lock that
+makes its refreshes run one at a time, and the account helper's four slots and busy counter (`ACCOUNTS_SLOTS`,
+`ACCOUNTS_QUEUE`), shared by the account routes, `GET /api/config` and the managed launches. As in `front_state`, one
+owner fiber holds the values and answers a closed GADT of requests (`Front_config.request`); the owner does no I/O.
+The files are written by `launch_settings` in a system thread under `with_write_lock`, and the new values are applied
 before the lock is released; the lock stays usable after a failed write, and a write is not cancelled between the
-file and the owner.
+file and the owner. A second fiber refreshes the account protection at start and 5 s after each refresh ends
+(`server.py`: at start and at each listing round), so the aliases' login files are in the deny list without a
+document being viewed. `mesh-web` runs this owner in every configuration: the view routes and the account routes,
+which it binds, keep their cache and helper slots on it.
 
-`web/config_routes.ml` answers `POST /api/config/elevate`, `/elevate/revoke`, `/launch` (and its runner settings
-form), `/launch-options`, `GET /api/dirs` and `POST /api/dirs/recent` on that owner. `mesh-web` does not bind them:
-`server.py` keeps its own copy of the launch settings and agent options, which every launch reads (`/api/new`, the
-session actions, restore), and writes the runner settings file after `/api/new` under its own process-local lock, so
-a write answered by the front would not reach it. They move together with the launch routes; `GET /api/config`
-(the configuration report) is not ported yet. The test server `web/test/front_config_web.exe` binds the six routes,
-and `tests/web-front-config-differential.test.ts` compares a sequence of requests with `server.py`, with the files
-written after each. `front_state/config/test` checks the elevation window's time bounds on an injected clock.
+`web/config_routes.ml` answers `GET /api/config`, `POST /api/config/elevate`, `/elevate/revoke`, `/launch` (and its
+runner settings form), `/launch-options`, `GET /api/dirs` and `POST /api/dirs/recent` on that owner; the report is
+`Config_report` and `Config_host` (the PTY host's process, by `SO_PEERCRED`, and its `list`), and the client version is
+`Client_version` (carried unchanged from the interface-page change). Before a folder is judged or shown, the account
+protection is refreshed and awaited. `mesh-web` does not bind these seven routes: `server.py` keeps its own copy of
+the launch settings and agent options, which every launch reads (`/api/new`, the session actions, restore), and
+writes the runner settings file after `/api/new` under its own process-local lock, so a write answered by the front
+would not reach it. They move together with the launch routes (below). The test server
+`web/test/front_config_web.exe` binds them, with `accounts-protected.json` written as `server.py` writes it (the
+front alone is then the server); `tests/web-front-config-differential.test.ts` compares a sequence of requests with
+`server.py` (a PTY host stand-in and an alias program on each side), with the files written after each.
+`front_state/config/test` checks the elevation window's time bounds and the background refresh on injected clocks.
 `launch_settings` gains `read_runner_settings` and `write_runner_settings` (the operator name, NFC with uunf).
+
+What the launch routes use when they move (the interface, in `front_config.mli`): the launch settings
+(`Front_config.Launch`) and agent options (`Options`) read at each launch, never cached by the route (`allows_cwd`,
+`stored_options`, `Options.error` refusing); `_record_recent_folder` under `with_write_lock`; an alias launch, a
+restore or a switch refreshing the accounts first through `View_accounts.refresh` (the same refresh as the background
+one), then reading `Accounts`; a managed launch taking a `helper_slots` slot and counted in `helper_pending`;
+`api_logout_all` sending `Clear_elevations`. At that flip, `mesh-web` binds `Config_routes.routes` (with its report)
+in place of forwarding, and its account protection becomes the history file's writer.
 
 `web/files_routes.ml` answers `POST /api/upload` and `POST /api/external-open`, which hold no state of `server.py`:
 `mesh-web` binds them. `Upload_store` keeps `_store_upload`'s day directories, exclusive numbered names and cleanup

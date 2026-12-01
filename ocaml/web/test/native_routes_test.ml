@@ -72,8 +72,18 @@ let with_natives f =
     | Ok t -> t
     | Error _ -> Alcotest.fail "token"
   in
+  let hub =
+    Front_config.create
+      { Front_config.mono = (fun () -> 0.); log = ignore }
+      ~launch:
+        {
+          Front_config.settings = Launch_settings.unconfigured;
+          revision = None;
+        }
+      ~options:{ Front_config.stored = []; revision = None; error = None }
+  in
   let accounts =
-    View_accounts.create ~conf_dir:conf
+    View_accounts.create ~hub ~history:View_accounts.Read_only ~conf_dir:conf
       ~list_accounts:(fun () -> unused ())
       ~apply:ignore ~sleep:ignore ~log:ignore
   in
@@ -83,7 +93,7 @@ let with_natives f =
       ~fs:(Eio.Stdenv.fs env)
   in
   let g5 =
-    G5_accounts_front.create
+    G5_accounts_front.create ~hub
       ~mgr:(Eio.Stdenv.process_mgr env)
       ~clock:(Eio.Stdenv.clock env)
       ~helper:(fun () -> None)

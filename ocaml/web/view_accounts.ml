@@ -9,36 +9,22 @@ type program_answer =
   | Helper_unavailable
   | Answered of { code : int; output : string }
 
-(* _ACCOUNTS["file"] *)
-type file_state = Absent | Refused | Read_whole
-type signature = Not_read | Signature of string option
+type history = Read_only | Write
 
 type t = {
+  hub : Front_config.t;
+  history : history;
   conf_dir : string;
   list_accounts : unit -> program_answer;
   apply : string list -> unit;
   sleep : float -> unit;
   log : string -> unit;
-  lock : Eio.Mutex.t;
-  mutable signature : signature;
-  mutable state : file_state;
-  mutable protected : string list;
 }
 
 let unavailable_text = "Protected folder unavailable"
 
-let create ~conf_dir ~list_accounts ~apply ~sleep ~log =
-  {
-    conf_dir;
-    list_accounts;
-    apply;
-    sleep;
-    log;
-    lock = Eio.Mutex.create ();
-    signature = Not_read;
-    state = Absent;
-    protected = [];
-  }
+let create ~hub ~history ~conf_dir ~list_accounts ~apply ~sleep ~log =
+  { hub; history; conf_dir; list_accounts; apply; sleep; log }
 
 let file t name = Filename.concat t.conf_dir name
 
@@ -138,6 +124,35 @@ let dedup list =
        (fun acc x -> if List.mem x acc then acc else x :: acc)
        [] list)
 
+(* _protected_folders, as server.py runs it: the folders of the last refresh,
+   or the file's the first time; the file replaced when they change *)
+let written_protected t ~cached ~accounts ~profile_roots =
+  let known =
+    match cached with Some known -> known | None -> stored_protected t
+  in
+  let merged = G5_aliases.merge_protected ~known ~accounts ~profile_roots in
+  (if merged <> known then
+     let text = G5_json.dumps (`List (List.map (fun p -> `String p) merged)) in
+     match
+       Launch_settings.atomic_write
+         (file t "accounts-protected.json")
+         text 0o600
+     with
+     | Ok () -> ()
+     | Error e ->
+         t.log
+           ("accounts-protected.json not written: " ^ Launch_settings.message e));
+  merged
+
+(* a reader beside server.py, which owns the file: what the file holds now,
+   the folders protected before and the declared ones; never fewer folders
+   than were protected before, also a folder the file lost *)
+let read_protected t ~cached ~accounts ~profile_roots =
+  let before = Option.value cached ~default:[] in
+  let known = dedup (stored_protected t @ before) in
+  let merged = G5_aliases.merge_protected ~known ~accounts ~profile_roots in
+  dedup (List.filter (fun p -> not (List.mem p merged)) before @ merged)
+
 let read_declared t =
   let rec attempt n =
     match answer_of (t.list_accounts ()) with
@@ -156,43 +171,54 @@ let read_declared t =
 
 let refresh_now t =
   let signature = signature t in
-  if Signature signature <> t.signature then begin
-    let accounts, profile_roots, state, transient =
+  let cache = Front_config.call t.hub Front_config.Accounts in
+  if Front_config.Signature signature <> cache.signature then begin
+    let accounts, profile_roots, launch_profiles, file, transient =
       match signature with
-      | None -> ([], [], Absent, false)
+      | None -> ([], [], None, Front_config.Absent, false)
       | Some _ -> (
           match read_declared t with
           | Ok (declared : G5_aliases.declared) ->
-              (declared.accounts, declared.protected_roots, Read_whole, false)
+              ( declared.accounts,
+                declared.protected_roots,
+                declared.launch_profiles,
+                Front_config.Read_whole,
+                false )
           | Error e ->
               t.log ("accounts.json refused, no alias offered: " ^ e.reason);
-              ([], [], Refused, e.helper_unavailable))
+              ([], [], None, Front_config.Refused, e.helper_unavailable))
     in
-    let known = dedup (stored_protected t @ t.protected) in
-    let merged = G5_aliases.merge_protected ~known ~accounts ~profile_roots in
-    (* never fewer folders than were protected before: a folder the file lost
-       stays protected in this process *)
-    let merged =
-      dedup (List.filter (fun p -> not (List.mem p merged)) t.protected @ merged)
+    let protected =
+      (match t.history with
+      | Write -> written_protected
+      | Read_only -> read_protected)
+        t ~cached:cache.protected ~accounts ~profile_roots
     in
-    t.protected <- merged;
-    t.apply merged;
-    t.state <- state;
-    if not transient then t.signature <- Signature signature
+    t.apply protected;
+    Front_config.call t.hub
+      (Front_config.Set_accounts
+         {
+           Front_config.signature =
+             (if transient then cache.signature
+              else Front_config.Signature signature);
+           file;
+           declared = accounts;
+           launch_profiles;
+           protected = Some protected;
+         })
   end
 
 let refresh t =
-  (* an exception leaves the lock usable (use_rw would disable it for good):
-     it is raised again once the lock is released, and the next refresh
-     starts over *)
-  (match
-     Eio.Mutex.use_rw ~protect:true t.lock (fun () ->
-         match refresh_now t with () -> Ok () | exception e -> Error e)
-   with
-  | Ok () -> ()
-  | Error e -> raise e);
-  if native_mode t && t.state <> Read_whole then Error `Protection_unavailable
+  (* one at a time; an exception leaves the lock usable and is raised again,
+     and the next refresh starts over *)
+  Front_config.with_accounts_refresh t.hub (fun () -> refresh_now t);
+  let file = (Front_config.call t.hub Front_config.Accounts).file in
+  if native_mode t && file <> Front_config.Read_whole then
+    Error `Protection_unavailable
   else Ok ()
+
+let accounts t = Front_config.call t.hub Front_config.Accounts
+let native_profile_mode = native_mode
 
 let run_program ~mgr ~clock ~command ~env ~conf_dir () =
   match command with

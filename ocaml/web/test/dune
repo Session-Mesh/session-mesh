@@ -94,3 +94,11 @@
  (modules front_config_web)
  (optional)
  (libraries mesh_web_front))
+
+; GET /api/config's release identity, on the layouts server.py was run on.
+
+(test
+ (name config_report_test)
+ (modules config_report_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front alcotest yojson unix))
