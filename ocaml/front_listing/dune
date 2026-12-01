@@ -1,0 +1,35 @@
+; The native listing producer of the front's state hub: what server.py's
+; listing round does (_listing, _list_sessions, _record_listing, membership)
+; to build the session list GET /api/sessions answers, as a
+; Front_state.PRODUCER (ocaml/README.md, "Library: front_listing").
+
+(library
+ (name mesh_front_listing)
+ (wrapped false)
+ (flags
+  (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
+ (foreign_stubs
+  (language c)
+  (names listing_peer_stubs))
+ (libraries
+  mesh_front_state
+  mesh_session_state
+  mesh_server_state
+  mesh_pty_client
+  mesh_discover
+  mesh_lifecycle
+  mesh_identity
+  mesh_agent
+  mesh_agent_claude
+  mesh_agent_codex
+  mesh_sessions
+  mesh_project_reads
+  mesh_py_json
+  mesh_safe_file
+  mesh_worklog
+  conversation_protocol
+  digestif
+  yojson
+  unix
+  eio
+  eio.unix))

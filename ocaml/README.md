@@ -18,6 +18,24 @@ The project-tracking commands `work-mcp`, `work-read` and `work-write` have thei
 | `mesh-profile` | Manages backend account profiles and migrates existing aliases. | The web server and users running `mesh-profile migrate`. |
 | `mesh-claude-wake` | Answers one JSON request on standard input: whether Claude will deliver Mesh's wake line without asking (`delivers`), the launch command with or without the messaging socket (`launch`), `clear-socket`, `socket-path`, and the capability, entry-argument and shell-command questions of `agentcap.py`. | Tests only for now: the Python modules `claudepolicy.py`, `claudewake.py` and `agentcap.py` still serve the web server (see [Library: claude_wake](#library-claude_wake)). |
 
+## Library: front_listing (the native listing producer)
+
+`front_listing/` (`mesh_front_listing`) is the producer of the state hub's session list (`Front_state.PRODUCER`):
+what `server.py`'s round does to build `GET /api/sessions` (`produce_round`: `_listing`, `_list_sessions`,
+`_record_listing`, and the I/O of `SessionsState._members`). `Listing_host` reads the PTY host's list with the
+host's identity (peer credentials of the socket, `ptyhost.host_identity`); `Listing_describe` reads the process
+table and describes each session and each external terminal with the Claude and Codex adapters of `mesh_sessions`;
+`Listing_files` reads and writes the organisation (`mesh.json`, BSD `flock`), the recovery snapshot, the identity
+registry (with the hook claims of `POST /api/event`), the witnessed-stop ledger and the conversation names;
+`Listing_observability` is `observability.py`; `Listing_producer` runs a round in Python's order and signs the
+portfolio diff selectors with the hub's key. A session running an agent with no adapter here (Pi, OpenCode,
+Gemini, Antigravity, Copilot, Vibe) fails the round, which then publishes and writes nothing.
+
+`mesh-web` does not run it: its round writes the files `server.py`'s own round writes while `server.py` runs
+behind the front. The test server `web/test/front_listing_web.exe` (`Front_main.run ~native_listing:true`) runs it
+with both routes native and no `server.py`, and `tests/web-front-listing-differential.test.ts` compares it with
+`server.py` byte for byte, in its own PID namespace. Python removed at: final cutover.
+
 ## Library: worklog
 
 `worklog/` is a library only (`session_mesh.worklog`, no program yet): it reads and writes a

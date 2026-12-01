@@ -56,6 +56,16 @@
  (optional)
  (libraries mesh_web_front))
 
+; Test server: mesh-web with the hub's native listing producer, GET
+; /api/sessions and POST /api/event native (native probe
+; MESH_FRONT_LISTING_WEB).
+
+(executable
+ (name front_listing_web)
+ (modules front_listing_web)
+ (optional)
+ (libraries mesh_web_front))
+
 (test
  (name state_routes_test)
  (modules state_routes_test)

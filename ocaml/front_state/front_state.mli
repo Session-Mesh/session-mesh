@@ -288,6 +288,9 @@ type _ request =
   | Round_started : unit request
   | Round_finished : unit request
   | Set_extras : extras -> unit request
+  | Purge_board_signals : (string * float) list -> unit request
+      (** [_purge_invalid_board_signals]: forget the board hints whose
+          session ([name], [created]) is not in this live list *)
 
 val call : t -> 'a request -> 'a
 (** Send the request to the owner and wait for its answer.
