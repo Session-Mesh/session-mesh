@@ -1,0 +1,229 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(* The body of mesh-web, the front server. It listens where server.py would (MESH_HOST,
+   MESH_PORT), answers its own and the native routes, and forwards every other
+   request to server.py started with MESH_FRONT=1, on its Unix socket. Opt-in:
+   nothing starts it by default. *)
+
+let usage () =
+  prerr_endline "usage: mesh-web STATIC_DIR";
+  exit 2
+
+let run ~native_events () =
+  let static =
+    match Sys.argv with
+    | [| _; dir |] -> (
+        match Static_policy.root dir with
+        | Ok root -> root
+        | Error message ->
+            prerr_endline ("mesh-web: " ^ message);
+            exit 2)
+    | _ -> usage ()
+  in
+  match Front_env.read ~getenv:Sys.getenv_opt with
+  | Error e ->
+      prerr_endline ("mesh-web: " ^ Front_env.error_message e);
+      exit 2
+  | Ok config ->
+      let host = Front_env.Listen_host.to_string config.host in
+      let port = Front_env.Port.to_int config.port in
+      if not (Front_env.Listen_host.is_loopback config.host) then
+        prerr_endline
+          (Printf.sprintf
+             "mesh-web: WARNING: listening on %S, outside loopback \
+              (MESH_ALLOW_NON_LOOPBACK=1); the token and cookie travel in \
+              clear unless a TLS proxy fronts every request"
+             host);
+      Eio_main.run @@ fun env ->
+      Eio.Switch.run @@ fun sw ->
+      let net = Eio.Stdenv.net env in
+      let fs = Eio.Stdenv.fs env in
+      let clock = Eio.Stdenv.clock env in
+      let addresses =
+        Eio.Net.getaddrinfo_stream ~service:(string_of_int port) net host
+        |> List.filter (function `Tcp _ -> true | `Unix _ -> false)
+      in
+      if addresses = [] then (
+        prerr_endline (Printf.sprintf "mesh-web: cannot resolve %S" host);
+        exit 2);
+      let sockets =
+        List.map
+          (fun address ->
+            Eio.Net.listen ~sw ~reuse_addr:true ~backlog:128 net address)
+          addresses
+      in
+      Printf.printf "mesh-web on http://%s:%d, forwarding to %s\n%!" host port
+        (Front_env.Backend_socket.path config.backend);
+      (* server.py's directory, which holds static/: where fsutil.helper_command
+         looks for the work programs (<install dir>/bin) *)
+      let install_dir =
+        Filename.dirname (Unix.realpath (Static_policy.root_path static))
+      in
+      let hub = ref None in
+      let state =
+        if native_events then begin
+          let h =
+            Front_state.create
+              (Front_state_effects.real ~net ~clock ~pty_socket:config.pty_socket)
+          in
+          Front_state.start ~sw h;
+          hub := Some h;
+          State_routes.event_routes h
+        end
+        else []
+      in
+      let mgr = Eio.Stdenv.process_mgr env in
+      let g2 =
+        match
+          G2_routes.real_backends ~net ~clock ~conf_dir:config.conf_dir
+            ~static_dir:(Static_policy.root_path static)
+            ~pty_socket:config.pty_socket
+        with
+        | Ok backends -> backends
+        | Error message ->
+            prerr_endline ("mesh-web: " ^ message);
+            exit 2
+      in
+      let native =
+        state
+        @ G1_routes.routes
+          (G1_routes.real_backends ~net ~clock ~mgr ~getenv:Sys.getenv_opt
+             ~install_dir ~pty_socket:config.pty_socket)
+        @ G2_routes.routes g2
+        @ G6_routes.routes (G6_routes.real_backends ~getenv:Sys.getenv_opt)
+        @ G3_routes.routes
+            (match
+               G3_wiring.create ~fs ~clock ~mgr ~getenv:Sys.getenv_opt
+                 ~install_dir
+                 ~static_dir:(Static_policy.root_path static)
+                 ~conf_dir:config.conf_dir
+             with
+            | Ok g3 -> g3
+            | Error message ->
+                prerr_endline ("mesh-web: " ^ message);
+                exit 2)
+        @ G5_accounts_front.routes
+            (let pty = Term_session.unix_pty ~net config.pty_socket in
+             let installation =
+               {
+                 Mesh_work_api.getenv = Sys.getenv_opt;
+                 home =
+                   (match Sys.getenv_opt "HOME" with
+                   | Some h -> h
+                   | None -> (Unix.getpwuid (Unix.getuid ())).pw_dir);
+                 install_dir;
+               }
+             in
+             G5_accounts_front.create ~mgr ~clock ~conf_dir:config.conf_dir
+               ~proxy_trust:
+                 (if config.trust_proxy then
+                    Mesh_server_auth.Origin.Trust_forwarded_host
+                  else Mesh_server_auth.Origin.Keep_host_proxies_only)
+               ~helper:(fun () ->
+                 match
+                   Mesh_work_api.helper_command installation "mesh-profile"
+                 with
+                 | Ok found -> found
+                 | Error `Not_absolute -> None)
+               ~list_sessions:(fun () ->
+                 match
+                   Host_request.request pty ~clock
+                     (`Assoc [ ("op", `String "list") ])
+                 with
+                 | Host_request.Reply listing -> Some listing
+                 | Host_request.Refused _ | Host_request.Unreachable -> None
+                 | Host_request.Refused_not_text ->
+                     failwith "a PTY host refusal that is not text"))
+      in
+      let auth =
+        match Front_auth.create ~net ~clock ~static ~native config with
+        | Ok auth -> auth
+        | Error message ->
+            prerr_endline ("mesh-web: " ^ message);
+            exit 2
+      in
+      let terminals =
+        Front_terminal.create ~clock
+          ~pty:(Term_session.unix_pty ~net config.pty_socket)
+          auth
+      in
+      Eio.Fiber.fork_daemon ~sw (fun () ->
+          Front_terminal.watch_generation terminals);
+      let forward ?on_status connection request body pass =
+        Reverse_proxy.forward ?on_status ~net ~clock ~backend:config.backend
+          ~pass connection request body
+      in
+      let handler connection ((sw, peer), _) request body =
+        match
+          Front_auth.admit auth ~peer:(Front_peer.of_sockaddr peer) request
+        with
+        | Error refusal -> Front_auth.refusal refusal
+        | Ok pass -> (
+            Option.iter
+              (fun owner -> Front_auth.promote owner connection)
+              (Front_auth.owner pass);
+            match Front_auth.action pass with
+            | Front_auth.Forward -> forward connection request body pass
+            | Front_auth.Forward_then_revoke_sockets ->
+                (* api_logout_all closes server.py's sockets; these are ours *)
+                forward connection request body pass ~on_status:(fun status ->
+                    if status >= 200 && status < 300 then
+                      Front_terminal.revoke_all terminals Term_session.Logout)
+            | Front_auth.Terminal owner ->
+                Front_terminal.handle terminals ~sw connection request owner
+            | Front_auth.Static path ->
+                Static_files.serve ~fs ~root:static request ~path
+            | Front_auth.Native handler ->
+                Route_handler.run handler { connection; request; body })
+      in
+      (* Before admission nobody is known: an unauthenticated peer must not
+         hold the connections. Each connection may hold three descriptors
+         (client, backend or PTY host, a file), so the cap follows the
+         descriptor limit, raised to its hard bound; the head is due within
+         10 s and an idle keep-alive connection ends after 15 s (aiohttp: no
+         head bound, 75 s). Shared by every listening address. A quarter of
+         the places is reserved to connections that proved the owner
+         (Front_auth.promote): the oldest unproven connection is dropped to
+         make room, so a flood of connections that prove nothing does not
+         keep the owner out. A remote address holds at most 32 unproven
+         connections; loopback is not capped (tailscale serve). *)
+      let nofile = File_stat.raise_nofile () in
+      let max_connections =
+        max 64 ((nofile - 64) / (3 * List.length sockets))
+      in
+      let limits =
+        {
+          Ws_http.default_limits with
+          max_connections;
+          head_timeout = 10.;
+          keep_alive_timeout = 15.;
+          reserved = max_connections / 4;
+          max_unproven_per_peer = 32;
+        }
+      in
+      (* SIGTERM: close every terminal socket with 1012, as close_sockets does,
+         then stop. *)
+      let stopping = Eio.Condition.create () in
+      Sys.set_signal Sys.sigterm
+        (Sys.Signal_handle (fun _ -> Eio.Condition.broadcast stopping));
+      Eio.Fiber.first
+        (fun () ->
+          Eio.Condition.await_no_mutex stopping;
+          Front_terminal.revoke_all terminals Term_session.Restart;
+          Option.iter Front_state.shutdown !hub;
+          (* the close frames, then the end *)
+          Eio.Time.sleep clock 0.5)
+        (fun () ->
+          Eio.Fiber.List.iter
+            (fun socket ->
+              Ws_http.run ~clock ~limits ~body_mode:Reverse_proxy.body_mode
+                ~peer_key:Front_peer.cap_key
+                ~on_error:(fun exn ->
+                  prerr_endline ("mesh-web: " ^ Printexc.to_string exn))
+                socket handler)
+            sockets)
