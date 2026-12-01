@@ -582,6 +582,19 @@ async def test_malformed_mail_values_are_bounded_400_responses(
         json={"policy_id": "not-an-id"})).status == 400
 
 
+async def test_owner_consent_list_reports_a_newer_mailbox_as_unavailable(
+        client, mail_file, auth_cookie):
+    mail_file.parent.mkdir(parents=True)
+    newer = json.dumps({"version": 99, "future": []})
+    mail_file.write_text(newer, encoding="utf-8")
+
+    response = await client.get("/api/agent-mail/consent", headers=auth_cookie)
+
+    assert response.status == 503
+    assert "newer version" in await response.text()
+    assert mail_file.read_text(encoding="utf-8") == newer
+
+
 @pytest.mark.parametrize(("backend", "credentials", "path", "body"), [
     ("read", "beta", "/api/agent-mail/@self/read", {"message_id": "0" * 32}),
     ("reply", "beta", "/api/agent-mail/@self/reply",

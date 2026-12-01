@@ -7772,7 +7772,10 @@ async def api_agent_mail_consent(request):
     _require_owner_cookie(request)
     if request.query:
         raise web.HTTPBadRequest()
-    projection = await asyncio.to_thread(agentmail.consent_projection)
+    try:
+        projection = await asyncio.to_thread(agentmail.consent_projection)
+    except agentmail.MailError as exc:
+        _agent_mail_failure(exc)
     return web.json_response(projection, headers={"Cache-Control": "no-store"})
 
 
