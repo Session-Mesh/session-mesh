@@ -61,3 +61,21 @@
  (public_name mesh-claude-wake)
  (modules mesh_claude_wake_main)
  (libraries mesh_claude_wake yojson))
+
+(executable
+ (name mesh_event_main)
+ (public_name mesh-event)
+ (modules mesh_event_main)
+ (libraries mesh_session_cli mesh_cli unix))
+
+(executable
+ (name mesh_rename_main)
+ (public_name mesh-rename)
+ (modules mesh_rename_main)
+ (libraries mesh_session_cli mesh_cli mesh_platform unix))
+
+(executable
+ (name mesh_attach_main)
+ (public_name mesh-attach)
+ (modules mesh_attach_main)
+ (libraries mesh_session_cli mesh_cli mesh_platform mesh_lifecycle unix))

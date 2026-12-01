@@ -1,0 +1,6 @@
+; Unit tests of the command-line clients on in-memory doubles of their effects. The comparison with
+; the Python scripts is in tests/mesh-{event,rename,attach}-differential.test.ts.
+
+(test
+ (name test_session_cli)
+ (libraries mesh_session_cli mesh_lifecycle mesh_server_auth mesh_platform mesh_cli alcotest yojson unix))
