@@ -107,6 +107,14 @@ let run ~native_events () =
             | Error message ->
                 prerr_endline ("mesh-web: " ^ message);
                 exit 2)
+        @ Files_routes.routes
+            (match Mesh_paths.cache_dir Sys.getenv_opt with
+            | Ok cache_dir ->
+                Files_routes.create ~sw ~mgr ~getenv:Sys.getenv_opt ~cache_dir
+                  ~now:Unix.gettimeofday ~log:prerr_endline
+            | Error message ->
+                prerr_endline message;
+                exit 2)
         @ G5_accounts_front.routes
             (let pty = Term_session.unix_pty ~net config.pty_socket in
              let installation =

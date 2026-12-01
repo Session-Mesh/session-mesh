@@ -28,11 +28,15 @@
   state_routes
   front_state_effects
   front_main
+  py_unicode
+  external_url
+  upload_store
+  files_routes
   front_terminal
   reverse_proxy)
  (foreign_stubs
   (language c)
-  (names mesh_web_stat))
+  (names mesh_web_stat mesh_web_upload))
  (flags
   (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a -open Mesh_server_auth))
  (libraries
@@ -59,6 +63,8 @@
   eio_main
   mesh_session_state
   uri
+  uucp
+  uunf
   yojson
   cohttp-eio
   http

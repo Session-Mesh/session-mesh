@@ -57,6 +57,8 @@
   caqti-driver-sqlite3
   uutf
   uucp
+  ; Python 3.12's NFKC (Unicode 15.0) in the front's external-open route.
+  uunf
   (eio
    (>= 1.4))
   (eio_main

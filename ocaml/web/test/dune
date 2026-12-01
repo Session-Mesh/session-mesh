@@ -55,3 +55,12 @@
   (:standard -open Mesh_server_auth))
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front mesh_front_state mesh_pty_client mesh_server_auth alcotest))
+
+; The Unicode tables and the file-name rule of the front's file routes
+; (native probe MESH_FRONT_FILES_PROBE).
+
+(executable
+ (name front_files_probe)
+ (modules front_files_probe)
+ (optional)
+ (libraries mesh_web_front))
