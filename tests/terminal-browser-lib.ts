@@ -61,7 +61,7 @@ export class TerminalMesh {
   }
 
   async start(): Promise<void> {
-    const port = await freePort();
+    let port = await freePort();
     fs.mkdirSync(this.runtime, {recursive: true, mode: 0o700});
     fs.mkdirSync(this.home, {recursive: true});
     const env: NodeJS.ProcessEnv = {PATH: process.env.PATH, LANG: 'C.UTF-8', HOME: this.home, SHELL: '/bin/bash',
@@ -73,8 +73,27 @@ export class TerminalMesh {
     this.hostEnv = env;
     this.spawn(nativePtyhost(), env);
     await this.waitUntil('the PTY host', () => accepts({path: this.socketPath}));
-    this.spawn([PYTHON, 'server.py'], env);
-    await this.waitUntil('server.py', () => accepts({host: '127.0.0.1', port}));
+    // The port is free when probed and released before server.py binds it: another process can take it in
+    // between. Something else then answers on that port while this server exits ("address already in use") and
+    // never writes its token, so readiness is this server alive, listening and having written its token; when it
+    // exited, it starts again on another port.
+    for (let attempt = 1; ; attempt++) {
+      env.MESH_PORT = String(port);
+      const first = this.children.length;
+      this.spawn([PYTHON, 'server.py'], env);
+      const server = this.children[first];
+      const exited = (): boolean => server.exitCode !== null || server.signalCode !== null;
+      const deadline = performance.now() + 30000;
+      while (!exited() && !(fs.existsSync(path.join(this.confDir, 'token')) && await accepts({host: '127.0.0.1', port}))) {
+        if (performance.now() >= deadline) throw new Error(`server.py did not start:\n${this.output}`);
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      if (!exited()) break;
+      assert.ok(attempt < 4 && /address already in use/i.test(this.output), `server.py exited:\n${this.output}`);
+      this.children.splice(first, 1);
+      this.output = '';
+      port = await freePort();
+    }
     this.base = `http://127.0.0.1:${port}`;
     this.browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox', '--mute-audio']));
   }

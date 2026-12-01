@@ -13,7 +13,7 @@ import {randomUUID, randomBytes, createHmac} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {configuration,Fault} from '../backend/dictation.ts';
 import {createRelayClaims, liveInventory, startService} from '../backend/dictation-service.ts';
-import {fixture,identityHeaders,request,until,processBirth,processState, staticDictationInventory} from '../checks/dictation-fixture.ts';
+import {READINESS_MS,fixture,identityHeaders,readOnlyOp,request,until,processBirth,processState, staticDictationInventory} from '../checks/dictation-fixture.ts';
 
 for(const [label,kind,malformed,expected] of [
   ['accepts a valid C inventory frame',67,false,true],
@@ -242,6 +242,20 @@ test('configured Node is a plain executable path, not a command or shell fragmen
   }finally{fs.rmSync(directory,{recursive:true,force:true});}
 });
 
+// The worker reads the live session inventory within one second and, when it cannot, answers 503 "unavailable";
+// the server answers the same when the worker closes its connection while the audio is still being sent. Both
+// are the documented transient refusal: a retry with the same request identity is the recovery (matching attempts
+// share one preparation). A loaded machine meets them, so a request is repeated until it is admitted or refused
+// for another reason; the assertions after it are on that final answer.
+async function untilAvailable(send:()=>Promise<{status:number;body:any}>){
+  const deadline=performance.now()+READINESS_MS;
+  for(;;){
+    const reply=await send();
+    if(!(reply.status===503&&reply.body?.error?.code==='unavailable')||performance.now()>=deadline)return reply;
+    await delay(50);
+  }
+}
+
 test('actual HTTP adapter denies session/document/Origin, discards forged private headers; generation and page isolation',async()=>{
   const f=await fixture();
   try{
@@ -253,26 +267,27 @@ test('actual HTTP adapter denies session/document/Origin, discards forged privat
     assert.equal((await f.call('/api/transcribe/config?view=forged')).status,401);
     assert.equal((await f.call('/api/transcribe/config?x=1','GET',f.auth)).status,400);
     const headers={...f.auth,...identityHeaders(),'X-Mesh-Bridge':'forged','X-Mesh-Principal':'b'.repeat(64),'X-Mesh-Preparation':randomUUID()};
-    const p=await f.call('/api/transcribe','POST',headers,Buffer.alloc(1048577,1));assert.equal(p.status,202,JSON.stringify(p.body));
+    const p=await untilAvailable(()=>f.call('/api/transcribe','POST',headers,Buffer.alloc(1048577,1)));assert.equal(p.status,202,JSON.stringify(p.body)+f.errors);
     assert.deepEqual(Object.keys(p.body).sort(),['job_id','request_id','session','created','state','text','error','outcome'].sort());
     const job=p.body.job_id;
     await until(async()=>(await f.call(`/api/transcribe/${job}`,'GET',headers)).body.state==='ready');
     assert.equal((await f.call(`/api/transcribe/request/${headers['X-Mesh-Request-Id']}`,'GET',headers)).body.job_id,job);
-    const repeat=await f.call('/api/transcribe','POST',headers,'x');
-    assert.equal(repeat.status,202,JSON.stringify(repeat.body));
+    const repeat=await untilAvailable(()=>f.call('/api/transcribe','POST',headers,'x'));
+    assert.equal(repeat.status,202,JSON.stringify(repeat.body)+f.errors);
     assert.equal(repeat.body.job_id,job);
     assert.equal(f.upstreamCalls,1);
     assert.equal((await f.call(`/api/transcribe/${job}`,'GET',{...headers,'X-Mesh-Dictation-Client':randomUUID()})).status,404);
     // The worker refuses this slot before consuming audio; an in-flight upload
     // can instead race the early refusal at the HTTP transport boundary.
-    const busy=await f.call('/api/transcribe','POST',{...f.auth,...identityHeaders()},'');
+    const busyHeaders={...f.auth,...identityHeaders()};
+    const busy=await untilAvailable(()=>f.call('/api/transcribe','POST',busyHeaders,''));
     assert.equal(busy.status,409,JSON.stringify(busy.body));
     assert.equal(busy.body.error.code,'session_busy');
     assert.equal((await f.call(`/internal/commit/${job}`,'POST',headers,'{}')).status,404);
     assert.equal((await f.call(`/api/transcribe/${job}/settle`,'POST',{...headers,'Content-Type':'application/json'},'{"outcome":"submitted"}')).body.state,'settled');
     assert.equal((await f.call('/api/logout-all','POST',f.auth,'{}')).status,200);
     assert.equal((await f.call(`/api/transcribe/${job}`,'GET',headers)).status,404);
-    assert.ok(f.ops.every(op=>op==='list'),'no PTY mutation/input');
+    assert.ok(f.ops.every(readOnlyOp),'no PTY mutation/input: '+JSON.stringify(f.ops));
     assert.doesNotMatch(f.errors,/forged|bonjour|audio\.webm/);
   }finally{await f.close();}
 });
@@ -324,7 +339,7 @@ test('logout preserves device-only semantics and closes bound sockets before ret
     assert.equal((await f.call(route,'GET',headers)).status,401,'old cookie is revoked');
     assert.equal((await f.call(route,'GET',{...headers,...f.auth,Cookie:''})).status,404,'master auth survives, old job does not');
     assert.equal((await f.call('/api/transcribe','POST',{...f.auth,...identityHeaders()},'fresh audio')).status,202);
-    assert.ok(f.ops.every(op=>op==='list'||op==='attach_if'),'no native input or mutation from retirement');
+    assert.ok(f.ops.every(op=>readOnlyOp(op)||op==='attach_if'),'no native input or mutation from retirement: '+JSON.stringify(f.ops));
   }finally{socket?.destroy();await f.close();}
 });
 

@@ -53,8 +53,10 @@ export async function startFront(env: NodeJS.ProcessEnv, port: number, host = '1
   throw new Error(`mesh-web did not listen:\n${output}`);
 }
 
-/** Send `request` on a new connection; everything received until the peer closes or `quiet` ms pass without a byte. */
-export function exchange(port: number, request: string | Buffer, {quiet = 1500, host = '127.0.0.1', end = false} = {}):
+/** Send `request` on a new connection; everything received until the peer closes or `quiet` ms pass without a byte.
+ * `first`: how long the first byte may take (by default `quiet`); a loaded machine can answer later than the quiet
+ * period that ends an answer already begun. */
+export function exchange(port: number, request: string | Buffer, {quiet = 1500, first = quiet, host = '127.0.0.1', end = false} = {}):
   Promise<{data: Buffer; closed: boolean}> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -69,7 +71,7 @@ export function exchange(port: number, request: string | Buffer, {quiet = 1500, 
       socket.destroy();
       resolve({data: Buffer.concat(chunks), closed});
     };
-    const arm = (): void => { clearTimeout(timer); timer = setTimeout(() => finish(false), quiet); };
+    const arm = (): void => { clearTimeout(timer); timer = setTimeout(() => finish(false), chunks.length ? quiet : first); };
     socket.on('data', chunk => { chunks.push(chunk); arm(); });
     socket.on('end', () => finish(true));
     socket.on('error', error => {

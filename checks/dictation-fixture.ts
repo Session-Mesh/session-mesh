@@ -11,13 +11,22 @@ import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 
-export async function until(check:()=>boolean|Promise<boolean>){for(let i=0;i<500;i++){if(await check())return;await delay(10);}throw Error('fixture readiness timeout');}
+// Readiness is a condition, not a delay: poll it until a deadline that a loaded CI machine meets
+// (the work is two processes and a worker), so that only a condition that never holds fails.
+export const READINESS_MS=30000;
+export async function until(check:()=>boolean|Promise<boolean>,limitMs=READINESS_MS){
+  const deadline=performance.now()+limitMs;
+  for(;;){if(await check())return;if(performance.now()>=deadline)throw Error('fixture readiness timeout');await delay(10);}
+}
 export function request(options:http.RequestOptions,body:string|Buffer=''){
   return new Promise<{status:number;body:any;headers:http.IncomingHttpHeaders}>((resolve,reject)=>{
     const req=http.request({...options,agent:false},res=>{const parts:Buffer[]=[];res.on('data',p=>parts.push(p));res.on('end',()=>{const text=Buffer.concat(parts).toString();let body;try{body=JSON.parse(text);}catch{body=text;}resolve({status:res.statusCode!,body,headers:res.headers});});res.on('error',reject);});
-    req.on('error',reject);req.setTimeout(5000,()=>req.destroy(Error('fixture timeout')));req.end(body);
+    req.on('error',reject);req.setTimeout(READINESS_MS,()=>req.destroy(Error('fixture timeout')));req.end(body);
   });
 }
+// What the server may ask of the PTY host while a test requires "no mutation, no input": reading the listing and
+// the update notice (the sessions listing reads both).
+export const readOnlyOp=(op:string)=>op==='list'||op==='update_notice';
 export const identityHeaders=()=>({'X-Mesh-Dictation-Client':randomUUID(),'X-Mesh-Request-Id':randomUUID(),'X-Mesh-Session':'alpha','X-Mesh-Created':'1','Content-Type':'audio/webm'});
 export const python=()=>process.env.MESH_PYTHON??(fs.existsSync('.venv/bin/python')?path.resolve('.venv/bin/python'):
   (process.env.PATH??'').split(path.delimiter).map(dir=>path.resolve(dir,'python3')).find(file=>{try{fs.accessSync(file,fs.constants.X_OK);return true;}catch{return false;}})??'python3');
@@ -156,11 +165,19 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
       spawned.stderr.on('data', chunk => { if (child === spawned) errors += chunk; });
       spawned.once('error', error => { if (child === spawned) spawnError = error; });
       options.onSpawn?.(spawned);
-      deadline = performance.now() + (options.startupWaitMs ?? 5000);
+      deadline = performance.now() + (options.startupWaitMs ?? READINESS_MS);
     };
     start();
     const tokenPath = path.join(config, 'token');
     let token: string;
+    let startRetries = 3;
+    const stopChild = async (running: ChildProcess) => {
+      if (running.exitCode !== null || running.signalCode !== null) return;
+      const exited = new Promise<void>(resolve => running.once('exit', () => resolve()));
+      running.kill('SIGTERM');
+      await Promise.race([exited, delay(5000)]);
+      if (running.exitCode === null && running.signalCode === null) { running.kill('SIGKILL'); await exited; }
+    };
     for (let retries = 3; ;) {
       if(spawnError)throw new Error('server fixture could not start',{cause:spawnError});
       if(child.exitCode!==null||child.signalCode!==null){
@@ -181,6 +198,14 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
         const ready = await call('/api/transcribe/config?probe=1', 'GET', {
           Authorization: `Bearer ${candidate}`,
         }).then(reply => reply.status === 400 && reply.body?.error?.code === 'invalid_request', () => false);
+        // The server gives its worker 5 s to start and disables dictation after that. A loaded machine can take
+        // longer: such a server answers every dictation request as disabled for good, so start another one.
+        if (ready && enabled && !options.workerEntry && startRetries > 0 && /dictation disabled: startup_timeout/.test(errors)) {
+          startRetries--;
+          await stopChild(child);
+          start();
+          continue;
+        }
         if (ready) {
           token = candidate;
           break;

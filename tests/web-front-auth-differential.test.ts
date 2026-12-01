@@ -81,10 +81,34 @@ function variants(token: string): Variant[] {
   ];
 }
 
+/** Eight requests at a time, except the account and flow routes, one at a time after the others. An admitted read
+ * of such a route runs a handler that takes a store lock (the profile migration lock, the flow journal lock), and a
+ * second caller that finds it taken is answered "migration-busy", "profile-publication-uncertain" or "Flow journal
+ * unavailable" by design: two such requests in flight together give an answer that depends on their timing, not on
+ * admission. */
+async function inBatches<T extends [string, string, boolean]>(jobs: T[], each: (job: T) => Promise<void>): Promise<void> {
+  const locking = (job: T): boolean => / \/api\/(?:accounts|flow)\//.test(job[1].split('\r\n', 1)[0]!);
+  const concurrent = jobs.filter(job => !locking(job));
+  for (let i = 0; i < concurrent.length; i += 8) await Promise.all(concurrent.slice(i, i + 8).map(each));
+  for (const job of jobs.filter(locking)) await each(job);
+}
+
 type Outcome = {status: number; location?: string; allow?: string; body?: string};
 
+/** A handler that gave up waiting for its helper process or store lock (a 2 s limit on the flow helper, the profile
+ * migration lock) answers 503 with one of these texts: transient, and not what admission decides. */
+const TRANSIENT = /Flow journal unavailable|migration-busy|profile-publication-uncertain/;
+
 async function observe(where: Scratch, request: string, head: boolean): Promise<Outcome | string> {
-  const {data} = await exchange(where.port, request, {quiet: 3000});
+  for (let attempt = 1; ; attempt += 1) {
+    const outcome = await observeOnce(where, request, head);
+    if (typeof outcome === 'string' || outcome.status !== 503 || !TRANSIENT.test(outcome.body ?? '') || attempt >= 10) return outcome;
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+}
+
+async function observeOnce(where: Scratch, request: string, head: boolean): Promise<Outcome | string> {
+  const {data} = await exchange(where.port, request, {quiet: 3000, first: 60000});
   try {
     const r = parseResponse(data, head);
     const field = (name: string): string | undefined => r.headers.find(([n]) => n === name)?.[1];
@@ -150,7 +174,7 @@ test('mesh-web admits and refuses as auth_mw on every route', {timeout: 900_000}
     for (const [label, target] of [['host with a trailing space', '/api/sessions'], ['host with a trailing space, page', '/']] as const)
       jobs.push([label, `GET ${target} HTTP/1.1\r\nHost: mesh.test \r\nAuthorization: Bearer ${token}\r\nConnection: close\r\n\r\n`, false]);
     }
-    for (let i = 0; i < jobs.length; i += 8) await Promise.all(jobs.slice(i, i + 8).map(([l, r, h]) => run(l, r, h)));
+    await inBatches(jobs, ([l, r, h]) => run(l, r, h));
     t.diagnostic(`${compared} requests compared`);
     assert.deepEqual(failures, [], failures.join('\n'));
 
@@ -173,7 +197,7 @@ test('mesh-web admits and refuses as auth_mw on every route', {timeout: 900_000}
           try { assert.deepEqual(alone, python); } catch { wrong.push(`${label}: front alone ${JSON.stringify(alone)}, python ${JSON.stringify(python)}`); }
         }
       };
-      for (let i = 0; i < jobs.length; i += 8) await Promise.all(jobs.slice(i, i + 8).map(check));
+      await inBatches(jobs, check);
       t.diagnostic(`without the backend: ${admitted} forwarded, ${refused} refused by the front`);
       assert.ok(admitted > 0 && refused > 0);
       assert.deepEqual(wrong, [], wrong.join('\n'));

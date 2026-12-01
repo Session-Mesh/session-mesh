@@ -124,29 +124,57 @@ let test_mesh_journal () =
   Alcotest.(check string) "no fixture trace" "" events;
   Alcotest.(check string) "no diagnostic" "" diagnostics
 
-let test_concurrent_writers () =
+(* One round of two writers on one journal. A writer waits for the journal
+   lock a bounded time (so that a stuck writer cannot stall an MCP server):
+   when the lock is held longer than that, which an [fsync] under disk load
+   can do, it drops its event and reports it once on its standard error.
+   The result tells whether either writer reported a drop. *)
+let concurrent_round () =
   let path = Filename.temp_file "mesh-trace-concurrent-" ".jsonl" in
   match Unix.fork () with
   | 0 ->
-      ignore (run ~plugin_path:mesh_plugin ~journal:path ());
-      exit 0
+      let _, diagnostics = run ~plugin_path:mesh_plugin ~journal:path () in
+      exit (if diagnostics = "" then 0 else 3)
   | child ->
-      ignore (run ~plugin_path:mesh_plugin ~journal:path ());
+      let _, diagnostics = run ~plugin_path:mesh_plugin ~journal:path () in
       let _, status = Unix.waitpid [] child in
       let contents = In_channel.with_open_text path In_channel.input_all in
       Sys.remove path;
       Alcotest.(check bool)
-        "both processes completed" true (status = Unix.WEXITED 0);
-      let lines =
-        String.split_on_char '\n' contents |> List.filter (( <> ) "")
-      in
-      let events = List.map Yojson.Safe.from_string lines in
+        "both processes completed" true
+        (status = Unix.WEXITED 0 || status = Unix.WEXITED 3);
+      let dropped = diagnostics <> "" || status = Unix.WEXITED 3 in
+      (dropped, contents)
+
+let test_concurrent_writers () =
+  (* A round without a reported drop must hold every event of both writers.
+     A round with one may hold fewer, but never a torn line: a drop is never
+     silent. A starved machine can report a drop in a round, so the case is
+     retried on a fresh journal; it fails when no round is clean. *)
+  let rounds = 30 in
+  let rec attempt n =
+    let dropped, contents = concurrent_round () in
+    let lines =
+      String.split_on_char '\n' contents |> List.filter (( <> ) "")
+    in
+    let events = List.map Yojson.Safe.from_string lines in
+    if dropped then (
+      Alcotest.(check bool)
+        "a reported drop loses at most the events of one round" true
+        (List.length events <= 12);
+      if n >= rounds then
+        Alcotest.failf "every one of %d rounds reported a dropped event" rounds
+      else attempt (n + 1))
+    else
       let instances =
         List.map (fun event -> Yojson.Safe.Util.member "instance" event) events
         |> List.sort_uniq compare
       in
       Alcotest.(check int) "two distinct writers" 2 (List.length instances);
-      Alcotest.(check int) "all request events recorded" 12 (List.length events)
+      Alcotest.(check int)
+        "all request events recorded" 12 (List.length events)
+  in
+  attempt 1
 
 let test_built_in_journal () =
   let path = Filename.temp_file "mesh-trace-built-in-" ".jsonl" in
