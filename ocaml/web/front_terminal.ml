@@ -25,9 +25,11 @@ type t = {
   auth : Front_auth.t;
   sockets : (int, Term_session.revocation Eio.Promise.u) Hashtbl.t;
   mutable next : int;
+  wake : unit -> unit;
 }
 
-let create ~clock ~pty ?(ws_config = Ws_conn.default_config) auth =
+let create ~clock ~pty ?(ws_config = Ws_conn.default_config) ?(wake = ignore)
+    auth =
   let module Pty = (val pty : Term_session.PTY) in
   let module Session = Term_session.Make (Pty) (Front_auth.Owner_admission) in
   {
@@ -37,6 +39,7 @@ let create ~clock ~pty ?(ws_config = Ws_conn.default_config) auth =
     auth;
     sockets = Hashtbl.create 16;
     next = 0;
+    wake;
   }
 
 let live t = Hashtbl.length t.sockets
@@ -175,5 +178,5 @@ let handle t ~sw connection (http : Http.Request.t)
                              }
                              ~register:(register t) replaying
                          with
-                         | Ok live -> Session.relay ~wake:ignore live
+                         | Ok live -> Session.relay ~wake:t.wake live
                          | Error closing -> closing)))))

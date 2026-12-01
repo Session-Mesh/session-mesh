@@ -51,6 +51,58 @@ let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail
   let pty = Term_session.unix_pty ~net config.pty_socket in
   let host body = Host_request.request pty ~clock body in
   let effects = Front_state.effects hub in
+  let claude =
+    Claude_poster.create
+      {
+        Claude_poster.directory =
+          Claude_poster.wake_directory ~pty_socket:config.pty_socket;
+        confirm_seconds = Claude_poster.confirm_seconds Sys.getenv_opt;
+        clock = Wall_clock.now;
+        send =
+          (fun ~path line ->
+            (* _send: false only when the connection failed (1 s) *)
+            Eio.Switch.run @@ fun sw ->
+            match
+              Eio.Time.with_timeout clock 1.0 (fun () ->
+                  Ok (Eio.Net.connect ~sw net (`Unix path)))
+            with
+            | exception (Eio.Cancel.Cancelled _ as c) -> raise c
+            | exception _ -> false
+            | Error `Timeout -> false
+            | Ok flow ->
+                (try
+                   ignore
+                     (Eio.Time.with_timeout clock 1.0 (fun () ->
+                          Ok (Eio.Flow.copy_string line flow)))
+                 with
+                | Eio.Cancel.Cancelled _ as c -> raise c
+                | _ -> ());
+                (try Eio.Flow.close flow with
+                | Eio.Cancel.Cancelled _ as c -> raise c
+                | _ -> ());
+                true);
+      }
+  in
+  let codex =
+    Codex_wake.create
+      {
+        Codex_wake.conf_dir = config.conf_dir;
+        getenv = Sys.getenv_opt;
+        host_list =
+          (fun () ->
+            match host (`Assoc [ ("op", `String "list") ]) with
+            | Host_request.Reply (`List _ as l) -> (
+                match G4_routes.mail_live l with
+                | exception Invalid_argument _ -> None
+                | Ok _ -> Some l
+                | Error () -> None)
+            | Host_request.Reply _ | Host_request.Refused _
+            | Host_request.Refused_not_text | Host_request.Unreachable ->
+                None);
+        blocking = (fun f -> Eio_unix.run_in_systhread ~label:"codex-queue" f);
+        log = (fun line -> print_endline line);
+      }
+  in
   let wake =
     Mail_wake.create
       {
@@ -65,6 +117,8 @@ let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail
             | Ok () -> true
             | Error `Timeout -> false);
         log = (fun line -> print_endline line);
+        claude;
+        codex;
       }
   in
   Mail_wake.start ~sw wake;
@@ -340,6 +394,8 @@ let run ?(native_wake = false) ?(native_push = false)
       let terminals =
         Front_terminal.create ~clock
           ~pty:(Term_session.unix_pty ~net config.pty_socket)
+          (* a clean lease release: the wake owner's trigger, when it is here *)
+          ~wake:(fun () -> Option.iter Mail_wake.trigger !wake)
           auth
       in
       Eio.Fiber.fork_daemon ~sw (fun () ->
