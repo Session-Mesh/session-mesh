@@ -10,7 +10,9 @@
 // once each side's creation times are replaced by the session names.
 import assert from 'node:assert/strict';
 import {spawn, type ChildProcess} from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
@@ -115,7 +117,7 @@ class Side {
 
   async send(raw: Buffer): Promise<Normal> {
     const {data} = await exchange(this.where.port, raw, {quiet: 8000});
-    return normalise(parseResponse(data));
+    return normalise(parseResponse(data, raw.subarray(0, 5).toString("latin1") === "HEAD "));
   }
 
   /** mesh.json with each creation time replaced by its session's name. */
@@ -141,12 +143,41 @@ function http(method: string, target: string, token: string, body?: string | Buf
 
 const organize = (op: unknown): string => JSON.stringify(op);
 
-test('the front answers POST /api/organize as server.py does, on a real PTY host', {timeout: 600_000}, async () => {
+function ownerCookie(token: string): string {
+  return `mesh_auth=${crypto.createHmac('sha256', token).update('session-mesh').digest('hex')}`;
+}
+
+function withCookie(method: string, target: string, token: string): Buffer {
+  return Buffer.from(`${method} ${target} HTTP/1.1\r\nHost: ${HOST}\r\nCookie: ${ownerCookie(token)}\r\n` +
+    'Connection: close\r\n\r\n', 'latin1');
+}
+
+/** Lost sessions of the recovery snapshot: one legacy offer to rebind, and the ones the projection leaves out. */
+function snapshot(cwd: string, missing: string): string {
+  const now = Date.now() / 1000;
+  const sid = (n: number): string => `${n}1111111-2222-4333-8444-555555555555`;
+  const lost = (name: string, created: number, agent: unknown, extra: Record<string, unknown> = {}, where = cwd) =>
+    ({name, cwd: where, created, agent, cmd: 'claude', lost_at: now - 60, org: {label: 'Old work', folder: null, rank: null}, ...extra});
+  const claude = (n: number): unknown => ({type: 'claude', session_id: sid(n), argv: ['claude', '--resume', sid(n)]});
+  return JSON.stringify({version: 1, host: null, live: [], lost: [
+    lost('old1', 1_700_000_000.25, claude(1), {account: 'work'}),
+    lost('old2', 1_700_000_001, {type: 'codex', session_id: sid(2), argv: ['codex']}, {account: 'work', account_context_revision: 'a'.repeat(64)}),
+    lost('old3', 1_700_000_002, claude(3)),
+    lost('old4', 1_700_000_003, claude(4), {account: 'work'}, missing),
+    lost('old5', 1_700_000_004, {type: 'pi', session_id: sid(5), argv: ['pi']}, {account: 'work'}),
+    lost('old6', 1_700_000_005, claude(6), {account: 'work', restoring: {nonce: 'b'.repeat(32)}}),
+    lost('old7', 1_700_000_006, {type: 'codex', session_id: sid(7), argv: ['codex', 'resume', sid(7)]}, {account: 'other-1'}),
+    lost('old8', 1_700_000_007, {type: 'claude', session_id: null, argv: ['claude']}, {account: 'work'}),
+  ]}, null, 1);
+}
+
+test('the front answers the lifecycle routes it binds as server.py does, on a real PTY host', {timeout: 600_000}, async () => {
   const python = new Side('python', await scratchHome('front-life-py-', {MESH_MESH_HISTORY_CMD: HISTORY}));
   const front = new Side('front', await scratchHome('front-life-oc-', {MESH_MESH_HISTORY_CMD: HISTORY}));
   const sides = [python, front];
   let compared = 0;
   const failures: string[] = [];
+  const cleanups: (() => void)[] = [];
   /** The same request to each side in turn; their answers must be equal. */
   const both = async (name: string, make: (token: string) => Buffer): Promise<Normal[]> => {
     const answers: Normal[] = [];
@@ -165,6 +196,12 @@ test('the front answers POST /api/organize as server.py does, on a real PTY host
       await side.startHost();
       await side.newSessions();
     }
+    const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'front-life-cwd-'));
+    for (const side of sides) {
+      fs.mkdirSync(side.where.confDir, {recursive: true, mode: 0o700});
+      fs.writeFileSync(path.join(side.where.confDir, 'sessions-snapshot.json'), snapshot(shared, path.join(shared, 'gone')), {mode: 0o600});
+    }
+    cleanups.push(() => fs.rmSync(shared, {recursive: true, force: true}));
     await python.startServer();
     // what server.py would have created: the token and the cookie generation 0
     fs.mkdirSync(front.where.confDir, {recursive: true, mode: 0o700});
@@ -245,6 +282,14 @@ test('the front answers POST /api/organize as server.py does, on a real PTY host
     assert.deepEqual(folders(ocState!), folders(pyState!));
     await op('move after the concurrent adds', {op: 'move', id: 's2', folder: 'Folder 3', before: 's1'});
 
+    // GET /api/restore/rebind: the owner's browser only, the legacy offers of the snapshot
+    await both('rebind offers', token => withCookie('GET', '/api/restore/rebind', token));
+    await both('rebind offers HEAD', token => withCookie('HEAD', '/api/restore/rebind', token));
+    await both('rebind offers, bearer', token => http('GET', '/api/restore/rebind', token));
+    await both('rebind offers, no credential', () => Buffer.from(`GET /api/restore/rebind HTTP/1.1\r\nHost: ${HOST}\r\nConnection: close\r\n\r\n`));
+    const [offered] = await both('rebind offers again', token => withCookie('GET', '/api/restore/rebind', token));
+    assert.deepEqual((JSON.parse(offered!.body).offers as {expected: {name: string}}[]).map(o => o.expected.name).sort(), ['old1', 'old7']);
+
     // the web server restarted: what was written is read back
     for (const side of sides) await side.stopServer();
     await python.startServer();
@@ -263,8 +308,9 @@ test('the front answers POST /api/organize as server.py does, on a real PTY host
     assert.deepEqual(await front.meshJson(), await python.meshJson(), 'mesh.json after the host restart');
 
     assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);
-    console.log(`organize: ${compared} requests compared, 0 differ`);
+    console.log(`lifecycle routes: ${compared} requests compared, 0 differ`);
   } finally {
+    for (const cleanup of cleanups) cleanup();
     for (const side of sides) {
       await side.stopServer().catch(() => undefined);
       side.host?.kill('SIGCONT');
