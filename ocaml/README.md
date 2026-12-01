@@ -775,8 +775,10 @@ Three more owners of `server.py`'s in-process state, for the step where the fron
   built from the hub's event state (`Front_state.Idle_facts`, `Still_idle`), `wake_notify` (Pi stream, deferral
   without a finished turn, `notify_if`, `cancel_submit`), and the Pi connections (`Mesh_pi_wake`) with the NDJSON
   stream written as aiohttp's chunked `StreamResponse`. `Mail_routes` answers the ten agent mail routes that write
-  the mailbox or hold a stream. Not here yet: the Claude socket poster (`claudewake.Poster`) and the Codex `queue`
-  wake; a terminal's lease release does not call the trigger.
+  the mailbox or hold a stream. `Claude_poster` is the Claude socket wake (`claudewake.Poster` with
+  `wakestate.LineStore`'s `wake-lines.json`), `Codex_wake` the Codex `queue` wake (`MESH_CODEX_QUEUE_WAKE=1`; the
+  exact conversation from `/proc`, the process in a session of its own), and `Front_terminal` calls the trigger on a
+  clean human-input lease release. `tests/web-front-wake-gaps-differential.test.ts` compares them with `server.py`.
 - `Push_owner`: `vapid.pem`, `push.json` under one lock, the answer tokens (`ACTIONS`). `Push_routes` answers the
   five `/api/push/*` routes; `/api/push/act` checks a redeemed token against the listing and types the choice
   (`Push_keystroke`, `type_into`). `Push_watcher` is the notifier loop (`push_watcher`, `deliveries`: every 5 s,
