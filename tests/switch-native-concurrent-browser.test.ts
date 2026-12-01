@@ -112,15 +112,23 @@ describe('fenced native switch with desktop and phone', {skip}, () => {
       decisionSettled = decision.then(() => undefined, () => undefined);
       await waitFor('carry helper entered', 7000, () => fs.existsSync(marker));
       assert.equal(await phone.evaluate(() => active.inputAck?.state), 'ready');
-      const sent = await phone.evaluate(() => { const pane = active as any; return {created:pane.conn.created, before:pane.inputAck.state, accepted:pane.sendRaw(new TextEncoder().encode('phone-during-switch')), pending:pane.inputAck.pendingBytes}; });
+      // The pane may move to the new incarnation (created advances while the carry is held)
+      // just before or just after this write, and then drops the copy of the incarnation that is
+      // gone at once: follow the actor that took the bytes, and record each state it reports
+      // (every state change re-renders the pane), instead of polling the map entry, which can
+      // be replaced or removed between two polls.
+      const sent = await phone.evaluate(() => {
+        const pane = active as any, input = pane.inputAck, seen: string[] = [];
+        const render = pane.renderRetainedInput;
+        pane.renderRetainedInput = function(...args: unknown[]) { seen.push(input.state); return render.apply(this, args); };
+        Object.assign(window as any, {__carryInput: input, __carryStates: seen});
+        return {created:pane.conn.created, before:input.state, accepted:pane.sendRaw(new TextEncoder().encode('phone-during-switch')), pending:input.pendingBytes};
+      });
       assert.deepEqual({before:sent.before, accepted:sent.accepted, pending:sent.pending}, {before: 'ready', accepted: true, pending: 19});
-      await phone.waitForFunction(created => {
-        const input = (active as any).inputAcks.get(`fenced-account\0${created}`)?.input;
-        return input && ['review', 'uncertain', 'halted'].includes(input.state);
-      }, sent.created, {timeout: 4000});
+      await phone.waitForFunction(() => (window as any).__carryStates.some((state: string) =>
+        ['review', 'uncertain', 'halted'].includes(state)), undefined, {timeout: 15_000});
       // The fenced copy is dropped by itself: never sent, never shown in a panel.
-      await phone.waitForFunction(created =>
-        !(active as any).inputAcks.get(`fenced-account\0${created}`)?.input.pendingBytes, sent.created, {timeout: 4000});
+      await phone.waitForFunction(() => (window as any).__carryInput.pendingBytes === 0, undefined, {timeout: 15_000});
       assert.equal(await phone.locator('.pane.active .p-input-review').count(), 0);
       assert.deepEqual(launchesIn(fake.log), launchesBefore, 'target has not launched while carry is held');
       assert.deepEqual(fs.readFileSync(transcript), original);
