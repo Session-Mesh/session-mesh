@@ -262,35 +262,47 @@ let run ~clock ~mgr ~env ~group ~timeout ~read command args input =
 (* FLOW_SLOTS *)
 let flow_slots = 4
 
-let real_backends ~clock ~mgr ~pty ~getenv ~install_dir ~conf_dir ~proxy_trust =
+(* _flow_run: one gate for the reads and the writes of the journal *)
+let flow_gate = Eio.Semaphore.make flow_slots
+
+let helper_command ~getenv ~install_dir program =
   let home =
     match getenv "HOME" with
     | Some h -> h
     | None -> (Unix.getpwuid (Unix.getuid ())).pw_dir
   in
-  let installation = { Mesh_work_api.getenv; home; install_dir } in
-  let command program =
-    match Mesh_work_api.helper_command installation program with
-    | Ok found -> found
-    | Error `Not_absolute -> None
-  in
-  let gate = Eio.Semaphore.make flow_slots in
+  match
+    Mesh_work_api.helper_command { Mesh_work_api.getenv; home; install_dir }
+      program
+  with
+  | Ok found -> found
+  | Error `Not_absolute -> None
+
+let flow_run ~clock ~mgr ~getenv ~install_dir ~conf_dir op input =
+  match helper_command ~getenv ~install_dir "mesh-history" with
+  | None -> No_answer
+  | Some _ when Eio.Semaphore.get_value flow_gate = 0 -> No_answer
+  | Some history ->
+      Eio.Semaphore.acquire flow_gate;
+      Fun.protect ~finally:(fun () -> Eio.Semaphore.release flow_gate)
+      @@ fun () ->
+      run ~clock ~mgr
+        ~env:
+          [
+            ("MESH_CONF_DIR", conf_dir);
+            ("PATH", "/usr/bin:/bin");
+            ("LANG", "C.UTF-8");
+          ]
+        ~group:true ~timeout:2.0 ~read:(`Line 2_000_000) history
+        [ "--flow-" ^ op ] input
+
+let flow_write ~clock ~mgr ~getenv ~install_dir ~conf_dir event =
+  flow_run ~clock ~mgr ~getenv ~install_dir ~conf_dir "write" event
+
+let real_backends ~clock ~mgr ~pty ~getenv ~install_dir ~conf_dir ~proxy_trust =
+  let command = helper_command ~getenv ~install_dir in
   let flow_read () =
-    match command "mesh-history" with
-    | None -> No_answer
-    | Some _ when Eio.Semaphore.get_value gate = 0 -> No_answer
-    | Some history ->
-        Eio.Semaphore.acquire gate;
-        Fun.protect ~finally:(fun () -> Eio.Semaphore.release gate) @@ fun () ->
-        run ~clock ~mgr
-          ~env:
-            [
-              ("MESH_CONF_DIR", conf_dir);
-              ("PATH", "/usr/bin:/bin");
-              ("LANG", "C.UTF-8");
-            ]
-          ~group:true ~timeout:2.0 ~read:(`Line 2_000_000) history
-          [ "--flow-read" ] ""
+    flow_run ~clock ~mgr ~getenv ~install_dir ~conf_dir "read" ""
   in
   let update_image input =
     let env =
