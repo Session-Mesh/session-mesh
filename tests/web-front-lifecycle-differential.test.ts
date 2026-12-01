@@ -168,10 +168,14 @@ function snapshot(cwd: string, missing: string): string {
     lost('old6', 1_700_000_005, claude(6), {account: 'work', restoring: {nonce: 'b'.repeat(32)}}),
     lost('old7', 1_700_000_006, {type: 'codex', session_id: sid(7), argv: ['codex', 'resume', sid(7)]}, {account: 'other-1'}),
     lost('old8', 1_700_000_007, {type: 'claude', session_id: null, argv: ['claude']}, {account: 'work'}),
+    // filed in the folder the owner renames: the rename carries it into the snapshot (respawn.rename_folder)
+    lost('old9', 1_700_000_008, null, {cmd: null, org: {label: 'Filed', folder: 'Projects', rank: 2}}),
   ]}, null, 1);
 }
 
 test('the front answers the lifecycle routes it binds as server.py does, on a real PTY host', {timeout: 600_000}, async () => {
+  // server.py records a rename in the conversation names through mesh-history; without it, it answers 500
+  assert.ok(fs.existsSync(HISTORY), `mesh-history is required: ${HISTORY} (set MESH_MESH_HISTORY_CMD or build bin/mesh_history_main.exe)`);
   const python = new Side('python', await scratchHome('front-life-py-', {MESH_MESH_HISTORY_CMD: HISTORY}));
   const front = new Side('front', await scratchHome('front-life-oc-', {MESH_MESH_HISTORY_CMD: HISTORY}));
   const sides = [python, front];
@@ -197,9 +201,10 @@ test('the front answers the lifecycle routes it binds as server.py does, on a re
       await side.newSessions();
     }
     const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'front-life-cwd-'));
+    const seeded = snapshot(shared, path.join(shared, 'gone'));   // one text: the same lost_at on both sides
     for (const side of sides) {
       fs.mkdirSync(side.where.confDir, {recursive: true, mode: 0o700});
-      fs.writeFileSync(path.join(side.where.confDir, 'sessions-snapshot.json'), snapshot(shared, path.join(shared, 'gone')), {mode: 0o600});
+      fs.writeFileSync(path.join(side.where.confDir, 'sessions-snapshot.json'), seeded, {mode: 0o600});
     }
     cleanups.push(() => fs.rmSync(shared, {recursive: true, force: true}));
     await python.startServer();
@@ -247,6 +252,11 @@ test('the front answers the lifecycle routes it binds as server.py does, on a re
     await op('rename unknown', {op: 'rename', id: 'nobody', label: 'x'});
     await op('rename clear', {op: 'rename', id: 's3', label: null});
     await op('folder-rename', {op: 'folder-rename', old: 'Projects', new: 'Work'});
+    // the lost sessions of the recovery snapshot follow the rename (server.py's round also rewrites its live ones)
+    const lostOf = (side: Side): unknown =>
+      JSON.parse(fs.readFileSync(path.join(side.where.confDir, 'sessions-snapshot.json'), 'utf8')).lost;
+    assert.deepEqual(lostOf(front), lostOf(python), 'the lost entries of the snapshot after the folder rename');
+    assert.equal((lostOf(front) as {name: string; org: {folder: string}}[]).find(e => e.name === 'old9')?.org.folder, 'Work');
     await op('folder-rename unknown', {op: 'folder-rename', old: 'Projects', new: 'Else'});
     await op('folder-rename to existing', {op: 'folder-rename', old: 'Work', new: 'Été 🚀'});
     await op('folder-rename same', {op: 'folder-rename', old: 'Work', new: ' Work '});
