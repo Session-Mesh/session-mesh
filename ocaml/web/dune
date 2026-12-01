@@ -25,6 +25,9 @@
   g3_routes
   g3_wiring
   g5_accounts_front
+  state_routes
+  front_state_effects
+  front_main
   front_terminal
   reverse_proxy)
  (foreign_stubs
@@ -48,6 +51,14 @@
   mesh_view
   mesh_g5_routes
   mesh_g7b_session_actions
+  mesh_front_state
+  mesh_pty_client
+  mesh_discover
+  mtime
+  mtime.clock.os
+  eio_main
+  mesh_session_state
+  uri
   yojson
   cohttp-eio
   http
@@ -64,11 +75,4 @@
  (modules mesh_web_main)
  (flags
   (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
- (libraries
-  mesh_web_front
-  mesh_server_auth
-  mesh_websocket_http
-  mesh_terminal_session
-  eio
-  eio_main
-  unix))
+ (libraries mesh_web_front))

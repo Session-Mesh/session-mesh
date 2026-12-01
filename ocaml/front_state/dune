@@ -1,0 +1,11 @@
+; The front's state hub (Front_state): the session list, the hook events and
+; the board signal registry of server.py, held by one owner fiber under Eio,
+; with every effect (clocks, randomness, the PTY host, files, HTTPS) a value
+; the tests replace (ocaml/README.md, "Library: front_state").
+
+(library
+ (name mesh_front_state)
+ (wrapped false)
+ (flags
+  (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
+ (libraries mesh_session_state mesh_server_state mesh_pty_client yojson eio))

@@ -481,6 +481,26 @@ text. The terminal attachment (`ptyhost.attach_info`) is in `websocket/` (`Term_
 server.py's own `host()` and through the OCaml client (probe `MESH_PTY_CLIENT_PROBE`), against the
 real native host and a scripted one, and compares the request bytes and the outcomes.
 
+## Library: front_state (the state hub)
+
+`front_state/` (`mesh_front_state`) is the in-memory state that `server.py` keeps for its session list and its hook
+events, held by the front for the step where it becomes the only server. One fiber, the owner, holds the session list
+(`Sessions_state`), the hook events (`Event_state`) and the board signal registry (`Signal_bus`); every other fiber
+sends it a `Front_state.request`, a closed GADT indexed by its answer, and waits. The owner does no I/O and never
+waits, so a request always ends and there is no lock order. `create` builds the state, `start ~sw` forks the owner
+and, given a `PRODUCER` (the listing), the round loop and the host read loop; `shutdown` stops them. Clocks,
+randomness, the PTY host (typed operations through `Pty_client`), the identity registry, the wake dispatcher and
+HTTPS (a stub) are fields of `effects`. `DICTATION` declares the planned owner of the dictation worker (spawn and
+supervision, bridge secret, principal, 32 transfer slots) for the `/api/transcribe*` cutover; nothing implements it
+yet.
+
+`web/state_routes.ml` answers `GET /api/sessions` and `POST /api/event` on the hub. `mesh-web` does not bind them
+yet: `server.py`'s listing reads its own event state, and its round writes the recovery snapshot and the
+organisation, so the two routes move with the listing producer, the board and demo open requests and
+`GET /api/portfolio/diff/{selector}`. The test server `web/test/front_state_web.exe` binds `POST /api/event`, and
+`tests/web-front-state-differential.test.ts` compares it with `server.py` byte for byte. Python removed at: final
+cutover.
+
 ## mesh-history
 
 One process, one request per input line, one response per line; the protocol is documented in

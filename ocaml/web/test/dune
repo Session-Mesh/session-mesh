@@ -38,3 +38,20 @@
  (modules view_accounts_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front alcotest eio eio_main))
+
+; Test server: mesh-web with the hub's event route native (native probe
+; MESH_FRONT_STATE_WEB).
+
+(executable
+ (name front_state_web)
+ (modules front_state_web)
+ (optional)
+ (libraries mesh_web_front))
+
+(test
+ (name state_routes_test)
+ (modules state_routes_test)
+ (flags
+  (:standard -open Mesh_server_auth))
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_front_state mesh_pty_client mesh_server_auth alcotest))
