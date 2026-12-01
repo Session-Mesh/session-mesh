@@ -1,7 +1,8 @@
 ; The lifecycle routes of server.py (ocaml/g7b) with the front's real
 ; effects: the PTY host through Pty_client, the files of MESH_CONF_DIR
-; (mesh.json, sessions-snapshot.json, the conversation-name registry) and the
-; application's locks. No HTTP here: ocaml/web/lifecycle binds the routes
+; (mesh.json, sessions-snapshot.json, the conversation-name registry), the
+; session-request store (session-requests.sqlite3) and the application's
+; locks and tasks. No HTTP here: ocaml/web/lifecycle binds the routes
 ; (ocaml/README.md, "Lifecycle routes on the front").
 
 (library
@@ -13,11 +14,16 @@
   mesh_g7b_core
   mesh_g7b_lifecycle
   mesh_g7b_restore
+  mesh_g7b_session_actions
+  digestif
   mesh_lifecycle
   mesh_pty_client
   mesh_server_auth
   mesh_py_json
   mesh_worklog
+  sqlite3
+  eqaf
+  base64
   conversation_protocol
   yojson
   eio

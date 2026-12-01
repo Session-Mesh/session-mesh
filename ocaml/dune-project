@@ -55,6 +55,9 @@
   (caqti
    (>= 2.3))
   caqti-driver-sqlite3
+  ; The session-request store (front_lifecycle/session_request_db.ml): the
+  ; SQLite binding caqti-driver-sqlite3 already brings, for its user function.
+  sqlite3
   uutf
   uucp
   ; Python 3.12's NFKC (Unicode 15.0) in the front's external-open route.
@@ -67,7 +70,6 @@
    (>= 1.4))
   mtime
   (alcotest :with-test)
-  (sqlite3 :with-test)
   (qcheck-core :with-test)
   (quint-connect
    (and

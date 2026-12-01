@@ -27,6 +27,7 @@ depends: [
   "yojson"
   "caqti" {>= "2.3"}
   "caqti-driver-sqlite3"
+  "sqlite3"
   "uutf"
   "uucp"
   "uunf"
@@ -35,7 +36,6 @@ depends: [
   "eio_posix" {>= "1.4"}
   "mtime"
   "alcotest" {with-test}
-  "sqlite3" {with-test}
   "qcheck-core" {with-test}
   "quint-connect" {with-test & >= "0.3.0"}
   "odoc" {with-doc}
