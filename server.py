@@ -5118,6 +5118,9 @@ async def api_history_resume(request):
     agent, sid = str(body.get("agent")), str(body.get("id"))
     if agent not in respawn.AGENT_TYPES or not SID_RE.fullmatch(sid):
         raise web.HTTPBadRequest()
+    account = body.get("account")   # as /api/new: absent or null is the default account, else an alias id
+    if account is not None and not (isinstance(account, str) and ACCOUNT_ID_RE.fullmatch(account)):
+        raise web.HTTPBadRequest(text=ACCOUNT_UNKNOWN)
     if (agent, sid) in HIST_RESUMING:
         raise web.HTTPConflict(text="Resume already in progress")
     HIST_RESUMING.add((agent, sid))
@@ -5126,7 +5129,7 @@ async def api_history_resume(request):
             if sid in recent_conversations(request.app):
                 raise web.HTTPConflict(text="This conversation was just restored: nothing was started")
             async with request.app["organisation_lock"]:
-                name = await _resume_history(agent, sid)
+                name = await _resume_history(agent, sid, account)
     except BaseException as exc:
         HIST_RESUMING.discard((agent, sid))
         if isinstance(exc, (CreationUncertain, asyncio.CancelledError)):   # the agent may still start: hold the conversation
@@ -5164,7 +5167,10 @@ HIST_RESUMING = set()    # (agent, sid) just resumed: a second click must not st
 HIST_RESUME_GRACE = _history_grace(os.environ.get("MESH_HISTORY_RESUME_GRACE"))
 
 
-async def _resume_history(agent, sid):
+async def _resume_history(agent, sid, account=None):
+    """Start the conversation (agent, sid) in a new session. ``account``: an alias whose native profile must
+    hold the transcript; the session then runs under that profile (409 when profiles are off or the
+    transcript is not in its folder). The folder to start in still comes from the History index."""
     live = await live_where(sid, agent)
     if live and _guessed_identity(live):   # live_where prefers a reported id: every candidate is a guess
         raise web.HTTPConflict(text=f"{agent} may still be running in {live.get('host') or 'the mesh'}: "
@@ -5179,19 +5185,32 @@ async def _resume_history(agent, sid):
     cwd = d["cwd"] or str(Path.home())
     if not os.path.isdir(cwd):
         raise web.HTTPBadRequest(text=f"The session folder no longer exists: {cwd}")
+    bound = {}
+    context = None
+    if account is not None:
+        if agent not in ("claude", "codex", "pi"):
+            raise web.HTTPBadRequest(text="An account applies to Claude, Codex and Pi conversations only")
+        context = await _profile_launch_context(account, agent)
+        if context is None:
+            raise web.HTTPConflict(text="Account profiles are not enabled; resume refused")
+        bound = {"account": account, "account_revision": context["context_revision"]}
     if agent == "pi":
         # Pi creates a new transcript for a missing --session path. Resolve the
         # exact existing UUID first; never pass an unchecked pin as a filename.
-        path = await asyncio.to_thread(discover.pi_session_path, sid)
+        path = await asyncio.to_thread(discover.pi_session_path, sid, *((context["roots"]["history"],) if context else ()))
         if path is None:
             raise web.HTTPNotFound(text="Pi transcript missing or ambiguous")
         name = await new_session(f"{Path(cwd).name}-pi", cwd,
                                  shlex.join(["pi", "--session", str(path)]), known_agent="pi",
-                                 conversation=(agent, sid, "launch:history"))
+                                 conversation=(agent, sid, "launch:history"), **bound)
         return await _with_last_label(name, agent, sid)
+    if context is not None:
+        _, _, data, pattern = _conversation_layout(agent, sid)
+        if not await asyncio.to_thread(_conversation_found_in_root, context["roots"]["config"], data, pattern):
+            raise web.HTTPConflict(text="The conversation is not in this account's folder; resume refused")
     argv = agentmcp.inject(agent, resumeargs.resume_argv(agent, [], sid))
     name = await new_session(f"{Path(cwd).name}-{agent}", cwd, shlex.join(argv), agent, agent,
-                             conversation=(agent, sid, "launch:history"))
+                             conversation=(agent, sid, "launch:history"), **bound)
     return await _with_last_label(name, agent, sid)
 
 
