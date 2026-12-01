@@ -1,0 +1,61 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(** The session-action routes ([/api/session-actions/*]) answered by the
+    front on {!Front_session_actions}.
+
+    Bound (in the test server only, as the other lifecycle routes):
+    [POST /api/session-actions/{request_id}/claim] (owner) and
+    [GET /api/session-actions/operator/switch/{request_id}] (the owner's
+    browser): every branch of both runs on a real effect, the request store.
+
+    Written but not bound, each waiting for effects that have no native
+    implementation ({!Front_session_actions.PENDING}): the agent's request
+    (GET: the control view reads the session listing; POST: a settings or
+    account-switch request does), the decision (an approval runs the action:
+    the launch, the listing and the relaunch), the fence recovery (the
+    OpenCode checkpoint repair), the operator's switch (the listing, the
+    profile helper) and [GET /api/session-actions/@self/accounts] (the
+    declared-accounts cache, which has no handler in [G7b_action_routes]).
+
+    {b pre} the proof of the route's class: a handler is reachable only
+    through {!Route_handler.binding}.
+    {b post} aiohttp's answer ({!Lifecycle_routes.respond}). *)
+
+val to_request :
+  Route_handler.context -> body:string -> request_id:string option -> G7b_action_routes.request
+(** [request.method], [request.query] (yarl's pairs, in order), the headers,
+    the body as read and [request.match_info]. *)
+
+val request_id : prefix:string -> suffix:string -> Http.Request.t -> string option
+(** [request.match_info["request_id"]]: the decoded path between [prefix]
+    and [suffix] (the route already matched it). *)
+
+val claim : Front_session_actions.t -> Front_session_actions.owner Route_handler.handler
+val operator_switch_status : trust_proxy:bool -> Front_session_actions.t -> Front_session_actions.browser Route_handler.handler
+
+(** {1 Not bound} *)
+
+val request : Front_session_actions.t -> Front_session_actions.agent Route_handler.handler
+val decision : Front_session_actions.t -> Front_session_actions.owner Route_handler.handler
+val recover_fence : Front_session_actions.t -> Front_session_actions.owner Route_handler.handler
+val operator_switch : trust_proxy:bool -> Front_session_actions.t -> Front_session_actions.browser Route_handler.handler
+
+val routes : trust_proxy:bool -> Front_session_actions.t -> Route_handler.native list
+(** The bound routes: claim and the operator's switch status. *)
+
+val open_store : Lifecycle_stores.conf_dir -> Session_request_db.t
+(** [Requests(SESSION_REQUESTS_FILE, retain_terminal=_native_fence_exists)];
+    a custody refusal ends the process with
+    ["session-mesh: refusing to start: <reason>"] (exit status 1), as
+    server.py's [SystemExit]. *)
+
+val extra_native : Front_main.extra_native
+(** {!routes} on a {!Front_session_actions.t} built from the server's
+    configuration, the store opened now and closed with the server's switch,
+    the pending effects {!Front_session_actions.Unwired}, and no approved
+    request scheduled ({!Front_session_actions.start} is not called). *)

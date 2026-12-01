@@ -12,6 +12,8 @@
   mesh_web_front
   mesh_front_lifecycle
   mesh_g7b_core
+  mesh_g7b_session_actions
+  mesh_terminal_ws
   mesh_pty_client
   mesh_py_json
   mesh_server_auth

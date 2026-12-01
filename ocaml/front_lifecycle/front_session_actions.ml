@@ -1,0 +1,416 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+open G7b_error
+module Auth = Mesh_server_auth.Auth
+module Session_token = Mesh_server_auth.Session_token
+module Db = Session_request_db
+
+type json = Yojson.Safe.t
+
+module type PENDING = sig
+  include G7b_switch.ENV
+
+  val control_status : json -> json G7b_error.r
+  val options_revision : unit -> string
+  val profiles_list : unit -> json option G7b_error.r
+  val proc_start : json -> json G7b_error.r
+  val assert_target_gone : json option -> unit G7b_error.r
+  val recover_opencode_checkpoint : json option -> json -> unit G7b_error.r
+  val flow_record : json -> unit G7b_error.r
+end
+
+let unwired what = Error (Crash ("not wired natively: " ^ what))
+let refuse what = raise (G7b_py.Crash ("not wired natively: " ^ what))
+
+module Unwired (H : G7b_host.HOST) : PENDING = struct
+  include H
+
+  type context = json
+  type lease = unit
+
+  let context_json c = c
+  let with_conversation _ _ = refuse "switch profile context"
+  let log line = print_endline line
+  let platform = "unwired"
+  let native_profile_mode () = refuse "_native_profile_mode"
+  let describe _ = refuse "_describe_with_hooks"
+  let is_dir _ = refuse "os.path.isdir"
+  let allows_cwd _ = refuse "LAUNCH_SETTINGS.allows_cwd"
+  let agent_enabled _ = refuse "AGENT_PRESETS"
+  let stored_options _ = unwired "stored_options"
+  let agent_type _ = unwired "launchplan.agent_type"
+  let effective_launch _ _ = unwired "effective_launch"
+  let resumable _ = refuse "RESUMABLE_AGENT_PRESETS"
+  let new_uuid () = refuse "uuid"
+  let new_session _ = unwired "new_session"
+  let restart_profile_context ~source:_ ~account:_ ~known_agent:_ = unwired "_restart_profile_context"
+  let conversation_found_in_root ~root:_ ~kind:_ ~sid:_ = unwired "_conversation_found_in_root"
+  let resume_argv _ _ = unwired "_resume_argv"
+  let settings_process_binding ~source:_ _ = unwired "_settings_process_binding"
+  let settings_program ~mode:_ ~agent:_ ~argv:_ _ = unwired "_session_settings_program"
+  let conversation_found ~kind:_ ~sid:_ ~account:_ = unwired "_conversation_found"
+
+  let replace_session ?phase:_ ?switch:_ ?settings_guard:_ ?settings_binding:_ ~old_name:_ ~old_created:_ ~base:_ ~cwd:_
+      ~command:_ ~agent:_ ~known_agent:_ ~account:_ ~source:_ () =
+    unwired "replace_session"
+
+  let forget_live _ _ = unwired "respawn.forget_live"
+  let declared_accounts () = unwired "declared_accounts"
+  let accounts_projection () = refuse "accounts_projection"
+  let account_label _ _ = refuse "account_label"
+  let accounts_file_state () = refuse "_ACCOUNTS[file]"
+  let accounts_file = ""
+  let account_environment _ _ = unwired "account_environment"
+  let switch_profile_context ~account:_ ~kind:_ ~revision:_ ?observed:_ ?source:_ () = unwired "_switch_profile_context"
+  let validate_switch_binding _ ~source:_ ~from_account:_ ~account:_ = refuse "Requests._switch_binding"
+  let native_switch_has_conversation ~kind:_ ~sid:_ _ = unwired "_native_switch_has_conversation"
+  let carry_env _ = refuse "_carry_env"
+  let work_command _ = refuse "work_command"
+  let helper_snapshot ?max_bytes:_ _ = unwired "_carry_helper_snapshot"
+  let accounts_program ?program:_ ?timeout:_ ?env:_ ?request:_ _ = unwired "_accounts_program"
+  let legacy_switch_begin ~item:_ ~raw:_ = unwired "_legacy_switch_begin"
+  let legacy_phase () = refuse "legacy switch phase"
+  let legacy_switch_end () ~completed:_ = unwired "_legacy_switch_end"
+  let profile_environ _ _ = refuse "_profile_environ"
+  let opencode_profiles_idle _ = unwired "_opencode_profiles_idle"
+  let opencode_resolved _ = unwired "_opencode_resolved"
+  let opencode_version _ _ = unwired "_opencode_version"
+  let transfer_storage () = unwired "transfer storage"
+  let home = ""
+  let work_child_env () = refuse "work_child_env"
+  let conf_dir = ""
+  let control_status _ = unwired "_session_control_status"
+  let options_revision () = refuse "AGENT_OPTIONS_REVISION"
+  let profiles_list () = unwired "_profile_run"
+  let proc_start _ = unwired "discover.proc_start"
+  let assert_target_gone _ = unwired "_assert_opencode_recovery_target_gone"
+  let recover_opencode_checkpoint _ _ = unwired "_recover_opencode_checkpoint"
+  let flow_record _ = unwired "_flow_record"
+end
+
+type task = { result : json G7b_error.r Eio.Promise.t; mutable finished : bool }
+
+type t = {
+  sw : Eio.Switch.t;
+  sleep : float -> unit;
+  conf : Lifecycle_stores.conf_dir;
+  store : Db.t;
+  host : (module G7b_host.HOST);
+  pending : (module PENDING);
+  tasks : (string, task) Hashtbl.t;
+  recovery_lock : Eio.Mutex.t;
+}
+
+let store t = t.store
+
+let create_on_host ~sw ~sleep ~host ~conf_dir ~store ~pending =
+  {
+    sw;
+    sleep;
+    conf = conf_dir;
+    store;
+    host;
+    pending = pending host;
+    tasks = Hashtbl.create 8;
+    recovery_lock = Eio.Mutex.create ();
+  }
+
+let create ~sw ~clock ~pty ~conf_dir ~store ~pending =
+  let module T = (val Front_lifecycle.host_transport ~clock pty) in
+  create_on_host ~sw ~sleep:(Eio.Time.sleep clock) ~host:(module G7b_host.Make (T) : G7b_host.HOST) ~conf_dir ~store
+    ~pending
+
+(* the store blocks (SQLite, its file checks): a system thread, as the files of Front_lifecycle *)
+let in_thread f =
+  match Eio_unix.run_in_systhread ~label:"session-requests" f with
+  | v -> Ok v
+  | exception Db.Store_failed m -> Error (Crash ("sqlite3: " ^ m))
+  | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (Os_error (Lifecycle_files.repr_error e))
+
+let fence_path conf request_id =
+  Filename.concat
+    (Filename.concat (Lifecycle_stores.conf_dir_path conf) "switch-fences")
+    (Digestif.SHA256.(to_hex (digest_string request_id)) ^ ".json")
+
+let retain_terminal conf request_id =
+  match Unix.lstat (fence_path conf request_id) with
+  | _ -> true
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> false
+  | exception Unix.Unix_error (e, _, _) ->
+      ignore e;
+      print_endline "session requests: retaining terminal result after evidence check failed: PermissionError";
+      true
+
+let token_hex n =
+  let raw = In_channel.with_open_bin "/dev/urandom" (fun ic -> really_input_string ic n) in
+  String.concat "" (List.init n (fun i -> Printf.sprintf "%02x" (Char.code raw.[i])))
+
+(* the switch effects: the pending ones, on the front's own host and configuration directory *)
+let switch_env t =
+  let module H = (val t.host) in
+  let module P = (val t.pending) in
+  (module struct
+    include P
+
+    let host = H.host
+    let list = H.list
+    let conf_dir = Lifecycle_stores.conf_dir_path t.conf
+  end : PENDING)
+
+(* [_run_session_action_once] on the store, the host and the pending execution *)
+let run_once t request_id =
+  let module H = (val t.host) in
+  let module S = (val switch_env t) in
+  let module W = G7b_switch.Make (S) in
+  let module X = struct
+    include H
+
+    type executing = json
+
+    let executing_json j = j
+    let begin_execution id = in_thread (fun () -> Db.begin_execution t.store id)
+    let status id = Result.map (Option.value ~default:`Null) (in_thread (fun () -> Db.status t.store id))
+
+    let finish id (f : G7b_session_actions.finish) =
+      let result, error, detail =
+        match f with
+        | Done r -> (Some r, None, [])
+        | Failed { error; detail } -> (None, Some error, match detail with Some (`Assoc l) -> l | Some _ | None -> [])
+      in
+      Result.map (Option.value ~default:`Null) (in_thread (fun () -> Db.finish t.store id ~result ~error ~detail))
+
+    let new_nonce () = token_hex 16
+    let execute item ~create_nonce = W.execute item ~create_nonce
+    let flow_record = S.flow_record
+    let log line = print_endline line
+  end in
+  let module R = G7b_session_actions.Make (X) in
+  R.run_once request_id
+
+
+
+(* [_schedule_session_action]: one task per id, owned by the server, never by a request *)
+let schedule_task t request_id =
+  match Hashtbl.find_opt t.tasks request_id with
+  | Some task when not task.finished -> task
+  | Some _ | None ->
+      let result, resolve = Eio.Promise.create () in
+      let task = { result; finished = false } in
+      Hashtbl.replace t.tasks request_id task;
+      Eio.Fiber.fork ~sw:t.sw (fun () ->
+          let outcome = try run_once t request_id with e -> Error (Crash (Printexc.to_string e)) in
+          task.finished <- true;
+          (match Hashtbl.find_opt t.tasks request_id with
+          | Some current when current == task -> Hashtbl.remove t.tasks request_id
+          | Some _ | None -> ());
+          Eio.Promise.resolve resolve outcome);
+      task
+
+let run_scheduled t id = Eio.Promise.await (schedule_task t id).result
+
+let start t =
+  match in_thread (fun () -> Db.approved t.store) with
+  | Ok rows ->
+      List.iter
+        (fun item -> match G7b_py.get_or_null item "id" with `String id -> ignore (schedule_task t id) | _ -> ())
+        rows
+  | Error e -> prerr_endline ("session actions: approved requests unreadable: " ^ G7b_error.message e)
+
+type owner = Auth.owner Auth.request
+type browser = Auth.browser_owner Auth.request
+type agent = Auth.agent Auth.request
+
+(* who the route's guard proved the caller to be *)
+type caller = Agent_caller of agent | Owner_caller of owner | Browser_caller of browser * bool
+
+(* [_agent_mail_live]: the sessions whose agent has a mailbox *)
+let agent_mail_presets = [ "claude"; "codex"; "pi"; "opencode"; "gemini"; "agy"; "copilot"; "vibe" ]
+
+let session_notice raw =
+  match G7b_py.get_or_null (G7b_py.meta raw) "notice" with
+  | `String ("opencode-unsupported" | "opencode-unreadable") -> true
+  | _ -> false
+
+let agent_mail_live listed =
+  if not (G7b_session_actions.valid_listing listed) then Error (unavailable "Invalid session list")
+  else
+    guard @@ fun () ->
+    Ok
+      (List.filter_map
+         (fun item ->
+           let meta = G7b_py.item item "meta" in
+           let agent =
+             match G7b_py.get_or_null meta "known_agent" with a when G7b_py.truthy a -> a | _ -> G7b_py.get_or_null meta "agent"
+           in
+           match agent with
+           | `String a when List.mem a agent_mail_presets && not (session_notice item) ->
+               Some (`Assoc [ ("id", G7b_py.item item "name"); ("created", G7b_py.item item "created"); ("agent", agent) ])
+           | _ -> None)
+         (G7b_py.list_items listed))
+
+type proof = Owner_proof of owner | Browser_proof of browser
+
+(* fsutil.read_bounded(path, 4096): a longer file is None and text that is not UTF-8 a ValueError,
+   which the callers refuse as they refuse an unreadable file *)
+let read_bounded path =
+  match Unix.openfile path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 with
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error `Missing
+  | exception Unix.Unix_error _ -> Error `Error
+  | fd ->
+      Fun.protect
+        ~finally:(fun () -> Unix.close fd)
+        (fun () ->
+          let buf = Bytes.create 4097 in
+          let rec fill n =
+            if n = 4097 then n
+            else match Unix.read fd buf n (4097 - n) with 0 -> n | k -> fill (n + k)
+          in
+          match fill 0 with
+          | exception Unix.Unix_error _ -> Error `Error
+          | n ->
+              let text = Bytes.sub_string buf 0 n in
+              if n > 4096 || not (String.is_valid_utf_8 text) then Error `Error else Ok text)
+
+module Env (C : sig
+  val t : t
+  val caller : caller
+end)
+() : G7b_action_routes.ENV with type owner = proof = struct
+  let t = C.t
+
+  module H = (val t.host)
+  module S = (val switch_env t)
+  include S
+
+  type owner = proof
+  type agent = Session_token.live
+  type claim = Db.claim
+
+  let agent_context _ =
+    match C.caller with
+    | Agent_caller proof -> (
+        let live = Auth.agent_session proof in
+        let* listed = H.host (G7b_host.op "list" []) in
+        let* identities = agent_mail_live listed in
+        let name = `String (Session_token.Session_name.to_string (Session_token.live_session live)) in
+        let created = `Float (Session_token.live_created live) in
+        match
+          List.find_opt
+            (fun i -> G7b_py.eq (G7b_py.item i "id") name && G7b_py.eq (G7b_py.item i "created") created)
+            identities
+        with
+        | Some source -> Ok (live, source)
+        | None -> Error (forbidden "Only agent sessions can use messaging"))
+    | Owner_caller _ | Browser_caller _ -> Error (forbidden "Only agent sessions can use messaging")
+
+  (* [_require_owner_cookie]: the guard of [Auth.Owner_browser] refused any [Authorization] header and a
+     missing cookie before the handler; only its proof answers here, any other caller is a failure *)
+  let owner_cookie _ =
+    match C.caller with
+    | Browser_caller (proof, _) -> Ok (Browser_proof proof)
+    | Agent_caller _ | Owner_caller _ -> Error (Crash "owner cookie required without the browser's proof")
+
+  let same_origin _ = match C.caller with Browser_caller (_, same) -> same | Agent_caller _ | Owner_caller _ -> false
+  let control_status = S.control_status
+
+  let create ~source body ~current_account ~conversation ~switch_binding ~unique_active_switch =
+    in_thread (fun () ->
+        Db.create t.store ~source body ~enabled_agent:S.agent_enabled ~resumable:S.resumable ?current_account
+          ?conversation:(match conversation with Some (`String c) -> Some c | Some _ | None -> None)
+          ?switch_binding ~unique_active_switch ())
+
+  let own id source = in_thread (fun () -> Db.own t.store id source)
+  let status id = in_thread (fun () -> Db.status t.store id)
+
+  let existing_decision id ~approve ~claim_nonce =
+    in_thread (fun () -> Db.existing_decision t.store id ~approve ~claim_nonce)
+
+  let decide id ~approve ~claim_nonce ~approved_options ~options_revision =
+    Result.map Result.ok
+      (in_thread (fun () -> Db.decide t.store id ~approve ~claim_nonce ~approved_options ~options_revision))
+
+  let claim id ~tab_nonce ~claim_nonce = in_thread (fun () -> Db.claim t.store id ~tab_nonce ~claim_nonce)
+  let claim_json = Db.claim_json
+
+  let decide_claimed id (c : claim) =
+    decide id ~approve:true ~claim_nonce:c.claim_nonce ~approved_options:None ~options_revision:`Null
+
+  let new_token () = token_hex 16
+  let options_revision = S.options_revision
+  let schedule id = ignore (schedule_task t id)
+  let run_scheduled id = Eio.Promise.await (schedule_task t id).result
+  let task_running id = match Hashtbl.find_opt t.tasks id with Some task -> not task.finished | None -> false
+
+  let task_running_hashed h =
+    Hashtbl.fold
+      (fun key task found -> found || ((not task.finished) && Digestif.SHA256.(to_hex (digest_string key)) = h))
+      t.tasks false
+
+  (* the body ends under the lock even when the caller goes away; the caller then sees its cancellation *)
+  let with_recovery_lock f =
+    Eio.Mutex.lock t.recovery_lock;
+    Fun.protect ~finally:(fun () -> Eio.Mutex.unlock t.recovery_lock) (fun () -> Eio.Cancel.protect f)
+
+  let read_bounded path = Ok (Eio_unix.run_in_systhread ~label:"fence-evidence" (fun () -> read_bounded path))
+
+  let unlink (_ : G7b_action_routes.Released.t) path =
+    in_thread (fun () -> try Unix.unlink path with Unix.Unix_error (Unix.ENOENT, _, _) -> ())
+
+  let proc_start = S.proc_start
+  let profiles_list = S.profiles_list
+  let assert_target_gone = S.assert_target_gone
+  let recover_opencode_checkpoint = S.recover_opencode_checkpoint
+
+  let sleep d =
+    t.sleep d;
+    Ok ()
+end
+
+module type ROUTES = sig
+    val request : G7b_action_routes.request -> G7b_body.reply G7b_error.r
+    val decision : proof -> G7b_action_routes.request -> G7b_body.reply G7b_error.r
+    val claim : proof -> G7b_action_routes.request -> G7b_body.reply G7b_error.r
+    val recover_fence : proof -> G7b_action_routes.request -> G7b_body.reply G7b_error.r
+    val operator_switch : G7b_action_routes.request -> G7b_body.reply G7b_error.r
+    val operator_switch_status : G7b_action_routes.request -> G7b_body.reply G7b_error.r
+end
+
+let routes t caller =
+  let module E =
+    Env
+      (struct
+        let t = t
+        let caller = caller
+      end)
+      ()
+  in
+  (module G7b_action_routes.Make (E) : ROUTES)
+
+let request t agent r =
+  let module R = (val routes t (Agent_caller agent)) in
+  R.request r
+
+let claim t owner r =
+  let module R = (val routes t (Owner_caller owner)) in
+  R.claim (Owner_proof owner) r
+
+let decision t owner r =
+  let module R = (val routes t (Owner_caller owner)) in
+  R.decision (Owner_proof owner) r
+
+let recover_fence t owner r =
+  let module R = (val routes t (Owner_caller owner)) in
+  R.recover_fence (Owner_proof owner) r
+
+let operator_switch t browser ~same_origin r =
+  let module R = (val routes t (Browser_caller (browser, same_origin))) in
+  R.operator_switch r
+
+let operator_switch_status t browser ~same_origin r =
+  let module R = (val routes t (Browser_caller (browser, same_origin))) in
+  R.operator_switch_status r
