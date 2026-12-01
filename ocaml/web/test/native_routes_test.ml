@@ -91,11 +91,22 @@ let with_natives f =
       ~list_sessions:(fun () -> None)
       ~proxy_trust:Origin.Keep_host_proxies_only
   in
+  let files =
+    Eio.Switch.run @@ fun sw ->
+    Files_routes.routes
+      (Files_routes.create ~sw
+         ~mgr:(Eio.Stdenv.process_mgr env)
+         ~getenv:(fun _ -> None)
+         ~cache_dir:conf
+         ~now:(fun () -> 0.)
+         ~log:ignore)
+  in
   Fun.protect
     ~finally:(fun () -> try Unix.rmdir conf with Unix.Unix_error _ -> ())
     (fun () ->
       f
-        (g1 @ g2 @ g6 @ G3_routes.routes g3 @ G5_accounts_front.routes g5
+        (g1 @ g2 @ g6 @ G3_routes.routes g3 @ files
+        @ G5_accounts_front.routes g5
         @ G8_routes.routes ~fs:(Eio.Stdenv.fs env) (root_of (static_dir []))))
 
 (* The cutover list of group G1. GET /api/portfolio/diff/{selector} is not in
@@ -116,6 +127,8 @@ let cutover_g3_g5 =
     "GET /view/{tail:.*}";
     "GET /viewlib/monaco/{tail:.+}";
     "GET /viewlib/{name}";
+    "POST /api/upload";
+    "POST /api/external-open";
     "GET /api/accounts/profiles";
     "POST /api/accounts/profiles/create";
     "POST /api/accounts/profiles/provision";
@@ -136,8 +149,6 @@ let forwarded_g3_g5 =
     "POST /api/stat";
     "GET /api/dirs";
     "POST /api/dirs/recent";
-    "POST /api/external-open";
-    "POST /api/upload";
     "GET /api/config";
     "POST /api/config/elevate";
     "POST /api/config/elevate/revoke";
@@ -519,8 +530,8 @@ let stream_raises () =
     (contains "\r\nConnection: close\r\n" plain);
   Alcotest.(check bool)
     "aiohttp's body" true
-    (contains "\r\n\r\n500 Internal Server Error\n\nServer got itself in trouble"
-       plain);
+    (contains
+       "\r\n\r\n500 Internal Server Error\n\nServer got itself in trouble" plain);
   let html = exchange "Accept: text/html\r\n" in
   Alcotest.(check int) "the handler ran again" 2 !calls;
   Alcotest.(check bool)
