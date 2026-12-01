@@ -6,3 +6,11 @@
  (modules front_lifecycle_web)
  (optional)
  (libraries mesh_web_front mesh_web_lifecycle))
+
+(test
+ (name lifecycle_routes_test)
+ (modules lifecycle_routes_test)
+ (flags
+  (:standard -open Mesh_server_auth))
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_web_lifecycle mesh_front_lifecycle mesh_pty_client mesh_server_auth alcotest eio eio_main))

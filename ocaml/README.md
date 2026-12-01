@@ -683,17 +683,17 @@ errors' texts, aiohttp's 500).
 group moves when `server.py` stops serving it. The test server `web/lifecycle/test/front_lifecycle_web.exe` (native
 probe `MESH_FRONT_LIFECYCLE_WEB`, through `Front_main.run ~extra_native`) binds them, and
 `tests/web-front-lifecycle-differential.test.ts` compares it with `server.py`, each with its own real native PTY host
-and configuration directory. The other routes of the group stay forwarded until their effects exist natively:
+and configuration directory. The other routes of the group stay forwarded:
 
-| Route | Missing effect |
+| Route | Why it stays forwarded |
 |---|---|
-| `POST /api/kill/{name}` | `_describe_with_hooks` (`discover.describe`): the conversation names observed before the kill |
-| `POST /api/new` | the launch preparations (`_prepare_codex_hook_trust`, `_pi_runtime`, `_opencode_command`, `_gemini_command`, `_prepare_vibe`, the Claude wake launch line), the account helpers (`mesh-platform accounts`), the identity-registry store, `_record_recent_folder` |
-| `POST /api/adopt` | `sessions()` (the listing producer), the restart-when-idle owner (`PENDING`, `idle_watcher`) |
-| `POST /api/restore` | `sessions()`, the identity-registry store, the mail and board transfers, the open queue (`opens.py`) |
-| `POST /api/restore/discard` | the open queue (`opens.py`): `_purge_board_open` |
-| `POST /api/restore/rebind` | the account helper (`_profile_launch_context`) and the identity-registry read |
-| `/api/session-actions/*` (9) | an owner of the session-request store and its tasks, the relaunch effects with the holder carry (`Respawn_snapshot.Holder_carry`, `settle`), the fence files and switch processes |
+| `POST /api/kill/{name}` | Blocked: `_describe_with_hooks` (`discover.describe`, the listing producer) has no port, and the conversation names it observes before the kill would be lost. Its cleanup also purges the open queue (`opens.py`, no port); the board store (`Board_store`) and the signal registry (the hub) exist. |
+| `POST /api/adopt` | Blocked: `sessions()` (the listing producer) and an owner of the restart-when-idle state (`G7b_adopt.state` is the library; `PENDING`, `idle_watcher`). |
+| `POST /api/restore` | Blocked: `sessions()` and the open queue. Libraries not instantiated yet: the identity registry (`Mesh_identity.read`/`update` with `respawn`'s migration), the mail transfer (`Mesh_agent_mail`), the board transfer. |
+| `POST /api/restore/discard` | Blocked: the open queue (`_purge_board_open`). |
+| `POST /api/new` | Not attempted (size). Libraries to instantiate: `Launch_settings` (roots, presets, stored options, recent folders), the Claude wake launch line (`Mesh_claude_wake.launch_command`), the account environment and profile context (`G5_aliases`, with a runner of `mesh-platform accounts`), the identity registry and the launch claim (`Mesh_identity`, `Respawn_snapshot.claim_change`). Not found under `ocaml/`: `_pi_runtime`, `_opencode_command`, `_gemini_command`, `_copilot_command`, `_prepare_vibe`, `_mesh_reach_env`. |
+| `POST /api/restore/rebind` | Not attempted (size): `G5_aliases.profile_launch_context` with the `mesh-platform accounts` runner, the identity-registry read, the transcript search. |
+| `/api/session-actions/*` (9) | Not attempted (size): an owner of the session-request store and its tasks (`Session_requests` is the library), the relaunch effects with the holder carry of `G7b_relaunch` (`hold_across_stop`, `settle`, `Respawn_snapshot.Holder_carry` passed to `record_change`), the fence files and the switch processes. |
 
 Tests: `dune runtest front_lifecycle` (the file effects), the differential test above. Python removed at: final
 cutover.

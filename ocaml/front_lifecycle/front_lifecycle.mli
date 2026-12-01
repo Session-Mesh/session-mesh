@@ -45,9 +45,12 @@ val organize : t -> body:string -> G7b_body.reply G7b_error.r
     organisation when the snapshot cannot be written. [body] is the request
     body as read, at most {!G7b_body.body_max} + 1 bytes. *)
 
-val restore_rebind_offers : t -> 'owner -> G7b_body.reply G7b_error.r
+type owner_browser = Mesh_server_auth.Auth.browser_owner Mesh_server_auth.Auth.request
+(** The proof of an [Auth.Owner_browser] route. *)
+
+val restore_rebind_offers : t -> owner_browser -> G7b_body.reply G7b_error.r
 (** [api_restore_rebind_offers]: under the organisation lock,
     [respawn.legacy_rebind_offers] (the lost entries of a legacy account
-    whose directory exists), [Cache-Control: no-store]. ['owner] is the
-    proof that the caller is the owner's browser
-    ([G7b_rebind.ENV.owner]): only the route's guard makes one. *)
+    whose directory exists), [Cache-Control: no-store]. The proof that the
+    caller is the owner's browser ([_require_owner_cookie]) is built only by
+    the route's guard ([Auth.Owner_browser]). *)
