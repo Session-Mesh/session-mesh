@@ -1,0 +1,8 @@
+; Test server: mesh-web with the lifecycle routes native (native probe
+; MESH_FRONT_LIFECYCLE_WEB).
+
+(executable
+ (name front_lifecycle_web)
+ (modules front_lifecycle_web)
+ (optional)
+ (libraries mesh_web_front mesh_web_lifecycle))

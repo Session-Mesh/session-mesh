@@ -1,0 +1,24 @@
+; The lifecycle routes of server.py (ocaml/g7b) with the front's real
+; effects: the PTY host through Pty_client, the files of MESH_CONF_DIR
+; (mesh.json, sessions-snapshot.json, the conversation-name registry) and the
+; application's locks. No HTTP here: ocaml/web/lifecycle binds the routes
+; (ocaml/README.md, "Lifecycle routes on the front").
+
+(library
+ (name mesh_front_lifecycle)
+ (wrapped false)
+ (flags
+  (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
+ (libraries
+  mesh_g7b_core
+  mesh_g7b_lifecycle
+  mesh_lifecycle
+  mesh_pty_client
+  mesh_py_json
+  mesh_worklog
+  conversation_protocol
+  yojson
+  eio
+  eio.unix
+  threads.posix
+  unix))
