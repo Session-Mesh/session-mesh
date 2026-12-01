@@ -121,7 +121,12 @@ for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR',
       status = 'busy';
       await page.evaluate(() => refresh());
       await dialog.waitFor({state: 'hidden'});
-      assert.equal(await badge.isDisabled(), true, 'a busy source loses its trigger');
+      assert.equal(await badge.getAttribute('aria-disabled'), 'true', 'a busy source loses its trigger');
+      await badge.click({force: true});   // Playwright treats aria-disabled as not enabled
+      assert.match(await page.locator('#flash').textContent() || '',
+        locale === 'fr-FR' ? /inactif et au premier plan/ : /idle and in the foreground/,
+        'a click on an ineligible badge says why');
+      assert.equal(await dialog.isVisible(), false);
       assert.equal(requests, 0);
       status = 'idle'; await page.evaluate(() => refresh());
       await badge.click();
