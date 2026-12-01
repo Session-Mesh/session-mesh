@@ -1,0 +1,8 @@
+; The differential probe of tests/front-listing-describe-differential.test.ts
+; (MESH_DISCOVER_DESCRIBE_PROBE): describe each pid given, as
+; discover.describe does inside one listing_scope, one JSON line each.
+
+(executable
+ (name describe_probe)
+ (modules describe_probe)
+ (libraries mesh_agent_discover mesh_agent mesh_pty_processes mesh_cli mesh_py_json yojson unix))

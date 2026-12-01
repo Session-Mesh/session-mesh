@@ -214,10 +214,7 @@ let list_sessions config raw =
     List.map
       (fun s ->
         let pid = match member "pid" s with `Int p -> p | _ -> 0 in
-        let created = numeric (member "created" s) in
-        let described =
-          Listing_describe.describe d round ~name:(name_of s) ~created ~pid
-        in
+        let described = Listing_describe.describe d round ~pid in
         mesh_row config described s org.view_sessions)
       raw
     |> Rows.mesh_order
@@ -233,6 +230,7 @@ let list_sessions config raw =
         Float.compare (updated a) (updated b))
   in
   let all = Mesh_discover.Agents.drop_duplicate_guessed_ids (mesh @ term) in
+  Listing_describe.finish d;
   let mesh = List.filteri (fun i _ -> i < List.length mesh) all in
   let term = List.filteri (fun i _ -> i >= List.length mesh) all in
   let term =
