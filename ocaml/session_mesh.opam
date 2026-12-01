@@ -35,7 +35,7 @@ depends: [
   "eio_posix" {>= "1.4"}
   "mtime"
   "alcotest" {with-test}
-  "sqlite3" {with-test}
+  "sqlite3"
   "qcheck-core" {with-test}
   "quint-connect" {with-test & >= "0.3.0"}
   "odoc" {with-doc}

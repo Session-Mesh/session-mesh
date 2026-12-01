@@ -1,0 +1,11 @@
+(test
+ (name test_history_sqlite)
+ (modules test_history_sqlite)
+ (libraries mesh_history_sqlite mesh_history_index sqlite3 alcotest yojson unix))
+
+; The probe of tests/history-sqlite-differential.test.ts.
+
+(executable
+ (name history_sqlite_probe)
+ (modules history_sqlite_probe)
+ (libraries mesh_history_sqlite mesh_history_index yojson unix))

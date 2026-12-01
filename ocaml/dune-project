@@ -67,7 +67,9 @@
    (>= 1.4))
   mtime
   (alcotest :with-test)
-  (sqlite3 :with-test)
+  ; the History owner of the front reads OpenCode's store and codex's titles
+  ; (history_sqlite); caqti-driver-sqlite3 already depends on it
+  sqlite3
   (qcheck-core :with-test)
   (quint-connect
    (and

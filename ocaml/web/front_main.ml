@@ -41,7 +41,7 @@ let native_g4_g7a ~net ~clock ~mgr ~install_dir (config : Front_env.t) =
               Mesh_server_auth.Origin.Trust_forwarded_host
             else Mesh_server_auth.Origin.Keep_host_proxies_only))
 
-let run ~native_events ?(native_config = false) () =
+let run ?native_history ~native_events ?(native_config = false) () =
   let static =
     match Sys.argv with
     | [| _; dir |] -> (
@@ -226,8 +226,20 @@ let run ~native_events ?(native_config = false) () =
           | Ok c -> Some c
           | Error message -> fail message
       in
+      let history =
+        Option.map
+          (fun live_where -> (History_web.create (), live_where))
+          native_history
+      in
+      let history_routes =
+        match history with
+        | None -> []
+        | Some (h, live_where) ->
+            History_web.start ~sw ~clock h;
+            History_web.routes ~mgr:(Eio.Stdenv.process_mgr env) ~live_where h
+      in
       let native =
-        state
+        state @ history_routes
         @ G1_routes.routes
             (G1_routes.real_backends ~net ~clock ~mgr ~getenv:Sys.getenv_opt
                ~install_dir ~pty_socket:config.pty_socket)
@@ -325,6 +337,7 @@ let run ~native_events ?(native_config = false) () =
           Front_terminal.revoke_all terminals Term_session.Restart;
           Option.iter Front_state.shutdown !hub;
           Front_config.shutdown config_hub;
+          Option.iter (fun (h, _) -> History_web.shutdown h) history;
           (* the close frames, then the end *)
           Eio.Time.sleep clock 0.5)
         (fun () ->
