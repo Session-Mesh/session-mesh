@@ -287,20 +287,51 @@ val listed_since :
     with or without the nonce), stamped [observed_at = now] (it counts as
     written after the read of a listing read before the stop). No entry is
     changed or removed: the old one is pruned by the listings as in Python.
-    Nothing is added, and [None] returned, for a contested entry, no entry,
-    or when an entry already names [created]. Until the old entry is pruned,
-    two entries of two incarnations of one session hold the id. While the
-    restart is outstanding, {!record_change} [~carried] keeps the entry added
-    whatever the host list recorded. *)
+    Nothing is added, and [Ok (_, None)] returned, for a contested entry, no
+    entry, or when an entry already names [created]. [Error Registry_full],
+    and nothing changed, when the registry already has
+    {!Mesh_identity.max_entries} entries: one more would be past what a read
+    keeps, which drops the last ones by file position, a live holder among
+    them; no entry is evicted to make room (without a host list, no entry is
+    known not to hold a running conversation), and the restart starts
+    nothing ([not_started_again]). Until the old entry is pruned, two entries
+    of two incarnations of one session hold the id. {!record_change}
+    [~carried] keeps the entry added whatever a host list recorded while the
+    restart is outstanding, and after it settled ({!settled}) from the host
+    lists read before the carry, so that such a list recorded more than
+    {!Mesh_identity.grace} later never drops the holder of a started agent;
+    a host list read after the carry prunes it as Python prunes any entry. *)
 module Holder_carry : sig
   type t
-  (** The entry added. *)
+  (** The entry added, and whether its restart is outstanding. *)
+
+  type refusal = Registry_full
 
   val carry :
-    Mesh_identity.registry -> stopped:Mesh_identity.incarnation -> created:float -> now:float -> Mesh_identity.registry * t option
+    Mesh_identity.registry ->
+    stopped:Mesh_identity.incarnation ->
+    created:float ->
+    now:float ->
+    (Mesh_identity.registry * t option, refusal) result
 
   val kept : t -> Mesh_identity.incarnation
   (** The incarnation of the entry added. *)
+
+  val settled : t -> t
+  (** The carry once its restart ended with the start acknowledged or left
+      uncertain (the entry stays): it then covers only the host lists read
+      before the carry. *)
+
+  val covers : t -> read_at:float -> bool
+  (** Whether {!record_change} keeps the entry added for a host list read at
+      [read_at]: always while outstanding; once settled, when [read_at] is
+      not after the carry. *)
+
+  val retained : Mesh_identity.registry -> t -> bool
+  (** Whether the wiring must keep passing the carry to {!record_change}
+      after writing [registry]: outstanding, or settled and its incarnation
+      still has an entry (once pruned by a host list read after the carry,
+      no stale list can drop it any more). *)
 
   val release : Mesh_identity.registry -> t -> Mesh_identity.registry
   (** Without the entry added, when the registry still holds it unchanged;
@@ -319,11 +350,11 @@ val record_change :
   Mesh_identity.incarnation list * (Mesh_identity.registry -> Mesh_identity.registry)
 (** [_record_identities]: the listed incarnations (to remember for the hook
     claims that follow) and the change to apply to the registry. [carried]
-    (none: as Python): the carries of the in-place restarts still
-    outstanding, whose entries the change keeps as if listed, so that a
-    host list read before a stop and recorded more than
-    {!Mesh_identity.grace} after its carry does not drop the holder before
-    the start. *)
+    (none: as Python): the carries the wiring retains
+    ({!Holder_carry.retained}); the change keeps as if listed the entry of
+    each one that {!Holder_carry.covers} [read_at], so that a host list read
+    before a stop and recorded more than {!Mesh_identity.grace} after its
+    carry drops the holder neither before the start nor after it. *)
 
 type claim_input = {
   c_session : json;  (** {name, created, nonce} *)

@@ -381,7 +381,11 @@ let test_holder_window () =
             (update_registry file
                ~migrated:(fun () -> R.migrated_identities empty_snapshot ~now:0.)
                (fun r ->
-                 let r, c = R.Holder_carry.carry r ~stopped ~created:(float (member "created" stop)) ~now:(float (member "now" window) -. 1.) in
+                 let r, c =
+                   match R.Holder_carry.carry r ~stopped ~created:(float (member "created" stop)) ~now:(float (member "now" window) -. 1.) with
+                   | Ok carried -> carried
+                   | Error Registry_full -> Alcotest.fail (what ^ " registry full")
+                 in
                  carried := c;
                  r)));
         let window = claim (member "window" case) in
@@ -424,6 +428,45 @@ let test_holder_window () =
     (List.combine (list (member "input" v)) (list (member "output" v)));
   (* the window is reproduced: Python answers active where the carried holder refuses *)
   Alcotest.(check bool) "some launches in the window are held only with the carry" true (!carried_to_held > 0)
+
+(* A carry never takes the registry past [max_entries]: a read keeps the
+   first [max_entries] items of the file, so a 401st entry would cost the
+   last one, here another session's live holder. *)
+let test_holder_capacity () =
+  let claim i name =
+    {
+      I.Claim.session = { name; created = Some (float_of_int (100 + i)); nonce = None };
+      agent = "claude";
+      id = Printf.sprintf "%08d-2222-3333-4444-555555555555" i;
+      source = I.Chosen;
+      evidence = "launch:session_id";
+      agent_started = None;
+      holds_open = false;
+    }
+  in
+  let filled n =
+    List.fold_left
+      (fun r i -> I.merge ~formats:R.formats r (claim i (if i = 0 then "w" else Printf.sprintf "s%d" i)) ~now:500.)
+      I.empty
+      (List.init n Fun.id)
+  in
+  let stopped = { I.name = "w"; created = Some 100.; nonce = None } in
+  let reads_back r = fst (I.of_json ~formats:R.formats (Yojson.Safe.from_string (Yojson.Safe.to_string (I.to_json r)))) in
+  let full = filled I.max_entries in
+  Alcotest.(check int) "the registry is full" I.max_entries (List.length full.entries);
+  (match R.Holder_carry.carry full ~stopped ~created:900. ~now:600. with
+  | Error Registry_full -> ()
+  | Ok (r, _) ->
+      Alcotest.(check bool) "the last holder survives a read of the carried registry" true
+        (List.exists (fun (e : I.entry) -> e.session.name = Printf.sprintf "s%d" (I.max_entries - 1)) (reads_back r).entries);
+      Alcotest.fail "a carry into a full registry is refused");
+  let room = filled (I.max_entries - 1) in
+  match R.Holder_carry.carry room ~stopped ~created:900. ~now:600. with
+  | Error Registry_full -> Alcotest.fail "a carry with room is refused"
+  | Ok (r, carried) ->
+      Alcotest.(check bool) "a carry with room is made" true (Option.is_some carried);
+      Alcotest.(check int) "the carried registry is full" I.max_entries (List.length r.entries);
+      Alcotest.(check bool) "it reads back whole" true (reads_back r = r)
 
 (* ---------------------------------------------------------------- organize *)
 
@@ -851,6 +894,7 @@ let () =
           Alcotest.test_case "respawn restore" `Quick test_restore;
           Alcotest.test_case "respawn claims" `Quick test_claims;
           Alcotest.test_case "respawn holder window" `Quick test_holder_window;
+          Alcotest.test_case "respawn holder capacity" `Quick test_holder_capacity;
           Alcotest.test_case "organize" `Quick test_organize;
           Alcotest.test_case "management" `Quick test_management;
           Alcotest.test_case "accountswitch" `Quick test_accountswitch;

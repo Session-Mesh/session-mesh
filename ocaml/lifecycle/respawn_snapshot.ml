@@ -802,7 +802,9 @@ let incarnation name created nonce =
   I.incarnation_of_json (`Assoc [ ("name", name); ("created", created); ("nonce", nonce) ])
 
 module Holder_carry = struct
-  type t = { added : I.entry }
+  type standing = Outstanding | Settled
+  type t = { added : I.entry; standing : standing }
+  type refusal = Registry_full
 
   (* The new incarnation known by its created alone: every host list read
      after the stop names it so, with or without the nonce, and it is never
@@ -810,17 +812,21 @@ module Holder_carry = struct
      the two one entry). *)
   let carry (registry : I.registry) ~(stopped : I.incarnation) ~created ~now =
     match stopped.created with
-    | None -> (registry, None)
+    | None -> Ok (registry, None)
     | Some _ -> (
         let next = { I.name = stopped.name; created = Some created; nonce = None } in
         let holds (e : I.entry) =
           e.state = I.Active && Option.is_some e.id && I.same_incarnation e.session stopped
         in
         match List.find_opt holds registry.entries with
-        | None -> (registry, None)
+        | None -> Ok (registry, None)
         | Some _ when List.exists (fun (e : I.entry) -> I.same_incarnation e.session next) registry.entries ->
             (* an entry already names the new created *)
-            (registry, None)
+            Ok (registry, None)
+        | Some _ when List.length registry.entries >= I.max_entries ->
+            (* one more entry would be past what a read keeps (by file
+               position): refused, nothing evicted *)
+            Error Registry_full
         | Some before ->
             let session =
               match before.session.created with
@@ -829,9 +835,19 @@ module Holder_carry = struct
             in
             let added = { before with session; observed_at = now } in
             let entries = List.concat_map (fun e -> if e == before then [ e; added ] else [ e ]) registry.entries in
-            ({ registry with entries }, Some { added }))
+            Ok ({ registry with entries }, Some { added; standing = Outstanding }))
 
   let kept t = t.added.session
+  let settled t = { t with standing = Settled }
+
+  (* A settled carry still covers the host lists read before it. *)
+  let covers t ~read_at =
+    match t.standing with Outstanding -> true | Settled -> read_at <= t.added.observed_at
+
+  let retained (registry : I.registry) t =
+    match t.standing with
+    | Outstanding -> true
+    | Settled -> List.exists (fun (e : I.entry) -> I.same_incarnation e.session t.added.session) registry.entries
 
   let release (registry : I.registry) t =
     if List.exists (fun e -> e = t.added) registry.entries then
@@ -844,7 +860,7 @@ let record_change ~carried ~mesh ~nonces ~seen ~after ~now ~read_at =
   let keep =
     listed
     @ List.filter_map (fun e -> incarnation (str e.name) e.created `Null) after.lost
-    @ List.map Holder_carry.kept carried
+    @ List.filter_map (fun c -> if Holder_carry.covers c ~read_at then Some (Holder_carry.kept c) else None) carried
   in
   let claims = listing_claims mesh ~nonces in
   let change registry =
@@ -913,7 +929,6 @@ let claim_change c ~live ~listed ~read_at ~fill_only ~now =
                       List.filter_map (fun (i, e) -> if List.mem i dropped then None else Some e) indexed
                   in
                   ({ merged with entries }, false))
-
 
 let claim_outcome c ~held (registry : I.registry) =
   if held then Some `Held

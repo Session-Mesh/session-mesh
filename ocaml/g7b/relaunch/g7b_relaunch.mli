@@ -184,10 +184,12 @@ module type ENV = sig
       [created], the incarnation the stop left
       ([Respawn_snapshot.Holder_carry.carry], under the registry lock,
       written durably); the entry of [source] stays. No entry: nothing to
-      do. An [Error]: no start follows. Called only by [stop_agent], right
-      after reading the acknowledged stop. A launch claim whose registry
-      update runs between the host's stop and this write is not covered:
-      the wiring decides whether to serialise the two (runtime only). *)
+      do. A full registry ([Registry_full]: nothing evicted) or another
+      failure is an [Error]: no start follows. Called only by [stop_agent],
+      right after reading the acknowledged stop. A launch claim whose
+      registry update runs between the host's stop and this write is not
+      covered: the wiring decides whether to serialise the two (runtime
+      only). *)
 
   val release_hold : hold -> unit
   (** [Respawn_snapshot.Holder_carry.release]: the registry as Python leaves
@@ -196,12 +198,14 @@ module type ENV = sig
 
   val keep_hold : hold -> unit
   (** The restart ended with its start acknowledged or left uncertain: the
-      carried entry stays in the registry, and stops being outstanding.
-      Until [release_hold] or [keep_hold], the wiring passes the carry to
-      [Respawn_snapshot.record_change] ([~carried]), so that a host list
-      read before the stop and recorded more than [Mesh_identity.grace]
-      after the carry does not prune the carried entry (runtime only: the
-      wiring keeps the outstanding carries). *)
+      carried entry stays in the registry, and the carry is settled
+      ([Respawn_snapshot.Holder_carry.settled]). The wiring passes every
+      carry to [Respawn_snapshot.record_change] ([~carried]) from the carry
+      on, and after settlement while [Holder_carry.retained] holds after a
+      registry write, so that a host list read before the carry and
+      recorded more than [Mesh_identity.grace] after it prunes the carried
+      entry neither before the start nor after it (runtime only: the wiring
+      keeps the carries). *)
 
   (** {2 Native switch} *)
 
