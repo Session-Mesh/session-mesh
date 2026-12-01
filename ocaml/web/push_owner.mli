@@ -16,12 +16,12 @@
     the [/api/push/*] routes stay forwarded there. The test server
     [web/test/front_push_web.exe] does, with no [server.py] behind it.
 
-    {b Not yet here:} the notifier loop ([push_watcher]: every 5 s, the
-    listing's changes to every subscribed device) needs the native listing
-    producer ({!Front_state.PRODUCER}); until it runs here no answer token is
-    issued, so [/api/push/act] can only refuse. The HTTPS client is a
-    dependency: the front gives the hub's {!Front_state.Https} stub, which
-    sends nothing (status 0, as an unreachable push service). *)
+    {b Notifier.} {!Push_watcher} runs the loop of [push_watcher] on this
+    owner ({!send}, {!subs}, {!issue}) over a listing given to it; [mesh-web]
+    has no listing producer yet, so only a test server runs it. The HTTPS
+    client is a dependency ([post]): {!Push_https} in the test servers, the
+    hub's {!Front_state.Https} stub elsewhere (status 0, as an unreachable
+    push service). *)
 
 type t
 
@@ -61,6 +61,14 @@ val send_test : t -> Mesh_webpush.Webpush.Subscription.t -> int
 (** [send_all(push_http, {"title": "Session Mesh", "body": "Notifications
     enabled.", "id": ""}, [sub])]: the number of 2xx answers; a subscription
     the service refuses for good is dropped from [push.json]. *)
+
+val send : t -> Yojson.Safe.t -> Mesh_webpush.Webpush.Subs.t -> int
+(** [webpush.send_all(push_http, message, subs)]: the number of 2xx answers;
+    each subscription the service refuses for good (401, 403, 404, 410) is
+    removed from [push.json] by its own read-modify-write ([remove_sub]). *)
+
+val subs : t -> Mesh_webpush.Webpush.Subs.t
+(** [webpush.load_subs()]: the records of [push.json]. *)
 
 val issue : t -> message:Yojson.Safe.t -> session:Yojson.Safe.t -> Yojson.Safe.t
 (** [with_actions] for the notifier: the message with a single-use [token]

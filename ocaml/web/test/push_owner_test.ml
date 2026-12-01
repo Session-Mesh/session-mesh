@@ -7,8 +7,7 @@
 
 (* Push_owner with an HTTP double: the test notification that the
    differential test cannot send (it would reach a real push service), and the
-   answer tokens, which no route issues until the notifier runs in the
-   front. *)
+   answer tokens, issued by the notifier (Push_watcher) on a listing double. *)
 
 module W = Mesh_webpush.Webpush
 
@@ -150,6 +149,101 @@ let test_tokens () =
   | Ok _ | Error (W.Actions.Bad_action | W.Actions.Not_waiting) ->
       Alcotest.fail "expired after 600 s"
 
+(* Push_watcher on this owner: the listing a double, the tokens drawn from a
+   known source (18 bytes), the other random bytes from urandom *)
+let test_watcher () =
+  Eio_main.run @@ fun _ ->
+  let dir = temp_dir () in
+  let posts = ref [] in
+  let clock = ref 1_000_000. in
+  let draws = ref 0 in
+  let t =
+    Push_owner.create
+      {
+        Push_owner.conf_dir = dir;
+        getenv = (function "MESH_ANSWER_BUTTONS" -> Some "1" | _ -> None);
+        post =
+          (fun ~url ~headers:_ ~body:_ ->
+            posts := url :: !posts;
+            201);
+        random =
+          (fun n ->
+            if n = 18 then (
+              incr draws;
+              String.make 18 (Char.chr (64 + !draws)))
+            else W.Files.urandom n);
+        now = (fun () -> !clock);
+        log = ignore;
+      }
+  in
+  let listing = ref None in
+  let deps =
+    {
+      Push_watcher.owner = t;
+      listing = (fun () -> !listing);
+      sleep = ignore;
+      now = (fun () -> !clock);
+      log = ignore;
+    }
+  in
+  let row status extra =
+    `Assoc
+      [
+        ( "mesh",
+          `List
+            [
+              `Assoc
+                [
+                  ("id", `String "s1");
+                  ("kind", `String "mesh");
+                  ("name", `String "s1");
+                  ("agent", `Assoc ([ ("type", `String "claude"); ("status", `String status) ] @ extra));
+                ];
+            ] );
+        ("external", `List []);
+      ]
+  in
+  let module N = Mesh_server_state.Notify_watcher in
+  (* no subscription: nothing is read, the watcher is new *)
+  let w = Push_watcher.round deps N.empty in
+  Alcotest.(check int) "nothing tracked without a device" 0 (List.length (N.tracked w));
+  ignore (Push_owner.add t (sub "https://fcm.googleapis.com/fcm/send/min") ~detail:None);
+  ignore (Push_owner.add t (sub "https://fcm.googleapis.com/fcm/send/det") ~detail:(Some true));
+  Alcotest.(check bool) "an unreadable listing fails the round" true
+    (match Push_watcher.round deps w with _ -> false | exception _ -> true);
+  listing := Some (row "busy" []);
+  let w = Push_watcher.round deps w in
+  Alcotest.(check int) "first sight: no push" 0 (List.length !posts);
+  clock := !clock +. 5.;
+  listing :=
+    Some
+      (row "waiting"
+         [
+           ("waiting_for", `String "input needed");
+           ("choices", `List [ `String "Yes"; `String "No" ]);
+           ("ask_id", `String "toolu_1");
+         ]);
+  let w = Push_watcher.round deps w in
+  Alcotest.(check (list string))
+    "the question to both devices"
+    [ "https://fcm.googleapis.com/fcm/send/det"; "https://fcm.googleapis.com/fcm/send/min" ]
+    (List.sort compare !posts);
+  Alcotest.(check int) "one token, for the detailed device" 1 !draws;
+  let token =
+    Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet (String.make 18 'A')
+  in
+  (match Push_owner.redeem t ~token ~action:(`Int 1) with
+  | Ok (entry, 1) -> Alcotest.(check string) "bound to the session" "s1" entry.id
+  | Ok _ | Error _ -> Alcotest.fail "the watcher's token is redeemed");
+  (match Push_owner.redeem t ~token ~action:(`Int 0) with
+  | Error W.Actions.Gone -> ()
+  | Ok _ | Error _ -> Alcotest.fail "single use");
+  (* every device removed: the watcher starts again *)
+  ignore (Push_owner.remove t "https://fcm.googleapis.com/fcm/send/min");
+  ignore (Push_owner.remove t "https://fcm.googleapis.com/fcm/send/det");
+  let w = Push_watcher.round deps w in
+  Alcotest.(check int) "forgotten" 0 (List.length (N.tracked w))
+
 let () =
   Alcotest.run "push_owner"
     [
@@ -157,5 +251,6 @@ let () =
         [
           Alcotest.test_case "test notification" `Quick test_send;
           Alcotest.test_case "answer tokens" `Quick test_tokens;
+          Alcotest.test_case "notifier" `Quick test_watcher;
         ] );
     ]

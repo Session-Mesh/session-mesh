@@ -54,7 +54,7 @@
  (name front_push_web)
  (modules front_push_web)
  (optional)
- (libraries mesh_web_front))
+ (libraries mesh_web_front yojson))
 
 ; Test server: mesh-web with the hub's event route and the agent mail wakes
 ; native (native probe MESH_FRONT_WAKE_WEB).
@@ -157,7 +157,7 @@
  (name push_owner_test)
  (modules push_owner_test)
  (build_if %{lib-available:cohttp-eio})
- (libraries mesh_web_front mesh_webpush base64 eio_main unix alcotest yojson))
+ (libraries mesh_web_front mesh_webpush mesh_server_state base64 eio_main unix alcotest yojson))
 
 ; The routes of the wake owner, the push owner and the open queue.
 

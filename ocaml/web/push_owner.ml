@@ -80,7 +80,10 @@ let remove t endpoint =
       let next, removed = W.Subs.remove subs endpoint in
       (next, removed, removed))
 
-let send_test t (sub : W.Subscription.t) =
+(* webpush.send_all(push_http, message, subs): each outcome logged as Python
+   prints it, a subscription refused for good removed from push.json (its own
+   read-modify-write, as remove_sub) *)
+let send t message (subs : W.Subs.t) =
   match private_key t with
   | Error `Unreadable_key -> 0
   | Ok key ->
@@ -88,26 +91,6 @@ let send_test t (sub : W.Subscription.t) =
         let post = t.deps.post
       end in
       let module D = W.Deliver.Make (H) in
-      let subs =
-        W.Subs.of_json
-          (`List
-             [
-               `Assoc
-                 [
-                   ("endpoint", `String (W.Endpoint.to_string sub.endpoint));
-                   ("p256dh", `String sub.p256dh);
-                   ("auth", `String sub.auth);
-                 ];
-             ])
-      in
-      let message =
-        `Assoc
-          [
-            ("title", `String "Session Mesh");
-            ("body", `String "Notifications enabled.");
-            ("id", `String "");
-          ]
-      in
       let outcomes, sent, _ =
         D.send_all ~random:t.deps.random ~key ~now:(t.deps.now ()) ~stored:subs
           subs message
@@ -129,6 +112,28 @@ let send_test t (sub : W.Subscription.t) =
           | W.Deliver.Sent -> ())
         subs outcomes;
       sent
+
+let send_test t (sub : W.Subscription.t) =
+  send t
+    (`Assoc
+      [
+        ("title", `String "Session Mesh");
+        ("body", `String "Notifications enabled.");
+        ("id", `String "");
+      ])
+    (W.Subs.of_json
+       (`List
+          [
+            `Assoc
+              [
+                ("endpoint", `String (W.Endpoint.to_string sub.endpoint));
+                ("p256dh", `String sub.p256dh);
+                ("auth", `String sub.auth);
+              ];
+          ]))
+
+(* webpush.load_subs, under the lock of every read-modify-write *)
+let subs t = Eio.Mutex.use_ro t.subs_lock (fun () -> W.Files.load_subs (subs_file t))
 
 (* secrets.token_urlsafe(18) *)
 let token t () = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet (t.deps.random 18)
