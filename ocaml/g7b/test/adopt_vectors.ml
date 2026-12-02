@@ -145,7 +145,8 @@ module Rebind_env = struct
     record [ `String "lost_entry"; name ];
     outcome (stub "lost_entry")
 
-  let offer_mismatch _ _ =
+  let offer_mismatch entry _ =
+    record [ `String "offer_mismatch"; (match field entry "agent" with `Assoc _ as a -> field a "session_id" | _ -> `Null) ];
     Result.map
       (function `List l -> `List (List.filter (function `String _ -> true | _ -> false) l) | _ -> `List [])
       (outcome (stub "offer_mismatch"))

@@ -8918,11 +8918,12 @@ async def api_restore_rebind(request):
     async with request.app["restore_lock"]:
         async with request.app["organisation_lock"]:
             entry = await asyncio.to_thread(respawn.lost_entry, expected["name"])
-            if (entry is None or respawn.offer_mismatch(entry, expected) or not entry.get("account")
+            if (entry is None or not entry.get("account")
                     or entry.get("account_context_revision") or entry.get("restoring")):
                 raise web.HTTPConflict(text="The offer is not the expected one")
             resolved, reason = await asyncio.to_thread(respawn.restore_identity, entry)
-            if reason == "contested" or resolved["agent"]["session_id"] != expected["resume_id"]:
+            if (respawn.offer_mismatch(resolved, expected) or reason == "contested"
+                    or resolved["agent"]["session_id"] != expected["resume_id"]):
                 raise web.HTTPConflict(text="The offer is not the expected one")
             digest = hashlib.sha256(json.dumps(entry, sort_keys=True, separators=(",", ":"),
                                                ensure_ascii=True).encode()).hexdigest()

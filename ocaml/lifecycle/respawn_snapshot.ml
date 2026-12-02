@@ -630,35 +630,39 @@ let offer_mismatch e x =
       ("cwd", e.cwd = x.e_cwd);
     ]
 
-let legacy_rebind_offers ~usable s =
+let legacy_rebind_offers ~usable registry s =
   List.filter_map
     (fun e ->
       match (e.account, e.agent) with
-      | Some account, Some ({ kind = Claude | Codex; session_id = Some sid; _ } as a)
-        when usable e && e.account_context_revision = None && e.restoring = None ->
-          Some
-            (`Assoc
-              [
-                ( "expected",
-                  `Assoc
-                    [
-                      ("name", str e.name);
-                      ("created", e.created);
-                      ("agent_kind", str (agent_kind_name a.kind));
-                      ("resume_id", str sid);
-                      ("cwd", str e.cwd);
-                    ] );
-                ("previous_account", str account);
-              ])
+      | Some account, Some ({ kind = Claude | Codex; _ } as a)
+        when usable e && e.account_context_revision = None && e.restoring = None -> (
+          (* The conversation a restore resumes: the registry's first, a contested one is not offered. *)
+          match resolved_identity registry e with
+          | { agent = Some { session_id = Some sid; _ }; _ }, None ->
+              Some
+                (`Assoc
+                  [
+                    ( "expected",
+                      `Assoc
+                        [
+                          ("name", str e.name);
+                          ("created", e.created);
+                          ("agent_kind", str (agent_kind_name a.kind));
+                          ("resume_id", str sid);
+                          ("cwd", str e.cwd);
+                        ] );
+                    ("previous_account", str account);
+                  ])
+          | _ -> None)
       | _ -> None)
     s.lost
 
 let entry_equal a b = Py.equal (entry_to_json a) (entry_to_json b)
 
-let rebind_offer ~usable s x ~original account revision =
+let rebind_offer ~usable registry s x ~original account revision =
   match List.find_opt (fun e -> e.name = x.e_name && usable e) s.lost with
   | Some e
-    when entry_equal e original && offer_mismatch e x = [] && e.account <> None && e.account_context_revision = None
+    when entry_equal e original && offer_mismatch (fst (resolved_identity registry e)) x = [] && e.account <> None && e.account_context_revision = None
          && e.restoring = None ->
       let replaced = ref false in
       let lost =
@@ -1056,10 +1060,10 @@ module Make (S : STORE) = struct
   let withdraw_restoring t offer =
     transition t (fun s -> Result.map (fun s -> (s, ())) (Restore.withdraw s offer))
 
-  let rebind_offer t ~usable x ~original account revision =
+  let rebind_offer t ~usable registry x ~original account revision =
     locked t (fun () ->
         let old = load (S.read t) in
-        match rebind_offer ~usable old x ~original account revision with
+        match rebind_offer ~usable registry old x ~original account revision with
         | Error `Offer_changed -> Error `Offer_changed
         | Ok next -> required t old next)
 end

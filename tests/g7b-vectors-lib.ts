@@ -383,6 +383,7 @@ def install_restore():
     respawn.drop_lost = drop_lost
 
     def offer_mismatch(entry, expected):
+        rec("offer_mismatch", (entry.get("agent") or {}).get("session_id"))
         got = out(stub("offer_mismatch"))
         return [k for k in got if isinstance(k, str)] if isinstance(got, list) else []
     respawn.offer_mismatch = offer_mismatch
