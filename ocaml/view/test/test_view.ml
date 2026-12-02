@@ -693,6 +693,19 @@ let test_duplicate_target fx =
   refused V.Invalid_target (V.describe_request t sign (`Assoc [ ("target", `String (doc fx)); ("target", `Int 3) ]));
   ignore (ok (V.describe_request t sign (`Assoc [ ("target", `Int 3); ("target", `String (doc fx)) ])))
 
+let test_unreadable_file_name fx =
+  let t = setup fx in
+  let file = Filename.concat fx.home "bad-\xff.md" in
+  let sign _ ~expiry:_ ~scope:_ = Alcotest.fail "signed a non-UTF-8 path" in
+  match Unix.openfile file [Unix.O_CREAT; Unix.O_EXCL; Unix.O_WRONLY] 0o600 with
+  | exception Unix.Unix_error ((Unix.EINVAL | Unix.EUNKNOWNERR 92), _, _)
+    when Mesh_platform.platform = Macos ->
+      () (* APFS may reject invalid filename bytes with EINVAL or EILSEQ (92). *)
+  | fd ->
+      Unix.close fd;
+      refused V.Unreadable_name
+        (V.describe_target t sign (`String file) ~base:None ~bases:None)
+
 let () =
   let fs name f = Alcotest.test_case name `Quick (fun () -> with_home f) in
   let pure name f = Alcotest.test_case name `Quick f in
@@ -725,7 +738,8 @@ let () =
           fs "a damaged store" test_damaged_store; fs "its own format" test_store_accepts_its_own_format;
           fs "a dangling link" test_dangling_store_link; fs "an unrecorded marker" test_unrecorded_marker_refuses;
         ] );
-      ("arguments", [ fs "bases" test_bases; fs "duplicate fields" test_duplicate_fields; fs "duplicate target" test_duplicate_target ]);
+      ("arguments", [ fs "bases" test_bases; fs "duplicate fields" test_duplicate_fields; fs "duplicate target" test_duplicate_target;
+                      fs "a non-UTF-8 filename returns 404" test_unreadable_file_name ]);
       ( "review follow-ups",
         [
           fs "a descriptor closed on an exception" test_descriptor_closed_on_exception;
