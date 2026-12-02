@@ -53,6 +53,34 @@ let owner ?(buttons = false) ~posts dir =
       },
     clock )
 
+let test_answer_button_switch () =
+  let value = ref None in
+  let create () =
+    Push_owner.create
+      {
+        conf_dir = Filename.get_temp_dir_name ();
+        getenv = (function "MESH_ANSWER_BUTTONS" -> !value | _ -> None);
+        post = (fun ~url:_ ~headers:_ ~body:_ -> Alcotest.fail "unexpected push request");
+        random = (fun _ -> Alcotest.fail "unexpected random draw");
+        now = (fun () -> 1_000_000.);
+        log = ignore;
+      }
+  in
+  let check = Alcotest.(check bool) in
+  let off = create () in
+  check "absent switch is off" false (Push_owner.answer_buttons off);
+  List.iter
+    (fun raw ->
+      value := Some raw;
+      check (Printf.sprintf "%S is off" raw) false (Push_owner.answer_buttons (create ())))
+    [ ""; "0"; "true"; "yes"; "on"; "1 "; "2"; "TRUE" ];
+  value := Some "1";
+  let on = create () in
+  check "exact 1 is on" true (Push_owner.answer_buttons on);
+  check "the earlier instance remains off" false (Push_owner.answer_buttons off);
+  value := Some "0";
+  check "the enabled instance remains on" true (Push_owner.answer_buttons on)
+
 let test_send () =
   Eio_main.run @@ fun _ ->
   let dir = temp_dir () in
@@ -249,6 +277,7 @@ let () =
     [
       ( "push owner",
         [
+          Alcotest.test_case "answer buttons read once and require exact 1" `Quick test_answer_button_switch;
           Alcotest.test_case "test notification" `Quick test_send;
           Alcotest.test_case "answer tokens" `Quick test_tokens;
           Alcotest.test_case "notifier" `Quick test_watcher;
