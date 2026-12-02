@@ -88,6 +88,8 @@ def run(case):
         elif op == "options":
             server.AGENT_PRESETS = {kind: [] for kind in case["enabled"]}
             out = {"ok": list(server.parse_launch_options(case["kind"], case.get("value")))}
+        elif op == "board":
+            out = {"ok": server.agentmcp.strip_board("claude", case["argv"]) != case["argv"]}
         else:
             raise SystemExit("unknown op " + op)
     except web.HTTPException as exc:
@@ -346,6 +348,40 @@ function cases(): Case[] {
   opt('2049 characters', 'claude', 'a'.repeat(2049));
   opt('2048 two-byte characters', 'claude', `${'é'.repeat(500)} `.repeat(4) + 'é'.repeat(44));
   opt('long and on two lines', 'claude', `${'a'.repeat(2049)}\n`);
+  // claudewake._has_board_entry's argv test: agentmcp.strip_board("claude", argv) != argv
+  const board = (name: string, argv: string[]) => out.push({name: `board: ${name}`, op: 'board', argv});
+  const cfg = (servers: unknown, extra: Record<string, unknown> = {}) => JSON.stringify({mcpServers: servers, ...extra});
+  const abs = {command: '/opt/mesh/bin/mesh-board-mcp'};
+  board('mesh-board by name, any value', ['claude', '--mcp-config', cfg({'mesh-board': 1})]);
+  board('mesh-work by name', ['claude', '--mcp-config', cfg({'mesh-work': {command: 'x'}})]);
+  board('=form', ['claude', `--mcp-config=${cfg({'mesh-board': abs})}`]);
+  board('installation name, absolute executable', ['claude', '--mcp-config', cfg({'x-board': {command: '/a/x-board-mcp'}})]);
+  board('installation name, args not empty', ['claude', '--mcp-config', cfg({'x-board': {command: '/a/x-board-mcp', args: ['a']}})]);
+  board('installation name, args empty', ['claude', '--mcp-config', cfg({'x-board': {command: '/a/x-board-mcp', args: []}})]);
+  board('installation name, extra key', ['claude', '--mcp-config', cfg({'x-board': {command: '/a/x-board-mcp', env: {}}})]);
+  board('installation name, wrong executable', ['claude', '--mcp-config', cfg({'x-board': {command: '/a/y-board-mcp'}})]);
+  board('relative executable', ['claude', '--mcp-config', cfg({'x-board': {command: 'x-board-mcp'}})]);
+  board('opam form', ['claude', '--mcp-config', cfg({'x-board': {command: 'opam', args: ['exec', '--switch=/s', '--', 'x-board-mcp']}})]);
+  board('opam relative switch', ['claude', '--mcp-config', cfg({'x-board': {command: 'opam', args: ['exec', '--switch=s', '--', 'x-board-mcp']}})]);
+  board('opam three args', ['claude', '--mcp-config', cfg({'x-board': {command: 'opam', args: ['exec', '--switch=/s', 'x-board-mcp']}})]);
+  board('name -board alone', ['claude', '--mcp-config', cfg({'-board': {command: '/a/-board-mcp'}})]);
+  board('non-object server', ['claude', '--mcp-config', cfg({'x-board': 'x'})]);
+  board('other servers only', ['claude', '--mcp-config', cfg({'other': {command: '/a/b'}})]);
+  board('other keys beside', ['claude', '--mcp-config', cfg({'mesh-board': abs}, {other: 1})]);
+  board('a path', ['claude', '--mcp-config', '/etc/mcp.json']);
+  board('malformed json', ['claude', '--mcp-config', '{"mcpServers":']);
+  board('json list', ['claude', '--mcp-config', '[1]']);
+  board('mcpServers not an object', ['claude', '--mcp-config', '{"mcpServers": []}']);
+  board('several values, second has it', ['claude', '--mcp-config', '/p', cfg({'mesh-board': abs}), '--print']);
+  board('value after a flag is not one', ['claude', '--mcp-config', '--print', cfg({'mesh-board': abs})]);
+  board('flag without values', ['claude', '--mcp-config']);
+  board('no flag', ['claude', cfg({'mesh-board': abs})]);
+  board('duplicate server name, last wins (not board)', ['claude', '--mcp-config', '{"mcpServers": {"x-board": {"command": "/a/x-board-mcp"}, "x-board": {"command": "/a/y"}}}']);
+  board('duplicate server name, last wins (board)', ['claude', '--mcp-config', '{"mcpServers": {"x-board": {"command": "/a/y"}, "x-board": {"command": "/a/x-board-mcp"}}}']);
+  board('duplicate mcpServers, last wins', ['claude', '--mcp-config', '{"mcpServers": {"mesh-board": 1}, "mcpServers": {}}']);
+  board('duplicate command key', ['claude', '--mcp-config', '{"mcpServers": {"x-board": {"command": "/a/y", "command": "/a/x-board-mcp"}}}']);
+  board('whitespace around json', ['claude', '--mcp-config', ` ${cfg({'mesh-board': abs})}\n`]);
+  board('NaN inside', ['claude', '--mcp-config', '{"mcpServers": {"mesh-board": NaN}}']);
   return out;
 }
 

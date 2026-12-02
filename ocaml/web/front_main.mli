@@ -15,10 +15,21 @@ type extra_native =
 (** More native routes, built once the server's switch and environment exist
     (the test servers of the route groups bound outside [mesh-web]). *)
 
-type on_listing =
-  hub:Front_state.t ->
-  describe:(prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list) ->
-  extra_native
+type owners = {
+  hub : Front_state.t;
+  describe : prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list;
+      (** the listing producer's [_describe_with_hooks] *)
+  files : Listing_files.t;  (** the producer's files: the identity registry *)
+  config_hub : Front_config.t;  (** launch settings, options, the write lock *)
+  view_accounts : View_accounts.t;  (** the alias cache ([declared_accounts]) *)
+  accounts : G5_accounts_front.t;  (** the profile helper's queue *)
+  configuration : Config_routes.t option;  (** with [native_config] only *)
+  install_dir : string;
+}
+(** The owners a route on the listing reuses: one instance each per process,
+    never a second cache or queue. *)
+
+type on_listing = owners -> extra_native
 (** More native routes that need the state hub and the listing producer's
     [_describe_with_hooks] ({!Front_listing_wiring.start}): built only with
     [native_listing]; given without it, the server refuses to start. *)

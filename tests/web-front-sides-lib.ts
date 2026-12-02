@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+// The two sides of the lifecycle differentials (tests/web-front-lifecycle-*.test.ts): server.py, or the test server
+// with every native group (ocaml/web/lifecycle/test/front_all_web.exe) with no server.py behind it, each with its own
+// home, configuration directory and real native PTY host.
+import assert from 'node:assert/strict';
+import {spawn, type ChildProcess} from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import {nativePtyhost} from './helpers/native-ptyhost.ts';
+import {REPO, runServer, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {nativeProbe} from './native-probe.ts';
+import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
+import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
+
+export const HISTORY = process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe');
+const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
+export const HOST = 'mesh.test';
+
+export type Normal = {status: number; headers: [string, string][]; body: string};
+export const normalise = (response: Parsed): Normal => ({
+  status: response.status,
+  headers: response.headers.filter(([name]) => !VOLATILE.has(name)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  body: response.body.toString('utf8'),
+});
+
+export type Snapshot = {live: {name: string}[]; lost: {name: string}[]};
+
+/** One side: its home, its PTY host, its web server (server.py or the front). */
+export class Side {
+  readonly label: string;
+  readonly where: Scratch;
+  token = '';
+  host: ChildProcess | null = null;
+  server: {stop: () => Promise<void>} | null = null;
+  output: () => string = () => '';
+  constructor(label: string, where: Scratch) { this.label = label; this.where = where; }
+
+  get socket(): string { return path.join(this.where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'); }
+
+  /** extra: more environment for the PTY host (its sessions' shells inherit it through clean_env). */
+  async startHost(extra: Record<string, string> = {}): Promise<void> {
+    fs.rmSync(this.socket, {force: true});
+    const [command, ...args] = nativePtyhost();
+    this.host = spawn(command!, args, {cwd: this.where.home, stdio: 'ignore',
+      env: {PATH: this.where.env.PATH, HOME: this.where.home, XDG_RUNTIME_DIR: this.where.env.XDG_RUNTIME_DIR,
+        LANG: 'C', SHELL: '/bin/sh', ...extra}});
+    await waitFor(`${this.label}: the PTY host answering`, 10000, async () => {
+      if (!fs.existsSync(this.socket)) return false;
+      try { await hostRequest(this.socket, {op: 'list'}); return true; } catch { return false; }
+    });
+  }
+
+  async stopHost(): Promise<void> {
+    const host = this.host;
+    if (!host || host.exitCode !== null || host.signalCode !== null) return;
+    const gone = new Promise(resolve => host.once('close', resolve));
+    host.kill('SIGKILL');
+    await gone;
+  }
+
+  async newSessions(names: string[]): Promise<void> {
+    for (const name of names) {
+      const reply = await hostRequest(this.socket, {op: 'new', name, cwd: this.where.home, command: null,
+        env: {MESH_SESSION: name}, meta: {agent: null, known_agent: null, nonce: `n-${name}`}}) as Record<string, unknown>;
+      assert.equal(reply.ok, true, JSON.stringify(reply));
+    }
+  }
+
+  /** The PTY host's sessions: name to creation time. */
+  async listed(): Promise<Map<string, number>> {
+    const listed = await hostRequest(this.socket, {op: 'list'}) as {name: string; created: number}[];
+    return new Map(listed.map(item => [item.name, item.created]));
+  }
+
+  snapshot(): Snapshot {
+    return JSON.parse(fs.readFileSync(path.join(this.where.confDir, 'sessions-snapshot.json'), 'utf8')) as Snapshot;
+  }
+
+  async startServer(): Promise<void> {
+    if (this.label === 'python') {
+      const started = await runServer(this.where);
+      assert.equal(started.result.listened, true, started.result.output);
+      const child = started.child;
+      this.output = started.output;
+      this.server = {stop: () => stopServer(child)};
+      this.token = fs.readFileSync(path.join(this.where.confDir, 'token'), 'utf8').trim();
+      return;
+    }
+    let output = '';
+    const child = spawn(nativeProbe('MESH_FRONT_ALL_WEB'), [path.join(REPO, 'static')], {env: this.where.env, stdio: ['ignore', 'pipe', 'pipe']});
+    child.stdout!.on('data', chunk => { output += chunk; });
+    child.stderr!.on('data', chunk => { output += chunk; });
+    this.output = () => output;
+    const stop = async (): Promise<void> => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const closed = new Promise(resolve => child.on('close', resolve));
+      child.kill('SIGTERM');
+      await closed;
+    };
+    this.server = {stop};
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      if (child.exitCode !== null) break;
+      if (output.includes('mesh-web on') && await accepts(this.where.port)) return;
+      await sleep(25);
+    }
+    await stop();
+    throw new Error(`front_all_web did not listen:\n${output}`);
+  }
+
+  async stopServer(): Promise<void> { await this.server?.stop(); this.server = null; }
+
+  async send(raw: Buffer): Promise<Normal> {
+    const {data} = await exchange(this.where.port, raw, {quiet: 8000});
+    return normalise(parseResponse(data, raw.subarray(0, 5).toString('latin1') === 'HEAD '));
+  }
+}
+
+export function http(method: string, target: string, token: string, body?: string | Buffer): Buffer {
+  const payload = body === undefined ? Buffer.alloc(0) : Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
+  const head = `${method} ${target} HTTP/1.1\r\nHost: ${HOST}\r\nAuthorization: Bearer ${token}\r\n` +
+    `Content-Type: application/json\r\nContent-Length: ${payload.length}\r\nConnection: close\r\n\r\n`;
+  return Buffer.concat([Buffer.from(head, 'latin1'), payload]);
+}
+
