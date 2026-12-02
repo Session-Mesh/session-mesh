@@ -78,9 +78,11 @@ function relaunchCases(): Case[] {
   // replacement by a new session
   const standby = {name: 'w-claude-2', created: 150.25, pid: 5000, meta: {nonce: 'n-standby'}};
   const old = {name: 'w-claude', created: 100.5, pid: 4242};
-  const replace = (name: string, args: object, stubs: Record<string, unknown[]>, host: unknown[], extra: object = {}) =>
-    bases.push({name, fn: 'replace_with_new_session', args: {source: source({pty_capabilities: []}), cwd: '/w',
+  const replaceCase = (name: string, args: object, stubs: Record<string, unknown[]>, host: unknown[], extra: object = {}): Case =>
+    ({name, fn: 'replace_with_new_session', args: {source: source({pty_capabilities: []}), cwd: '/w',
       command: 'claude --resume s1', agent: 'claude', known_agent: 'claude', account: null, ...args}, host, stubs, ...extra});
+  const replace = (name: string, args: object, stubs: Record<string, unknown[]>, host: unknown[], extra: object = {}) =>
+    bases.push(replaceCase(name, args, stubs, host, extra));
   const rprep = {...clone(prep), new_nonce: [{ok: 'n-standby'}], new_session: [{ok: 'w-claude-2'}]};
   const happy = [listed(old, standby), listed(old, standby), ok(), listed(old, standby), listed(standby), listed(standby), ok()];
   replace('replace/plain', {}, clone(rprep), clone(happy));
@@ -123,7 +125,17 @@ function relaunchCases(): Case[] {
   }
   bases.push({name: 'binding/no-input', fn: 'settings_process_binding', args: {source: source({last_input: null}),
     agent: {pid: 77, foreground: true}}, host: [proc()], stubs: {}});
-  return bases.flatMap((b) => mutations(b, r, b.fn === 'settings_process_binding' ? 0 : 14));
+  const failedAcquire = (name: string, fail: string): Case => ({name, fn: 'fenced',
+    inner: {stop: true, then: {ok: 'w-claude'}}, args: {source: source(), known_agent: 'claude', request_id: 'req-1'},
+    host: [bound, {fail}], stubs: {new_fence_id: [{ok: 'f'.repeat(64)}], save_fence: [{ok: null}],
+      forget_fence: [{ok: null}]}});
+  return [
+    ...bases.flatMap((b) => mutations(b, r, b.fn === 'settings_process_binding' ? 0 : 14)),
+    replaceCase('replace/standby-creation-refused', {}, {...clone(rprep),
+      new_session: [{raise: {http: 503, text: 'spawn failed'}}]}, []),
+    failedAcquire('fence/acquire-not-sent', 'not_sent'),
+    failedAcquire('fence/acquire-reply-lost', 'unreachable'),
+  ];
 }
 
 // ------------------------------------------------------------------- new session, kill, organize
