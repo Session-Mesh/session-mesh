@@ -30,6 +30,12 @@ let claude_line cwd =
     cwd
   ^ "\n"
 
+let codex_line sid cwd =
+  Printf.sprintf
+    {|{"type":"session_meta","timestamp":"2026-10-01T10:00:00Z","payload":{"id":%S,"cwd":%S,"source":"cli"}}|}
+    sid cwd
+  ^ "\n"
+
 type fixture = {
   home : string;
   work : string;  (** the folder the conversation ran in *)
@@ -52,8 +58,9 @@ end) : History_resume.LAUNCH = struct
     !(f.launch) s
 
   let resume_command ~agent ~sid =
+    let verb = if agent = A.Codex then "resume" else "--resume" in
     Ok
-      (A.to_string agent ^ " --resume " ^ Front_history.Sid.to_string sid)
+      (String.concat " " [ A.to_string agent; verb; Front_history.Sid.to_string sid ])
 
   let pi_transcript ~sid:_ ~root:_ = None
 
@@ -64,11 +71,30 @@ end
 
 let lock = { History_resume.locked = (fun f -> f ()) }
 
-let valid_context root1 root2 =
-  Yojson.Safe.from_string
-    (Printf.sprintf
-       {|{"backend":"claude","id":"work","label":"Work","roots":{"config":%S,"history":%S},"env":{"CLAUDE_CONFIG_DIR":%S},"unset":["ANTHROPIC_API_KEY","ANTHROPIC_AUTH_TOKEN","ANTHROPIC_BASE_URL","ANTHROPIC_FOUNDRY_API_KEY","AWS_BEARER_TOKEN_BEDROCK","AZURE_OPENAI_API_KEY","CLAUDE_CODE_OAUTH_REFRESH_TOKEN","CLAUDE_CODE_OAUTH_TOKEN","CLAUDE_CODE_USE_BEDROCK","CLAUDE_CODE_USE_FOUNDRY","CLAUDE_CODE_USE_VERTEX","GEMINI_API_KEY","GOOGLE_API_KEY","GOOGLE_GENERATIVE_AI_API_KEY","OPENAI_API_KEY","OPENAI_BASE_URL","OPENROUTER_API_KEY"],"registry_revision":"b3878f6382d0bd1b9af0bc4f6d96d811c35862116db85b9a06152227f4349d5b","context_revision":"3c67fc65aead5f4f845230ec217bee8c1f97239f79bbcd06cdd8f2f4d79fb490"}|}
-       root1 root2 root1)
+let context_revision = String.make 64 'c'
+
+let valid_context ~backend root =
+  let variable, extra_role =
+    match backend with
+    | "claude" -> ("CLAUDE_CONFIG_DIR", "history")
+    | "codex" -> ("CODEX_HOME", "state")
+    | _ -> Alcotest.failf "unexpected profile backend: %s" backend
+  in
+  let unset =
+    G5_env.provider_overrides @ G5_env.account_overrides variable
+    |> List.sort_uniq String.compare
+  in
+  `Assoc
+    [
+      ("backend", `String backend);
+      ("id", `String "work");
+      ("label", `String "Work");
+      ("roots", `Assoc [ ("config", `String root); (extra_role, `String (root ^ "-extra")) ]);
+      ("env", `Assoc [ (variable, `String root) ]);
+      ("unset", `List (List.map (fun name -> `String name) unset));
+      ("registry_revision", `String (String.make 64 'b'));
+      ("context_revision", `String context_revision);
+    ]
 
 let with_fixture ?(native = false) k =
   Eio_main.run @@ fun env ->
@@ -138,8 +164,8 @@ let with_fixture ?(native = false) k =
                        ~refresh:(fun () -> ())
                        ~state:(fun () ->
                          { G5_aliases.accounts = []; launch_profiles = None }))
-                  ~fetch:(fun ~backend:_ ~account:_ ~expected_revision:_ ->
-                    G5_aliases.Answered (valid_context account_root (account_root ^ "-h")))
+                  ~fetch:(fun ~backend ~account:_ ~expected_revision:_ ->
+                    G5_aliases.Answered (valid_context ~backend account_root))
                   ~account ~agent);
             home;
             is_dir = Sys.file_exists;
@@ -205,7 +231,7 @@ let refusals () =
 
 let start_and_guards () =
   with_fixture @@ fun f resume _ ->
-  let first = resume (body ()) in
+  let first = resume (body ~account:`Null ()) in
   Alcotest.(check string) "the new session" "work-claude-1" (name_of first);
   (match !(f.started) with
   | [ s ] ->
@@ -328,23 +354,38 @@ let accounts () =
   Alcotest.check answer "pi without profiles"
     (409, G5_env.pi_unavailable)
     (status (resume (body ~agent:"pi" ~account:(`String "work") ())));
-  Alcotest.(check int) "nothing started" 0 (List.length !(f.started));
-  with_fixture ~native:true @@ fun f resume root ->
-  Alcotest.check answer "not in the account's folder"
-    (409, "The conversation is not in this account's folder; resume refused")
-    (status (resume (body ~account:(`String "work") ())));
-  write
-    (Filename.concat root ("projects/-y/" ^ sid ^ ".jsonl"))
-    (claude_line f.work);
-  Alcotest.(check string) "the account's transcript starts it" "work-claude-1"
-    (name_of (resume (body ~account:(`String "work") ())));
-  (match !(f.started) with
-  | [ s ] ->
-      Alcotest.(check (option string)) "account" (Some "work") s.account;
-      Alcotest.(check (option string)) "revision"
-        (Some "3c67fc65aead5f4f845230ec217bee8c1f97239f79bbcd06cdd8f2f4d79fb490")
-        s.account_revision
-  | l -> Alcotest.failf "%d launches" (List.length l))
+  Alcotest.(check int) "nothing started" 0 (List.length !(f.started))
+
+let account_transcripts () =
+  let profile_sid = "11111111-2222-4333-8444-555555555555" in
+  List.iter
+    (fun (agent, verb, transcript, file) ->
+      with_fixture ~native:true @@ fun f resume root ->
+      let request = body ~agent ~id:profile_sid ~account:(`String "work") () in
+      Alcotest.check answer (agent ^ " is absent from the profile")
+        (409, "The conversation is not in this account's folder; resume refused")
+        (status (resume request));
+      Alcotest.(check int) "nothing started" 0 (List.length !(f.started));
+      let cwd = Filename.concat f.home "profile-project" in
+      Sys.mkdir cwd 0o755;
+      write (Filename.concat root file) (transcript cwd);
+      Alcotest.(check string) "the new session" ("profile-project-" ^ agent ^ "-1")
+        (name_of (resume request));
+      match !(f.started) with
+      | [ s ] ->
+          Alcotest.(check string) "cwd from the profile transcript" cwd s.cwd;
+          Alcotest.(check (option string)) "account" (Some "work") s.account;
+          Alcotest.(check (option string)) "context revision"
+            (Some context_revision) s.account_revision;
+          Alcotest.(check (option string)) "known agent" (Some agent) s.known_agent;
+          Alcotest.(check (option string)) "resume command"
+            (Some (String.concat " " [ agent; verb; profile_sid ])) s.command
+      | l -> Alcotest.failf "%d launches" (List.length l))
+    [
+      ("claude", "--resume", claude_line, "projects/-y/" ^ profile_sid ^ ".jsonl");
+      ( "codex", "resume", codex_line profile_sid,
+        "sessions/2026/10/01/rollout-2026-10-01T10-00-00-" ^ profile_sid ^ ".jsonl" );
+    ]
 
 let grace () =
   let check raw expected message =
@@ -381,6 +422,8 @@ let () =
           Alcotest.test_case "a cancelled launch" `Quick cancelled_launch;
           Alcotest.test_case "folder gone" `Quick folder_gone;
           Alcotest.test_case "accounts" `Quick accounts;
+          Alcotest.test_case "profile-only transcripts can be resumed" `Quick
+            account_transcripts;
           Alcotest.test_case "grace" `Quick grace;
         ] );
     ]
