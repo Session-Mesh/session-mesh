@@ -87,13 +87,15 @@ let fsync_dir dir =
   let fd = Unix.openfile dir [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
   Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> Unix.fsync fd)
 
-(* the scratch runtime is the server's own folder: a link inside is removed, never followed *)
+(* the scratch runtime is the server's own folder: a link inside is removed, never followed; a folder the helper
+   left closed is opened to its owner first, as TemporaryDirectory's cleanup does *)
 let rec remove_tree path =
-  match (Unix.lstat path).st_kind with
-  | Unix.S_DIR ->
+  match Unix.lstat path with
+  | { st_kind = Unix.S_DIR; st_perm; _ } ->
+      if st_perm land 0o700 <> 0o700 then Unix.chmod path (st_perm lor 0o700);
       Array.iter (fun name -> remove_tree (Filename.concat path name)) (Sys.readdir path);
       Unix.rmdir path
-  | Unix.S_REG | Unix.S_LNK | Unix.S_CHR | Unix.S_BLK | Unix.S_FIFO | Unix.S_SOCK -> Unix.unlink path
+  | { st_kind = Unix.S_REG | Unix.S_LNK | Unix.S_CHR | Unix.S_BLK | Unix.S_FIFO | Unix.S_SOCK; _ } -> Unix.unlink path
   | exception Unix.Unix_error (Unix.ENOENT, _, _) -> ()
 
 let log line =
@@ -240,7 +242,7 @@ let read_line fd ~seconds =
       Eio_unix.sleep seconds;
       None)
 
-let resume_listener ~operation ~conversation ~verify_peer body =
+let resume_listener ?(read_seconds = 1.5) ?(report_seconds = 15.) ~operation ~conversation ~verify_peer body =
   let directory = Filename.temp_dir ~perms:0o700 "mesh-oc-" "" in
   let address = Filename.concat directory "resume.sock" in
   let socket = Unix.socket ~cloexec:true Unix.PF_UNIX Unix.SOCK_STREAM 0 in
@@ -261,7 +263,7 @@ let resume_listener ~operation ~conversation ~verify_peer body =
     try
     let pid, uid = peer_credentials fd in
     if uid = euid && pid > 0 then
-      match read_line fd ~seconds:1.5 with
+      match read_line fd ~seconds:read_seconds with
       | Some wire when Account_context.resume_report_matches ~operation ~conversation wire -> (
           match Eio_unix.run_in_systhread ~label:"opencode-resume" (fun () -> process_environment (`Int pid) ~selected:[]) with
           | None -> ()
@@ -272,6 +274,9 @@ let resume_listener ~operation ~conversation ~verify_peer body =
                     && (match verify_peer identity with Ok verified -> verified | Error _ -> false)
                     && not (Eio.Promise.is_resolved report)
                   then (
+                    (* a check that ended after the switch gave up (its checkpoint written under protection) is not
+                       acknowledged: asyncio.shield raises the cancellation once the shielded write ended *)
+                    Eio.Fiber.check ();
                     (try ignore (Unix.write_substring fd "ok\n" 0 3) with Unix.Unix_error _ -> ());
                     Eio.Promise.resolve resolve identity)))
       | Some _ | None -> ()
@@ -306,5 +311,5 @@ let resume_listener ~operation ~conversation ~verify_peer body =
           ignore (Eio.Promise.await report);
           Ok ())
         (fun () ->
-          Eio_unix.sleep 15.;
+          Eio_unix.sleep report_seconds;
           Error (G7b_error.Crash "TimeoutError"))

@@ -344,7 +344,8 @@ end) : G7b_relaunch.ENV with type context = json = struct
     | () -> Ok ()
     | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (Os_error (Printexc.to_string e))
 
-  let resume_listener = Session_opencode_effects.resume_listener
+  let resume_listener ~operation ~conversation ~verify_peer body =
+    Session_opencode_effects.resume_listener ~operation ~conversation ~verify_peer body
 end
 
 let replace_session t host ?phase ?switch ?settings_guard ?settings_binding ~old_name ~old_created ~base ~cwd ~command
