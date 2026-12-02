@@ -336,6 +336,61 @@ let terminal_budget () =
   in
   List.iteri (fun i id -> if i < 6 || i > 254 then status w (Printf.sprintf "budget status %d" i) id) ids
 
+let terminal_result_is_retained_when_fence_storage_is_inaccessible () =
+  let check_case ~error block =
+    let dir = scratch () in
+    Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+    let conf_dir = Lifecycle_stores.conf_dir dir in
+    let now = ref 10. in
+    let retain_terminal = Front_session_actions.retain_terminal conf_dir in
+    let store =
+      match Db.open_store ~clock:(fun () -> !now) ~retain_terminal (Db.file conf_dir) with
+      | Ok store -> store
+      | Error (Db.Refused msg | Db.Unusable msg) -> Alcotest.fail msg
+    in
+    Fun.protect ~finally:(fun () -> Db.close store) @@ fun () ->
+    let row =
+      match
+        Db.create store ~source:(source "source" 1. "codex")
+          (`Assoc [ ("action", `String "restart") ])
+          ~enabled_agent:(String.equal "codex") ~resumable:(String.equal "codex") ()
+      with
+      | Ok row -> row
+      | Error msg -> Alcotest.fail msg
+    in
+    let id = match G7b_py.item row "id" with `String id -> id | _ -> Alcotest.fail "created request ID" in
+    let claim = Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab 'a') ~claim_nonce:None)) in
+    let terminal =
+      Option.get
+        (Db.decide store id ~approve:false ~claim_nonce:claim.claim_nonce
+           ~approved_options:None ~options_revision:`Null)
+    in
+    Alcotest.check json "the rejection is terminal" (`String "rejected") (G7b_py.item terminal "state");
+    Alcotest.check (Alcotest.option json) "terminal rejection is stored" (Some terminal) (Db.status store id);
+    Alcotest.(check bool) "missing fence evidence is unprotected" false (retain_terminal id);
+    let storage = Filename.concat dir "switch-fences" in
+    block storage (fun () ->
+        (match Unix.lstat (Filename.concat storage "probe.json") with
+        | exception Unix.Unix_error (actual, _, _) ->
+            Alcotest.(check string) "fence storage lookup error"
+              (Unix.error_message error) (Unix.error_message actual)
+        | _ -> Alcotest.fail "fence lookup should fail");
+        now := !now +. 16. *. 60.;
+        Alcotest.check (Alcotest.option json) "pruning retains the result"
+          (Some terminal) (Db.status store id));
+    Alcotest.check (Alcotest.option json) "pruning can resume after the storage is repaired"
+      None (Db.status store id)
+  in
+  check_case ~error:Unix.ENOTDIR (fun path f ->
+      Out_channel.with_open_bin path (fun oc -> output_string oc "unexpected file\n");
+      Fun.protect ~finally:(fun () -> Unix.unlink path) f);
+  if Unix.geteuid () <> 0 then
+    check_case ~error:Unix.EACCES (fun path f ->
+        Unix.mkdir path 0o000;
+        Fun.protect
+          ~finally:(fun () -> Unix.chmod path 0o700)
+          f)
+
 (* ---- opening ---- *)
 
 let open_at path = Db.open_store ~retain_terminal:(fun _ -> false) path
@@ -701,6 +756,8 @@ let () =
         [
           Alcotest.test_case "against the state machine" `Quick against_the_machine;
           Alcotest.test_case "terminal budget" `Quick terminal_budget;
+          Alcotest.test_case "terminal result survives an inaccessible fence store" `Quick
+            terminal_result_is_retained_when_fence_storage_is_inaccessible;
           Alcotest.test_case "custody and reopening" `Quick custody;
         ] );
       ("tasks", [ Alcotest.test_case "run once, on doubles" `Quick tasks ]);
