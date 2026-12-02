@@ -316,7 +316,9 @@ module Make (L : LAUNCH) = struct
                  ~command ~agent_field:(Some name) ~known:name)
         in
         (try L.restore_label ~name:started ~agent ~sid
-         with e when e <> Out_of_memory ->
+         with (Failure _ | Sys_error _ | Unix.Unix_error _ | Invalid_argument _) as e ->
+           (* a cancellation is not caught: the claim is released and the
+              conversation remembered by the handler of the whole resume *)
            c.log
              (Printf.sprintf "history resume: label of %s not restored: %s"
                 started (Printexc.to_string e)));

@@ -47,9 +47,9 @@ let kind = function
       "claude"
 
 let roots t =
-  let state = declared t in
   if not (t.native ()) then []
   else
+    let state = declared t in
     List.concat_map
       (fun (a : G5_aliases.Alias.t) ->
         List.filter_map
