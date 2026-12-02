@@ -522,12 +522,15 @@ let update_identities_required t change =
                     t.log "respawn: identity registry dropped and replaced"
                 | R.Registry_update.Read { dropped = false; _ } | R.Registry_update.Missing -> ());
                 Ok after
-            | exception (Unix.Unix_error _ as e) ->
+            | exception (Eio.Cancel.Cancelled _ as c) -> raise c
+            | exception e ->
                 t.log ("respawn: identity registry not written: " ^ error_text e);
                 Error (error_text e)))
   with
   | result -> result
-  | exception (Unix.Unix_error _ as e) -> Error (error_text e)
+  | exception (Eio.Cancel.Cancelled _ as c) -> raise c
+  (* any failure, not only an OSError: the claim is not durable, so the launch is refused (409) *)
+  | exception e -> Error (error_text e)
 
 let incarnations live = List.filter_map I.incarnation_of_json live
 
