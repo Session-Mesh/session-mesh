@@ -105,10 +105,31 @@ test('the front starts sessions as server.py does (POST /api/new), on a real PTY
       fakeAgent(bin, 'copilot', '1.0.0');
       fakeAgent(bin, 'gemini', '0.9.0');
       fs.mkdirSync(path.join(side.where.home, 'work', 'proj'), {recursive: true});
+      fs.writeFileSync(path.join(side.where.home, 'work', 'a-file'), '');
+      // the workspace roots: the home only (a folder outside it is refused, 403)
+      const settings = path.join(side.where.scratch, 'launch-settings.json');
+      fs.writeFileSync(settings, JSON.stringify({v: 1, workspace_roots: [side.where.home],
+        enabled_agents: ['claude', 'codex', 'codex-yolo', 'opencode', 'agy', 'copilot', 'gemini', 'pi', 'vibe']}));
+      side.where.env.MESH_LAUNCH_SETTINGS = settings;
+      // one alias, "work", with a Claude folder, from a fake mesh-platform (accounts list and prepare)
+      const folder = path.join(side.where.home, 'accounts', 'work-claude');
+      const alias = JSON.stringify({id: 'work', label: 'Work', claude_config_dir: folder});
+      const platform = path.join(side.where.scratch, 'mesh-platform');
+      fs.writeFileSync(platform, `#!/bin/sh
+case "$2" in
+list) echo '{"accounts": [${alias}]}';;
+prepare) [ "$4" = work ] && echo '{"account": ${alias}}' && exit 0; echo '{"error": "unknown alias"}'; exit 2;;
+*) echo '{"error": "unsupported"}'; exit 2;;
+esac
+`, {mode: 0o755});
+      side.where.env.MESH_MESH_PLATFORM_CMD = platform;
+      fs.mkdirSync(side.where.confDir, {recursive: true, mode: 0o700});
+      fs.writeFileSync(path.join(side.where.confDir, 'accounts.json'), '{}', {mode: 0o600});
+      // a credential the login shell exports: an alias launch must unset it
+      fs.writeFileSync(path.join(side.where.home, '.profile'), 'export ANTHROPIC_API_KEY=ambient-key\n');
       await side.startHost();
     }
     await python.startServer();
-    fs.mkdirSync(front.where.confDir, {recursive: true, mode: 0o700});
     fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
     await front.startServer();
@@ -120,7 +141,22 @@ test('the front starts sessions as server.py does (POST /api/new), on a real PTY
     await post('not json', '{"cwd":');
     await post('array', '[]');
     await post('folder not found', side => JSON.stringify({cwd: cwd(side, 'nowhere')}));
-    await post('the root folder (the default roots allow it)', JSON.stringify({cwd: '/', name: 'root'}));
+    await post('outside the workspace roots', JSON.stringify({cwd: '/', name: 'root'}));
+    await post('cwd with NUL', side => JSON.stringify({cwd: cwd(side) + '\u0000x'}));
+    await post('cwd a file', side => JSON.stringify({cwd: cwd(side, 'work/a-file')}));
+    await post('name of 300 characters', side => JSON.stringify({cwd: cwd(side), name: 'n'.repeat(300)}));
+    await post('name ../x', side => JSON.stringify({cwd: cwd(side), name: '../x'}));
+    await post('shell with account', side => JSON.stringify({cwd: cwd(side), account: 'work'}));
+    await post('custom command with account', side => JSON.stringify({cwd: cwd(side), preset: 'custom', command: 'true', account: 'work'}));
+    for (const [preset, options] of [['claude', '--session-id x'], ['claude', '--resume'], ['claude', '--permission-mode=bypassPermissions'],
+      ['codex', '--dangerously-bypass-hook-trust'], ['codex', '-c approval_policy=never'], ['codex', 'resume'],
+      ['gemini', '-y'], ['copilot', '--allow-all']])
+      await post(`refused option: ${preset} ${options}`, side => JSON.stringify({cwd: cwd(side), preset, options}));
+    const managed = {backend: 'codex', id: 'm1', context_revision: 'a'.repeat(64)};
+    await post('managed profile with options', side => JSON.stringify({cwd: cwd(side), preset: 'codex', managed_profile: managed, options: '--x'}));
+    await post('managed profile with account', side => JSON.stringify({cwd: cwd(side), preset: 'codex', managed_profile: managed, account: 'work'}));
+    await post('unknown codex alias', side => JSON.stringify({cwd: cwd(side), preset: 'codex', account: 'nobody'}));
+    await post('numeric account', side => JSON.stringify({cwd: cwd(side), preset: 'claude', account: 7}));
     await post('unknown preset', side => JSON.stringify({cwd: cwd(side), preset: 'nope'}));
     await post('invalid name', side => JSON.stringify({cwd: cwd(side), name: 'a b'}));
     await post('options not a string', side => JSON.stringify({cwd: cwd(side), preset: 'claude', options: 3}));
@@ -149,11 +185,16 @@ test('the front starts sessions as server.py does (POST /api/new), on a real PTY
     await post('copilot', side => JSON.stringify({cwd: cwd(side), preset: 'copilot', name: 'p1'}));
     await post('gemini in the home', side => JSON.stringify({cwd: side.where.home, preset: 'gemini', name: 'g2'}));
     await post('tilde folder', () => JSON.stringify({cwd: '~/work', name: 'tilde'}));
+    await post('options null', side => JSON.stringify({cwd: cwd(side), preset: 'claude', name: 'c3', options: null}));
+    await post('blank options on the shell', side => JSON.stringify({cwd: cwd(side), name: 'sh3', options: '   '}));
+    await post('claude under the alias', side => JSON.stringify({cwd: cwd(side), preset: 'claude', name: 'a1', account: 'work'}));
     await both('from the browser', side => cookieHttp('POST', '/api/new', side.token, JSON.stringify({cwd: cwd(side, 'work'), name: 'b1'})));
 
     const expectedStatus: Record<string, number> = {
-      'the root folder (the default roots allow it)': 200, 'managed profile not a reference': 409, 'managed profile for claude': 409,
-      'GET': 405, 'no credential': 401, 'over 1 MiB': 413,
+      'managed profile not a reference': 409, 'managed profile for claude': 409,
+      'GET': 405, 'no credential': 401, 'over 1 MiB': 413, 'outside the workspace roots': 403,
+      'managed profile with options': 409, 'managed profile with account': 409,
+      'options null': 200, 'blank options on the shell': 200, 'claude under the alias': 200,
       'shell, named': 200, 'shell, same name again': 200, 'shell, default name': 200, 'custom command': 200,
       'claude': 200, 'claude with options': 200, 'codex': 200, 'gemini': 200, 'copilot': 200, 'tilde folder': 200,
       'from the browser': 200,
@@ -172,17 +213,22 @@ test('the front starts sessions as server.py does (POST /api/new), on a real PTY
     // what each agent was started with: its words and the Mesh part of its environment
     const started = async (side: Side) => {
       const out: Record<string, unknown> = {};
-      for (const name of ['c1', 'c2', 'x1', 'g1', 'p1']) {
+      for (const name of ['c1', 'c2', 'c3', 'a1', 'x1', 'g1', 'p1']) {
         const argv = path.join(side.where.home, `agent-argv-${name}`), env = path.join(side.where.home, `agent-env-${name}`);
         await waitFor(`${side.label}: ${name} started`, 15000, async () => fs.existsSync(env) && fs.statSync(env).size > 0);
         out[name] = placeholders(side, {
           argv: fs.readFileSync(argv, 'utf8').split('\n'),
-          env: fs.readFileSync(env, 'utf8').split('\n').filter(line => /^(MESH_|CODEX_|CLAUDE_|GEMINI_|OPENCODE_|COPILOT_)/.test(line)).sort(),
+          env: fs.readFileSync(env, 'utf8').split('\n').filter(line => /^(MESH_|CODEX_|CLAUDE_|GEMINI_|OPENCODE_|COPILOT_|ANTHROPIC_)/.test(line)).sort(),
         });
       }
       return out;
     };
     const startedFront = await started(front);
+    // the alias launch: the alias's folder, no ambient credential; a default launch keeps the ambient one
+    const envOf = (name: string) => (startedFront[name] as {env: string[]}).env;
+    assert.ok(envOf('a1').includes('CLAUDE_CONFIG_DIR=<HOME>/accounts/work-claude'), JSON.stringify(envOf('a1')));
+    assert.ok(!envOf('a1').some(line => line.startsWith('ANTHROPIC_API_KEY=')), JSON.stringify(envOf('a1')));
+    assert.ok(envOf('c1').includes('ANTHROPIC_API_KEY=ambient-key'), 'the ambient credential reaches a default launch');
     if (process.env.NEW_DEBUG) console.log(JSON.stringify(startedFront, null, 1));
     assert.deepEqual(startedFront, await started(python), 'the agents\' words and environment');
     // the identity registry: the conversation each Claude launch claimed
@@ -196,7 +242,7 @@ test('the front starts sessions as server.py does (POST /api/new), on a real PTY
       });
     };
     assert.deepEqual(claims(front), claims(python), 'the identity claims');
-    assert.equal((claims(front) as unknown[]).length, 2, 'c1 and c2 claimed');
+    assert.equal((claims(front) as unknown[]).length, 4, 'c1, c2, c3 and a1 claimed');
     // the recent folders: only the browser's start records one
     const recent = (side: Side) => placeholders(side,
       (JSON.parse(fs.readFileSync(path.join(side.where.confDir, 'settings.json'), 'utf8')) as {recent_folders?: unknown}).recent_folders);
