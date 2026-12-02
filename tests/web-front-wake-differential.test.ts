@@ -26,6 +26,7 @@ import {Readable} from 'node:stream';
 import test from 'node:test';
 import {freePort, removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
+import {waitFor} from './ptyhost-wire-lib.ts';
 import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
 
 const FRONT_WAKE_WEB = nativeProbe('MESH_FRONT_WAKE_WEB');
@@ -626,6 +627,48 @@ test('native Pi and MCP mail stay usable while a wake awaits confirmation', {tim
     assert.deepEqual(await ok(call('pi1', ackRoute, {notification_id: notice.notification_id})), {ok: true});
   } finally {
     streamSignal.abort();
+    await front?.stop();
+    host?.server.close();
+    removeScratch(where.scratch);
+  }
+});
+
+test('native mail reports internal mailbox failures as 500', {timeout: 20_000}, async () => {
+  const where = await scratchHome('front-wake-failure-', {MESH_TEST_MAIL_THROW: '1'});
+  const token = 'w'.repeat(40);
+  let host: Host | undefined;
+  let front: Awaited<ReturnType<typeof startWakeFront>> | undefined;
+  const status = async (step: Step): Promise<number> => {
+    const request = requestOf(step, token, Buffer.from(step.body ?? ''));
+    return parseResponse((await exchange(where.port, request, {first: 3000})).data).status;
+  };
+  try {
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(where.confDir, 'token'), `${token}\n`, {mode: 0o600});
+    fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    host = await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'));
+    front = await startWakeFront(where.env, where.port);
+
+    const mail = '/api/agent-mail';
+    const id = '0'.repeat(32);
+    const post = (name: string, auth: string, route: string, body: unknown): Step =>
+      ({name, auth, path: mail + route, body: JSON.stringify(body)});
+    const cases = [
+      post('read', 'agent2', '/@self/read', {message_id: id}),
+      post('reply', 'agent2', '/@self/reply', {message_id: id, kind: 'message', text: 'reply'}),
+      post('ack', 'agent2', '/@self/ack', {message_ids: [id]}),
+      post('send', 'agent1', '/@self/send', {target: 'agent2', target_created: CREATED.agent2, kind: 'message', text: 'send'}),
+      post('decide', 'cookie', `/consent/${id}/decision`, {decision: 'yes'}),
+      post('revoke', 'cookie', '/consent/revoke', {policy_id: id}),
+    ];
+    assert.equal(await status(post('invalid fields', 'agent1', '/@self/send', {})), 400);
+    const report = /simulated internal mail invariant failure/g;
+    for (const [index, step] of cases.entries()) {
+      assert.equal(await status(step), 500, step.name);
+      await waitFor(`logged the simulated ${step.name} failure`, 1000,
+        () => (front!.output().match(report)?.length ?? 0) === index + 1);
+    }
+  } finally {
     await front?.stop();
     host?.server.close();
     removeScratch(where.scratch);
