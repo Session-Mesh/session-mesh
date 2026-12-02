@@ -197,7 +197,8 @@ describe('mesh-event against the Python script', () => {
         await same({args: ['claude'], input, env: {MESH_PORT: value, MESH_EVENT_DEBUG: debug}}, `port ${JSON.stringify(value)} debug ${debug}`);
       }
     }
-    await same({args: ['claude'], input, env: {MESH_PORT: '1'}}, 'nothing listens');
+    const unavailable = await same({args: ['claude'], input, env: {MESH_PORT: '1'}}, 'nothing listens');
+    assert.deepEqual(unavailable.result, {status: 0, stdout: '', stderr: ''});
     await same({args: ['claude'], input, env: {MESH_PORT: '1', MESH_EVENT_DEBUG: '1'}}, 'nothing listens, debug');
     await same({args: ['gemini'], input: '{', env: {MESH_EVENT_DEBUG: '1'}}, 'debug, no event');
     await same({args: ['gemini'], input: '{"hook_event_name":["x"]}', env: {MESH_EVENT_DEBUG: '1'}}, 'debug, unhashable list');

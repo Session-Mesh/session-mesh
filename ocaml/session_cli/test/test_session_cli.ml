@@ -218,6 +218,43 @@ let test_current_session () =
     "pid 1 ends the walk" None
     (find [ (1, "init") ] 50)
 
+let test_ancestry_with_non_utf8_command () =
+  if Mesh_platform.platform = Linux then
+    let dir = Filename.temp_dir "mesh-session-ancestry-" "" in
+    let command = "sleep-\xff" in
+    let executable = Filename.concat dir command in
+    Fun.protect
+      ~finally:(fun () ->
+        (try Unix.unlink executable
+         with Unix.Unix_error (Unix.ENOENT, _, _) -> ());
+        Unix.rmdir dir)
+      (fun () ->
+        Unix.symlink "/bin/sleep" executable;
+        let child =
+          Unix.create_process executable [| executable; "30" |] Unix.stdin
+            Unix.stdout Unix.stderr
+        in
+        Fun.protect
+          ~finally:(fun () ->
+            (try Unix.kill child Sys.sigkill
+             with Unix.Unix_error (Unix.ESRCH, _, _) -> ());
+            ignore (Unix.waitpid [] child))
+          (fun () ->
+            let parent pid =
+              match Mesh_platform.process pid with
+              | Ok row ->
+                  check_string "the kernel reports the non-UTF-8 command"
+                    command row.comm;
+                  Some row.ppid
+              | Error error ->
+                  Alcotest.fail (Mesh_platform.error_to_string error)
+            in
+            Alcotest.(check (option string))
+              "ancestry crosses the child" (Some "alpha")
+              (Current_session.find
+                 ~shells:[ (Unix.getpid (), "alpha") ]
+                 ~parent ~pid:child ~named:None)))
+
 (* ---- mesh-rename ---- *)
 
 let parsed args =
@@ -607,6 +644,9 @@ let test_event_flow () =
   let w = new_event_world () in
   Event_cli.run (event_env ~token:None w) [ "claude" ];
   check_int "no token, no read" 0 w.stdin_reads;
+  check_int "no token, no post" 0 (List.length w.posted);
+  Alcotest.(check (list string)) "no token, no output" [] w.printed;
+  Alcotest.(check (list string)) "no token, no error" [] w.stderr_lines;
   let w = new_event_world () in
   Event_cli.run (event_env ~token:None ~stdin:"{}" w) [ "agy"; "Stop" ];
   Alcotest.(check (list string))
@@ -636,29 +676,126 @@ let test_event_flow () =
     [ "claude" ];
   Alcotest.(check (list string)) "silent" [] w.stderr_lines
 
+let test_event_budget () =
+  let run after_decode =
+    let w = new_event_world () in
+    let time = ref 100. in
+    let env =
+      event_env ~stdin:{|{"hook_event_name":"Stop","background_tasks":[]}|} w
+    in
+    let read_stdin ~max =
+      time := after_decode;
+      env.read_stdin ~max
+    in
+    Event_cli.run
+      { env with monotonic = (fun () -> !time); read_stdin }
+      [ "claude" ];
+    w.posted
+  in
+  (match run 101.25 with
+  | [ (timeout, _, _) ] ->
+      Alcotest.(check (float 1e-9))
+        "time left after reading the hook" 0.65 timeout
+  | _ -> Alcotest.fail "expected one post within the deadline");
+  check_int "nothing sent once the deadline is exhausted" 0
+    (List.length (run 102.))
+
+let test_event_main_agent () =
+  let at = 1. in
+  let claude hook extra =
+    E.claude (Some (`Assoc (("hook_event_name", `String hook) :: extra))) ~at
+  in
+  let bash = [ ("tool_name", `String "Bash") ] in
+  let question = [ ("tool_name", `String "AskUserQuestion") ] in
+  List.iter
+    (fun (label, hook, fields, expected) ->
+      Alcotest.(check (option string))
+        label expected
+        (Option.map (fun e -> E.kind_to_wire e.E.kind) (claude hook fields)))
+    [
+      ("prompt", "UserPromptSubmit", [], Some "working");
+      ("before Bash", "PreToolUse", bash, Some "working");
+      ("before question", "PreToolUse", question, None);
+      ("permission", "PermissionRequest", bash, Some "waiting_permission");
+      ("question", "PermissionRequest", question, Some "waiting_question");
+      ("after question", "PostToolUse", question, Some "working");
+      ("stop", "Stop", [ ("background_tasks", `List []) ], Some "done");
+      ( "stop with a background task",
+        "Stop",
+        [ ("background_tasks", `List [ `Assoc [] ]) ],
+        None );
+      ("stop failure", "StopFailure", [], Some "error");
+      ("subagent", "PreToolUse", ("agent_id", `String "subagent") :: bash, None);
+    ];
+  let detail label expected = function
+    | Some event ->
+        Alcotest.(check (list (pair string string)))
+          label expected
+          (E.Detail.fields event.E.detail)
+    | None -> Alcotest.fail (label ^ ": no event")
+  in
+  detail "Claude only includes hook facts"
+    [
+      ("source", "claude");
+      ("hook", "PreToolUse");
+      ("tool", "Bash");
+      ("tool_use_id", "toolu_PLACEHOLDER");
+    ]
+    (claude "PreToolUse"
+       (bash
+       @ [
+           ("tool_use_id", `String "toolu_PLACEHOLDER");
+           ( "tool_input",
+             `Assoc
+               [
+                 ("command", `String "touch other.txt");
+                 ("description", `String "DESCRIPTION");
+               ] );
+         ]));
+  let codex =
+    E.codex
+      (Some
+         (`Assoc
+            [
+              ("type", `String "agent-turn-complete");
+              ("thread-id", `String "THREAD-ID");
+              ("input-messages", `List [ `String "PROMPT" ]);
+              ("last-assistant-message", `String "REPLY");
+            ]))
+      ~at
+  in
+  Alcotest.(check (option string))
+    "Codex turn completed" (Some "done")
+    (Option.map (fun e -> E.kind_to_wire e.E.kind) codex);
+  detail "Codex only includes hook facts"
+    [
+      ("source", "codex");
+      ("hook", "agent-turn-complete");
+      ("thread_id", "THREAD-ID");
+    ]
+    codex
+
 let test_event_detail () =
   let long = String.concat "" (List.init 300 (fun _ -> "\xf0\x9f\x98\x80")) in
-  let fields =
-    E.Detail.fields
-      (E.Detail.make
-         [
-           ("source", "claude");
-           ("hook", "PreToolUse");
-           ("tool", long);
-           ("tool_use_id", long);
-         ])
+  let detail =
+    match
+      E.claude
+        (Some
+           (`Assoc
+              [
+                ("hook_event_name", `String "PreToolUse");
+                ("tool_name", `String long);
+                ("tool_use_id", `String long);
+              ]))
+        ~at:1.
+    with
+    | Some event -> event.detail
+    | None -> Alcotest.fail "no event for the long tool fields"
   in
+  let fields = E.Detail.fields detail in
   Alcotest.(check bool)
     "within the limit" true
-    (E.Detail.encoded_size
-       (E.Detail.make
-          [
-            ("source", "claude");
-            ("hook", "PreToolUse");
-            ("tool", long);
-            ("tool_use_id", long);
-          ])
-    <= E.Detail.limit);
+    (E.Detail.encoded_size detail <= 2048);
   Alcotest.(check bool)
     "the longest, then the larger key, is trimmed" true
     (let len k = String.length (List.assoc k fields) in
@@ -702,6 +839,8 @@ let () =
           Alcotest.test_case "frames" `Quick test_frames;
           Alcotest.test_case "session token" `Quick test_credentials;
           Alcotest.test_case "ancestry" `Quick test_current_session;
+          Alcotest.test_case "ancestry with a non-UTF-8 command" `Quick
+            test_ancestry_with_non_utf8_command;
           Alcotest.test_case "flow" `Quick test_attach_flow;
           Alcotest.test_case "new session" `Quick test_attach_new;
         ] );
@@ -714,6 +853,8 @@ let () =
       ( "mesh-event",
         [
           Alcotest.test_case "flow" `Quick test_event_flow;
+          Alcotest.test_case "main agent events" `Quick test_event_main_agent;
+          Alcotest.test_case "total budget" `Quick test_event_budget;
           Alcotest.test_case "detail" `Quick test_event_detail;
           Alcotest.test_case "decoding" `Quick test_event_decode;
         ] );
