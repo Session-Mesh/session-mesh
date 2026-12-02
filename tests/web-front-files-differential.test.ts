@@ -319,6 +319,43 @@ async function prepare(prefix: string): Promise<Where> {
   return where;
 }
 
+test('native upload stores all 5 MiB privately with umask 000 and repairs the upload directory', {timeout: 30_000}, async () => {
+  const where = await scratchHome('front-upload-native-');
+  const uploads = path.join(where.env.MESH_CACHE_DIR!, 'uploads');
+  const token = crypto.randomBytes(32).toString('hex');
+  const mode = (file: string): number => fs.statSync(file).mode & 0o7777;
+  let mesh: Front | undefined;
+  try {
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(where.confDir, 'token'), `${token}\n`, {mode: 0o600});
+    fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    mesh = await startFront(where.env, where.port, undefined, ['/bin/sh', '-c', 'umask 000; exec "$@"', 'sh']);
+
+    const upload = async (name: string, body: Buffer | string): Promise<string> => {
+      const request = requestOf({name, path: `/api/upload?name=${encodeURIComponent(name)}`, body}, token);
+      const response = parseResponse((await exchange(where.port, request, {quiet: 3000})).data);
+      assert.equal(response.status, 200, response.body.toString());
+      const {path: stored}: {path: string} = JSON.parse(response.body.toString());
+      assert.equal(path.basename(stored), name);
+      assert.equal(path.dirname(path.dirname(stored)), uploads);
+      return stored;
+    };
+
+    const bytes = Buffer.alloc(5 * 1024 * 1024, 0x79);
+    const stored = await upload('big.bin', bytes);
+    assert.ok(fs.readFileSync(stored).equals(bytes), 'the stored file contains every upload byte');
+    assert.deepEqual([mode(uploads), mode(path.dirname(stored)), mode(stored)], [0o700, 0o700, 0o600]);
+
+    fs.chmodSync(uploads, 0o755);
+    const second = await upload('second.txt', 'again');
+    assert.equal(mode(uploads), 0o700);
+    assert.equal(fs.readFileSync(second, 'utf8'), 'again');
+  } finally {
+    await mesh?.stop();
+    removeScratch(where.scratch);
+  }
+});
+
 test('mesh-web answers POST /api/upload and /api/external-open as server.py does', {timeout: 600_000}, async () => {
   // same-length prefixes: the scratch paths have the same length, so do the bodies naming them
   const direct = await prepare('front-files-py-');
