@@ -43,3 +43,12 @@ val on_listing : Front_main.on_listing
 (** {!listing_routes} on a {!Front_lifecycle.t} built from the server's
     configuration, for [Front_main.run ~native_on_listing] (with
     [native_listing] only). *)
+
+val on_listing_launch : Front_main.on_listing
+(** {!on_listing} and [POST /api/new] (owner) on the launch owner
+    ({!Launch_owner}): the server's PTY host, the producer's identity registry,
+    the configuration owner's launch settings, options and recent folders, the
+    alias cache and the profile helper's queue of [owners]. Opt-in: only the
+    test server with every group binds it; it refuses to start without
+    [native_config] or when the installation's launch catalogue cannot be
+    built. *)

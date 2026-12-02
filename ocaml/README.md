@@ -722,14 +722,29 @@ group moves when `server.py` stops serving it. The test server `web/lifecycle/te
 probe `MESH_FRONT_LIFECYCLE_WEB`, through `Front_main.run ~extra_native`) binds them, and
 `tests/web-front-lifecycle-differential.test.ts` compares it with `server.py`, each with its own real native PTY host
 and configuration directory. The kill and the discard are bound by the test server with every native group
-(`front_all_web.exe`, `MESH_FRONT_ALL_WEB`), compared with `server.py` by `tests/web-front-lifecycle-ends.test.ts`. The
-other routes of the group stay forwarded:
+(`front_all_web.exe`, `MESH_FRONT_ALL_WEB`), compared with `server.py` by `tests/web-front-lifecycle-ends.test.ts`.
+
+`POST /api/new` runs on the launch owner (`web/lifecycle/launch_owner.ml`): `G7b_new.Make` and
+`G7b_session.Make` on the front's effects. The launch settings, stored options and recent folders are the
+configuration owner's (`Front_config`, `Config_routes.record_recent_folder`), read at each launch; the aliases are
+the view's cache (`View_accounts`) with `mesh-platform accounts` run as `_accounts_program`
+(`web/lifecycle/launch_accounts.ml`); a managed Codex profile goes through the profile helper's queue
+(`G5_accounts_front`); the conversation claim is written on the listing producer's identity registry
+(`Listing_files.claim_launch`, `required=True`); the agent helpers are `launch_helpers/` and `launch_effects/`; the
+token is `Master_token.session_token_issue`. `Front_main.run ~native_on_listing` passes these owners
+(`Front_main.owners`), one instance each. Only the test server with every native group binds it
+(`Lifecycle_routes.on_listing_launch`, which needs `native_config`), compared with `server.py` by
+`tests/web-front-launch-new.test.ts` with fake agent programs, the agents' words and environment, the identity claims,
+the recent folders and the session token checked against `sessiontoken.py` both ways. Not ported, and refused
+rather than guessed: `_selected_pi_transcript` (a Pi `--session` path with a profile is refused) and
+`discover.opencode_session_exists` (an OpenCode conversation named by the command reads as unknown).
+
+The other routes of the group stay forwarded:
 
 | Route | Why it stays forwarded |
 |---|---|
 | `POST /api/adopt` | Blocked: `sessions()` (the listing producer) and an owner of the restart-when-idle state (`G7b_adopt.state` is the library; `PENDING`, `idle_watcher`). |
-| `POST /api/restore` | Waits for the launch: `new_session` (`G7b_session.ENV`, as `POST /api/new`) and the resume line. Also not instantiated yet: the identity registry (`Mesh_identity.read`/`update` with `respawn`'s migration), the mail transfer (`Mesh_agent_mail`), the board transfer. |
-| `POST /api/new` | Not attempted (size). Libraries to instantiate: `Launch_settings` (roots, presets, stored options, recent folders), the Claude wake launch line (`Mesh_claude_wake.launch_command`), the account environment and profile context (`G5_aliases`, with a runner of `mesh-platform accounts`), the identity registry and the launch claim (`Mesh_identity`, `Respawn_snapshot.claim_change`). Not found under `ocaml/`: `_pi_runtime`, `_opencode_command`, `_gemini_command`, `_copilot_command`, `_prepare_vibe`, `_mesh_reach_env`. |
+| `POST /api/restore` | The launch is ported (`Launch_owner.new_session`); still to instantiate: the resume line and `_verified_restore_context`. Also not instantiated yet: the identity registry (`Mesh_identity.read`/`update` with `respawn`'s migration), the mail transfer (`Mesh_agent_mail`), the board transfer. |
 | `POST /api/restore/rebind` | Not attempted (size): `G5_aliases.profile_launch_context` with the `mesh-platform accounts` runner, the identity-registry read, the transcript search. |
 | `/api/session-actions/*` (8) | See "Session-action routes on the front": two bound, six waiting for the listing, the launch and relaunch effects or the accounts cache. |
 

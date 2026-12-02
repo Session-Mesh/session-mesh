@@ -428,3 +428,71 @@ let parse_launch_options ~enabled ~kind (value : json option) =
             else Ok tokens)
   | Some (`Bool _ | `Int _ | `Intlit _ | `Float _ | `List _ | `Assoc _) ->
       bad "Options must be a string"
+
+(* ------------------------------------------------------------------ board entry *)
+
+(* agentmcp._starts_board_executable *)
+let starts_board_executable name command args =
+  let executable = name ^ "-mcp" in
+  match command with
+  | Some (`String c) when String.length c > 0 && c.[0] = '/' -> Filename.basename c = executable && args = `List []
+  | Some (`String "opam") -> (
+      match args with
+      | `List [ first; `String switch; third; fourth ] ->
+          let prefix = "--switch=" in
+          first = `String "exec"
+          && String.starts_with ~prefix switch
+          && (let d = String.sub switch (String.length prefix) (String.length switch - String.length prefix) in
+              String.length d > 0 && d.[0] = '/')
+          && third = `String "--" && fourth = `String executable
+      | _ -> false)
+  | _ -> false
+
+(* agentmcp._is_board_server(name, server) for Claude (codex=False) *)
+let claude_board_server name server =
+  List.mem name [ "mesh-board"; "mesh-work" ]
+  ||
+  match server with
+  | `Assoc fields ->
+      (* a repeated key keeps its last value, as json.loads *)
+      let get k = List.fold_left (fun acc (k', v) -> if k = k' then Some v else acc) None fields in
+      String.length name > String.length "-board"
+      && String.ends_with ~suffix:"-board" name
+      && starts_board_executable name (get "command") (Option.value (get "args") ~default:(`List []))
+      && List.for_all (fun (k, _) -> k = "command" || k = "args") fields
+  | _ -> false
+
+(* whether _claude_without_board(value) differs from value: a JSON object whose mcpServers object
+   names a board server *)
+let value_has_board value =
+  match Yojson.Safe.from_string value with
+  | exception Yojson.Json_error _ -> false
+  | `Assoc fields -> (
+      let last k = List.fold_left (fun acc (k', v) -> if k = k' then Some v else acc) None fields in
+      match last "mcpServers" with
+      | Some (`Assoc servers) ->
+          let names = List.sort_uniq compare (List.map fst servers) in
+          List.exists
+            (fun name ->
+              let server = List.fold_left (fun acc (k, v) -> if k = name then Some v else acc) None servers in
+              claude_board_server name (Option.value server ~default:`Null))
+            names
+      | _ -> false)
+  | _ -> false
+
+let claude_board_entry argv =
+  let rec scan = function
+    | [] -> false
+    | "--mcp-config" :: rest ->
+        let rec values acc = function
+          | v :: rest when not (String.starts_with ~prefix:"-" v) -> values (v :: acc) rest
+          | rest -> (acc, rest)
+        in
+        let vs, rest = values [] rest in
+        List.exists value_has_board vs || scan rest
+    | arg :: rest when String.starts_with ~prefix:"--mcp-config=" arg ->
+        let p = String.length "--mcp-config=" in
+        value_has_board (String.sub arg p (String.length arg - p)) || scan rest
+    | _ :: rest -> scan rest
+  in
+  scan argv

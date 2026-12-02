@@ -127,3 +127,12 @@ val parse_launch_options :
 (** [server.parse_launch_options(kind, value)] as [api_new] calls it, with
     [enabled] the keys of [AGENT_PRESETS] (the enabled presets). [None] is an
     absent field. Lengths count code points. *)
+
+(** {1 Claude board entry} *)
+
+val claude_board_entry : string list -> bool
+(** [agentmcp.strip_board("claude", argv) != argv]: some [--mcp-config]
+    value (after the flag, up to the next word starting with [-], or after
+    [--mcp-config=]) is a JSON object whose [mcpServers] object names a board
+    server ([_is_board_server] for Claude). With [agentmcp.board_available()]
+    it is [claudewake._has_board_entry]. *)
