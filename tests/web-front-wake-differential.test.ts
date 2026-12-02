@@ -532,6 +532,7 @@ test('native Pi and MCP mail stay usable while a wake awaits confirmation', {tim
   const base = `http://127.0.0.1:${where.port}/api/agent-mail`;
   const sessionAuth = (name: string) => `MeshSession ${sessionToken(token, name, NONCES[name]!)}`;
   const streamSignal = new AbortController();
+  const wakeStreams: {input: Readable; reader: ReturnType<typeof createInterface>}[] = [];
   let host: Host | undefined;
   let front: Awaited<ReturnType<typeof startWakeFront>> | undefined;
 
@@ -597,14 +598,21 @@ test('native Pi and MCP mail stay usable while a wake awaits confirmation', {tim
     assert.equal('text' in sourceInbox.messages[0], false);
 
     const wakeRoute = '/@self/pi-wakes';
+    const openWake = async (name: string) => {
+      const stream = await call(name, wakeRoute, undefined, 9000);
+      assert.equal(stream.status, 200, `${name} opens a wake stream`);
+      assert.ok(stream.body);
+      const input = Readable.fromWeb(stream.body);
+      const reader = createInterface({input});
+      wakeStreams.push({input, reader});
+      const lines = reader[Symbol.asyncIterator]();
+      assert.deepEqual(JSON.parse((await lines.next()).value), {ready: true});
+      assert.equal((await call(name, wakeRoute)).status, 409, `${name} already has an active stream`);
+      return lines;
+    };
     assert.equal((await call('none', wakeRoute)).status, 401);
     assert.equal((await call('agent1', wakeRoute)).status, 403);
-    const stream = await call('pi1', wakeRoute, undefined, 9000);
-    assert.equal(stream.status, 200);
-    assert.ok(stream.body);
-    const lines = createInterface({input: Readable.fromWeb(stream.body)})[Symbol.asyncIterator]();
-    assert.deepEqual(JSON.parse((await lines.next()).value), {ready: true});
-    assert.equal((await call('pi1', wakeRoute)).status, 409);
+    const lines = await openWake('pi1');
 
     const outgoing = {target: 'pi1', target_created: CREATED.pi1, kind: 'task', text: 'first'};
     const sent = await ok(call('agent1', '/@self/send', outgoing));
@@ -623,9 +631,14 @@ test('native Pi and MCP mail stay usable while a wake awaits confirmation', {tim
     assert.deepEqual(inbox.messages.map((row: {id: string}) => row.id).sort(), [sent.receipt.id, second.receipt.id].sort());
     const ackRoute = '/@self/pi-wake-ack';
     assert.equal((await call('agent1', ackRoute, {notification_id: notice.notification_id})).status, 403);
+    await openWake('pi2');
     assert.equal((await call('pi2', ackRoute, {notification_id: notice.notification_id})).status, 409);
     assert.deepEqual(await ok(call('pi1', ackRoute, {notification_id: notice.notification_id})), {ok: true});
   } finally {
+    for (const {input, reader} of wakeStreams) {
+      reader.close();
+      input.destroy();
+    }
     streamSignal.abort();
     await front?.stop();
     host?.server.close();
