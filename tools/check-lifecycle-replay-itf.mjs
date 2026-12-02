@@ -7,7 +7,8 @@
 //   - the model typechecks and its scenario tests pass;
 //   - the scenario regenerated with the fixed seed equals the checked-in trace (Quint's volatile
 //     metadata aside), and the trace records the SHA-256 of the exact model it comes from;
-//   - the invariants hold on a bounded random simulation of the request-level steps;
+//   - the invariants hold on a bounded random simulation of the full model (every step, crash and lost
+//     reply) and of the request-level steps;
 //   - the deliberate name-only kill is reported by killExact (the invariant is not vacuous).
 // `--write` regenerates the checked-in trace instead of comparing it.
 import assert from "node:assert/strict";
@@ -107,6 +108,15 @@ try {
       "--max-steps", "20", "--max-samples", "300", "--seed", seed,
     ],
     "Quint invariants on the request-level steps",
+    quintHome,
+  );
+  runQuint(
+    [
+      "run", model, "--backend", quintBackend, "--main", "lifecycle",
+      "--init", "init", "--step", "step", "--invariant", "safety",
+      "--max-steps", "30", "--max-samples", "300", "--seed", seed,
+    ],
+    "Quint invariants on the full model",
     quintHome,
   );
   runQuint(

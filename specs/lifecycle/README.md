@@ -185,6 +185,8 @@ Results on one laptop core with Quint 0.32.0 and its bundled Apalache:
 | `quint run`, `killExact`, `stepKillByName`; `mailFollows`, `stepMailByName` | seed 1 | violation | under 1 s; 65 s |
 | `quint run`, `wKillRefused`, `wBoardCarried`, `wMailCarried`, `wDiscard` | 2 000 runs of 30 steps, seed 7 | reached | under 1 s each |
 
+The `quint verify` rows were measured before the boards, the labels, the kill by incarnation and
+invariants I7 to I11 were added, and have not been run again since.
 The rows above the `stepRestartResume` ones were measured before the registry binding was added.
 With `holderSurvivesRestart` true the binding always equals the incarnation, so those runs explore
 the same behaviours. The scenario tests and the seed-1 simulations of the full model, the switch
@@ -377,7 +379,8 @@ must run within that time.
 
 The check regenerates the scenario with the fixed seed, compares it with
 `traces/replay-scenario.itf.json` (whose `#meta` records the model's SHA-256), runs 300 random
-runs of 20 request-level steps against `safety`, and requires `stepKillByName`, a kill by name
+runs of 20 request-level steps and 300 random runs of 30 steps of the full model (`step`, with
+its crashes, lost replies and interleavings) against `safety`, and requires `stepKillByName`, a kill by name
 alone, to break `killExact`. `node tools/check-lifecycle-replay-itf.mjs --write` regenerates the
 trace after a change of the model. The other deliberate defect, `stepMailByName` (a page restore
 that carries every wake of the name), breaks `mailFollows`, but random simulation needs about a
