@@ -78,8 +78,10 @@ val listed_requests : t -> json list -> json list
     with a preset, [options], the stored tokens [shlex.join]ed, [""] when the
     options file cannot be read, and [options_revision]), from the alias cache
     and the launch options the decision reads. Never the claim nonces, the
-    switch binding nor a settings change's conversation. From a fibre: it
-    calls the configuration owner. *)
+    switch binding nor a settings change's conversation. A switch whose
+    source is not an object with an [agent] raises (server.py's [KeyError]):
+    the caller keeps the listing's last value. From a fibre: it calls the
+    configuration owner. *)
 
 (** {1 Pieces, for the tests} *)
 

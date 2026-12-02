@@ -100,7 +100,7 @@ module type ENV = sig
   val claim_json : claim -> json
   val decide_claimed : string -> claim -> (json option, string) result G7b_error.r
   val new_token : unit -> string
-  val options_revision : unit -> string
+  val launch_options : unit -> string * (string -> string list G7b_error.r)
   val schedule : string -> unit
   val run_scheduled : string -> json G7b_error.r
   val task_running : string -> bool
@@ -272,13 +272,13 @@ module Make (E : ENV) = struct
             if approve && is_create && not (List.mem "options_revision" keys) then
               Error (bad_request "Launch options revision required")
             else
-              let revision = E.options_revision () in
+              let revision, stored_options = E.launch_options () in
               if approve && is_create && not (G7b_py.eq (G7b_py.item body "options_revision") (`String revision)) then
                 Ok (`Stale revision)
               else
                 let* options =
                   if approve && is_create then
-                    Result.map Option.some (E.stored_options (str_of (G7b_py.item (Option.get current) "preset")))
+                    Result.map Option.some (stored_options (str_of (G7b_py.item (Option.get current) "preset")))
                   else Ok None
                 in
                 let* decided =

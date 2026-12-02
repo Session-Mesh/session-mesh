@@ -75,7 +75,7 @@ module Env = struct
     decide id ~approve:true ~claim_nonce:nonce ~approved_options:None ~options_revision:`Null
 
   let new_token = Relaunch_vectors.Env.new_fence_id
-  let options_revision () = match field !case "options_revision" with `String s -> s | _ -> ""
+  let launch_options () = ((match field !case "options_revision" with `String s -> s | _ -> ""), stored_options)
 
   let schedule id =
     record [ `String "schedule"; `String id ];

@@ -74,5 +74,8 @@ val stored_options : deps -> string -> string list G7b_error.r
 (** [stored_options(kind)]: the owner's stored options of a preset ([[]] for
     another kind); 409 when the options file cannot be read. *)
 
+val stored_of_options : Front_config.options -> string -> string list G7b_error.r
+(** {!stored_options} on one reading of the options. *)
+
 val uuid4 : unit -> string
 (** [str(uuid.uuid4())]. *)

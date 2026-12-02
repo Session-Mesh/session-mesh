@@ -294,8 +294,7 @@ let create deps =
 let new_session t ?extra start = t.new_session ?extra start
 let deps t = t.deps
 
-let stored_options d kind =
-  let options = Front_config.call d.config_hub Front_config.Options in
+let stored_of_options (options : Front_config.options) kind =
   match options.error with
   | Some e ->
       Error
@@ -306,6 +305,8 @@ let stored_options d kind =
       match Launch_agent.Preset.of_string kind with
       | Some p -> Ok (Option.value (List.assoc_opt p options.stored) ~default:[])
       | None -> Ok [])
+
+let stored_options d kind = stored_of_options (Front_config.call d.config_hub Front_config.Options) kind
 
 let api_new t ~record_folder ~body =
   let d = t.deps in

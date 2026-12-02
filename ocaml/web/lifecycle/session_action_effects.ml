@@ -383,7 +383,16 @@ let with_account_labels t item =
   | `String "switch_account" ->
       let a = View_accounts.accounts t.view in
       let state = { G5_aliases.accounts = a.Front_config.declared; launch_profiles = a.launch_profiles } in
-      let backend = match field "agent" (field "source" item) with `String b -> Some b | _ -> None in
+      (* item["source"]["agent"]: a stored row without it fails the whole read (the listing keeps its last value) *)
+      let backend =
+        match field "source" item with
+        | `Assoc l -> (
+            match List.assoc_opt "agent" l with
+            | Some (`String b) -> Some b
+            | Some _ -> None (* account_label with no backend label: the alias's label *)
+            | None -> crash "KeyError: 'agent'")
+        | _ -> crash "TypeError: the request's source is not an object"
+      in
       let label = function
         | `String "default" -> `String "Default account"
         | `String account -> `String (G5_aliases.label state ~account ~backend)
@@ -395,24 +404,18 @@ let with_account_labels t item =
 (* _with_launch_options: a pending create with a preset carries the option tokens its launch will add and the
    revision of the file they came from, both from one reading of the options (AGENT_OPTIONS_LOCK); a file that
    cannot be read gives no tokens *)
+let revision_of (o : Front_config.options) = match o.revision with Some r -> Launch_settings.revision_hex r | None -> ""
+
 let with_launch_options t item =
   match (field "action" item, field "preset" item) with
   | `String "create", preset when G7b_py.truthy preset ->
       let o = Front_config.call t.deps.Launch_owner.config_hub Front_config.Options in
-      let revision = match o.revision with Some r -> Launch_settings.revision_hex r | None -> "" in
-      let tokens =
-        match (o.error, preset) with
-        | Some _, _ -> []
-        | None, `String p -> (
-            match Launch_agent.Preset.of_string p with
-            | Some p -> Option.value (List.assoc_opt p o.stored) ~default:[]
-            | None -> [])
-        | None, _ -> []
-      in
+      (* stored_options(preset): AGENT_OPTIONS.get(kind, ()), so an unknown preset has none; its 409 gives "" *)
+      let tokens = match Launch_owner.stored_of_options o (str preset) with Ok tokens -> tokens | Error _ -> [] in
       append
         [
           ("options", `String (if tokens = [] then "" else Launch_shlex.join tokens));
-          ("options_revision", `String revision);
+          ("options_revision", `String (revision_of o));
         ]
         item
   | _ -> item
@@ -473,10 +476,10 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
 
     let profiles_list () = Ok (G5_accounts_front.operator_profiles d.managed)
 
-    let options_revision () =
-      match (Front_config.call d.config_hub Front_config.Options).revision with
-      | Some r -> Launch_settings.revision_hex r
-      | None -> ""
+    (* one reading: the revision the owner approved names the tokens stored *)
+    let launch_options () =
+      let o = Front_config.call d.config_hub Front_config.Options in
+      (revision_of o, Launch_owner.stored_of_options o)
 
     let declared_accounts () =
       ignore (View_accounts.refresh t.view);
