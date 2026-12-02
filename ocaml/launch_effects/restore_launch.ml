@@ -260,6 +260,40 @@ let unavailable_pi_profile_offer entry =
 let default_root ~environ kind =
   match Account_context.default_context kind environ with Ok c -> Some c.root | Error _ -> None
 
+(* _default_root_listable: the default account's folder can be entered, and its data folder and every
+   folder the transcript pattern goes through can be listed (os.scandir, hidden entries included); any
+   error, or a default account that cannot be identified, proves nothing *)
+exception Unlistable
+
+let default_root_listable ~environ ~kind =
+  let enter folder =
+    match Unix.stat (Filename.concat folder Filename.current_dir_name) with
+    | _ -> ()
+    | exception Unix.Unix_error _ -> raise Unlistable
+  in
+  (* DirEntry.is_dir: the link followed, an error is false *)
+  let dir_entry p =
+    match Unix.stat p with
+    | { Unix.st_kind = Unix.S_DIR; _ } -> true
+    | { Unix.st_kind = Unix.S_REG | S_CHR | S_BLK | S_LNK | S_FIFO | S_SOCK; _ } -> false
+    | exception Unix.Unix_error _ -> false
+  in
+  let rec walk folder depth =
+    enter folder;
+    let names = match Sys.readdir folder with names -> Array.to_list names | exception Sys_error _ -> raise Unlistable in
+    let children = if depth > 0 then List.filter dir_entry (List.map (Filename.concat folder) names) else [] in
+    List.iter (fun c -> walk c (depth - 1)) children
+  in
+  match (default_root ~environ kind, layout kind "") with
+  | Some root, Some l -> (
+      match
+        enter root;
+        walk (Mesh_pycompat.join root l.data) l.levels
+      with
+      | () -> true
+      | exception Unlistable -> false)
+  | None, _ | _, None -> false
+
 (* _restore_identity after respawn.restore_identity: the conversation looked for on disk *)
 let restore_identity_on_disk ~environ ~home ~account_folder (entry, reason) =
   match entry_agent entry with
