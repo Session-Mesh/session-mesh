@@ -180,7 +180,32 @@ let launch_deps (o : Front_main.owners) ~env ~config lifecycle =
     log = (fun line -> print_endline line; flush stdout);
   }
 
+let launch_owner o ~env ~config lifecycle = Launch_owner.create (launch_deps o ~env ~config lifecycle)
+
 let on_listing_launch (o : Front_main.owners) ~sw:_ ~env ~config =
   let lifecycle = lifecycle_of ~env ~config in
   listing_routes lifecycle { Lifecycle_ends.hub = o.hub; describe = o.describe }
-  @ launch_routes (Launch_owner.create (launch_deps o ~env ~config lifecycle))
+  @ launch_routes (launch_owner o ~env ~config lifecycle)
+
+(* POST /api/restore on the restore owner, beside the kill, the discard and POST /api/new: one launch owner *)
+let api_restore owner (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
+  with_body ctx (fun body -> Restore_owner.restore owner ~body)
+
+let restore_discard owner (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
+  with_body ctx (fun body -> Restore_owner.discard owner ~body)
+
+let on_listing_restore (o : Front_main.owners) ~sw:_ ~env ~config =
+  let lifecycle = lifecycle_of ~env ~config in
+  let listing = { Lifecycle_ends.hub = o.hub; describe = o.describe } in
+  let launch = launch_owner o ~env ~config lifecycle in
+  let owner =
+    Restore_owner.create ~lifecycle ~listing ~launch ~files:o.files ~sessions:o.sessions ~mail:o.mail
+      ~view:o.view_accounts ()
+  in
+  Route_handler.
+    [
+      Native (Route_registry.post_api_kill_name, kill lifecycle listing);
+      Native (Route_registry.post_api_restore_discard, restore_discard owner);
+      Native (Route_registry.post_api_restore, api_restore owner);
+    ]
+  @ launch_routes launch

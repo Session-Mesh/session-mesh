@@ -1,0 +1,58 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(** [POST /api/restore] (server.py [api_restore], [restore_one], [restore_exact]):
+    {!G7b_restore.Make} on the front's effects:
+
+    - the listing producer the hub runs ([sessions()]: one more round on a fresh
+      host read, which records the snapshot), its identity registry
+      ([respawn.restore_identity]);
+    - the recovery snapshot of {!Front_lifecycle} (offers, ranks, the restore
+      intent) and the organisation ([organize.view], [organize.apply]);
+    - the launch owner ({!Launch_owner}: [new_session], the alias cache and the
+      profile helper) and the restore effects of {!Restore_launch} (the identity
+      looked for on disk, the bound context, the resume command);
+    - the board store ([board.revisions], [board.transfer]), the process's
+      mailbox ([agentmail.transfer_incarnation]), the hub's board hints and
+      opens;
+    - the process's restore and organisation locks ({!App_locks}).
+
+    {b Trust boundary.} A restore starts a process through the PTY host with a
+    session token issued for its name and nonce, resumes a conversation chosen
+    by the identity registry and the snapshot, and binds it to account folders:
+    the checks are {!G7b_restore}'s and {!Restore_launch}'s, never two agents on
+    one conversation, a bound offer resumed only from its exact root.
+
+    {b Deviation.} [resuming_conversations] (the History resume's [HIST_RESUMING])
+    is a closure, [[]] by default: the History resume owner is not bound here,
+    and its table and {!G7b_restore.State}'s recent conversations are two
+    tables until they are one owner. *)
+
+type t
+
+val create :
+  ?resuming_conversations:(unit -> string list) ->
+  lifecycle:Front_lifecycle.t ->
+  listing:Lifecycle_ends.listing ->
+  launch:Launch_owner.t ->
+  files:Listing_files.t ->
+  sessions:(unit -> Front_state.listing) ->
+  mail:Mesh_agent_mail.t ->
+  view:View_accounts.t ->
+  unit ->
+  t
+(** One per server: it holds the in-process state of the restores
+    ([app["recent_conversations"]], [HELD_OFFERS]). Nothing read or written. *)
+
+val restore : t -> body:string -> G7b_body.reply G7b_error.r
+(** [api_restore]: the page path ([{names}]) or the guarded one
+    ([{names: [N], expected: {...}}]). [body]: at most {!G7b_body.body_max} + 1
+    bytes. *)
+
+val discard : t -> body:string -> G7b_body.reply G7b_error.r
+(** [api_restore_discard] on the same effects ({!Lifecycle_ends.discard} runs
+    it without the launch owner). *)

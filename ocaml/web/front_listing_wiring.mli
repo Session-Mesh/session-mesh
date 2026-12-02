@@ -31,10 +31,12 @@ val start :
   * Route_handler.native list
   * (prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list)
   * Listing_files.t
+  * (unit -> Front_state.listing)
 (** Create the hub with the front's effects (the host's list read by
     {!Listing_host}, with its identity), start it with the producer, and return
     it with its routes and the producer's [_describe_with_hooks]
     ({!Listing_producer.describe_with_hooks}), and the producer's files
-    (its identity registry, for the launch claims). 
+    (its identity registry, for the launch claims), and [sessions()]: one more
+    round of the same producer on a fresh host read (it may raise). 
     [wake_trigger] is [agent_wakes.trigger()] ({!Mail_wake.trigger} when the front owns the wakes, a
     no-op otherwise). *)

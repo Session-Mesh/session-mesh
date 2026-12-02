@@ -50,6 +50,10 @@ val organisation :
 val provisional : t -> ((string * json) * json) list
 (** [respawn.provisional]. *)
 
+val identities : t -> Mesh_identity.registry
+(** [respawn.identities()]: the registry on disk, or what a first run migrates
+    from the snapshot when there is no file. Nothing written. *)
+
 val restorable : t -> json list
 (** [respawn.restorable]: the offers as the snapshot holds them, nothing
     written. *)

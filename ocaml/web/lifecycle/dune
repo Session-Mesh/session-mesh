@@ -17,6 +17,10 @@
   mesh_launch
   mesh_launch_helpers
   mesh_launch_effects
+  mesh_agent_mail
+  mesh_lifecycle
+  mtime
+  mtime.clock.os
   mesh_claude_wake
   mesh_front_listing
   mesh_terminal_ws
