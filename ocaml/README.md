@@ -774,11 +774,17 @@ absent (macOS) a zombie is not seen, the process counts as gone when `kill(pid, 
 its conversation as a restore resolves them (`Listing_files.identities`, the registry first), the launch owner's
 profile helper (`Launch_accounts.profile_launch_context`), the transcript under the context's config root
 (`Restore_launch.conversation_found_in_root`), and the rebind written through `Lifecycle_stores.Respawn.rebind_offer`
-under `Process_locks.respawn`, the lock the producer's snapshot writes take. Once `mesh-web` binds it, this route no
-longer writes the recovery snapshot from `server.py`; the session-action routes still forwarded do
-(`respawn.forget_live` in `_switch_session` and `_execute_session_action`) until they move too. It is bound with the restore
-(`Lifecycle_routes.restore_routes`): through `on_listing_restore` and through `Adopt_routes.on_listing` and
-`Adopt_routes.with_launch` (the GET stays in `Lifecycle_routes.routes`), compared with `server.py` by `tests/web-front-restore-rebind.test.ts`.
+under `Process_locks.respawn`, the lock the producer's snapshot writes take
+(`front_lifecycle/test/test_snapshot_writers.ml` shows that a listing round waits for a rebind in progress). It is
+bound with the restore (`Lifecycle_routes.restore_routes`): through `on_listing_restore`, and through
+`Adopt_routes.on_listing` and `Adopt_routes.with_launch` (the GET stays in `Lifecycle_routes.routes`), compared with
+`server.py` by `tests/web-front-restore-rebind.test.ts`.
+
+`mesh-web` must not bind this route on its own. The session-action routes it still forwards write the same snapshot
+from `server.py` (`respawn.forget_live` in `_switch_session` and `_execute_session_action`), under a lock the front
+does not share: a rebind interleaved with one of them could write back a live entry that `forget_live` had just
+removed, and a session the owner deliberately closed would be offered for restore again. The route moves to
+`mesh-web` only together with the listing producer and the session-action routes, at the cutover.
 
 The other routes of the group stay forwarded:
 
