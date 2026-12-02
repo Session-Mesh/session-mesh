@@ -56,6 +56,8 @@ val create :
   view:View_accounts.t ->
   describe:(prune:bool -> json list -> json list) ->
   platform:string option ->
+  work_command:(string -> string option) ->
+  install_dir:string ->
   conf_dir:string ->
   t
 (** [launch]: the launch owner (its settings, options, catalogue, accounts

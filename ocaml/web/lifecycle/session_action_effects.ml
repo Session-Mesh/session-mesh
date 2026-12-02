@@ -19,9 +19,11 @@ type t = {
   platform : string option;
   conf_dir : string;
   settings_slots : Eio.Semaphore.t;
+  work_command : string -> string option;
+  flow : string -> unit;
 }
 
-let create ~mgr ~clock ~launch ~view ~describe ~platform ~conf_dir =
+let create ~mgr ~clock ~launch ~view ~describe ~platform ~work_command ~install_dir ~conf_dir =
   {
     launch;
     run =
@@ -33,6 +35,17 @@ let create ~mgr ~clock ~launch ~view ~describe ~platform ~conf_dir =
     platform;
     conf_dir;
     settings_slots = Eio.Semaphore.make 4;
+    work_command;
+    flow =
+      (fun event ->
+        match
+          G7a_routes.flow_write ~clock ~mgr ~getenv:(Launch_owner.deps launch).Launch_owner.getenv ~install_dir ~conf_dir
+            event
+        with
+        | G7a_routes.Answered { code = 0; _ } -> ()
+        | G7a_routes.Answered _ | G7a_routes.No_answer ->
+            print_endline "flow: unable to record event";
+            flush stdout);
   }
 
 let sys_platform =
@@ -400,7 +413,8 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
     { G5_aliases.accounts = a.Front_config.declared; launch_profiles = a.launch_profiles }
   in
   (module struct
-    include Front_session_actions.Unwired (H)
+    include (
+      Front_session_actions.Unwired (H) : Front_session_actions.PENDING with type context = json and type lease := unit)
 
     let log = log_line
     let platform = sys_platform
@@ -498,14 +512,38 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
       Restore_launch.resume_argv ~install:d.lh.Lh_types.install ~fs:(Launch_fs.real ~env:d.getenv)
         ~environ:d.process_env ~home:(Mesh_pycompat.expanduser ~environ:d.getenv "~") agent context
 
-    (* an account switch is not executed here: refused before anything is stopped *)
     let replace_session ?phase ?switch ?settings_guard ?settings_binding ~old_name ~old_created ~base ~cwd ~command
         ~agent ~known_agent ~account ~source () =
-      match switch with
-      | Some _ -> Error (Crash "not wired natively: account switch execution")
-      | None ->
-          Session_relaunch.replace_session relaunch (module H) ?phase ?settings_guard ?settings_binding ~old_name
-            ~old_created ~base ~cwd ~command ~agent ~known_agent ~account ~source ()
+      Session_relaunch.replace_session relaunch (module H) ?phase ?switch ?settings_guard ?settings_binding ~old_name
+        ~old_created ~base ~cwd ~command ~agent ~known_agent ~account ~source ()
+
+    (* the account switch's execution *)
+    let with_conversation context conversation = merge context [ ("conversation", conversation) ]
+    let validate_switch_binding = Session_request_db.switch_binding
+    let carry_env kind = Session_switch_effects.carry_env ~child_env:(child_env t) ~getenv:d.getenv kind
+    let work_command name = t.work_command name
+
+    let helper_snapshot ?max_bytes path =
+      match Eio_unix.run_in_systhread ~label:"switch" (fun () -> Session_switch_effects.helper_snapshot ?max_bytes path) with
+      | r -> Ok r
+      | exception (Eio.Cancel.Cancelled _ as e) -> raise e
+
+    type lease = Session_switch_effects.lease
+
+    let legacy_switch_begin ~item ~raw =
+      Eio_unix.run_in_systhread ~label:"switch" (fun () ->
+          Session_switch_effects.legacy_switch_begin ~conf:t.conf_dir ~request_id:(G7b_py.item item "id")
+            ~name:(G7b_py.item raw "name") ~created:(G7b_py.item raw "created"))
+
+    let legacy_phase = Session_switch_effects.legacy_phase
+
+    let legacy_switch_end lease ~completed =
+      Eio_unix.run_in_systhread ~label:"switch" (fun () -> Session_switch_effects.legacy_switch_end lease ~completed)
+
+    (* [_flow_record(event)]: best effort *)
+    let flow_record event =
+      t.flow (Py_json.dumps event);
+      Ok ()
 
     (* respawn.forget_live(name, created) *)
     let forget_live name created =

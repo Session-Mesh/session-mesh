@@ -40,6 +40,9 @@ const SESSIONS: {name: string; command: string | null; folder: string; meta: Rec
   {name: 'cx1', command: 'codex', folder: '', meta: {agent: 'codex', known_agent: 'codex', nonce: NONCE('a')}},
   {name: 'cx2', command: 'codex', folder: 'stubborn', meta: {agent: 'codex', known_agent: 'codex', nonce: NONCE('d')}},
   {name: 'cx3', command: 'exec codex', folder: '', meta: {agent: 'codex', known_agent: 'codex', nonce: NONCE('f')}},
+  {name: 'cx4', command: 'codex', folder: '', meta: {agent: 'codex', known_agent: 'codex', nonce: NONCE('7')}},
+  {name: 'cx5', command: 'codex', folder: 'stubborn', meta: {agent: 'codex', known_agent: 'codex', nonce: NONCE('8')}},
+  {name: 'cx6', command: 'codex', folder: 'stubborn', meta: {agent: 'codex', known_agent: 'codex', nonce: NONCE('9')}},
   {name: 'cl1', command: null, folder: '', meta: {agent: 'claude', known_agent: 'claude', nonce: NONCE('b')}},
   {name: 'shell1', command: null, folder: '', meta: {agent: null, known_agent: null, nonce: NONCE('c')}},
 ];
@@ -103,6 +106,24 @@ function agentsOf(sid: string): number[] {
     } catch { /* gone meanwhile, or not ours */ }
   }
   return found;
+}
+
+/** A profile folder's entries (relative path, kind and mode), for comparing the carries. */
+function tree(f: Fixture, folder: string): string[] {
+  const root = path.join(f.side.where.home, '.agent-accounts', folder);
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    for (const name of fs.readdirSync(dir).sort()) {
+      const full = path.join(dir, name);
+      const st = fs.lstatSync(full);
+      let rel = path.relative(root, full);
+      for (const [session, sid] of f.sids) rel = rel.split(sid).join(`<conversation ${session}>`);
+      out.push(`${rel} ${st.isDirectory() ? 'dir' : st.isSymbolicLink() ? 'link' : 'file'} ${(st.mode & 0o7777).toString(8)}`);
+      if (st.isDirectory()) walk(full);
+    }
+  };
+  walk(root);
+  return out;
 }
 
 const fencePath = (f: Fixture, id: string): string =>
@@ -213,7 +234,7 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
     front.token = python.token;
     // each fake Codex is listed with its conversation on each side
     for (const f of fixtures) {
-      for (const session of ['cx1', 'cx2', 'cx3']) {
+      for (const session of ['cx1', 'cx2', 'cx3', 'cx4', 'cx5', 'cx6']) {
         await waitFor(`${f.side.label}: ${session} listed with its conversation`, 30000, async () => {
           const started = launches(f, session);
           if (started.length !== 1) return false;
@@ -386,6 +407,156 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
       assert.ok(agentsOf(f.sids.get('cx2')!).length <= 1, `${f.side.label}: at most one agent on cx2's conversation`);
     }
 
+    // an approved account switch with legacy aliases: the conversation carried to the alias's folder by the helper,
+    // the agent restarted there, the migration marker removed
+    for (const f of fixtures) {
+      const file = fencePath(f, idOf('switch cx1 to work')(f));
+      fs.rmSync(file.replace(/\.json$/, '.checkpoint'), {force: true});
+      fs.rmSync(file, {force: true});
+    }
+    // the source account's credentials and configuration, which no carry may copy
+    for (const f of fixtures) {
+      fs.writeFileSync(path.join(f.side.where.home, '.codex', 'auth.json'), '{"token":"source"}', {mode: 0o600});
+      fs.writeFileSync(path.join(f.side.where.home, '.codex', 'config.toml'), 'model = "source"\n', {mode: 0o600});
+    }
+    const cx1Switch = fixtures.map(f => launches(f, 'cx1').length);
+    await claim('switch cx1 to work');
+    await decide('decide switch cx1 to work', 'switch cx1 to work', {approve: true});
+    await settled('cx1', f => cx1Switch[fixtures.indexOf(f)]! + 1);
+    assert.deepEqual(launchShape(fixtures[1]!, 'cx1', cx1Switch[1]!), launchShape(fixtures[0]!, 'cx1', cx1Switch[0]!),
+      'the switched agent\'s launch');
+    assert.match(launchShape(fixtures[1]!, 'cx1', cx1Switch[1]!)[0]![1]!, /\/\.agent-accounts\/work\/\.codex$/);
+    assert.deepEqual(tree(fixtures[1]!, 'work/.codex'), tree(fixtures[0]!, 'work/.codex'), 'the alias folder after the carry');
+    for (const f of fixtures)
+      assert.ok(!fs.existsSync(path.join(f.side.where.confDir, '.backend-profiles.legacy-switch')), `${f.side.label}: no marker left`);
+
+    // a legacy switch whose server is killed while it stops an agent that ignores SIGHUP: execution_unknown, and
+    // the migration marker it wrote stays, so the next legacy switch is refused before its stop
+    const marker = (f: Fixture): string => path.join(f.side.where.confDir, '.backend-profiles.legacy-switch');
+    await ask('switch cx6 to work', 'cx6', {action: 'switch_account', account: 'work'});
+    await claim('switch cx6 to work');
+    const legacySwitching = fixtures.map(f => f.side.send(http('POST', actions(idOf('switch cx6 to work')(f), 'decision'),
+      f.side.token, 'cookie-origin', JSON.stringify({approve: true,
+        claim_nonce: claims.get('switch cx6 to work')![fixtures.indexOf(f)]}))).catch(() => null));
+    for (const f of fixtures) await waitFor(`${f.side.label}: the legacy marker written`, 10000, () => fs.existsSync(marker(f)));
+    await sleep(1000);
+    for (const f of fixtures) await f.side.killServer();
+    await Promise.all(legacySwitching);
+    await python.startServer();
+    await front.startServer();
+    front.token = python.token;
+    await both('the killed legacy switch, read again', 'GET', f => `${REQUEST}?id=${idOf('switch cx6 to work')(f)}`, 'cx6');
+    for (const f of fixtures) {
+      const left = JSON.parse(fs.readFileSync(marker(f), 'utf8')) as Record<string, unknown>;
+      assert.deepEqual(Object.keys(left), ['version', 'request_id', 'name', 'created'], `${f.side.label}: the marker's fields`);
+      assert.deepEqual([left.version, left.request_id, left.name], [1, idOf('switch cx6 to work')(f), 'cx6'],
+        `${f.side.label}: the marker names the killed switch`);
+    }
+    const cx4Busy = fixtures.map(f => launches(f, 'cx4').length);
+    const cx4Pid = fixtures.map(f => fs.readFileSync(`${f.log}.cx4`, 'utf8').trim());
+    await run('switch cx4 to work, a marker left', 'cx4', {action: 'switch_account', account: 'work'});
+    for (const f of fixtures) {
+      const i = fixtures.indexOf(f);
+      assert.equal(fs.readFileSync(`${f.log}.cx4`, 'utf8').trim(), cx4Pid[i], `${f.side.label}: cx4 not stopped`);
+      assert.equal(launches(f, 'cx4').length, cx4Busy[i], `${f.side.label}: nothing started`);
+      fs.rmSync(marker(f));
+    }
+
+    // native profiles: the switch binds the foreground agent, takes the terminal's input fence, carries the
+    // conversation between the profiles' folders, starts the agent under the target and releases the fence
+    for (const f of fixtures) {
+      const root = path.join(f.side.where.home, '.agent-accounts');
+      for (const folder of ['work/state', 'travel/.codex', 'travel/state'])
+        fs.mkdirSync(path.join(root, folder), {recursive: true, mode: 0o700});
+      fs.writeFileSync(path.join(f.side.where.confDir, 'backend-profiles.json'), JSON.stringify({version: 1, profiles: [
+        {backend: 'codex', id: 'work', label: 'Work', enabled: true,
+          roots: {config: path.join(root, 'work/.codex'), state: path.join(root, 'work/state')}},
+        {backend: 'codex', id: 'travel', label: 'Travel', enabled: true,
+          roots: {config: path.join(root, 'travel/.codex'), state: path.join(root, 'travel/state')}}]}), {mode: 0o600});
+    }
+    // a target profile whose sessions folder is a link out of it: the carry refuses it after the stop (unsafe_entry),
+    // nothing is written through the link, and the switch is undone: the conversation resumed once under the source
+    for (const f of fixtures) {
+      const root = path.join(f.side.where.home, '.agent-accounts');
+      const outside = path.join(f.side.where.home, 'outside');
+      fs.mkdirSync(outside, {recursive: true, mode: 0o700});
+      fs.mkdirSync(path.join(root, 'trap/.codex'), {recursive: true, mode: 0o700});
+      fs.mkdirSync(path.join(root, 'trap/state'), {recursive: true, mode: 0o700});
+      fs.symlinkSync(outside, path.join(root, 'trap/.codex/sessions'));
+      const profiles = JSON.parse(fs.readFileSync(path.join(f.side.where.confDir, 'backend-profiles.json'), 'utf8'));
+      profiles.profiles.push({backend: 'codex', id: 'trap', label: 'Trap', enabled: true,
+        roots: {config: path.join(root, 'trap/.codex'), state: path.join(root, 'trap/state')}});
+      fs.writeFileSync(path.join(f.side.where.confDir, 'backend-profiles.json'), JSON.stringify(profiles), {mode: 0o600});
+    }
+    const cx4Trap = fixtures.map(f => launches(f, 'cx4').length);
+    await run('switch cx4 to trap', 'cx4', {action: 'switch_account', account: 'trap'});
+    await settled('cx4', f => cx4Trap[fixtures.indexOf(f)]! + 1);
+    assert.deepEqual(launchShape(fixtures[1]!, 'cx4', cx4Trap[1]!), launchShape(fixtures[0]!, 'cx4', cx4Trap[0]!),
+      'the undone switch\'s launch');
+    assert.match(launchShape(fixtures[1]!, 'cx4', cx4Trap[1]!)[0]![1]!, /\/\.codex$/, 'resumed under the source account');
+    for (const f of fixtures) {
+      assert.deepEqual(fs.readdirSync(path.join(f.side.where.home, 'outside')), [], `${f.side.label}: nothing written through the link`);
+      assert.ok(!fs.existsSync(fencePath(f, idOf('switch cx4 to trap')(f))), `${f.side.label}: no fence evidence left`);
+    }
+    const cx4Switch = fixtures.map(f => launches(f, 'cx4').length);
+    await run('switch cx4 to travel', 'cx4', {action: 'switch_account', account: 'travel'});
+    await settled('cx4', f => cx4Switch[fixtures.indexOf(f)]! + 1);
+    assert.deepEqual(launchShape(fixtures[1]!, 'cx4', cx4Switch[1]!), launchShape(fixtures[0]!, 'cx4', cx4Switch[0]!),
+      'the natively switched agent\'s launch');
+    assert.deepEqual(tree(fixtures[1]!, 'travel/.codex'), tree(fixtures[0]!, 'travel/.codex'), 'the target profile after the carry');
+    // only the conversation's transcript and the carry's lock, private (0600 files, 0700 folders), no link: nothing of
+    // the source account's credentials or configuration under the target
+    for (const [folder, session] of [['work/.codex', 'cx1'], ['travel/.codex', 'cx4']] as const)
+      assert.deepEqual(tree(fixtures[1]!, folder), ['.mesh-carry.lock file 600', 'sessions dir 700', 'sessions/2026 dir 700',
+        'sessions/2026/11 dir 700', 'sessions/2026/11/20 dir 700',
+        `sessions/2026/11/20/rollout-2026-11-20T10-00-00-<conversation ${session}>.jsonl file 600`], `the carry into ${folder}`);
+    for (const f of fixtures) {
+      assert.ok(!fs.existsSync(fencePath(f, idOf('switch cx4 to travel')(f))), `${f.side.label}: the fence evidence forgotten`);
+      assert.equal(launchShape(f, 'cx4', cx4Switch[fixtures.indexOf(f)]!)[0]![5], 'no', `${f.side.label}: never two agents`);
+    }
+
+    // a native switch whose server is killed while it stops an agent that ignores SIGHUP: the request reads
+    // execution_unknown, the fence evidence stays, and the owner's recovery releases the fence
+    await ask('switch cx5 to travel', 'cx5', {action: 'switch_account', account: 'travel'});
+    await claim('switch cx5 to travel');
+    const cx5Before = fixtures.map(f => launches(f, 'cx5').length);
+    const switching = fixtures.map(f => f.side.send(http('POST', actions(idOf('switch cx5 to travel')(f), 'decision'),
+      f.side.token, 'cookie-origin', JSON.stringify({approve: true,
+        claim_nonce: claims.get('switch cx5 to travel')![fixtures.indexOf(f)]}))).catch(() => null));
+    for (const f of fixtures) {
+      await waitFor(`${f.side.label}: the switch of cx5 fenced`, 10000, () => fs.existsSync(fencePath(f, idOf('switch cx5 to travel')(f))));
+    }
+    await sleep(1000);
+    for (const f of fixtures) await f.side.killServer();
+    await Promise.all(switching);
+    await python.startServer();
+    await front.startServer();
+    front.token = python.token;
+    await both('the killed switch, read again', 'GET', f => `${REQUEST}?id=${idOf('switch cx5 to travel')(f)}`, 'cx5');
+    // while the host still stops the agent the release is not confirmed (503, the evidence kept); then it is
+    const released: Normal[] = [];
+    for (const f of fixtures) {
+      let last: Normal | undefined;
+      await waitFor(`${f.side.label}: the fence released`, 40000, async () => {
+        last = mask(f, await f.side.send(http('POST', actions(idOf('switch cx5 to travel')(f), 'recover-fence'), f.side.token,
+          'bearer', '{"action":"release_fence"}')));
+        if (last.status === 503) await sleep(500);
+        return last.status !== 503;
+      });
+      released.push(last!);
+    }
+    compared += 1;
+    statuses.push(['recover, the killed switch', released[0]!.status]);
+    try { assert.deepEqual(released[1], released[0]); } catch {
+      failures.push(`recover, the killed switch:\n  python ${JSON.stringify(released[0])}\n  front  ${JSON.stringify(released[1])}`);
+    }
+    await recover('recover, the killed switch again', idOf('switch cx5 to travel'));
+    for (const f of fixtures) {
+      assert.ok(!fs.existsSync(fencePath(f, idOf('switch cx5 to travel')(f))), `${f.side.label}: the fence evidence removed`);
+      assert.equal(launches(f, 'cx5').length, cx5Before[fixtures.indexOf(f)], `${f.side.label}: cx5 not started again`);
+      assert.ok(agentsOf(f.sids.get('cx5')!).length <= 1, `${f.side.label}: at most one agent on cx5's conversation`);
+    }
+
     for (const f of fixtures) {
       if (process.env.REQ_DEBUG) console.log(f.side.label, f.side.output());
       assert.doesNotMatch(f.side.output(), /handler failed|Traceback/, `${f.side.label}: a handler failed`);
@@ -413,6 +584,14 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
       'recover, terminal not found': 409, 'recover, a checkpoint': 409, 'abandon, a checkpoint': 409,
       'ask restart cx2': 202, 'claim restart cx2': 200, 'the killed restart, read again': 200,
       'the killed restart, decided again': 200,
+      'claim switch cx1 to work': 200, 'decide switch cx1 to work': 200, 'ask switch cx4 to travel': 202,
+      'ask switch cx6 to work': 202, 'claim switch cx6 to work': 200,
+      'the killed legacy switch, read again': 200, 'ask switch cx4 to work, a marker left': 202,
+      'claim switch cx4 to work, a marker left': 200, 'decide switch cx4 to work, a marker left': 200,
+      'ask switch cx4 to trap': 202, 'claim switch cx4 to trap': 200, 'decide switch cx4 to trap': 200,
+      'claim switch cx4 to travel': 200, 'decide switch cx4 to travel': 200, 'ask switch cx5 to travel': 202,
+      'claim switch cx5 to travel': 200, 'the killed switch, read again': 200, 'recover, the killed switch': 200,
+      'recover, the killed switch again': 404,
     };
     if (process.env.REQ_STATUSES) console.log(JSON.stringify(Object.fromEntries(statuses)));
     assert.deepEqual(failures, [], `${failures.length} of ${compared} answers differ:\n${failures.join('\n')}`);
@@ -422,46 +601,12 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
       'decide settings cx1': 'completed', 'decide restart cx1, denied': 'rejected', 'decide restart cl1': 'failed',
       'decide create': 'completed', 'decide restart cx3': 'completed', 'the killed restart, read again': 'execution_unknown',
       'the killed restart, decided again': 'execution_unknown',
+      'decide switch cx1 to work': 'completed', 'the killed legacy switch, read again': 'execution_unknown',
+      'decide switch cx4 to work, a marker left': 'failed', 'decide switch cx4 to trap': 'failed',
+      'decide switch cx4 to travel': 'completed',
+      'the killed switch, read again': 'execution_unknown',
     }, 'the requests\' states');
 
-    // the front alone: an approved account switch is not executed natively; it fails before anything is stopped
-    const f = fixtures[1]!;
-    const pid = fs.readFileSync(`${f.log}.cx1`, 'utf8').trim();
-    const cx1Launches = launches(f, 'cx1').length;
-    const claimed = await front.send(http('POST', actions(idOf('switch cx1 to work')(f), 'claim'), front.token, 'cookie-origin',
-      JSON.stringify({tab_nonce: NONCE('e')})));
-    const switched = await front.send(http('POST', actions(idOf('switch cx1 to work')(f), 'decision'), front.token,
-      'cookie-origin', JSON.stringify({approve: true, claim_nonce: (JSON.parse(claimed.body) as {claim_nonce: string}).claim_nonce})));
-    assert.equal(switched.status, 200, switched.body);
-    const outcome = (JSON.parse(switched.body) as {request: {state: string; result: unknown}}).request;
-    assert.equal(outcome.state, 'failed', switched.body);
-    assert.deepEqual(outcome.result, {error: 'Action failed'}, 'a failure the owner can see, with no detail');
-    assert.equal(fs.readFileSync(`${f.log}.cx1`, 'utf8').trim(), pid, 'the agent was not stopped');
-    assert.equal(launches(f, 'cx1').length, cx1Launches, 'nothing was started');
-    assert.deepEqual(agentsOf(f.sids.get('cx1')!), [Number(pid)], 'the same agent holds the conversation');
-
-    // the same with native profiles: the switch binds the foreground agent, then fails before its stop
-    const root = path.join(f.side.where.home, '.agent-accounts');
-    for (const folder of ['work/state', 'travel/.codex', 'travel/state'])
-      fs.mkdirSync(path.join(root, folder), {recursive: true, mode: 0o700});
-    fs.writeFileSync(path.join(f.side.where.confDir, 'backend-profiles.json'), JSON.stringify({version: 1, profiles: [
-      {backend: 'codex', id: 'work', label: 'Work', enabled: true,
-        roots: {config: path.join(root, 'work/.codex'), state: path.join(root, 'work/state')}},
-      {backend: 'codex', id: 'travel', label: 'Travel', enabled: true,
-        roots: {config: path.join(root, 'travel/.codex'), state: path.join(root, 'travel/state')}}]}), {mode: 0o600});
-    const native = await front.send(http('POST', REQUEST, front.token, 'cx1', JSON.stringify({action: 'switch_account', account: 'travel'})));
-    assert.equal(native.status, 202, native.body);
-    const nativeId = (JSON.parse(native.body) as {request: {id: string}}).request.id;
-    const nativeClaim = await front.send(http('POST', actions(nativeId, 'claim'), front.token, 'cookie-origin',
-      JSON.stringify({tab_nonce: NONCE('e')})));
-    const nativeDecided = await front.send(http('POST', actions(nativeId, 'decision'), front.token, 'cookie-origin',
-      JSON.stringify({approve: true, claim_nonce: (JSON.parse(nativeClaim.body) as {claim_nonce: string}).claim_nonce})));
-    assert.equal(nativeDecided.status, 200, nativeDecided.body);
-    assert.equal((JSON.parse(nativeDecided.body) as {request: {state: string}}).request.state, 'failed', nativeDecided.body);
-    assert.equal(fs.readFileSync(`${f.log}.cx1`, 'utf8').trim(), pid, 'the agent was not stopped');
-    assert.equal(launches(f, 'cx1').length, cx1Launches, 'nothing was started');
-    assert.deepEqual(fs.readdirSync(path.join(root, 'travel/.codex')), [], 'nothing carried to the target profile');
-    assert.ok(!fs.existsSync(fencePath(f, nativeId)), 'no fence taken');
   } finally {
     for (const f of fixtures) {
       if (process.env.REQ_DEBUG) console.log(`--- ${f.side.label} output\n${f.side.output()}`);

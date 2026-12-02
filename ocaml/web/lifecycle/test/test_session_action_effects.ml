@@ -83,7 +83,80 @@ let unreadable_proc () =
   check "a background agent" ~proc_root:"/proc"
     (Some (`Assoc [ ("type", `String "codex"); ("foreground", `Bool false); ("pid", `Int (Unix.getpid ())) ]))
 
+(* _carry_helper_snapshot: the real path, its identity and digest; a refusal for anything but a bounded regular file *)
+let helper () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  let file = Filename.concat dir "mesh-platform" in
+  Out_channel.with_open_bin file (fun oc -> output_string oc "#!/bin/sh\n");
+  let link = Filename.concat dir "link" in
+  Unix.symlink file link;
+  let snap ?max_bytes p = Session_switch_effects.helper_snapshot ?max_bytes p in
+  (match (snap (Some file), snap (Some link)) with
+  | Ok (`List [ `String p; _; `String digest ] as a), Ok b ->
+      Alcotest.(check string) "the real path" (Unix.realpath file) p;
+      Alcotest.(check string) "its digest" Digestif.SHA256.(to_hex (digest_string "#!/bin/sh\n")) digest;
+      Alcotest.(check bool) "a link pins its target" true (Yojson.Safe.equal a b)
+  | _ -> Alcotest.fail "no snapshot");
+  let refused name r =
+    match r with
+    | Error { G7b_switch.code = Some "helper-unavailable"; _ } -> ()
+    | Error _ | Ok _ -> Alcotest.failf "%s: not refused" name
+  in
+  refused "not found" (snap None);
+  refused "missing" (snap (Some (Filename.concat dir "nobody")));
+  refused "a folder" (snap (Some dir));
+  refused "too large" (snap ~max_bytes:4 (Some file))
+
+(* _legacy_switch_begin / _legacy_switch_end on a private configuration folder *)
+let legacy () =
+  let conf = scratch () in
+  Fun.protect ~finally:(fun () -> remove conf) @@ fun () ->
+  let marker = Filename.concat conf ".backend-profiles.legacy-switch" in
+  let begin_ () =
+    Session_switch_effects.legacy_switch_begin ~conf ~request_id:(`String "r1") ~name:(`String "cx1") ~created:(`Float 5.5)
+  in
+  let busy name = function
+    | Error (G7b_error.Http { status = Conflict; text = Some "Account migration or switch is busy; nothing was stopped"; _ }) -> ()
+    | Error e -> Alcotest.failf "%s: %s" name (G7b_error.message e)
+    | Ok _ -> Alcotest.failf "%s: began" name
+  in
+  let lease = match begin_ () with Ok l -> l | Error e -> Alcotest.fail (G7b_error.message e) in
+  Alcotest.(check string) "the marker" {|{"version":1,"request_id":"r1","name":"cx1","created":5.5}|}
+    (In_channel.with_open_bin marker In_channel.input_all);
+  Alcotest.(check int) "private" 0o600 ((Unix.stat marker).st_perm land 0o777);
+  busy "a second switch" (begin_ ());
+  Alcotest.(check bool) "the phase holds" true
+    (G7b_launch.check_active (Some (Session_switch_effects.legacy_phase lease)) = Ok ());
+  Alcotest.(check bool) "ended" true (Session_switch_effects.legacy_switch_end lease ~completed:true = Ok ());
+  Alcotest.(check bool) "the marker removed" false (Sys.file_exists marker);
+  (* an uncompleted switch keeps its marker, which then blocks the next one *)
+  let lease = match begin_ () with Ok l -> l | Error e -> Alcotest.fail (G7b_error.message e) in
+  Alcotest.(check bool) "ended, not completed" true (Session_switch_effects.legacy_switch_end lease ~completed:false = Ok ());
+  Alcotest.(check bool) "the marker kept" true (Sys.file_exists marker);
+  busy "a marker left" (begin_ ());
+  Unix.unlink marker;
+  (* a marker replaced meanwhile is not removed *)
+  let lease = match begin_ () with Ok l -> l | Error e -> Alcotest.fail (G7b_error.message e) in
+  Unix.unlink marker;
+  Out_channel.with_open_gen [ Open_wronly; Open_creat ] 0o600 marker (fun oc -> output_string oc "other");
+  (match Session_switch_effects.legacy_switch_end lease ~completed:true with
+  | Error (G7b_error.Os_error _) -> ()
+  | _ -> Alcotest.fail "a foreign marker removed");
+  Alcotest.(check string) "the foreign marker kept" "other" (In_channel.with_open_bin marker In_channel.input_all);
+  Unix.unlink marker;
+  (* a migration under way *)
+  Out_channel.with_open_gen [ Open_wronly; Open_creat ] 0o600 (Filename.concat conf "backend-profiles.json") ignore;
+  busy "native profiles" (begin_ ());
+  Unix.unlink (Filename.concat conf "backend-profiles.json");
+  (* a lock file that is a link *)
+  Unix.unlink (Filename.concat conf ".backend-profiles.lock");
+  Unix.symlink "/dev/null" (Filename.concat conf ".backend-profiles.lock");
+  busy "a linked lock" (begin_ ())
+
 let () =
   Alcotest.run "session_action_effects"
     [ ("pieces", [ Alcotest.test_case "the Pi overlay" `Quick overlay; Alcotest.test_case "bound relaunch" `Quick bound;
-          Alcotest.test_case "an unreadable /proc" `Quick unreadable_proc ]) ]
+          Alcotest.test_case "an unreadable /proc" `Quick unreadable_proc;
+          Alcotest.test_case "the carry helper's snapshot" `Quick helper;
+          Alcotest.test_case "the legacy switch's marker" `Quick legacy ]) ]

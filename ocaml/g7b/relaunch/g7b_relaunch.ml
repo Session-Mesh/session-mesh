@@ -107,7 +107,8 @@ module type ENV = sig
   val profile_launch_context : account:string option -> known_agent:string -> revision:string -> unit G7b_error.r
   val account_environment : string option -> string -> json G7b_error.r
   val switch_root_identity : context -> json G7b_error.r
-  val switch_profile_context : id:string -> known_agent:string -> revision:string -> json G7b_error.r
+  val switch_profile_context :
+    id:string -> known_agent:string -> revision:string -> ?observed:json -> ?source:json -> unit -> json G7b_error.r
   val default_context_revision : known_agent:string -> json -> (string, [ `Unbound ]) result
 
   val prepared_launch :
@@ -543,7 +544,7 @@ module Make (E : ENV) = struct
               else
                 Result.map ignore
                   (E.switch_profile_context ~id:(E.context_id context) ~known_agent
-                     ~revision:(E.context_revision context))
+                     ~revision:(E.context_revision context) ())
             in
             let* identity = E.switch_root_identity context in
             if not (G7b_py.eq identity expected) then Error Account_context_changed else Ok ()
@@ -825,7 +826,7 @@ module Make (E : ENV) = struct
       else
         let* actual =
           E.switch_profile_context ~id:(E.context_id source_context) ~known_agent:kind
-            ~revision:(E.context_revision source_context)
+            ~revision:(E.context_revision source_context) ~observed ~source ()
         in
         if
           not
@@ -835,7 +836,7 @@ module Make (E : ENV) = struct
         else
           Result.map ignore
             (E.switch_profile_context ~id:(E.context_id target_context) ~known_agent:kind
-               ~revision:(E.context_revision target_context))
+               ~revision:(E.context_revision target_context) ())
 
   let operator_switch_idle ~source ~kind ~source_context =
     let* described = E.describe_with_hooks [ source ] in
@@ -1135,7 +1136,7 @@ module Make (E : ENV) = struct
     let* () =
       let revalidated =
         let* _ =
-          E.switch_profile_context ~id:(E.context_id context) ~known_agent ~revision:(E.context_revision context)
+          E.switch_profile_context ~id:(E.context_id context) ~known_agent ~revision:(E.context_revision context) ()
         in
         let* identity = E.switch_root_identity context in
         if not (G7b_py.eq identity target_identity) then Error (not_started_again name) else Ok ()

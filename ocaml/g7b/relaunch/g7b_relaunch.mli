@@ -135,7 +135,10 @@ module type ENV = sig
 
   val account_environment : string option -> string -> json G7b_error.r
   val switch_root_identity : context -> json G7b_error.r
-  val switch_profile_context : id:string -> known_agent:string -> revision:string -> json G7b_error.r
+  val switch_profile_context :
+    id:string -> known_agent:string -> revision:string -> ?observed:json -> ?source:json -> unit -> json G7b_error.r
+  (** [_switch_profile_context(id, known_agent, revision[, observed_agent, source])]: with the observed agent, the
+      context bound to its process ([process_pid], [process_start]). *)
 
   val default_context_revision : known_agent:string -> json -> (string, [ `Unbound ]) result
   (** [accountswitch.default_context(agent, env)["context_revision"]]. *)
