@@ -1,0 +1,22 @@
+; Pure parts of server.py's launch path that POST /api/new, restore and the
+; account switch call before a session is started: the Codex hook-trust
+; rewrite, the home-directory test, the default-account checks, the profile
+; command and environment, the Pi launch line and the owner's launch options.
+; Effects (programs, files, the process environment) are arguments.
+
+(library
+ (name mesh_launch_effects)
+ (wrapped false)
+ (flags
+  (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
+ (libraries
+  mesh_launch
+  mesh_launch_helpers
+  mesh_lifecycle
+  mesh_g5_routes
+  mesh_g7b_core
+  mesh_python_text
+  yojson
+  uutf
+  uucp
+  unix))

@@ -1,0 +1,14 @@
+; The probe tests/launch-effects-vectors.test.ts runs beside server.py on the
+; same cases.
+
+(executable
+ (name launch_effects_probe)
+ (flags
+  (:standard -w +8+9+11+26+27+32..39 -warn-error +a))
+ (libraries
+  mesh_launch_effects
+  mesh_launch_helpers
+  mesh_launch
+  mesh_g7b_core
+  yojson
+  unix))
