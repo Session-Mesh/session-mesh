@@ -8,19 +8,21 @@
 (** The session-action routes ([/api/session-actions/*]) answered by the
     front on {!Front_session_actions}.
 
-    Bound (in the test server only, as the other lifecycle routes):
+    Bound (in the test servers only, as the other lifecycle routes):
     [POST /api/session-actions/{request_id}/claim] (owner) and
     [GET /api/session-actions/operator/switch/{request_id}] (the owner's
     browser): every branch of both runs on a real effect, the request store.
+    With the listing's owners ({!on_listing}) also
+    [GET /api/session-actions/@self/accounts] (an agent session's token):
+    {!Session_self_accounts} on the server's alias cache.
 
     Written but not bound, each waiting for effects that have no native
     implementation ({!Front_session_actions.PENDING}): the agent's request
     (GET: the control view reads the session listing; POST: a settings or
     account-switch request does), the decision (an approval runs the action:
     the launch, the listing and the relaunch), the fence recovery (the
-    OpenCode checkpoint repair), the operator's switch (the listing, the
-    profile helper) and [GET /api/session-actions/@self/accounts] (the
-    declared-accounts cache, which has no handler in [G7b_action_routes]).
+    OpenCode checkpoint repair) and the operator's switch (the listing, the
+    profile helper).
 
     {b pre} the proof of the route's class: a handler is reachable only
     through {!Route_handler.binding}.
@@ -59,3 +61,8 @@ val extra_native : Front_main.extra_native
     configuration, the store opened now and closed with the server's switch,
     the pending effects {!Front_session_actions.Unwired}, and no approved
     request scheduled ({!Front_session_actions.start} is not called). *)
+
+val on_listing : Front_main.on_listing
+(** {!extra_native}'s routes and [GET /api/session-actions/@self/accounts] on
+    the listing owners' alias cache ([owners.view_accounts]). Use it instead
+    of {!extra_native}, never both: each opens the request store. *)
