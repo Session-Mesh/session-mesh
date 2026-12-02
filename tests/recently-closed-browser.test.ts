@@ -80,7 +80,12 @@ describe('recently closed', {skip}, () => {
     const item = page.locator('#hlist .hitem');
     await item.waitFor();
     assert.equal(await item.isDisabled(), true);
-    assert.ok((await item.innerText()).includes(ui('history.recent.unidentified').split(' · ')[0]!));
+    // The label comes from the translation catalogue, which can still be loading when the item first
+    // appears: wait for the text instead of reading it once.
+    const expected = ui('history.recent.unidentified').split(' · ')[0]!;
+    await page.waitForFunction(([text]) => document.querySelector('#hlist .hitem')?.textContent?.includes(text!),
+      [expected], {timeout: 10000});
+    assert.ok((await item.innerText()).includes(expected));
   });
 
   test('active session search includes previous mesh labels', async () => {
