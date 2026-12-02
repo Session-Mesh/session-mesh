@@ -13,6 +13,7 @@ import {nativeProbe} from './native-probe.ts';
 import {parseResponse} from './web-front-lib.ts';
 
 const FRONT = nativeProbe('MESH_FRONT_DICTATION_WEB');
+const FRONT_ALL = nativeProbe('MESH_FRONT_ALL_WEB');
 const config = '/api/transcribe/config';
 const transcribe = '/api/transcribe';
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -104,6 +105,63 @@ test('native dictation matches the real worker for all routes and rotates the pr
     assert.equal(retired.body.error.code, 'not_found');
     await equal(sides, f => f.call(config, 'GET', f.auth), 200);
   });
+});
+
+test('native logout-all rotates the real worker before answering', {timeout: 90_000}, async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'front-dictation-logout-'));
+  const principalChanges = path.join(directory, 'principal-changes');
+  const preload = path.join(directory, 'principal.cjs');
+  fs.writeFileSync(preload, `
+const {Server} = require('node:http');
+const fs = require('node:fs');
+const emit = Server.prototype.emit;
+Server.prototype.emit = function (event, ...args) {
+  if (event === 'request') {
+    const [request, response] = args;
+    if (request.method === 'POST' && request.url === '/internal/principal') {
+      const end = response.end;
+      response.end = function (...body) {
+        if (response.statusCode === 200) fs.appendFileSync(${JSON.stringify(principalChanges)}, '.');
+        return end.apply(this, body);
+      };
+    }
+  }
+  return emit.call(this, event, ...args);
+};
+`);
+  try {
+    const f = await fixture(true, false, process.execPath,
+      {frontExecutable: FRONT_ALL, workerPreload: preload});
+    try {
+      const headers = identityHeaders();
+      const lookup = `${transcribe}/request/${headers['X-Mesh-Request-Id']}`;
+      const cookie = createHmac('sha256', f.token).update('session-mesh').digest('hex');
+      const browser = {Cookie: `mesh_auth=${cookie}`};
+      const started = await f.transcribe({...browser, ...headers}, Buffer.from('audio'));
+      assert.equal(started.status, 202, JSON.stringify(started.body));
+
+      const refused = await f.call('/api/logout-all', 'POST', {...browser, Origin: 'https://other.invalid'});
+      assert.equal(refused.status, 403);
+      assert.equal((await f.call('/api/logout', 'POST', browser)).status, 200);
+      assert.equal((await f.call(lookup, 'GET', {...browser, ...headers})).status, 200);
+      assert.equal(fs.existsSync(principalChanges), false);
+
+      const revoked = await f.call('/api/logout-all', 'POST', browser);
+      assert.equal(revoked.status, 200);
+      assert.deepEqual(revoked.body, {ok: true, generation: 1});
+      assert.equal(fs.readFileSync(principalChanges, 'utf8'), '.',
+        'the worker acknowledged the new principal before any further dictation request');
+      assert.equal((await f.call(config, 'GET', browser)).status, 401);
+      const retired = await f.call(lookup, 'GET', {...f.auth, ...headers});
+      assert.equal(retired.status, 404);
+      assert.equal(retired.body.error.code, 'not_found');
+      assert.equal((await f.transcribe({...f.auth, ...identityHeaders()}, 'fresh audio')).status, 202);
+    } finally {
+      await f.close();
+    }
+  } finally {
+    fs.rmSync(directory, {force: true, recursive: true});
+  }
 });
 
 function probeWorker(directory: string, stalledOperation?: string): string {
