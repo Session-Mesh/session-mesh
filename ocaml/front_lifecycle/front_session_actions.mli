@@ -99,6 +99,14 @@ type owner = Mesh_server_auth.Auth.owner Mesh_server_auth.Auth.request
 type browser = Mesh_server_auth.Auth.browser_owner Mesh_server_auth.Auth.request
 type agent = Mesh_server_auth.Auth.agent Mesh_server_auth.Auth.request
 
+val agent_source : t -> agent -> (Mesh_server_auth.Session_token.live * json) G7b_error.r
+(** [_agent_mail_context]: the [{"id", "created", "agent"}] identity of the
+    token's session among the host's live agent sessions; a 403 ("Only agent
+    sessions can use messaging") for a session that is not one. *)
+
+val list : t -> json list G7b_error.r
+(** [await host({"op": "list"})] on the front's own host. *)
+
 (** The handlers, each typed by the proof of its route's class. [same_origin]
     is [same_origin(request)] for the browser's routes. *)
 

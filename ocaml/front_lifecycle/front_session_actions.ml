@@ -253,6 +253,26 @@ let agent_mail_live listed =
 
 type proof = Owner_proof of owner | Browser_proof of browser
 
+(* [_agent_mail_context]: the live agent identity of the token's session, read on the host's list *)
+let agent_source t (proof : agent) =
+  let module H = (val t.host) in
+  let live = Auth.agent_session proof in
+  let* listed = H.host (G7b_host.op "list" []) in
+  let* identities = agent_mail_live listed in
+  let name = `String (Session_token.Session_name.to_string (Session_token.live_session live)) in
+  let created = `Float (Session_token.live_created live) in
+  match
+    List.find_opt
+      (fun i -> G7b_py.eq (G7b_py.item i "id") name && G7b_py.eq (G7b_py.item i "created") created)
+      identities
+  with
+  | Some source -> Ok (live, source)
+  | None -> Error (forbidden "Only agent sessions can use messaging")
+
+let list t =
+  let module H = (val t.host) in
+  H.list ()
+
 (* [_assert_opencode_recovery_target_gone]: the checkpoint's target process is gone, or /proc shows another
    process under its pid; every other outcome (no checkpoint, a malformed one, an unreadable /proc, the same
    process) is the ValueError or OSError the route refuses *)
@@ -323,19 +343,7 @@ end)
 
   let agent_context _ =
     match C.caller with
-    | Agent_caller proof -> (
-        let live = Auth.agent_session proof in
-        let* listed = H.host (G7b_host.op "list" []) in
-        let* identities = agent_mail_live listed in
-        let name = `String (Session_token.Session_name.to_string (Session_token.live_session live)) in
-        let created = `Float (Session_token.live_created live) in
-        match
-          List.find_opt
-            (fun i -> G7b_py.eq (G7b_py.item i "id") name && G7b_py.eq (G7b_py.item i "created") created)
-            identities
-        with
-        | Some source -> Ok (live, source)
-        | None -> Error (forbidden "Only agent sessions can use messaging"))
+    | Agent_caller proof -> agent_source t proof
     | Owner_caller _ | Browser_caller _ -> Error (forbidden "Only agent sessions can use messaging")
 
   (* [_require_owner_cookie]: the guard of [Auth.Owner_browser] refused any [Authorization] header and a

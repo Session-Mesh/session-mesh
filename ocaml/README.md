@@ -759,7 +759,7 @@ The other routes of the group stay forwarded:
 |---|---|
 | `POST /api/adopt` | Blocked: `sessions()` (the listing producer) and an owner of the restart-when-idle state (`G7b_adopt.state` is the library; `PENDING`, `idle_watcher`). |
 | `POST /api/restore/rebind` | Not attempted (size): `G5_aliases.profile_launch_context` with the `mesh-platform accounts` runner, the identity-registry read, the transcript search. |
-| `/api/session-actions/*` (8) | See "Session-action routes on the front": two bound, six waiting for the listing, the launch and relaunch effects or the accounts cache. |
+| `/api/session-actions/*` (8) | See "Session-action routes on the front": three bound, five waiting for the listing, the launch and relaunch effects or the profile helper. |
 
 Tests: `dune runtest front_lifecycle` (the file effects), the differential test above. Python removed at: final
 cutover.
@@ -785,8 +785,11 @@ each closed. `web/lifecycle/session_action_routes.ml` writes the HTTP side.
 
 The test server `front_lifecycle_web.exe` binds the two routes whose every branch runs on a real effect, and
 `tests/web-front-session-actions-differential.test.ts` compares it with `server.py` (the front opens the database
-`server.py` wrote). On `Unwired`, approved requests are not scheduled at start. The other routes are written and
-stay forwarded:
+`server.py` wrote). On `Unwired`, approved requests are not scheduled at start. With the listing's owners
+(`Session_action_routes.on_listing`, in `front_all_web.exe`), `web/lifecycle/session_self_accounts.ml` also answers
+`GET /api/session-actions/@self/accounts` on the server's alias cache (`View_accounts`, `_ACCOUNTS`), compared with
+`server.py` by `tests/web-front-session-accounts.test.ts` (legacy aliases, native profiles, a refused and an absent
+`accounts.json`). The other routes are written and stay forwarded:
 
 | Route | Native | Why it stays forwarded |
 |---|---|---|
@@ -796,7 +799,7 @@ stay forwarded:
 | `POST /api/session-actions/{request_id}/decision` | no | An approval runs the action: the launch effects of `POST /api/new` (create) or the listing and the relaunch with `G7b_relaunch`'s holder carry (restart, settings, switch). Refusals and rejections need only the store. |
 | `POST /api/session-actions/{request_id}/recover-fence` | no | The OpenCode checkpoint repair (`_recover_opencode_checkpoint`: the switch profile context, the process environment, the OpenCode route). Release without a checkpoint and the abandon path need only native effects. |
 | `POST /api/session-actions/operator/switch` | no | The listing (twice), the switch profile context, the profile helper, then an approved switch runs. |
-| `GET /api/session-actions/@self/accounts` | no | The declared-accounts cache (`_ACCOUNTS`: `mesh-platform accounts list`, the protected roots); no handler in `G7b_action_routes`. |
+| `GET /api/session-actions/@self/accounts` | test server (`front_all_web.exe`) | |
 
 Tests: the differential test above (the front also makes a new store with server.py's schema and modes, and
 server.py opens the store the front wrote); `dune runtest front_lifecycle`: the store call by call against
