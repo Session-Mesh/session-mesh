@@ -31,10 +31,18 @@ let private_sidecars () =
       Alcotest.(check int) ("private database file " ^ suffix) 0o600 (Unix.stat (path ^ suffix)).st_perm)
     [ ""; "-wal"; "-shm" ]
 
-let legacy_writer () =
-  with_file @@ fun path ->
+let create_switch ?switch_binding store =
   let source = Yojson.Safe.from_string {|{"id":"s","created":1.0,"agent":"codex","cwd":"/work"}|} in
   let body = Yojson.Safe.from_string {|{"action":"switch_account","account":"target"}|} in
+  match Db.create store ~source body ~enabled_agent:(( = ) "codex") ~resumable:(( = ) "codex")
+          ~current_account:"source" ?switch_binding () with
+  | Ok request -> request
+  | Error msg -> Alcotest.fail msg
+
+let request_id request = Yojson.Safe.Util.(request |> member "id" |> to_string)
+
+let legacy_writer () =
+  with_file @@ fun path ->
   let account id digit =
     `Assoc [ ("id", `String id); ("context_revision", `String (String.make 64 digit)) ]
   in
@@ -54,13 +62,7 @@ let legacy_writer () =
   in
   let id =
     with_store path @@ fun store ->
-    let request =
-      match Db.create store ~source body ~enabled_agent:(( = ) "codex") ~resumable:(( = ) "codex")
-              ~current_account:"source" ~switch_binding () with
-      | Ok request -> request
-      | Error msg -> Alcotest.fail msg
-    in
-    let id = Yojson.Safe.Util.(request |> member "id" |> to_string) in
+    let id = request_id (create_switch ~switch_binding store) in
     let claim =
       match Db.claim store id ~tab_nonce:(String.make 32 'a') ~claim_nonce:None with
       | Ok (Some claim) -> claim
@@ -91,6 +93,27 @@ let legacy_writer () =
   in
   with_store path (fun store -> check_state "recovery after restart" "execution_unknown" (Db.status store id))
 
+let legacy_schema () =
+  with_file @@ fun path ->
+  let original = with_store path (fun store -> create_switch store) in
+  let make_old () =
+    let old = Sql.db_open path in
+    Fun.protect ~finally:(fun () -> ignore (Sql.db_close old)) @@ fun () ->
+    List.iter (fun statement -> Sql.Rc.check (Sql.exec old statement))
+      [
+        "DROP TRIGGER native_switch_legacy_insert";
+        "DROP TRIGGER native_switch_legacy_update";
+        "ALTER TABLE session_requests DROP COLUMN switch_binding_json";
+      ]
+  in
+  make_old ();
+  with_store path @@ fun store ->
+  match Db.status store (request_id original) with
+  | Some (`Assoc fields as migrated) ->
+      Alcotest.(check string) "old request preserved" (Yojson.Safe.to_string original) (Yojson.Safe.to_string migrated);
+      Alcotest.(check bool) "no binding invented" false (List.mem_assoc "switch_binding" fields)
+  | Some _ | None -> Alcotest.fail "migrated request missing"
+
 let () =
   Alcotest.run "session request storage"
     [
@@ -98,5 +121,6 @@ let () =
         [
           Alcotest.test_case "private WAL files under umask 022" `Quick private_sidecars;
           Alcotest.test_case "old writer cannot approve or execute a bound switch" `Quick legacy_writer;
+          Alcotest.test_case "old schema migrates without a binding" `Quick legacy_schema;
         ] );
     ]
