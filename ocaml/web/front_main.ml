@@ -301,7 +301,7 @@ let run ?(extra_native : extra_native option)
       let wake_trigger () = Option.iter Mail_wake.trigger !wake in
       let idle = Listing_idle.create () in
       let state =
-        if native_listing || native_events || native_wake || native_dictation then begin
+        if native_listing || native_events || native_wake then begin
           let h, base =
             if native_listing then begin
               let w =

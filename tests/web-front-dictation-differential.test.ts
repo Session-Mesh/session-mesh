@@ -106,7 +106,7 @@ test('native dictation matches the real worker for all routes and rotates the pr
   });
 });
 
-function stallingWorker(directory: string, operation: string): string {
+function probeWorker(directory: string, stalledOperation?: string): string {
   const stub = path.join(directory, 'worker.cjs');
   fs.writeFileSync(stub, `
 const fs = require('node:fs');
@@ -119,8 +119,9 @@ input.once('line', () => {
   const signal = ${JSON.stringify(directory)} + '/waiting-' + process.ppid;
   console.log(JSON.stringify({directory}));
   const server = http.createServer((request, response) => {
-    if (request.url === ${JSON.stringify(operation)}) { fs.appendFileSync(signal, '.'); return; }
-    response.writeHead(200, {'Content-Type': 'application/json'}).end('{"enabled":true}');
+    if (request.url === ${JSON.stringify(stalledOperation ?? null)}) { fs.appendFileSync(signal, '.'); return; }
+    response.writeHead(200, {'Content-Type': 'application/json'})
+      .end(JSON.stringify({enabled: true, method: request.method, path: request.url}));
   });
   server.listen(socket, () => { fs.chmodSync(socket, 0o600); console.log(JSON.stringify({socket})); });
   const stop = () => { server.closeAllConnections(); server.close(() => fs.rmSync(directory, {force:true, recursive:true})); };
@@ -131,9 +132,27 @@ input.once('line', () => {
   return stub;
 }
 
+test('the matched route determines the private dictation operation', {timeout: 90_000}, async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'front-dictation-route-'));
+  try {
+    await pair(true, {workerEntry: probeWorker(directory)}, async sides => {
+      for (const [method, path] of [
+        ['POST', `${transcribe}/request/cancel`],
+        ['POST', `${transcribe}/request/settle`],
+        ['GET', `${transcribe}/request/cancel`],
+      ] as const) {
+        const [reply] = await equal(sides, f => f.call(path, method, f.auth), 200);
+        assert.deepEqual(reply.body, {enabled: true, method, path});
+      }
+    });
+  } finally {
+    fs.rmSync(directory, {force: true, recursive: true});
+  }
+});
+
 test('a generation replaced during a stuck principal sync is refused as unauthorized', {timeout: 90_000}, async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'front-dictation-sync-'));
-  const stub = stallingWorker(directory, '/internal/principal');
+  const stub = probeWorker(directory, '/internal/principal');
   try {
     await pair(true, {workerEntry: stub}, async sides => {
       await equal(sides, f => f.call(config, 'GET', f.auth), 200);
@@ -152,7 +171,7 @@ test('a generation replaced during a stuck principal sync is refused as unauthor
 
 test('the 33rd simultaneous transfer gets the same bounded busy response', {timeout: 90_000}, async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'front-dictation-cap-'));
-  const stub = stallingWorker(directory, config);
+  const stub = probeWorker(directory, config);
   let running: Promise<PromiseSettledResult<Reply>[]> | undefined;
   try {
     await pair(true, {workerEntry: stub}, async sides => {

@@ -113,6 +113,9 @@ let listen bootstrap =
                        ("rotations", `Int !generation);
                        ("socket", `String socket);
                      ])
+            | "GET /api/transcribe/exit-without-cleanup HTTP/1.1" ->
+                assert (principal = !selected);
+                Unix._exit 17
             | _ -> failwith "unexpected test request")
       in
       let rec loop () =

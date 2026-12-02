@@ -18,6 +18,7 @@ let with_worker ?(enabled = true) ?(node = stub) ?(invalid = false)
     ?(random_bytes = fun length -> String.make length '\234') run =
   Eio_main.run @@ fun env ->
   Eio.Switch.run @@ fun sw ->
+  let clock = Eio.Stdenv.clock env in
   let generation = ref (Some (gen 0)) in
   let getenv = function
     | "MESH_NODE" -> Some node
@@ -35,17 +36,16 @@ let with_worker ?(enabled = true) ?(node = stub) ?(invalid = false)
   let worker =
     Worker.start ~sw
       ~mgr:(Eio.Stdenv.process_mgr env)
-      ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env)
-      ~install_dir:"/unused" ~inventory:"/unused/worker-test-pty.sock" ~getenv
-      ~environ
+      ~net:(Eio.Stdenv.net env) ~clock ~install_dir:"/unused"
+      ~inventory:"/unused/worker-test-pty.sock" ~getenv ~environ
       ~generation:(fun () -> !generation)
       ~random_bytes
   in
   Fun.protect
     ~finally:(fun () -> Worker.shutdown worker)
-    (fun () -> run worker generation)
+    (fun () -> run worker generation clock)
 
-let expect_disabled expected worker _ =
+let expect_disabled expected worker _ _ =
   match Worker.state worker with
   | Ok () -> Alcotest.fail "unexpected worker startup"
   | Error why ->
@@ -67,7 +67,7 @@ let entered worker run =
   | Error `Busy -> Alcotest.fail "worker transfer capacity leaked"
 
 let slots () =
-  with_worker (fun worker _ ->
+  with_worker (fun worker _ _ ->
       Alcotest.(check bool) "worker ready" true (Worker.state worker = Ok ());
       let rec full count =
         if count = 0 then
@@ -98,8 +98,34 @@ let query slot generation =
   | Ok (200, body) -> body
   | Ok _ | Error _ -> Alcotest.fail "test worker did not answer config"
 
+let unexpected_exit () =
+  with_worker (fun worker _ clock ->
+      let open Yojson.Safe.Util in
+      let socket =
+        entered worker (fun slot ->
+            query slot (gen 0) |> member "socket" |> to_string)
+      in
+      entered worker (fun slot ->
+          Alcotest.(check bool)
+            "exit during a request returns unavailable" true
+            (Worker.relay slot (gen 0) (Worker.Job "exit-without-cleanup")
+               ~headers:[] ~body:None
+            = Error Worker.Unavailable));
+      Eio.Time.with_timeout_exn clock 2. (fun () ->
+          let rec wait () =
+            match Worker.state worker with
+            | Error why
+              when Worker.reason why = "worker_failed"
+                   && not (Sys.file_exists (Filename.dirname socket)) ->
+                ()
+            | Ok () | Error _ ->
+                Eio.Time.sleep clock 0.01;
+                wait ()
+          in
+          wait ()))
+
 let principal () =
-  with_worker (fun worker generation ->
+  with_worker (fun worker generation _ ->
       let change epoch = generation := Some (gen epoch) in
       let rotations slot epoch expected =
         let open Yojson.Safe.Util in
@@ -145,7 +171,12 @@ let () =
   let argv = [| Sys.argv.(0) |] in
   Alcotest.run ~argv "dictation worker"
     [
-      ("lifecycle", [ Alcotest.test_case "startup states" `Quick startup ]);
+      ( "lifecycle",
+        [
+          Alcotest.test_case "startup states" `Quick startup;
+          Alcotest.test_case "cleanup after an unexpected exit" `Quick
+            unexpected_exit;
+        ] );
       ( "transfer",
         [
           Alcotest.test_case "slots and failures" `Quick slots;
