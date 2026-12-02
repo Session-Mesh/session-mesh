@@ -388,6 +388,31 @@ quint run lifecycle.qnt --step stepMailByName --invariant mailFollows --max-step
   --max-samples 20000 --seed 1
 ```
 
+### Running the replay
+
+The servers replay `traces/replay-scenario.itf.json` in two places, with one driver,
+`tests/lifecycle-replay-lib.ts`. It starts each side on its own home, configuration directory,
+real native PTY host and fake `claude` program, sends one request per step (a host restart kills
+the PTY host and starts it again; the board and the agent-mail message are written to their
+files), and observes the model's `view` from the PTY host's list, the snapshot, the identity
+registry, `mesh.json`, `board.json` and `agent-mail.json`. A conversation is named by the
+model's name given when `rNew` created the session; a restore resumes the one the identity
+registry binds to the offered incarnation.
+
+- `tests/lifecycle-replay.test.ts` replays the scenario against `server.py` and against the
+  OCaml front with no `server.py` behind it (`front_all_web.exe`). After each step each side's
+  view must equal the model's, and the two sides must equal each other.
+- `ocaml/web/lifecycle/test/lifecycle_replay_itf.ml` replays it against the front through
+  ocaml-quint-connect: `tests/lifecycle-replay-impl.ts` runs the same driver as an
+  implementation process of the library's `ocaml-quint-connect/step v1` protocol, and the
+  library compares `s.view` after every step. It is built only where
+  `ocaml-quint-connect.process` is installed. The trace is read from the source tree, not a dune
+  dependency: run it with `dune build --force` after changing the trace.
+
+Both need `MESH_PTYHOST_CMD` (the OCaml test defaults to the PTY host it builds), and the Node
+test a Python with the server's dependencies (`MESH_PYTHON`). One replay of one side takes about
+15 s.
+
 ## Invariants held by a single guard
 
 I5 holds because `beginExecution` moves a request from `approved` to `executing` in one

@@ -29,3 +29,18 @@
  (modules test_launch_accounts)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_lifecycle alcotest fmt yojson eio eio_main))
+
+; The replay of the session lifecycle model's scenario (specs/lifecycle) against the front, through
+; ocaml-quint-connect: built and run only where that library is installed (as
+; mesh_wire/test/ptyhost_lifecycle_itf). The implementation process is
+; tests/lifecycle-replay-impl.ts (Node), on the programs below.
+(test
+ (name lifecycle_replay_itf)
+ (modules lifecycle_replay_itf)
+ (build_if %{lib-available:ocaml-quint-connect.process})
+ (libraries ocaml-quint-connect ocaml-quint-connect.process alcotest unix yojson)
+ (deps
+  front_all_web.exe
+  ../../mesh_web_main.exe
+  ../../../bin/mesh_ptyhost_main.exe
+  ../../../bin/mesh_history_main.exe))
