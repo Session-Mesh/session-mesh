@@ -223,7 +223,7 @@ let schedule_task t request_id =
                   run_once t request_id)
             with
             | outcome -> outcome
-            | exception Eio.Cancel.Cancelled _ when t.stopping ->
+            | exception (Eio.Cancel.Cancelled _ | Fun.Finally_raised (Eio.Cancel.Cancelled _)) when t.stopping ->
                 (* server.py re-raises CancelledError: the row stays durable as it is (executing once begun),
                    finish is never reached, and the next open's barrier reports it execution_unknown *)
                 print_endline ("session actions: " ^ request_id ^ " cancelled at shutdown");
@@ -414,9 +414,12 @@ end)
   let existing_decision id ~approve ~claim_nonce =
     in_thread (fun () -> Db.existing_decision t.store id ~approve ~claim_nonce)
 
+  (* no approval is written once the server stops: its execution would not be scheduled until the next start *)
   let decide id ~approve ~claim_nonce ~approved_options ~options_revision =
-    Result.map Result.ok
-      (in_thread (fun () -> Db.decide t.store id ~approve ~claim_nonce ~approved_options ~options_revision))
+    if t.stopping then Error (unavailable "Server is stopping")
+    else
+      Result.map Result.ok
+        (in_thread (fun () -> Db.decide t.store id ~approve ~claim_nonce ~approved_options ~options_revision))
 
   let claim id ~tab_nonce ~claim_nonce = in_thread (fun () -> Db.claim t.store id ~tab_nonce ~claim_nonce)
   let claim_json = Db.claim_json

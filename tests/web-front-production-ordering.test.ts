@@ -77,9 +77,11 @@ class TokenPipe {
   }
 }
 
-/** Every entry under ``dir``: its path, kind, mode, size, modification time and content digest. */
+/** ``dir`` itself and every entry under it: its path, kind, mode, size, modification time and content digest. */
 function treeDigest(dir: string): string {
   const hash = crypto.createHash('sha256');
+  const self = fs.lstatSync(dir, {bigint: true});
+  hash.update(`.\0${self.mode}\0${self.mtimeNs}\0`);
   const walk = (at: string): void => {
     for (const name of fs.readdirSync(at).sort()) {
       const full = path.join(at, name);
@@ -208,6 +210,36 @@ test('the store first, the start last, and a bounded stop, in the production com
     await restartServer();
     await sleep(3000);
     assert.equal(launches('cx1').length, 2, 'run exactly once');
+
+    // SIGTERM while the start reads the store (its write lock held by this test, so the start waits on it, up to the
+    // store's 5 s busy timeout): the signal is kept and the server stops by itself once the start returns, instead of
+    // serving until it is killed. The token FIFO tells when the start is near: the first read comes after the store
+    // is open, the last one is the authentication's, right before the start.
+    await side.killServer();
+    fs.rmSync(tokenFile);
+    assert.equal(spawnSync('mkfifo', ['-m', '600', tokenFile]).status, 0, 'mkfifo');
+    {
+      const slow = spawn(nativeProbe(PROBE), [path.join(REPO, 'static')], {env: where.env, stdio: ['ignore', 'pipe', 'pipe']});
+      const run = ended(slow, 30_000);
+      await pipe.feed(token);
+      const lock = new DatabaseSync(database);
+      lock.exec('BEGIN IMMEDIATE');
+      try {
+        for (let n = 1; n < reads; n += 1) await pipe.feed(token);
+        await sleep(500);
+        slow.kill('SIGTERM');
+        await sleep(500);
+      } finally {
+        lock.exec('COMMIT');
+        lock.close();
+      }
+      const stopped = await run;
+      assert.deepEqual([stopped.code, stopped.signal], [0, null],
+        `a SIGTERM received during the start stops the server by itself:\n${stopped.output}`);
+    }
+    fs.rmSync(tokenFile);
+    fs.writeFileSync(tokenFile, token, {mode: 0o600});
+    await restartServer();
 
     // the approved requests unreadable at the start: the start fails, one line, exit status 1
     const unreadable = await askAndClaim('cx1', {action: 'restart'});
