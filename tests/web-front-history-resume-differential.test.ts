@@ -14,6 +14,7 @@
 // each server writes for itself (date, server, connection).
 import assert from 'node:assert/strict';
 import {spawn, type ChildProcess} from 'node:child_process';
+import {createHmac} from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -40,8 +41,8 @@ const AGY_BARE = 'agy-conv-0002-bbbb';   // Antigravity, its folder unknown: not
 const PI_GONE = '5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e99';
 
 type Normal = {name: string; status: number; headers: [string, string][]; body: string};
-type Auth = 'bearer' | 'none';
-type Send = (name: string, method: string, target: string, options?: {auth?: Auth; body?: string}) => Promise<Normal>;
+type Auth = 'bearer' | 'cookie' | 'none';
+type Send = (name: string, method: string, target: string, options?: {auth?: Auth; body?: string; origin?: string}) => Promise<Normal>;
 
 const normalise = (name: string, response: Parsed): Normal => ({
   name, status: response.status,
@@ -139,6 +140,14 @@ async function script(send: Send, native: boolean): Promise<void> {
   const resume = (name: string, body: string, auth: Auth = 'bearer') => send(name, 'POST', '/api/history/resume', {body, auth});
   const json = (value: unknown): string => JSON.stringify(value);
   await resume('no credential', json({agent: 'claude', id: SID}), 'none');
+  const resumeBody = json({agent: 'claude', id: SID});
+  const crossOrigin = await send('cross-origin resume', 'POST', '/api/history/resume',
+    {auth: 'cookie', body: resumeBody, origin: 'https://other.example'});
+  assert.equal(crossOrigin.status, 403, crossOrigin.body);
+  const sameOrigin = await send('same-origin resume', 'POST', '/api/history/resume',
+    {auth: 'cookie', body: resumeBody, origin: `http://${HOST}`});
+  assert.equal(sameOrigin.status, 400, sameOrigin.body);
+  assert.ok(sameOrigin.body.includes(LAUNCH_REFUSAL), sameOrigin.body);
   await send('HEAD is not routed', 'HEAD', '/api/history/resume');
   await send('GET is the detail route', 'GET', '/api/history/resume');
   // the request
@@ -232,9 +241,13 @@ async function run(kind: 'python' | 'front', where: Scratch, native: boolean): P
   const results: Normal[] = [];
   try {
     const send: Send = async (name, method, target, options = {}) => {
-      const credentials = (options.auth ?? 'bearer') === 'bearer' ? `Authorization: Bearer ${token(where)}\r\n` : '';
+      let credentials = '';
+      if (options.auth === 'cookie')
+        credentials = `Cookie: mesh_auth=${createHmac('sha256', token(where)).update('session-mesh').digest('hex')}\r\n`;
+      else if (options.auth !== 'none') credentials = `Authorization: Bearer ${token(where)}\r\n`;
       const payload = options.body === undefined ? '' : options.body;
       const request = `${method} ${target} HTTP/1.1\r\nHost: ${HOST}\r\n${credentials}` +
+        (options.origin === undefined ? '' : `Origin: ${options.origin}\r\n`) +
         (options.body === undefined ? '' : `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(payload)}\r\n`) +
         `Connection: close\r\n\r\n${payload}`;
       const {data} = await exchange(port, request, {quiet: 30_000});

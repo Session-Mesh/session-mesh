@@ -217,6 +217,40 @@ let test_cache_write_failure_does_not_break_refresh () =
       Alcotest.(check bool) "refresh" true (I.refresh idx);
       Alcotest.(check int) "indexed" 1 (List.length (items idx)))
 
+let test_account_roots_are_added_and_removed () =
+  with_home (fun h ->
+      let default = put_claude h in
+      let root = Filename.concat h.dir "work-profile" in
+      let account_file id = Filename.concat root ("projects/-work/" ^ id ^ ".jsonl") in
+      let in_both = account_file sid and only_in_account = account_file sid2 in
+      List.iter (fun file -> write file (lines (claude_lines h.dir)))
+        [ in_both; only_in_account ];
+      let idx = I.create (env h) in
+      ignore (I.refresh idx);
+      Alcotest.(check (option jstr)) "outside the default index" None
+        (I.detail idx Agent.Claude sid2);
+      Alcotest.(check bool) "added profile roots" true
+        (I.set_account_roots idx
+           [ (Agent.Claude, root); (Agent.Claude, "relative"); (Agent.Gemini, root) ]);
+      Alcotest.(check bool) "only the absolute Claude root was added" false
+        (I.set_account_roots idx [ (Agent.Claude, root) ]);
+      ignore (I.refresh idx);
+      let detail = Option.get (I.detail idx Agent.Claude sid2) in
+      Alcotest.check jstr "profile-only transcript is indexed" (`String h.dir)
+        (field "cwd" detail);
+      Alcotest.(check (list string)) "both holders" (List.sort String.compare [ default; in_both ])
+        (I.holders idx (Agent.Claude, Some sid));
+      Alcotest.(check (list string)) "the profile is the only holder" [ only_in_account ]
+        (I.holders idx (Agent.Claude, Some sid2));
+      Alcotest.(check bool) "removed profile roots" true (I.set_account_roots idx []);
+      ignore (I.refresh idx);
+      Alcotest.(check (option jstr)) "profile-only transcript is dropped" None
+        (I.detail idx Agent.Claude sid2);
+      Alcotest.(check (list string)) "the default holder remains" [ default ]
+        (I.holders idx (Agent.Claude, Some sid));
+      Alcotest.(check bool) "profile transcripts stay on disk" true
+        (List.for_all Sys.file_exists [ in_both; only_in_account ]))
+
 let test_listing_deltas () =
   with_home (fun h ->
       ignore (put_claude h);
@@ -816,6 +850,8 @@ let () =
             test_cache_parents_are_created;
           Alcotest.test_case "cache write failure" `Quick
             test_cache_write_failure_does_not_break_refresh;
+          Alcotest.test_case "account roots are added and removed" `Quick
+            test_account_roots_are_added_and_removed;
           Alcotest.test_case "listing deltas" `Quick test_listing_deltas;
           Alcotest.test_case "delete" `Quick test_delete;
           Alcotest.test_case "failed file" `Quick
