@@ -353,6 +353,43 @@ test('mesh-web answers the sign-in group as server.py does', {timeout: 300_000},
       }
     });
 
+    await t.test('MESH_TRUST_PROXY=1: a forwarded host that is not Host counts, and the cookie is Secure', async () => {
+      const trusted = {MESH_TRUST_PROXY: '1'};
+      const proxied = await scratchHome('front-signin-proxy-direct-', trusted);
+      const proxiedFront = await scratchHome('front-signin-proxy-native-', trusted);
+      let proxiedPython: ChildProcess | undefined;
+      let proxiedMesh: {stop: () => Promise<void>} | undefined;
+      try {
+        for (const where of [proxied, proxiedFront])
+          hosts.push(await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => []));
+        for (const where of [proxied, proxiedFront]) {
+          fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+          fs.writeFileSync(path.join(where.confDir, 'token'), token + '\n', {mode: 0o600});
+          fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+        }
+        const started = await runServer(proxied);
+        proxiedPython = started.child;
+        assert.equal(started.result.listened, true, started.result.output);
+        proxiedMesh = await startSigninWeb(proxiedFront.env, proxiedFront.port);
+        for (const request of [
+          get(`/login?token=${token}`, 'X-Forwarded-Host: other.test\r\nX-Forwarded-Proto: https\r\n'),
+          post('/login', `token=${token}`, 'X-Forwarded-Host: other.test\r\nX-Forwarded-Proto: https\r\n'
+            + 'Content-Type: application/x-www-form-urlencoded\r\n'),
+        ]) {
+          const expected = normalise((await send(proxied, request)).response);
+          const actual = normalise((await send(proxiedFront, request)).response);
+          assert.deepEqual(actual, expected);
+          assert.equal(expected.status, 302);
+          assert.match(expected.headers.find(([n]) => n === 'set-cookie')![1], /; Secure$/);
+        }
+      } finally {
+        await proxiedMesh?.stop();
+        if (proxiedPython) await stopServer(proxiedPython);
+        removeScratch(proxied.scratch);
+        removeScratch(proxiedFront.scratch);
+      }
+    });
+
     await t.test('deviations: a multipart form has no token', async () => {
       const boundary = 'b0undary';
       const body = `--${boundary}\r\nContent-Disposition: form-data; name="token"\r\n\r\n${token}\r\n--${boundary}--\r\n`;
