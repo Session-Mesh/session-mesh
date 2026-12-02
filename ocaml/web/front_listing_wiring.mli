@@ -17,7 +17,9 @@
     behind the front: only the test server of [web/test] starts it, with no
     [server.py] behind it. The open queue, the idle watcher, the wake lines, the
     session requests and the mail consent are other owners': the producer gets
-    empty values for them ({!Listing_producer.empty_providers}). *)
+    empty values for them ({!Listing_producer.empty_providers}), but for the
+    open queue (the hub's) and the pending session requests, which the owner of
+    the request store provides once it is built (the last value of {!start}). *)
 
 val start :
   wake_trigger:(unit -> unit) ->
@@ -32,11 +34,15 @@ val start :
   * (prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list)
   * Listing_files.t
   * (unit -> Front_state.listing)
+  * ((unit -> Yojson.Safe.t option) -> unit)
 (** Create the hub with the front's effects (the host's list read by
     {!Listing_host}, with its identity), start it with the producer, and return
     it with its routes and the producer's [_describe_with_hooks]
     ({!Listing_producer.describe_with_hooks}), and the producer's files
     (its identity registry, for the launch claims), and [sessions()]: one more
-    round of the same producer on a fresh host read (it may raise). 
+    round of the same producer on a fresh host read (it may raise), and the
+    setter of the producer's [sessionRequests] read ([_read_extras]'s
+    [session_requests.pending()] as the page shows it; [None] keeps the last
+    value): until it is called, the producer reads [[]], as before.
     [wake_trigger] is [agent_wakes.trigger()] ({!Mail_wake.trigger} when the front owns the wakes, a
     no-op otherwise). *)

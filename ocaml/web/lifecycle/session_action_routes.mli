@@ -84,5 +84,7 @@ val with_launch :
     execution in the server's switch; the approved requests the store holds
     at start are not scheduled ({!Front_session_actions.start} is not
     called: whether they run at start is the cutover's single-owner
-    decision). Use it instead of {!extra_native}, never both: each opens the
-    request store. *)
+    decision). It also gives the listing producer its [sessionRequests] read
+    ([owners.provide_session_requests]): the pending requests of the store as
+    {!Session_action_effects.listed_requests} shows them. Use it instead of
+    {!extra_native}, never both: each opens the request store. *)

@@ -796,7 +796,15 @@ the checks before the stop, `_prepared_launch` on the launch owner's effects, th
 (`organize.carry`), and the identity registry's holder carried across the stop
 (`Listing_files.hold_across_stop`: written durably, kept by every listing record until the start is settled).
 Approved requests found in the store at start are not scheduled (`Front_session_actions.start` is not called): the
-single owner of the request store and of that start is the cutover's decision. Where each route is answered:
+single owner of the request store and of that start is the cutover's decision. The same server gives the listing
+producer the owner's approval queue, the `sessionRequests` field of `GET /api/sessions` (`_read_extras`): the
+pending and claimed requests of the store (`Session_request_db.pending`) through `_with_account_labels` and
+`_with_launch_options` (`Session_action_effects.listed_requests`: the public fields, the labels of a switch's
+accounts from the alias cache, the stored launch options of a create and their revision), read beside each round as
+server.py does (no publish on a request's change: the next round shows it). `mesh-web` and the other test servers
+keep the empty list. Compared with `server.py` by `tests/web-front-listing-requests.test.ts` (every kind of
+request, a claim, a rejection, a stale and a current approval, legacy aliases and native profiles, an unreadable
+options file, and who may read the listing). Where each route is answered:
 
 | Route | Native | Why it stays forwarded |
 |---|---|---|

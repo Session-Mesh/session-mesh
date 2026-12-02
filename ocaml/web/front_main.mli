@@ -35,6 +35,9 @@ type owners = {
       (** [sessions()]: one round of the producer the hub runs, on a fresh host
           read; it takes the organisation lock (never call it under it) and may
           raise *)
+  provide_session_requests : (unit -> Yojson.Safe.t option) -> unit;
+      (** gives the listing producer its [sessionRequests] read (the owner of
+          the request store calls it once; until then the listing has none) *)
   mail : Mesh_agent_mail.t;  (** the process's mailbox *)
   config_hub : Front_config.t;  (** launch settings, options, the write lock *)
   view_accounts : View_accounts.t;  (** the alias cache ([declared_accounts]) *)

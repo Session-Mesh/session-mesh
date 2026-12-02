@@ -371,6 +371,54 @@ let has_conversation t ~kind ~sid context =
       let root = match field "config" roots with `String r -> Some r | _ -> crash "KeyError: 'config'" in
       Ok (Eio_unix.run_in_systhread ~label:"conversation" (fun () -> Restore_launch.conversation_found_in_root ~root ~kind ~sid))
 
+(* ------------------------------------------- the listing's sessionRequests *)
+
+let append fields = function `Assoc l -> `Assoc (l @ fields) | other -> other
+
+(* _with_account_labels: Requests.public, and for a switch the labels of both accounts (_account_label_of: the
+   default account's label, else account_label on the alias cache, by the source's agent) *)
+let with_account_labels t item =
+  let item = G7b_action_routes.public item in
+  match field "action" item with
+  | `String "switch_account" ->
+      let a = View_accounts.accounts t.view in
+      let state = { G5_aliases.accounts = a.Front_config.declared; launch_profiles = a.launch_profiles } in
+      let backend = match field "agent" (field "source" item) with `String b -> Some b | _ -> None in
+      let label = function
+        | `String "default" -> `String "Default account"
+        | `String account -> `String (G5_aliases.label state ~account ~backend)
+        | other -> other (* account_label of a value no alias has: the value itself *)
+      in
+      append [ ("account_label", label (field "account" item)); ("from_label", label (field "from_account" item)) ] item
+  | _ -> item
+
+(* _with_launch_options: a pending create with a preset carries the option tokens its launch will add and the
+   revision of the file they came from, both from one reading of the options (AGENT_OPTIONS_LOCK); a file that
+   cannot be read gives no tokens *)
+let with_launch_options t item =
+  match (field "action" item, field "preset" item) with
+  | `String "create", preset when G7b_py.truthy preset ->
+      let o = Front_config.call t.deps.Launch_owner.config_hub Front_config.Options in
+      let revision = match o.revision with Some r -> Launch_settings.revision_hex r | None -> "" in
+      let tokens =
+        match (o.error, preset) with
+        | Some _, _ -> []
+        | None, `String p -> (
+            match Launch_agent.Preset.of_string p with
+            | Some p -> Option.value (List.assoc_opt p o.stored) ~default:[]
+            | None -> [])
+        | None, _ -> []
+      in
+      append
+        [
+          ("options", `String (if tokens = [] then "" else Launch_shlex.join tokens));
+          ("options_revision", `String revision);
+        ]
+        item
+  | _ -> item
+
+let listed_requests t items = List.map (fun item -> with_launch_options t (with_account_labels t item)) items
+
 let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING) =
   let d = t.deps in
   let launch_settings () = (Front_config.call d.Launch_owner.config_hub Front_config.Launch).settings in

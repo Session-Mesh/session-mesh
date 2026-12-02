@@ -70,6 +70,17 @@ val create :
 
 val pending : t -> (module G7b_host.HOST) -> (module Front_session_actions.PENDING)
 
+val listed_requests : t -> json list -> json list
+(** The pending requests ([Requests.pending()]) as the listing's
+    [sessionRequests] shows them to the owner: each one through
+    [_with_account_labels] ([Requests.public], and for an account switch
+    [account_label] and [from_label]) then [_with_launch_options] (for a create
+    with a preset, [options], the stored tokens [shlex.join]ed, [""] when the
+    options file cannot be read, and [options_revision]), from the alias cache
+    and the launch options the decision reads. Never the claim nonces, the
+    switch binding nor a settings change's conversation. From a fibre: it
+    calls the configuration owner. *)
+
 (** {1 Pieces, for the tests} *)
 
 val sys_platform : string
