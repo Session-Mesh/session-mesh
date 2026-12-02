@@ -128,12 +128,9 @@ let reply_ok = function
   | `Assoc fields -> List.assoc_opt "ok" fields = Some (`Bool true)
   | _ -> false
 
-let source_root () =
-  match Sys.getenv_opt "DUNE_SOURCEROOT" with
-  | Some root -> Filename.dirname root
-  | None -> failwith "Dune did not provide its source root"
-
-let harness_path () = Filename.concat (source_root ()) "tests/ptyhost_proc.py"
+let harness_path () =
+  Filename.concat (Filename.dirname Sys.executable_name) "ptyhost_harness.exe"
+  |> Unix.realpath
 
 (* The harness picks the host from the environment (MESH_PTYHOST_CMD, the
    absolute path of the executable, else mesh-ptyhost on PATH); the variable
@@ -324,10 +321,9 @@ let close instance =
   end
 
 let create () =
-  let python = Option.value (Sys.getenv_opt "PYTHON") ~default:"python3" in
+  let harness = harness_path () in
   let input, output, errors =
-    Unix.open_process_args_full python
-      [| python; harness_path (); "--interop" |]
+    Unix.open_process_args_full harness [| harness; "--interop" |]
       (clean_environment ())
   in
   try
@@ -1271,33 +1267,6 @@ let test_fixture_is_bounded_and_normalised () =
         expected_actions trace
   | Ok _ -> Alcotest.fail "fixture must contain exactly one trace"
 
-(* The daemon cases drive tests/ptyhost_proc.py, which imports pytest. Off
-   Linux, where the Python interpreter has no pytest they are skipped with the
-   reason; on Linux a missing pytest fails them. *)
-let python_has_pytest () =
-  let python = Option.value (Sys.getenv_opt "PYTHON") ~default:"python3" in
-  Sys.command
-    (Filename.quote_command python [ "-c"; "import pytest" ] ~stdout:"/dev/null"
-       ~stderr:"/dev/null")
-  = 0
-
-let daemon_adapter_tests () =
-  if Mesh_platform.platform <> Mesh_platform.Linux && not (python_has_pytest ())
-  then (
-    (* Printed before Alcotest captures the output, so the reason shows. *)
-    print_endline
-      "skipped: the explicit daemon adapter needs the Python harness, which \
-       needs pytest; $PYTHON (default python3) cannot import it";
-    [
-      Alcotest.test_case "replays lifecycle through Mesh_wire" `Slow (fun () ->
-          Alcotest.skip ());
-    ])
-  else
-    [
-      Alcotest.test_case "replays lifecycle through Mesh_wire" `Slow
-        test_host_lifecycle_replay;
-    ]
-
 let () =
   Alcotest.run "ptyhost-lifecycle-itf"
     [
@@ -1344,5 +1313,9 @@ let () =
             "distinguishes phases without changing other errors" `Quick
             test_termination_phase_diagnostics;
         ] );
-      ("explicit daemon adapter", daemon_adapter_tests ());
+      ( "explicit daemon adapter",
+        [
+          Alcotest.test_case "replays lifecycle through Mesh_wire" `Slow
+            test_host_lifecycle_replay;
+        ] );
     ]

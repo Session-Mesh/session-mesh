@@ -194,10 +194,8 @@ let status_string = function
   | Unix.WSTOPPED signal -> Printf.sprintf "stopped %d" signal
 
 let run harness =
-  let python = Option.value (Sys.getenv_opt "PYTHON") ~default:"python3" in
   let input, output, errors =
-    Unix.open_process_args_full python
-      [| python; harness; "--interop" |]
+    Unix.open_process_args_full harness [| harness; "--interop" |]
       (Unix.environment ())
   in
   Fun.protect
@@ -304,29 +302,12 @@ let diagnostic_tests () =
       | exception _ -> failwith "real timeout control lost its fixed phase");
   Printf.printf "interop diagnostics: 13 controls passed\n%!"
 
-(* tests/ptyhost_proc.py imports pytest. Off Linux, where the Python harness
-   is optional, a missing pytest skips the run with the reason; on Linux it
-   fails, as any other harness failure does. *)
-let python_has_pytest () =
-  let python = Option.value (Sys.getenv_opt "PYTHON") ~default:"python3" in
-  Sys.command
-    (Filename.quote_command python [ "-c"; "import pytest" ] ~stdout:"/dev/null"
-       ~stderr:"/dev/null")
-  = 0
-
 let normal_interop () =
-  if Mesh_platform.platform <> Mesh_platform.Linux && not (python_has_pytest ())
-  then (
-    print_endline
-      "interop skipped: the Python harness needs pytest, which $PYTHON \
-       (default python3) cannot import";
-    exit 0);
-  let source_root =
-    match Sys.getenv_opt "DUNE_SOURCEROOT" with
-    | Some root -> root
-    | None -> failwith "Dune did not provide its source root"
+  let harness =
+    Filename.concat (Filename.dirname Sys.executable_name) "ptyhost_harness.exe"
+    |> Unix.realpath
   in
-  run (Filename.concat (Filename.dirname source_root) "tests/ptyhost_proc.py")
+  run harness
 
 let () =
   match Array.to_list Sys.argv with
