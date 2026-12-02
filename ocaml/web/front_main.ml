@@ -221,6 +221,11 @@ type owned = {
   stop : unit -> unit;
 }
 
+let bounded_stop ~clock ~limit stop =
+  match Eio.Time.with_timeout clock limit (fun () -> Ok (stop ())) with
+  | Ok () -> `Stopped
+  | Error `Timeout -> `Timed_out
+
 type store_owner =
   owners -> sw:Eio.Switch.t -> env:Eio_unix.Stdenv.base -> config:Front_env.t -> owned
 
@@ -626,16 +631,22 @@ let run ?(extra_native : extra_native option)
         }
       in
       (* SIGTERM: close every terminal socket with 1012, as close_sockets does,
-         then stop. *)
+         then stop. The request is kept (a broadcast nobody awaits yet is
+         lost): a SIGTERM during the start below still stops the server. *)
       let stopping = Eio.Condition.create () in
+      let stop_requested = Atomic.make false in
       Sys.set_signal Sys.sigterm
-        (Sys.Signal_handle (fun _ -> Eio.Condition.broadcast stopping));
+        (Sys.Signal_handle
+           (fun _ ->
+             Atomic.set stop_requested true;
+             Eio.Condition.broadcast stopping));
       (* the last step before serving: every approved request scheduled. A
          failure of any step above exited before it, leaving them approved. *)
       Option.iter (fun (o : owned) -> o.start ()) owned;
       Eio.Fiber.first
         (fun () ->
-          Eio.Condition.await_no_mutex stopping;
+          Eio.Condition.loop_no_mutex stopping (fun () ->
+              if Atomic.get stop_requested then Some () else None);
           Front_terminal.revoke_all terminals Term_session.Restart;
           Option.iter Mail_wake.shutdown !wake;
           Option.iter Front_state.shutdown !hub;
@@ -647,9 +658,9 @@ let run ?(extra_native : extra_native option)
              row reported execution_unknown at the next start) *)
           Option.iter
             (fun (o : owned) ->
-              match Eio.Time.with_timeout clock 10. (fun () -> Ok (o.stop ())) with
-              | Ok () -> ()
-              | Error `Timeout ->
+              match bounded_stop ~clock ~limit:10. o.stop with
+              | `Stopped -> ()
+              | `Timed_out ->
                   prerr_endline "mesh-web: session actions still running 10 s after SIGTERM; exiting";
                   exit 1)
             owned;

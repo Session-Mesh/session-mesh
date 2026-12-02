@@ -983,6 +983,13 @@ let one_options_reading () =
       ])
     (decide id nonce (revision_of_save 0));
   Alcotest.(check (pair string string)) "nothing stored" ("<none>", "<none>") (stored id);
+  (* once the server stops, no approval is written (its execution would wait for the next start): 503, the request
+     still claimed *)
+  Front_session_actions.stop t;
+  let id, nonce = claimed "stopping" in
+  let reply = decide id nonce (revision_of_save !saved) in
+  Alcotest.(check bool) "unavailable" true (status reply = Some (`Int 503));
+  Alcotest.check json "still claimed" (`String "claimed") (G7b_py.item (Option.get (Db.status store id)) "state");
   Db.close store
 
 let () =

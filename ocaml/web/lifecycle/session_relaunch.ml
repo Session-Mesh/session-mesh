@@ -38,6 +38,10 @@ let str = function `String s -> s | other -> G7b_py.to_str other
 let monotonic () = Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) /. 1e9
 let blocking label f = Eio_unix.run_in_systhread ~label f
 
+(* the hold is kept or released in the relaunch's finally (G7b_relaunch.settling): shielded from cancellation, as
+   Python's synchronous finally, so a cancelled restart (the server stopping) still settles it *)
+let settle_hold f = Eio.Cancel.protect (fun () -> blocking "relaunch" f)
+
 let log line =
   print_endline line;
   flush stdout
@@ -271,8 +275,8 @@ end) : G7b_relaunch.ENV with type context = json = struct
         | Error e -> Error (Os_error e))
     | _ -> Ok None
 
-  let release_hold = function Some h -> blocking "relaunch" (fun () -> Listing_files.release_hold d.files h) | None -> ()
-  let keep_hold = function Some h -> blocking "relaunch" (fun () -> Listing_files.keep_hold d.files h) | None -> ()
+  let release_hold = function Some h -> settle_hold (fun () -> Listing_files.release_hold d.files h) | None -> ()
+  let keep_hold = function Some h -> settle_hold (fun () -> Listing_files.keep_hold d.files h) | None -> ()
 
   (* the native switch's fence evidence: [_save_native_fence], [_forget_native_fence] *)
   let save_fence ~request_id fence =

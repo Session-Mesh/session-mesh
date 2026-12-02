@@ -31,6 +31,12 @@ type switch_context =
 
 type t
 
+val settle_hold : (unit -> unit) -> unit
+(** How the relaunch keeps or releases the identity registry's hold
+    ([Listing_files.keep_hold], [release_hold]) in its [finally]: on a system
+    thread, shielded from cancellation, so a restart cancelled when the
+    server stops still settles it, as Python's synchronous [finally]. *)
+
 val create :
   launch:Launch_owner.t ->
   view:View_accounts.t ->

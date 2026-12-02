@@ -850,7 +850,9 @@ read. `Front_session_actions.start`, which schedules the approved requests found
 last step of `Front_main` before it serves (after the authentication and the terminals): a start that fails before it
 leaves them approved, and a store it cannot read fails the start (the store closed, one line, status 1). On SIGTERM,
 `Front_session_actions.stop` cancels the running executions and waits for them, within 10 s (server.py's
-`stop_session_actions`): a cancelled execution stays `executing` and the next start reports it `execution_unknown`.
+`stop_session_actions`): a cancelled execution stays `executing` and the next start reports it `execution_unknown`,
+a relaunch's registry hold is still settled (`Session_relaunch.settle_hold`), and a decision then is refused (503,
+nothing written). A SIGTERM received during the start is kept: the server stops once the start returns.
 `tests/web-front-production-composition.test.ts` starts `mesh-web`'s own body with the opt-in
 (`front_production_web.exe`) and no `server.py`: every route of the composition answers natively, a second owner is
 refused, a request approved but not begun before a kill runs once at the next start, and a kill during an execution

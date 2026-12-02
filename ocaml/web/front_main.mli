@@ -61,12 +61,21 @@ type owned = {
   start : unit -> unit;
       (** run once, as the very last step before serving: after the routes,
           the authentication and the terminals are built and the SIGTERM
-          handler is set; it may end the process (one line, exit status 1) *)
+          handler is set; it may end the process (one line, exit status 1). A
+          SIGTERM received while it runs is kept: the server stops as soon
+          as it returns *)
   stop : unit -> unit;
-      (** run on SIGTERM, bounded: if it has not returned within 10 s the
-          process exits with status 1 *)
+      (** run on SIGTERM, bounded ({!bounded_stop}): if it has not returned
+          within 10 s the process exits with status 1 *)
 }
 (** What the owner of the session-request store adds to the front. *)
+
+val bounded_stop :
+  clock:_ Eio.Time.clock -> limit:float -> (unit -> unit) -> [ `Stopped | `Timed_out ]
+(** [bounded_stop ~clock ~limit stop] runs [stop], cancelled after [limit]
+    seconds ([`Timed_out]). The bound holds only when [stop] waits
+    cancellably (a promise, not a system thread of its own): the work it
+    waits for may still run after it. *)
 
 type store_owner =
   owners -> sw:Eio.Switch.t -> env:Eio_unix.Stdenv.base -> config:Front_env.t -> owned
