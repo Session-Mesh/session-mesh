@@ -386,6 +386,66 @@ let opencode () =
   check_s "uri" "file:///a%20b/%C3%A9~.ts"
     (Lh_opencode.file_uri "/a b/\xc3\xa9~.ts")
 
+let opencode_launch_preflight () =
+  let executable = "/home/u/.local/bin/opencode" in
+  let install version =
+    let m, c = world () in
+    Mem_sys.add_file ~mode:0o755 m executable "";
+    m.programs <- [ ("opencode", opencode_program ~version ~api:"[]") ];
+    (m, c)
+  in
+  let expect_command label suffix = function
+    | Ok (command, None) ->
+        Alcotest.(check bool) (label ^ ": " ^ line command) true
+          (String.ends_with ~suffix (line command))
+    | Ok (_, Some _) -> Alcotest.fail (label ^ ": unexpected notice")
+    | Error e -> Alcotest.fail (label ^ ": " ^ Lh_error.text e)
+  in
+  let m, c = install "2.3.0" in
+  let cache = Lh_opencode.cache () in
+  let looked_up = ref [] in
+  let sys =
+    {
+      c.sys with
+      opencode_session_exists =
+        (fun id _ -> looked_up := id :: !looked_up; String.equal id "target");
+    }
+  in
+  let c = { c with sys } in
+  let request ~fresh command = { (Lh_opencode.default_request c ~command) with fresh } in
+  let run r = Lh_opencode.opencode_command c cache r in
+  List.iter
+    (fun option ->
+      check_error 409 "OpenCode 2 cannot use a model option on a new session"
+        (run (request ~fresh:true ("opencode --session target " ^ option))))
+    [ "--model provider/model"; "-m provider/model"; "--model=provider/model"; "-m=provider/model" ];
+  Alcotest.(check (list string)) "model refusal precedes the session lookup" [] !looked_up;
+  Alcotest.(check (list (list string))) "only the executable's version was probed"
+    [ [ executable; "--version" ] ] (List.map (fun (argv, _, _) -> argv) m.runs);
+  expect_command "model-looking prompt" (executable ^ " --standalone --prompt --model")
+    (run (request ~fresh:true "opencode --prompt --model"));
+  expect_command "resume drops the saved model"
+    (executable ^ " --standalone --prompt --session=other -s=target")
+    (run (request ~fresh:false "opencode --model provider/model --prompt --session=other -s=target"));
+  Alcotest.(check (list string)) "preflight only checks the actual resume selector"
+    [ "target" ] !looked_up;
+  m.capability <- Some (`Assoc [ ("profile_lock", `Bool true) ]);
+  m.tokens <- [ "00112233" ];
+  expect_command "fresh profile keeps its launcher binding"
+    ("/mesh/bin/mesh-platform accounts exec-opencode-profile /conf/accounts.json work r1 "
+     ^ executable ^ " --standalone --prompt --model")
+    (run
+       { (request ~fresh:true "opencode --prompt --model") with
+         profile = Some { id = "work"; context_revision = "r1" };
+         require_v2 = true;
+         require_lock = true;
+         helper = Some "/mesh/bin/mesh-platform" });
+  let _, c = install "1.4.2" in
+  expect_command "OpenCode 1 fresh launch keeps the model"
+    (executable ^ " --model provider/model")
+    (Lh_opencode.opencode_command c (Lh_opencode.cache ())
+       { (Lh_opencode.default_request c ~command:"opencode --model provider/model") with fresh = true })
+
 let () =
   Alcotest.run "launch_helpers"
     [
@@ -399,5 +459,6 @@ let () =
           Alcotest.test_case "vibe refusals" `Quick vibe_refusals;
           Alcotest.test_case "pi runtime" `Quick pi_runtime;
           Alcotest.test_case "opencode" `Quick opencode;
+          Alcotest.test_case "opencode launch preflight" `Quick opencode_launch_preflight;
         ] );
     ]
