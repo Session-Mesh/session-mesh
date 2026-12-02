@@ -20,10 +20,16 @@ val create : unit -> t
 val start : sw:Eio.Switch.t -> clock:_ Eio.Time.clock -> t -> unit
 val shutdown : t -> unit
 
+val history : t -> Front_history.t
+(** The owner of the index, for the routes that read it beside the four
+    ({!History_resume}). *)
+
 val routes :
+  ?accounts:History_accounts.t ->
   mgr:_ Eio.Process.mgr ->
   live_where:History_routes.live_where ->
   t ->
   Route_handler.native list
 (** {!History_routes.routes}; [live_where] decides DELETE's "still running"
-    409. *)
+    409. [accounts] (default {!History_accounts.none}): the native account
+    profiles, whose folders the History owner also indexes. *)

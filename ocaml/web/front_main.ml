@@ -44,6 +44,15 @@ let native_g4_g7a ~net ~clock ~mgr ~install_dir ~mail (config : Front_env.t) =
               Mesh_server_auth.Origin.Trust_forwarded_host
             else Mesh_server_auth.Origin.Keep_host_proxies_only))
 
+type history_resume =
+  sw:Eio.Switch.t ->
+  env:Eio_unix.Stdenv.base ->
+  config:Front_env.t ->
+  install_dir:string ->
+  history:History_web.t ->
+  accounts:History_accounts.t ->
+  Route_handler.native list
+
 type extra_native =
   sw:Eio.Switch.t ->
   env:Eio_unix.Stdenv.base ->
@@ -190,7 +199,7 @@ let push_routes ~sw ~net ~clock ?push_listing (config : Front_env.t) =
   Push_routes.routes ?act owner
 
 let run ?(extra_native : extra_native option) ?(native_listing = false)
-    ?native_history ?(native_wake = false) ?(native_push = false)
+    ?native_history ?native_history_resume ?(native_wake = false) ?(native_push = false)
     ?push_listing
     ?(native_config = false) ~native_events () =
   let static =
@@ -417,7 +426,12 @@ let run ?(extra_native : extra_native option) ?(native_listing = false)
         | None -> []
         | Some (h, live_where) ->
             History_web.start ~sw ~clock h;
-            History_web.routes ~mgr:(Eio.Stdenv.process_mgr env) ~live_where h
+            let accounts = History_accounts.of_view (G3_routes.accounts g3) in
+            History_web.routes ~accounts ~mgr:(Eio.Stdenv.process_mgr env)
+              ~live_where h
+            @ (match native_history_resume with
+              | None -> []
+              | Some build -> build ~sw ~env ~config ~install_dir ~history:h ~accounts)
       in
       let native =
         state @ extra @ history_routes

@@ -40,12 +40,13 @@ let ids () =
         History_routes.history = h;
         registry = Filename.concat home "conversation-names.json";
         live_where = (fun _ _ -> None);
+        accounts = History_accounts.none;
         search = (fun _ -> Ok []);
         blocking = (fun f -> f ());
       }
   in
   Alcotest.(check (list string))
-    "the four History routes; resume stays forwarded"
+    "the four History routes"
     [
       "GET /api/history";
       "GET /api/history/search";

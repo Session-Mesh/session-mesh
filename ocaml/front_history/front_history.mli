@@ -139,6 +139,14 @@ type _ request =
     }
       -> string option request
       (** [history.newest_for], for the session listing's identity *)
+  | Set_account_roots : (agent * string) list -> bool request
+      (** [history.set_account_roots]: [true] when the set changed *)
+  | Holders : agent * Sid.t -> string list request
+      (** [history.holders]: the transcripts that hold the conversation,
+          sorted *)
+  | Account_detail : agent * Sid.t * string -> (string * string) option request
+      (** [history.account_detail]: [(cwd, path)] read from the transcript in
+          the account folder *)
 
 val call : t -> 'a request -> 'a
 (** Runs the request in a system thread under the guard. *)

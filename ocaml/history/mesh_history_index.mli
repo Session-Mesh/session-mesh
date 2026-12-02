@@ -132,6 +132,20 @@ val detail : t -> Agent.t -> string -> Yojson.Safe.t option
 val find : t -> Agent.t -> string -> (string * state) option
 val holders : t -> Agent.t * string option -> string list
 
+val set_account_roots : t -> (Agent.t * string) list -> bool
+(** [history.set_account_roots]: also read the transcripts kept in these
+    folders (the config folders of the native account profiles; only Claude
+    and Codex, absolute folders), by the next scan and by the search. [true]
+    when the set changed. *)
+
+val account_detail :
+  t -> Agent.t -> string -> root:string -> (string * string) option
+(** [history.account_detail]: [(cwd, path)] of conversation [sid] read from
+    the transcript itself in the account folder [root], not from the index;
+    [None] when the folder holds no such transcript or its content does not
+    name that conversation. The index is not touched. [sid] must be a
+    {!Front_history.Sid.t}'s text (no wildcard). *)
+
 val newest_for :
   t ->
   Agent.t ->

@@ -92,6 +92,15 @@
  (optional)
  (libraries mesh_web_front))
 
+; Test server: mesh-web with the History routes and POST /api/history/resume
+; native, the launch a stub (native probe MESH_FRONT_HISTORY_RESUME_WEB).
+
+(executable
+ (name front_history_resume_web)
+ (modules front_history_resume_web)
+ (optional)
+ (libraries mesh_web_front mesh_history_index mesh_front_history mesh_g7b_core mtime mtime.clock.os eio))
+
 (test
  (name history_routes_test)
  (modules history_routes_test)
@@ -100,6 +109,21 @@
   mesh_web_front
   mesh_front_history
   mesh_history_index
+  alcotest
+  eio
+  eio_main
+  yojson))
+
+(test
+ (name history_resume_test)
+ (modules history_resume_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries
+  mesh_web_front
+  mesh_front_history
+  mesh_history_index
+  mesh_g5_routes
+  mesh_g7b_core
   alcotest
   eio
   eio_main

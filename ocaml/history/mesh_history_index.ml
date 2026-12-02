@@ -166,6 +166,8 @@ type t = {
   mutable titles_gen : int;
   mutable agy_key : (string * int option) list option;
   mutable agy_map : (string * string) list;
+  mutable account_roots : (Agent.t * string) list;
+      (* [history._account_roots]: sorted, without repeats *)
 }
 
 let save_every = 60.
@@ -198,6 +200,7 @@ let create ?(mirror = no_mirror) ?(opencode = no_opencode)
     titles_gen = 0;
     agy_key = None;
     agy_map = [];
+    account_roots = [];
   }
 
 let set_mirror t m = t.mirror <- m
@@ -308,9 +311,29 @@ let expand ~hidden base segs =
   in
   go [ base ] segs
 
+(* [history._account_globs]: the transcripts under an account's config folder *)
+let account_segs = function
+  | Agent.Codex ->
+      [ Lit "sessions"; Pat "*"; Pat "*"; Pat "*"; Pat "rollout-*.jsonl" ]
+  | Agent.Claude | Agent.Pi | Agent.Opencode | Agent.Gemini | Agent.Agy
+  | Agent.Copilot | Agent.Vibe ->
+      [ Lit "projects"; Pat "*"; Pat "*.jsonl" ]
+
+(* [list(dict.fromkeys(out))]: a folder named twice is read once *)
+let dedup_sources l =
+  let seen = Hashtbl.create 64 in
+  List.filter
+    (fun x ->
+      if Hashtbl.mem seen x then false
+      else (
+        Hashtbl.add seen x ();
+        true))
+    l
+
 let sources t =
   let l agent paths = List.map (fun p -> (p, agent)) paths in
-  l Agent.Claude
+  dedup_sources
+  @@ l Agent.Claude
     (expand ~hidden:false
        (t.env.claude ^ "/projects")
        [ Pat "*"; Pat "*.jsonl" ])
@@ -318,6 +341,9 @@ let sources t =
       (expand ~hidden:false
          (t.env.codex ^ "/sessions")
          [ Pat "*"; Pat "*"; Pat "*"; Pat "rollout-*.jsonl" ])
+  @ List.concat_map
+      (fun (agent, root) -> l agent (expand ~hidden:false root (account_segs agent)))
+      t.account_roots
   @ l Agent.Pi (expand ~hidden:true (pi_root t) [ Pat "*"; Pat "*.jsonl" ])
   @ l Agent.Gemini
       (List.concat_map
@@ -1056,11 +1082,65 @@ let delete t agent sid =
         | Ok () | Error _ -> ());
         result
 
+(* ---- account folders *)
+
+let set_account_roots t roots =
+  let wanted =
+    List.sort_uniq
+      (fun (a, r) (b, s) ->
+        compare (Agent.to_string a, r) (Agent.to_string b, s))
+      (List.filter
+         (fun (agent, root) ->
+           (agent = Agent.Claude || agent = Agent.Codex)
+           && String.length root > 0
+           && root.[0] = '/')
+         roots)
+  in
+  let changed = wanted <> t.account_roots in
+  t.account_roots <- wanted;
+  changed
+
+let account_detail t agent sid ~root =
+  if
+    (agent <> Agent.Claude && agent <> Agent.Codex)
+    || String.length root = 0
+    || root.[0] <> '/'
+  then None
+  else
+    let segs =
+      match agent with
+      | Agent.Codex ->
+          [
+            Lit "sessions";
+            Pat "*";
+            Pat "*";
+            Pat "*";
+            Pat ("rollout-*-" ^ sid ^ ".jsonl");
+          ]
+      | Agent.Claude | Agent.Pi | Agent.Opencode | Agent.Gemini | Agent.Agy
+      | Agent.Copilot | Agent.Vibe ->
+          [ Lit "projects"; Pat "*"; Lit (sid ^ ".jsonl") ]
+    in
+    List.find_map
+      (fun path ->
+        if is_dir path then None
+        else
+          match R.parse ~rand:t.env.rand path agent None with
+          | Some { s = { id = Some id; cwd; _ }; _ } when id = sid ->
+              Some (cwd, path)
+          | Some _ | None -> None)
+      (List.sort compare (expand ~hidden:false root segs))
+
 (* ---- search *)
 
 let search_roots t =
   List.filter is_dir
-    ([ t.env.claude ^ "/projects"; t.env.codex ^ "/sessions"; pi_root t ]
+    ([ t.env.claude ^ "/projects"; t.env.codex ^ "/sessions" ]
+    @ List.map
+        (fun (agent, root) ->
+          root ^ if agent = Agent.Claude then "/projects" else "/sessions")
+        t.account_roots
+    @ [ pi_root t ]
     @ gemini_roots t
     @ [ copilot_root t ]
     @ List.map (fun b -> b ^ "/brain") (agy_roots t)
