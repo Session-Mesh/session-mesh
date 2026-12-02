@@ -133,7 +133,11 @@ let launch_deps (o : Front_main.owners) ~env ~config lifecycle =
     | Error e -> startup_failure (Launch_install.error_message e)
   in
   let abs what p = match Lh_types.Abs_path.of_string p with Some a -> a | None -> startup_failure (what ^ " is not absolute") in
-  let sys = Lh_sys.unix ~process_env ~opencode_session_exists:(fun _ _ -> false) in
+  let home = Mesh_pycompat.expanduser ~environ:getenv "~" in
+  let sys =
+    Lh_sys.unix ~process_env ~opencode_session_exists:(fun id environ ->
+        Mesh_agent_discover.opencode_session_exists ~home ~environ id)
+  in
   let lh =
     {
       Lh_types.install;
@@ -177,6 +181,7 @@ let launch_deps (o : Front_main.owners) ~env ~config lifecycle =
     getenv;
     process_env;
     opencode_cache = Lh_opencode.cache ();
+    platform;
     log = (fun line -> print_endline line; flush stdout);
   }
 

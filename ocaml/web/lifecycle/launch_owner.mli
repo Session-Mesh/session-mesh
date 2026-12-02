@@ -18,9 +18,7 @@
     [required=True]).
 
     {b Deviations.} [_selected_pi_transcript] is not ported: a Pi [--session]
-    path is never admitted with a profile (409, fail closed). OpenCode's
-    session store ([discover.opencode_session_exists]) is not ported: an
-    OpenCode conversation named by the command reads as unknown. *)
+    path is never admitted with a profile (409, fail closed). *)
 
 type json = Yojson.Safe.t
 
@@ -40,6 +38,7 @@ type deps = {
   getenv : string -> string option;
   process_env : (string * string) list;  (** [os.environ] *)
   opencode_cache : Lh_opencode.cache;
+  platform : string option;  (** [work_command("mesh-platform")]: OpenCode's profile lock launcher *)
   log : string -> unit;
 }
 
@@ -65,6 +64,11 @@ module Session_env (D : sig
 end) : G7b_session.ENV with type context = json
 (** The launch effects {!create} gives [new_session]: also what a relaunch
     prepares before its stop ([_prepared_launch]) and its start command. *)
+
+val opencode_command :
+  deps -> ?require_lock:bool -> string -> cwd:string -> json option -> fresh:bool -> (string * string option) G7b_error.r
+(** [_opencode_command(command, cwd, _profile_environ(context), fresh=fresh, require_v2=context is not None,
+    profile=context, require_lock=require_lock)]: the line and its notice. *)
 
 val stored_options : deps -> string -> string list G7b_error.r
 (** [stored_options(kind)]: the owner's stored options of a preset ([[]] for

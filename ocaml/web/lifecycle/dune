@@ -23,6 +23,7 @@
   mtime.clock.os
   mesh_claude_wake
   mesh_front_listing
+  mesh_agent_discover
   mesh_terminal_ws
   mesh_pty_client
   mesh_py_json

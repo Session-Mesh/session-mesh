@@ -418,8 +418,8 @@ they are removed with the route at the final cutover.
 Every effect goes through one record, `Lh_sys.t`: the file system, the programs probed (`pi
 --version`, `opencode --version`, `opencode api get`), `secrets.token_hex`, tempfile's candidate
 names, the `mesh-platform accounts opencode-launch-capabilities` call and OpenCode's conversation
-store. `Lh_sys.unix` is the real one; `discover.opencode_session_exists` has no port yet, so the
-caller passes it. Errors are `Lh_error.t`: the HTTP status and text `server.py` answers, with
+store. `Lh_sys.unix` is the real one; the caller passes `discover.opencode_session_exists`
+(`Mesh_agent_discover.opencode_session_exists` on the front). Errors are `Lh_error.t`: the HTTP status and text `server.py` answers, with
 `GeminiSettingsRefused` kept apart (a restore batch reports it for one entry) and `Crash` for an
 exception aiohttp turns into a 500.
 
@@ -736,8 +736,7 @@ token is `Master_token.session_token_issue`. `Front_main.run ~native_on_listing`
 (`Lifecycle_routes.on_listing_launch`, which needs `native_config`), compared with `server.py` by
 `tests/web-front-launch-new.test.ts` with fake agent programs, the agents' words and environment, the identity claims,
 the recent folders and the session token checked against `sessiontoken.py` both ways. Not ported, and refused
-rather than guessed: `_selected_pi_transcript` (a Pi `--session` path with a profile is refused) and
-`discover.opencode_session_exists` (an OpenCode conversation named by the command reads as unknown).
+rather than guessed: `_selected_pi_transcript` (a Pi `--session` path with a profile is refused).
 
 `POST /api/restore` runs on the restore owner (`web/lifecycle/restore_owner.ml`): `G7b_restore.Make` on the same
 launch owner, with one `G7b_restore.State` per server (the recent conversations and the held offers). `sessions()`
@@ -803,9 +802,9 @@ single owner of the request store and of that start is the cutover's decision. T
 |---|---|---|
 | `POST /api/session-actions/{request_id}/claim` | test server | Bound: every branch runs on the request store. |
 | `GET /api/session-actions/operator/switch/{request_id}` | test server | Bound: every branch runs on the request store. |
-| `GET`, `POST /api/session-actions/@self/request` | test server (`front_all_web.exe`) | Bound where the listing owners exist: `web/lifecycle/session_action_effects.ml` (the listing, the settings program, the aliases, the switch profile contexts), compared with `server.py` by `tests/web-front-session-request.test.ts`. A native OpenCode switch request fails closed (500): `discover.opencode_session_exists` is not ported. |
-| `POST /api/session-actions/{request_id}/decision` | test server (`front_all_web.exe`) | Bound with the launch owner: an approval runs a create, a restart in the agent's terminal or by a new session, or a settings change, compared with `server.py` by `tests/web-front-session-exec.test.ts` (the launches, the conversation resumed, never two agents on it, and a server killed during a stop: `execution_unknown`, nothing started again). An approved account switch runs too, with legacy aliases (the carry helper pinned by its digest, the migration marker of `Session_switch_effects`) and with native profiles (the terminal's input fence and its evidence under `switch-fences/`): the conversation carried into the target folder, the agent started there, and a server killed during the switch's stop leaves `execution_unknown` and the evidence that `recover-fence` releases. An OpenCode switch still fails (`Action failed`) before anything is stopped: its carry is not wired. |
-| `POST /api/session-actions/{request_id}/recover-fence` | test server (`front_all_web.exe`) | Bound with the decision: the evidence checks and the fence release are native; a fence with an OpenCode checkpoint is refused (409, the fence kept): `_recover_opencode_checkpoint` is not wired. |
+| `GET`, `POST /api/session-actions/@self/request` | test server (`front_all_web.exe`) | Bound where the listing owners exist: `web/lifecycle/session_action_effects.ml` (the listing, the settings program, the aliases, the switch profile contexts), compared with `server.py` by `tests/web-front-session-request.test.ts`. A native OpenCode switch request looks for its conversation in the source profile's store (`Mesh_agent_discover.opencode_session_exists`). |
+| `POST /api/session-actions/{request_id}/decision` | test server (`front_all_web.exe`) | Bound with the launch owner: an approval runs a create, a restart in the agent's terminal or by a new session, or a settings change, compared with `server.py` by `tests/web-front-session-exec.test.ts` (the launches, the conversation resumed, never two agents on it, and a server killed during a stop: `execution_unknown`, nothing started again). An approved account switch runs too, with legacy aliases (the carry helper pinned by its digest, the migration marker of `Session_switch_effects`) and with native profiles (the terminal's input fence and its evidence under `switch-fences/`): the conversation carried into the target folder, the agent started there, and a server killed during the switch's stop leaves `execution_unknown` and the evidence that `recover-fence` releases. An OpenCode switch runs too (`web/lifecycle/session_opencode_effects.ml`): the source's live route checked at the bound stop, the conversation transferred by the pinned helper into the target profile's store through a private scratch runtime, the target resumed and verified by its composer's report on a private Unix socket, its checkpoint saved beside the fence before the report is acknowledged, and the lineage epoch recorded; compared by `tests/web-front-session-opencode.test.ts` with a fake `opencode` (the target or the source profile in use, a linked receipts folder, a completed switch, and a server killed while it records the lineage: `execution_unknown`, the checkpoint kept by an abandon while its process lives and repaired by a release). |
+| `POST /api/session-actions/{request_id}/recover-fence` | test server (`front_all_web.exe`) | Bound with the decision: the evidence checks, the fence release and the OpenCode checkpoint's repair (`_recover_opencode_checkpoint`: the checkpoint's process and its route checked again, the lineage epoch saved) or abandonment are native. |
 | `POST /api/session-actions/operator/switch` | no | The listing (twice), the switch profile context, the profile helper, then an approved switch runs. |
 | `GET /api/session-actions/@self/accounts` | test server (`front_all_web.exe`) | Bound where the listing owners exist: it reads their alias cache. |
 

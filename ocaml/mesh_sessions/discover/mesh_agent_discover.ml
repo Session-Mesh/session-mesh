@@ -646,9 +646,9 @@ let opencode_db t =
   let base = match env t "XDG_DATA_HOME" with Some b -> b | None -> t.home ^ "/.local/share" in
   expanduser t base ^ "/opencode/opencode.db"
 
-(* _opencode_query: [] when the store cannot be read *)
-let query t sql (args : sql list) : sql list list =
-  match Sqlite3.db_open ~mode:`READONLY ~uri:true ("file:" ^ opencode_db t ^ "?mode=ro") with
+(* _opencode_query on the store at [db]: [] when it cannot be read *)
+let query_at db sql (args : sql list) : sql list list =
+  match Sqlite3.db_open ~mode:`READONLY ~uri:true ("file:" ^ db ^ "?mode=ro") with
   | exception Sqlite3.Error _ -> []
   | db ->
       Fun.protect
@@ -676,6 +676,25 @@ let query t sql (args : sql list) : sql list list =
                       | _ -> None
                     in
                     match loop () with Some r -> r | None -> []))
+
+(* _opencode_query: [] when the store cannot be read *)
+let query t sql args = query_at (opencode_db t) sql args
+
+(* opencode_session_exists(sid, environ): the store of [environ] (its HOME, else [home]; os.path.expanduser
+   with [home]), in the 2.x table first *)
+let opencode_session_exists ~home ~environ sid =
+  let get k = match List.assoc_opt k environ with Some v when v <> "" -> Some v | Some _ | None -> None in
+  let base = match get "XDG_DATA_HOME" with Some b -> b | None -> Option.value (get "HOME") ~default:home ^ "/.local/share" in
+  let base =
+    if base = "~" then home
+    else if String.starts_with ~prefix:"~/" base then home ^ String.sub base 1 (String.length base - 1)
+    else base
+  in
+  let db = base ^ "/opencode/opencode.db" in
+  Agents.is_opencode_id sid
+  && List.exists
+       (fun table -> query_at db (Printf.sprintf "SELECT 1 FROM %s WHERE id = ?" table) [ Sqlite3.Data.TEXT sid ] <> [])
+       [ "session_v2"; "session" ]
 
 let opencode_sessions t where args =
   let rec go = function

@@ -40,6 +40,11 @@ val resolved : config -> cache -> Env.t -> string option * major
 (** [agentmcp.opencode_resolved(environ)]: the executable (as [shutil.which]
     found it) and its major. *)
 
+val version : config -> cache -> string -> Env.t -> string option
+(** [agentmcp.opencode_version(executable, environ)]: [--version] of the
+    executable, read and cached as {!resolved} reads it; [None] when it
+    cannot be read. *)
+
 type profile = { id : string; context_revision : string }
 (** A selected OpenCode profile (relaunch with an account context). *)
 
