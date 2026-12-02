@@ -166,16 +166,27 @@ let bindings ~native =
         get_static_icons_maskable_512_png;
       ]
   in
+  (* logout-all is forwarded then revokes the sockets, unless the sign-in
+     group answers it natively (Signin_routes) *)
+  let logout_all_native =
+    List.exists
+      (fun n -> Route_handler.id n = Route.id Route_registry.post_api_logout_all)
+      native
+  in
   let own =
     [
       ( Dispatch.Bind (Route_registry.get_ws_name, fun r -> Terminal r),
         Terminal_socket );
-      ( Dispatch.Bind
-          ( Route_registry.post_api_logout_all,
-            fun _ -> Forward_then_revoke_sockets ),
-        Forwarded_then_revoke_sockets );
-      (Dispatch.Bind (Route_registry.static_static, static_path), Static_file);
     ]
+    @ (if logout_all_native then []
+       else
+         [
+           ( Dispatch.Bind
+               ( Route_registry.post_api_logout_all,
+                 fun _ -> Forward_then_revoke_sockets ),
+             Forwarded_then_revoke_sockets );
+         ])
+    @ [ (Dispatch.Bind (Route_registry.static_static, static_path), Static_file) ]
     @ List.map
         (fun route -> (Dispatch.Bind (route, static_path), Static_file))
         public_static

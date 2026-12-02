@@ -47,6 +47,23 @@
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front alcotest eio eio_main))
 
+(test
+ (name signin_routes_test)
+ (modules signin_routes_test)
+ (flags
+  (:standard -open Mesh_server_auth))
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_server_auth alcotest eio eio_main))
+
+; Test server: mesh-web with the sign-in group native (native probe
+; MESH_FRONT_SIGNIN_WEB).
+
+(executable
+ (name front_signin_web)
+ (modules front_signin_web)
+ (optional)
+ (libraries mesh_web_front))
+
 ; Test server: mesh-web with the push routes native (native probe
 ; MESH_FRONT_PUSH_WEB).
 

@@ -33,9 +33,11 @@ val create :
   (t, string) result
 (** [native]: the routes the front answers itself ({!Route_handler}); every
     other registry route is forwarded, but the front's own ([/ws/{name}],
-    [/static], the public files, [/api/logout-all]). A route declared native
-    twice, or both native and one of the front's own, is an [Error]: the
-    table binds each route exactly once ({!Dispatch.table}).
+    [/static], the public files, [/api/logout-all]). [/api/logout-all] is the
+    front's own ({!Forward_then_revoke_sockets}) only while it is not declared
+    native ({!Signin_routes}). Any other route declared native twice, or both
+    native and one of the front's own, is an [Error]: the table binds each
+    route exactly once ({!Dispatch.table}).
     Reads the master token ([<conf dir>/token], as [load_token] checks it) and
     opens the cookie generation ([<conf dir>/cookie-generation]). [server.py]
     creates the token: the front starts after it.
