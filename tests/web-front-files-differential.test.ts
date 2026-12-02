@@ -372,7 +372,7 @@ test('mesh-web answers POST /api/upload and /api/external-open as server.py does
     fs.writeFileSync(path.join(front.scratch.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
     mesh = await startRealPair(front.scratch);
 
-    await assertBackendBehind(front.scratch.port, token);
+    await assertBackendBehind(front.scratch, token);
 
     const failures: string[] = [];
     const statuses = new Map<number, number>();

@@ -10,7 +10,7 @@ import {type ChildProcess} from 'node:child_process';
 import net from 'node:net';
 import path from 'node:path';
 import {REPO, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {backendSocket, exchange, MESH_WEB, parseResponse, startBackendPython, startFront, type Front} from './web-front-lib.ts';
+import {backendSocket, MESH_WEB, parseResponse, startBackendPython, startFront, type Front} from './web-front-lib.ts';
 
 export type Pair = Front & {backend: ChildProcess};
 
@@ -32,8 +32,7 @@ export async function startRealPair(where: Scratch, staticDir = path.join(REPO, 
 }
 
 /** The routes server.py behind the front binds: each `method pattern` (python-routes.txt) whose OPTIONS on its own
- * socket answers 405 (bound, not for this method) rather than 404. Read at run time, so that a change of the forwarded
- * set (a sign-in group made native, say) needs no edit here. */
+ * socket answers 405 (bound, not for this method) rather than 404. */
 export async function boundBehind(where: Scratch, token: string, routes: [string, string][]): Promise<string[]> {
   const socketPath = backendSocket(where.env.XDG_RUNTIME_DIR!, where.port);
   const bound: string[] = [];
@@ -53,11 +52,17 @@ export async function boundBehind(where: Scratch, token: string, routes: [string
   return bound;
 }
 
-/** The control of a differential on the pair: server.py answers behind the front (a forwarded route is not a 502).
- * A route the front forwarded by mistake would reach a server.py that binds only the forwarded routes and be a 404
- * there, unlike the oracle's answer: an equal answer still proves that mesh-web answered it. */
-export async function assertBackendBehind(port: number, token: string): Promise<void> {
-  const answer = parseResponse((await exchange(port,
-    `GET /api/transcribe/config HTTP/1.1\r\nHost: mesh.test\r\nAuthorization: Bearer ${token}\r\nConnection: close\r\n\r\n`)).data);
-  assert.equal(answer.status, 200, `server.py answers behind the front: ${answer.body.toString('utf8')}`);
+/** Prove that server.py is live on its socket while requests to mesh-web are compared with the standalone oracle. */
+export async function assertBackendBehind(where: Scratch, token: string): Promise<void> {
+  const socketPath = backendSocket(where.env.XDG_RUNTIME_DIR!, where.port);
+  const data = await new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const socket = net.connect(socketPath, () => socket.write(
+      `GET /api/transcribe/config HTTP/1.1\r\nHost: mesh.test\r\nAuthorization: Bearer ${token}\r\nConnection: close\r\n\r\n`));
+    socket.on('data', chunk => chunks.push(chunk));
+    socket.on('error', reject);
+    socket.on('end', () => resolve(Buffer.concat(chunks)));
+  });
+  const answer = parseResponse(data);
+  assert.equal(answer.status, 200, `server.py answers on its socket: ${answer.body.toString('utf8')}`);
 }

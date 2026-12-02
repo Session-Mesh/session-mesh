@@ -595,9 +595,8 @@ holds the session-request store's lock, and with status 1 or 2 on any other fail
 `RestartPreventExitStatus=75` on `session-mesh-web` and on `session-mesh` keeps systemd from
 restarting into the same refusal, while every other failure is still restarted. After such a
 refusal, read `journalctl --user -u session-mesh-web` (or `-u session-mesh`), stop the other owner,
-then rerun `--pair enable` or `--pair disable`. `mesh-web` does not `Requires=` the backend: it starts, and answers its own
-routes, while `server.py` is down; the routes it forwards (sign-in, logout and dictation) then answer
-502. The backend unit is `PartOf=` the PTY unit, because the PTY unit removes the runtime directory,
+then rerun `--pair enable` or `--pair disable`. `mesh-web` starts and serves the pair's routes, including sign-in,
+logout and dictation, while `server.py` is down. The backend unit is `PartOf=` the PTY unit, because the PTY unit removes the runtime directory,
 and with it the backend's socket, when it stops; restarting the PTY host restarts the backend too.
 A PTY host stopped, then started, by hand leaves the backend stopped: run
 `systemctl --user restart session-mesh-web.service`, which restarts the backend with it.
@@ -1368,7 +1367,8 @@ only for `localhost` and loopback IP addresses. URL credentials and fragments ar
 redirects are not followed. The URL is operator-controlled, shared by all sessions, and cannot be
 supplied by a browser request.
 
-For a systemd install, use `systemctl --user edit session-mesh.service`, for example:
+For a systemd install, use `systemctl --user edit session-mesh-web.service` in pair mode or
+`systemctl --user edit session-mesh.service` for standalone Python. Use these settings as a template.
 
 ```ini
 [Service]
@@ -1377,9 +1377,9 @@ Environment="MESH_WHISPER_LANGUAGE=en"
 ```
 
 Replace the illustrative URL with your service, then run `systemctl --user daemon-reload` and
-`systemctl --user restart session-mesh.service`. On macOS, set the variables in the web job's
-`EnvironmentVariables` and restart that job as described under [macOS](#macos). Restart only the
-web service, not the PTY host: terminal sessions stay running, but in-flight recognition is lost.
+restart the unit you edited. On macOS, set the variables in the frontend job's `EnvironmentVariables`
+in pair mode or in the standalone web job's `EnvironmentVariables`, then restart that job as described
+under [macOS](#macos). Restarting the web service leaves terminal sessions running and ends in-flight recognition.
 Source installs need Node 22.13 or later in the 22.x line, or Node 24 or later, on the web
 service's PATH or at the absolute executable path in `MESH_NODE`;
 bundles select their bundled Node without changing the Node available to agents.

@@ -7,7 +7,7 @@
 //
 // - mesh-web is the only owner of the session-request store: it holds the database and its lock file open, server.py
 //   neither (/proc), and a server.py started on its own (no front) on the same directory refuses to start.
-// - server.py behind it binds only the routes mesh-web forwards (FORWARDED: the six dictation routes): on its own socket
+// - server.py behind it binds only the six disabled dictation routes: on its own socket
 //   each of them answers an OPTIONS with 405 (bound; nothing runs), every other route of its table, the sign-in and
 //   the two logouts included, is a 404.
 // - server.py behind it writes none of the state mesh-web owns: with mesh-web paused (it keeps its lock and its port),
@@ -18,13 +18,11 @@
 //   the mailbox stay as they were, and no History index (history.json, history.sqlite) is written.
 // - The eight /api/session-actions routes are mesh-web's: none is forwarded (no 502); an approved restart runs once;
 //   GET /api/sessions lists the pending requests from the same store.
-// - They do not depend on server.py: with server.py stopped, a forwarded route answers 502 while the eight routes
-//   answer as before, the listing, event, organisation, configuration, push, mail and History routes are not forwarded
-//   either, and of every route server.py declares (ocaml/server_auth/test/python-routes.txt) only FORWARDED answers
-//   502; a restart still runs; a server.py started again behind the running mesh-web (a store it does not own)
-//   starts, and the forwarded route answers again.
+// - With server.py stopped, dictation and the eight action routes answer as before. Every declared route in
+//   ocaml/server_auth/test/python-routes.txt is served locally, a restart still runs and server.py can start again
+//   behind the running mesh-web without opening its store.
 // - The sign-in group is mesh-web's: a browser signs in on mesh-web, and the cookie it gets is accepted by mesh-web and
-//   by server.py behind it (a forwarded dictation route); a logout-all on mesh-web raises the generation once, and the
+//   by server.py on its socket; a logout-all on mesh-web raises the generation once, and the
 //   old cookie is then refused by both, on mesh-web's port and on server.py's own socket, while a new sign-in works on
 //   both.
 // - Behind a front that does not say it owns the state (MESH_FRONT_FORWARD_WEB, no MESH_FRONT_OWNS_STATE), server.py
@@ -61,8 +59,8 @@ function direct(socketPath: string, raw: Buffer): Promise<{status: number; body:
   });
 }
 
-/** The routes mesh-web forwards to server.py behind it (server.py's FRONT_FORWARDED_ROUTES). */
-const FORWARDED = [
+/** The disabled dictation routes still available on server.py's own socket. */
+const BACKEND_DICTATION_ROUTES = [
   'GET /api/transcribe/config', 'POST /api/transcribe', 'GET /api/transcribe/request/{request_id}',
   'GET /api/transcribe/{job_id}', 'POST /api/transcribe/{job_id}/cancel', 'POST /api/transcribe/{job_id}/settle',
 ];
@@ -153,15 +151,16 @@ test('mesh-web owns the session-request store and its routes, server.py behind i
     assert.equal(alone.result.listened, false, 'a server.py on its own does not start beside mesh-web');
     assert.match(alone.output(), /session-mesh: refusing to start: .*session-request store/, alone.output());
 
-    // server.py binds only the routes mesh-web forwards: on its own socket, each of them answers an OPTIONS with 405
+    // server.py binds the dictation routes: on its own socket, each of them answers an OPTIONS with 405
     // (bound, not for this method; nothing runs, a logout included), every other route of server.py's table is a 404
     const socketPath = backendSocket(where.env.XDG_RUNTIME_DIR!, where.port);
+    const dictationConfig = '/api/transcribe/config';
     const bound: string[] = [];
     for (const [method, pattern, admission] of declaredRoutes()) {
       const target = method === 'STATIC' ? '/static/i18n/en.json' : pattern.replace(/\{[^}]+\}/g, 'none-such');
       const auth = admission === 'session_token_only' ? 'cx1' : 'cookie-origin';
       const route = `${method} ${pattern}`;
-      if (FORWARDED.includes(route)) {
+      if (BACKEND_DICTATION_ROUTES.includes(route)) {
         const answer = await direct(socketPath, http('OPTIONS', target, side.token, auth));
         assert.equal(answer.status, 405, `server.py behind the front binds ${route}: ${answer.body}`);
         continue;
@@ -170,8 +169,8 @@ test('mesh-web owns the session-request store and its routes, server.py behind i
       const answer = await direct(socketPath, http(verb, target, side.token, auth, ['GET', 'DELETE'].includes(verb) ? undefined : 'x'));
       if (answer.status !== 404) bound.push(`${route} ${answer.status}`);
     }
-    assert.deepEqual(bound, [], 'server.py behind the front binds no route mesh-web serves');
-    const dictation = await direct(socketPath, http('GET', '/api/transcribe/config', side.token, 'bearer'));
+    assert.deepEqual(bound, [], 'server.py behind the front binds only the dictation routes');
+    const dictation = await direct(socketPath, http('GET', dictationConfig, side.token, 'bearer'));
     assert.equal(dictation.status, 200, dictation.body);
     assert.equal((JSON.parse(dictation.body) as {enabled: boolean}).enabled, false, 'server.py behind the front answers its dictation');
 
@@ -233,11 +232,12 @@ test('mesh-web owns the session-request store and its routes, server.py behind i
     assert.ok(!withBackend.includes(502), `no route forwarded: ${withBackend.join()}`);
 
     // independent of server.py
-    const forwarded = '/api/transcribe/config';
-    const before = await send('GET', forwarded, 'bearer');
-    assert.notEqual(before.status, 502, `server.py answers the forwarded route: ${before.body}`);
+    const before = await send('GET', dictationConfig, 'bearer');
+    assert.equal(before.status, 200, before.body);
     await stopServer(python);
-    assert.equal((await send('GET', forwarded, 'bearer')).status, 502, 'with server.py stopped, the forwarded route is a 502');
+    const withoutBackend = await send('GET', dictationConfig, 'bearer');
+    assert.deepEqual([withoutBackend.status, withoutBackend.body], [before.status, before.body],
+      'mesh-web answers dictation with server.py stopped');
     assert.deepEqual(await eight(asked.id), withBackend, 'the eight routes answer the same with server.py stopped');
     // the other state mesh-web owns with the store: none of these is forwarded either
     for (const [method, target, auth, body] of [
@@ -256,8 +256,7 @@ test('mesh-web owns the session-request store and its routes, server.py behind i
     assert.equal((run as {status: number}).status, 200, (run as {body: string}).body);
     await waitFor('a restart run with server.py stopped', 60000, () => row(offline.id).state === 'completed');
     await settled('cx2', 2);
-    // of every route server.py declares, only those it still binds behind the front are forwarded (502 now); the
-    // logout-all, mesh-web's own, is sent without a credential (401): with one it would revoke the cookie used here
+    // Every declared route is served locally. Send logout-all without a credential (401) to preserve the cookie.
     assert.equal(await statusOf(where.port, Buffer.from(`POST /api/logout-all HTTP/1.1\r\nHost: ${HOST}\r\n`
       + 'Content-Length: 0\r\nConnection: close\r\n\r\n', 'latin1')), 401, 'the logout-all is answered by mesh-web');
     const unreachable: string[] = [];
@@ -270,11 +269,12 @@ test('mesh-web owns the session-request store and its routes, server.py behind i
       const status = await statusOf(where.port, http(verb, target, side.token, auth, ['GET', 'DELETE'].includes(verb) ? undefined : 'x'));
       if (status === 502) unreachable.push(`${method} ${pattern}`);
     }
-    assert.deepEqual(unreachable.sort(), [...FORWARDED].sort(), 'mesh-web forwards these routes alone');
+    assert.deepEqual(unreachable, [], 'all declared routes are served with server.py stopped');
     backend = await startBackendPython(where);
     assert.deepEqual(openFiles(backend.pid!).filter(f => f.includes('session-requests')), [],
       'server.py started behind a running mesh-web opens nothing of the store');
-    assert.equal((await send('GET', forwarded, 'bearer')).status, before.status, 'the forwarded route answers again');
+    assert.equal((await direct(socketPath, http('GET', dictationConfig, side.token, 'bearer'))).status, 200,
+      'server.py started behind the running front answers on its socket');
 
     // the sign-in group on the pair: mesh-web signs in and out, server.py behind it follows the same cookie generation
     const raw = (method: string, target: string, extra: string, body = ''): Buffer =>
@@ -293,12 +293,11 @@ test('mesh-web owns the session-request store and its routes, server.py behind i
       return cookie[1]!;
     };
     const byCookie = (cookie: string): string => `Cookie: mesh_auth=${cookie}\r\nOrigin: http://${HOST}\r\n`;
-    /** The cookie's status on mesh-web (a native route), through it on server.py (a forwarded route) and on server.py's
-     * own socket. */
+    /** The cookie's status on mesh-web's listing and dictation routes and on server.py's own socket. */
     const accepted = async (cookie: string): Promise<number[]> => [
       (await onFront(raw('GET', '/api/sessions', byCookie(cookie)))).status,
-      (await onFront(raw('GET', forwarded, byCookie(cookie)))).status,
-      (await direct(socketPath, raw('GET', forwarded, byCookie(cookie)))).status,
+      (await onFront(raw('GET', dictationConfig, byCookie(cookie)))).status,
+      (await direct(socketPath, raw('GET', dictationConfig, byCookie(cookie)))).status,
     ];
     const refused = await onFront(raw('POST', '/login', 'Content-Type: application/x-www-form-urlencoded\r\n', 'token=nope'));
     assert.deepEqual([refused.status, field(refused, 'location'), field(refused, 'set-cookie')], [302, '/login?bad=1', undefined],

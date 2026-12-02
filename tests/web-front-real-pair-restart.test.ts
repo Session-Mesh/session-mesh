@@ -8,11 +8,10 @@
 // - SIGKILL of mesh-web during an approved restart, server.py alive: the store's owner lock is free at once, server.py
 //   keeps running and answering on its socket, a new mesh-web starts on the same directory and serves the same state
 //   (a claimed request listed), and the interrupted execution is reported execution_unknown, never run again.
-// - SIGKILL of server.py, mesh-web alive: each route server.py binds behind the front (read on its socket, not
-//   written here) answers 502 through mesh-web, while the native routes keep working (a restart approved and run);
-//   a server.py started again behind it brings the forwarded routes back.
-// - Logout-all through mesh-web, whichever process answers it: at once, the browser cookie of the old generation is
-//   refused on a native route and on a forwarded one, and the cookie of the new generation is admitted.
+// - SIGKILL of server.py, mesh-web alive: every declared route remains local, including dictation, and a restart
+//   still runs. A new server.py answers again on its socket.
+// - Logout-all through mesh-web: at once, the browser cookie of the old generation is refused by mesh-web and
+//   by server.py on its socket, and the cookie of the new generation is admitted.
 // - Half the flags: server.py behind the front without MESH_FRONT_OWNS_STATE=1, or on its own, owns the store, so
 //   mesh-web and it refuse each other, in either start order, with one line.
 //   mesh-web without its agent hook table beside the static root stops with one line, not an exception.
@@ -124,9 +123,8 @@ test('SIGKILL of either process of the pair, and logout-all through it', {
     return fs.existsSync(file) && fs.readFileSync(file, 'utf8').split('\n').includes(String(pid));
   };
   try {
-    // the routes server.py binds behind the front, read on its socket: those mesh-web forwards
-    const forwarded = await boundBehind(where, side.token, declaredRoutes().map(([m, p]) => [m, p] as [string, string]));
-    assert.ok(forwarded.includes('GET /api/transcribe/config'), `the dictation is forwarded: ${forwarded.join(', ')}`);
+    const backendRoutes = await boundBehind(where, side.token, declaredRoutes().map(([m, p]) => [m, p] as [string, string]));
+    assert.ok(backendRoutes.includes('GET /api/transcribe/config'), `the backend binds dictation: ${backendRoutes.join(', ')}`);
     assert.equal(lockFree(lock), false, 'mesh-web holds the owner lock');
 
     // ---- SIGKILL of mesh-web while an approved restart of cx2 is stopping its agent
@@ -149,7 +147,7 @@ test('SIGKILL of either process of the pair, and logout-all through it', {
     assert.equal(listing.status, 200, listing.body);
     assert.ok(((JSON.parse(listing.body) as {sessionRequests?: {id: string}[]}).sessionRequests ?? []).some(r => r.id === waiting.id),
       'the new mesh-web lists the request claimed before the kill');
-    assert.equal((await send('GET', '/api/transcribe/config', 'bearer')).status, 200, 'the same server.py answers through it');
+    assert.equal((await send('GET', '/api/transcribe/config', 'bearer')).status, 200, 'the new mesh-web answers dictation');
     assert.equal(python.exitCode, null, 'server.py was not restarted');
     await sleep(3000);
     assert.equal(launches('cx2').length, 1, 'the interrupted restart is not run again');
@@ -157,7 +155,7 @@ test('SIGKILL of either process of the pair, and logout-all through it', {
     // ---- SIGKILL of server.py, mesh-web alive
     await killed(python);
     backend = null;
-    // of every route server.py declares, exactly those it bound behind the front are 502 now
+    // Every declared route is served locally, including the routes still bound on the backend's socket.
     const unreachable: string[] = [];
     for (const [method, pattern, admission] of declaredRoutes()) {
       // logout-all ignores its body, as server.py does, and revokes the cookie every probe below carries: mesh-web
@@ -170,10 +168,11 @@ test('SIGKILL of either process of the pair, and logout-all through it', {
       const status = await statusOf(where.port, http(verb, target, side.token, auth, ['GET', 'DELETE'].includes(verb) ? undefined : 'x'));
       if (status === 502) unreachable.push(`${method} ${pattern}`);
     }
-    assert.deepEqual(unreachable.sort(), [...forwarded].sort(), 'with server.py killed, the forwarded routes alone are 502');
+    assert.deepEqual(unreachable, [], 'all declared routes are served with server.py killed');
     for (const [method, target, auth, body] of [
       ['GET', '/api/sessions', 'cookie-origin', undefined], ['GET', `${REQUEST}?view=control`, 'cx1', undefined],
       ['GET', '/api/history', 'cookie-origin', undefined], ['GET', '/api/push/key', 'cookie-origin', undefined],
+      ['GET', '/api/transcribe/config', 'bearer', undefined],
     ] as const) {
       const answer = await send(method, target, auth, body);
       assert.equal(answer.status, 200, `${method} ${target} with server.py killed: ${answer.body}`);
@@ -184,9 +183,9 @@ test('SIGKILL of either process of the pair, and logout-all through it', {
     await waitFor('a restart run with server.py killed', 60000, () => row(waiting.id).state === 'completed');
     await settled('cx1', 2);
     backend = await startBackendPython(where);
-    assert.equal((await send('GET', '/api/transcribe/config', 'bearer')).status, 200, 'server.py started again answers');
+    assert.equal(await direct(socketPath, dictation()), 200, 'server.py started again answers on its socket');
 
-    // ---- logout-all through mesh-web: forwarded to server.py, or answered by mesh-web once the sign-in is native
+    // ---- logout-all through mesh-web, with the cookie generation read by both processes
     const old = cookieOf(side.token, 0);
     assert.equal((await side.send(withCookie('GET', '/api/sessions', old))).status, 200, 'the cookie admitted before');
     const out = await side.send(withCookie('POST', '/api/logout-all', old, '{}'));
@@ -196,10 +195,12 @@ test('SIGKILL of either process of the pair, and logout-all through it', {
     assert.equal(fs.readFileSync(path.join(where.confDir, 'cookie-generation'), 'utf8').trim(), '1');
     // at once: no window in which mesh-web's cached generation admits the revoked cookie
     assert.equal((await side.send(withCookie('GET', '/api/sessions', old))).status, 401, 'native: the old cookie refused');
-    assert.equal((await side.send(withCookie('GET', '/api/transcribe/config', old))).status, 401, 'forwarded: the old cookie refused');
+    assert.equal((await side.send(withCookie('GET', '/api/transcribe/config', old))).status, 401, 'dictation refuses the old cookie');
+    assert.equal(await direct(socketPath, withCookie('GET', '/api/transcribe/config', old)), 401, 'the backend refuses the old cookie');
     const fresh = cookieOf(side.token, generation);
     assert.equal((await side.send(withCookie('GET', '/api/sessions', fresh))).status, 200, 'native: the new cookie admitted');
-    assert.equal((await side.send(withCookie('GET', '/api/transcribe/config', fresh))).status, 200, 'forwarded: the new cookie admitted');
+    assert.equal((await side.send(withCookie('GET', '/api/transcribe/config', fresh))).status, 200, 'dictation admits the new cookie');
+    assert.equal(await direct(socketPath, withCookie('GET', '/api/transcribe/config', fresh)), 200, 'the backend admits the new cookie');
   } catch (error) {
     throw new Error(`${(error as Error).message}\n--- mesh-web output ---\n${side.output()}`, {cause: error});
   } finally {

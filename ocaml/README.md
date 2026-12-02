@@ -252,6 +252,8 @@ it as `mesh-web STATIC_DIR` with the same `MESH_PORT`, `MESH_HOST`, `MESH_CONF_D
 directory as `server.py`, and start `server.py` with `MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1` (`mesh-web` owns the request store and
 the listing's state; without the second, `server.py` owns them, for a front that forwards them). That makes `server.py` listen
 on `<runtime dir>/session-mesh/web-<port>.sock` (mode 0600) instead of the TCP port.
+Run the frontend and backend from the same build. Pass `MESH_WHISPER_*` and any `MESH_NODE` override
+to `mesh-web` when configuring dictation.
 
 For each request, `mesh-web`:
 
@@ -264,8 +266,10 @@ For each request, `mesh-web`:
      Content-Security-Policy of each file;
    - the interface page and the installable-app files, native routes of group G8 (`G8_routes`):
      `GET /` (`index.html` with the client version of `Client_version` and the `?v=` stamps),
-     `/sw.js`, `/manifest.webmanifest` and `/favicon.svg` (`FileResponse` with their fields). The
-     six `/api/transcribe*` routes stay forwarded: the dictation worker is a child of `server.py`;
+     `/sw.js`, `/manifest.webmanifest` and `/favicon.svg` (`FileResponse` with their fields);
+   - the six `/api/transcribe*` routes, with the Node dictation worker supervised by `mesh-web`.
+     `server.py` skips worker startup in socket-backend mode (`MESH_FRONT=1`) and supervises the
+     worker when it serves HTTP directly;
    - the native routes (`Route_handler`): a handler typed by its route's auth class, given the
      proof the admission built, so it never sees an unadmitted request. Their requests and replies
      go through `Json_api` (the body read once under the route's own bound, aiohttp's error
@@ -278,13 +282,11 @@ For each request, `mesh-web`:
    its own backend connection, the request is written again from what was parsed, and the
    response streams in bounded pieces.
 
-With its default composition (`Front_composition.mesh_web`, below), `mesh-web` forwards six routes only: the six
-`/api/transcribe*` routes. It answers the sign-in group itself (`GET` and `POST /login`, `POST /api/logout`,
-`POST /api/logout-all`, see "Sign-in routes on the front"). `server.py` behind it (`MESH_FRONT_OWNS_STATE=1`) binds
-those six alone (`FRONT_FORWARDED_ROUTES`, `_ForwardedOnly`); every other route is `mesh-web`'s, and a request for it
-on `server.py`'s socket is a 404. `tests/web-front-cutover-pair.test.ts` checks both against `python-routes.txt`. Where
-a section below says a route stays forwarded, it describes a front without that composition: the group test servers,
-or `front_forward_web.exe`.
+The installed `mesh-web` uses `Front_composition.mesh_web` with native dictation enabled. It answers every route in
+`python-routes.txt`, including the sign-in and dictation groups, with the backend stopped. `server.py` behind it
+(`MESH_FRONT_OWNS_STATE=1`) binds only the six dictation routes on its own socket (`_ForwardedOnly`), with dictation
+disabled. `tests/web-front-cutover-pair.test.ts` checks both dispatch tables. Where a section below says a route stays
+forwarded, it describes a front without that composition, such as a group test server or `front_forward_web.exe`.
 
 `server.py` checks every forwarded request again. It trusts no header from the front.
 
@@ -724,9 +726,9 @@ sends it a `Front_state.request`, a closed GADT indexed by its answer, and waits
 waits, so a request always ends and there is no lock order. `create` builds the state, `start ~sw` forks the owner
 and, given a `PRODUCER` (the listing), the round loop and the host read loop; `shutdown` stops them. Clocks,
 randomness, the PTY host (typed operations through `Pty_client`), the identity registry, the wake dispatcher and
-HTTPS (a stub) are fields of `effects`. `DICTATION` declares the planned owner of the dictation worker (spawn and
-supervision, bridge secret, principal, 32 transfer slots) for the `/api/transcribe*` cutover; nothing implements it
-yet.
+HTTPS (a stub) are fields of `effects`. `DICTATION` declares the interface for the dictation worker's lifecycle,
+bridge secret, principal and 32 transfer slots. `web/dictation_worker.ml` implements it for the `/api/transcribe*`
+routes on the front.
 
 `web/state_routes.ml` answers `GET /api/sessions` and `POST /api/event` on the hub. `mesh-web` does not bind them
 yet: `server.py`'s listing reads its own event state, and its round writes the recovery snapshot and the
@@ -1178,13 +1180,12 @@ with 1008 `logout` and forgets the configuration owner's elevations.
 the credentials have one writer each: `server.py` creates the master token at its first start (`mesh-web` starts after
 it and reads it), and `mesh-web` is the only process that raises the cookie generation while the pair runs
 (`mesh-logout-all` raises it itself only when no mesh answers); either process may still create the file at 0 when
-it is absent or replace a damaged one with a clock-based value, which refuses every cookie. `server.py` binds none of the four routes; it reads the
-token and the generation file, again whenever the file changes, to check each forwarded dictation request, so a
-logout-all on `mesh-web` revokes a cookie on both sides at once. One deviation from `server.py`'s `api_logout_all`: the
-dictation worker's principal is not confirmed at the logout-all but at the next dictation request, which confirms it
-before any transfer (`_sync_dictation_principal`); a request with a revoked cookie is refused by both processes
-before that. A front without the composition forwards the four routes, and `/api/logout-all` closes the front's sockets
-on a 2xx. The test server `web/test/front_signin_web.exe` binds the four routes alone;
+it is absent or replace a damaged one with a clock-based value, which refuses every cookie. The backend reads the
+token and the generation file to check requests on its socket, so a logout-all on `mesh-web` revokes a cookie on both
+sides at once. The front also confirms the new principal with its dictation worker before answering. A front without
+the composition forwards the four routes. A 2xx from `/api/logout-all` closes the front's sockets, clears its
+configuration elevations and confirms the principal with its worker when native dictation is enabled. The test server
+`web/test/front_signin_web.exe` binds the four routes alone;
 `tests/web-front-signin-differential.test.ts` compares them with `server.py` on it and on the production composition
 (`front_production_web.exe`), refused tokens, cookie attributes and the revocation sequence included, and
 `tests/web-front-cutover-pair.test.ts` signs in and out of all devices on the deployed pair.

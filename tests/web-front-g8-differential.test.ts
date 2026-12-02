@@ -140,8 +140,8 @@ const PAGE: Vector[] = [
 ];
 
 test('mesh-web answers the G8 page and app files as server.py does', {timeout: 300_000}, async () => {
-  const direct = await scratchHome('front-g8-direct-');
-  const front = await scratchHome('front-g8-native-');
+  const direct = await scratchHome('front-g8-direct-', {MESH_WHISPER_URL: undefined});
+  const front = await scratchHome('front-g8-native-', {MESH_WHISPER_URL: undefined});
   let python: ChildProcess | undefined;
   let mesh: Front | undefined;
   const hosts: net.Server[] = [];
@@ -161,13 +161,13 @@ test('mesh-web answers the G8 page and app files as server.py does', {timeout: 3
     const send = async (where: Scratch, request: string): Promise<Parsed> =>
       parseResponse((await exchange(where.port, request, {quiet: 3000})).data, request.startsWith('HEAD '));
 
-    // nothing listens behind this front: a forwarded request is a 502, the dictation routes among them
+    // Nothing listens behind this front. All six dictation routes answer locally when disabled.
     for (const route of ['GET /api/transcribe/config', 'POST /api/transcribe', 'GET /api/transcribe/request/r1',
       'GET /api/transcribe/j1', 'POST /api/transcribe/j1/cancel', 'POST /api/transcribe/j1/settle']) {
       const [method, target] = route.split(' ');
       const control = await send(front, `${method} ${target} HTTP/1.1\r\nHost: ${HOST}\r\nAuthorization: Bearer ${token}\r\n` +
         (method === 'POST' ? 'Content-Length: 0\r\n' : '') + 'Connection: close\r\n\r\n');
-      assert.equal(control.status, 502, `${route} is forwarded`);
+      assert.equal(control.status, target === '/api/transcribe/config' ? 200 : 503, route);
     }
 
     const vectors: Vector[] = [...PAGE];
