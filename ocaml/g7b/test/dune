@@ -13,6 +13,11 @@
  (deps
   (glob_files vectors/*.json)))
 
+(test
+ (name test_session_action_outcomes)
+ (modules test_session_action_outcomes)
+ (libraries mesh_g7b_core mesh_g7b_session_actions mesh_server_state alcotest yojson))
+
 ; The type-level claims (negative/): control.ml uses the proofs as intended
 ; and must compile; every other fixture must be refused with the error given.
 
