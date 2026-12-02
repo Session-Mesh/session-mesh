@@ -16,6 +16,7 @@ type t = {
   idle : Listing_idle.t;
   pending_file : string;
   state : G7b_adopt.state;
+  saves : Pending_save.t;
 }
 
 let in_thread f = Eio_unix.run_in_systhread ~label:"adopt" f
@@ -119,10 +120,12 @@ end) : G7b_adopt.ENV = struct
 
   let new_session ~extra start = Launch_owner.new_session t.launch ~extra start
 
-  (* save_pending: the listing's copy first (DONE changes just before a save), then the file *)
-  let save_pending pending =
+  (* save_pending: the listing's copy first (DONE changes just before a save), then the file. The table
+     written is the one in memory once the earlier writes ended (Pending_save), never the argument taken
+     before: two saves at once (a request and the watcher) leave the newest table on disk. *)
+  let save_pending (_ : Yojson.Safe.t) =
     publish t;
-    match in_thread (fun () -> Lifecycle_files.atomic_write ~mode:0o600 t.pending_file (Py_json.dumps pending)) with
+    match Pending_save.save t.saves ~snapshot:(fun () -> Py_json.dumps (G7b_adopt.pending_json t.state)) with
     | Ok () -> Ok ()
     | Error e -> Error (Os_error e)
 
@@ -131,8 +134,18 @@ end
 
 let create ~lifecycle ~launch ~sessions ~idle () =
   let conf = Lifecycle_stores.conf_dir_path (Front_lifecycle.conf_dir lifecycle) in
+  let pending_file = Filename.concat conf "pending.json" in
+  let write text = in_thread (fun () -> Lifecycle_files.atomic_write ~mode:0o600 pending_file text) in
   let t =
-    { lifecycle; launch; sessions; idle; pending_file = Filename.concat conf "pending.json"; state = G7b_adopt.create () }
+    {
+      lifecycle;
+      launch;
+      sessions;
+      idle;
+      pending_file;
+      state = G7b_adopt.create ();
+      saves = Pending_save.create ~write;
+    }
   in
   (* load_pending: an OSError or text that is not JSON (ValueError) leaves nothing pending *)
   let read () =
