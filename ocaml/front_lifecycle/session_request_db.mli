@@ -38,6 +38,10 @@ type open_error =
   | Unusable of string
       (** An [OperationalError] (locked, unreadable, read-only) or another
           [OSError]: never set aside, the server does not start. *)
+  | Held of string
+      (** [sessionrequests.StoreOwned]: another process (mesh-web or
+          server.py) holds the owner lock [<store>.lock]. Nothing was
+          created, set aside or rewritten; the server does not start. *)
 
 val file : Lifecycle_stores.conf_dir -> string
 (** [SESSION_REQUESTS_FILE]. *)
@@ -52,12 +56,22 @@ val open_store :
     is [secrets.token_urlsafe(n)] (both replaced by the tests).
     [retain_terminal id] protects a terminal row from expiry: it must answer
     [true] when it cannot tell ([_retain_terminal_safely]).
+    The store has a single owner: [open_store] first takes a non-blocking
+    exclusive flock on [<path>.lock] (created 0600, a symbolic link or a file
+    that is not this user's private regular file refused) and holds it until
+    [close] or the end of the process, so a crash leaves no stale lock. A
+    second opener, in this process or another, gets [Held] before touching the
+    database: it never applies the restart barrier below.
     {post} the file exists, private, with the current schema; the in-flight
     rows of an earlier process are [execution_unknown]; the store pruned.
     A database SQLite reports damaged (not an [OperationalError]) is set
     aside once and a new one made. *)
 
 val close : t -> unit
+(** Closes the database, then releases the owner lock. *)
+
+val lock_file : string -> string
+(** [lock_file path] is the owner lock of the store at [path]: [path ^ ".lock"]. *)
 
 val token_urlsafe : int -> string
 (** [secrets.token_urlsafe(n)]: [n] bytes of [/dev/urandom], base64url

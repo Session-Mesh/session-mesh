@@ -742,7 +742,11 @@ cutover.
 `session-requests.sqlite3`: the same schema, triggers and SQL statements, the same custody checks (a private regular
 file in a private directory, `-wal` and `-shm` included), a damaged database set aside (three copies kept), the same
 restart barrier on open (an execution in flight becomes `execution_unknown`). A database written by one server opens
-in the other. Its operations are checked call by call against the state machine `Session_requests` of
+in the other, but never while the other has it open: both take the same non-blocking `flock` on
+`session-requests.sqlite3.lock` before touching the database and hold it until they close the store or exit (a crash
+leaves no stale lock), and a second opener (mesh-web or `server.py`) exits with `refusing to start: another process
+owns the session-request store` before the barrier could cancel the owner's execution
+(`tests/session-request-store-owner.test.ts`). Its operations are checked call by call against the state machine `Session_requests` of
 `server_state/` (`dune runtest front_lifecycle`), itself checked against the Python. It uses the `sqlite3` binding
 (now a runtime dependency; `caqti-driver-sqlite3` already brings it) for the store's user function
 `mesh_retain_terminal`.

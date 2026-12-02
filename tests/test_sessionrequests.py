@@ -4,6 +4,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
 import sqlite3
+import stat
 from pathlib import Path
 
 import pytest
@@ -191,6 +192,50 @@ def test_restart_never_reexecutes_an_uncertain_execution(tmp_path):
     status = recovered.own(made["id"], source())
     assert status["state"] == "execution_unknown"
     assert recovered.begin_execution(made["id"]) is None
+
+
+def test_a_second_opener_is_refused_and_never_rewrites_a_live_execution(tmp_path):
+    path = tmp_path / "session-requests.sqlite3"
+    first = sessionrequests.Requests(path, clock=lambda: 10.0)
+    made = first.create(source(), {"action": "create", "preset": "codex"},
+                        enabled_agents={"codex"}, resumable={"codex"})
+    claim = first.claim(made["id"], "a" * 32)
+    first.decide(made["id"], True, claim["claim_nonce"], approved_options=[], options_revision="rev")
+    first.begin_execution(made["id"])
+    assert stat.S_IMODE(os.stat(f"{path}.lock").st_mode) == 0o600
+    with pytest.raises(sessionrequests.StoreOwned, match=r"another process owns the session-request store"):
+        sessionrequests.Requests(path, clock=lambda: 11.0)
+    # the owner's execution is untouched, so its finish still matches its row
+    assert first.finish(made["id"], result={"id": "created"})["state"] == "completed"
+    first.close()
+    sessionrequests.Requests(path, clock=lambda: 12.0).close()      # closing released the lock
+
+
+def test_the_owner_lock_refuses_links_and_shared_files(tmp_path):
+    path = tmp_path / "session-requests.sqlite3"
+    lock = tmp_path / "session-requests.sqlite3.lock"
+    lock.symlink_to(tmp_path / "missing")
+    with pytest.raises(ValueError, match="lock is not a regular file"):
+        sessionrequests.Requests(path)
+    assert not (tmp_path / "missing").exists()
+    lock.unlink()
+    lock.touch(mode=0o600)
+    lock.chmod(0o644)
+    with pytest.raises(ValueError, match="lock is not private"):
+        sessionrequests.Requests(path)
+    assert not path.exists()
+
+
+def test_server_refuses_to_start_on_a_store_another_owner_holds(tmp_path):
+    import server
+    path = tmp_path / "session-requests.sqlite3"
+    holder = sessionrequests.Requests(path)
+    try:
+        with pytest.raises(SystemExit) as stopped:
+            server.make_app(session_request_path=path)
+        assert "refusing to start: another process owns the session-request store" in str(stopped.value)
+    finally:
+        holder.close()
 
 
 def test_approved_survives_restart_and_is_the_only_recoverable_work(tmp_path):
