@@ -363,6 +363,69 @@ test('mesh-web answers POST /api/upload and /api/external-open as server.py does
   }
 });
 
+test('native upload preserves the file and cleanup guarantees', {timeout: 60_000}, async () => {
+  const where = await prepare('front-upload-native-');
+  const token = 'm'.repeat(40);
+  let mesh: Front | undefined;
+  try {
+    fs.writeFileSync(path.join(where.scratch.confDir, 'token'), `${token}\n`, {mode: 0o600});
+    fs.writeFileSync(path.join(where.scratch.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    mesh = await startFront(where.scratch.env, where.scratch.port);
+
+    const upload = async (name: string | null, body: string) => {
+      const query = name === null ? '' : `?${new URLSearchParams({name})}`;
+      const request = requestOf({name: 'upload', path: `/api/upload${query}`, body}, token);
+      return parseResponse((await exchange(where.scratch.port, request)).data);
+    };
+    const stored = async (name: string | null, body: string, expected: string) => {
+      const result = await upload(name, body);
+      assert.equal(result.status, 200);
+      const file = (JSON.parse(result.body.toString('utf8')) as {path: string}).path;
+      assert.equal(path.basename(file), expected);
+      assert.equal(path.dirname(path.dirname(file)), where.uploads);
+      assert.match(path.basename(path.dirname(file)), /^\d{4}-\d{2}-\d{2}$/);
+      assert.equal(fs.readFileSync(file, 'utf8'), body);
+      return file;
+    };
+    const reset = () => fs.rmSync(where.uploads, {recursive: true, force: true});
+
+    const names = [
+      ['../../x', 'x'], ['../../etc/passwd', 'passwd'], ['.bashrc', 'bashrc'],
+      ['..hidden.', 'hidden'], ['café 😀.txt', 'café_.txt'], ['a b;c$(rm).txt', 'a_b_c_rm_.txt'],
+      ['', 'file'], ['...', 'file'], ['/', 'file'], [null, 'file'],
+    ] as const;
+    for (const [name, expected] of names) {
+      reset();
+      await stored(name, 'payload', expected);
+    }
+
+    reset();
+    const first = await stored('shot.png', '1', 'shot.png');
+    const second = await stored('shot.png', '2', 'shot-2.png');
+    const third = await stored('shot.png', '3', 'shot-3.png');
+    assert.deepEqual([first, second, third].map(file => fs.readFileSync(file, 'utf8')), ['1', '2', '3']);
+    await stored('notes', 'a', 'notes');
+    await stored('notes', 'b', 'notes-2');
+
+    reset();
+    assert.equal((await upload('empty.txt', '')).status, 400);
+    assert.deepEqual(tree(where.uploads, where.scratch.scratch).filter(entry => entry.startsWith('F ')), []);
+
+    fs.mkdirSync(where.uploads, {recursive: true});
+    fs.mkdirSync(path.join(where.outside, 'old'));
+    const kept = path.join(where.outside, 'old', 'keep.txt');
+    fs.writeFileSync(kept, 'keep');
+    fs.utimesSync(path.dirname(kept), 0, 0);
+    fs.symlinkSync(path.dirname(kept), path.join(where.uploads, '2000-01-01'));
+    oldDay(where, '2000-01-02', 20, dir => fs.mkdirSync(path.join(dir, 'sub')));
+    await stored('y.txt', 'y', 'y.txt');
+    assert.equal(fs.readFileSync(kept, 'utf8'), 'keep');
+  } finally {
+    await mesh?.stop();
+    removeScratch(where.scratch.scratch);
+  }
+});
+
 test('the Unicode tables of the file routes are Python 3.12\'s', {timeout: 300_000}, () => {
   const python = (code: string, input?: string): string => {
     const run = spawnSync(PYTHON, ['-I', '-c', code], {encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024});
