@@ -395,6 +395,44 @@ let test_account_roots_are_added_and_removed () =
       Alcotest.(check bool) "profile transcripts stay on disk" true
         (List.for_all Sys.file_exists [ in_both; only_in_account ]))
 
+let test_stopped_scan_can_restart () =
+  with_home (fun h ->
+      ignore (put_claude h);
+      let idx = I.create (env h) in
+      I.request_stop idx;
+      Alcotest.(check bool) "stopped before the first file" false (I.refresh idx);
+      Alcotest.(check (list jstr)) "nothing indexed yet" [] (ids idx);
+      I.flush idx;
+      Alcotest.(check bool) "the next scan runs" true (I.refresh idx);
+      Alcotest.(check (list jstr)) "the transcript is indexed" [ `String sid ]
+        (ids idx))
+
+let test_non_file_failure_does_not_end_the_scan () =
+  with_home (fun h ->
+      ignore (put_claude h);
+      write (Filename.concat h.dir ".codex/state_0.sqlite") "codex title source";
+      let failing = ref true and logs = ref [] and finishes = ref 0 in
+      let codex_titles ~db:_ = if !failing then raise Exit else Ok [] in
+      let environment = { (env h) with log = (fun entry -> logs := entry :: !logs) } in
+      let mirror = { I.no_mirror with finish = (fun () -> incr finishes) } in
+      let idx = I.create ~mirror ~codex_titles environment in
+      Alcotest.(check bool) "the transcript was read" true (I.refresh idx);
+      Alcotest.(check bool) "scan is degraded" true (I.scan_degraded idx);
+      Alcotest.(check int) "no file failure" 0 (I.failed_file_count idx);
+      Alcotest.(check bool) "cache still saved" true
+        (Sys.file_exists environment.cache_file);
+      Alcotest.(check (list jstr)) "the index still serves" [ `String sid ]
+        (ids idx);
+      ignore (I.refresh idx);
+      Alcotest.(check int) "database finish ran on both scans" 2 !finishes;
+      Alcotest.(check (list string))
+        "the recurring step failure is logged once"
+        [ "history: scan step codex titles failed" ] !logs;
+      failing := false;
+      ignore (I.refresh idx);
+      Alcotest.(check bool) "the recovered scan is healthy" false
+        (I.scan_degraded idx))
+
 let test_listing_deltas () =
   with_home (fun h ->
       ignore (put_claude h);
@@ -548,6 +586,17 @@ let test_a_failed_file_is_counted_and_skipped () =
         Alcotest.(check int) "the other is indexed" 1 (List.length (items idx)));
       Alcotest.(check bool)
         "not degraded: a file failure is counted" false (I.scan_degraded idx))
+
+let test_delete_of_a_vanished_file () =
+  with_home (fun h ->
+      let path = put_claude h in
+      let idx = I.create (env h) in
+      ignore (I.refresh idx);
+      Sys.remove path;
+      (match I.delete idx Agent.Claude sid with
+      | Error I.Not_found -> ()
+      | _ -> Alcotest.fail "expected the vanished transcript to be not found");
+      Alcotest.(check (list jstr)) "the stale entry is removed" [] (ids idx))
 
 let test_search_helpers () =
   with_home (fun h ->
@@ -1019,10 +1068,16 @@ let () =
             test_cache_write_failure_does_not_break_refresh;
           Alcotest.test_case "account roots are added and removed" `Quick
             test_account_roots_are_added_and_removed;
+          Alcotest.test_case "a stopped scan can restart" `Quick
+            test_stopped_scan_can_restart;
+          Alcotest.test_case "a failed step does not end the scan" `Quick
+            test_non_file_failure_does_not_end_the_scan;
           Alcotest.test_case "listing deltas" `Quick test_listing_deltas;
           Alcotest.test_case "poll before loading the cache" `Quick
             test_poll_before_cache_load;
           Alcotest.test_case "delete" `Quick test_delete;
+          Alcotest.test_case "deleting a vanished file drops its stale entry"
+            `Quick test_delete_of_a_vanished_file;
           Alcotest.test_case "failed file" `Quick
             test_a_failed_file_is_counted_and_skipped;
           Alcotest.test_case "search helpers" `Quick test_search_helpers;
