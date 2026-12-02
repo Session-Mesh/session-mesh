@@ -65,8 +65,11 @@ val resume_argv :
     reported conversation id or for an agent that does not resume; 409 for a
     saved command whose restriction the resume would lose, or a Pi transcript
     missing or ambiguous (in the profile's [history] root when bound).
-    Deviations, as a 500 ([Crash "refused: ..."]): a saved value Python's JSON
-    or TOML reader reads and the strict readers refuse. *)
+    A saved argv word that is not a string is a 500, as in Python. Deviations:
+    a saved value Python's JSON or TOML reader reads and the strict readers
+    refuse is a 500 ([Crash "refused: ..."]); a bound Pi context whose [history]
+    root is missing or [null] is a 409 (Python raises [KeyError], or looks in the
+    ambient Pi folder); the id is matched literally, never as a glob. *)
 
 (** {1 The offer} *)
 
@@ -98,7 +101,9 @@ val restore_launch_context :
     context unknown; resume refused"] for an account-bound offer with no such
     revision in native profile mode; ["... changed ..."] for a bound offer
     outside it; the default account's checks of
-    {!Launch_effects.validate_default_restore}. *)
+    {!Launch_effects.validate_default_restore}. The account is read by Python's
+    truth value: an alias that is not a string is bound all the same, and
+    refused before the helper (deviation: Python hands it to the helper). *)
 
 val verified_restore_context :
   native:bool ->
