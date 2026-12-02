@@ -62,3 +62,9 @@
  (build_if %{lib-available:cohttp-eio})
  (deps resume_client.exe)
  (libraries mesh_web_lifecycle mesh_g7b_core alcotest yojson eio eio_main eio.unix unix))
+
+(test
+ (name test_pending_save)
+ (modules test_pending_save)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_lifecycle alcotest eio eio_main))
