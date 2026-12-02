@@ -428,6 +428,18 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
       `GET /api/dirs HTTP/1.1\r\nHost: ${HOST}\r\nAuthorization: Bearer ${token}\r\nConnection: close\r\n\r\n`)).data);
     assert.equal(control.status, 502, 'the front has no backend');
 
+    const inventory = fs.readFileSync(
+      path.join(import.meta.dirname, '..', 'static', 'vendor', 'THIRD_PARTY.md'), 'utf8');
+    const purifySection = inventory.split(/^## /m).find(section => section.startsWith('DOMPurify'));
+    assert.ok(purifySection, 'the DOMPurify notice is recorded');
+    const digest = /File sha256 `([0-9a-f]{64})`/.exec(purifySection)?.[1];
+    assert.ok(digest, 'the DOMPurify notice records its digest');
+    const purify = parseResponse((await exchange(front.port,
+      `GET /viewlib/purify.min.js HTTP/1.1\r\nHost: ${HOST}\r\nConnection: close\r\n\r\n`)).data);
+    assert.equal(purify.status, 200, 'the native viewer serves DOMPurify');
+    assert.equal(crypto.createHash('sha256').update(purify.body).digest('hex'), digest,
+      'the served DOMPurify bytes match THIRD_PARTY.md');
+
     const failures: string[] = [];
     const all = vectors(docs, token);
     await compare(direct, front, token, all, failures);
