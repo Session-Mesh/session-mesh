@@ -14,3 +14,12 @@
   (:standard -open Mesh_server_auth))
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front mesh_web_lifecycle mesh_front_lifecycle mesh_g7b_core mesh_pty_client mesh_server_auth alcotest eio eio_main unix))
+
+; Test server: mesh-web with every optional native group at once (native
+; probe MESH_FRONT_ALL_WEB).
+
+(executable
+ (name front_all_web)
+ (modules front_all_web)
+ (optional)
+ (libraries mesh_web_front mesh_web_lifecycle))
