@@ -564,7 +564,7 @@ test('native Pi and MCP mail stay usable while a wake awaits confirmation', {tim
     front = await startWakeFront(where.env, where.port);
 
     const peers = await ok(call('pi1', '/@self/peers'));
-    assert.ok(peers.peers.some((peer: {id: string}) => peer.id === 'agent1'));
+    assert.equal(peers.peers[0]?.id, 'agent1');
     const mcp = nativeProbe('MESH_BOARD_MCP_CMD');
     const mcpRequest = [
       {jsonrpc: '2.0', id: 1, method: 'initialize', params: {
