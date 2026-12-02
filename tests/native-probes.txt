@@ -41,3 +41,4 @@ MESH_LAUNCH_ARGS_PROBE launch/test/args/launch_args_probe.exe
 MESH_LAUNCH_SETTINGS_PROBE launch/test/settings/launch_settings_probe.exe
 MESH_HISTORY_PROBE history/test/history_probe.exe
 MESH_WEB_CMD web/mesh_web_main.exe
+MESH_RESTORE_LAUNCH_PROBE launch_effects/test/restore_launch_probe.exe

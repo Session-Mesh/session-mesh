@@ -277,3 +277,163 @@ let without_free argv =
       free_keys
     @ List.rev unreadable
   with Unsupported -> argv
+
+(* ------------------------------------------- agentmcp.inject, Codex side *)
+
+(* Python's == on the tables a strip builds: the kept values are the parsed
+   ones, so only the shape and the keys can differ (tables compare as
+   mappings) *)
+let rec same a b =
+  match (a, b) with
+  | T.Table x, T.Table y ->
+      List.length x = List.length y
+      && List.for_all
+           (fun (k, v) ->
+             match List.assoc_opt k y with Some w -> same v w | None -> false)
+           x
+  | T.Array x, T.Array y ->
+      List.length x = List.length y && List.for_all2 same x y
+  | a, b -> compare a b = 0
+
+(* _tool_approvals *)
+let tool_approvals = function
+  | T.Table tools -> (
+      let kept =
+        List.filter_map
+          (fun (name, tool) ->
+            match tool with
+            | T.Table fields -> (
+                match List.assoc_opt "approval_mode" fields with
+                | Some m when approval_mode m ->
+                    Some (name, T.Table [ ("approval_mode", m) ])
+                | Some _ | None -> None)
+            | _ -> None)
+          tools
+      in
+      match kept with [] -> None | kept -> Some (T.Table kept))
+  | _ -> None
+
+(* _user_board_limits *)
+let user_board_limits = function
+  | T.Table fields -> (
+      let kept = List.filter (fun (k, v) -> limit k v) fields in
+      let kept =
+        match
+          Option.bind
+            (List.assoc_opt "tools" fields)
+            (fun tools -> tool_approvals tools)
+        with
+        | Some approvals -> set "tools" approvals kept
+        | None -> kept
+      in
+      match kept with [] -> None | kept -> Some (T.Table kept))
+  | _ -> None
+
+(* _write_override *)
+let write_override token key value =
+  let text = key ^ "=" ^ T.inline value in
+  if token.separate then [ token.head; text ] else [ token.head ^ text ]
+
+(* _current_board_words: only a user's limit on a Mesh server stays *)
+let current_board_words token name key value =
+  let table = match key with Some k -> nest k value | None -> value in
+  match user_board_limits table with
+  | None -> []
+  | Some kept ->
+      if same kept table then token.words
+      else write_override token ("mcp_servers." ^ name) kept
+
+(* _codex_token_without_board *)
+let token_without_board board token = function
+  | None -> token.words
+  | Some (Server (name, key, value)) when List.mem name mesh_server_names ->
+      current_board_words token name key value
+  | Some (Server (name, _, _)) ->
+      if List.mem name board then [] else token.words
+  | Some (Root fields) -> (
+      let kept =
+        List.filter_map
+          (fun (server, table) ->
+            if List.mem server mesh_server_names then
+              Option.map (fun t -> (server, t)) (user_board_limits table)
+            else if List.mem server board then None
+            else Some (server, table))
+          fields
+      in
+      if same (T.Table kept) (T.Table fields) then token.words
+      else
+        match kept with
+        | [] -> []
+        | kept -> write_override token "mcp_servers" (T.Table kept))
+
+let strip_board argv =
+  match
+    let toks =
+      List.map
+        (fun t -> (t, Option.bind (value_of t) server_override))
+        (tokens argv)
+    in
+    let composed = servers (List.filter_map snd toks) in
+    let board =
+      List.filter_map
+        (fun (name, server) ->
+          if is_board_server name server then Some name else None)
+        composed
+    in
+    List.concat_map (fun (t, o) -> token_without_board board t o) toks
+  with
+  | words -> Ok words
+  | exception Unsupported -> Error `Unsupported
+
+(* _is_mesh_codex_hook: a single command hook running a work-read of any
+   installation *)
+let is_mesh_hook value =
+  let key, sep, raw = Launch_text.partition value '=' in
+  match if sep then dotted_key_exn key else [] with
+  | [ "hooks"; _ ] -> (
+      match toml_value raw with
+      | T.Array [ T.Table group ] -> (
+          match List.assoc_opt "hooks" group with
+          | Some (T.Array [ T.Table hook ]) -> (
+              match (List.assoc_opt "type" hook, List.assoc_opt "command" hook) with
+              | Some (T.String "command"), Some (T.String command) -> (
+                  match Launch_shlex.split command with
+                  | Ok [ program; "context"; "--format"; "codex" ] ->
+                      Launch_text.is_abs program
+                      && Launch_text.basename program = "work-read"
+                  | Ok _ | Error _ -> false)
+              | _ -> false)
+          | _ -> false)
+      | _ -> false)
+  | _ -> false
+
+let with_project_hooks hooks argv =
+  match
+    let kept =
+      List.concat_map
+        (fun (words, value) ->
+          match value with
+          | Some v when (not (has_control_character v)) && is_mesh_hook v -> []
+          | Some _ | None -> words)
+        (items argv)
+    in
+    let taken =
+      List.filter_map
+        (fun (_, value) ->
+          match value with
+          | Some v when v <> "" && String.contains v '=' ->
+              Some (dotted_key_exn (Launch_text.before_equals v))
+          | Some _ | None -> None)
+        (items kept)
+    in
+    let added =
+      List.filter
+        (fun (event, _) ->
+          (not (List.mem [ "hooks" ] taken))
+          && not (List.mem [ "hooks"; event ] taken))
+        hooks
+    in
+    kept @ List.concat_map (fun (_, item) -> [ "-c"; item ]) added
+  with
+  | words -> Ok words
+  | exception Unsupported -> Error `Unsupported
