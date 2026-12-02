@@ -79,6 +79,21 @@ describe('mesh-event against the Python script', () => {
     assert.ok(sent >= 8, `only ${sent} events sent`);
   });
 
+  test('the complete posted event excludes private hook text', async () => {
+    const claude = await same({args: ['claude'], input: JSON.stringify({
+      hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'toolu_privacy',
+      tool_input: {command: 'PRIVATE_TOOL_INPUT'},
+    })}, 'Claude private tool input');
+    const codex = await same({args: ['codex', JSON.stringify({
+      type: 'agent-turn-complete', 'thread-id': 'privacy-thread',
+      'input-messages': ['PRIVATE_PROMPT'], 'last-assistant-message': 'PRIVATE_REPLY',
+    })]}, 'Codex private turn text');
+    for (const {seen} of [claude, codex]) {
+      assert.equal(seen.length, 1);
+      assert.doesNotMatch(seen[0]!.body, /PRIVATE_(TOOL_INPUT|PROMPT|REPLY)/);
+    }
+  });
+
   test('the table of each agent, hook by hook', async () => {
     const uuid = '0123abcd-4567-89ab-cdef-0123456789ab';
     const cases: Case[] = [];
@@ -225,7 +240,10 @@ describe('mesh-event against the Python script', () => {
     const python = await observe(PYTHON, slow);
     const native = await observe(NATIVE, slow);
     assert.deepEqual(native.result, python.result);
-    for (const one of [python, native]) assert.ok(one.ms >= 1500 && one.ms < 6500, `a silent mesh ends the run near 1.9 s, took ${one.ms} ms`);
+    for (const one of [python, native]) {
+      assert.equal(one.seen.length, 1, 'the stalled server received the event');
+      assert.ok(one.ms >= 1500 && one.ms < 6500, `a silent mesh ends the run near 1.9 s, took ${one.ms} ms`);
+    }
   });
   // Where the native program deliberately differs (ocaml/README.md, "mesh-event"): it reads input
   // with the shared bounded decoder.
