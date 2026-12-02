@@ -100,17 +100,29 @@ let open_store conf =
       prerr_endline ("session-mesh: session requests unusable: " ^ reason);
       exit 1
 
-let extra_native ~sw ~env ~config =
+let self_accounts t accounts (agent : A.agent) (ctx : Route_handler.context) =
+  respond ctx (Session_self_accounts.handle t accounts agent (to_request ctx ~body:"" ~request_id:None))
+
+let actions_of ~sw ~env ~config =
   let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
   let conf_dir = Lifecycle_stores.conf_dir config.Front_env.conf_dir in
   let store = open_store conf_dir in
   Eio.Switch.on_release sw (fun () -> Session_request_db.close store);
-  let t =
-    Front_session_actions.create ~sw ~clock
-      ~pty:(Pty_client.unix ~net config.Front_env.pty_socket)
-      ~conf_dir ~store
-      ~pending:(fun host ->
-        let module H = (val host : G7b_host.HOST) in
-        (module Front_session_actions.Unwired (H) : Front_session_actions.PENDING))
-  in
+  Front_session_actions.create ~sw ~clock
+    ~pty:(Pty_client.unix ~net config.Front_env.pty_socket)
+    ~conf_dir ~store
+    ~pending:(fun host ->
+      let module H = (val host : G7b_host.HOST) in
+      (module Front_session_actions.Unwired (H) : Front_session_actions.PENDING))
+
+let extra_native ~sw ~env ~config = routes ~trust_proxy:config.Front_env.trust_proxy (actions_of ~sw ~env ~config)
+
+let on_listing (o : Front_main.owners) ~sw ~env ~config =
+  let t = actions_of ~sw ~env ~config in
   routes ~trust_proxy:config.Front_env.trust_proxy t
+  @ Route_handler.
+      [
+        Native
+          ( Route_registry.get_api_session_actions_self_accounts,
+            self_accounts t (Session_self_accounts.of_view o.view_accounts) );
+      ]
