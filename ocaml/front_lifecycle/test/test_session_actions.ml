@@ -551,6 +551,95 @@ let owner_proof target =
   | Ok proof -> proof
   | Error _ -> Alcotest.fail "owner proof"
 
+let decision_replays_one_approved_launch () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let clock = Eio.Stdenv.clock env in
+  let conf_dir = Lifecycle_stores.conf_dir dir in
+  let store =
+    match Db.open_store ~retain_terminal:(fun _ -> false) (Db.file conf_dir) with
+    | Ok s -> s
+    | Error _ -> Alcotest.fail "open"
+  in
+  Fun.protect ~finally:(fun () -> Db.close store) @@ fun () ->
+  let entered, enter = Eio.Promise.create () in
+  let released, release = Eio.Promise.create () in
+  let revision = ref "before" and saved_options = ref (Ok [ "--before" ]) in
+  let commands = ref [] in
+  let source =
+    `Assoc [ ("agent", `String "codex"); ("created", `Float 1.); ("cwd", `String "/w"); ("id", `String "a1") ]
+  in
+  listed :=
+    `List [ `Assoc [ ("name", `String "a1"); ("created", `Float 1.); ("cwd", `String "/w");
+                    ("meta", `Assoc [ ("known_agent", `String "codex") ]) ] ];
+  let t =
+    Front_session_actions.create_on_host ~sw ~sleep:(Eio.Time.sleep clock)
+      ~host:(module Host) ~conf_dir ~store ~pending:(fun h ->
+        let module H = (val h : G7b_host.HOST) in
+        (module struct
+          include Double (H)
+
+          let stored_options _ = !saved_options
+          let options_revision () = !revision
+
+          let new_session (start : G7b_launch.start) =
+            commands := start.command :: !commands;
+            if not (Eio.Promise.is_resolved entered) then Eio.Promise.resolve enter ();
+            Eio.Promise.await released;
+            Ok start.base
+        end : Front_session_actions.PENDING))
+  in
+  let id =
+    match
+      Db.create store ~source
+        (`Assoc [ ("action", `String "create"); ("preset", `String "codex"); ("name", `String "helper") ])
+        ~enabled_agent:(String.equal "codex") ~resumable:(String.equal "codex") ()
+    with
+    | Error m -> Alcotest.fail m
+    | Ok row -> Yojson.Safe.Util.to_string (G7b_py.item row "id")
+  in
+  let claim = Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab 'a') ~claim_nonce:None)) in
+  let target = "/api/session-actions/" ^ id ^ "/decision" in
+  let decision ?revision () =
+    let fields = [ ("approve", `Bool true); ("claim_nonce", `String claim.claim_nonce) ] in
+    let fields = match revision with None -> fields | Some r -> ("options_revision", `String r) :: fields in
+    Front_session_actions.decision t (owner_proof target)
+      { G7b_action_routes.meth = "POST"; query = []; headers = [ ("Host", "h") ];
+        body = Yojson.Safe.to_string (`Assoc fields); match_info = [ ("request_id", id) ] }
+  in
+  Alcotest.check json "a revision is required on the first decision"
+    (`Assoc [ ("status", `Int 400); ("text", `String "Launch options revision required") ])
+    (G7b_body.reply_json (decision ()));
+  let approval, replay =
+    Eio.Fiber.pair
+      (fun () -> decision ~revision:"before" ())
+      (fun () ->
+        Fun.protect ~finally:(fun () -> Eio.Promise.resolve release ()) @@ fun () ->
+        Eio.Time.with_timeout_exn clock 5. @@ fun () ->
+        Eio.Promise.await entered;
+        revision := "after";
+        saved_options := Error (G7b_error.bad_request "stored options unavailable");
+        decision ~revision:"before" ())
+  in
+  let check label status state = function
+    | Error error -> Alcotest.failf "%s: %s" label (G7b_error.message error)
+    | Ok (reply : G7b_body.reply) ->
+        Alcotest.(check int) label status reply.status;
+        let request = G7b_py.item reply.body "request" in
+        Alcotest.check json (label ^ " state") (`String state) (G7b_py.item request "state");
+        request
+  in
+  ignore (check "a replay during execution" 202 "executing" replay);
+  let first = check "the first decision" 200 "completed" approval in
+  let last = check "a replay after completion" 200 "completed" (decision ~revision:"before" ()) in
+  Alcotest.check json "the same completed request" first last;
+  Alcotest.check json "the launch result" (`Assoc [ ("id", `String "helper") ])
+    (G7b_py.item last "result");
+  Alcotest.(check (list (option string))) "one launch with the approved options"
+    [ Some "codex --before" ] !commands
+
 (* the host's answers to list_bound and to each switch_input_release, in order *)
 let bound = ref (`List [])
 let releases : json list ref = ref []
@@ -704,5 +793,8 @@ let () =
           Alcotest.test_case "custody and reopening" `Quick custody;
         ] );
       ("tasks", [ Alcotest.test_case "run once, on doubles" `Quick tasks ]);
+      ( "decision",
+        [ Alcotest.test_case "replays one approved launch" `Quick
+            decision_replays_one_approved_launch ] );
       ("fences", [ Alcotest.test_case "recovery, on a scripted host" `Quick fences ]);
     ]
