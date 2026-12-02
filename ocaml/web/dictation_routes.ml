@@ -29,10 +29,14 @@ let disabled endpoint why =
            | Worker.Prepare | Worker.Upload _ | Worker.Commit _) | Transfer ->
       fault 503 "disabled" "Dictation is disabled."
 
-let authority auth worker owner expected =
+let recheck auth owner =
   match Front_auth.Owner_admission.recheck { auth; request = owner } with
-  | Ok _ when Worker.generation worker = Some expected -> Ok ()
-  | Ok _ | Error `Revoked -> Error Worker.Generation_changed
+  | Ok _ -> true
+  | Error `Revoked -> false
+
+let authority auth worker owner expected =
+  if recheck auth owner && Worker.generation worker = Some expected then Ok ()
+  else Error Worker.Generation_changed
 
 let ( let* ) = Result.bind
 
@@ -146,8 +150,11 @@ let respond_to_endpoint auth worker owner expected slot endpoint context =
       Ok (json status payload)
 
 let active auth worker owner endpoint context =
+  let unauthorized () =
+    Json_api.error ~request:context.Route_handler.request Json_api.Unauthorized
+  in
   match Worker.generation worker with
-  | None -> unavailable
+  | None -> if recheck auth owner then unavailable else unauthorized ()
   | Some expected ->
       let authorized = authority auth worker owner expected in
       let outcome =
@@ -155,15 +162,15 @@ let active auth worker owner endpoint context =
         match Worker.with_slot worker (fun slot ->
             respond_to_endpoint auth worker owner expected slot endpoint context) with
         | Ok result -> result
-        | Error `Busy ->
-            let* () = authority auth worker owner expected in
-            Error Worker.Unavailable
+        | Error `Busy -> Error Worker.Unavailable
       in
       match outcome with
       | Ok reply -> reply
-      | Error Worker.Unavailable -> unavailable
-      | Error Worker.Generation_changed ->
-          Json_api.error ~request:context.Route_handler.request Json_api.Unauthorized
+      | Error Worker.Unavailable -> (
+          match authority auth worker owner expected with
+          | Ok () -> unavailable
+          | Error _ -> unauthorized ())
+      | Error Worker.Generation_changed -> unauthorized ()
 
 let endpoint ~transfer view =
   let target = Request_view.target view in

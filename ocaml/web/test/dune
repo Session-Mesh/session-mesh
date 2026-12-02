@@ -194,6 +194,18 @@
  (optional)
  (libraries mesh_web_front))
 
+(executable
+ (name dictation_worker_stub)
+ (modules dictation_worker_stub)
+ (libraries unix yojson))
+
+(test
+ (name dictation_worker_test)
+ (modules dictation_worker_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_cli alcotest eio eio_main eio.unix yojson)
+ (action (run %{test} %{exe:dictation_worker_stub.exe})))
+
 ; GET /api/config's release identity, on the layouts server.py was run on.
 
 (test

@@ -43,6 +43,12 @@ async function equal(sides: [Fixture, Fixture], run: Run, status: number, ids?: 
   return [python!, native!] as const;
 }
 
+function writeGeneration(f: Fixture, number: number): void {
+  const generation = path.join(f.config, 'cookie-generation');
+  fs.writeFileSync(`${generation}.next`, `${number}\n`, {mode: 0o600});
+  fs.renameSync(`${generation}.next`, generation);
+}
+
 test('native dictation preserves the disabled response and early request checks', {timeout: 90_000}, async () => {
   await pair(false, {}, async sides => {
     const [disabled] = await equal(sides, f => f.call(config, 'GET', f.auth), 200);
@@ -64,6 +70,10 @@ test('native dictation matches the real worker for all routes and rotates the pr
     const lookup = `${transcribe}/request/${requestId}`;
     await equal(sides, f => f.call(config, 'GET', {...f.auth, 'X-Mesh-Principal': 'a'.repeat(64)}), 200);
     await equal(sides, f => f.call(config, 'HEAD', f.auth), 200);
+    const noType: Partial<typeof headers> = {...headers};
+    delete noType['Content-Type'];
+    const [unsupported] = await equal(sides, f => f.retry(transcribe, 'POST', {...f.auth, ...noType}, 'audio'), 415);
+    assert.equal(unsupported.body.error.code, 'unsupported_audio');
     for (const f of sides) f.holdUpstream();
     const started = await Promise.all(sides.map(f => f.transcribe({...f.auth, ...headers}, Buffer.from('audio'))));
     const ids = started.map(reply => String(reply.body.job_id));
@@ -88,16 +98,79 @@ test('native dictation matches the real worker for all routes and rotates the pr
     assert.equal(settled.body.state, 'settled');
 
     const oldCookie = sides.map(f => createHmac('sha256', f.token).update('session-mesh').digest('hex'));
-    for (const f of sides) {
-      const generation = path.join(f.config, 'cookie-generation');
-      fs.writeFileSync(`${generation}.next`, '1\n', {mode: 0o600});
-      fs.renameSync(`${generation}.next`, generation);
-    }
+    for (const f of sides) writeGeneration(f, 1);
     await equal(sides, (f, i) => f.call(config, 'GET', {Cookie: `mesh_auth=${oldCookie[i]}`}), 401);
     const [retired] = await equal(sides, f => f.call(lookup, 'GET', {...f.auth, ...headers}), 404);
     assert.equal(retired.body.error.code, 'not_found');
     await equal(sides, f => f.call(config, 'GET', f.auth), 200);
   });
+});
+
+function stallingWorker(directory: string, operation: string): string {
+  const stub = path.join(directory, 'worker.cjs');
+  fs.writeFileSync(stub, `
+const fs = require('node:fs');
+const http = require('node:http');
+const readline = require('node:readline');
+const input = readline.createInterface({input: process.stdin});
+input.once('line', () => {
+  const directory = fs.mkdtempSync('/tmp/mesh-dictation-');
+  const socket = directory + '/worker.sock';
+  const signal = ${JSON.stringify(directory)} + '/waiting-' + process.ppid;
+  console.log(JSON.stringify({directory}));
+  const server = http.createServer((request, response) => {
+    if (request.url === ${JSON.stringify(operation)}) { fs.appendFileSync(signal, '.'); return; }
+    response.writeHead(200, {'Content-Type': 'application/json'}).end('{"enabled":true}');
+  });
+  server.listen(socket, () => { fs.chmodSync(socket, 0o600); console.log(JSON.stringify({socket})); });
+  const stop = () => { server.closeAllConnections(); server.close(() => fs.rmSync(directory, {force:true, recursive:true})); };
+  input.once('close', stop);
+  process.once('SIGTERM', () => input.close());
+});
+`);
+  return stub;
+}
+
+test('a generation replaced during a stuck principal sync is refused as unauthorized', {timeout: 90_000}, async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'front-dictation-sync-'));
+  const stub = stallingWorker(directory, '/internal/principal');
+  try {
+    await pair(true, {workerEntry: stub}, async sides => {
+      await equal(sides, f => f.call(config, 'GET', f.auth), 200);
+      for (const f of sides) writeGeneration(f, 1);
+      await equal(sides, async f => {
+        const reply = f.call(config, 'GET', f.auth);
+        await until(() => fs.existsSync(path.join(directory, `waiting-${f.child.pid}`)));
+        writeGeneration(f, 2);
+        return reply;
+      }, 401);
+    });
+  } finally {
+    fs.rmSync(directory, {force: true, recursive: true});
+  }
+});
+
+test('the 33rd simultaneous transfer gets the same bounded busy response', {timeout: 90_000}, async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'front-dictation-cap-'));
+  const stub = stallingWorker(directory, config);
+  let running: Promise<PromiseSettledResult<Reply>[]> | undefined;
+  try {
+    await pair(true, {workerEntry: stub}, async sides => {
+      running = Promise.allSettled(sides.flatMap(f =>
+        Array.from({length: 32}, () => f.call(config, 'GET', f.auth))));
+      const count = (f: Fixture): number => {
+        try { return fs.statSync(path.join(directory, `waiting-${f.child.pid}`)).size; }
+        catch { return 0; }
+      };
+      await until(() => sides.every(f => count(f) === 32), 10_000);
+      const [busy] = await equal(sides, f => f.call(config, 'GET', f.auth), 503);
+      assert.equal(busy.body.error.code, 'unavailable');
+      assert.deepEqual(sides.map(count), [32, 32]);
+    });
+  } finally {
+    await running;
+    fs.rmSync(directory, {force: true, recursive: true});
+  }
 });
 
 test('a real worker exit disables all subsequent dictation transfers', {timeout: 90_000}, async () => {
