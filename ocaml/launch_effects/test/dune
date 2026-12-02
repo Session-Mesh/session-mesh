@@ -3,6 +3,7 @@
 
 (executable
  (name launch_effects_probe)
+ (modules launch_effects_probe)
  (flags
   (:standard -w +8+9+11+26+27+32..39 -warn-error +a))
  (libraries
@@ -12,3 +13,13 @@
   mesh_g7b_core
   yojson
   unix))
+
+; The probe tests/restore-launch-vectors.test.ts runs beside server.py: the
+; restore's resume command, transcripts and launch context.
+
+(executable
+ (name restore_launch_probe)
+ (modules restore_launch_probe)
+ (flags
+  (:standard -w +8+9+11+26+27+32..39 -warn-error +a))
+ (libraries mesh_launch_effects mesh_launch mesh_g7b_core yojson unix))
