@@ -643,9 +643,9 @@ let frame ~with_demo b owner (ctx : Route_handler.context) =
 (* What a write tells the pages: the hub's registry and open queue. *)
 type hub = {
   board_updated :
-    name:string -> version:json -> identity:json -> agent:bool -> unit;
+    name:Board_ids.Name.t -> version:json -> identity:float -> agent:bool -> bool;
       (** [_publish_board_update] *)
-  demo_open : session:string -> identity:json -> demo_id:string -> unit;
+  demo_open : session:Board_ids.Name.t -> identity:float -> demo_id:string -> unit;
       (** [record_demo_scene_open(name, created, demo_id)] *)
 }
 
@@ -706,7 +706,15 @@ let board_write b h ~request ~name ~provenance ~agent op fields ~on_error =
         | None -> stop (internal request))
     | _ -> stop (internal request)
   in
-  h.board_updated ~name ~version ~identity ~agent;
+  let identity =
+    match identity with
+    | `Int n -> float_of_int n
+    | `Float f -> f
+    | _ -> stop (internal request)
+  in
+  (* SIGNALS.publish raises on an envelope it refuses: a 500 *)
+  if not (h.board_updated ~name:(demo_name name) ~version ~identity ~agent) then
+    stop (internal request);
   Json_api.json_response ~cache_control:no_store 200
     (Pyjson.dumps_default saved)
 
@@ -798,6 +806,7 @@ let demo_open_named b h agent (ctx : Route_handler.context) =
           | Error `Invalid -> stop (Json_api.text 400 "Invalid demo ID")
           | Ok demo_id ->
               let name, created = self_identity agent in
+              let created_float = created in
               let created = `Float created in
               let replaced () = Json_api.text 409 "Demo session replaced" in
               let listed = host_list b ~request:ctx.request in
@@ -828,7 +837,7 @@ let demo_open_named b h agent (ctx : Route_handler.context) =
                   (same (Some created)
                      (List.assoc_opt name (live_list b ~request:ctx.request)))
               then stop (replaced ());
-              h.demo_open ~session:name ~identity:created ~demo_id;
+              h.demo_open ~session:(demo_name name) ~identity:created_float ~demo_id;
               plain (Json_api.json_response 200 {|{"ok": true}|})))
 
 let write_routes b h =

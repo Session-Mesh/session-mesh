@@ -38,16 +38,11 @@ let routes hub =
 
 (* the hub's answers to a whiteboard write and a document open ([G2_routes.hub],
    [G3_routes.opens]): the registry and the queue [GET /api/sessions] reads *)
-let float_of_created = function
-  | `Int n -> float_of_int n
-  | `Float f -> f
-  | _ -> invalid_arg "a session's creation time is a number"
-
 let board_hub hub =
   {
     G2_routes.board_updated =
       (fun ~name ~version ~identity ~agent ->
-        let identity = float_of_created identity in
+        let name = Board_ids.Name.to_string name in
         let envelope =
           `Assoc
             [
@@ -64,18 +59,18 @@ let board_hub hub =
               ("at", `Float (Wall_clock.now ()));
             ]
         in
-        ignore
-          (Front_state.call hub
-             (Front_state.Board_updated
-                { envelope; identity; name; refresh = agent })));
+        Front_state.call hub
+          (Front_state.Board_updated
+             { envelope; identity; name; refresh = agent }));
     demo_open =
       (fun ~session ~identity ~demo_id ->
+        let session = Board_ids.Name.to_string session in
         ignore
           (Front_state.call hub
              (Front_state.Open_record
                 {
                   session;
-                  identity = float_of_created identity;
+                  identity;
                   command = Open_queue.Demo_open (Some demo_id);
                 })));
   }

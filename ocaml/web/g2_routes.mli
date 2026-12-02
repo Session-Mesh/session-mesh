@@ -68,12 +68,12 @@ val routes : backends -> Route_handler.native list
 (** What a whiteboard write or a named demo open tells the pages. *)
 type hub = {
   board_updated :
-    name:string -> version:json -> identity:json -> agent:bool -> unit;
+    name:Board_ids.Name.t -> version:json -> identity:float -> agent:bool -> bool;
       (** [_publish_board_update]: the content-free [board.updated] reference
           on the signal registry and, for an agent's write ([agent]), a
           refresh in the open queue. [identity]: the [created] of the second
           session list. *)
-  demo_open : session:string -> identity:json -> demo_id:string -> unit;
+  demo_open : session:Board_ids.Name.t -> identity:float -> demo_id:string -> unit;
       (** [record_demo_scene_open(name, created, demo_id)] *)
 }
 
