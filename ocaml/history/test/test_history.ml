@@ -129,6 +129,150 @@ let jstr =
     (fun fmt j -> Format.pp_print_string fmt (Yojson.Safe.to_string j))
     ( = )
 
+let codex_path h =
+  Filename.concat h.dir
+    (Printf.sprintf
+       ".codex/sessions/2026/10/01/rollout-2026-10-01T10-00-00-%s.jsonl"
+       codex_sid)
+
+let codex_meta ?(id = codex_sid) ?(source = `String "cli") h =
+  `Assoc
+    [
+      ("type", `String "session_meta");
+      ("timestamp", `String "2026-10-01T10:00:00Z");
+      ( "payload",
+        `Assoc [ ("id", `String id); ("cwd", `String h.dir); ("source", source) ]
+      );
+    ]
+
+let codex_event text =
+  `Assoc
+    [
+      ("type", `String "event_msg");
+      ( "payload",
+        `Assoc [ ("type", `String "user_message"); ("message", `String text) ]
+      );
+    ]
+
+let codex_response ~role ~kind text =
+  `Assoc
+    [
+      ("type", `String "response_item");
+      ( "payload",
+        `Assoc
+          [
+            ("type", `String "message");
+            ("role", `String role);
+            ( "content",
+              `List [ `Assoc [ ("type", `String kind); ("text", `String text) ] ]
+            );
+          ] );
+    ]
+
+let codex_user_response = codex_response ~role:"user" ~kind:"input_text"
+
+let scan_codex h rows =
+  let path = codex_path h in
+  write path (lines rows);
+  set_mtime path 1_790_000_000.;
+  let index = I.create (env h) in
+  Alcotest.(check bool) "initial scan" true (I.refresh index);
+  index
+
+let only_codex index =
+  match items index with
+  | [ item ] ->
+      Alcotest.check jstr "conversation id" (`String codex_sid) (field "id" item);
+      item
+  | _ -> Alcotest.fail "expected one Codex conversation"
+
+let test_codex_response_messages () =
+  with_home (fun h ->
+      let idx =
+        scan_codex h
+          [
+            codex_meta h;
+            codex_user_response "recover my audit";
+            codex_response ~role:"assistant" ~kind:"output_text"
+              "audit recovered";
+          ]
+      in
+      let item = only_codex idx in
+      Alcotest.check jstr "one user message" (`Int 1) (field "n_user" item);
+      Alcotest.check jstr "one assistant message" (`Int 1)
+        (field "n_assistant" item);
+      Alcotest.check jstr "first prompt" (`String "recover my audit")
+        (field "first" item);
+      Alcotest.check jstr "last answer" (`String "audit recovered")
+        (field "last_assistant" item))
+
+let test_codex_pairs_both_orders () =
+  let event = codex_event "same prompt" in
+  let response = codex_user_response "same prompt" in
+  let check_pairs order a b =
+    with_home (fun h ->
+        let idx = scan_codex h [ codex_meta h; a; b; a; b ] in
+        Alcotest.check jstr order (`Int 2) (field "n_user" (only_codex idx)))
+  in
+  check_pairs "event before response" event response;
+  check_pairs "response before event" response event
+
+let test_codex_pair_survives_reload () =
+  with_home (fun h ->
+      let idx = scan_codex h [ codex_meta h; codex_event "same prompt" ] in
+      I.flush idx;
+      let cached = I.create (env h) in
+      Alcotest.(check bool)
+        "unchanged file loaded from cache" false (I.refresh cached);
+      Alcotest.check jstr "cached user message" (`Int 1)
+        (field "n_user" (only_codex cached));
+      let path = codex_path h in
+      append path (lines [ codex_user_response "same prompt" ]);
+      set_mtime path 1_790_000_001.;
+      let restarted = I.create (env h) in
+      Alcotest.(check bool) "appended response read" true (I.refresh restarted);
+      Alcotest.check jstr "the two forms still count once" (`Int 1)
+        (field "n_user" (only_codex restarted)))
+
+let test_old_codex_cache_is_reparsed () =
+  with_home (fun h ->
+      let idx = scan_codex h [ codex_meta h; codex_event "same prompt" ] in
+      I.flush idx;
+      let cache_file = (env h).cache_file in
+      let cache = Yojson.Safe.from_file cache_file in
+      let update key f obj =
+        let fields = Yojson.Safe.Util.to_assoc obj in
+        `Assoc ((key, f (List.assoc key fields)) :: List.remove_assoc key fields)
+      in
+      let stale =
+        update "v" (fun _ -> `Int 3) cache
+        |> update "files"
+             (update (codex_path h)
+                (update "s" (update "n_user" (fun _ -> `Int 0))))
+      in
+      Yojson.Safe.to_file cache_file stale;
+      let restarted = I.create (env h) in
+      Alcotest.(check bool)
+        "unchanged transcript was parsed" true (I.refresh restarted);
+      Alcotest.check jstr "the obsolete count was ignored" (`Int 1)
+        (field "n_user" (only_codex restarted)))
+
+let test_codex_subagent_keeps_its_identity () =
+  with_home (fun h ->
+      let source =
+        `Assoc [ ("subagent", `Assoc [ ("parent_thread_id", `String sid) ]) ]
+      in
+      let idx =
+        scan_codex h
+          [ codex_meta ~source h; codex_meta ~id:sid h; codex_event "child prompt" ]
+      in
+      Alcotest.(check (list jstr)) "not promoted into the listing" [] (ids idx);
+      (match I.find idx Agent.Codex codex_sid with
+      | Some (_, state) -> Alcotest.(check bool) "still a subagent" true state.sub
+      | None -> Alcotest.fail "missing the subagent's own identity");
+      Alcotest.(check bool) "no entry under the parent id" true
+        (Option.is_none (I.find idx Agent.Codex sid)))
+
 let test_refresh_indexes_and_reads_only_appended_lines () =
   with_home (fun h ->
       let p = put_claude h in
@@ -257,6 +401,11 @@ let test_listing_deltas () =
       let idx = I.create (env h) in
       ignore (I.refresh idx);
       let g = I.gen idx in
+      let unchanged, gone, full = I.listing idx ~since:(Some g) in
+      Alcotest.(check (list jstr)) "no changes" [] unchanged;
+      Alcotest.(check (list jstr)) "no removals" [] gone;
+      Alcotest.(check bool)
+        "at the current generation, no full snapshot" false full;
       ignore (put_claude ~id:sid2 h);
       ignore (I.refresh idx);
       let got, gone, full = I.listing idx ~since:(Some g) in
@@ -278,6 +427,24 @@ let test_listing_deltas () =
         "a generation from the future gets everything" true full;
       let _, _, full = I.listing idx ~since:(Some 1) in
       Alcotest.(check bool) "before the process gets everything" true full)
+
+let test_poll_before_cache_load () =
+  with_home (fun h ->
+      ignore (put_claude h);
+      let idx = I.create (env h) in
+      ignore (I.refresh idx);
+      I.flush idx;
+      let restarted = I.create (env h) in
+      Alcotest.(check (list jstr)) "no sessions before loading the cache" []
+        (ids restarted);
+      let early = I.gen restarted in
+      Alcotest.(check bool) "cached transcript does not need re-parsing" false
+        (I.refresh restarted);
+      let got, gone, full = I.listing restarted ~since:(Some early) in
+      Alcotest.(check bool) "full snapshot for the early client" true full;
+      Alcotest.(check (list jstr)) "cached session is present" [ `String sid ]
+        (List.map (field "id") got);
+      Alcotest.(check (list jstr)) "no removals" [] gone)
 
 let test_delete () =
   with_home (fun h ->
@@ -853,10 +1020,25 @@ let () =
           Alcotest.test_case "account roots are added and removed" `Quick
             test_account_roots_are_added_and_removed;
           Alcotest.test_case "listing deltas" `Quick test_listing_deltas;
+          Alcotest.test_case "poll before loading the cache" `Quick
+            test_poll_before_cache_load;
           Alcotest.test_case "delete" `Quick test_delete;
           Alcotest.test_case "failed file" `Quick
             test_a_failed_file_is_counted_and_skipped;
           Alcotest.test_case "search helpers" `Quick test_search_helpers;
+        ] );
+      ( "codex",
+        [
+          Alcotest.test_case "response-only messages" `Quick
+            test_codex_response_messages;
+          Alcotest.test_case "dual-format messages in both orders" `Quick
+            test_codex_pairs_both_orders;
+          Alcotest.test_case "dual-format message survives cache reload" `Quick
+            test_codex_pair_survives_reload;
+          Alcotest.test_case "stale cache is rebuilt" `Quick
+            test_old_codex_cache_is_reparsed;
+          Alcotest.test_case "embedded parent cannot replace child identity"
+            `Quick test_codex_subagent_keeps_its_identity;
         ] );
       ( "opencode",
         [
