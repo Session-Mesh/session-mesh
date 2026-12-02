@@ -237,7 +237,8 @@ let run ?(extra_native : extra_native option)
     ?(native_listing = false)
     ?native_history ?native_history_resume ?(native_wake = false) ?(native_push = false)
     ?push_listing
-    ?(native_config = false) ?(native_signin = false) ~native_events () =
+    ?(native_config = false) ?(native_signin = false) ?(native_dictation = false)
+    ~native_events () =
   let static =
     match Sys.argv with
     | [| _; dir |] -> (
@@ -300,7 +301,7 @@ let run ?(extra_native : extra_native option)
       let wake_trigger () = Option.iter Mail_wake.trigger !wake in
       let idle = Listing_idle.create () in
       let state =
-        if native_listing || native_events || native_wake then begin
+        if native_listing || native_events || native_wake || native_dictation then begin
           let h, base =
             if native_listing then begin
               let w =
@@ -516,8 +517,8 @@ let run ?(extra_native : extra_native option)
               | Some build -> build ~sw ~env ~config ~install_dir ~history:h ~accounts)
       in
       (* the sign-in group (Signin_routes): mesh-web's composition and the
-         test servers that ask for it; its logout-all closes the terminal
-         sockets created below *)
+         test servers that ask for it; its logout-all revokes the front's
+         generation-bound state *)
       let revoke_signed_in = ref ignore in
       let signin =
         if not native_signin then []
@@ -544,6 +545,7 @@ let run ?(extra_native : extra_native option)
                 | exception (Eio.Cancel.Cancelled _ as e) -> raise e
                 | exception _ -> None)
       in
+      let dictation = ref None in
       let native =
         signin @ state @ extra @ history_routes
         @ (if native_push then push_routes ~sw ~net ~clock ?push_listing config
@@ -573,7 +575,10 @@ let run ?(extra_native : extra_native option)
         @ G5_accounts_front.routes accounts
         @ native_g4_g7a ~net ~clock ~mgr ~install_dir ~mail config
         @ G8_routes.routes ~fs static
-        @ match configuration with Some c -> Config_routes.routes c | None -> []
+        @ (match configuration with Some c -> Config_routes.routes c | None -> [])
+        @ (if native_dictation then
+             Dictation_routes.routes ~proxy_trust ~current:(fun () -> !dictation)
+           else [])
       in
       let auth =
         match Front_auth.create ~net ~clock ~static ~native config with
@@ -582,6 +587,15 @@ let run ?(extra_native : extra_native option)
             prerr_endline ("mesh-web: " ^ message);
             exit 2
       in
+      if native_dictation then
+        dictation :=
+          Some
+            (auth,
+             Dictation_worker.start ~sw ~mgr ~net ~clock ~install_dir
+               ~inventory:config.pty_socket ~getenv:Sys.getenv_opt
+               ~environ:(Unix.environment ())
+               ~generation:(fun () -> Front_auth.current_generation auth)
+               ~random_bytes:Front_state_effects.random_bytes);
       let terminals =
         Front_terminal.create ~clock
           ~pty:(Term_session.unix_pty ~net config.pty_socket)
@@ -589,10 +603,14 @@ let run ?(extra_native : extra_native option)
           ~wake:(fun () -> Option.iter Mail_wake.trigger !wake)
           auth
       in
-      (revoke_signed_in :=
-         fun () ->
-           Front_terminal.revoke_all terminals Term_session.Logout;
-           Option.iter Config_routes.clear_elevations configuration);
+      let after_logout_all () =
+        Front_terminal.revoke_all terminals Term_session.Logout;
+        Option.iter Config_routes.clear_elevations configuration;
+        Option.iter
+          (fun (_, worker) -> Dictation_worker.confirm_current worker)
+          !dictation
+      in
+      revoke_signed_in := after_logout_all;
       Eio.Fiber.fork_daemon ~sw (fun () ->
           Front_terminal.watch_generation terminals);
       let forward ?on_status connection request body pass =
@@ -613,9 +631,7 @@ let run ?(extra_native : extra_native option)
             | Front_auth.Forward_then_revoke_sockets ->
                 (* api_logout_all closes server.py's sockets; these are ours *)
                 forward connection request body pass ~on_status:(fun status ->
-                    if status >= 200 && status < 300 then (
-                      Front_terminal.revoke_all terminals Term_session.Logout;
-                      Option.iter Config_routes.clear_elevations configuration))
+                    if status >= 200 && status < 300 then after_logout_all ())
             | Front_auth.Terminal owner ->
                 Front_terminal.handle terminals ~sw connection request owner
             | Front_auth.Static path ->
@@ -670,6 +686,7 @@ let run ?(extra_native : extra_native option)
           Option.iter Front_state.shutdown !hub;
           Front_config.shutdown config_hub;
           Option.iter (fun (h, _) -> History_web.shutdown h) history;
+          Option.iter (fun (_, worker) -> Dictation_worker.shutdown worker) !dictation;
           (* the session-action tasks cancelled and awaited (server.py's
              stop_session_actions), within a bound: a task still in a store
              statement after it ends with the process, as a crash would (its

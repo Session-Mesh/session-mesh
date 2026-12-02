@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {fixture, identityHeaders, until} from '../checks/dictation-fixture.ts';
+import {nativeProbe} from './native-probe.ts';
+import {parseResponse} from './web-front-lib.ts';
+
+const FRONT = nativeProbe('MESH_FRONT_DICTATION_WEB');
+const config = '/api/transcribe/config';
+const transcribe = '/api/transcribe';
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+type Reply = Awaited<ReturnType<Fixture['call']>>;
+type Run = (f: Fixture, index: number) => Promise<Reply>;
+
+function comparable(reply: Reply, id?: string) {
+  const {date, server, connection, 'keep-alive': keepAlive, ...headers} = reply.headers;
+  const body: unknown = id && reply.body?.job_id === id
+    ? {...reply.body, job_id: '<job>'}
+    : reply.body;
+  return {status: reply.status, headers, body};
+}
+
+async function pair(enabled: boolean, options: Parameters<typeof fixture>[3], run: (sides: [Fixture, Fixture]) => Promise<void>) {
+  const python = await fixture(enabled, false, process.execPath, options);
+  try {
+    const native = await fixture(enabled, false, process.execPath, {...options, frontExecutable: FRONT});
+    try { await run([python, native]); }
+    finally { await native.close(); }
+  } finally { await python.close(); }
+}
+
+async function equal(sides: [Fixture, Fixture], run: Run, status: number, ids?: string[]) {
+  const [python, native] = await Promise.all(sides.map(run));
+  assert.equal(python!.status, status, JSON.stringify(python!.body));
+  assert.deepEqual(comparable(native!, ids?.[1]), comparable(python!, ids?.[0]));
+  return [python!, native!] as const;
+}
+
+test('native dictation preserves the disabled response and early request checks', {timeout: 90_000}, async () => {
+  await pair(false, {}, async sides => {
+    const [disabled] = await equal(sides, f => f.call(config, 'GET', f.auth), 200);
+    assert.deepEqual(disabled.body, {enabled: false, disabled_reason: 'not_configured'});
+    await equal(sides, f => f.call(config, 'HEAD', f.auth), 200);
+    const [transfer] = await equal(sides, f => f.call(transcribe, 'POST', f.auth), 503);
+    assert.equal(transfer.body.error.code, 'disabled');
+    await equal(sides, f => f.call(`${config}?probe=1`, 'GET', f.auth), 400);
+    await equal(sides, f => f.call(config, 'GET', {...f.auth, Origin: 'https://other.invalid'}), 403);
+    await equal(sides, f => f.call(config, 'GET', {...f.auth, 'Content-Encoding': 'gzip'}), 400);
+    await equal(sides, f => f.call(config), 401);
+  });
+});
+
+test('native dictation matches the real worker for all routes and rotates the principal', {timeout: 90_000}, async () => {
+  await pair(true, {}, async sides => {
+    const headers = identityHeaders();
+    const requestId = headers['X-Mesh-Request-Id'];
+    const lookup = `${transcribe}/request/${requestId}`;
+    await equal(sides, f => f.call(config, 'GET', {...f.auth, 'X-Mesh-Principal': 'a'.repeat(64)}), 200);
+    await equal(sides, f => f.call(config, 'HEAD', f.auth), 200);
+    for (const f of sides) f.holdUpstream();
+    const started = await Promise.all(sides.map(f => f.transcribe({...f.auth, ...headers}, Buffer.from('audio'))));
+    const ids = started.map(reply => String(reply.body.job_id));
+    for (const [i, reply] of started.entries()) {
+      assert.equal(reply.status, 202, JSON.stringify(reply.body));
+      assert.match(ids[i]!, /^[a-f0-9-]{36}$/);
+    }
+    assert.deepEqual(comparable(started[1]!, ids[1]), comparable(started[0]!, ids[0]));
+    await Promise.all(sides.map(f => until(() => f.upstreamCalls === 1)));
+    await equal(sides, f => f.call(lookup, 'GET', {...f.auth, ...headers}), 200, ids);
+    await equal(sides, (f, i) => f.call(`${transcribe}/${ids[i]}`, 'GET', {...f.auth, ...headers}), 200, ids);
+    const [busy] = await equal(sides,
+      f => f.retry(transcribe, 'POST', {...f.auth, ...identityHeaders()}, 'other audio'), 409);
+    assert.equal(busy.body.error.code, 'session_busy');
+    await equal(sides, (f, i) => f.call(`${transcribe}/${ids[i]}/settle`, 'POST',
+      {...f.auth, ...headers, 'Content-Type': 'application/json'}, '{"outcome":"submitted"}'), 409);
+    const [cancel] = await equal(sides, (f, i) => f.call(`${transcribe}/${ids[i]}/cancel`, 'POST',
+      {...f.auth, ...headers, 'Content-Type': 'application/json'}, '{}'), 200, ids);
+    assert.equal(cancel.body.state, 'cancelled');
+    const [settled] = await equal(sides, (f, i) => f.call(`${transcribe}/${ids[i]}/settle`, 'POST',
+      {...f.auth, ...headers, 'Content-Type': 'application/json'}, '{"outcome":"discarded"}'), 200, ids);
+    assert.equal(settled.body.state, 'settled');
+
+    const oldCookie = sides.map(f => createHmac('sha256', f.token).update('session-mesh').digest('hex'));
+    for (const f of sides) {
+      const generation = path.join(f.config, 'cookie-generation');
+      fs.writeFileSync(`${generation}.next`, '1\n', {mode: 0o600});
+      fs.renameSync(`${generation}.next`, generation);
+    }
+    await equal(sides, (f, i) => f.call(config, 'GET', {Cookie: `mesh_auth=${oldCookie[i]}`}), 401);
+    const [retired] = await equal(sides, f => f.call(lookup, 'GET', {...f.auth, ...headers}), 404);
+    assert.equal(retired.body.error.code, 'not_found');
+    await equal(sides, f => f.call(config, 'GET', f.auth), 200);
+  });
+});
+
+test('a real worker exit disables all subsequent dictation transfers', {timeout: 90_000}, async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'front-dictation-exit-'));
+  const preload = path.join(directory, 'pid.cjs');
+  const records = path.join(directory, 'workers');
+  fs.writeFileSync(preload, `require('node:fs').appendFileSync(${JSON.stringify(records)}, JSON.stringify([process.pid, process.ppid]) + '\\n');\n`);
+  try {
+    await pair(true, {workerPreload: preload}, async sides => {
+      await equal(sides, f => f.call(config, 'GET', f.auth), 200);
+      const workers = fs.readFileSync(records, 'utf8').trim().split('\n').map(line => JSON.parse(line) as [number, number]);
+      for (const f of sides) {
+        const matching = workers.filter(([, parent]) => parent === f.child.pid);
+        assert.equal(matching.length, 1);
+        process.kill(matching[0]![0], 'SIGTERM');
+      }
+      await Promise.all(sides.map(f => until(async () =>
+        (await f.call(config, 'GET', f.auth)).body?.disabled_reason === 'worker_failed')));
+      const [disabled] = await equal(sides, f => f.call(config, 'GET', f.auth), 200);
+      assert.deepEqual(disabled.body, {enabled: false, disabled_reason: 'worker_failed'});
+      await equal(sides, f => f.call(transcribe, 'POST', {...f.auth, ...identityHeaders()}, 'audio'), 503);
+    });
+  } finally {
+    fs.rmSync(directory, {force: true, recursive: true});
+  }
+});
+
+test('the native relay writes a real early worker response, then drains and reuses the connection', {timeout: 60_000}, async () => {
+  const f = await fixture(true, false, process.execPath,
+    {frontExecutable: FRONT, whisperEnv: {MESH_WHISPER_MAX_BYTES: '16'}});
+  try {
+    const auth = `Authorization: ${f.auth.Authorization}\r\n`;
+    const headers = Object.entries(identityHeaders()).map(([key, value]) => `${key}: ${value}\r\n`).join('');
+    const part = 'x'.repeat(32);
+    const remainder = 'y'.repeat(32);
+    const results = await new Promise<ReturnType<typeof parseResponse>[]>((resolve, reject) => {
+      const socket = net.createConnection({host: '127.0.0.1', port: f.port}, () => {
+        socket.write(`POST ${transcribe} HTTP/1.1\r\nHost: localhost\r\n${auth}${headers}Content-Length: 64\r\n\r\n${part}`);
+      });
+      const replies: ReturnType<typeof parseResponse>[] = [];
+      let pending = Buffer.alloc(0);
+      socket.setTimeout(8000, () => socket.destroy(Error('response stalled at the unfinished upload')));
+      socket.once('error', reject);
+      socket.on('data', chunk => {
+        pending = Buffer.concat([pending, chunk]);
+        let response: ReturnType<typeof parseResponse>;
+        try { response = parseResponse(pending); }
+        catch { return; }
+        replies.push(response);
+        pending = Buffer.from(response.rest);
+        if (replies.length === 1) {
+          socket.write(`${remainder}GET ${config} HTTP/1.1\r\nHost: localhost\r\n${auth}Connection: close\r\n\r\n`);
+        }
+      });
+      socket.once('end', () => resolve(replies));
+    });
+    assert.deepEqual(results.map(r => r.status), [413, 200]);
+    assert.equal(JSON.parse(results[0]!.body.toString()).error.code, 'audio_too_large');
+    assert.equal(JSON.parse(results[1]!.body.toString()).enabled, true);
+    assert.equal(f.upstreamCalls, 0);
+  } finally {
+    await f.close();
+  }
+});

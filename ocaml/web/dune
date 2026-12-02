@@ -61,6 +61,7 @@
   front_terminal
   signin_routes
   dictation_worker
+  dictation_routes
   reverse_proxy)
  (foreign_stubs
   (language c)

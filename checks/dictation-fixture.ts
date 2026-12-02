@@ -64,7 +64,7 @@ const EPHEMERAL_LOW=(()=>{
   catch{return 49152;}
 })();
 
-interface FixtureOptions {childTempDepth?:number;workerEntry?:string;workerPreload?:string;whisperEnv?:NodeJS.ProcessEnv;startupWaitMs?:number;beforeSpawn?:(config:string)=>void;onSpawn?:(child:ChildProcess)=>void;sessions?:readonly string[]}
+interface FixtureOptions {childTempDepth?:number;workerEntry?:string;workerPreload?:string;whisperEnv?:NodeJS.ProcessEnv;startupWaitMs?:number;beforeSpawn?:(config:string)=>void;onSpawn?:(child:ChildProcess)=>void;sessions?:readonly string[];frontExecutable?:string}
 export async function fixture(enabled=true,noNode=false,nodePath?:string,options:FixtureOptions={}){
   const root=process.cwd();
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'mesh-http-'));fs.chmodSync(directory,0o700);
@@ -162,6 +162,7 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
   let errors = '';
   try{
     port=await freePort();
+    if(options.frontExecutable)fs.writeFileSync(path.join(config,'token'),randomUUID()+'\n',{mode:0o600});
     options.beforeSpawn?.(config);
     let child!: ChildProcess, stderrClosed!: Promise<void>;
     let spawnError: Error | undefined;
@@ -170,7 +171,9 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
       spawnError = undefined;
       errors = '';
       env.MESH_PORT = String(port);
-      const spawned = spawn(python(), ['-B', path.join(root, 'server.py')],
+      const executable = options.frontExecutable ?? python();
+      const args = options.frontExecutable ? [path.join(root, 'static')] : ['-B', path.join(root, 'server.py')];
+      const spawned = spawn(executable, args,
         {cwd: root, env, stdio: ['ignore', 'ignore', 'pipe']});
       child = spawned;
       startedChild = spawned;

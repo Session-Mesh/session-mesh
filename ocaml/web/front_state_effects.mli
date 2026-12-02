@@ -22,3 +22,6 @@ val real :
   clock:_ Eio.Time.clock ->
   pty_socket:string ->
   Front_state.effects
+
+val random_bytes : int -> string
+(** The same operating-system randomness used by the hub. *)
