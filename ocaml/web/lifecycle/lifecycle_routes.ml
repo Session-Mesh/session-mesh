@@ -199,6 +199,10 @@ let api_restore owner (_ : Auth.owner Auth.request) (ctx : Route_handler.context
 let restore_discard owner (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
   with_body ctx (fun body -> Restore_owner.discard owner ~body)
 
+(* POST /api/restore/rebind: the owner's browser only (_require_owner_cookie) *)
+let restore_rebind owner (proof : Auth.browser_owner Auth.request) (ctx : Route_handler.context) =
+  with_body ctx (fun body -> Restore_owner.rebind owner proof ~body)
+
 let restore_routes (o : Front_main.owners) ~lifecycle ~launch =
   let listing = { Lifecycle_ends.hub = o.hub; describe = o.describe } in
   let owner =
@@ -210,6 +214,7 @@ let restore_routes (o : Front_main.owners) ~lifecycle ~launch =
       Native (Route_registry.post_api_kill_name, kill lifecycle listing);
       Native (Route_registry.post_api_restore_discard, restore_discard owner);
       Native (Route_registry.post_api_restore, api_restore owner);
+      Native (Route_registry.post_api_restore_rebind, restore_rebind owner);
     ]
   @ launch_routes launch
 

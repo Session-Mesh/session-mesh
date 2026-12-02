@@ -56,3 +56,24 @@ val restore : t -> body:string -> G7b_body.reply G7b_error.r
 val discard : t -> body:string -> G7b_body.reply G7b_error.r
 (** [api_restore_discard] on the same effects ({!Lifecycle_ends.discard} runs
     it without the launch owner). *)
+
+val rebind : t -> Front_lifecycle.owner_browser -> body:string -> G7b_body.reply G7b_error.r
+(** [api_restore_rebind]: {!G7b_rebind.Make} on the same effects, under the
+    process's restore then organisation locks. The offer is the snapshot's
+    usable lost entry of the expected name, its conversation the one a
+    restore resolves ([respawn.restore_identity]: the identity registry the
+    listing producer reads, then the snapshot's); the profile context is the
+    launch owner's helper ([_profile_launch_context], no revision for a
+    preview); the transcript is looked for under the context's config root
+    ({!Restore_launch.conversation_found_in_root}). A confirm rebinds the
+    offer through {!Lifecycle_stores.Respawn} ([respawn.rebind_offer]: the
+    registry read first, then the snapshot under the process's respawn lock,
+    which the listing producer's snapshot writes take too). Nothing is
+    started, no board or mail is carried.
+
+    {b Trust boundary.} The proof is the owner's browser ([_require_owner_cookie]:
+    the cookie, no Authorization header), built only by the route's guard. A
+    confirm writes the account and the context revision a later restore
+    resumes the conversation under: only for the unchanged offer whose
+    conversation the registry does not contest, whose transcript is under the
+    profile's root, with the revision the owner saw. *)

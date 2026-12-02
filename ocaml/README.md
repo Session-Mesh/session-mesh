@@ -770,11 +770,20 @@ uninstantiated: its `target` keeps only the fields the watcher reads, not the fo
 restart needs. Deviations: a `pending.json` that is not an object is ignored (Python does not start); where `/proc` is
 absent (macOS) a zombie is not seen, the process counts as gone when `kill(pid, 0)` says so.
 
+`POST /api/restore/rebind` runs on the same restore owner (`Restore_owner.rebind`, `G7b_rebind.Make`): the offer and
+its conversation as a restore resolves them (`Listing_files.identities`, the registry first), the launch owner's
+profile helper (`Launch_accounts.profile_launch_context`), the transcript under the context's config root
+(`Restore_launch.conversation_found_in_root`), and the rebind written through `Lifecycle_stores.Respawn.rebind_offer`
+under `Process_locks.respawn`, the lock the producer's snapshot writes take. Once `mesh-web` binds it, this route no
+longer writes the recovery snapshot from `server.py`; the session-action routes still forwarded do
+(`respawn.forget_live` in `_switch_session` and `_execute_session_action`) until they move too. It is bound with the restore
+(`Lifecycle_routes.restore_routes`): through `on_listing_restore` and through `Adopt_routes.on_listing` and
+`Adopt_routes.with_launch` (the GET stays in `Lifecycle_routes.routes`), compared with `server.py` by `tests/web-front-restore-rebind.test.ts`.
+
 The other routes of the group stay forwarded:
 
 | Route | Why it stays forwarded |
 |---|---|
-| `POST /api/restore/rebind` | Not attempted (size): `G5_aliases.profile_launch_context` with the `mesh-platform accounts` runner, the identity-registry read, the transcript search. |
 | `/api/session-actions/*` (8) | See "Session-action routes on the front": the eight bound by the test server `front_all_web.exe`; `mesh-web` binds none until the cutover moves them together. |
 
 Tests: `dune runtest front_lifecycle` (the file effects), the differential test above. Python removed at: final
