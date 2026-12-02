@@ -16,11 +16,19 @@ const sleeper = process.platform === 'darwin'
 // except in a session named x-guess*: that one writes its folder in the rollout and closes it, so the listing can
 // only guess its conversation from the folder (cwd_unique). overlap is "yes" when the previous codex of the same
 // session was still running at this start (its pid, kept through exec, is in a file). Started in a folder holding a
-// file .stubborn, it ignores SIGHUP (only SIGKILL ends it), as an agent that does not exit on a hang-up would.
+// file .stubborn, it ignores SIGHUP (only SIGKILL ends it), as an agent that does not exit on a hang-up would. Started
+// in a folder holding a file .hup-log, a watcher in the agent's process group (not named codex, not holding the
+// rollout) appends the agent's pid to <log>.<session>.hup on each SIGHUP the group gets, and ends with the agent: a
+// test sees that a stop has begun.
 export const fakeCodex = (logFile: string, real: string) => [
   '#!/bin/sh',
   'if [ "$1" = --version ]; then echo "codex-cli 0.135.0"; exit 0; fi',
   'umask 077',   // the fake writes credentials-adjacent rollouts under a private Codex home
+  'if [ -e ./.hup-log ]; then',
+  // a new sh (named sh, not codex), started before the HUP is ignored here (an ignored signal stays ignored)
+  '  sh -c \'trap "echo $1 >> \\"$2\\"" HUP; while kill -0 "$1" 2>/dev/null; do sleep 0.2; done\' hup-log "$$" \\',
+  `    '${logFile}.'"$MESH_SESSION.hup" </dev/null >/dev/null 2>&1 &`,
+  'fi',
   'if [ -e ./.stubborn ]; then trap "" HUP; fi',
   `pids='${logFile}.'"$MESH_SESSION"; overlap=no`,
   'if [ -f "$pids" ] && kill -0 "$(cat "$pids")" 2>/dev/null; then overlap=yes; fi; echo $$ > "$pids"',
