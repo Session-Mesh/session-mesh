@@ -35,9 +35,9 @@ export function corpusEnv(home: string): NodeJS.ProcessEnv {
 
 export const jl = (rows: unknown[]): string => rows.map((r) => (typeof r === 'string' ? r : JSON.stringify(r)) + '\n').join('');
 
-export function put(file: string, text: string, when = T0): void {
+export function put(file: string, contents: string | Buffer, when = T0): void {
   fs.mkdirSync(path.dirname(file), {recursive: true});
-  fs.writeFileSync(file, text);
+  fs.writeFileSync(file, contents);
   fs.utimesSync(file, when, when);
 }
 

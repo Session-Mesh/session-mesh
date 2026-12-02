@@ -23,7 +23,7 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import zlib from 'node:zlib';
-import {AGY, buildCorpus, CODEX_SID, corpusEnv, COPILOT, OC_V1, PI_SID, put, SID, SID2, SID_OLD, T0, VIBE, jl} from './history-corpus-lib.ts';
+import {AGY, buildCorpus, CODEX_SID, corpusEnv, COPILOT, GEM_USER, OC_V1, PI_SID, put, SID, SID2, SID_OLD, T0, VIBE, jl} from './history-corpus-lib.ts';
 import {freePort, removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 import {accepts, exchange, fakePtyHost, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
@@ -340,6 +340,79 @@ const MODES: Mode[] = [
 ];
 
 const RIPGREP = spawnSync('sh', ['-c', 'command -v rg'], {encoding: 'utf8'}).stdout.trim();
+
+test('native History lists all file-based agents alongside malformed metadata', {timeout: 60_000}, async (t) => {
+  const good = [
+    `claude:${SID}`, `codex:${CODEX_SID}`, `pi:${PI_SID}`, `gemini:${GEM_USER}`,
+    `copilot:${COPILOT}`, `agy:${AGY}`, `vibe:${VIBE}`,
+  ];
+  const vibe = '.vibe/logs/session/unified/bad';
+  const copilotId = '5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22';
+  const copilot = `.copilot/session-state/${copilotId}`;
+  const geminiId = 'c0ffee00-1111-4222-8333-444455556677';
+  const gemini = '.gemini/tmp/bad';
+  const cases = [
+    {
+      name: 'Vibe environment string',
+      expected: 'vibe:vibebad00001',
+      files: [[`${vibe}/meta.json`, JSON.stringify({session_id: 'vibebad00001', environment: 'oops', title: 'x'})]],
+    },
+    {
+      name: 'Vibe checkpoint list',
+      expected: 'vibe:vibebad00001',
+      files: [
+        [`${vibe}/meta.json`, JSON.stringify({session_id: 'vibebad00001', title: 'x'})],
+        [`${vibe}/generations/0000000000000001/manifest.json`, JSON.stringify({checkpoint: ['x']})],
+      ],
+    },
+    {
+      name: 'Copilot workspace with invalid UTF-8',
+      expected: `copilot:${copilotId}`,
+      files: [
+        [`${copilot}/events.jsonl`, jl([{type: 'user.message', id: 'm1', data: {content: 'hi'}}])],
+        [`${copilot}/workspace.yaml`, Buffer.from('name: \xff\xfe bad\n', 'latin1')],
+      ],
+    },
+    {
+      name: 'Gemini project root with invalid UTF-8',
+      expected: `gemini:${geminiId}`,
+      files: [
+        [`${gemini}/chats/session-1.jsonl`, jl([{sessionId: geminiId}, {type: 'user', id: 'u1', content: 'hi gem'}])],
+        [`${gemini}/.project_root`, Buffer.from('/w\xff\n', 'latin1')],
+      ],
+    },
+  ] as const;
+
+  for (const {name, expected, files} of cases) await t.test(name, async () => {
+    const where = await scratchHome('hist-metadata-');
+    let front: Awaited<ReturnType<typeof startHistoryFront>> | undefined;
+    try {
+      fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+      const secret = crypto.randomBytes(32).toString('hex');
+      fs.writeFileSync(path.join(where.confDir, 'token'), secret + '\n', {mode: 0o600});
+      fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+      const env = {...where.env, ...corpusEnv(where.home), MESH_HISTORY_DB_DISABLE: '1', MESH_MESH_HISTORY_CMD: HELPER};
+      front = await startHistoryFront(env, where.port);
+      const get = async (target: string): Promise<Parsed> =>
+        parseResponse((await exchange(where.port, `GET ${target} HTTP/1.1\r\nHost: ${HOST}\r\n` +
+          credentials('cookie', secret) + 'Connection: close\r\n\r\n')).data);
+      assert.equal((await get('/api/sessions')).status, 502, 'the test frontend has no backend');
+      const list = async (): Promise<{agent: string; id: string}[]> => {
+        const answer = await get('/api/history');
+        assert.equal(answer.status, 200, answer.body.toString('utf8'));
+        return JSON.parse(answer.body.toString('utf8')).sessions;
+      };
+      assert.deepEqual(await list(), [], 'the isolated stores start empty');
+      buildCorpus(where.home);
+      for (const [file, contents] of files) put(path.join(where.home, file), contents);
+      const found = new Set((await list()).map(({agent, id}) => `${agent}:${id}`));
+      for (const id of [...good, expected]) assert.ok(found.has(id), `missing ${id}`);
+    } finally {
+      await front?.stop();
+      removeScratch(where.scratch);
+    }
+  });
+});
 
 test('the History routes answer as server.py does', {timeout: 1_800_000}, async (t) => {
   const where = await scratchHome('front-history-');
