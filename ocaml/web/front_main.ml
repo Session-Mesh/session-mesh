@@ -215,8 +215,18 @@ type owners = {
 
 type on_listing = owners -> extra_native
 
+type owned = {
+  routes : Route_handler.native list;
+  start : unit -> unit;
+  stop : unit -> unit;
+}
+
+type store_owner =
+  owners -> sw:Eio.Switch.t -> env:Eio_unix.Stdenv.base -> config:Front_env.t -> owned
+
 let run ?(extra_native : extra_native option)
     ?(native_on_listing : on_listing option)
+    ?(native_store_owner : (Front_env.t -> store_owner) option)
     ?(native_listing = false)
     ?native_history ?native_history_resume ?(native_wake = false) ?(native_push = false)
     ?push_listing
@@ -236,6 +246,10 @@ let run ?(extra_native : extra_native option)
       prerr_endline ("mesh-web: " ^ Front_env.error_message e);
       exit 2
   | Ok config ->
+      (* the owner of the session-request store first: its lock (a refusal is
+         one line and exit status 1, before any port, banner or file) and its
+         restart barrier *)
+      let store_owner = Option.map (fun first -> first config) native_store_owner in
       let host = Front_env.Listen_host.to_string config.host in
       let port = Front_env.Port.to_int config.port in
       if not (Front_env.Listen_host.is_loopback config.host) then
@@ -446,30 +460,34 @@ let run ?(extra_native : extra_native option)
         | None -> []
         | Some build -> build ~sw ~env:(env :> Eio_unix.Stdenv.base) ~config
       in
-      let extra =
-        match (native_on_listing, !hub, !describe, !files, !sessions) with
-        | Some build, Some hub, Some describe, Some files, Some (sessions, provide_session_requests) ->
-            extra
-            @ build
-                {
-                  hub;
-                  describe;
-                  files;
-                  sessions;
-                  provide_session_requests;
-                  mail;
-                  config_hub;
-                  view_accounts = G3_routes.accounts g3;
-                  accounts;
-                  configuration;
-                  install_dir;
-                  idle;
-                }
-                ~sw ~env:(env :> Eio_unix.Stdenv.base) ~config
-        | None, _, _, _, _ -> extra
-        | Some _, None, _, _, _ | Some _, Some _, None, _, _ | Some _, Some _, Some _, None, _
-        | Some _, Some _, Some _, Some _, None ->
+      let on_listing build =
+        match (!hub, !describe, !files, !sessions) with
+        | Some hub, Some describe, Some files, Some (sessions, provide_session_requests) ->
+            build
+              {
+                hub;
+                describe;
+                files;
+                sessions;
+                provide_session_requests;
+                mail;
+                config_hub;
+                view_accounts = G3_routes.accounts g3;
+                accounts;
+                configuration;
+                install_dir;
+                idle;
+              }
+              ~sw ~env:(env :> Eio_unix.Stdenv.base) ~config
+        | None, _, _, _ | Some _, None, _, _ | Some _, Some _, None, _ | Some _, Some _, Some _, None ->
             fail "native_on_listing needs native_listing: its routes run on the listing's hub"
+      in
+      let extra =
+        match native_on_listing with None -> extra | Some build -> extra @ on_listing build
+      in
+      let owned = Option.map on_listing store_owner in
+      let extra =
+        match owned with None -> extra | Some (o : owned) -> extra @ o.routes
       in
       let history =
         Option.map
@@ -612,6 +630,9 @@ let run ?(extra_native : extra_native option)
       let stopping = Eio.Condition.create () in
       Sys.set_signal Sys.sigterm
         (Sys.Signal_handle (fun _ -> Eio.Condition.broadcast stopping));
+      (* the last step before serving: every approved request scheduled. A
+         failure of any step above exited before it, leaving them approved. *)
+      Option.iter (fun (o : owned) -> o.start ()) owned;
       Eio.Fiber.first
         (fun () ->
           Eio.Condition.await_no_mutex stopping;
@@ -620,6 +641,18 @@ let run ?(extra_native : extra_native option)
           Option.iter Front_state.shutdown !hub;
           Front_config.shutdown config_hub;
           Option.iter (fun (h, _) -> History_web.shutdown h) history;
+          (* the session-action tasks cancelled and awaited (server.py's
+             stop_session_actions), within a bound: a task still in a store
+             statement after it ends with the process, as a crash would (its
+             row reported execution_unknown at the next start) *)
+          Option.iter
+            (fun (o : owned) ->
+              match Eio.Time.with_timeout clock 10. (fun () -> Ok (o.stop ())) with
+              | Ok () -> ()
+              | Error `Timeout ->
+                  prerr_endline "mesh-web: session actions still running 10 s after SIGTERM; exiting";
+                  exit 1)
+            owned;
           (* the close frames, then the end *)
           Eio.Time.sleep clock 0.5)
         (fun () ->

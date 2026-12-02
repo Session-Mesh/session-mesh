@@ -85,10 +85,22 @@ val run_scheduled : t -> string -> json G7b_error.r
     the request (one per id, under the server's switch), its outcome
     awaited; a cancelled caller does not cancel it. *)
 
-val start : t -> unit
+val start : t -> (unit, string) result
 (** [start_session_actions]: schedule every approved request. Called only
     where the execution's effects are real ([pending] is not {!Unwired}):
-    otherwise an approval server.py would run fails here. *)
+    otherwise an approval server.py would run fails here. [Error] (nothing
+    scheduled) when the store cannot be read: as server.py, whose
+    [on_startup] exception ends the start, the caller must not serve. *)
+
+val stop : t -> unit
+(** [stop_session_actions]: every running task is cancelled, then awaited;
+    no task is scheduled after it. A cancelled execution never reaches
+    [finish]: its row stays as the store holds it ([executing] once begun,
+    and the next {!Session_request_db.open_store} reports it
+    [execution_unknown]; never run again), as server.py, which re-raises the
+    task's [CancelledError]. Each cancelled task logs one line. Returns once
+    every task ended; a task inside a store statement ends when the
+    statement returns. *)
 
 val store : t -> Session_request_db.t
 

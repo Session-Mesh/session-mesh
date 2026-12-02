@@ -91,7 +91,11 @@ module Unwired (H : G7b_host.HOST) : PENDING with type context = json and type l
   let flow_record _ = unwired "_flow_record"
 end
 
-type task = { result : json G7b_error.r Eio.Promise.t; mutable finished : bool }
+type task = {
+  result : json G7b_error.r Eio.Promise.t;
+  mutable finished : bool;
+  mutable cancel : Eio.Cancel.t option;  (** the task's own cancellation context, once it runs *)
+}
 
 type t = {
   sw : Eio.Switch.t;
@@ -102,7 +106,10 @@ type t = {
   pending : (module PENDING);
   tasks : (string, task) Hashtbl.t;
   recovery_lock : Eio.Mutex.t;
+  mutable stopping : bool;
 }
+
+exception Stopped
 
 let store t = t.store
 
@@ -116,6 +123,7 @@ let create_on_host ~sw ~sleep ~host ~conf_dir ~store ~pending =
     pending = pending host;
     tasks = Hashtbl.create 8;
     recovery_lock = Eio.Mutex.create ();
+    stopping = false;
   }
 
 let create ~sw ~clock ~pty ~conf_dir ~store ~pending =
@@ -192,16 +200,36 @@ let run_once t request_id =
 
 
 
-(* [_schedule_session_action]: one task per id, owned by the server, never by a request *)
+let stopped_error = Crash "the server is stopping: the request was not run"
+
+(* [_schedule_session_action]: one task per id, owned by the server, never by a request. Each task runs in a
+   cancellation context of its own, which {!stop} cancels: [stop_session_actions]'s task.cancel(). *)
 let schedule_task t request_id =
   match Hashtbl.find_opt t.tasks request_id with
   | Some task when not task.finished -> task
+  | Some _ | None when t.stopping ->
+      (* after stop: nothing new runs; an approved row stays approved for the next start *)
+      { result = Eio.Promise.create_resolved (Error stopped_error); finished = true; cancel = None }
   | Some _ | None ->
       let result, resolve = Eio.Promise.create () in
-      let task = { result; finished = false } in
+      let task = { result; finished = false; cancel = None } in
       Hashtbl.replace t.tasks request_id task;
       Eio.Fiber.fork ~sw:t.sw (fun () ->
-          let outcome = try run_once t request_id with e -> Error (Crash (Printexc.to_string e)) in
+          let outcome =
+            match
+              Eio.Cancel.sub (fun cc ->
+                  task.cancel <- Some cc;
+                  if t.stopping then Eio.Cancel.cancel cc Stopped;
+                  run_once t request_id)
+            with
+            | outcome -> outcome
+            | exception Eio.Cancel.Cancelled _ when t.stopping ->
+                (* server.py re-raises CancelledError: the row stays durable as it is (executing once begun),
+                   finish is never reached, and the next open's barrier reports it execution_unknown *)
+                print_endline ("session actions: " ^ request_id ^ " cancelled at shutdown");
+                Error stopped_error
+            | exception e -> Error (Crash (Printexc.to_string e))
+          in
           task.finished <- true;
           (match Hashtbl.find_opt t.tasks request_id with
           | Some current when current == task -> Hashtbl.remove t.tasks request_id
@@ -216,8 +244,17 @@ let start t =
   | Ok rows ->
       List.iter
         (fun item -> match G7b_py.get_or_null item "id" with `String id -> ignore (schedule_task t id) | _ -> ())
-        rows
-  | Error e -> prerr_endline ("session actions: approved requests unreadable: " ^ G7b_error.message e)
+        rows;
+      Ok ()
+  | Error e -> Error ("session actions: approved requests unreadable: " ^ G7b_error.message e)
+
+(* [stop_session_actions]: cancel every task, then wait for each to end. A task waiting on a system thread (a
+   store statement) ends when that statement returns. *)
+let stop t =
+  t.stopping <- true;
+  let running = Hashtbl.fold (fun _ task acc -> if task.finished then acc else task :: acc) t.tasks [] in
+  List.iter (fun task -> Option.iter (fun cc -> Eio.Cancel.cancel cc Stopped) task.cancel) running;
+  List.iter (fun task -> ignore (Eio.Promise.await task.result)) running
 
 type owner = Auth.owner Auth.request
 type browser = Auth.browser_owner Auth.request

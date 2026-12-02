@@ -56,9 +56,26 @@ type on_listing = owners -> extra_native
     [_describe_with_hooks] ({!Front_listing_wiring.start}): built only with
     [native_listing]; given without it, the server refuses to start. *)
 
+type owned = {
+  routes : Route_handler.native list;  (** bound after [native_on_listing]'s *)
+  start : unit -> unit;
+      (** run once, as the very last step before serving: after the routes,
+          the authentication and the terminals are built and the SIGTERM
+          handler is set; it may end the process (one line, exit status 1) *)
+  stop : unit -> unit;
+      (** run on SIGTERM, bounded: if it has not returned within 10 s the
+          process exits with status 1 *)
+}
+(** What the owner of the session-request store adds to the front. *)
+
+type store_owner =
+  owners -> sw:Eio.Switch.t -> env:Eio_unix.Stdenv.base -> config:Front_env.t -> owned
+(** Built on the listing's owners, as {!on_listing}. *)
+
 val run :
   ?extra_native:extra_native ->
   ?native_on_listing:on_listing ->
+  ?native_store_owner:(Front_env.t -> store_owner) ->
   ?native_listing:bool ->
   ?native_history:History_routes.live_where ->
   ?native_history_resume:history_resume ->
@@ -94,5 +111,13 @@ val run :
     [POST /api/logout] and [POST /api/logout-all] ({!Signin_routes}); its
     logout-all closes the front's terminal sockets and forgets the
     configuration owner's elevations.
+
+    [native_store_owner]: applied to the configuration first, right after
+    the environment is read and before any address is bound, any banner is
+    printed or any other owner starts (it takes the request store's lock and
+    applies its restart barrier, {!Session_request_db.open_store}); the
+    {!store_owner} it returns is built on the listing (it needs
+    [native_listing]), its {!owned.start} run last and its {!owned.stop} on
+    SIGTERM.
 
     [mesh-web] passes none of them; only the test servers of [web/test] do. *)

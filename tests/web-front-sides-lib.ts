@@ -37,6 +37,8 @@ export class Side {
   host: ChildProcess | null = null;
   server: {stop: () => Promise<void>; kill: () => Promise<void>} | null = null;
   output: () => string = () => '';
+  /** The native server's process, while it runs (not for ``python``). */
+  child: ChildProcess | null = null;
   readonly probe: string;
   /** probe: the native probe a side other than ``python`` runs (tests/native-probes.txt). */
   constructor(label: string, where: Scratch, probe = 'MESH_FRONT_ALL_WEB') {
@@ -99,6 +101,7 @@ export class Side {
     child.stdout!.on('data', chunk => { output += chunk; });
     child.stderr!.on('data', chunk => { output += chunk; });
     this.output = () => output;
+    this.child = child;
     const stop = async (): Promise<void> => {
       if (child.exitCode !== null || child.signalCode !== null) return;
       const closed = new Promise(resolve => child.on('close', resolve));

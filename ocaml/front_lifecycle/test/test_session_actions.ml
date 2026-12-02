@@ -613,6 +613,99 @@ let tasks () =
   Alcotest.(check (list string)) "nothing launched" [ "helper" ] !launched;
   Db.close store
 
+(* the launch of [Blocking] never returns: the execution is in flight until it is cancelled *)
+module Blocking (H : G7b_host.HOST) : Front_session_actions.PENDING = struct
+  include Double (H)
+
+  let new_session (start : G7b_launch.start) =
+    launched := start.base :: !launched;
+    Eio.Fiber.await_cancel ()
+end
+
+let open_dir conf_dir =
+  match Db.open_store ~retain_terminal:(Front_session_actions.retain_terminal conf_dir) (Db.file conf_dir) with
+  | Ok s -> s
+  | Error _ -> Alcotest.fail "open"
+
+(* [stop_session_actions] on SIGTERM: the execution in flight is cancelled and awaited, within a bound; it never
+   reaches finish, so its row stays executing and the next open reports it execution_unknown; nothing launches again *)
+let stop_cancels () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  let conf_dir = Lifecycle_stores.conf_dir dir in
+  let store = open_dir conf_dir in
+  launched := [];
+  listed :=
+    `List
+      [
+        `Assoc
+          [
+            ("name", `String "a1"); ("pid", `Int 3); ("cwd", `String "/w"); ("created", `Float 1.); ("activity", `Float 1.);
+            ("attached", `Int 0); ("meta", `Assoc [ ("known_agent", `String "codex") ]);
+          ];
+      ];
+  let source = `Assoc [ ("agent", `String "codex"); ("created", `Float 1.); ("cwd", `String "/w"); ("id", `String "a1") ] in
+  let body = `Assoc [ ("action", `String "create"); ("preset", `String "codex"); ("name", `String "blocked") ] in
+  let id =
+    match Db.create store ~source body ~enabled_agent:(fun p -> p = "codex") ~resumable:(fun a -> a = "codex") () with
+    | Ok row -> (match G7b_py.item row "id" with `String i -> i | _ -> "")
+    | Error m -> Alcotest.fail m
+  in
+  let c = Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab 'a') ~claim_nonce:None)) in
+  ignore (Db.decide store id ~approve:true ~claim_nonce:c.claim_nonce ~approved_options:(Some []) ~options_revision:(`String ""));
+  let state () = G7b_py.item (Option.get (Db.status store id)) "state" in
+  Eio_main.run (fun env ->
+      let clock = Eio.Stdenv.clock env in
+      Eio.Switch.run @@ fun sw ->
+      let t =
+        Front_session_actions.create_on_host ~sw ~sleep:(Eio.Time.sleep clock) ~host:(module Host) ~conf_dir ~store
+          ~pending:(fun h ->
+            let module H = (val h : G7b_host.HOST) in
+            (module Blocking (H) : Front_session_actions.PENDING))
+      in
+      Alcotest.(check bool) "the start schedules" true (Front_session_actions.start t = Ok ());
+      let rec until_launched n =
+        if !launched = [] && n > 0 then (Eio.Time.sleep clock 0.01; until_launched (n - 1))
+      in
+      until_launched 500;
+      Alcotest.(check (list string)) "the launch is in flight" [ "blocked" ] !launched;
+      Alcotest.check json "executing" (`String "executing") (state ());
+      (match Eio.Time.with_timeout clock 5. (fun () -> Ok (Front_session_actions.stop t)) with
+      | Ok () -> ()
+      | Error `Timeout -> Alcotest.fail "stop did not end the execution in flight");
+      Alcotest.check json "still executing: never finished" (`String "executing") (state ());
+      (match Front_session_actions.run_scheduled t id with
+      | Error _ -> ()
+      | Ok _ -> Alcotest.fail "a request scheduled after stop ran"));
+  Alcotest.(check (list string)) "launched once" [ "blocked" ] !launched;
+  Db.close store;
+  let store = open_dir conf_dir in
+  Alcotest.check json "execution_unknown at the next open" (`String "execution_unknown")
+    (G7b_py.item (Option.get (Db.status store id)) "state");
+  Db.close store
+
+(* [start_session_actions] on a store it cannot read: an error, nothing scheduled, so the caller does not serve *)
+let start_unreadable () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  let conf_dir = Lifecycle_stores.conf_dir dir in
+  let store = open_dir conf_dir in
+  Eio_main.run (fun env ->
+      Eio.Switch.run @@ fun sw ->
+      let t =
+        Front_session_actions.create_on_host ~sw ~sleep:(Eio.Time.sleep (Eio.Stdenv.clock env)) ~host:(module Host)
+          ~conf_dir ~store
+          ~pending:(fun h ->
+            let module H = (val h : G7b_host.HOST) in
+            (module Double (H) : Front_session_actions.PENDING))
+      in
+      Db.close store;
+      match Front_session_actions.start t with
+      | Error m ->
+          Alcotest.(check bool) "the reason" true
+            (String.starts_with ~prefix:"session actions: approved requests unreadable: " m)
+      | Ok () -> Alcotest.fail "a start on an unreadable store succeeded")
+
 
 (* ---- the owner's fence recovery, on a scripted host ---- *)
 
@@ -904,7 +997,12 @@ let () =
           Alcotest.test_case "held before the set-aside" `Quick held_before_set_aside;
           Alcotest.test_case "the owner lock's custody" `Quick lock_custody;
         ] );
-      ("tasks", [ Alcotest.test_case "run once, on doubles" `Quick tasks ]);
+      ( "tasks",
+        [
+          Alcotest.test_case "run once, on doubles" `Quick tasks;
+          Alcotest.test_case "stop cancels the execution in flight" `Quick stop_cancels;
+          Alcotest.test_case "a start on an unreadable store fails" `Quick start_unreadable;
+        ] );
       ("fences", [ Alcotest.test_case "recovery, on a scripted host" `Quick fences ]);
       ("decision", [ Alcotest.test_case "one reading of the launch options" `Quick one_options_reading ]);
     ]

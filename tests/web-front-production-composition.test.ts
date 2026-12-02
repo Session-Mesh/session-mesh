@@ -232,7 +232,7 @@ test('the production composition owns the store, its routes and the approved req
       second.on('close', (c, s) => resolve([c, s])));
     clearTimeout(timer);
     assert.deepEqual([code, signal], [1, null], `the second owner exits 1 by itself:\n${output}`);
-    assert.match(output, REFUSED);
+    assert.match(output.trim(), new RegExp(REFUSED.source), 'one line, and nothing else (no banner)');
     // compared before this test reads the store itself (a reader updates SQLite's -shm index)
     assert.deepEqual(confFiles(), files, 'the refused process changed no file of the configuration directory');
     assert.equal(row(IN_FLIGHT).state, 'executing', "the owner's execution in flight is left alone");

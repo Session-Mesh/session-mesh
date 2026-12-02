@@ -837,18 +837,26 @@ the checks before the stop, `_prepared_launch` on the launch owner's effects, th
 (`organize.carry`), and the identity registry's holder carried across the stop
 (`Listing_files.hold_across_stop`: written durably, kept by every listing record until the start is settled).
 These routes, the store and the start are wired by one function, the production composition
-(`web/lifecycle/front_composition.ml`, `Front_composition.on_listing`), which `front_all_web.exe` calls and `mesh-web`
-calls only when its caller opts in (`Front_composition.run` with `own_session_actions`; `mesh_web_main.ml` passes
-`Front_composition.mesh_web`, where it is off). In this order, each step a `let` of its own (`dune runtest
-web/lifecycle` pins it): the store opened (its owner lock, then the restart barrier; a refused lock ends the process
-with one line and status 1), the launch owner, the adopt owner (`pending.json` loaded), on that one launch owner the
-kill, discard, restore, rebind and `POST /api/new` routes, `POST /api/adopt` (its idle watcher started), the eight
-session-action routes, the listing's `sessionRequests` read, and last `Front_session_actions.start`: the approved
-requests found in the store at start are scheduled, each once. It returns the routes and a `close` that releases the
-store. `tests/web-front-production-composition.test.ts` starts `mesh-web`'s own body with the opt-in
+(`web/lifecycle/front_composition.ml`, `Front_composition.store_owner`, given to `Front_main.run
+~native_store_owner`), which `front_all_web.exe` calls and `mesh-web` calls only when its caller opts in
+(`Front_composition.run` with `own_session_actions`; `mesh_web_main.ml` passes `Front_composition.mesh_web`, where it
+is off). In this order, each step a `let` of its own (`dune runtest web/lifecycle` pins it): the store opened (its
+owner lock, then the restart barrier; a refused lock ends the process with one line and status 1), first of the whole
+process, right after the environment is read and before any address is bound, the banner printed, the listing
+producer or the configuration owner started; then, on the listing's owners, the launch owner, the adopt owner
+(`pending.json` loaded), on that one launch owner the kill, discard, restore, rebind and `POST /api/new` routes,
+`POST /api/adopt` (its idle watcher started), the eight session-action routes and the listing's `sessionRequests`
+read. `Front_session_actions.start`, which schedules the approved requests found in the store, each once, is the very
+last step of `Front_main` before it serves (after the authentication and the terminals): a start that fails before it
+leaves them approved, and a store it cannot read fails the start (the store closed, one line, status 1). On SIGTERM,
+`Front_session_actions.stop` cancels the running executions and waits for them, within 10 s (server.py's
+`stop_session_actions`): a cancelled execution stays `executing` and the next start reports it `execution_unknown`.
+`tests/web-front-production-composition.test.ts` starts `mesh-web`'s own body with the opt-in
 (`front_production_web.exe`) and no `server.py`: every route of the composition answers natively, a second owner is
 refused, a request approved but not begun before a kill runs once at the next start, and a kill during an execution
-never leaves two agents on a conversation. The same server gives the listing
+never leaves two agents on a conversation. `tests/web-front-production-ordering.test.ts` checks the order: a second
+owner on the same port while a request executes (one line, nothing bound or written), a start failing after the
+composition, SIGTERM during an execution, an unreadable store, and `mesh-web` with the opt-in off (no store opened). The same server gives the listing
 producer the owner's approval queue, the `sessionRequests` field of `GET /api/sessions` (`_read_extras`): the
 pending and claimed requests of the store (`Session_request_db.pending`) through `_with_account_labels` and
 `_with_launch_options` (`Session_action_effects.listed_requests`: the public fields, the labels of a switch's
