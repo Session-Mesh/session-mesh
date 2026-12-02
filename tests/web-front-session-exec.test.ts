@@ -16,8 +16,10 @@
 // compared: the same launches, a resume of the same conversation, never two agents on one conversation.
 //
 // An agent that is its terminal's program is replaced by a new session (kill_if, then the resume once the source is
-// gone). Then, on each side: the web server killed (SIGKILL) while it stops the stubborn agent, and started again: the
-// request reads as execution_unknown (the store's restart barrier) and nothing is started a second time. Last, the
+// gone). Then, on each side: the web server killed (SIGKILL) once the PTY host has begun stopping the stubborn agent,
+// and started again: once the host has finished that stop, the request is no longer the session's own (a new
+// incarnation), the owner's decision reads it as execution_unknown (the store's restart barrier) and nothing is
+// started a second time. Last, the
 // account switches (session_switch_effects.ml): with legacy aliases (one completed, one killed during its stop, whose
 // marker then refuses the next), then with native profiles (a target linked out of its folder, undone; one
 // completed; one killed while fenced, then its fence released by recover-fence). The source account's credentials
@@ -108,6 +110,14 @@ function agentsOf(sid: string): number[] {
     } catch { /* gone meanwhile, or not ours */ }
   }
   return found;
+}
+
+/** A live (not zombie) process. */
+function alive(pid: number): boolean {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) !== 'Z';
+  } catch { return false; }
 }
 
 /** A profile folder's entries (relative path, kind and mode), for comparing the carries. */
@@ -217,6 +227,38 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
     launches(f, session).slice(from).map(([agent, home, name, args, token, overlap]) => [agent!,
       home!.split(f.side.where.home).join('<home>'), name!, args!.split(f.sids.get(session) ?? '\0').join('<conversation>'),
       token ? '<token>' : '', overlap!]);
+  // A stop of an agent that ignores SIGHUP (in the folder stubborn) lasts the PTY host's grace (3 s at most, then
+  // SIGKILL): the steps below are ordered by what the host has done, never by how long the servers take.
+  const agentPid = (f: Fixture, session: string): number => Number(fs.readFileSync(`${f.log}.${session}`, 'utf8').trim());
+  /** The host's stop of ``session``'s agent has begun: the agent's group got a SIGHUP (the fake's .hup-log). */
+  const stopBegun = (f: Fixture, session: string): boolean => {
+    const file = `${f.log}.${session}.hup`;
+    return fs.existsSync(file) && fs.readFileSync(file, 'utf8').split('\n').includes(String(agentPid(f, session)));
+  };
+  /** Each side's web server killed (SIGKILL) as soon as its host has begun stopping ``session``'s agent: the
+   * server is gone in the middle of the stop, which the host finishes alone. */
+  const killDuringStop = (session: string): Promise<unknown> => Promise.all(fixtures.map(async f => {
+    await waitFor(`${f.side.label}: the stop of ${session}'s agent begun`, 60000, () => stopBegun(f, session));
+    await f.side.killServer();
+  }));
+  const restart = async (f: Fixture): Promise<void> => {
+    await f.side.startServer();
+    if (f.side === front) front.token = python.token;
+  };
+  const incarnations = async (session: string): Promise<Map<Fixture, number | undefined>> =>
+    new Map(await Promise.all(fixtures.map(async f => [f, (await f.side.listed()).get(session)] as const)));
+  /** On each side, the host's stop of ``session``'s agent finished: the agent gone and the session a new incarnation
+   * (so the request is no longer that session's own). */
+  const stopFinished = async (session: string, before: Map<Fixture, number | undefined>, pids: Map<Fixture, number>) => {
+    for (const f of fixtures) {
+      const listed = async (): Promise<string> => JSON.stringify(await hostRequest(f.side.socket, {op: 'list'}));
+      await waitFor(`${f.side.label}: the stop of ${session}'s agent finished`, 30000, async () =>
+        !alive(pids.get(f)!) && (await f.side.listed()).get(session) !== before.get(f))
+        .catch(async error => { throw new Error(`${(error as Error).message}: agent ${pids.get(f)} alive ${alive(pids.get(f)!)}, ` +
+          `incarnation before ${before.get(f)}, hosts sessions ${await listed()}`); });
+    }
+  };
+  const pidsOf = (session: string): Map<Fixture, number> => new Map(fixtures.map(f => [f, agentPid(f, session)]));
 
   try {
     for (const f of fixtures) {
@@ -225,6 +267,7 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
       fs.mkdirSync(side.where.confDir, {recursive: true, mode: 0o700});
       fs.mkdirSync(path.join(side.where.home, 'stubborn'), {mode: 0o700});
       fs.writeFileSync(path.join(side.where.home, 'stubborn', '.stubborn'), '');
+      fs.writeFileSync(path.join(side.where.home, 'stubborn', '.hup-log'), '');
       const root = path.join(side.where.home, '.agent-accounts');
       fs.mkdirSync(path.join(root, 'work/.codex'), {recursive: true, mode: 0o700});
       fs.chmodSync(root, 0o700);
@@ -395,20 +438,14 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
     await ask('restart cx2', 'cx2', {action: 'restart'});
     await claim('restart cx2');
     const cx2Before = fixtures.map(f => launches(f, 'cx2').length);
+    const cx2Created = await incarnations('cx2'), cx2Pids = pidsOf('cx2');
     const pending = fixtures.map(f => f.side.send(http('POST', actions(idOf('restart cx2')(f), 'decision'), f.side.token,
       'cookie-origin', JSON.stringify({approve: true, claim_nonce: claims.get('restart cx2')![fixtures.indexOf(f)]}))).catch(() => null));
-    for (const f of fixtures) {
-      await waitFor(`${f.side.label}: the restart of cx2 executing`, 10000, async () => {
-        const read = await f.side.send(http('GET', `${REQUEST}?id=${idOf('restart cx2')(f)}`, f.side.token, 'cx2'));
-        return read.status === 200 && (JSON.parse(read.body) as {request: {state: string}}).request.state === 'executing';
-      });
-    }
-    await sleep(500);
-    for (const f of fixtures) await f.side.killServer();
+    await killDuringStop('cx2');
     await Promise.all(pending);
-    await python.startServer();
-    await front.startServer();
-    front.token = python.token;
+    for (const f of fixtures) await restart(f);
+    // once the stop is over, cx2 is a new incarnation, which the request is not of; the owner reads it unknown
+    await stopFinished('cx2', cx2Created, cx2Pids);
     await both('the killed restart, read again', 'GET', f => `${REQUEST}?id=${idOf('restart cx2')(f)}`, 'cx2');
     await decide('the killed restart, decided again', 'restart cx2', {approve: true});
     await sleep(3000);
@@ -448,17 +485,17 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
     const marker = (f: Fixture): string => path.join(f.side.where.confDir, '.backend-profiles.legacy-switch');
     await ask('switch cx6 to work', 'cx6', {action: 'switch_account', account: 'work'});
     await claim('switch cx6 to work');
+    const cx6Created = await incarnations('cx6'), cx6Pids = pidsOf('cx6');
     const legacySwitching = fixtures.map(f => f.side.send(http('POST', actions(idOf('switch cx6 to work')(f), 'decision'),
       f.side.token, 'cookie-origin', JSON.stringify({approve: true,
         claim_nonce: claims.get('switch cx6 to work')![fixtures.indexOf(f)]}))).catch(() => null));
-    for (const f of fixtures) await waitFor(`${f.side.label}: the legacy marker written`, 10000, () => fs.existsSync(marker(f)));
-    await sleep(1000);
-    for (const f of fixtures) await f.side.killServer();
+    // the marker is written before the stop begins
+    await killDuringStop('cx6');
     await Promise.all(legacySwitching);
-    await python.startServer();
-    await front.startServer();
-    front.token = python.token;
+    for (const f of fixtures) await restart(f);
+    await stopFinished('cx6', cx6Created, cx6Pids);
     await both('the killed legacy switch, read again', 'GET', f => `${REQUEST}?id=${idOf('switch cx6 to work')(f)}`, 'cx6');
+    await decide('the killed legacy switch, decided again', 'switch cx6 to work', {approve: true});
     for (const f of fixtures) {
       const left = JSON.parse(fs.readFileSync(marker(f), 'utf8')) as Record<string, unknown>;
       assert.deepEqual(Object.keys(left), ['version', 'request_id', 'name', 'created'], `${f.side.label}: the marker's fields`);
@@ -543,41 +580,52 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
     await ask('switch cx5 to travel', 'cx5', {action: 'switch_account', account: 'travel'});
     await claim('switch cx5 to travel');
     const cx5Before = fixtures.map(f => launches(f, 'cx5').length);
-    const switching = fixtures.map(f => f.side.send(http('POST', actions(idOf('switch cx5 to travel')(f), 'decision'),
-      f.side.token, 'cookie-origin', JSON.stringify({approve: true,
-        claim_nonce: claims.get('switch cx5 to travel')![fixtures.indexOf(f)]}))).catch(() => null));
-    for (const f of fixtures) {
-      await waitFor(`${f.side.label}: the switch of cx5 fenced`, 10000, () => fs.existsSync(fencePath(f, idOf('switch cx5 to travel')(f))));
-    }
-    await sleep(1000);
-    for (const f of fixtures) await f.side.killServer();
-    await Promise.all(switching);
-    await python.startServer();
-    await front.startServer();
-    front.token = python.token;
-    await both('the killed switch, read again', 'GET', f => `${REQUEST}?id=${idOf('switch cx5 to travel')(f)}`, 'cx5');
-    // while the host still stops the agent the release is not confirmed (503, the evidence kept); then it is
+    const cx5Created = await incarnations('cx5'), cx5Pids = pidsOf('cx5');
+    // one side after the other, so that each server is back as soon as possible within its host's stop: while the
+    // host still stops the agent the release is not confirmed (503, the evidence kept); once the stop is over it is
     const released: Normal[] = [];
+    let refusalsSeen = 0;
     for (const f of fixtures) {
-      const first = mask(f, await f.side.send(http('POST', actions(idOf('switch cx5 to travel')(f), 'recover-fence'),
-        f.side.token, 'bearer', '{"action":"release_fence"}')));
-      assert.deepEqual([first.status, first.body], [503, 'Fence release could not be confirmed; inspect before another action'],
-        `${f.side.label}: the release refused while the host still stops the agent`);
-      assert.ok(fs.existsSync(fencePath(f, idOf('switch cx5 to travel')(f))), `${f.side.label}: the evidence kept on a 503`);
-      let last: Normal | undefined;
-      await waitFor(`${f.side.label}: the fence released`, 40000, async () => {
-        last = mask(f, await f.side.send(http('POST', actions(idOf('switch cx5 to travel')(f), 'recover-fence'), f.side.token,
-          'bearer', '{"action":"release_fence"}')));
-        if (last.status === 503) await sleep(500);
-        return last.status !== 503;
-      });
-      released.push(last!);
+      const id = idOf('switch cx5 to travel')(f);
+      const releaseFence = (): Buffer => http('POST', actions(id, 'recover-fence'), f.side.token, 'bearer', '{"action":"release_fence"}');
+      const switching = f.side.send(http('POST', actions(id, 'decision'), f.side.token, 'cookie-origin',
+        JSON.stringify({approve: true, claim_nonce: claims.get('switch cx5 to travel')![fixtures.indexOf(f)]}))).catch(() => null);
+      await waitFor(`${f.side.label}: the stop of cx5's agent begun`, 60000, () => stopBegun(f, 'cx5'));
+      await f.side.killServer();
+      await switching;
+      assert.ok(fs.existsSync(fencePath(f, id)), `${f.side.label}: the switch of cx5 fenced before its stop`);
+      await restart(f);
+      // what the host had done before the request and after its answer: the agent ignores SIGHUP, so while it lives
+      // the host is still in its stop's grace; a new incarnation means the stop is over
+      const overBefore = (await f.side.listed()).get('cx5') !== cx5Created.get(f);
+      let last = mask(f, await f.side.send(releaseFence()));
+      const stoppingAfter = alive(cx5Pids.get(f)!);
+      if (stoppingAfter)
+        assert.deepEqual([last.status, last.body], [503, 'Fence release could not be confirmed; inspect before another action'],
+          `${f.side.label}: the release refused while the host still stops the agent`);
+      if (overBefore) assert.equal(last.status, 200, `${f.side.label}: the release confirmed once the stop is over`);
+      if (last.status === 503) {
+        refusalsSeen += 1;
+        assert.ok(fs.existsSync(fencePath(f, id)), `${f.side.label}: the evidence kept on a 503`);
+        await waitFor(`${f.side.label}: the fence released`, 40000, async () => {
+          if (alive(cx5Pids.get(f)!)) return false;
+          last = mask(f, await f.side.send(releaseFence()));
+          return last.status !== 503;
+        });
+      }
+      released.push(last);
     }
+    // the refusal is only observable while a server restarts within the host's grace (3 s): on a slow machine both
+    // sides may come back after it, and only the release is then checked
+    if (refusalsSeen === 0) console.log('# the 503 of a release during the stop not observed: both servers restarted after the host\'s grace');
     compared += 1;
     statuses.push(['recover, the killed switch', released[0]!.status]);
     try { assert.deepEqual(released[1], released[0]); } catch {
       failures.push(`recover, the killed switch:\n  python ${JSON.stringify(released[0])}\n  front  ${JSON.stringify(released[1])}`);
     }
+    await stopFinished('cx5', cx5Created, cx5Pids);
+    await both('the killed switch, read again', 'GET', f => `${REQUEST}?id=${idOf('switch cx5 to travel')(f)}`, 'cx5');
+    await decide('the killed switch, decided again', 'switch cx5 to travel', {approve: true});
     await recover('recover, the killed switch again', idOf('switch cx5 to travel'));
     for (const f of fixtures) {
       assert.ok(!fs.existsSync(fencePath(f, idOf('switch cx5 to travel')(f))), `${f.side.label}: the fence evidence removed`);
@@ -610,15 +658,17 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
       'recover, not a switch': 404, 'recover, an orphan without evidence': 404, 'recover, no evidence': 404,
       'recover, unreadable evidence': 404, "recover, another session's evidence": 409,
       'recover, terminal not found': 409, 'recover, a checkpoint': 409, 'abandon, a checkpoint': 409,
-      'ask restart cx2': 202, 'claim restart cx2': 200, 'the killed restart, read again': 200,
+      'ask restart cx2': 202, 'claim restart cx2': 200, 'the killed restart, read again': 404,
       'the killed restart, decided again': 200,
       'claim switch cx1 to work': 200, 'decide switch cx1 to work': 200, 'ask switch cx4 to travel': 202,
       'ask switch cx6 to work': 202, 'claim switch cx6 to work': 200,
-      'the killed legacy switch, read again': 200, 'ask switch cx4 to work, a marker left': 202,
+      'the killed legacy switch, read again': 404,
+      'the killed legacy switch, decided again': 200, 'ask switch cx4 to work, a marker left': 202,
       'claim switch cx4 to work, a marker left': 200, 'decide switch cx4 to work, a marker left': 200,
       'ask switch cx4 to trap': 202, 'claim switch cx4 to trap': 200, 'decide switch cx4 to trap': 200,
       'claim switch cx4 to travel': 200, 'decide switch cx4 to travel': 200, 'ask switch cx5 to travel': 202,
-      'claim switch cx5 to travel': 200, 'the killed switch, read again': 200, 'recover, the killed switch': 200,
+      'claim switch cx5 to travel': 200, 'the killed switch, read again': 404,
+      'the killed switch, decided again': 200, 'recover, the killed switch': 200,
       'recover, the killed switch again': 404,
     };
     if (process.env.REQ_STATUSES) console.log(JSON.stringify(Object.fromEntries(statuses)));
@@ -627,12 +677,12 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
     assert.deepEqual(Object.fromEntries(states), {
       'decide restart cx1': 'completed', 'decide restart cx1 again': 'completed', 'decide restart cx1 with a model': 'completed',
       'decide settings cx1': 'completed', 'decide restart cx1, denied': 'rejected', 'decide restart cl1': 'failed',
-      'decide create': 'completed', 'decide restart cx3': 'completed', 'the killed restart, read again': 'execution_unknown',
+      'decide create': 'completed', 'decide restart cx3': 'completed',
       'the killed restart, decided again': 'execution_unknown',
-      'decide switch cx1 to work': 'completed', 'the killed legacy switch, read again': 'execution_unknown',
+      'decide switch cx1 to work': 'completed', 'the killed legacy switch, decided again': 'execution_unknown',
       'decide switch cx4 to work, a marker left': 'failed', 'decide switch cx4 to trap': 'failed',
       'decide switch cx4 to travel': 'completed',
-      'the killed switch, read again': 'execution_unknown',
+      'the killed switch, decided again': 'execution_unknown',
     }, 'the requests\' states');
 
   } finally {

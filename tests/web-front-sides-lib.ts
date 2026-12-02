@@ -17,6 +17,8 @@ import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-
 export const HISTORY = process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe');
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 export const HOST = 'mesh.test';
+const FIRST_BYTE_MS = 45000;
+const QUIET_MS = 8000;
 
 export type Normal = {status: number; headers: [string, string][]; body: string};
 export const normalise = (response: Parsed): Normal => ({
@@ -114,8 +116,22 @@ export class Side {
   /** The web server killed (SIGKILL): nothing it was doing gets to finish. */
   async killServer(): Promise<void> { await this.server?.kill(); this.server = null; }
 
+  /** One request on a new connection. A loaded machine may take many seconds to begin an answer (each request of
+   * an agent's session lists the sessions), so the first byte gets a generous bound; once begun, an answer ends
+   * when the server closes or after QUIET ms of silence. A missing answer says whether the server closed the
+   * connection or did not answer in time, which are different failures. */
   async send(raw: Buffer): Promise<Normal> {
-    const {data} = await exchange(this.where.port, raw, {quiet: 8000});
+    const started = performance.now();
+    const {data, closed} = await exchange(this.where.port, raw, {first: FIRST_BYTE_MS, quiet: QUIET_MS});
+    if (data.indexOf('\r\n\r\n') < 0) {
+      const line = raw.subarray(0, Math.max(0, raw.indexOf('\r\n'))).toString('latin1');
+      const waited = Math.round(performance.now() - started);
+      throw new Error(closed
+        ? `${this.label}: the server closed the connection after ${waited} ms without a complete answer to ${line}: ${JSON.stringify(data.toString('latin1'))}`
+        : data.length === 0
+          ? `${this.label}: no answer to ${line}: timed out after ${FIRST_BYTE_MS} ms`
+          : `${this.label}: an incomplete answer to ${line}: nothing more for ${QUIET_MS} ms: ${JSON.stringify(data.toString('latin1'))}`);
+    }
     return normalise(parseResponse(data, raw.subarray(0, 5).toString('latin1') === 'HEAD '));
   }
 }
