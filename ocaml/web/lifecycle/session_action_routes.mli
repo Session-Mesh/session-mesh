@@ -18,10 +18,12 @@
     [POST /api/session-actions/@self/request]; for the owner, the decision
     (an approval runs a create, a restart, a settings change or an account
     switch, OpenCode's included) and the fence recovery (an OpenCode
-    checkpoint is repaired or abandoned), on {!Session_action_effects}.
-
-    Written but not bound: the operator's switch (the profile helper, then
-    the approved switch runs), waiting for the switch's execution.
+    checkpoint is repaired or abandoned), on {!Session_action_effects}, and
+    the owner's browser's account switch
+    ([POST /api/session-actions/operator/switch]: the snapshot checked
+    against the PTY host's list, the listing, [discover.proc_start] and the
+    profile helper's listing, then the request created, claimed and approved
+    at once, and its execution scheduled).
 
     {b pre} the proof of the route's class: a handler is reachable only
     through {!Route_handler.binding}.
@@ -71,12 +73,14 @@ val with_launch :
 (** {!extra_native}'s routes, [GET /api/session-actions/@self/accounts] on
     the listing owners' alias cache ([owners.view_accounts]), [GET] and
     [POST /api/session-actions/@self/request], the owner's decision
-    ([POST /api/session-actions/{request_id}/decision]) and the fence
-    recovery ([POST /api/session-actions/{request_id}/recover-fence]) on
+    ([POST /api/session-actions/{request_id}/decision]), the fence
+    recovery ([POST /api/session-actions/{request_id}/recover-fence]) and
+    the operator's switch ([POST /api/session-actions/operator/switch]) on
     {!Session_action_effects}: the listing's describer and alias cache, and
     [launch], the launch owner of [POST /api/new] and [POST /api/restore]
     ({!Lifecycle_routes.restore_routes}), whose [new_session] an approved
-    create, restart or settings change calls. An approval schedules the
+    create, restart or settings change calls. An approval (the owner's
+    decision, or the operator's switch, approved as it is created) schedules the
     execution in the server's switch; the approved requests the store holds
     at start are not scheduled ({!Front_session_actions.start} is not
     called: whether they run at start is the cutover's single-owner

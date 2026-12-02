@@ -414,6 +414,17 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
           | None -> false)
         (presets ())
 
+    (* the operator's switch: discover.proc_start of the process the browser named (read in /proc off the loop, as
+       the listing reads it), and the profile helper's public listing on the launch owner's helper slots *)
+    let proc_start = function
+      | `Int pid when pid > 0 ->
+          Ok
+            (Eio_unix.run_in_systhread ~label:"proc-start" (fun () ->
+                 Mesh_agent_discover_fs.(start_json (proc_start pid))))
+      | _ -> Ok (`Int 0)
+
+    let profiles_list () = Ok (G5_accounts_front.operator_profiles d.managed)
+
     let options_revision () =
       match (Front_config.call d.config_hub Front_config.Options).revision with
       | Some r -> Launch_settings.revision_hex r

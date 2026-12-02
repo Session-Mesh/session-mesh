@@ -758,7 +758,7 @@ The other routes of the group stay forwarded:
 |---|---|
 | `POST /api/adopt` | Blocked: `sessions()` (the listing producer) and an owner of the restart-when-idle state (`G7b_adopt.state` is the library; `PENDING`, `idle_watcher`). |
 | `POST /api/restore/rebind` | Not attempted (size): `G5_aliases.profile_launch_context` with the `mesh-platform accounts` runner, the identity-registry read, the transcript search. |
-| `/api/session-actions/*` (8) | See "Session-action routes on the front": seven bound, the operator's switch waiting for the switch's execution and the profile helper. |
+| `/api/session-actions/*` (8) | See "Session-action routes on the front": the eight bound by the test server `front_all_web.exe`; `mesh-web` binds none until the cutover moves them together. |
 
 Tests: `dune runtest front_lifecycle` (the file effects), the differential test above. Python removed at: final
 cutover.
@@ -796,7 +796,7 @@ the checks before the stop, `_prepared_launch` on the launch owner's effects, th
 (`organize.carry`), and the identity registry's holder carried across the stop
 (`Listing_files.hold_across_stop`: written durably, kept by every listing record until the start is settled).
 Approved requests found in the store at start are not scheduled (`Front_session_actions.start` is not called): the
-single owner of the request store and of that start is the cutover's decision. The operator's switch stays forwarded:
+single owner of the request store and of that start is the cutover's decision. Where each route is answered:
 
 | Route | Native | Why it stays forwarded |
 |---|---|---|
@@ -805,15 +805,15 @@ single owner of the request store and of that start is the cutover's decision. T
 | `GET`, `POST /api/session-actions/@self/request` | test server (`front_all_web.exe`) | Bound where the listing owners exist: `web/lifecycle/session_action_effects.ml` (the listing, the settings program, the aliases, the switch profile contexts), compared with `server.py` by `tests/web-front-session-request.test.ts`. A native OpenCode switch request looks for its conversation in the source profile's store (`Mesh_agent_discover.opencode_session_exists`). |
 | `POST /api/session-actions/{request_id}/decision` | test server (`front_all_web.exe`) | Bound with the launch owner: an approval runs a create, a restart in the agent's terminal or by a new session, or a settings change, compared with `server.py` by `tests/web-front-session-exec.test.ts` (the launches, the conversation resumed, never two agents on it, and a server killed during a stop: `execution_unknown`, nothing started again). An approved account switch runs too, with legacy aliases (the carry helper pinned by its digest, the migration marker of `Session_switch_effects`) and with native profiles (the terminal's input fence and its evidence under `switch-fences/`): the conversation carried into the target folder, the agent started there, and a server killed during the switch's stop leaves `execution_unknown` and the evidence that `recover-fence` releases. An OpenCode switch runs too (`web/lifecycle/session_opencode_effects.ml`): the source's live route checked at the bound stop, the conversation transferred by the pinned helper into the target profile's store through a private scratch runtime, the target resumed and verified by its composer's report on a private Unix socket, its checkpoint saved beside the fence before the report is acknowledged, and the lineage epoch recorded; compared by `tests/web-front-session-opencode.test.ts` with a fake `opencode` (the target or the source profile in use, a linked receipts folder, a completed switch, and a server killed while it records the lineage: `execution_unknown`, the checkpoint kept by an abandon while its process lives and repaired by a release). |
 | `POST /api/session-actions/{request_id}/recover-fence` | test server (`front_all_web.exe`) | Bound with the decision: the evidence checks, the fence release and the OpenCode checkpoint's repair (`_recover_opencode_checkpoint`: the checkpoint's process and its route checked again, the lineage epoch saved) or abandonment are native. |
-| `POST /api/session-actions/operator/switch` | no | The listing (twice), the switch profile context, the profile helper, then an approved switch runs. |
+| `POST /api/session-actions/operator/switch` | test server (`front_all_web.exe`) | Bound with the decision: the browser's snapshot checked against the PTY host's list and the listing (twice), the switch profile context, `discover.proc_start` (`Mesh_agent_discover_fs`, as the listing reads it) and the profile helper's public listing (`mesh-profile --http profiles.list` on the launch owner's account helper slots, `G5_accounts_front.operator_profiles`), then the request created, claimed and approved at once and its execution scheduled. Compared with `server.py` by `tests/web-front-operator-switch.test.ts` (the owner's browser only, the body's checks, a stale snapshot, a target the helper does not list or no valid envelope, a busy agent, a switch already pending, a completed switch, and a server killed during the switch's stop: `execution_unknown`, the fence released by `recover-fence`). |
 | `GET /api/session-actions/@self/accounts` | test server (`front_all_web.exe`) | Bound where the listing owners exist: it reads their alias cache. |
 
 Tests: the differential test above (the front also makes a new store with server.py's schema and modes, and
 server.py opens the store the front wrote); `dune runtest front_lifecycle`: the store call by call against
 `Session_requests`, its custody and reopening, approved requests run once on doubles of `PENDING` (and fail closed
 on `Unwired`), the fence recovery on a scripted host (evidence, the terminal, the release retries and refusals, the
-abandon path, an orphan). Not run by any test: the agent's identity (`_agent_mail_context`) and the four unbound
-HTTP handlers. Python removed at: final cutover.
+abandon path, an orphan); each of the eight handlers by the differential test named in its row above. Not run by
+any test: the agent's identity (`_agent_mail_context`). Python removed at: final cutover.
 ## Front owners: agent mail wakes, push notifier, open queue
 
 Three more owners of `server.py`'s in-process state, for the step where the front is the only server

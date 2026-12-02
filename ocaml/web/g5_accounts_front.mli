@@ -60,3 +60,10 @@ val managed_launch_context :
   t -> Yojson.Safe.t -> (G5_accounts_route.managed_context, [ `Refused ]) result
 (** [_managed_launch_context(ref)] on this owner's helper slots and queue: for
     [POST /api/new] with a managed Codex profile. *)
+
+val operator_profiles : t -> Yojson.Safe.t option
+(** [_profile_envelope("profiles.list", *_profile_run("operator-switch",
+    "profiles.list", b"{}"))] for [POST /api/session-actions/operator/switch]:
+    the helper's validated [profiles.list] envelope (an [ok] one or a coded
+    refusal), [None] when it gave no valid answer. On this owner's helper
+    slots; like [_profile_run], it does not take part in the busy counter. *)
