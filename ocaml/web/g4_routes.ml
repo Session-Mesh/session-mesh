@@ -187,7 +187,11 @@ let consent backends _owner (ctx : Route_handler.context) =
     with
     | Ok projection ->
         Py_request.no_store_json (Mail.Json.projection projection)
-    | Error _ -> internal ctx
+    | Error (Mail.Storage _ as error) -> failure ctx error
+    | Error
+        (Mail.Invalid_request _ | Mail.Not_live | Mail.Not_found | Mail.Full
+        | Mail.Consent_pending _ | Mail.Not_claimed) ->
+        internal ctx
 
 let name_ok name =
   let n = String.length name in
