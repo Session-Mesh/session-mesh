@@ -31,6 +31,13 @@ val conversation_found_in_root : root:string option -> kind:string -> sid:string
     a Claude or Codex transcript of [sid] under [root]; [false] for another
     agent, which has no layout. *)
 
+val default_root_listable : environ:environ -> kind:string -> bool
+(** [_default_root_listable(kind)]: whether a transcript missing from the
+    default account's folder for [kind] is known to be gone: the folder can be
+    entered, and its data folder and every folder the transcript pattern goes
+    through can be listed. [false] on any error, for an agent with no layout,
+    or when the default account cannot be identified. *)
+
 val conversation_missing :
   environ:environ ->
   home:string ->

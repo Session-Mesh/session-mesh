@@ -23,3 +23,12 @@
  (flags
   (:standard -w +8+9+11+26+27+32..39 -warn-error +a))
  (libraries mesh_launch_effects mesh_launch mesh_g7b_core yojson unix))
+
+; _default_root_listable on folders it can and cannot list.
+
+(test
+ (name test_default_root_listable)
+ (modules test_default_root_listable)
+ (flags
+  (:standard -w +8+9+11+26+27+32..39 -warn-error +a))
+ (libraries mesh_launch_effects unix))
