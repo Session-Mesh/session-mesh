@@ -835,6 +835,88 @@ let test_pieces () =
     (List.length ps > 1 && List.for_all (fun p -> String.length p <= 4000) ps);
   Alcotest.(check string) "nothing lost" long (String.concat " " ps)
 
+let test_a_transcript_unlinked_during_parse_is_not_published () =
+  with_home (fun h ->
+      let put_copilot id =
+        let path =
+          Filename.concat h.dir (".copilot/session-state/" ^ id ^ "/events.jsonl")
+        in
+        write path
+          (Printf.sprintf
+             {|{"type":"session.start","timestamp":"2026-10-01T10:00:00Z","data":{"sessionId":"%s"}}
+{"id":"m1","type":"user.message","data":{"content":"Hello"}}
+|}
+             id);
+        path
+      in
+      let transcript = put_copilot sid in
+      let survivor = put_copilot sid2 in
+      let workspace =
+        Filename.concat (Filename.dirname transcript) "workspace.yaml"
+      in
+      (* The parser opens the workspace only after reading the transcript.
+         A FIFO writer can unlink the transcript before releasing the reader. *)
+      Unix.mkfifo workspace 0o600;
+      let report = Filename.concat h.dir "scan.json" in
+      match Unix.fork () with
+      | 0 ->
+          Sys.set_signal Sys.sigalrm Sys.Signal_default;
+          ignore (Unix.alarm 20);
+          let published = ref [] in
+          let mirror =
+            {
+              I.no_mirror with
+              sync_one = (fun path _ -> published := `String path :: !published);
+            }
+          in
+          let idx = I.create ~mirror (env h) in
+          ignore (I.refresh idx);
+          write report
+            (Yojson.Safe.to_string
+               (`Assoc
+                  [
+                    ("ids", `List (ids idx));
+                    ("published", `List !published);
+                    ("failed_files", `Int (I.failed_file_count idx));
+                  ]));
+          Unix._exit 0
+      | pid ->
+          let reaped = ref false in
+          Fun.protect
+            ~finally:(fun () ->
+              if not !reaped then (
+                (try Unix.kill pid Sys.sigkill with
+                | Unix.Unix_error (Unix.ESRCH, _, _) -> ());
+                ignore (Unix.waitpid [] pid)))
+            (fun () ->
+              let deadline = Unix.gettimeofday () +. 10. in
+              let rec connect () =
+                match
+                  Unix.openfile workspace [ Unix.O_WRONLY; Unix.O_NONBLOCK ] 0
+                with
+                | fd -> fd
+                | exception Unix.Unix_error (Unix.ENXIO, _, _) ->
+                    if Unix.gettimeofday () >= deadline then
+                      Alcotest.fail "scan did not reach the workspace reader";
+                    Unix.sleepf 0.01;
+                    connect ()
+              in
+              let writer = connect () in
+              Fun.protect
+                ~finally:(fun () -> Unix.close writer)
+                (fun () -> Unix.unlink transcript);
+              let _, status = Unix.waitpid [] pid in
+              reaped := true;
+              if status <> Unix.WEXITED 0 then
+                Alcotest.fail "scan child did not exit successfully";
+              let scan = Yojson.Safe.from_file report in
+              Alcotest.check jstr "no parser failure" (`Int 0)
+                (field "failed_files" scan);
+              Alcotest.check jstr "only the surviving session is listed"
+                (`List [ `String sid2 ]) (field "ids" scan);
+              Alcotest.check jstr "only the surviving transcript reaches the mirror"
+                (`List [ `String survivor ]) (field "published" scan)))
+
 let () =
   Random.self_init ();
   Alcotest.run "history"
@@ -856,6 +938,8 @@ let () =
           Alcotest.test_case "delete" `Quick test_delete;
           Alcotest.test_case "failed file" `Quick
             test_a_failed_file_is_counted_and_skipped;
+          Alcotest.test_case "a transcript unlinked during parsing is not published"
+            `Quick test_a_transcript_unlinked_during_parse_is_not_published;
           Alcotest.test_case "search helpers" `Quick test_search_helpers;
         ] );
       ( "opencode",
