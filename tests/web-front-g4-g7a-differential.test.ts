@@ -423,3 +423,47 @@ test('the G4 and G7a routes on the deployed pair, against server.py on its own d
     removeScratch(deployed.scratch);
   }
 });
+
+test('owner consent refuses a future mailbox with HTTP 503 and preserves its bytes', {timeout: 30_000}, async () => {
+  const oracle = await scratchHome('front-g4-consent-oracle-');
+  const deployed = await scratchHome('front-g4-consent-pair-');
+  const mailbox = (where: Scratch): string => path.join(where.confDir, 'agent-mail.json');
+  const bytes = Buffer.from('{"version":99,"future":[]}\n');
+  let python: ChildProcess | undefined;
+  let mesh: Pair | undefined;
+  const hosts: Host[] = [];
+  try {
+    for (const where of [oracle, deployed]) {
+      const tools = programs(where.scratch);
+      Object.assign(where.env, {MESH_MESH_HISTORY_CMD: tools.history, MESH_MESH_PLATFORM_CMD: tools.platform});
+      fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+      fs.writeFileSync(mailbox(where), bytes, {mode: 0o600});
+      hosts.push(await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock')));
+    }
+    const started = await runServer(oracle);
+    python = started.child;
+    assert.equal(started.result.listened, true, started.result.output);
+    const token = fs.readFileSync(path.join(oracle.confDir, 'token'), 'utf8').trim();
+    fs.writeFileSync(path.join(deployed.confDir, 'token'), token + '\n', {mode: 0o600});
+    fs.writeFileSync(path.join(deployed.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    mesh = await startRealPair(deployed);
+    await assertBackendBehind(deployed.port, token);
+
+    let expected: ReturnType<typeof normalise> | undefined;
+    for (const [server, where] of [['Python', oracle], ['OCaml', deployed]] as const) {
+      const response = await call(where.port, 'GET', '/api/agent-mail/consent', credentials('cookie', token));
+      assert.equal(response.status, 503, `${server}: ${response.body.toString()}`);
+      assert.match(response.body.toString(), /newer version/);
+      assert.deepEqual(fs.readFileSync(mailbox(where)), bytes, `${server} preserves the original mailbox`);
+      const actual = normalise(response, where);
+      if (expected) assert.deepEqual(actual, expected);
+      else expected = actual;
+    }
+  } finally {
+    await mesh?.stop();
+    if (python) await stopServer(python);
+    for (const h of hosts) h.server.close();
+    removeScratch(oracle.scratch);
+    removeScratch(deployed.scratch);
+  }
+});
