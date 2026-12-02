@@ -118,11 +118,14 @@ test('the native board queue preserves the closed shape, expiry and incarnation'
 
   const [, reused, next] = send(record(), snapshot(now, [['alpha', 2]]), record(now, 2));
   assert.deepEqual(reused, {result: [], queue: []});
+  assert.equal(next!.result, true);
   assert.deepEqual(only(next!), {kind: 'board-open', session: 'alpha', seq: seq + 1, at: now});
 
   const [, refresh, duplicate, staleDiscard, currentDiscard] = send(record(now, 2), record(now, 2, 'board-refresh'),
     record(now, 2, 'board-refresh'), discard(1), discard(2));
+  assert.equal(refresh!.result, true);
   assert.ok(Array.isArray(refresh!.queue));
+  assert.deepEqual(refresh.queue.map(entry => entry.kind), ['board-open', 'board-refresh']);
   assert.deepEqual(refresh.queue[1], {kind: 'board-refresh', session: 'alpha', seq: seq + 1, at: now});
   assert.deepEqual(duplicate, {result: false, queue: refresh.queue});
   assert.deepEqual(staleDiscard, {result: null, queue: refresh.queue});
