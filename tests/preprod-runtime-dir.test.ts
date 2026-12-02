@@ -100,4 +100,13 @@ describe('preprod.sh: check refuses to use live resources', () => {
       assert.match(result.stderr, /config dir .*live mesh's/);
     }
   });
+
+  test('the XDG and default live runtime directories are refused', () => {
+    const where = world();
+    for (const runtime of [where.xdg, `/run/user/${os.userInfo().uid}`]) {
+      const result = check(where, runtime);
+      assert.notEqual(result.status, 0, result.stdout);
+      assert.match(result.stderr, /runtime dir .*is the live mesh's/);
+    }
+  });
 });
