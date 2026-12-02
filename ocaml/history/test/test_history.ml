@@ -433,6 +433,28 @@ let test_non_file_failure_does_not_end_the_scan () =
       Alcotest.(check bool) "the recovered scan is healthy" false
         (I.scan_degraded idx))
 
+let test_a_failed_source_scan_keeps_the_index () =
+  with_home (fun h ->
+      ignore (put_claude h);
+      let fail_sources = ref false in
+      let environment = env h in
+      let getenv key =
+        if key = "PI_CODING_AGENT_DIR" && !fail_sources then raise Exit;
+        environment.getenv key
+      in
+      let idx = I.create { environment with getenv } in
+      ignore (I.refresh idx);
+      let generation = I.gen idx in
+      fail_sources := true;
+      Alcotest.(check bool) "no index change" false (I.refresh idx);
+      Alcotest.(check bool) "source scan degraded" true (I.scan_degraded idx);
+      Alcotest.(check (list jstr)) "the indexed session is kept" [ `String sid ]
+        (ids idx);
+      Alcotest.(check int) "no generation change" generation (I.gen idx);
+      fail_sources := false;
+      ignore (I.refresh idx);
+      Alcotest.(check bool) "the next scan recovers" false (I.scan_degraded idx))
+
 let test_listing_deltas () =
   with_home (fun h ->
       ignore (put_claude h);
@@ -460,9 +482,12 @@ let test_listing_deltas () =
       Alcotest.(check bool) "delta after removal" false full;
       Alcotest.(check int) "no changed item" 0 (List.length got);
       Alcotest.(check (list jstr)) "removal" [ `String ("claude:" ^ sid) ] gone;
-      let _, _, full = I.listing idx ~since:(Some (I.gen idx + 1000)) in
+      let got, gone, full = I.listing idx ~since:(Some (I.gen idx + 1000)) in
       Alcotest.(check bool)
         "a generation from the future gets everything" true full;
+      Alcotest.(check (list jstr)) "all current sessions"
+        [ `String sid2 ] (List.map (field "id") got);
+      Alcotest.(check (list jstr)) "a full snapshot has no removals" [] gone;
       let _, _, full = I.listing idx ~since:(Some 1) in
       Alcotest.(check bool) "before the process gets everything" true full)
 
@@ -1072,6 +1097,8 @@ let () =
             test_stopped_scan_can_restart;
           Alcotest.test_case "a failed step does not end the scan" `Quick
             test_non_file_failure_does_not_end_the_scan;
+          Alcotest.test_case "a failed source scan keeps the index" `Quick
+            test_a_failed_source_scan_keeps_the_index;
           Alcotest.test_case "listing deltas" `Quick test_listing_deltas;
           Alcotest.test_case "poll before loading the cache" `Quick
             test_poll_before_cache_load;
