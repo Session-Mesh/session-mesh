@@ -63,14 +63,14 @@ let codex_items servers =
           ])
     servers
 
+let codex_hook_item install { Launch_install.event; argv } =
+  Printf.sprintf "hooks.%s=[{hooks=[{type=\"command\",command=%s,timeout=%s}]}]"
+    event
+    (Launch_toml.inline (Launch_toml.String (Launch_shlex.join argv)))
+    (Launch_install.codex_timeout install)
+
 let codex_hook_items install =
-  List.map
-    (fun { Launch_install.event; argv } ->
-      Printf.sprintf
-        "hooks.%s=[{hooks=[{type=\"command\",command=%s,timeout=%s}]}]" event
-        (Launch_toml.inline (Launch_toml.String (Launch_shlex.join argv)))
-        (Launch_install.codex_timeout install))
-    (Launch_install.project_hooks install Ag.Codex)
+  List.map (codex_hook_item install) (Launch_install.project_hooks install Ag.Codex)
 
 let config items =
   List.concat_map

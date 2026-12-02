@@ -16,6 +16,8 @@
   mesh_g5_routes
   mesh_g7b_core
   mesh_python_text
+  mesh_claude_wake
+  mesh_jsonl
   yojson
   uutf
   uucp
