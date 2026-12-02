@@ -103,26 +103,43 @@ let open_store conf =
 let self_accounts t accounts (agent : A.agent) (ctx : Route_handler.context) =
   respond ctx (Session_self_accounts.handle t accounts agent (to_request ctx ~body:"" ~request_id:None))
 
-let actions_of ~sw ~env ~config =
+let actions_of ?(pending = fun host ->
+                   let module H = (val host : G7b_host.HOST) in
+                   (module Front_session_actions.Unwired (H) : Front_session_actions.PENDING)) ~sw ~env ~config () =
   let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
   let conf_dir = Lifecycle_stores.conf_dir config.Front_env.conf_dir in
   let store = open_store conf_dir in
   Eio.Switch.on_release sw (fun () -> Session_request_db.close store);
   Front_session_actions.create ~sw ~clock
     ~pty:(Pty_client.unix ~net config.Front_env.pty_socket)
-    ~conf_dir ~store
-    ~pending:(fun host ->
-      let module H = (val host : G7b_host.HOST) in
-      (module Front_session_actions.Unwired (H) : Front_session_actions.PENDING))
+    ~conf_dir ~store ~pending
 
-let extra_native ~sw ~env ~config = routes ~trust_proxy:config.Front_env.trust_proxy (actions_of ~sw ~env ~config)
+let extra_native ~sw ~env ~config = routes ~trust_proxy:config.Front_env.trust_proxy (actions_of ~sw ~env ~config ())
+
+(* the request's effects: the launch owner's settings, options, catalogue and accounts program, the listing's
+   describer and alias cache; mesh-platform found as work_command finds it *)
+let effects_of (o : Front_main.owners) ~env ~config =
+  let lifecycle = Lifecycle_routes.lifecycle_of ~env ~config in
+  let deps = Launch_owner.deps (Lifecycle_routes.launch_owner o ~env ~config lifecycle) in
+  let installation =
+    { Mesh_work_api.getenv = deps.Launch_owner.getenv; home = Option.value (deps.getenv "HOME") ~default:"/";
+      install_dir = o.install_dir }
+  in
+  let platform =
+    match Mesh_work_api.helper_command installation "mesh-platform" with Ok found -> found | Error `Not_absolute -> None
+  in
+  Session_action_effects.create ~mgr:(Eio.Stdenv.process_mgr env) ~clock:(Eio.Stdenv.clock env) ~deps
+    ~view:o.view_accounts ~describe:o.describe ~platform ~conf_dir:config.Front_env.conf_dir
 
 let on_listing (o : Front_main.owners) ~sw ~env ~config =
-  let t = actions_of ~sw ~env ~config in
+  let effects = effects_of o ~env ~config in
+  let t = actions_of ~pending:(Session_action_effects.pending effects) ~sw ~env ~config () in
   routes ~trust_proxy:config.Front_env.trust_proxy t
   @ Route_handler.
       [
         Native
           ( Route_registry.get_api_session_actions_self_accounts,
             self_accounts t (Session_self_accounts.of_view o.view_accounts) );
+        Native (Route_registry.get_api_session_actions_self_request, request t);
+        Native (Route_registry.post_api_session_actions_self_request, request t);
       ]

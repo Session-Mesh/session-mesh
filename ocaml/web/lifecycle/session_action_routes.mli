@@ -12,17 +12,17 @@
     [POST /api/session-actions/{request_id}/claim] (owner) and
     [GET /api/session-actions/operator/switch/{request_id}] (the owner's
     browser): every branch of both runs on a real effect, the request store.
-    With the listing's owners ({!on_listing}) also
-    [GET /api/session-actions/@self/accounts] (an agent session's token):
-    {!Session_self_accounts} on the server's alias cache.
+    With the listing's owners ({!on_listing}) also, each for an agent
+    session's token: [GET /api/session-actions/@self/accounts]
+    ({!Session_self_accounts} on the server's alias cache) and [GET] and
+    [POST /api/session-actions/@self/request] (the agent's own requests and
+    its control view, on {!Session_action_effects}).
 
     Written but not bound, each waiting for effects that have no native
-    implementation ({!Front_session_actions.PENDING}): the agent's request
-    (GET: the control view reads the session listing; POST: a settings or
-    account-switch request does), the decision (an approval runs the action:
-    the launch, the listing and the relaunch), the fence recovery (the
-    OpenCode checkpoint repair) and the operator's switch (the listing, the
-    profile helper).
+    implementation ({!Front_session_actions.PENDING}): the decision (an
+    approval runs the action: the launch, the listing and the relaunch), the
+    fence recovery (the OpenCode checkpoint repair) and the operator's switch
+    (the profile helper, then an approved switch runs).
 
     {b pre} the proof of the route's class: a handler is reachable only
     through {!Route_handler.binding}.
@@ -63,6 +63,11 @@ val extra_native : Front_main.extra_native
     request scheduled ({!Front_session_actions.start} is not called). *)
 
 val on_listing : Front_main.on_listing
-(** {!extra_native}'s routes and [GET /api/session-actions/@self/accounts] on
-    the listing owners' alias cache ([owners.view_accounts]). Use it instead
-    of {!extra_native}, never both: each opens the request store. *)
+(** {!extra_native}'s routes, [GET /api/session-actions/@self/accounts] on
+    the listing owners' alias cache ([owners.view_accounts]), and [GET] and
+    [POST /api/session-actions/@self/request] on {!Session_action_effects}
+    (the listing's describer and alias cache, and the launch owner's settings,
+    options and accounts program: a launch owner of its own, whose launch is
+    never called here). Approved requests are not scheduled
+    ({!Front_session_actions.start} is not called). Use it instead of
+    {!extra_native}, never both: each opens the request store. *)

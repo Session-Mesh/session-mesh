@@ -123,8 +123,7 @@ test('the front answers GET /api/session-actions/@self/accounts as server.py doe
     front.token = python.token;
 
     // the session-action routes the front still forwards (no server.py behind it: a 502)
-    for (const [method, target, auth] of [['GET', '/api/session-actions/@self/request?id=x', 'agent1'],
-      ['POST', '/api/session-actions/@self/request', 'agent1'], ['POST', '/api/session-actions/operator/switch', 'cookie'],
+    for (const [method, target, auth] of [['POST', '/api/session-actions/operator/switch', 'cookie'],
       ['POST', '/api/session-actions/x/recover-fence', 'bearer'], ['POST', '/api/session-actions/x/decision', 'bearer']])
       assert.equal((await front.send(http(method!, target!, front.token, auth!))).status, 502, `${method} ${target} stays forwarded`);
 
