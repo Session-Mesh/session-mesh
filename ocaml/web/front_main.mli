@@ -101,6 +101,7 @@ val run :
   ?push_listing:(unit -> Yojson.Safe.t option) ->
   ?native_config:bool ->
   ?native_signin:bool ->
+  ?native_dictation:bool ->
   native_events:bool ->
   unit ->
   unit
@@ -122,13 +123,16 @@ val run :
     {!Push_routes} on a push owner ({!Push_owner}) with the HTTPS client
     {!Push_https}; with [push_listing] (the listing [sessions()] answers,
     [None] when unreadable) also run the notifier on it ({!Push_watcher}) when
-    [MESH_PUSH] is not ["0"].
+    [MESH_PUSH] is not ["0"]. [native_dictation] (default [false]): start the
+    Node worker and bind the six dictation routes to it in a frontend running
+    without a Python worker.
 
     [native_signin] (default [false]): also answer [GET]/[POST /login],
     [POST /api/logout] and [POST /api/logout-all] ({!Signin_routes}); its
     logout-all closes the front's terminal sockets and forgets the
-    configuration owner's elevations. [mesh-web]'s composition passes [true]
-    ({!Front_composition.run}).
+    configuration owner's elevations. It also confirms the new principal
+    with the worker when [native_dictation] is enabled. [mesh-web]'s
+    composition passes [true] for [native_signin] ({!Front_composition.run}).
 
     [native_store_owner]: applied to the configuration first, right after
     the environment is read and before any address is bound, any banner is

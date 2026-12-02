@@ -185,6 +185,15 @@
  (optional)
  (libraries mesh_web_front))
 
+; Test server: mesh-web with the six dictation routes served by its Node
+; worker and no Python process (native probe MESH_FRONT_DICTATION_WEB).
+
+(executable
+ (name front_dictation_web)
+ (modules front_dictation_web)
+ (optional)
+ (libraries mesh_web_front))
+
 ; GET /api/config's release identity, on the layouts server.py was run on.
 
 (test

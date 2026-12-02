@@ -122,6 +122,9 @@ type generation_mark
 val generation_mark : t -> generation_mark
 (** One [stat], and a read when the file changed. *)
 
+val current_generation : t -> Mesh_generation.t option
+(** The same cached generation used by admission, for dictation's principal. *)
+
 val same_generation : generation_mark -> generation_mark -> bool
 (** The same generation, or both unreadable: a change is a generation that
     moved, or a file that became readable or unreadable. *)

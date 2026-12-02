@@ -169,63 +169,6 @@ val diff_selector_key : t -> string
 (** This process's key for the portfolio diff selectors (32 bytes): a selector
     minted by [server.py] is never accepted here, nor the reverse. *)
 
-(** {1 Planned owners} *)
-
-(** The owner of the dictation worker, for the step where [server.py] is gone
-    (the six [/api/transcribe*] routes stay forwarded until then: two
-    processes never share one worker). Declared here so that the dictation
-    cutover writes its handlers against this interface; not implemented yet,
-    and nothing instantiates it.
-
-    It holds what [start_dictation] keeps in [app]: the Node worker, spawned
-    and supervised under the hub's switch when [MESH_WHISPER_URL] is set
-    (environment: [PATH] and [MESH_WHISPER_*] only), its private socket
-    directory, the bridge secret (32 random bytes, hex), the principal (the
-    HMAC of the cookie generation) and whether the worker confirmed it, the
-    disabled reason, and the 32 transfer slots. *)
-module type DICTATION = sig
-  type t
-
-  type disabled =
-    | Not_configured  (** [MESH_WHISPER_URL] unset *)
-    | Worker_failed of string  (** the worker did not start, or exited *)
-
-  type slot
-  (** One of the 32 transfer places; only {!with_slot} builds one, so a
-      transfer cannot reach the worker without holding a place. *)
-
-  val start :
-    sw:Eio.Switch.t -> getenv:(string -> string option) -> effects -> t
-  (** Spawn the worker when configured and watch it: its exit disables
-      dictation ([_watch_dictation]). *)
-
-  val state : t -> (unit, disabled) result
-
-  val sync_principal : t -> generation:string -> (unit, disabled) result
-  (** [_sync_dictation_principal]: send the principal of this cookie
-      generation to the worker, serialised, before a transfer and after
-      [logout-all]. *)
-
-  val with_slot : t -> (slot -> 'a) -> ('a, [ `Busy ]) result
-  (** A transfer place, or [`Busy] when the 32 are taken. *)
-
-  val relay :
-    slot ->
-    meth:string ->
-    path:string ->
-    headers:(string * string) list ->
-    body:Eio.Flow.source_ty Eio.Resource.t ->
-    (int * (string * string) list * string, disabled) result
-  (** One request to the worker. {b Deliberate deviation} from [api_dictation]:
-      when the worker answers before it has read the whole body, the relay
-      still reads (or drains) the request body while it answers, where Python
-      can lose the answer to an [EPIPE] (issue #331). *)
-
-  val shutdown : t -> unit
-  (** [_close_dictation]: close the client, stop the worker, remove its
-      directory. *)
-end
-
 (** {1 Requests} *)
 
 (** What a hook event did ([api_event] after its foreign check). *)

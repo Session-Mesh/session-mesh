@@ -85,29 +85,6 @@ module type PRODUCER = sig
   val extras : unit -> extras
 end
 
-module type DICTATION = sig
-  type t
-  type disabled = Not_configured | Worker_failed of string
-  type slot
-
-  val start :
-    sw:Eio.Switch.t -> getenv:(string -> string option) -> effects -> t
-
-  val state : t -> (unit, disabled) result
-  val sync_principal : t -> generation:string -> (unit, disabled) result
-  val with_slot : t -> (slot -> 'a) -> ('a, [ `Busy ]) result
-
-  val relay :
-    slot ->
-    meth:string ->
-    path:string ->
-    headers:(string * string) list ->
-    body:Eio.Flow.source_ty Eio.Resource.t ->
-    (int * (string * string) list * string, disabled) result
-
-  val shutdown : t -> unit
-end
-
 type recorded =
   | Duplicate
   | Stale

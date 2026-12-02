@@ -204,7 +204,10 @@ let start ~sw ~mgr ~net ~clock ~install_dir ~inventory ~getenv ~environ
                          || String.starts_with ~prefix:"MESH_WHISPER_" entry)
                    |> Array.of_list |> Eio.Process.Env.of_array
                  in
-                 let key = random_bytes 32 in
+                 let key =
+                   try random_bytes 32
+                   with Failure _ -> raise (Launch_failed Worker_failed)
+                 in
                  if String.length key <> 32 then raise (Launch_failed Worker_failed);
                  let initial =
                    match generation () with

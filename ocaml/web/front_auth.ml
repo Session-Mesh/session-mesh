@@ -47,6 +47,8 @@ type generation_mark = Mesh_generation.t option
 let generation_mark t =
   Result.to_option (Legacy_owner.Generation_cache.current t.generation)
 
+let current_generation = generation_mark
+
 let same_generation (a : generation_mark) b = a = b
 
 module Owner_admission = struct
