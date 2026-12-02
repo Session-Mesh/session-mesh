@@ -9,4 +9,4 @@
 (test
  (name test_view)
  (modules test_view)
- (libraries mesh_view alcotest yojson digestif unix))
+ (libraries mesh_view mesh_platform alcotest yojson digestif unix))
