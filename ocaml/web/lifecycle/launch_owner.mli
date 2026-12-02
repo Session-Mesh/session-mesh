@@ -79,3 +79,19 @@ val stored_of_options : Front_config.options -> string -> string list G7b_error.
 
 val uuid4 : unit -> string
 (** [str(uuid.uuid4())]. *)
+
+(** {1 For the adopt owner} *)
+
+(** What [resume_target] asks of the launch path, with no account context
+    (server.py calls these helpers without one): [LAUNCH_SETTINGS.allows_cwd],
+    [_is_home_directory], [_opencode_command(command, cwd)], [_pi_runtime()],
+    [_prepare_vibe]. *)
+type adopt_effects = {
+  allows_cwd : string -> bool;
+  is_home_directory : string -> bool;
+  opencode_command : string -> cwd:string -> (string * string option) G7b_error.r;
+  pi_runtime : unit -> json G7b_error.r;
+  prepare_vibe : string -> cwd:string -> G7b_launch.vibe G7b_error.r;
+}
+
+val adopt_effects : t -> adopt_effects
