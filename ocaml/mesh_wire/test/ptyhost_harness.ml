@@ -108,13 +108,25 @@ let still_same (row : Platform.process) =
 
 let owned_sessions host_pid =
   let rows = snapshot () in
+  let has_surviving_member sid =
+    List.exists
+      (fun (row : Platform.process) -> row.sid = sid && row.state <> 'Z')
+      rows
+  in
   let leaders =
     List.filter_map
       (fun (row : Platform.process) ->
         if
-          row.ppid = host_pid && row.sid = row.pid
+          row.ppid = host_pid
+          && (row.sid = row.pid
+             (* Darwin's getsid can fail for a zombie. Its unreaped PID
+                 cannot be reused, so a surviving session member proves it
+                 was a session leader. *)
+             || Platform.platform = Platform.Macos
+                && row.sid = 0 && row.state = 'Z'
+                && has_surviving_member row.pid)
           && Option.is_some (still_same row)
-        then Some row.sid
+        then Some row.pid
         else None)
       rows
   in
@@ -211,15 +223,12 @@ let run () =
   let socket = Filename.concat runtime "session-mesh/ptyhost.sock" in
   let host = start_host executable ~home ~runtime ~log in
   let stop_owned_processes () =
-    let children =
-      Fun.protect
-        ~finally:(fun () -> stop_host host)
-        (fun () ->
-          (* While an exited child is unreaped, its PID cannot be reused.
-             Once [exited] has reaped it, do not inspect that PID again. *)
-          if Fixture.exited host = None then owned_sessions host.pid else [])
-    in
-    stop_sessions children
+    let children = ref [] in
+    Fun.protect ~finally:(fun () -> stop_sessions !children) @@ fun () ->
+    Fun.protect ~finally:(fun () -> stop_host host) @@ fun () ->
+    (* While an exited child is unreaped, its PID cannot be reused.
+       Once [exited] has reaped it, do not inspect that PID again. *)
+    if Fixture.exited host = None then children := owned_sessions host.pid
   in
   Fun.protect ~finally:stop_owned_processes @@ fun () ->
   ignore
