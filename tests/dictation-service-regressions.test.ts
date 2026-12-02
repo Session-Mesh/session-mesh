@@ -260,8 +260,10 @@ http.createServer=function(options,listener){return create.call(this,options,(re
     const headers={...f.auth,...identityHeaders(),'X-Mesh-Session':'nonexistent'};
     const ordinary=await f.transcribe(headers,'audio');
     assert.equal(ordinary.status,409);assert.equal(ordinary.body.error.code,'stale_session');
-    assert.deepEqual(JSON.parse(fs.readFileSync(trace,'utf8')),
-      {method:'POST',encoded:false,admission:false,preflight:true});
+    // A repeated request (transient 503 'unavailable') leaves one record per attempt.
+    const records=fs.readFileSync(trace,'utf8').split('\n').filter(Boolean).map(line=>JSON.parse(line));
+    assert.ok(records.length>=1,'the worker saw the ordinary request');
+    for(const record of records)assert.deepEqual(record,{method:'POST',encoded:false,admission:false,preflight:true});
     fs.writeFileSync(trace,'');
     const attacks=[
       '%2e%2e%2f%2e%2e%2fapi%2ftranscribe%23',
