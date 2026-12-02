@@ -314,6 +314,50 @@ let test_malformed_lines_are_skipped () =
       Alcotest.check jstr "still indexed" (`Int 1)
         (field "n_user" (List.hd (items idx))))
 
+let test_file_parse_failure_preserves_the_previous_entry () =
+  with_home (fun h ->
+      let path = put_claude ~text:(String.make 256 'a') h in
+      ignore (put_claude ~id:sid2 h);
+      let environment = env h in
+      let fail_parse = ref false and failures = ref 0 and logs = ref [] in
+      let rand () =
+        if !fail_parse then (
+          incr failures;
+          raise Exit);
+        environment.rand ()
+      in
+      let idx =
+        I.create
+          { environment with rand; log = (fun entry -> logs := entry :: !logs) }
+      in
+      ignore (I.refresh idx);
+      let before = items idx in
+      let rewrite text mtime =
+        write path (lines (claude_lines ~text h.dir));
+        set_mtime path mtime
+      in
+      (* A shorter transcript makes the parser allocate a fresh epoch. *)
+      fail_parse := true;
+      rewrite "bad first" 1_790_000_100.;
+      ignore (I.refresh idx);
+      ignore (I.refresh idx);
+      Alcotest.(check int) "failed stamp tried once" 1 !failures;
+      Alcotest.(check int) "one skipped file" 1 (I.skipped_count idx);
+      Alcotest.(check (list string)) "one log with path only"
+        [ "history: claude file skipped: " ^ path ] !logs;
+      Alcotest.(check (list jstr)) "both original entries are kept" before
+        (items idx);
+      rewrite "still bad" 1_790_000_200.;
+      ignore (I.refresh idx);
+      Alcotest.(check int) "changed stamp is retried" 2 !failures;
+      fail_parse := false;
+      rewrite "fine now" 1_790_000_300.;
+      ignore (I.refresh idx);
+      let entry = Option.get (I.detail idx Agent.Claude sid) in
+      Alcotest.check jstr "recovered entry" (`String "fine now")
+        (field "last_user" entry);
+      Alcotest.(check int) "skip cleared" 0 (I.skipped_count idx))
+
 let test_cache_is_private_and_reloaded () =
   with_home (fun h ->
       ignore (put_claude h);
@@ -833,6 +877,45 @@ let test_opencode_store_gone_or_locked () =
 let oc_session ?(updated = Int 2) () =
   [ Text "ses_abcdefgh1234"; Text "/w"; Text "t"; Text "1"; Int 1; updated ]
 
+let test_opencode_read_failure_preserves_the_previous_entry () =
+  let fail_read = ref false and reads = ref 0 in
+  let module Store = struct
+    include Fake
+
+    let messages con ~kind ~sid ~after ~upto =
+      incr reads;
+      if !fail_read then raise Exit;
+      Fake.messages con ~kind ~sid ~after ~upto
+  end in
+  let oc = I.opencode_of_store (module Store) in
+  with_home (fun h ->
+      Fake.db.present <- true;
+      Fake.db.locked <- false;
+      let update n = Fake.db.sessions <- [ oc_session ~updated:(Int n) () ] in
+      update 1000;
+      Fake.db.msgs <- [ fst (oc_message 1 "" "user") ];
+      let idx = I.create ~opencode:oc (env h) in
+      ignore (I.refresh idx);
+      let before = items idx and initial_reads = !reads in
+      Alcotest.(check int) "one initial conversation" 1 (List.length before);
+      fail_read := true;
+      update 2000;
+      ignore (I.refresh idx);
+      ignore (I.refresh idx);
+      Alcotest.(check int) "failed stamp tried once" (initial_reads + 1) !reads;
+      Alcotest.(check int) "one skipped conversation" 1 (I.skipped_count idx);
+      Alcotest.(check (list jstr)) "original conversation is kept" before
+        (items idx);
+      fail_read := false;
+      update 3000;
+      Fake.db.msgs <- Fake.db.msgs @ [ fst (oc_message 2 "" "user") ];
+      ignore (I.refresh idx);
+      Alcotest.(check int) "changed stamp is retried" (initial_reads + 2) !reads;
+      let entry = Option.get (I.detail idx Agent.Opencode "ses_abcdefgh1234") in
+      Alcotest.check jstr "new message is visible" (`Int 2)
+        (field "n_user" entry);
+      Alcotest.(check int) "skip cleared" 0 (I.skipped_count idx))
+
 let test_opencode_store_is_closed_when_a_callback_raises () =
   let module Oc = Mesh_history_opencode.Make (Fake) in
   Fake.db.present <- true;
@@ -1086,6 +1169,8 @@ let () =
             test_refresh_indexes_and_reads_only_appended_lines;
           Alcotest.test_case "malformed lines" `Quick
             test_malformed_lines_are_skipped;
+          Alcotest.test_case "failed parse keeps previous entry" `Quick
+            test_file_parse_failure_preserves_the_previous_entry;
           Alcotest.test_case "cache" `Quick test_cache_is_private_and_reloaded;
           Alcotest.test_case "cache parents" `Quick
             test_cache_parents_are_created;
@@ -1128,6 +1213,8 @@ let () =
             test_opencode_settles_the_newest_message_only_when_idle;
           Alcotest.test_case "store gone or locked" `Quick
             test_opencode_store_gone_or_locked;
+          Alcotest.test_case "failed read keeps previous conversation" `Quick
+            test_opencode_read_failure_preserves_the_previous_entry;
           Alcotest.test_case "store closed when a callback raises" `Quick
             test_opencode_store_is_closed_when_a_callback_raises;
           Alcotest.test_case "search: cancellation before open" `Quick
