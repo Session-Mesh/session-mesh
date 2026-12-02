@@ -12,17 +12,17 @@
     [POST /api/session-actions/{request_id}/claim] (owner) and
     [GET /api/session-actions/operator/switch/{request_id}] (the owner's
     browser): every branch of both runs on a real effect, the request store.
-    With the listing's owners ({!on_listing}) also, each for an agent
-    session's token: [GET /api/session-actions/@self/accounts]
+    With the listing's owners and a launch owner ({!with_launch}) also: for
+    an agent session's token, [GET /api/session-actions/@self/accounts]
     ({!Session_self_accounts} on the server's alias cache) and [GET] and
-    [POST /api/session-actions/@self/request] (the agent's own requests and
-    its control view, on {!Session_action_effects}).
+    [POST /api/session-actions/@self/request]; for the owner, the decision
+    (an approval runs a create, a restart or a settings change; an account
+    switch fails before anything is stopped) and the fence recovery (a fence
+    with an OpenCode checkpoint fails: its repair is not wired), on
+    {!Session_action_effects}.
 
-    Written but not bound, each waiting for effects that have no native
-    implementation ({!Front_session_actions.PENDING}): the decision (an
-    approval runs the action: the launch, the listing and the relaunch), the
-    fence recovery (the OpenCode checkpoint repair) and the operator's switch
-    (the profile helper, then an approved switch runs).
+    Written but not bound: the operator's switch (the profile helper, then
+    the approved switch runs), waiting for the switch's execution.
 
     {b pre} the proof of the route's class: a handler is reachable only
     through {!Route_handler.binding}.
@@ -40,7 +40,7 @@ val request_id : prefix:string -> suffix:string -> Http.Request.t -> string opti
 val claim : Front_session_actions.t -> Front_session_actions.owner Route_handler.handler
 val operator_switch_status : trust_proxy:bool -> Front_session_actions.t -> Front_session_actions.browser Route_handler.handler
 
-(** {1 Not bound} *)
+(** {1 Handlers} *)
 
 val request : Front_session_actions.t -> Front_session_actions.agent Route_handler.handler
 val decision : Front_session_actions.t -> Front_session_actions.owner Route_handler.handler
@@ -62,12 +62,24 @@ val extra_native : Front_main.extra_native
     the pending effects {!Front_session_actions.Unwired}, and no approved
     request scheduled ({!Front_session_actions.start} is not called). *)
 
-val on_listing : Front_main.on_listing
+val with_launch :
+  Front_main.owners ->
+  sw:Eio.Switch.t ->
+  env:Eio_unix.Stdenv.base ->
+  config:Front_env.t ->
+  launch:Launch_owner.t ->
+  Route_handler.native list
 (** {!extra_native}'s routes, [GET /api/session-actions/@self/accounts] on
-    the listing owners' alias cache ([owners.view_accounts]), and [GET] and
-    [POST /api/session-actions/@self/request] on {!Session_action_effects}
-    (the listing's describer and alias cache, and the launch owner's settings,
-    options and accounts program: a launch owner of its own, whose launch is
-    never called here). Approved requests are not scheduled
-    ({!Front_session_actions.start} is not called). Use it instead of
-    {!extra_native}, never both: each opens the request store. *)
+    the listing owners' alias cache ([owners.view_accounts]), [GET] and
+    [POST /api/session-actions/@self/request], the owner's decision
+    ([POST /api/session-actions/{request_id}/decision]) and the fence
+    recovery ([POST /api/session-actions/{request_id}/recover-fence]) on
+    {!Session_action_effects}: the listing's describer and alias cache, and
+    [launch], the launch owner of [POST /api/new] and [POST /api/restore]
+    ({!Lifecycle_routes.restore_routes}), whose [new_session] an approved
+    create, restart or settings change calls. An approval schedules the
+    execution in the server's switch; the approved requests the store holds
+    at start are not scheduled ({!Front_session_actions.start} is not
+    called: whether they run at start is the cutover's single-owner
+    decision). Use it instead of {!extra_native}, never both: each opens the
+    request store. *)

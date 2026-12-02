@@ -13,6 +13,7 @@ type t = {
   run : env:(string * string) list -> executable:string -> args:string list -> stdin:string option -> timeout:float ->
         Helper_process.outcome;
   deps : Launch_owner.deps;
+  launch : Launch_owner.t;
   view : View_accounts.t;
   describe : prune:bool -> json list -> json list;
   platform : string option;
@@ -20,12 +21,13 @@ type t = {
   settings_slots : Eio.Semaphore.t;
 }
 
-let create ~mgr ~clock ~deps ~view ~describe ~platform ~conf_dir =
+let create ~mgr ~clock ~launch ~view ~describe ~platform ~conf_dir =
   {
+    launch;
     run =
       (fun ~env ~executable ~args ~stdin ~timeout ->
         Helper_process.run ~mgr ~clock ~env ~executable ~args ~stdin ~timeout Helper_process.Whole);
-    deps;
+    deps = Launch_owner.deps launch;
     view;
     describe;
     platform;
@@ -223,6 +225,22 @@ let changed = conflict "Account profile context changed; nothing was stopped"
 
 let string_list j = List.map str (G7b_py.list_items j)
 
+let default_unavailable = conflict "Default account context is unavailable; nothing was stopped"
+
+(* accountswitch.process_default_context of the observed foreground agent, read in [proc_root] *)
+let observe_default ~proc_root ~kind observed =
+  match observed with
+  | None -> Ok None
+  | Some observed -> (
+      try
+        if field "type" observed <> `String kind || field "foreground" observed <> `Bool true then raise Unbound;
+        (* the macOS observation (_darwin_switch_observation) is not ported *)
+        if sys_platform = "darwin" then raise Unbound;
+        match Ctx.process_default_context ~proc_root ~kind ~pid:(pid_of observed) with
+        | Ok (c, b) -> Ok (Some (c, b))
+        | Error _ -> raise Unbound
+      with Unbound -> Error default_unavailable)
+
 (* [_switch_profile_context(account, agent, expected_revision, observed_agent, source)] *)
 let profile_switch_context t ~account ~kind ~(revision : json) ?observed ?(source : json option) () =
   ignore source;
@@ -287,20 +305,8 @@ let profile_switch_context t ~account ~kind ~(revision : json) ?observed ?(sourc
                     Ok (merge context (binding_fields binding))
               with Unbound -> Error (conflict "Pi account context unavailable; nothing was stopped")))
   | _ -> (
-      let unavailable = conflict "Default account context is unavailable; nothing was stopped" in
-      let observe () =
-        match observed with
-        | None -> Ok None
-        | Some observed -> (
-            if field "type" observed <> `String kind || field "foreground" observed <> `Bool true then raise Unbound;
-            (* the macOS observation (_darwin_switch_observation) is not ported *)
-            if sys_platform = "darwin" then raise Unbound;
-            match Ctx.process_default_context ~proc_root:"/proc" ~kind ~pid:(pid_of observed) with
-            | Ok (c, b) -> Ok (Some (c, b))
-            | Error _ -> raise Unbound)
-      in
-      match observe () with
-      | exception Unbound -> Error unavailable
+      let unavailable = default_unavailable in
+      match observe_default ~proc_root:"/proc" ~kind observed with
       | Error e -> Error e
       | Ok selected -> (
           if account <> "default" then
@@ -445,6 +451,71 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
 
     let switch_profile_context ~account ~kind ~revision ?observed ?source () =
       profile_switch_context t ~account ~kind ~revision ?observed ?source ()
+
+    (* the execution of an approved create, restart or settings change *)
+    let stored_options = Launch_owner.stored_options d
+
+    let agent_type preset =
+      match Launch_agent.Preset.of_string preset with
+      | Some p -> Ok (Launch_agent.Agent.to_string (Launch_agent.Agent.of_preset p))
+      | None -> Error (Crash ("KeyError: " ^ preset))
+
+    (* effective_launch(preset, approved_options, ()) *)
+    let effective_launch preset options =
+      match Launch_agent.Preset.of_string preset with
+      | None -> Error (Crash ("KeyError: " ^ preset))
+      | Some p -> (
+          match Launch_plan.refusal p options with
+          | Some refused ->
+              Error
+                (bad_request
+                   (Printf.sprintf
+                      "Launch refused: %s is not allowed in the launch options (it removes the agent's approvals or \
+                       its sandbox, or it picks its conversation)"
+                      refused))
+          | None -> (
+              match List.assoc_opt p (presets ()) with
+              | Some argv -> Ok (argv @ options)
+              | None -> Error (Crash ("KeyError: " ^ preset))))
+
+    let new_uuid = Launch_owner.uuid4
+    let new_session start = Launch_owner.new_session t.launch start
+
+    let relaunch =
+      Session_relaunch.create ~launch:t.launch ~view:t.view ~describe:t.describe ~conf_dir:t.conf_dir
+        ~switch_context:(fun ~account ~kind ~revision ?observed ?source () ->
+          switch_profile_context ~account ~kind ~revision ?observed ?source ())
+
+    let restart_profile_context ~source ~account ~known_agent =
+      Session_relaunch.restart_profile_context relaunch ~source ~account ~known_agent ~switch:false
+
+    let conversation_found_in_root ~root ~kind ~sid =
+      let root = match root with `String r -> Some r | _ -> None in
+      Ok (Eio_unix.run_in_systhread ~label:"conversation" (fun () ->
+              Restore_launch.conversation_found_in_root ~root ~kind ~sid:(str sid)))
+
+    let resume_argv agent context =
+      Restore_launch.resume_argv ~install:d.lh.Lh_types.install ~fs:(Launch_fs.real ~env:d.getenv)
+        ~environ:d.process_env ~home:(Mesh_pycompat.expanduser ~environ:d.getenv "~") agent context
+
+    (* an account switch is not executed here: refused before anything is stopped *)
+    let replace_session ?phase ?switch ?settings_guard ?settings_binding ~old_name ~old_created ~base ~cwd ~command
+        ~agent ~known_agent ~account ~source () =
+      match switch with
+      | Some _ -> Error (Crash "not wired natively: account switch execution")
+      | None ->
+          Session_relaunch.replace_session relaunch (module H) ?phase ?settings_guard ?settings_binding ~old_name
+            ~old_created ~base ~cwd ~command ~agent ~known_agent ~account ~source ()
+
+    (* respawn.forget_live(name, created) *)
+    let forget_live name created =
+      match
+        Eio_unix.run_in_systhread ~label:"respawn" (fun () ->
+            Lifecycle_stores.Respawn.forget_live (Lifecycle_stores.conf_dir t.conf_dir) name (Some created))
+      with
+      | () -> Ok ()
+      | exception (Eio.Cancel.Cancelled _ as e) -> raise e
+      | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (Os_error (Printexc.to_string e))
 
     let native_switch_has_conversation ~kind ~sid context = has_conversation t ~kind ~sid context
     let conversation_found ~kind ~sid ~account = found_conversation t ~kind ~sid ~account

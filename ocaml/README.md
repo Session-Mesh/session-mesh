@@ -748,7 +748,7 @@ are `launch_effects/restore_launch.ml`'s; the board is read and carried through 
 (`board.revisions`, `board.transfer`); the agent mail through the process's mailbox
 (`Maintenance.transfer_incarnation`); the organisation through `organize.view` and `organize.apply` under the
 organisation lock already held. Only the test server with every native group binds it
-(`Lifecycle_routes.on_listing_restore`), compared with `server.py` by `tests/web-front-restore.test.ts`: sessions
+(`Lifecycle_routes.restore_routes`, on the launch owner it shares with the session actions), compared with `server.py` by `tests/web-front-restore.test.ts`: sessions
 started with fake agent programs and arranged, the PTY host killed and started again, then the page and the exact
 restores, the snapshot, boards and organisation they leave and the relaunched agent's session token. The History
 resume's `HIST_RESUMING` is not owned here: `resuming_conversations` is `[]` until that owner is bound beside it.
@@ -759,7 +759,7 @@ The other routes of the group stay forwarded:
 |---|---|
 | `POST /api/adopt` | Blocked: `sessions()` (the listing producer) and an owner of the restart-when-idle state (`G7b_adopt.state` is the library; `PENDING`, `idle_watcher`). |
 | `POST /api/restore/rebind` | Not attempted (size): `G5_aliases.profile_launch_context` with the `mesh-platform accounts` runner, the identity-registry read, the transcript search. |
-| `/api/session-actions/*` (8) | See "Session-action routes on the front": five bound, three waiting for the launch and relaunch effects or the profile helper. |
+| `/api/session-actions/*` (8) | See "Session-action routes on the front": seven bound, the operator's switch waiting for the switch's execution and the profile helper. |
 
 Tests: `dune runtest front_lifecycle` (the file effects), the differential test above. Python removed at: final
 cutover.
@@ -785,19 +785,27 @@ each closed. `web/lifecycle/session_action_routes.ml` writes the HTTP side.
 
 The test server `front_lifecycle_web.exe` binds the two routes whose every branch runs on a real effect, and
 `tests/web-front-session-actions-differential.test.ts` compares it with `server.py` (the front opens the database
-`server.py` wrote). On `Unwired`, approved requests are not scheduled at start. With the listing's owners
-(`Session_action_routes.on_listing`, in `front_all_web.exe`), `web/lifecycle/session_self_accounts.ml` also answers
-`GET /api/session-actions/@self/accounts` on the server's alias cache (`View_accounts`, `_ACCOUNTS`), compared with
-`server.py` by `tests/web-front-session-accounts.test.ts` (legacy aliases, native profiles, a refused and an absent
-`accounts.json`). The other routes are written and stay forwarded:
+`server.py` wrote). On `Unwired`, approved requests are not scheduled at start. With the listing's owners and
+the launch owner of `POST /api/new` and `POST /api/restore` (`Session_action_routes.with_launch`, in
+`front_all_web.exe`, which builds one launch owner for the three), `web/lifecycle/session_self_accounts.ml` also
+answers `GET /api/session-actions/@self/accounts` on the server's alias cache (`View_accounts`, `_ACCOUNTS`), compared
+with `server.py` by `tests/web-front-session-accounts.test.ts` (legacy aliases, native profiles, a refused and an
+absent `accounts.json`), and the agent's requests, the owner's decision and the fence recovery run on
+`web/lifecycle/session_action_effects.ml`. An approved create, restart or settings change is executed there:
+`new_session` on the launch owner, or `replace_session` (`web/lifecycle/session_relaunch.ml`, `G7b_relaunch.Make`):
+the checks before the stop, `_prepared_launch` on the launch owner's effects, the arrangement carried
+(`organize.carry`), and the identity registry's holder carried across the stop
+(`Listing_files.hold_across_stop`: written durably, kept by every listing record until the start is settled).
+Approved requests found in the store at start are not scheduled (`Front_session_actions.start` is not called): the
+single owner of the request store and of that start is the cutover's decision. The operator's switch stays forwarded:
 
 | Route | Native | Why it stays forwarded |
 |---|---|---|
 | `POST /api/session-actions/{request_id}/claim` | test server | Bound: every branch runs on the request store. |
 | `GET /api/session-actions/operator/switch/{request_id}` | test server | Bound: every branch runs on the request store. |
 | `GET`, `POST /api/session-actions/@self/request` | test server (`front_all_web.exe`) | Bound where the listing owners exist: `web/lifecycle/session_action_effects.ml` (the listing, the settings program, the aliases, the switch profile contexts), compared with `server.py` by `tests/web-front-session-request.test.ts`. A native OpenCode switch request fails closed (500): `discover.opencode_session_exists` is not ported. |
-| `POST /api/session-actions/{request_id}/decision` | no | An approval runs the action: the launch effects of `POST /api/new` (create) or the listing and the relaunch with `G7b_relaunch`'s holder carry (restart, settings, switch). Refusals and rejections need only the store. |
-| `POST /api/session-actions/{request_id}/recover-fence` | no | The OpenCode checkpoint repair (`_recover_opencode_checkpoint`: the switch profile context, the process environment, the OpenCode route). Release without a checkpoint and the abandon path need only native effects. |
+| `POST /api/session-actions/{request_id}/decision` | test server (`front_all_web.exe`) | Bound with the launch owner: an approval runs a create, a restart in the agent's terminal or by a new session, or a settings change, compared with `server.py` by `tests/web-front-session-exec.test.ts` (the launches, the conversation resumed, never two agents on it, and a server killed during a stop: `execution_unknown`, nothing started again). An approved account switch fails (`Action failed`) before anything is stopped: its execution (the legacy marker, the native fence, the OpenCode carry) is not wired. |
+| `POST /api/session-actions/{request_id}/recover-fence` | test server (`front_all_web.exe`) | Bound with the decision: the evidence checks and the fence release are native; a fence with an OpenCode checkpoint is refused (409, the fence kept): `_recover_opencode_checkpoint` is not wired. |
 | `POST /api/session-actions/operator/switch` | no | The listing (twice), the switch profile context, the profile helper, then an approved switch runs. |
 | `GET /api/session-actions/@self/accounts` | test server (`front_all_web.exe`) | Bound where the listing owners exist: it reads their alias cache. |
 

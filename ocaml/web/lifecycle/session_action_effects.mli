@@ -5,11 +5,11 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(** The effects of an agent's session-action request
-    ([GET] and [POST /api/session-actions/@self/request]) on the front: the
-    part of {!Front_session_actions.PENDING} these two routes reach, over
-    {!Front_session_actions.Unwired} for the rest (the execution of an
-    approved action, which stays forwarded).
+(** The effects of the session-action requests on the front: an agent's
+    request ([GET] and [POST /api/session-actions/@self/request]) and the
+    execution of an approved create, restart or settings change
+    ([_execute_session_action]), over {!Front_session_actions.Unwired} for
+    the rest (the account switch's execution, the operator's switch).
 
     Real here, each as server.py does it:
     - the listing ([_describe_with_hooks]: the listing producer's describer)
@@ -25,7 +25,18 @@
     - the switch request: [_switch_profile_context] (the named profile's
       context, the default account's, and the foreground process they are
       bound to, read in [/proc]), [_native_switch_has_conversation],
-      [_conversation_found].
+      [_conversation_found];
+    - the execution: [stored_options], [launchplan.agent_type],
+      [effective_launch], [uuid.uuid4], [new_session] (the launch owner),
+      [_restart_profile_context], [_conversation_found_in_root],
+      [_resume_argv], [replace_session] ({!Session_relaunch}) and
+      [respawn.forget_live].
+
+    {b Not executed}: an approved account switch. [replace_session] with a
+    switch answers a 500 ["not wired natively: ..."], and the effects a
+    switch needs before it (the legacy marker, the helper snapshot) are
+    {!Front_session_actions.Unwired}: the request fails before anything is
+    stopped.
 
     {b Deviations} (each fails closed):
     - [discover.opencode_session_exists] is not ported: a native OpenCode
@@ -41,14 +52,15 @@ type t
 val create :
   mgr:_ Eio_unix.Process.mgr ->
   clock:_ Eio.Time.clock ->
-  deps:Launch_owner.deps ->
+  launch:Launch_owner.t ->
   view:View_accounts.t ->
   describe:(prune:bool -> json list -> json list) ->
   platform:string option ->
   conf_dir:string ->
   t
-(** [deps]: the launch owner's (settings, options, catalogue, the accounts
-    program, the process environment). [platform]: [mesh-platform] as
+(** [launch]: the launch owner (its settings, options, catalogue, accounts
+    program and process environment, and the [new_session] an execution
+    calls: the same owner as [POST /api/new] and [POST /api/restore]). [platform]: [mesh-platform] as
     [work_command] finds it. *)
 
 val pending : t -> (module G7b_host.HOST) -> (module Front_session_actions.PENDING)
@@ -63,3 +75,14 @@ val relaunches_bound_in_place : json -> bool
 
 val overlay_matches : overlay:string -> conf_dir:string -> profile:string -> bool
 (** [pimcp.profile_overlay_matches]. *)
+
+val observe_default :
+  proc_root:string ->
+  kind:string ->
+  json option ->
+  (Account_context.context * Account_context.binding) option G7b_error.r
+(** The default account's context of the observed foreground agent
+    ([accountswitch.process_default_context], read under [proc_root]): 409
+    ["Default account context is unavailable; nothing was stopped"] for
+    another agent, a background one, macOS, or a process whose [/proc]
+    entries cannot be read. *)

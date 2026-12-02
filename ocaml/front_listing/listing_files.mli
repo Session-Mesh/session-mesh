@@ -114,3 +114,23 @@ val claim_launch :
 val forget_identity : t -> session:json -> (unit, string) result
 (** [respawn.forget_identity(session)]: the incarnation's entries dropped; a
     failed write is logged as Python's ([update_identities] not required). *)
+
+(** {1 The conversation holder across an agent's stop} *)
+
+type hold
+(** A carry {!record} keeps while {!Respawn_snapshot.Holder_carry.retained}. *)
+
+val hold_across_stop : t -> stopped:json -> created:float -> (hold option, string) result
+(** [Respawn_snapshot.Holder_carry.carry] of the incarnation [stopped]
+    ([{name, created, nonce}]) to [created], under the identity lock and
+    written durably (as {!claim_launch}); [Ok None]: no entry to carry.
+    [Error] for a full registry (nothing evicted) or a write not made: the
+    caller starts nothing. *)
+
+val release_hold : t -> hold -> unit
+(** The start known not to have happened: the entry added removed (a failed
+    write is logged) and the carry no longer kept. *)
+
+val keep_hold : t -> hold -> unit
+(** The start acknowledged or uncertain: the entry stays and the carry is
+    settled. *)
