@@ -19,10 +19,19 @@ type t = {
   describe : prune:bool -> json list -> json list;
   conf : Lifecycle_stores.conf_dir;
   switch_context : switch_context;
+  accounts_program : string list -> json -> json G7b_error.r;
 }
 
-let create ~launch ~view ~describe ~conf_dir ~switch_context =
-  { deps = Launch_owner.deps launch; launch; view; describe; conf = Lifecycle_stores.conf_dir conf_dir; switch_context }
+let create ~launch ~view ~describe ~conf_dir ~switch_context ~accounts_program =
+  {
+    deps = Launch_owner.deps launch;
+    launch;
+    view;
+    describe;
+    conf = Lifecycle_stores.conf_dir conf_dir;
+    switch_context;
+    accounts_program;
+  }
 
 let field k j = G7b_py.get_or_null j k
 let str = function `String s -> s | other -> G7b_py.to_str other
@@ -121,6 +130,9 @@ let save_fence t ~request_id fence =
   | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
       Error (conflict "Switch recovery evidence already exists; inspect the session")
 
+(* the verified OpenCode target's checkpoint, beside the fence *)
+let checkpoint_path t ~request_id = Filename.remove_extension (fence_path t ~request_id) ^ ".checkpoint"
+
 (* [_forget_native_fence]: the checkpoint, then the fence *)
 let forget_fence t ~request_id =
   let path = fence_path t ~request_id in
@@ -144,7 +156,6 @@ let proc_start pid =
       match (ticks, btime) with Some t, Some b -> `Float (float_of_int b +. (float_of_int t /. 100.)) | _ -> `Int 0)
   | _ -> `Int 0
 
-let not_wired what = Error (Crash ("not wired natively: " ^ what))
 
 module Env (D : sig
   val t : t
@@ -295,16 +306,45 @@ end) : G7b_relaunch.ENV with type context = json = struct
       (`Assoc ([ ("type", `String kind); ("session_id", session_id) ] @ argv))
       context
 
-  (* the OpenCode switch (its own effects, not wired here: the switch refuses an OpenCode session before its stop) *)
-  let process_environment _ = Error (`Failed (Crash "not wired natively: accountswitch.process_environment"))
-  let read_opencode_route _ _ = Error (`Failed (Crash "not wired natively: accountswitch.read_opencode_route"))
-  let accounts_program _ _ = not_wired "_accounts_program"
+  (* the OpenCode switch (Session_opencode_effects) *)
+  let route_socket = "MESH_OPENCODE_ROUTE_SOCKET"
+
+  let process_environment pid =
+    match blocking "relaunch" (fun () -> Session_opencode_effects.process_environment pid ~selected:[ route_socket ]) with
+    | Some pair -> Ok pair
+    | None -> Error `Unbound
+
+  let read_opencode_route address identity =
+    Ok (blocking "relaunch" (fun () -> Session_opencode_effects.read_route address identity))
+
+  (* [_opencode_checkpoint]: _accounts_program("opencode-checkpoint", CONF_DIR / "opencode-lineage", request=...) *)
+  let accounts_program name request =
+    t.accounts_program [ name; Filename.concat (Lifecycle_stores.conf_dir_path t.conf) "opencode-lineage" ] request
+
   let pi_runtime c = S.pi_runtime (Some c)
   let pi_command command runtime session_dir = S.pi_command command runtime (Some (str session_dir))
-  let opencode_command ~command ~cwd context = S.opencode_command command ~cwd (Some context) ~fresh:false
-  let opencode_peer_matches ~identity:_ ~observed:_ ~shell_pid:_ ~unset:_ _ = not_wired "opencode_resume_peer_matches"
-  let write_checkpoint ~request_id:_ _ = not_wired "the OpenCode checkpoint"
-  let resume_listener ~operation:_ ~conversation:_ ~verify_peer:_ _ = not_wired "opencode_resume_listener"
+  let opencode_command ~command ~cwd context =
+    Launch_owner.opencode_command d ~require_lock:true command ~cwd (Some context) ~fresh:false
+
+  let opencode_peer_matches ~identity ~observed ~shell_pid ~unset context =
+    guard @@ fun () ->
+    let env = G7b_py.item context "env" in
+    Ok
+      (blocking "relaunch" (fun () ->
+           Session_opencode_effects.peer_matches ~identity ~observed ~shell_pid ~env ~unset))
+
+  (* fsutil.atomic_write(<fence>.checkpoint, json.dumps(evidence), sync_dir=True), shielded: once started, the
+     proof is written even when the switch is cancelled *)
+  let write_checkpoint ~request_id evidence =
+    let path = checkpoint_path t ~request_id in
+    match
+      Eio.Cancel.protect (fun () ->
+          blocking "relaunch" (fun () -> Session_opencode_effects.write_atomic path (Py_json.dumps evidence)))
+    with
+    | () -> Ok ()
+    | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (Os_error (Printexc.to_string e))
+
+  let resume_listener = Session_opencode_effects.resume_listener
 end
 
 let replace_session t host ?phase ?switch ?settings_guard ?settings_binding ~old_name ~old_created ~base ~cwd ~command
@@ -315,3 +355,41 @@ let replace_session t host ?phase ?switch ?settings_guard ?settings_binding ~old
   end)) in
   R.replace_session ?phase ?switch ?settings_guard ?settings_binding ~old_name ~old_created ~base ~cwd ~command ~agent
     ~known_agent ~account ~source ()
+
+(* [_recover_opencode_checkpoint(evidence, fence)]: the verified target still runs the carried conversation under the
+   target profile; its lineage epoch saved again *)
+let recover_opencode_checkpoint t host evidence fence =
+  let module R = G7b_relaunch.Make (Env (struct
+    let t = t
+    let host = host
+  end)) in
+  guard @@ fun () ->
+  let transfer = G7b_py.item evidence "transfer" in
+  let* context =
+    t.switch_context ~account:(G7b_py.item transfer "to_account") ~kind:"opencode"
+      ~revision:(G7b_py.item transfer "target_revision") ()
+  in
+  let roots = G7b_py.item evidence "roots" in
+  let peer = G7b_py.item evidence "peer" in
+  let* same = R.opencode_checkpoint_peer peer ~shell_pid:(G7b_py.item evidence "shell_pid") context roots in
+  if not same then Error (Crash "ValueError: Target foreground process changed")
+  else
+    let route_socket = "MESH_OPENCODE_ROUTE_SOCKET" in
+    match
+      blocking "recover" (fun () ->
+          Session_opencode_effects.process_environment (G7b_py.item peer "process_pid") ~selected:[ route_socket ])
+    with
+    | None -> Error (Crash "UnboundDefault: Agent environment is unavailable")
+    | Some (values, identity) -> (
+        let route =
+          blocking "recover" (fun () ->
+              Session_opencode_effects.read_route (G7b_py.get_or_null values route_socket) identity)
+        in
+        let native_id = G7b_py.item evidence "native_id" in
+        match route with
+        | `List (conversation :: _) when G7b_py.eq identity peer && G7b_py.eq conversation native_id ->
+            let creation_receipt =
+              match G7b_py.item fence "creation_receipt" with `String r -> r | _ -> raise (G7b_py.Crash "TypeError")
+            in
+            R.save_opencode_epoch ~creation_receipt transfer native_id
+        | _ -> Error (Crash "ValueError: Target conversation changed"))

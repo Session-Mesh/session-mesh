@@ -422,8 +422,8 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
     for (const f of fixtures)
       plant(f, {name: 'cx1', created: await sourceCreated(f), creation_receipt: 'not-this-terminal', fence_id: 'f'});
     await recover('recover, terminal not found', idOf('switch cx1 to work'));
-    // an OpenCode checkpoint beside the evidence: server.py cannot repair this one; the front does not repair any
-    // (not wired natively): neither releases the fence
+    // an OpenCode checkpoint beside the evidence, without a transfer to read: neither repairs it nor releases the
+    // fence (web-front-session-opencode.test.ts repairs a real one)
     for (const f of fixtures) {
       const created = await sourceCreated(f);
       plant(f, {name: 'cx1', created, creation_receipt: bound.get(f)!.creation_receipt, fence_id: 'f'},

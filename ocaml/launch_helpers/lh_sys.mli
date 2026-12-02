@@ -84,8 +84,9 @@ type t = {
            program=helper)]: the helper's JSON object, [None] on
           [AccountsUnavailable]. *)
   opencode_session_exists : string -> (string * string) list -> bool;
-      (** [discover.opencode_session_exists(id, environ)]: OpenCode's store (no
-          OCaml port yet; the caller provides it). *)
+      (** [discover.opencode_session_exists(id, environ)]: OpenCode's store
+          ([Mesh_agent_discover.opencode_session_exists]; the caller provides
+          it). *)
 }
 
 val unix :

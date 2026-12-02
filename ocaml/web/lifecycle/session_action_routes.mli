@@ -16,10 +16,9 @@
     an agent session's token, [GET /api/session-actions/@self/accounts]
     ({!Session_self_accounts} on the server's alias cache) and [GET] and
     [POST /api/session-actions/@self/request]; for the owner, the decision
-    (an approval runs a create, a restart or a settings change; an account
-    switch fails before anything is stopped) and the fence recovery (a fence
-    with an OpenCode checkpoint fails: its repair is not wired), on
-    {!Session_action_effects}.
+    (an approval runs a create, a restart, a settings change or an account
+    switch, OpenCode's included) and the fence recovery (an OpenCode
+    checkpoint is repaired or abandoned), on {!Session_action_effects}.
 
     Written but not bound: the operator's switch (the profile helper, then
     the approved switch runs), waiting for the switch's execution.

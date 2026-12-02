@@ -7,9 +7,9 @@
 
 (** The effects of the session-action requests on the front: an agent's
     request ([GET] and [POST /api/session-actions/@self/request]) and the
-    execution of an approved create, restart or settings change
-    ([_execute_session_action]), over {!Front_session_actions.Unwired} for
-    the rest (the account switch's execution, the operator's switch).
+    execution of an approved create, restart, settings change or account
+    switch ([_execute_session_action]), over {!Front_session_actions.Unwired}
+    for the rest (the operator's switch).
 
     Real here, each as server.py does it:
     - the listing ([_describe_with_hooks]: the listing producer's describer)
@@ -24,23 +24,21 @@
       [_accounts_program] (with its candidates), [account_environment];
     - the switch request: [_switch_profile_context] (the named profile's
       context, the default account's, and the foreground process they are
-      bound to, read in [/proc]), [_native_switch_has_conversation],
+      bound to, read in [/proc]), [_native_switch_has_conversation] (for
+      OpenCode, [discover.opencode_session_exists] in the profile's store),
       [_conversation_found];
     - the execution: [stored_options], [launchplan.agent_type],
       [effective_launch], [uuid.uuid4], [new_session] (the launch owner),
       [_restart_profile_context], [_conversation_found_in_root],
       [_resume_argv], [replace_session] ({!Session_relaunch}) and
-      [respawn.forget_live].
-
-    {b Not executed}: an approved account switch. [replace_session] with a
-    switch answers a 500 ["not wired natively: ..."], and the effects a
-    switch needs before it (the legacy marker, the helper snapshot) are
-    {!Front_session_actions.Unwired}: the request fails before anything is
-    stopped.
+      [respawn.forget_live];
+    - the account switch ({!Session_switch_effects}, and for OpenCode
+      {!Session_opencode_effects}: [_profile_environ],
+      [opencode_profiles_idle], [agentmcp.opencode_resolved] and
+      [opencode_version], the transfer's storage) and the fence recovery's
+      [_recover_opencode_checkpoint].
 
     {b Deviations} (each fails closed):
-    - [discover.opencode_session_exists] is not ported: a native OpenCode
-      switch request fails (500) where server.py looks for the conversation;
     - [_switch_profile_context] of an observed process on macOS
       ([_darwin_switch_observation], the Pi overlay observation) is not
       ported: refused with the 409 of an unbound context. *)

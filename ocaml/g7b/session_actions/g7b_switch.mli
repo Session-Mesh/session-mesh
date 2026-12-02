@@ -130,9 +130,10 @@ module type ENV = sig
   val opencode_resolved : json -> (json * json) G7b_error.r
   val opencode_version : json -> json -> json G7b_error.r
 
-  val transfer_storage : unit -> (string * string * string) G7b_error.r
-  (** The receipt directory and the two scratch runtimes of a transfer; an
-      [Os_error] when they cannot be made. *)
+  val with_transfer_storage : (string * string * string -> 'a G7b_error.r) -> 'a G7b_error.r option
+  (** The receipt directory and the two scratch runtimes of a transfer, given
+      to the function, the runtimes removed once it returned; [None] when they
+      cannot be made (the function is not called). *)
 
   val home : string
   val work_child_env : unit -> json

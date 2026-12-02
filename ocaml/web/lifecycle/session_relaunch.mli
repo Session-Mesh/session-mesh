@@ -17,10 +17,11 @@
     the session's account environment. Every check that can fail runs before
     the stop, in the Python's order.
 
-    {b Not wired.} The native account switch's effects (the fence, the
-    OpenCode checkpoint, route and composer report, [_accounts_program]):
-    each answers a 500 ["not wired natively: ..."]; the caller refuses a
-    switch before any of them can run, so nothing is stopped. *)
+    The native account switch's effects: the fence evidence, and for
+    OpenCode the route of the bound source ([_assert_opencode_switch_route]),
+    the lineage checkpoint ([_accounts_program("opencode-checkpoint")]), the
+    composer's report on a private Unix socket and the verified target's
+    checkpoint beside the fence ({!Session_opencode_effects}). *)
 
 type json = Yojson.Safe.t
 
@@ -36,7 +37,10 @@ val create :
   describe:(prune:bool -> json list -> json list) ->
   conf_dir:string ->
   switch_context:switch_context ->
+  accounts_program:(string list -> json -> json G7b_error.r) ->
   t
+(** [accounts_program args request]: [_accounts_program( *args, request=request)],
+    [Accounts_unavailable] when the helper refuses. *)
 
 val restart_profile_context :
   t -> source:json -> account:string option -> known_agent:string -> switch:bool -> json option G7b_error.r
@@ -65,3 +69,10 @@ val replace_session :
   unit ->
   string G7b_error.r
 (** [replace_session(...)], with an account switch or not. *)
+
+val recover_opencode_checkpoint : t -> (module G7b_host.HOST) -> json -> json -> unit G7b_error.r
+(** [_recover_opencode_checkpoint(evidence, fence)] for a checkpoint: the
+    target profile's context, the checkpoint's process still the session's
+    foreground OpenCode under it ([_opencode_checkpoint_peer]), its live
+    route on the carried conversation, then the lineage epoch saved again
+    ([_save_opencode_epoch]). Any doubt is an [Error]. *)
