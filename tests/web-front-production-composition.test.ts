@@ -5,17 +5,20 @@
 // own body with the store's owner opted in (ocaml/web/lifecycle/test/front_production_web.exe), with no server.py
 // behind it, on a real native PTY host running fake Codex agents (tests/fake-codex-lib.ts).
 //
-// - The eight /api/session-actions/* routes, POST /api/restore, POST /api/restore/rebind and POST /api/adopt answer
-//   natively: a route left to server.py would answer 502 here, as POST /api/organize does.
-// - A second process on the same configuration directory is refused with one line and exit status 1, and the owner
-//   keeps answering.
+// - The fourteen routes of the composition answer natively, each with its exact answer: the eight
+//   /api/session-actions/* routes, POST /api/kill/{name}, /api/restore/discard, /api/new, /api/restore,
+//   /api/restore/rebind and /api/adopt. A route left to server.py would answer 502 here, as POST /api/organize does.
+// - A second process on the same configuration directory is refused with one line and exit status 1: the owner's
+//   execution in flight stays `executing`, no file of the configuration directory changes, and the owner keeps
+//   answering.
 // - A request approved but not begun when the server died (the row written as the store's decision writes it) runs
-//   once at the next start: one new launch, and no second one at the start after.
+//   at the next start: one agent started in all.
 // - The server killed (SIGKILL) during an execution never leads to two agents on one conversation: killed while the
 //   PTY host stops the agent, the request ends execution_unknown and nothing is started again; killed once the new
-//   agent has started, the request ends completed or execution_unknown with that one agent alone on its
-//   conversation. The account switches' fences (the recoverable case) are killed and recovered on the same
-//   composition by tests/web-front-session-exec.test.ts and tests/web-front-session-opencode.test.ts, whose server
+//   agent has started, the request ends completed (no error) or execution_unknown (the restart barrier's error),
+//   with that one agent alone on its conversation either way. The account switches' fences (the recoverable case)
+//   are killed and recovered on the same composition by tests/web-front-session-exec.test.ts and
+//   tests/web-front-session-opencode.test.ts, whose server
 //   (front_all_web.exe) calls it too.
 import assert from 'node:assert/strict';
 import {type ChildProcess, spawn} from 'node:child_process';
@@ -40,6 +43,7 @@ const SESSIONS = [
   {name: 'cx2', folder: 'stubborn', nonce: NONCE('d')},
 ];
 const REQUEST = '/api/session-actions/@self/request';
+const IN_FLIGHT = 'ffffffffffffffffffffffff';
 const actions = (id: string, what: string): string => `/api/session-actions/${id}/${what}`;
 
 function credentials(auth: string, token: string): string {
@@ -94,11 +98,27 @@ test('the production composition owns the store, its routes and the approved req
   const agentPid = (session: string): number => Number(fs.readFileSync(`${log}.${session}`, 'utf8').trim());
   const send = (method: string, target: string, auth: string, body?: string): Promise<Normal> =>
     side.send(http(method, target, side.token, auth, body));
-  const row = (id: string): {state: string; claim_nonce: string | null} => {
+  type Row = {state: string; result_json: string | null};
+  const row = (id: string): Row => {
     const db = new DatabaseSync(database, {readOnly: true});
     try {
-      return db.prepare('SELECT state, claim_nonce FROM session_requests WHERE id = ?').get(id) as {state: string; claim_nonce: string | null};
+      return db.prepare('SELECT state, result_json FROM session_requests WHERE id = ?').get(id) as Row;
     } finally { db.close(); }
+  };
+  /** Every file under the configuration directory: path, mode and the digest of its content. */
+  const confFiles = (): string[] => {
+    const out: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of fs.readdirSync(dir).sort()) {
+        const full = path.join(dir, name);
+        const st = fs.lstatSync(full);
+        const content = st.isFile() ? fs.readFileSync(full) : st.isSymbolicLink() ? fs.readlinkSync(full) : '';
+        out.push(`${path.relative(where.confDir, full)} ${st.mode.toString(8)} ${crypto.createHash('sha256').update(content).digest('hex')}`);
+        if (st.isDirectory()) walk(full);
+      }
+    };
+    walk(where.confDir);
+    return out;
   };
   /** The agent asks, the owner claims: the request id and its claim nonce. */
   const askAndClaim = async (session: string, body: object): Promise<{id: string; claim: string}> => {
@@ -152,7 +172,7 @@ test('the production composition owns the store, its routes and the approved req
       });
     }
     // the registry names each conversation, as a hook of its agent would have reported it
-    const entries = [];
+    const entries: Record<string, unknown>[] = [];
     for (const {name, nonce} of SESSIONS)
       entries.push({session: {name, created: (await side.listed()).get(name), nonce}, agent: 'codex', id: sids.get(name),
         source: 'hook', evidence: 'hook:session-start', agent_started: null, observed_at: Date.now() / 1000,
@@ -175,20 +195,33 @@ test('the production composition owns the store, its routes and the approved req
       JSON.stringify({approve: false, claim_nonce: denied.claim}));
     assert.equal(rejected.status, 200, rejected.body);
     assert.equal((JSON.parse(rejected.body) as {request: {state: string}}).request.state, 'rejected');
-    const native: [string, string, string, string][] = [
-      ['POST', actions('nobody', 'recover-fence'), 'bearer', '{"action":"release_fence"}'],
-      ['POST', '/api/session-actions/operator/switch', 'cookie-origin', '{}'],
-      ['POST', '/api/restore', 'bearer', '{}'],
-      ['POST', '/api/restore/rebind', 'cookie-origin', '{}'],
-      ['POST', '/api/adopt', 'bearer', '{}'],
+    // the routes left: each answers its own refusal (a forwarded one would be 502)
+    const native: [string, string, string, string, number, string][] = [
+      ['POST', '/api/kill/nobody', 'bearer', '{}', 400, 'created required'],
+      ['POST', '/api/restore/discard', 'bearer', '{}', 400, 'names: a list of at most 50 session names'],
+      ['POST', '/api/new', 'bearer', '[]', 400, 'JSON object expected'],
+      ['POST', actions('nobody', 'recover-fence'), 'bearer', '{"action":"release_fence"}', 404, 'No recoverable fence evidence'],
+      ['POST', '/api/session-actions/operator/switch', 'cookie-origin', '{}', 400, 'Invalid switch selection'],
+      ['POST', '/api/restore', 'bearer', '{}', 400, 'names: a list of at most 50 session names'],
+      ['POST', '/api/restore/rebind', 'cookie-origin', '{}', 400, 'Invalid request'],
+      ['POST', '/api/adopt', 'bearer', '{}', 400, 'Integer pid expected'],
     ];
-    for (const [method, target, auth, body] of native) {
+    for (const [method, target, auth, body, code, text] of native) {
       const answer = await send(method, target, auth, body);
-      assert.ok(answer.status >= 400 && answer.status < 500, `${method} ${target} answered natively: ${answer.status} ${answer.body}`);
+      assert.deepEqual([answer.status, answer.body], [code, text], `${method} ${target}`);
     }
     assert.equal(launches('cx1').length, 1, 'nothing was launched by the refusals');
 
-    // a second owner of the same configuration directory is refused before it touches the store
+    // a second owner of the same configuration directory is refused before it touches the store: the owner's execution
+    // in flight is left alone and no file of the configuration directory changes
+    {
+      const db = new DatabaseSync(database);
+      try {
+        db.prepare("INSERT INTO session_requests (id, action, source_json, state, created_at) VALUES (?, 'restart', '{}', 'executing', ?)")
+          .run(IN_FLIGHT, Date.now() / 1000);
+      } finally { db.close(); }
+    }
+    const files = confFiles();
     const second = spawn(nativeProbe(PROBE), [path.join(REPO, 'static')],
       {env: {...where.env, MESH_PORT: String(await freePort())}, stdio: ['ignore', 'pipe', 'pipe']}) as ChildProcess;
     let output = '';
@@ -200,9 +233,12 @@ test('the production composition owns the store, its routes and the approved req
     clearTimeout(timer);
     assert.deepEqual([code, signal], [1, null], `the second owner exits 1 by itself:\n${output}`);
     assert.match(output, REFUSED);
+    // compared before this test reads the store itself (a reader updates SQLite's -shm index)
+    assert.deepEqual(confFiles(), files, 'the refused process changed no file of the configuration directory');
+    assert.equal(row(IN_FLIGHT).state, 'executing', "the owner's execution in flight is left alone");
     assert.equal((await send('GET', `${REQUEST}?view=control`, 'cx1')).status, 200, 'the owner still answers');
 
-    // approved but not begun when the server died: run once at the next start, never again after
+    // approved but not begun when the server died: run once at the next start (one agent start in all)
     const pending = await askAndClaim('cx1', {action: 'restart'});
     await side.killServer();
     {
@@ -219,11 +255,10 @@ test('the production composition owns the store, its routes and the approved req
     await settled('cx1', 2);
     await waitFor('the approved restart completed', 30000, () => row(pending.id).state === 'completed');
     assert.match(launches('cx1')[1]![3]!, new RegExp(`^resume ${sids.get('cx1')}`), 'the restart resumed the conversation');
-    await side.stopServer();
-    await restartServer();
     await sleep(3000);
-    assert.equal(launches('cx1').length, 2, 'a completed request is not run again at the next start');
-    assert.equal(row(pending.id).state, 'completed');
+    assert.equal(launches('cx1').length, 2, 'the approved request started one agent in all');
+    assert.equal(agentsOf(sids.get('cx1')!).length, 1, 'one agent on the conversation');
+    assert.equal(row(IN_FLIGHT).state, 'execution_unknown', 'the restart barrier settled the execution left in flight');
 
     // killed while the PTY host stops the agent: execution_unknown, nothing started again
     const stubborn = await askAndClaim('cx2', {action: 'restart'});
@@ -244,21 +279,29 @@ test('the production composition owns the store, its routes and the approved req
     assert.equal(launches('cx2').length, 1, 'nothing started again');
     assert.deepEqual(agentsOf(sids.get('cx2')!), [], 'no agent on the stopped conversation');
 
-    // killed once the new agent has started: one agent on the conversation, the request settled
+    // killed once the new agent has started: either the server recorded the completion before it died, or the next
+    // start's barrier made the execution unknown; in both, the one new agent is alone on its conversation and nothing
+    // is started again
     const late = await askAndClaim('cx1', {action: 'restart'});
     const lateDecided = approve(late.id, late.claim);
     await waitFor('cx1\'s new agent started', 60000, () => launches('cx1').length === 3);
     await side.killServer();
     await lateDecided;
     await restartServer();
-    assert.ok(['completed', 'execution_unknown'].includes(row(late.id).state), `the request: ${row(late.id).state}`);
+    const settledRow = row(late.id);
+    if (settledRow.state === 'completed')
+      assert.equal((JSON.parse(settledRow.result_json ?? '{}') as {error?: unknown}).error, undefined, 'a completion is no error');
+    else
+      assert.deepEqual([settledRow.state, JSON.parse(settledRow.result_json ?? 'null')],
+        ['execution_unknown', {error: 'Execution result unknown after restart'}], 'an execution left unknown by the restart');
     await settled('cx1', 3);
     await sleep(3000);
     assert.equal(launches('cx1').length, 3, 'nothing started again');
     assert.equal(agentsOf(sids.get('cx1')!).length, 1, 'one agent on the conversation');
     for (const launch of launches('cx1')) assert.equal(launch[5], 'no', 'never two agents of cx1 at once');
   } catch (error) {
-    throw new Error(`${(error as Error).message}\n--- server output ---\n${side.output()}`, {cause: error});
+    if (error instanceof Error) error.message += `\n--- server output ---\n${side.output()}`;
+    throw error;
   } finally {
     await side.stopServer().catch(() => undefined);
     await side.stopHost();
