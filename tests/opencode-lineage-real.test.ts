@@ -1179,7 +1179,7 @@ test(`OpenCode account switch reaches the native PTY from the browser (${scenari
           assert.equal(confirmed.state, "completed", JSON.stringify(confirmed));
         } else {
           await page.locator("#panes .pane.active .p-account").click();
-          await dialog.locator("[data-switch-to]").selectOption(account);
+          await page.locator(`[data-switch-menu] [role=menuitem][data-account="${account}"]`).click();
           const response = page.waitForResponse(value => value.url().endsWith("/api/session-actions/operator/switch"));
           await dialog.locator("[data-switch-confirm]").click();
           const accepted = await response;

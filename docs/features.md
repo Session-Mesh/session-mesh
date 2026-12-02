@@ -497,8 +497,9 @@ connectors, harness installation and advanced workflow actions remain future wor
 ## Changing a live session's account
 
 For a qualified, idle Claude Code, Codex or Pi session on Linux, the account badge in its terminal
-header opens an account picker. It offers enabled, non-managed profiles of the **same backend**.
-Choose a destination and confirm: Mesh copies the conversation transcript to that account's
+header opens a dropdown of destinations (a bottom sheet on a phone; arrow keys move, Escape closes).
+It offers enabled, non-managed profiles of the **same backend**. Choosing one opens a small
+confirmation naming the session and both accounts; confirm it: Mesh copies the conversation transcript to that account's
 folder and sends it to its provider, then resumes the agent in the same terminal. Opening or
 cancelling the picker changes nothing. The badges in the sidebar and pinned rows remain labels
 because those rows are themselves navigation buttons. Historical, unbound, busy and unsupported

@@ -89,16 +89,60 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
   t(key: string, params?: Record<string, string>): string;
   serverText(text: string): string;
   notice(message: string): void;
+  /** The current badge of the session, when a re-render replaced the element that opened the picker. */
+  anchor?(): HTMLElement | null;
 }) {
   const doc = dialog.ownerDocument;
   const from = dialog.querySelector<HTMLElement>('[data-switch-from]')!;
-  const to = dialog.querySelector<HTMLSelectElement>('[data-switch-to]')!;
+  const to = dialog.querySelector<HTMLElement>('[data-switch-to]')!;
   const warning = dialog.querySelector<HTMLElement>('[data-switch-warning]')!;
   const status = dialog.querySelector<HTMLElement>('[data-switch-status]')!;
   const confirm = dialog.querySelector<HTMLButtonElement>('[data-switch-confirm]')!;
   const cancel = dialog.querySelector<HTMLButtonElement>('[data-switch-cancel]')!;
-  let selected: SwitchSource | null = null, targets: SwitchTarget[] = [], busy = false, sequence = 0;
+  let selected: SwitchSource | null = null, chosen: SwitchTarget | null = null, busy = false, sequence = 0;
   let trigger: HTMLElement | null = null;
+  // The destination list is a dropdown anchored on the badge; the dialog only confirms one choice.
+  const menu = doc.createElement('div');
+  menu.className = 'account-switch-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('data-switch-menu', '');
+  menu.hidden = true;
+  let menuOwner: HTMLElement | null = null, menuSource: SwitchSource | null = null;
+  const win = doc.defaultView!;
+  const badgeOf = (element: HTMLElement | null) =>
+    element?.isConnected ? element : ports.anchor?.() ?? null;
+  const items = () => [...menu.querySelectorAll<HTMLButtonElement>('[role=menuitem]')];
+  const closeMenu = (restoreFocus = false) => {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    menu.replaceChildren();
+    menu.remove();
+    menuSource = null;
+    const owner = menuOwner;
+    menuOwner = null;
+    owner?.setAttribute('aria-expanded', 'false');
+    doc.removeEventListener('pointerdown', onOutside, true);
+    doc.removeEventListener('scroll', onScroll, true);
+    win.removeEventListener('resize', onResize);
+    if (restoreFocus) badgeOf(owner)?.focus({preventScroll: true});
+  };
+  const onOutside = (event: Event) => {
+    const node = event.target as Node | null;
+    if (node && (menu.contains(node) || menuOwner?.contains(node))) return;
+    closeMenu();
+  };
+  const onScroll = (event: Event) => { if (!menu.contains(event.target as Node | null)) closeMenu(); };
+  const onResize = () => closeMenu();
+  menu.addEventListener('keydown', event => {
+    const list = items(), index = list.indexOf(doc.activeElement as HTMLButtonElement);
+    const move = (to: number) => { event.preventDefault(); list[(to + list.length) % list.length]?.focus(); };
+    if (event.key === 'ArrowDown') move(index + 1);
+    else if (event.key === 'ArrowUp') move(index < 0 ? -1 : index - 1);
+    else if (event.key === 'Home') move(0);
+    else if (event.key === 'End') move(-1);
+    else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(true); }
+    else if (event.key === 'Tab') closeMenu(true);
+  });
   let displayedReceipt: Remembered | null = null, receiptGeneration = 0;
   const storageKey = 'mesh.accountSwitchReceipts.v1';
   const receipts = new Map<string, Remembered>();
@@ -131,8 +175,7 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
   };
   const receiptFor = (session: Session | null | undefined) => session && receipts.get(keyOf(session));
   const showReceipt = (receipt: Remembered) => {
-    to.parentElement!.hidden = true;
-    to.disabled = true;
+    to.hidden = true;
     confirm.disabled = true;
     cancel.textContent = ports.t('common.close');
     warning.textContent = '';
@@ -178,6 +221,13 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
     return selected !== null && now && sameSwitchSource(selected, now.session, now.authoritative);
   };
   const revalidate = () => {
+    if (menuSource) {
+      const now = ports.source();
+      if (!now || !sameSwitchSource(menuSource, now.session, now.authoritative)) {
+        closeMenu();
+        ports.notice(ports.t('accountSwitch.stale'));
+      }
+    }
     if (!dialog.open || busy || !selected) return; // an admitted receipt remains visible during inventory changes
     if (!current()) {
       dialog.close();
@@ -186,22 +236,22 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
   };
   dialog.addEventListener('close', () => {
     selected = null;
+    chosen = null;
     displayedReceipt = null;
-    if (trigger?.isConnected && doc.activeElement === doc.body) trigger.focus();
+    // Do not rely on the browser: the element that opened the dialog was a menu item, already removed.
+    const active = doc.activeElement;
+    if (!active || active === doc.body || active === doc.documentElement || dialog.contains(active))
+      badgeOf(trigger)?.focus({preventScroll: true});
     trigger = null;
   });
   cancel.addEventListener('click', () => { if (!busy) dialog.close(); });
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-  to.addEventListener('change', () => {
-    const target = targets.find(p => p.id === to.value);
-    warning.textContent = target ? ports.t('accountSwitch.warning', {to: target.label}) : '';
-  });
   confirm.addEventListener('click', () => {
     if (busy || !selected || !current()) {
       revalidate();
       return;
     }
-    const target = targets.find(p => p.id === to.value);
+    const target = chosen;
     if (!target) return;
     const source = selected;
     const key = keyOf({id: source.id, created: source.created, agent: {type: source.agent}});
@@ -216,7 +266,7 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
       status.textContent = ports.t('accountSwitch.unavailable');
       return;
     }
-    busy = true; confirm.disabled = true; cancel.disabled = true; to.disabled = true;
+    busy = true; confirm.disabled = true; cancel.disabled = true;
     selected = null;
     displayedReceipt = receipt;
     status.textContent = ports.t('accountSwitch.submitting');
@@ -251,10 +301,61 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
       settle();
     });
   });
+  const confirmChoice = (source: SwitchSource, target: SwitchTarget, fromText: string) => {
+    const now = ports.source();
+    if (!now || !sameSwitchSource(source, now.session, now.authoritative)) {
+      ports.notice(ports.t('accountSwitch.stale'));
+      return;
+    }
+    selected = source; chosen = target;
+    to.hidden = false;
+    to.textContent = ports.t('accountSwitch.to', {account: target.label});
+    cancel.textContent = ports.t('common.cancel');
+    from.textContent = fromText;
+    warning.textContent = ports.t('accountSwitch.warning', {to: target.label});
+    status.textContent = ''; confirm.disabled = false;
+    dialog.showModal(); cancel.focus();
+  };
+  const openMenu = (element: HTMLElement, source: SwitchSource, targets: SwitchTarget[], fromText: string) => {
+    closeMenu();
+    menu.setAttribute('aria-label', ports.t('accountSwitch.destination'));
+    menu.replaceChildren(...targets.map(target => {
+      const item = doc.createElement('button');
+      item.type = 'button';
+      item.setAttribute('role', 'menuitem');
+      item.dataset.account = target.id;
+      item.textContent = target.label;
+      item.addEventListener('click', () => {
+        closeMenu();
+        trigger = element;
+        confirmChoice(source, target, fromText);
+      });
+      return item;
+    }));
+    menu.style.cssText = '';
+    menu.hidden = false;
+    doc.body.append(menu);
+    if (!win.matchMedia('(max-width: 600px)').matches) {
+      const anchor = element.getBoundingClientRect(), box = menu.getBoundingClientRect();
+      const left = Math.max(4, Math.min(anchor.left, win.innerWidth - box.width - 4));
+      const below = anchor.bottom + 4, fits = below + box.height <= win.innerHeight - 4;
+      menu.style.left = `${left}px`;
+      menu.style.top = `${fits ? below : Math.max(4, anchor.top - box.height - 4)}px`;
+    }
+    menuOwner = element; menuSource = source; trigger = element;
+    element.setAttribute('aria-expanded', 'true');
+    doc.addEventListener('pointerdown', onOutside, true);
+    doc.addEventListener('scroll', onScroll, true);
+    win.addEventListener('resize', onResize);
+    items()[0]?.focus({preventScroll: true});
+  };
   return {
     revalidate,
+    closeMenu,
     hasReceipt: (session: Session | null | undefined) => !!receiptFor(session),
     async open(element: HTMLElement) {
+      if (menuOwner === element) { closeMenu(true); return; }
+      closeMenu();
       if (busy || dialog.open || doc.querySelector('dialog:modal')) return;
       const snapshot = ports.source();
       if (snapshot?.authoritative) {
@@ -283,21 +384,12 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
       if (attempt !== sequence || !fresh || !sameSwitchSource(source, fresh.session, fresh.authoritative)) {
         ports.notice(ports.t('accountSwitch.stale')); return;
       }
-      targets = switchTargets(source, profiles);
+      const targets = switchTargets(source, profiles);
       if (!targets.length) { ports.notice(ports.t('accountSwitch.noTargets')); return; }
-      selected = source; trigger = element;
-      to.parentElement!.hidden = false; to.disabled = false;
-      cancel.textContent = ports.t('common.cancel');
-      from.textContent = ports.t('accountSwitch.from', {session: ports.label(fresh.session),
+      openMenu(element, source, targets, ports.t('accountSwitch.from', {session: ports.label(fresh.session),
         account: fresh.session.account === source.account && typeof fresh.session.account === 'string'
           ? String((fresh.session as Session & {account_label?: unknown}).account_label || source.account)
-          : ports.t('list.accountDefault')});
-      to.replaceChildren(...targets.map(target => {
-        const option = doc.createElement('option'); option.value = target.id; option.textContent = target.label; return option;
-      }));
-      warning.textContent = ports.t('accountSwitch.warning', {to: targets[0]!.label});
-      status.textContent = ''; confirm.disabled = false;
-      dialog.showModal(); to.focus();
+          : ports.t('list.accountDefault')}));
     },
   };
 }

@@ -72,7 +72,12 @@ for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR',
       await page.locator('#list .item[data-id="bound-one"]').click();
       const badge = page.locator('#panes .pane.active .p-account');
       await badge.waitFor();
+      const menu = page.locator('[data-switch-menu]');
+      const choice = menu.getByRole('menuitem', {name: 'Personal'});
+      const choose = async () => { await badge.click(); await choice.click(); };
       assert.equal(await badge.getAttribute('type'), 'button');
+      assert.equal(await badge.getAttribute('aria-haspopup'), 'menu');
+      assert.equal(await badge.getAttribute('aria-expanded'), 'false');
       assert.equal(await badge.isEnabled(), true);
       assert.equal(await page.locator('#list .item[data-id="bound-one"] .account-badge').evaluate(el => el.tagName), 'SPAN');
       const competingModal = await page.evaluate(async snapshot => {
@@ -97,26 +102,80 @@ for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR',
           profiles.resolve([{backend: snapshot.agent.type === 'opencode' ? 'opencode-v2' : snapshot.agent.type, id: 'other', label: 'Personal',
             enabled: true, context_revision: 'b'.repeat(64), switch_qualified: true}]);
           await opened;
-          return {foreground: foreground.matches(':modal'), picker: copy.open};
+          return {foreground: foreground.matches(':modal'), picker: copy.open,
+            menu: document.querySelector('[data-switch-menu]') !== null};
         } finally {
           copy.remove();
           foreground.remove();
         }
       }, listing().mesh[0]!);
-      assert.deepEqual(competingModal, {foreground: true, picker: false});
+      assert.deepEqual(competingModal, {foreground: true, picker: false, menu: false});
+      const dialog = page.locator('#dlg-account-switch');
+      // Keyboard: Enter opens the dropdown on the badge, Escape closes it and returns focus to the badge.
       await badge.focus();
       await page.keyboard.press('Enter');
-      const dialog = page.locator('#dlg-account-switch');
+      await menu.waitFor({state: 'visible'});
+      assert.equal(await menu.getAttribute('role'), 'menu');
+      assert.equal(await badge.getAttribute('aria-expanded'), 'true');
+      assert.equal(await dialog.isVisible(), false, 'choosing a target happens in the dropdown, not a modal');
+      assert.equal(await menu.getByRole('menuitem').count(), 1, 'only qualified alternative accounts are offered');
+      assert.equal(await choice.evaluate(el => el === document.activeElement), true, 'the first target takes focus');
+      if (width === 390) {
+        const box = (await menu.boundingBox())!, size = (await choice.boundingBox())!;
+        assert.equal(Math.round(box.width), 390, 'on a phone the list is a full-width sheet');
+        assert.ok(size.height >= 44, 'tap targets are at least 44px');
+      } else {
+        const box = (await menu.boundingBox())!, anchor = (await badge.boundingBox())!;
+        assert.ok(box.width < 600 && Math.abs(box.y - (anchor.y + anchor.height)) < 12, 'anchored under the badge');
+      }
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowUp');
+      assert.equal(await choice.evaluate(el => el === document.activeElement), true, 'arrows stay within a one-item list');
+      await page.keyboard.press('Escape');
+      await menu.waitFor({state: 'hidden'});
+      assert.equal(await badge.evaluate(el => el === document.activeElement), true, 'Escape returns focus to the badge');
+      assert.equal(await badge.getAttribute('aria-expanded'), 'false');
+      await page.keyboard.press('ArrowDown');
+      await menu.waitFor({state: 'visible'});
+      await page.mouse.click(2, 2);
+      await menu.waitFor({state: 'hidden'});
+      await badge.click();
+      await menu.waitFor({state: 'visible'});
+      await badge.click();
+      await menu.waitFor({state: 'hidden'});
+      await badge.click();
+      await menu.waitFor({state: 'visible'});
+      await page.setViewportSize({width: width === 390 ? 380 : 1200, height: 900});
+      await menu.waitFor({state: 'hidden'});
+      await page.setViewportSize({width, height: 900});
+      await badge.focus();
+      await page.keyboard.press('Enter');
+      await menu.waitFor({state: 'visible'});
+      account = 'other';
+      await page.evaluate(() => refresh());
+      await menu.waitFor({state: 'hidden'});
+      assert.equal(requests, 0, 'a dropdown made stale by an inventory change closes without a request');
+      account = 'work'; await page.evaluate(() => refresh());
+      await badge.focus();
+      await page.keyboard.press('Enter');
+      await menu.waitFor({state: 'visible'});
+      await page.keyboard.press('Enter');
       await dialog.waitFor({state: 'visible'});
+      assert.equal(await menu.count(), 0, 'never a dropdown and a dialog together');
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-switch-cancel')), true,
+        'the safe button takes focus in the confirmation');
+      assert.equal(await dialog.locator('select').count(), 0, 'no <select> remains in the switch flow');
+      assert.equal(await page.locator('#dlg-account-switch select, [data-switch-menu] select').count(), 0);
       assert.match(await dialog.textContent() || '', /Work/);
       assert.match(await dialog.textContent() || '', /Personal/);
       assert.match(await dialog.locator('[data-switch-warning]').textContent() || '',
         locale === 'fr-FR' ? /La transcription sera copiée/ : /transcript will be copied/);
-      assert.equal(await dialog.locator('[data-switch-to] option').count(), 1);
+      assert.match(await dialog.locator('[data-switch-to]').textContent() || '', /Personal/);
       assert.equal(requests, 0, 'opening never requests a switch');
       await dialog.locator('[data-switch-cancel]').click();
       assert.equal(requests, 0);
-      await badge.click();
+      await page.waitForFunction(() => document.activeElement?.classList.contains('p-account'));   // cancel returns focus to the badge
+      await choose();
       await dialog.waitFor({state: 'visible'});
       status = 'busy';
       await page.evaluate(() => refresh());
@@ -129,14 +188,14 @@ for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR',
       assert.equal(await dialog.isVisible(), false);
       assert.equal(requests, 0);
       status = 'idle'; await page.evaluate(() => refresh());
-      await badge.click();
+      await choose();
       await dialog.waitFor({state: 'visible'});
       account = 'other';
       await page.evaluate(() => refresh());
       await dialog.waitFor({state: 'hidden'});
       assert.equal(requests, 0, 'stale selection cannot be submitted');
       account = 'work'; await page.evaluate(() => refresh());
-      await badge.click();
+      await choose();
       await dialog.waitFor({state: 'visible'});
       await dialog.locator('[data-switch-confirm]').dblclick();
       await dialog.waitFor({state: 'visible'});
@@ -154,7 +213,7 @@ for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR',
         await dialog.locator('[data-switch-status]').getByText(/Changement de compte terminé/i).waitFor();
         assert.equal(requests, 1, 'reading an admitted receipt never repeats the switch');
         await dialog.locator('[data-switch-cancel]').click();
-        await badge.click();
+        await choose();
         await dialog.locator('[data-switch-confirm]').waitFor({state: 'visible'});
         assert.equal(await dialog.locator('[data-switch-confirm]').isEnabled(), true);
         assert.equal(requests, 1, 'reopening the picker does not submit a switch');
@@ -225,13 +284,14 @@ test(`an uncertain Pi submission avoids replay (${mode})`, {skip}, async () => {
     await page.goto(`${mesh.base}/`);
     await page.locator('#list .item[data-id="uncertain"]').click();
     const badge = page.locator('#panes .pane.active .p-account');
-    await badge.click();
+    const pick = async () => { await badge.click(); await page.locator('[data-switch-menu] [role=menuitem]').first().click(); };
+    await pick();
     const dialog = page.locator('#dlg-account-switch');
     if (!stalled) {
       await dialog.locator('[data-switch-confirm]').click();
       await dialog.waitFor({state: 'hidden'});
       assert.equal(posts, 1);
-      await badge.click();
+      await pick();
       await dialog.waitFor({state: "visible"});
       assert.equal(await dialog.locator('[data-switch-confirm]').isEnabled(), true);
     }
@@ -246,7 +306,7 @@ test(`an uncertain Pi submission avoids replay (${mode})`, {skip}, async () => {
       });
       await page.reload();
       await page.locator('#list .item[data-id="uncertain"]').click();
-      await badge.click();
+      await pick();
       await dialog.locator('[data-switch-confirm]').click();
       await dialog.getByText(/inventory unavailable/i).waitFor();
       assert.equal(posts, 0);
