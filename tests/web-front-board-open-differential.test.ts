@@ -27,6 +27,7 @@ const HOST = 'mesh.test';
 const NONCE = 'ab'.repeat(16);
 const CREATED = 1_700_000_000.5;
 const OTHER = 1_700_000_001;
+const BROADCAST_DOC = 'notes/open-broadcast.md';
 const LISTING = (flip: number): unknown[] => [
   {name: 'agent1', created: CREATED, meta: {nonce: NONCE}},
   {name: 'b1', created: OTHER},
@@ -220,7 +221,7 @@ function seedBoard(confDir: string): void {
 
 function seedDocs(home: string): void {
   for (const [rel, seconds] of [['notes/a.md', 1_000_000_001.5], ['notes/b.html', 1_000_000_002], ['notes/c.md', 1_000_000_003],
-    ['notes/index.html', 1_000_000_004]] as const) {
+    ['notes/index.html', 1_000_000_004], [BROADCAST_DOC, 1_000_000_005]] as const) {
     const target = path.join(home, rel);
     fs.mkdirSync(path.dirname(target), {recursive: true});
     fs.writeFileSync(target, 'x');
@@ -319,6 +320,14 @@ test('mesh-web answers the board writes and the opens as server.py does', {timeo
     console.log(`compared ${compared} vectors, 0 differ; statuses ${JSON.stringify([...statuses].sort((a, b) => a[0] - b[0]))}`);
     assert.ok((statuses.get(200) ?? 0) >= 15, 'the successful paths ran, not only the refusals');
 
+    // Open a fresh target just before reading the bounded queue that pages receive.
+    for (const side of sides) {
+      const opened = await send(side, {name: 'open the broadcast document', method: 'POST', path: '/api/open',
+        auth: 'owner', body: open({target: `{HOME}/${BROADCAST_DOC}`})}, token);
+      assert.equal(opened.parsed?.status, 200);
+      assert.match(JSON.parse(opened.parsed!.body.toString('utf8')).url, /^\/view\//);
+    }
+
     // the pages read the queue and the registry from GET /api/sessions: the same entries on both sides
     const shape = (side: Side, value: unknown): unknown => JSON.parse(JSON.stringify(value, (key, v) =>
       key === 'seq' || key === 'at' ? 0 : typeof v === 'number' && key.endsWith('_until') ? 0 : v)
@@ -326,7 +335,13 @@ test('mesh-web answers the board writes and the opens as server.py does', {timeo
     const pages = async (side: Side): Promise<unknown> => {
       const r = await send(side, {name: 'sessions', method: 'GET', path: '/api/sessions', auth: 'owner'}, token);
       assert.equal(r.parsed?.status, 200, 'GET /api/sessions');
-      const body = JSON.parse(r.parsed!.body.toString('utf8')) as {opens: unknown[]; signals: unknown[]};
+      const body = JSON.parse(r.parsed!.body.toString('utf8')) as {
+        opens: {kind: string; target?: string}[]; signals: unknown[];
+      };
+      const target = fs.realpathSync(path.join(side.where.home, BROADCAST_DOC));
+      const document = body.opens.find(entry => entry.kind === 'file' && entry.target === target);
+      assert.ok(document, 'the newly opened document is broadcast to pages');
+      assert.equal(Object.hasOwn(document, 'url'), false, 'the broadcast entry has no signed URL');
       return shape(side, {opens: body.opens, signals: body.signals});
     };
     const [seenPython, seenFront] = [await pages(sides[0]), await pages(sides[1])];
