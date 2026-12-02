@@ -105,6 +105,7 @@ async function scriptedHost(socketPath: string): Promise<Host> {
         case 'list-refused': return json({error: 'list refused'});
         case 'list-refused-not-text': return json({error: 3});
         case 'list-down': socket.destroy(); return;
+        case 'list-unintegrated': return json([...LISTING, item('other', 1_700_000_005, {known_agent: 'unlisted'})]);
         case 'list-unhashable': return json([...LISTING, item('weird', 5, {agent: ['claude']})]);
         case 'list-duplicate': return json([...LISTING, item('agent2', 1_700_000_009, {agent: 'codex'})]);
         case 'list-int-created': return json(LISTING.map(i => ({...i, created: Math.floor(i.created as number)})));
@@ -219,6 +220,17 @@ test('mesh-web answers the G4 and G7a routes as server.py does, on the same file
 
     const control = await call(frontPort, 'GET', '/api/sessions', bearer);
     assert.equal(control.status, 502, 'the front has no backend');
+
+    host.mode.value = 'list-unintegrated';
+    const peersPath = '/api/agent-mail/@self/peers';
+    const expectedPeers = {peers: [{id: 'agent2', created: CREATED.agent2, agent: 'codex'},
+      {id: 'pi1', created: 1_700_000_004, agent: 'pi'}]};
+    for (const port of [where.port, frontPort]) {
+      const peers = await call(port, 'GET', peersPath, agent('agent1'));
+      assert.equal(peers.status, 200);
+      assert.deepEqual(JSON.parse(peers.body.toString()), expectedPeers, 'Pi is listed and unintegrated sessions are excluded');
+    }
+    host.mode.value = 'normal';
 
     // The state every vector starts from, written by server.py: one message from agent1 to
     // agent2, the consent request agent2's read created, and one standing policy agent1 <-> agent2.
