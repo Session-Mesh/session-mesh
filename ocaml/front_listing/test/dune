@@ -9,3 +9,8 @@
  (name routes_probe)
  (modules routes_probe)
  (libraries mesh_front_listing mesh_py_json yojson))
+
+(test
+ (name test_launch_claims)
+ (modules test_launch_claims)
+ (libraries mesh_front_listing alcotest fmt yojson unix))
