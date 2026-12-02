@@ -16,7 +16,7 @@ module type PENDING = sig
   include G7b_switch.ENV
 
   val control_status : json -> json G7b_error.r
-  val options_revision : unit -> string
+  val launch_options : unit -> string * (string -> string list G7b_error.r)
   val profiles_list : unit -> json option G7b_error.r
   val proc_start : json -> json G7b_error.r
   val recover_opencode_checkpoint : json -> json -> unit G7b_error.r
@@ -84,7 +84,7 @@ module Unwired (H : G7b_host.HOST) : PENDING with type context = json and type l
   let work_child_env () = refuse "work_child_env"
   let conf_dir = ""
   let control_status _ = unwired "_session_control_status"
-  let options_revision () = refuse "AGENT_OPTIONS_REVISION"
+  let launch_options () = refuse "AGENT_OPTIONS_REVISION"
   let profiles_list () = unwired "_profile_run"
   let proc_start _ = unwired "discover.proc_start"
   let recover_opencode_checkpoint _ _ = unwired "_recover_opencode_checkpoint"
@@ -388,7 +388,7 @@ end)
     decide id ~approve:true ~claim_nonce:c.claim_nonce ~approved_options:None ~options_revision:`Null
 
   let new_token () = token_hex 16
-  let options_revision = S.options_revision
+  let launch_options = S.launch_options
   let schedule id = ignore (schedule_task t id)
   let run_scheduled id = Eio.Promise.await (schedule_task t id).result
   let task_running id = match Hashtbl.find_opt t.tasks id with Some task -> not task.finished | None -> false

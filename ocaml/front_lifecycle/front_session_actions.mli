@@ -33,8 +33,9 @@ module type PENDING = sig
   val control_status : json -> json G7b_error.r
   (** [_session_control_status] (the listing, the settings program). *)
 
-  val options_revision : unit -> string
-  (** [AGENT_OPTIONS_REVISION or ""] (the launch settings). *)
+  val launch_options : unit -> string * (string -> string list G7b_error.r)
+  (** [AGENT_OPTIONS_REVISION or ""] and [stored_options], from one reading of
+      the launch options (the decision of a create). *)
 
   val profiles_list : unit -> json option G7b_error.r
   (** [_profile_run("operator-switch", "profiles.list")]'s envelope. *)

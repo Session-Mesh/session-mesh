@@ -10,7 +10,7 @@
 // Each side has its own home, configuration directory, request store and real native PTY host running the same
 // sessions. The same rows are written in both stores (every kind of request: a create with stored launch options, a
 // restart, a settings change with its conversation, a legacy and a native account switch, from and to the default
-// account, a claimed one, and rows the listing leaves out: approved, rejected, executing), then each side changes
+// account, a claimed one, and rows the listing leaves out: approved and rejected), then each side changes
 // them through its routes (an agent's new request, the owner's claim, a stale and a current approval, a rejection;
 // the approved create starts a fake Codex with the options the listing showed).
 // After each step the raw text of "sessionRequests" must be equal byte for byte, but for what differs by side: the
@@ -120,6 +120,8 @@ function seeds(now: number, created: Map<string, number>): Seed[] {
       preset: 'codex', account: 'travel', from_account: 'default', switch_binding_json: binding}),
     row('seedswitch0000000000004', 7, {action: 'switch_account', source_json: source('cl1', 'claude'),
       preset: 'claude', account: 'gone', from_account: 'default'}),
+    row('seedswitch0000000000005', 7.5, {action: 'switch_account', source_json: source('cl1', 'claude'),
+      preset: 'claude', account: 'work', from_account: 'default'}),
     row('seedclaimed000000000001', 8, {action: 'restart', source_json: source('cl1', 'claude'), preset: 'claude',
       state: 'claimed', claim_tab_nonce: 'c'.repeat(32), claim_nonce: 'claim-secret-0001', claim_expires_at: now + 600}),
     // left out of the listing
@@ -257,40 +259,45 @@ test('the front lists the pending session requests as server.py does, on real PT
     const now = Date.now() / 1000;
     for (const f of fixtures) seed(f, seeds(now, f.created));
     for (const row of seeds(now, fixtures[0]!.created)) seeded.add(row.created_at as number);
-    await compare('seeded', 9);
-    await compare('seeded, by the cookie', 9, 'cookie');
+    await compare('seeded', 10);
+    await compare('seeded, by the cookie', 10, 'cookie');
     const labels = (text: string): string[] => [...text.matchAll(/"account_label": "([^"]*)", "from_label": "([^"]*)"/g)]
       .map(m => `${m[1]} <- ${m[2]}`);
-    assert.deepEqual(labels((await compare('seeded, legacy aliases', 9))[0]!),
-      ['Tr\\u00e4vail <- Default account', 'Default account <- Tr\\u00e4vail', 'Travel <- Default account', 'gone <- Default account']);
+    assert.deepEqual(labels((await compare('seeded, legacy aliases', 10))[0]!),
+      ['Tr\\u00e4vail <- Default account', 'Default account <- Tr\\u00e4vail', 'Travel <- Default account', 'gone <- Default account',
+        'Tr\\u00e4vail <- Default account']);
 
     // native profiles: a label by backend
     for (const f of fixtures) {
       const root = path.join(f.side.where.home, '.agent-accounts');
       fs.mkdirSync(path.join(root, 'work/state'), {recursive: true, mode: 0o700});
+      fs.mkdirSync(path.join(root, 'work/claude-history'), {recursive: true, mode: 0o700});
       fs.mkdirSync(path.join(root, 'travel/state'), {recursive: true, mode: 0o700});
       fs.writeFileSync(path.join(f.side.where.confDir, 'backend-profiles.json'), JSON.stringify({version: 1, profiles: [
         {backend: 'codex', id: 'work', label: 'Work (Codex)', enabled: true,
           roots: {config: path.join(root, 'work/.codex'), state: path.join(root, 'work/state')}},
+        // the same id for Claude, with its own label: a Claude session's switch shows that one
+        {backend: 'claude', id: 'work', label: 'Work (Claude)', enabled: true,
+          roots: {config: path.join(root, 'work/.claude'), history: path.join(root, 'work/claude-history')}},
         {backend: 'codex', id: 'travel', label: 'Voyage é', enabled: true,
           roots: {config: path.join(root, 'travel/.codex'), state: path.join(root, 'travel/state')}},
       ]}), {mode: 0o600});
     }
     await call('accounts, native profiles', 'GET', '/api/session-actions/@self/accounts', 'cx1');
-    assert.deepEqual(labels((await compare('seeded, native profiles', 9))[0]!),
-      ['Work (Codex) <- Default account', 'Default account <- Work (Codex)', 'Voyage \\u00e9 <- Default account',
-        'gone <- Default account']);
+    assert.deepEqual(labels((await compare('seeded, native profiles', 10))[0]!),
+      ['Work (Codex) <- Default account', 'Default account <- Work (Claude)', 'Voyage \\u00e9 <- Default account',
+        'gone <- Default account', 'Work (Claude) <- Default account']);
 
     // an agent's new request appears
     await call('agent create', 'POST', '/api/session-actions/@self/request', 'cl1',
       () => JSON.stringify({action: 'create', preset: 'codex', name: 'second'}));
-    const created = await compare('after an agent\'s request', 10);
+    const created = await compare('after an agent\'s request', 11);
     assert.match(created[0]!, /"id": "<request 0>"/);
 
     // the owner claims a create: listed as claimed, with its lease, never its nonces
     await call('claim create', 'POST', '/api/session-actions/seedcreate0000000000001/claim', 'bearer',
       () => JSON.stringify({tab_nonce: TAB}));
-    const claimed = (await compare('after a claim', 10))[0]!;
+    const claimed = (await compare('after a claim', 11))[0]!;
     assert.match(claimed, /"id": "seedcreate0000000000001", [^}]*}, [^}]*"state": "claimed", [^}]*"lease_expires_at": "<lease>"/,
       'the claimed create, with its lease');
     await call('claim again, another nonce', 'POST', '/api/session-actions/seedcreate0000000000001/claim', 'bearer',
@@ -307,25 +314,54 @@ test('the front lists the pending session requests as server.py does, on real PT
       () => JSON.stringify({tab_nonce: TAB}));
     await call('reject switch', 'POST', '/api/session-actions/seedswitch0000000000001/decision', 'bearer',
       i => JSON.stringify({approve: false, claim_nonce: claimNonce(i, 'seedswitch0000000000001')}));
-    await compare('after a rejection', 9);
+    await compare('after a rejection', 10);
     // a stale options revision is refused and leaves the create claimed; the revision the listing showed is accepted
     await call('approve create, stale revision', 'POST', '/api/session-actions/seedcreate0000000000001/decision',
       'bearer', i => JSON.stringify({approve: true, claim_nonce: claimNonce(i, 'seedcreate0000000000001'),
         options_revision: '0'.repeat(64)}));
-    await compare('after a stale approval', 9);
+    await compare('after a stale approval', 10);
     const approved = await call('approve create', 'POST', '/api/session-actions/seedcreate0000000000001/decision',
       'bearer', i => JSON.stringify({approve: true, claim_nonce: claimNonce(i, 'seedcreate0000000000001'),
         options_revision: revisions[i]}));
     assert.ok([200, 202].includes(approved[0]!.status), `the approval: ${approved[0]!.status} ${approved[0]!.body}`);
-    await compare('after an approval', 8);
+    await compare('after an approval', 9);
     // the session it started runs the options the listing showed
     for (const f of fixtures) {
+      // the fake's line may be read while it is being written: wait for a whole one (its six fields, its newline)
       await waitFor(`${f.side.label}: the approved create launched`, 30000, async () =>
-        launchesIn(f.log).some(line => line[2] === 'made-by-agent'));
+        fs.existsSync(f.log) && fs.readFileSync(f.log, 'utf8').endsWith('\n')
+        && launchesIn(f.log).some(line => line[2] === 'made-by-agent' && line.length === 6));
       assert.deepEqual(launchesIn(f.log).filter(line => line[2] === 'made-by-agent').map(line => line[3]),
         ['--no-alt-screen -c tui.raw_output_mode=false --search -c model_reasoning_summary="a b" é'],
         `${f.side.label}: the preset's command, then the stored options`);
     }
+
+    // a stored switch whose source names no agent: server.py's read fails (KeyError), so the field keeps its last
+    // value, a valid row written with it included, until the bad row is gone
+    const before = await compare('before a bad row', 9);
+    const now2 = Date.now() / 1000;
+    for (const f of fixtures) {
+      seed(f, [{id: 'seedbadsource0000000001', action: 'switch_account', source_json: JSON.stringify({id: 'cx1'}),
+        state: 'pending', created_at: now2, account: 'work', from_account: 'default'},
+      {id: 'seedvalid00000000000001', action: 'restart', source_json: JSON.stringify({id: 'cx1', agent: 'codex'}),
+        state: 'pending', created_at: now2 + 0.5, preset: 'codex'}]);
+      seeded.add(now2).add(now2 + 0.5);
+    }
+    for (const [i, f] of fixtures.entries()) {
+      await waitFor(`${f.side.label}: the failed read logged`, 60000, async () => {
+        await listing(f);
+        return f.side.output().includes('sessions: sessionRequests: ');
+      });
+      for (let round = 0; round < 2; round += 1) {
+        const text = mask(i, rawMember((await listing(f)).body, 'sessionRequests'));
+        assert.equal(text, before[i], `${f.side.label}: the last value kept`);
+      }
+    }
+    for (const f of fixtures) {
+      const db = new DatabaseSync(path.join(f.side.where.confDir, 'session-requests.sqlite3'));
+      try { db.prepare('DELETE FROM session_requests WHERE id = ?').run('seedbadsource0000000001'); } finally { db.close(); }
+    }
+    assert.match((await compare('the bad row gone', 10))[0]!, /"id": "seedvalid00000000000001"/);
 
     // who may read the listing: the owner only
     for (const auth of ['none', 'wrong-bearer', 'cl1', 'cx1', 'dead-session', 'forged-session'])
@@ -335,12 +371,12 @@ test('the front lists the pending session requests as server.py does, on real PT
     for (const f of fixtures) await f.side.stopServer();
     for (const f of fixtures) fs.writeFileSync(path.join(f.side.where.confDir, 'agent-launch-options.json'), '{"v": 2}', {mode: 0o600});
     await startServers();
-    const unreadable = await compare('options unreadable', 8);
+    const unreadable = await compare('options unreadable', 10);
     assert.match(unreadable[0]!, /"options": "", "options_revision": ""/);
 
     for (const f of fixtures) {
       if (process.env.REQ_DEBUG) console.log(f.side.label, f.side.output());
-      assert.doesNotMatch(f.side.output(), /handler failed|Traceback|sessions: sessionRequests/, `${f.side.label}: a failure`);
+      assert.doesNotMatch(f.side.output(), /handler failed|Traceback/, `${f.side.label}: a failure`);
     }
     assert.deepEqual(failures, [], `${failures.length} answers differ:\n${failures.join('\n')}`);
     assert.deepEqual(Object.fromEntries(statuses), {

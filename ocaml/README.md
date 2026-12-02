@@ -801,10 +801,14 @@ producer the owner's approval queue, the `sessionRequests` field of `GET /api/se
 pending and claimed requests of the store (`Session_request_db.pending`) through `_with_account_labels` and
 `_with_launch_options` (`Session_action_effects.listed_requests`: the public fields, the labels of a switch's
 accounts from the alias cache, the stored launch options of a create and their revision), read beside each round as
-server.py does (no publish on a request's change: the next round shows it). `mesh-web` and the other test servers
-keep the empty list. Compared with `server.py` by `tests/web-front-listing-requests.test.ts` (every kind of
-request, a claim, a rejection, a stale and a current approval, legacy aliases and native profiles, an unreadable
-options file, and who may read the listing). Where each route is answered:
+server.py does (no publish on a request's change: the next round shows it); a row that fails the projection keeps
+the field's last value. `mesh-web` and the other test servers keep the empty list. Compared with `server.py` by
+`tests/web-front-listing-requests.test.ts` (every kind of request, a claim, a rejection, a stale and a current
+approval, legacy aliases and native profiles with a label by backend, an unreadable options file, a stored row
+without its agent, and who may read the listing). The owner's approval of a create takes the options revision and
+the stored tokens from one reading of the launch options (`launch_options` of `G7b_action_routes.ENV`): a save
+between the two cannot store tokens of a revision the owner did not see (`dune runtest front_lifecycle`). Where each
+route is answered:
 
 | Route | Native | Why it stays forwarded |
 |---|---|---|

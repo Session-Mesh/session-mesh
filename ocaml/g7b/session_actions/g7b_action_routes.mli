@@ -110,7 +110,10 @@ module type ENV = sig
 
   val new_token : unit -> string  (** [secrets.token_hex(16)] *)
 
-  val options_revision : unit -> string  (** [AGENT_OPTIONS_REVISION or ""] *)
+  val launch_options : unit -> string * (string -> string list G7b_error.r)
+  (** [AGENT_OPTIONS_REVISION or ""] and [stored_options] of that same reading
+      of the options ([_decide] reads both with no await between them: the
+      revision the owner approved names the tokens stored) *)
 
   val schedule : string -> unit  (** [_schedule_session_action] *)
 

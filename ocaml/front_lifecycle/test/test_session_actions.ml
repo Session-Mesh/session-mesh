@@ -694,6 +694,93 @@ let fences () =
   Alcotest.check json "an orphan released" ok (recover ("sha256-" ^ orphan));
   Db.close store
 
+(* ---- the decision of a create: one reading of the launch options ---- *)
+
+(* The options file is saved again right after each reading (another fibre's POST /api/config/options): the
+   revision the owner approved must name the tokens the approval stores, never the newer ones. *)
+let saved = ref 0
+let revision_of_save n = String.make 64 (Char.chr (Char.code 'a' + n))
+
+module Saving_options (H : G7b_host.HOST) : Front_session_actions.PENDING = struct
+  include Double (H)
+
+  let launch_options () =
+    let n = !saved in
+    incr saved;
+    (revision_of_save n, fun _ -> Ok [ Printf.sprintf "--save-%d" n ])
+end
+
+let one_options_reading () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let conf_dir = Lifecycle_stores.conf_dir dir in
+  let store =
+    match Db.open_store ~retain_terminal:(Front_session_actions.retain_terminal conf_dir) (Db.file conf_dir) with
+    | Ok s -> s
+    | Error _ -> Alcotest.fail "open"
+  in
+  let t =
+    Front_session_actions.create_on_host ~sw ~sleep:(Eio.Time.sleep (Eio.Stdenv.clock env)) ~host:(module Host)
+      ~conf_dir ~store ~pending:(fun h ->
+        let module H = (val h : G7b_host.HOST) in
+        (module Saving_options (H) : Front_session_actions.PENDING))
+  in
+  let source = `Assoc [ ("agent", `String "codex"); ("created", `Float 1.); ("cwd", `String "/w"); ("id", `String "a1") ] in
+  let claimed name =
+    let id =
+      match
+        Db.create store ~source
+          (`Assoc [ ("action", `String "create"); ("preset", `String "codex"); ("name", `String name) ])
+          ~enabled_agent:(fun p -> p = "codex") ~resumable:(fun a -> a = "codex") ()
+      with
+      | Ok row -> (match G7b_py.item row "id" with `String i -> i | _ -> "")
+      | Error m -> Alcotest.fail m
+    in
+    (id, (Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab 'a') ~claim_nonce:None))).claim_nonce)
+  in
+  let decide id nonce revision =
+    let target = "/api/session-actions/" ^ id ^ "/decision" in
+    let body =
+      Yojson.Safe.to_string
+        (`Assoc [ ("approve", `Bool true); ("claim_nonce", `String nonce); ("options_revision", `String revision) ])
+    in
+    let r = { G7b_action_routes.meth = "POST"; query = []; headers = [ ("Host", "h") ]; body; match_info = [ ("request_id", id) ] } in
+    G7b_body.reply_json (Front_session_actions.decision t (owner_proof target) r)
+  in
+  let stored id =
+    let db = Sqlite3.db_open ~mode:`READONLY (Db.file conf_dir) in
+    Fun.protect ~finally:(fun () -> ignore (Sqlite3.db_close db)) @@ fun () ->
+    let st = Sqlite3.prepare db "SELECT approved_options_json, approved_options_revision FROM session_requests WHERE id = ?" in
+    ignore (Sqlite3.bind_text st 1 id);
+    ignore (Sqlite3.step st);
+    let text i = match Sqlite3.column st i with Sqlite3.Data.TEXT s -> s | _ -> "<none>" in
+    let row = (text 0, text 1) in
+    ignore (Sqlite3.finalize st);
+    row
+  in
+  let status = function `Assoc l -> List.assoc_opt "status" l | _ -> None in
+  (* the revision of the first reading, approved: the tokens of that reading are stored, with it *)
+  saved := 0;
+  let id, nonce = claimed "seen" in
+  let reply = decide id nonce (revision_of_save 0) in
+  Alcotest.(check bool) "approved" true (List.mem (status reply) [ Some (`Int 200); Some (`Int 202) ]);
+  Alcotest.(check (pair string string)) "the tokens of the revision approved" ({|["--save-0"]|}, revision_of_save 0) (stored id);
+  Alcotest.(check int) "one reading" 1 !saved;
+  (* a revision older than the reading: 409, nothing stored *)
+  let id, nonce = claimed "later" in
+  Alcotest.check json "stale"
+    (`Assoc
+      [
+        ("status", `Int 409);
+        ("body", `Assoc [ ("error", `String "stale-options"); ("revision", `String (revision_of_save 1)) ]);
+        ("no_store", `Bool true);
+      ])
+    (decide id nonce (revision_of_save 0));
+  Alcotest.(check (pair string string)) "nothing stored" ("<none>", "<none>") (stored id);
+  Db.close store
+
 let () =
   Alcotest.run "session_actions"
     [
@@ -705,4 +792,5 @@ let () =
         ] );
       ("tasks", [ Alcotest.test_case "run once, on doubles" `Quick tasks ]);
       ("fences", [ Alcotest.test_case "recovery, on a scripted host" `Quick fences ]);
+      ("decision", [ Alcotest.test_case "one reading of the launch options" `Quick one_options_reading ]);
     ]
