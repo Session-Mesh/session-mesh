@@ -299,7 +299,9 @@ test('GET /api/portfolio/diff/{selector} answers as server.py does', {timeout: 6
     await one('padded mac', side => fixed(`${side.selectors.get(dirA)}=`)(side));
     await one('forged mac', side => {
       const [n, mac] = side.selectors.get(dirA)!.split('.') as [string, string];
-      return fixed(`${n}.${mac.slice(0, -1)}${mac.endsWith('A') ? 'B' : 'A'}`)(side);
+      // Editing the last base64url character can change only its unused bits.
+      const changed = `${mac.startsWith('A') ? 'B' : 'A'}${mac.slice(1)}`;
+      return fixed(`${n}.${changed}`)(side);
     });
     await one('selector of the other directory\'s nonce', side => {
       const nA = side.selectors.get(dirA)!.split('.')[0], macB = side.selectors.get(dirB)!.split('.')[1];
