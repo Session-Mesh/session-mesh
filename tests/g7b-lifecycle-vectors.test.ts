@@ -320,6 +320,22 @@ function restoreCases(): Case[] {
   page('page/refused', {names: ['w']}, {...clone(one), new_session: [{raise: {http: 409, text: 'no'}}]}, []);
   page('page/bound-shell', {names: ['w']}, {...clone(one), lost_entry: [{ok: entry({agent: {type: 'claude', session_id: null},
     default_context_revision: 'b'.repeat(64)})}], validate_default_restore: [{ok: null}]}, []);
+  // a default conversation known gone (missing from a listable root) restarts as a plain shell; otherwise refused
+  const gone = (kind: string) => [{ok: [entry({agent: {type: kind, session_id: null}, default_context_revision: 'b'.repeat(64)}),
+    'not found']}];
+  for (const kind of ['claude', 'codex']) {
+    page(`page/default-gone-${kind}`, {names: ['w']}, {...clone(one), restore_identity_on_disk: gone(kind),
+      validate_default_restore: [{ok: null}], default_root_listable: [{ok: true}]},
+    [listed(live({meta: {}})), listed(live()), listed(live())]);
+  }
+  page('page/default-root-unlistable', {names: ['w']}, {...clone(one), restore_identity_on_disk: gone('claude'),
+    validate_default_restore: [{ok: null}], default_root_listable: [{ok: false}]}, []);
+  page('page/default-identity-changed', {names: ['w']}, {...clone(one), restore_identity_on_disk: gone('codex'),
+    validate_default_restore: [{raise: {http: 409, text: 'Default account context changed; resume refused'}}],
+    default_root_listable: [{ok: true}]}, []);
+  page('page/default-contested', {names: ['w']}, {...clone(one), restore_identity_on_disk:
+    [{ok: [entry({agent: {type: 'claude', session_id: null}, default_context_revision: 'b'.repeat(64)}), 'contested']}],
+    validate_default_restore: [{ok: null}], default_root_listable: [{ok: true}]}, []);
   page('page/account', {names: ['w']}, {...clone(one), lost_entry: [{ok: entry({account: 'work', account_context_revision: 'a'.repeat(64)})}],
     verified_restore_context: [{ok: CTX}]}, [listed(live()), listed(live()), listed(live())]);
   page('page/legacy-account', {names: ['w']}, {...clone(one), lost_entry: [{ok: entry({account: 'work'})}]},

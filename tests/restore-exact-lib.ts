@@ -38,13 +38,20 @@ export type LabOptions = {marker?: string; twin?: boolean; bare?: boolean; pi?: 
   env?: NodeJS.ProcessEnv; identities?: object[]; noRegistry?: boolean; claudeLines?: string[];
   alphaExtra?: object; prepare?: (home: string, confDir: string) => void};
 
+/** The PTY host under test (MESH_PTYHOST_CMD) for the scratch `home`, its socket under `runtime`. */
+function spawnHost(home: string, runtime: string, bin: string): ChildProcess {
+  const [hostCommand, ...hostArgs] = nativePtyhost();
+  return spawn(hostCommand!, hostArgs, {cwd: REPO, stdio: 'ignore',
+    env: {PATH: `${bin}:${process.env.PATH}`, HOME: home, XDG_RUNTIME_DIR: runtime, LANG: 'C', SHELL: '/bin/bash'}});
+}
+
 export class Lab {
   readonly mesh: Mesh;
   readonly argvLog: string;
   readonly offers: Record<'alpha' | 'bravo', Offer>;
   piOffer!: Offer;   // set by the `pi` option: an identified Pi agent whose transcript exists (the only `pi` is a stub that is too old)
   private readonly bin: string;
-  private readonly host: ChildProcess;
+  private host: ChildProcess;
   private readonly socketPath: string;
   private readonly proxy: Proxy | null;
   private constructor(mesh: Mesh, bin: string, host: ChildProcess, socketPath: string, argvLog: string,
@@ -139,11 +146,9 @@ export class Lab {
   static async start(options: LabOptions = {}): Promise<Lab> {
     const {mesh, bin, PATH, argvLog, offers, piOffer} = await retryBindCollision(() => Lab.startFixture(options));
     const runtime = path.join(mesh.home, 'run');
-    const [hostCommand, ...hostArgs] = nativePtyhost();   // MESH_PTYHOST_CMD: the host under test
     const hostRuntime = options.intercept ? path.join(runtime, 'real') : runtime;
     fs.mkdirSync(hostRuntime, {recursive: true, mode: 0o700});
-    const host = spawn(hostCommand!, hostArgs, {cwd: REPO, stdio: 'ignore',
-      env: {PATH, HOME: mesh.home, XDG_RUNTIME_DIR: hostRuntime, LANG: 'C', SHELL: '/bin/bash'}});
+    const host = spawnHost(mesh.home, hostRuntime, bin);
     const hostSocket = path.join(hostRuntime, 'session-mesh', 'ptyhost.sock');
     await waitFor('ptyhost answering', 10000, () => request(hostSocket, {op: 'list'}).then(() => true, () => false));
     const socketPath = path.join(runtime, 'session-mesh', 'ptyhost.sock');
@@ -151,6 +156,18 @@ export class Lab {
     const lab = new Lab(mesh, bin, host, hostSocket, argvLog, offers, proxy);
     if (piOffer) lab.piOffer = piOffer;
     return lab;
+  }
+
+  /** Stop the PTY host (every session ends with it) and start another one on the same socket: what a restart of
+   *  its unit does. Only without an intercept. */
+  async restartHost(): Promise<void> {
+    assert.equal(this.proxy, null, 'restartHost runs without an intercept');
+    const gone = new Promise(resolve => this.host.once('close', resolve));
+    this.host.kill('SIGTERM');
+    await gone;
+    fs.rmSync(this.socketPath, {force: true});
+    this.host = spawnHost(this.mesh.home, path.dirname(path.dirname(this.socketPath)), this.bin);
+    await waitFor('ptyhost answering', 10000, () => request(this.socketPath, {op: 'list'}).then(() => true, () => false));
   }
 
   async stop(): Promise<void> {

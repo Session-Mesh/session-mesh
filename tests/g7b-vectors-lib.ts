@@ -376,6 +376,14 @@ def install_restore():
     respawn.restore_identity = identity("restore_identity")
     server._restore_identity = identity("restore_identity_on_disk")
 
+    def default_root_listable(kind):
+        rec("default_root_listable", kind)
+        try:
+            return bool(out(stub("default_root_listable")))
+        except BaseException:   # the helper reports a failure as False
+            return False
+    server._default_root_listable = default_root_listable
+
     def by_rank(names):
         rec("by_rank", list(names))
         got = out(stub("by_rank"))

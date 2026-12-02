@@ -234,6 +234,7 @@ let discard_on (module H : G7b_host.HOST) conf listing ~body =
     let new_nonce () = ""
     let native_profile_mode () = false
     let validate_default_restore ~known_agent:_ ~revision:_ = not_bound "_validate_default_restore"
+    let default_root_listable ~known_agent:_ = false
     let verified_restore_context _ = not_bound "_verified_restore_context"
     let context_present () = false
     let resume_argv _ _ = not_bound "resume argv"
