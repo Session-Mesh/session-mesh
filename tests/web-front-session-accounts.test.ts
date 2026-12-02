@@ -124,8 +124,8 @@ test('the front answers GET /api/session-actions/@self/accounts as server.py doe
 
     // the owner's switch is answered by the front too (no server.py behind it would give a 502); compared with
     // server.py by web-front-operator-switch.test.ts
-    assert.notEqual((await front.send(http('POST', '/api/session-actions/operator/switch', front.token, 'cookie'))).status, 502,
-      'POST /api/session-actions/operator/switch answered natively');
+    const opSwitch = await front.send(http('POST', '/api/session-actions/operator/switch', front.token, 'cookie'));
+    assert.equal(opSwitch.status, 415, `POST /api/session-actions/operator/switch answered natively: ${opSwitch.body}`);
 
     // who may call it: the agent of a live session, by its token alone
     for (const auth of ['none', 'bearer', 'cookie', 'cookie-and-agent', 'wrong-bearer', 'shell1', 'dead-session',
