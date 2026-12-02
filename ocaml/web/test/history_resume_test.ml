@@ -284,6 +284,31 @@ let failed_launch () =
     (409, "This conversation was just restored: nothing was started")
     (status (resume (body ())))
 
+let concurrent_click () =
+  with_fixture @@ fun f resume _ ->
+  let gate, release = Eio.Promise.create () in
+  f.launch := (fun s -> Eio.Promise.await gate; Ok (s.base ^ "-1"));
+  let first = ref (Error (G7b_error.http Bad_request)) and second = ref (0, "") in
+  Eio.Fiber.both
+    (fun () -> first := resume (body ()))
+    (fun () ->
+      second := status (resume (body ()));
+      Eio.Promise.resolve release ());
+  Alcotest.check answer "the second click" (409, "Resume already in progress") !second;
+  Alcotest.(check string) "the first starts" "work-claude-1" (name_of !first);
+  Alcotest.(check int) "exactly one launch" 1 (List.length !(f.started))
+
+let cancelled_launch () =
+  with_fixture @@ fun f resume _ ->
+  let entered, signal = Eio.Promise.create () in
+  f.launch := (fun _ -> Eio.Promise.resolve signal (); Eio.Fiber.await_cancel ());
+  Eio.Fiber.first
+    (fun () -> ignore (resume (body ()) : _ result))
+    (fun () -> Eio.Promise.await entered);
+  Alcotest.(check (list string)) "the claim is released" [] (Conversation_holds.resuming f.holds);
+  Alcotest.(check (list string)) "the conversation is remembered" [ sid ]
+    (Conversation_holds.recent f.holds)
+
 let folder_gone () =
   with_fixture @@ fun f resume _ ->
   Sys.rmdir f.work;
@@ -352,6 +377,8 @@ let () =
           Alcotest.test_case "start and guards" `Quick start_and_guards;
           Alcotest.test_case "a live conversation" `Quick live_conversation;
           Alcotest.test_case "a failed launch" `Quick failed_launch;
+          Alcotest.test_case "a concurrent click" `Quick concurrent_click;
+          Alcotest.test_case "a cancelled launch" `Quick cancelled_launch;
           Alcotest.test_case "folder gone" `Quick folder_gone;
           Alcotest.test_case "accounts" `Quick accounts;
           Alcotest.test_case "grace" `Quick grace;
