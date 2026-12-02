@@ -4694,21 +4694,31 @@ def _conversation_found_in_root(root, data, pattern):
 
 
 def _default_root_listable(kind):
-    """Whether the default account's folder for ``kind`` (``$CLAUDE_CONFIG_DIR`` or ``$CODEX_HOME``, else the home
-    folder's) and its data folder, when there is one, are folders this server can list: only then is a transcript
-    missing from them known to be gone. An unidentifiable default account proves nothing either."""
+    """Whether a transcript missing from the default account's folder for ``kind`` (``$CLAUDE_CONFIG_DIR`` or
+    ``$CODEX_HOME``, else the home folder's) is known to be gone: the folder, its data folder (which must exist) and
+    every folder the transcript pattern goes through can all be listed. ``glob`` skips a folder it cannot read, so
+    any error here proves nothing; neither does an unidentifiable default account."""
     try:
         root = accountswitch.default_context(kind, os.environ)["root"]
     except (accountswitch.UnboundDefault, UnicodeError, TypeError):
         return False
     layout = _conversation_layout(kind, "")
-    folders = [root] + ([os.path.join(root, layout[2])] if layout and os.path.lexists(os.path.join(root, layout[2])) else [])
-    for folder in folders:
-        try:
-            with os.scandir(folder):
-                pass
-        except OSError:
-            return False
+    if layout is None:
+        return False
+    _, _, data, pattern = layout
+
+    def walk(folder, depth):
+        os.stat(os.path.join(folder, os.curdir))    # can be entered: glob stats the files it lists there
+        with os.scandir(folder) as entries:
+            folders = [entry.path for entry in entries if depth > 0 and entry.is_dir()]
+        for child in folders:
+            walk(child, depth - 1)
+
+    try:
+        os.stat(os.path.join(root, os.curdir))
+        walk(os.path.join(root, data), len(pattern) - 1)
+    except OSError:
+        return False
     return True
 
 
