@@ -183,8 +183,9 @@ let fence_release () =
           Alcotest.check jstr "known copy state"
             (if Option.is_some phase then `Bool remains else `Null)
             (Json.member "target_copy_remains" result);
-          Alcotest.check jstr "fence stays internal" `Null
-            (Json.member "fence_id" result);
+          Alcotest.(check bool)
+            "fence stays internal" false
+            (List.mem_assoc "fence_id" (Json.to_assoc result));
           Alcotest.(check string)
             "public explanation"
             "Release outcome uncertain; inspect the session before explicit fence recovery."
