@@ -453,17 +453,25 @@ function cases(): Case[] {
   // the OpenCode transfer, prepared then run under a fence
   const fence = {name: 'w', created: 12.5, creation_receipt: 'rcpt-1', fence_id: 'f'.repeat(64)};
   const lineage = {logical_id: 'e'.repeat(64), epoch: 3};
-  bases.push({name: 'oc/carry', fn: 'opencode_carry', args: {item: ocItem, raw: ocRaw,
-    sc: SC({id: 'home', conversation: 'ses_abc123'}), tc: TC(), fence}, host: [], stubs: {...clone(ocPrep),
-    helper_snapshot: [{ok: BIN}, {ok: SNAP}, {ok: BIN}, {ok: SNAP}], profiles_idle: [{ok: true}, {ok: true}],
-    accounts_program: [{ok: {version: 1, revision_bound: true, opencode_versions: ['2.1.0']}}, {ok: lineage},
-      {ok: {lineage: {...lineage, source_profile: 'home', target_profile: 'work', parent_native_id: 'ses_abc123',
-        native_id: 'ses_new1'}}}]}});
-  bases.push({name: 'oc/carry-refused', fn: 'opencode_carry', args: {item: ocItem, raw: ocRaw,
-    sc: SC({id: 'home', conversation: 'ses_abc123'}), tc: TC(), fence}, host: [], stubs: {...clone(ocPrep),
-    helper_snapshot: [{ok: BIN}, {ok: SNAP}, {ok: BIN}, {ok: SNAP}], profiles_idle: [{ok: true}, {ok: true}],
-    accounts_program: [{ok: {version: 1, revision_bound: true, opencode_versions: ['2.1.0']}}, {ok: lineage},
-      {raise: {accounts: 'busy', code: 'transfer_busy'}}]}});
+  const receipt = {...lineage, source_profile: 'home', target_profile: 'work', parent_native_id: 'ses_abc123',
+    native_id: 'ses_new1'};
+  const carryCase = (name: string, result: unknown, checkpoint = lineage): Case => ({name, fn: 'opencode_carry',
+    args: {item: ocItem, raw: ocRaw, sc: SC({id: 'home', conversation: 'ses_abc123'}), tc: TC(), fence}, host: [],
+    stubs: {...clone(ocPrep), helper_snapshot: [{ok: BIN}, {ok: SNAP}, {ok: BIN}, {ok: SNAP}],
+      profiles_idle: [{ok: true}, {ok: true}],
+      accounts_program: [{ok: {version: 1, revision_bound: true, opencode_versions: ['2.1.0']}}, {ok: checkpoint}, result]}});
+  bases.push(carryCase('oc/carry', {ok: {lineage: receipt}}));
+  bases.push(carryCase('oc/carry-refused', {raise: {accounts: 'busy', code: 'transfer_busy'}}));
+  const carryReceiptCases = [
+    // At epoch 1 a boolean `true` would pass a Python equality check without the type check.
+    carryCase('oc/receipt-boolean-epoch', {ok: {lineage: {...receipt, epoch: true}}}, {...lineage, epoch: 1}),
+    carryCase('oc/receipt-different-epoch', {ok: {lineage: {...receipt, epoch: 2}}}),
+    carryCase('oc/receipt-different-target', {ok: {lineage: {...receipt, target_profile: 'other'}}}),
+    carryCase('oc/receipt-different-parent', {ok: {lineage: {...receipt, parent_native_id: 'ses_other'}}}),
+    carryCase('oc/receipt-reused-parent', {ok: {lineage: {...receipt, native_id: receipt.parent_native_id}}}),
+    ...['helper-unavailable', 'profile-context-changed', 'transfer_pending'].map((code) =>
+      carryCase(`oc/carry-${code}`, {raise: {accounts: 'test refusal', code}})),
+  ];
   // the request
   const src = {id: 'w', created: 10.5, agent: 'claude'};
   const req = (name: string, s: object, body: object, host: unknown[], stubs: Record<string, unknown[]>, extra: object = {}) =>
@@ -511,7 +519,7 @@ function cases(): Case[] {
   // str.isprintable is false on a code point Unicode 15.0 leaves unassigned (Cn) and on a private-use one (Co)
   req('req/unassigned-name', src, {account: 'a\u0378b'}, [], {}, {projection});
   req('req/private-name', src, {account: 'a\u{F0000}b'}, [], {}, {projection});
-  return [...bases.flatMap((b) => mutations(b, r, 6, CRITICAL))];
+  return [...bases.flatMap((b) => mutations(b, r, 6, CRITICAL)), ...carryReceiptCases];
 }
 
 
