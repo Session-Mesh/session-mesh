@@ -43,7 +43,7 @@ module Env = struct
     record [ `String "switch_root_identity"; field c "id" ];
     outcome (stub "switch_root_identity")
 
-  let switch_profile_context ~id ~known_agent ~revision =
+  let switch_profile_context ~id ~known_agent ~revision ?observed:_ ?source:_ () =
     record [ `String "switch_profile_context"; `String id; `String known_agent; `String revision ];
     outcome (stub "switch_profile_context")
 

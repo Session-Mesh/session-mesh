@@ -90,6 +90,60 @@ let switch_root_identity context =
   | `String "pi" -> all [ "config"; "history" ]
   | _ -> ( match identity "config" with Some i -> Ok i | None -> unavailable)
 
+(* [_native_fence_path(request_id)] *)
+let fence_path t ~request_id =
+  Filename.concat
+    (Filename.concat (Lifecycle_stores.conf_dir_path t.conf) "switch-fences")
+    (Digestif.SHA256.(to_hex (digest_string request_id)) ^ ".json")
+
+let fsync_dir dir =
+  let fd = Unix.openfile dir [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
+  Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> Unix.fsync fd)
+
+(* [_save_native_fence]: fsutil.atomic_create (a private temporary file linked under the name, never over one), then
+   the directory synced before the host receives the acquire *)
+let save_fence t ~request_id fence =
+  let path = fence_path t ~request_id in
+  let dir = Filename.dirname path in
+  (match Unix.mkdir dir 0o700 with () -> () | exception Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+  Unix.chmod dir 0o700;
+  let text = Py_json.dumps fence in
+  let tmp = Filename.concat dir (Printf.sprintf ".%s.%s" (Filename.basename path) (Launch_owner.uuid4 ())) in
+  let fd = Unix.openfile tmp [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ] 0o600 in
+  Fun.protect ~finally:(fun () -> try Unix.unlink tmp with Unix.Unix_error _ -> ()) @@ fun () ->
+  Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
+      ignore (Unix.write_substring fd text 0 (String.length text));
+      Unix.fsync fd);
+  match Unix.link tmp path with
+  | () ->
+      fsync_dir dir;
+      Ok ()
+  | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
+      Error (conflict "Switch recovery evidence already exists; inspect the session")
+
+(* [_forget_native_fence]: the checkpoint, then the fence *)
+let forget_fence t ~request_id =
+  let path = fence_path t ~request_id in
+  List.iter
+    (fun p -> try Unix.unlink p with Unix.Unix_error (Unix.ENOENT, _, _) -> ())
+    [ Filename.remove_extension path ^ ".checkpoint"; path ]
+
+(* discover.proc_start(pid): the boot time plus the start ticks (USER_HZ 100, as Front_state_effects), 0 when it
+   cannot be read *)
+let proc_start pid =
+  let read path = try Some (In_channel.with_open_bin path In_channel.input_all) with Sys_error _ -> None in
+  match pid with
+  | `Int p when p > 0 -> (
+      let ticks = Option.bind (read (Printf.sprintf "/proc/%d/stat" p)) (fun t -> Option.bind (Account_context.start_time t) int_of_string_opt) in
+      let btime =
+        Option.bind (read "/proc/stat") (fun text ->
+            List.find_map
+              (fun line -> match String.split_on_char ' ' line with "btime" :: v :: _ -> int_of_string_opt v | _ -> None)
+              (String.split_on_char '\n' text))
+      in
+      match (ticks, btime) with Some t, Some b -> `Float (float_of_int b +. (float_of_int t /. 100.)) | _ -> `Int 0)
+  | _ -> `Int 0
+
 let not_wired what = Error (Crash ("not wired natively: " ^ what))
 
 module Env (D : sig
@@ -129,8 +183,8 @@ end) : G7b_relaunch.ENV with type context = json = struct
   let account_environment account agent = S.account_environment account (Some agent)
   let switch_root_identity context = blocking "relaunch" (fun () -> switch_root_identity context)
 
-  let switch_profile_context ~id ~known_agent ~revision =
-    t.switch_context ~account:(`String id) ~kind:known_agent ~revision:(`String revision) ()
+  let switch_profile_context ~id ~known_agent ~revision ?observed ?source () =
+    t.switch_context ~account:(`String id) ~kind:known_agent ~revision:(`String revision) ?observed ?source ()
 
   (* accountswitch.default_context(agent, env)["context_revision"] *)
   let default_context_revision ~known_agent env =
@@ -209,15 +263,42 @@ end) : G7b_relaunch.ENV with type context = json = struct
   let release_hold = function Some h -> blocking "relaunch" (fun () -> Listing_files.release_hold d.files h) | None -> ()
   let keep_hold = function Some h -> blocking "relaunch" (fun () -> Listing_files.keep_hold d.files h) | None -> ()
 
-  (* a native account switch: not wired here (the session-action effects refuse it before any stop) *)
-  let save_fence ~request_id:_ _ = not_wired "_save_native_fence"
-  let forget_fence ~request_id:_ = ()
+  (* the native switch's fence evidence: [_save_native_fence], [_forget_native_fence] *)
+  let save_fence ~request_id fence =
+    match blocking "relaunch" (fun () -> save_fence t ~request_id fence) with
+    | Ok () -> Ok ()
+    | Error e -> Error e
+    | exception (Eio.Cancel.Cancelled _ as e) -> raise e
+    | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (Os_error (Printexc.to_string e))
+
+  let forget_fence ~request_id =
+    match blocking "relaunch" (fun () -> forget_fence t ~request_id) with
+    | () -> ()
+    | exception (Eio.Cancel.Cancelled _ as e) -> raise e
+    | exception e -> log ("switch: fence evidence not removed: " ^ Printexc.to_string e)
+
   let describe_with_hooks listed = describe_with_hooks t ~prune:false listed
-  let proc_start _ = `Int 0
+  let proc_start pid = blocking "relaunch" (fun () -> proc_start pid)
+
+  (* _resume_argv({"type", "session_id"[, "argv": shlex.split(original_command)]}, context) *)
+  let resume_argv ~kind ~session_id ~original_command context =
+    let* argv =
+      match original_command with
+      | None -> Ok []
+      | Some c -> (
+          match Launch_shlex.split c with
+          | Ok words -> Ok [ ("argv", `List (List.map (fun w -> `String w) words)) ]
+          | Error _ -> Error (Crash "ValueError: shlex.split"))
+    in
+    Restore_launch.resume_argv ~install:d.lh.Lh_types.install ~fs:(Launch_fs.real ~env:d.getenv) ~environ:d.process_env
+      ~home:(Mesh_pycompat.expanduser ~environ:d.getenv "~")
+      (`Assoc ([ ("type", `String kind); ("session_id", session_id) ] @ argv))
+      context
+
+  (* the OpenCode switch (its own effects, not wired here: the switch refuses an OpenCode session before its stop) *)
   let process_environment _ = Error (`Failed (Crash "not wired natively: accountswitch.process_environment"))
   let read_opencode_route _ _ = Error (`Failed (Crash "not wired natively: accountswitch.read_opencode_route"))
   let accounts_program _ _ = not_wired "_accounts_program"
-  let resume_argv ~kind:_ ~session_id:_ ~original_command:_ _ = not_wired "_resume_argv"
   let pi_runtime c = S.pi_runtime (Some c)
   let pi_command command runtime session_dir = S.pi_command command runtime (Some (str session_dir))
   let opencode_command ~command ~cwd context = S.opencode_command command ~cwd (Some context) ~fresh:false
@@ -226,11 +307,11 @@ end) : G7b_relaunch.ENV with type context = json = struct
   let resume_listener ~operation:_ ~conversation:_ ~verify_peer:_ _ = not_wired "opencode_resume_listener"
 end
 
-let replace_session t host ?phase ?settings_guard ?settings_binding ~old_name ~old_created ~base ~cwd ~command ~agent
-    ~known_agent ~account ~source () =
+let replace_session t host ?phase ?switch ?settings_guard ?settings_binding ~old_name ~old_created ~base ~cwd ~command
+    ~agent ~known_agent ~account ~source () =
   let module R = G7b_relaunch.Make (Env (struct
     let t = t
     let host = host
   end)) in
-  R.replace_session ?phase ?settings_guard ?settings_binding ~old_name ~old_created ~base ~cwd ~command ~agent
+  R.replace_session ?phase ?switch ?settings_guard ?settings_binding ~old_name ~old_created ~base ~cwd ~command ~agent
     ~known_agent ~account ~source ()
