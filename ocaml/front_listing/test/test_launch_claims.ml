@@ -13,7 +13,7 @@ let sid1 = "11111111-2222-4333-8444-555555555555"
 let session name nonce = `Assoc [ ("name", `String name); ("created", `Null); ("nonce", `String nonce) ]
 let listed name created nonce = `Assoc [ ("name", `String name); ("created", `Float created); ("nonce", `String nonce) ]
 
-let files conf = Listing_files.create ~conf_dir:conf ~wall:Unix.gettimeofday ~mono:Unix.gettimeofday ~log:ignore
+let files ?(log = ignore) conf = Listing_files.create ~conf_dir:conf ~wall:Unix.gettimeofday ~mono:Unix.gettimeofday ~log
 
 let registry conf = Yojson.Safe.from_file (Filename.concat conf "session-identities.json")
 
@@ -40,8 +40,7 @@ let outcome =
       | Ok (Some `Held) -> Fmt.string ppf "held"
       | Ok (Some `Contested) -> Fmt.string ppf "contested"
       | Error e -> Fmt.pf ppf "Error %s" e)
-    (fun a b ->
-      match (a, b) with Error _, Error _ -> true | _ -> a = b)
+    ( = )
 
 let claim t name nonce live =
   Listing_files.claim_launch t ~session:(session name nonce) ~agent:"claude" ~sid:sid1 ~evidence:"launch:session-id" ~live
@@ -70,14 +69,32 @@ let refusals () =
   let path = Filename.concat conf "session-identities.json" in
   Out_channel.with_open_gen [ Open_wronly; Open_creat ] 0o600 path (fun oc ->
       output_string oc {|{"version": 2, "generation": 0, "entries": []}|});
-  Alcotest.check outcome "a newer registry is never replaced" (Error "") (claim (files conf) "a" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" []);
+  Alcotest.check outcome "a newer registry is never replaced" (Error "identity registry of a newer version: not replaced") (claim (files conf) "a" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" []);
   Alcotest.(check string) "left as it was" {|{"version": 2, "generation": 0, "entries": []}|}
     (In_channel.with_open_bin path In_channel.input_all);
-  let conf = Filename.temp_dir "launch-claims-ro-" "" in
-  Unix.chmod conf 0o500;
-  Fun.protect ~finally:(fun () -> Unix.chmod conf 0o700) @@ fun () ->
-  if Unix.geteuid () <> 0 then
-    Alcotest.check outcome "a write that fails refuses the launch" (Error "") (claim (files conf) "a" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" [])
+  let denied = "open: Permission denied" in
+  let read_only conf f =
+    Unix.chmod conf 0o500;
+    Fun.protect ~finally:(fun () -> Unix.chmod conf 0o700) f
+  in
+  if Unix.geteuid () <> 0 then begin
+    (* the lock file exists: the lock is taken, the registry's write fails (atomic_write, logged) *)
+    let conf = Filename.temp_dir "launch-claims-ro-" "" in
+    Out_channel.with_open_gen [ Open_wronly; Open_creat ] 0o600 (Filename.concat conf "session-identities.json.lock") ignore;
+    let logged = ref [] in
+    read_only conf (fun () ->
+        Alcotest.check outcome "a write that fails refuses the launch" (Error denied)
+          (claim (files ~log:(fun l -> logged := l :: !logged) conf) "a" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" []));
+    Alcotest.(check (list string)) "the failed write is logged" [ "respawn: identity registry not written: " ^ denied ] !logged;
+    Alcotest.(check bool) "no registry" false (Sys.file_exists (Filename.concat conf "session-identities.json"));
+    (* no lock file and a read-only folder: the lock itself fails, nothing logged *)
+    let conf = Filename.temp_dir "launch-claims-nolock-" "" in
+    let logged = ref [] in
+    read_only conf (fun () ->
+        Alcotest.check outcome "a lock that fails refuses the launch" (Error denied)
+          (claim (files ~log:(fun l -> logged := l :: !logged) conf) "a" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" []));
+    Alcotest.(check (list string)) "nothing logged" [] !logged
+  end
 
 let () =
   Alcotest.run "launch_claims"
