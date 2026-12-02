@@ -17,7 +17,13 @@ let announce name value =
 
 let respond oc status value =
   let body = json value in
-  Printf.fprintf oc "HTTP/1.1 %d Test\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
+  Printf.fprintf oc
+    "HTTP/1.1 %d Test\r\n\
+     Content-Type: application/json\r\n\
+     Content-Length: %d\r\n\
+     Connection: close\r\n\
+     \r\n\
+     %s"
     status (String.length body) body;
   flush oc
 
@@ -30,15 +36,21 @@ let header_values ic =
       | None -> failwith "malformed test header"
       | Some split ->
           let name = String.sub line 0 split |> String.lowercase_ascii in
-          let value = String.sub line (split + 1) (String.length line - split - 1) |> String.trim in
+          let value =
+            String.sub line (split + 1) (String.length line - split - 1)
+            |> String.trim
+          in
           gather ((name, value) :: headers)
   in
   gather []
 
 let listen bootstrap =
   Random.self_init ();
-  let directory = Filename.concat "/tmp"
-      (Printf.sprintf "mesh-dictation-stub-%d-%x" (Unix.getpid ()) (Random.bits ())) in
+  let directory =
+    Filename.concat "/tmp"
+      (Printf.sprintf "mesh-dictation-stub-%d-%x" (Unix.getpid ())
+         (Random.bits ()))
+  in
   let socket = Filename.concat directory "worker.sock" in
   let listener = Unix.socket ~cloexec:true Unix.PF_UNIX Unix.SOCK_STREAM 0 in
   Unix.mkdir directory 0o700;
@@ -48,49 +60,69 @@ let listen bootstrap =
       if Sys.file_exists socket then Unix.unlink socket;
       Unix.rmdir directory)
     (fun () ->
-       announce "directory" directory;
-       Unix.bind listener (Unix.ADDR_UNIX socket);
-       Unix.chmod socket 0o600;
-       Unix.listen listener 8;
-       announce "socket" socket;
-       let selected = ref (member "principal" bootstrap |> string) in
-       let secret = member "secret" bootstrap |> string in
-       let generation = ref 0 and reads = ref 0 in
-       let state () = `Assoc [ ("epoch", `String (epoch !generation)); ("principal", `String !selected) ] in
-       let serve fd =
-         let ic = Unix.in_channel_of_descr fd in
-         let oc = Unix.out_channel_of_descr (Unix.dup fd) in
-         Fun.protect ~finally:(fun () -> close_out_noerr oc; close_in_noerr ic)
-           (fun () ->
-              let request = input_line ic |> String.trim in
-              let headers = header_values ic in
-              let get name = List.assoc name headers in
-              let body = really_input_string ic (int_of_string (get "content-length")) in
-              assert (get "x-mesh-bridge" = secret);
-              let principal = get "x-mesh-principal" in
-              match request with
-              | "GET /internal/principal HTTP/1.1" -> incr reads; respond oc 200 (state ())
-              | "POST /internal/principal HTTP/1.1" ->
-                  let expected = Yojson.Safe.from_string body |> member "expected_epoch" |> string in
-                  assert (expected = epoch !generation);
-                  incr generation;
-                  selected := principal;
-                  if !generation <> 1 then respond oc 200 (state ())
-              | "GET /api/transcribe/config HTTP/1.1" ->
-                  assert (principal = !selected);
-                  respond oc 200
-                    (`Assoc [ ("reads", `Int !reads); ("rotations", `Int !generation);
-                              ("socket", `String socket) ])
-              | _ -> failwith "unexpected test request")
-       in
-       let rec loop () =
-         let ready, _, _ = Unix.select [ Unix.stdin; listener ] [] [] (-1.) in
-         if not (List.mem Unix.stdin ready) then (
-           let fd, _ = Unix.accept ~cloexec:true listener in
-           serve fd;
-           loop ())
-       in
-       loop ())
+      announce "directory" directory;
+      Unix.bind listener (Unix.ADDR_UNIX socket);
+      Unix.chmod socket 0o600;
+      Unix.listen listener 8;
+      announce "socket" socket;
+      let selected = ref (member "principal" bootstrap |> string) in
+      let secret = member "secret" bootstrap |> string in
+      let generation = ref 0 and reads = ref 0 in
+      let state () =
+        `Assoc
+          [
+            ("epoch", `String (epoch !generation));
+            ("principal", `String !selected);
+          ]
+      in
+      let serve fd =
+        let ic = Unix.in_channel_of_descr fd in
+        let oc = Unix.out_channel_of_descr (Unix.dup fd) in
+        Fun.protect
+          ~finally:(fun () ->
+            close_out_noerr oc;
+            close_in_noerr ic)
+          (fun () ->
+            let request = input_line ic |> String.trim in
+            let headers = header_values ic in
+            let get name = List.assoc name headers in
+            let body =
+              really_input_string ic (int_of_string (get "content-length"))
+            in
+            assert (get "x-mesh-bridge" = secret);
+            let principal = get "x-mesh-principal" in
+            match request with
+            | "GET /internal/principal HTTP/1.1" ->
+                incr reads;
+                respond oc 200 (state ())
+            | "POST /internal/principal HTTP/1.1" ->
+                let expected =
+                  Yojson.Safe.from_string body
+                  |> member "expected_epoch" |> string
+                in
+                assert (expected = epoch !generation);
+                incr generation;
+                selected := principal;
+                if !generation <> 1 then respond oc 200 (state ())
+            | "GET /api/transcribe/config HTTP/1.1" ->
+                assert (principal = !selected);
+                respond oc 200
+                  (`Assoc
+                     [
+                       ("reads", `Int !reads);
+                       ("rotations", `Int !generation);
+                       ("socket", `String socket);
+                     ])
+            | _ -> failwith "unexpected test request")
+      in
+      let rec loop () =
+        let ready, _, _ = Unix.select [ Unix.stdin; listener ] [] [] (-1.) in
+        if not (List.mem Unix.stdin ready) then (
+          let fd, _ = Unix.accept ~cloexec:true listener in
+          serve fd;
+          loop ())
+      in
+      loop ())
 
 let () =
   assert (Sys.getenv_opt "MESH_WHISPER_UNIT_TEST" = Some "yes");
@@ -99,7 +131,9 @@ let () =
   | Some "yes" -> print_endline "invalid_configuration"
   | _ ->
       let bootstrap = read_line () |> Yojson.Safe.from_string in
-      assert (member "parent" bootstrap |> Yojson.Safe.Util.to_int = Unix.getppid ());
-      assert (member "inventory" bootstrap |> string = "/unused/worker-test-pty.sock");
+      assert (
+        member "parent" bootstrap |> Yojson.Safe.Util.to_int = Unix.getppid ());
+      assert (
+        member "inventory" bootstrap |> string = "/unused/worker-test-pty.sock");
       assert (member "secret" bootstrap |> string |> String.length = 64);
       listen bootstrap
