@@ -28,7 +28,9 @@
 
     What other owners hold is given by {!providers}: until they move to the
     front, the test server gives empty values (no open request, no idle watcher,
-    no wake line, no pending session request or mail consent). *)
+    no wake line, no pending session request or mail consent); a server that
+    binds the session actions provides the pending session requests
+    ([Front_listing_wiring]). *)
 
 type json = Yojson.Safe.t
 

@@ -11,7 +11,7 @@
    listing's hub, POST /api/new on the launch owner and
    POST /api/restore on the restore owner, the session actions on the listing's
    describer and alias cache and on the same launch owner, which runs an approved
-   request). The
+   request, and the listing's pending session requests on the same store). The
    dispatch refuses to start when a route is bound twice or a native handler
    has no route, so starting it checks that the groups share the closed route
    table (tests/web-front-all-groups.test.ts). *)

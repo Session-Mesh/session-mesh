@@ -60,6 +60,11 @@ let start ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_di
       ~key:(Front_state.diff_selector_key hub)
       ~random:real.random_bytes
   in
+  (* the pending session requests: empty until the request store's owner
+     provides them (only a server that binds the session actions does) *)
+  let session_requests =
+    ref (Listing_producer.empty_providers ~native_profile_mode).session_requests
+  in
   let listing =
       {
         Listing_producer.hub;
@@ -83,6 +88,7 @@ let start ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_di
         providers =
           {
             (Listing_producer.empty_providers ~native_profile_mode) with
+            session_requests = (fun () -> !session_requests ());
             (* the open queue the hub owns: the commands and documents the
                agent routes and /api/open queue *)
             opens =
@@ -120,4 +126,10 @@ let start ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_di
     let module P = (val producer) in
     P.round (Listing_host.read host)
   in
-  (hub, routes, Listing_producer.describe_with_hooks listing, files, sessions)
+  let provide_session_requests read = session_requests := read in
+  ( hub,
+    routes,
+    Listing_producer.describe_with_hooks listing,
+    files,
+    sessions,
+    provide_session_requests )

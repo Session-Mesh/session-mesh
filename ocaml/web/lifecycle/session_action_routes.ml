@@ -132,9 +132,25 @@ let effects_of (o : Front_main.owners) ~env ~config ~launch =
     ~view:o.view_accounts ~describe:o.describe ~platform:(work_command "mesh-platform") ~work_command
     ~install_dir:o.install_dir ~conf_dir:config.Front_env.conf_dir
 
+(* _read_extras's sessionRequests: the store read in a system thread (it prunes), the projection in the fibre; a
+   failure is logged and keeps the last value, as each of Python's extras *)
+let listing_requests effects t () =
+  match
+    Session_action_effects.listed_requests effects
+      (Eio_unix.run_in_systhread ~label:"session-requests" (fun () ->
+           Session_request_db.pending (Front_session_actions.store t)))
+  with
+  | items -> Some (`List items)
+  | exception (Eio.Cancel.Cancelled _ as c) -> raise c
+  | exception e ->
+      print_endline ("sessions: sessionRequests: " ^ Printexc.to_string e);
+      flush stdout;
+      None
+
 let with_launch (o : Front_main.owners) ~sw ~env ~config ~launch =
   let effects = effects_of o ~env ~config ~launch in
   let t = actions_of ~pending:(Session_action_effects.pending effects) ~sw ~env ~config () in
+  o.provide_session_requests (listing_requests effects t);
   routes ~trust_proxy:config.Front_env.trust_proxy t
   @ Route_handler.
       [
