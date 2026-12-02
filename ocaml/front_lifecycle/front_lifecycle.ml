@@ -154,8 +154,8 @@ let restore_rebind_offers t (owner : owner_browser) =
       | offers -> Ok offers
       | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
 
-    (* POST /api/restore/rebind is not bound: the account helper ([_profile_launch_context]) and the
-       identity registry read ([respawn.restore_identity]) have no real effect here yet. *)
+    (* Only the GET is answered here. POST /api/restore/rebind needs the launch owner's profile helper and
+       the producer's identity registry: it is Restore_owner.rebind (ocaml/web/lifecycle). *)
     let parse_expected _ = not_wired "respawn.parse_expected"
     let lost_entry _ = not_wired "respawn.lost_entry"
     let offer_mismatch _ _ = not_wired "respawn.offer_mismatch"

@@ -329,3 +329,119 @@ let discard t ~body =
     let t = t
   end)) in
   R.discard ~body
+
+(* respawn.usable: the entry's directory exists now *)
+let usable (e : Respawn_snapshot.entry) = try Sys.is_directory e.cwd with Sys_error _ -> false
+
+(* The (kind, sid) whose _conversation_layout is (data, pattern): G7b_rebind passes the layout it built from the
+   checked expected offer (a Claude or Codex conversation id); Restore_launch looks for it by kind and id. *)
+let layout_conversation ~data ~pattern =
+  let strip ~prefix ~suffix s =
+    let p = String.length prefix and n = String.length s - String.length prefix - String.length suffix in
+    if n > 0 && String.starts_with ~prefix s && String.ends_with ~suffix s then Some (String.sub s p n) else None
+  in
+  let found =
+    match (data, pattern) with
+    | "projects", [ "*"; file ] -> Option.map (fun sid -> ("claude", sid)) (strip ~prefix:"" ~suffix:".jsonl" file)
+    | "sessions", [ "*"; "*"; "*"; file ] ->
+        Option.map (fun sid -> ("codex", sid)) (strip ~prefix:"rollout-*-" ~suffix:".jsonl" file)
+    | _ -> None
+  in
+  match found with
+  | Some (kind, sid) when G7b_rebind.conversation_layout kind (`String sid) = (data, pattern) -> Some (kind, sid)
+  | Some _ | None -> None
+
+(* POST /api/restore/rebind: G7b_rebind.ENV on the effects of a restore (the snapshot, the producer's identity
+   registry, the launch owner's profile helper, the process's restore and organisation locks) *)
+module Rebind_env (D : sig
+  val t : t
+end) : G7b_rebind.ENV with type owner = Front_lifecycle.owner_browser = struct
+  module R = Env (D)
+
+  let t = D.t
+  let conf = Front_lifecycle.conf_dir t.lifecycle
+  let deps = Launch_owner.deps t.launch
+
+  type owner = Front_lifecycle.owner_browser
+
+  let with_restore_lock f = Lifecycle_ends.with_lock `Restore f
+  let with_organisation_lock f = Lifecycle_ends.with_lock `Organisation f
+
+  (* not reached by the rebind (the GET is Front_lifecycle.restore_rebind_offers): the same projection *)
+  let legacy_rebind_offers () =
+    match
+      in_thread (fun () ->
+          `List
+            (Respawn_snapshot.legacy_rebind_offers ~usable (Listing_files.identities t.files) (Stores.Respawn.current conf)))
+    with
+    | offers -> Ok offers
+    | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
+
+  let parse_expected json = Ok (R.parse_expected json)
+
+  (* respawn.lost_entry(expected["name"]): None (null) when no usable offer has the name *)
+  let lost_entry = function
+    | `String name -> Result.map (Option.value ~default:`Null) (R.lost_entry name)
+    | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `List _ | `Assoc _ ->
+        Error (Crash "TypeError: a session name that is not a str")
+
+  let offer_mismatch entry expected =
+    Result.map (fun keys -> `List (List.map (fun k -> `String k) keys)) (R.offer_mismatch entry expected)
+
+  (* respawn.restore_identity: (the resolved entry, "contested" | "unknown" | None), the registry first *)
+  let restore_identity entry =
+    Result.map
+      (fun (resolved, reason) -> (resolved, match reason with Some r -> `String r | None -> `Null))
+      (R.restore_identity entry)
+
+  let profile_context ~account ~agent ~expected_revision =
+    Result.map
+      (function Some c -> Launch_owner.launch_context_json c | None -> `Null)
+      (Launch_accounts.profile_launch_context deps.accounts ~account:(Some account) ~agent ~expected_revision)
+
+  (* _profile_launch_context(account, agent, revision): the context, or None (null); a preview names no revision *)
+  let profile_launch_context ~account ~agent ~revision =
+    let agent = match agent with `String a -> Some a | _ -> None in
+    match revision with
+    | `String r -> profile_context ~account ~agent ~expected_revision:(Some r)
+    | `Null -> profile_context ~account ~agent ~expected_revision:None
+    | `Bool _ | `Int _ | `Intlit _ | `Float _ | `List _ | `Assoc _ ->
+        Error (Crash "TypeError: a context revision that is not a str")
+
+  (* _conversation_found_in_root(root, data, pattern): a falsy root finds nothing *)
+  let conversation_found_in_root ~root ~data ~pattern =
+    match (root, layout_conversation ~data ~pattern) with
+    | _, None -> Error (Crash "ValueError: not a conversation layout")
+    | `String r, Some (kind, sid) ->
+        Ok (in_thread (fun () -> Restore_launch.conversation_found_in_root ~root:(Some r) ~kind ~sid))
+    | v, Some _ when not (G7b_py.truthy v) -> Ok false
+    | _, Some _ -> Error (Crash "TypeError: a root that is not a str")
+
+  (* respawn.rebind_offer: the registry read first (respawn.identities), then the snapshot under respawn's lock; a
+     changed offer is its LookupError, a failed required write its OSError *)
+  let rebind_offer { G7b_rebind.Revalidated.expected; entry; account; revision } =
+    let revision = match revision with `String r -> Respawn_snapshot.Revision.of_string r | _ -> None in
+    match
+      ( Respawn_snapshot.parse_expected expected,
+        Respawn_snapshot.valid_entry entry,
+        Respawn_snapshot.Account.of_string account,
+        revision )
+    with
+    | Ok x, Some original, Some account, Some revision -> (
+        match
+          in_thread (fun () ->
+              let registry = Listing_files.identities t.files in
+              Stores.Respawn.rebind_offer conf ~usable registry x ~original account revision)
+        with
+        | Ok () -> Ok `Rebound
+        | Error `Offer_changed -> Ok `Lookup_error
+        | Error (`Write_failed e) -> Error (Os_error e)
+        | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e))
+    | Error _, _, _, _ | _, None, _, _ | _, _, None, _ | _, _, _, None -> Error (Crash "ValueError: not a checked rebind")
+end
+
+let rebind t owner ~body =
+  let module R = G7b_rebind.Make (Rebind_env (struct
+    let t = t
+  end)) in
+  R.rebind owner ~body

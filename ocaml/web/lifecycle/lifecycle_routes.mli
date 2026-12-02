@@ -55,7 +55,8 @@ val on_listing_launch : Front_main.on_listing
 
 val on_listing_restore : Front_main.on_listing
 (** {!on_listing_launch} and [POST /api/restore] (owner) on the restore owner
-    (the discard too, on the same effects)
+    (the discard too, on the same effects, and [POST /api/restore/rebind],
+    the owner's browser)
     ({!Restore_owner}), with the same launch owner, the producer's [sessions()]
     and identity registry, and the process's mailbox. Opt-in: only the test
     server with every group binds it. *)
