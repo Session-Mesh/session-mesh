@@ -154,10 +154,14 @@ class Side {
 
   async stopServer(): Promise<void> { await this.server?.stop(); this.server = null; }
 
-  async send(raw: Buffer): Promise<Normal> {
+  async sendRaw(raw: Buffer, head = false): Promise<Parsed> {
     const {data} = await exchange(this.where.port, raw, {quiet: 8000});
+    return parseResponse(data, head);
+  }
+
+  async send(raw: Buffer): Promise<Normal> {
     const head = raw.subarray(0, 5).toString('latin1') === 'HEAD ';
-    return normalise(parseResponse(data, head), this.label, head);
+    return normalise(await this.sendRaw(raw, head), this.label, head);
   }
 
   /** The rows, each lease secret this side drew masked once its form is checked; [raced]: a request claimed by
@@ -332,13 +336,15 @@ test('the front answers the session-action routes it binds as server.py does, on
       created.push(id);
       return id;
     };
-    const [r1, r2, r3, r4, r5, r6] = [
+    const [r1, r2, r3, r4, r5, r6, r7, r8] = [
       await ask('agent1', {action: 'restart'}),
       await ask('agent1', {action: 'restart', model: 'opus'}),
       await ask('agent2', {action: 'restart'}),
       await ask('agent1', {action: 'create', preset: 'claude', name: 'helper-1'}),
       await ask('agent2', {action: 'restart', model: 'gpt-5.1'}),
       await ask('agent1', {action: 'restart'}),
+      await ask('agent1', {action: 'create', preset: 'codex'}),
+      await ask('agent1', {action: 'create', preset: 'codex'}),
     ] as string[];
     await python.stopServer();
     // the front opens the database server.py wrote
@@ -430,6 +436,47 @@ test('the front answers the session-action routes it binds as server.py does, on
         assert.equal((JSON.parse(answer.body) as {request: {state: string}}).request.state, 'claimed');
     }
 
+    // Two browser pages race with the same operator cookie, including when both use the same tab nonce.
+    const cookieClaim = (side: Side, id: string, tab: string, secret?: string): Promise<Parsed> =>
+      side.sendRaw(http('POST', claimTarget(id), side.token, 'cookie',
+        JSON.stringify({tab_nonce: tab, claim_nonce: secret})));
+    for (const [name, id, firstTab, secondTab] of [
+      ['different tab nonces', r7, TAB('a'), TAB('b')],
+      ['the same tab nonce', r8, TAB('a'), TAB('a')],
+    ] as const) {
+      const comparedAnswers: Normal[][] = [];
+      for (const side of sides) {
+        const label = `${side.label}, ${name}`;
+        const [first, second] = await Promise.all([cookieClaim(side, id, firstTab), cookieClaim(side, id, secondTab)]);
+        const firstWon = first.status === 200;
+        const [winner, loser] = firstWon ? [first, second] : [second, first];
+        assert.deepEqual([winner.status, loser.status], [200, 409], `${label}: exactly one claim wins`);
+        const {claim_nonce: secret, tab_nonce: winnerTab} = JSON.parse(winner.body.toString('utf8')) as
+          {claim_nonce?: string; tab_nonce?: string};
+        assert.ok(secret, `${label}: the winning page receives a lease secret`);
+        assert.match(secret, SECRET);
+        assert.equal(winnerTab, firstWon ? firstTab : secondTab, `${label}: the winner gets its own tab nonce`);
+        const conflict = JSON.parse(loser.body.toString('utf8')) as {request: {state: string}};
+        assert.equal(conflict.request.state, 'claimed', `${label}: the losing page sees the claim`);
+        assert.ok(!Object.hasOwn(conflict, 'claim_nonce') && !loser.body.includes(secret),
+          `${label}: the losing page receives no lease secret`);
+        const normalWinner = normalise(winner, side.label, false);
+        // The two servers can grant different tabs. Compare the rest of the response verbatim.
+        if (firstTab !== secondTab) normalWinner.body = normalWinner.body.replace(/("tab_nonce": ?")[^"]*"/, '$1<first tab>"');
+        const answers = [normalWinner, normalise(loser, side.label, false)];
+        if (firstTab === secondTab) {
+          const renewed = await cookieClaim(side, id, firstTab, secret);
+          assert.equal(renewed.status, 200, `${label}: the winning page can renew`);
+          assert.ok(JSON.parse(renewed.body.toString('utf8')).claim_nonce === secret,
+            `${label}: renewal returns the same lease secret`);
+          answers.push(normalise(renewed, side.label, false));
+        }
+        comparedAnswers.push(answers);
+      }
+      assert.deepEqual(comparedAnswers[1], comparedAnswers[0], `cookie claims with ${name}`);
+      compared += comparedAnswers[0].length;
+    }
+
     // ---- GET /api/session-actions/operator/switch/{id} ----
     const op = (id: string): string => `/api/session-actions/operator/switch/${id}`;
     for (const auth of ['none', 'bearer', 'cookie', 'cookie-and-bearer', 'cookie-and-empty-authorization', 'wrong-cookie',
@@ -478,7 +525,7 @@ test('the front answers the session-action routes it binds as server.py does, on
       db.close();
     }
     for (const side of sides) await side.stopServer();
-    assert.deepEqual(front.rows([r3]), python.rows([r3]), 'the rows after the requests');
+    assert.deepEqual(front.rows([r3, r7]), python.rows([r3, r7]), 'the rows after the requests');
     assert.deepEqual(front.schema(), python.schema(), 'the schema after the requests');
     assert.deepEqual(front.modes(), python.modes(), 'the file modes after the requests');
 
@@ -493,7 +540,7 @@ test('the front answers the session-action routes it binds as server.py does, on
     await claim("claim, server.py on the front's store", agSwitch, () => ({tab_nonce: TAB('9')}));
     for (const side of sides) await side.stopServer();
     assert.deepEqual(front.rows(), python.rows(), "the rows once server.py opened the front's store");
-    assert.ok(created.length === 6);
+    assert.ok(created.length === 8);
 
     assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);
     console.log(`session-action routes: ${compared} requests compared, 0 differ`);
