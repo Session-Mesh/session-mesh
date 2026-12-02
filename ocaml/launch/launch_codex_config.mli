@@ -37,3 +37,18 @@ val without_free : string list -> string list
     which reads option names: an override Python rewrites (a Mesh server limited
     to the user's restrictions) keeps its original words here, with the same
     option name. *)
+
+(** {1 What [agentmcp.inject] does to a Codex command} *)
+
+val strip_board : string list -> (string list, [ `Unsupported ]) result
+(** [agentmcp._strip_codex_board]: argv without the board servers it
+    configures, whichever installation wrote them; on a Mesh server's name only
+    the user's restrictive limits stay, an override rewritten to them when it
+    held more. [Error `Unsupported] where {!Launch_toml} cannot read a value
+    Python reads: the caller refuses the command rather than guess. *)
+
+val with_project_hooks :
+  (string * string) list -> string list -> (string list, [ `Unsupported ]) result
+(** [agentmcp._with_codex_hooks(argv)] with the current project hooks as
+    [(event, item)] ([_codex_hook_item]): argv without any Mesh project hook it
+    carried, then each current one whose event the argv does not set. *)

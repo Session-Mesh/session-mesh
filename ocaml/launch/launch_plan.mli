@@ -33,6 +33,19 @@ val build : Launch_install.t -> Launch_agent.Preset.t -> (t, error) result
     Others: the bare name. The argv starts with the preset's executable by
     construction. *)
 
+(** {1 Mesh's servers and hooks, as words}
+
+    What [agentmcp.inject] adds to a resumed command ({!Launch_inject}). *)
+
+val claude_mcp_config : Launch_install.server list -> string option
+(** [agentmcp._claude_config(servers)]: [None] without a server. *)
+
+val codex_items : Launch_install.server list -> string list
+(** [agentmcp._codex_config(servers)]: the [-c] items. *)
+
+val codex_hook_item : Launch_install.t -> Launch_install.hook -> string
+(** [agentmcp._codex_hook_item(event, argv)]. *)
+
 val catalogue :
   Launch_install.t -> (Launch_agent.Preset.t * string list, error) result list
 (** [catalogue()], in preset order. *)
