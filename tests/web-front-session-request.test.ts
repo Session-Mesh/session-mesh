@@ -153,9 +153,10 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
       });
     }
 
-    // the session-action route the front still forwards (no server.py behind it: a 502)
-    assert.equal((await front.send(http('POST', '/api/session-actions/operator/switch', front.token, 'cookie', '{}'))).status,
-      502, 'the operator\'s switch stays forwarded');
+    // the owner's switch is answered by the front too (no server.py behind it would give a 502); compared with
+    // server.py by web-front-operator-switch.test.ts
+    assert.notEqual((await front.send(http('POST', '/api/session-actions/operator/switch', front.token, 'cookie', '{}'))).status,
+      502, 'the operator\'s switch answered natively');
 
     // who may call it: the agent of a live session, by its token alone
     for (const auth of ['none', 'bearer', 'cookie', 'wrong-bearer', 'shell1', 'dead-session', 'forged-session'])

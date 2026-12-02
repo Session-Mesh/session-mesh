@@ -293,3 +293,11 @@ let managed_launch_context t reference =
   match A.Invocation.managed_ref reference with
   | None -> Error `Refused
   | Some r -> A.managed_launch_context ~pending:t.env.A.pending ~run:t.env.A.run r
+
+(* _profile_envelope("profiles.list", *_profile_run("operator-switch",
+   "profiles.list", b"{}")): on the shared slots, without the busy counter,
+   which _profile_run does not count *)
+let operator_profiles t =
+  match t.env.A.run A.Invocation.Operator_switch_list with
+  | None -> None
+  | Some (exit_code, out) -> A.check_named "profiles.list" ~exit_code out
