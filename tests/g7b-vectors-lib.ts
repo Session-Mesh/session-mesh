@@ -160,7 +160,11 @@ def install():
     server._switch_root_identity = switch_root_identity
 
     async def switch_profile_context(account, agent, expected_revision=None, observed_agent=None, source=None):
-        rec("switch_profile_context", account, agent, expected_revision)
+        # the observed agent and the source bind the context to the foreground process: recorded when given
+        bound = [] if observed_agent is None and source is None else [
+            observed_agent.get("pid") if isinstance(observed_agent, dict) else observed_agent,
+            source.get("name") if isinstance(source, dict) else source]
+        rec("switch_profile_context", account, agent, expected_revision, *bound)
         return out(stub("switch_profile_context"))
     server._switch_profile_context = switch_profile_context
 

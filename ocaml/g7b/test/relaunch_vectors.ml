@@ -43,8 +43,15 @@ module Env = struct
     record [ `String "switch_root_identity"; field c "id" ];
     outcome (stub "switch_root_identity")
 
-  let switch_profile_context ~id ~known_agent ~revision ?observed:_ ?source:_ () =
-    record [ `String "switch_profile_context"; `String id; `String known_agent; `String revision ];
+  let switch_profile_context ~id ~known_agent ~revision ?observed ?source () =
+    let bound =
+      match (observed, source) with
+      | None, None -> []
+      | _ ->
+          let part key = function Some (`Assoc _ as j) -> field j key | Some j -> j | None -> `Null in
+          [ part "pid" observed; part "name" source ]
+    in
+    record ([ `String "switch_profile_context"; `String id; `String known_agent; `String revision ] @ bound);
     outcome (stub "switch_profile_context")
 
   let default_context_revision ~known_agent env =
