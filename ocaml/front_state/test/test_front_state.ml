@@ -123,6 +123,62 @@ let signals () =
   Front_state.call hub (Front_state.Discard_board_signal "b1");
   Alcotest.(check int) "none" 0 (List.length (Front_state.call hub Front_state.Signals))
 
+let board_updated_and_documents () =
+  with_hub @@ fun _ hub ->
+  let envelope name version =
+    `Assoc
+      [
+        ("v", `Int 0);
+        ("type", `String "board.updated");
+        ("source", `String name);
+        ( "object",
+          `Assoc [ ("kind", `String "board"); ("id", `String name); ("version", `Int version) ] );
+        ("at", `Float 7.5);
+      ]
+  in
+  let update ?(refresh = false) name version =
+    Front_state.call hub
+      (Front_state.Board_updated
+         { envelope = envelope name version; identity = 5.; name; refresh })
+  in
+  let targets session = Front_state.call hub (Front_state.Open_targets session) in
+  let snapshot () = Front_state.call hub (Front_state.Open_snapshot None) in
+  Alcotest.(check bool) "an owner's write" true (update "b1" 1);
+  Alcotest.(check int) "a signal, no refresh" 1
+    (List.length (Front_state.call hub Front_state.Signals));
+  Alcotest.(check int) "nothing queued" 0 (List.length (snapshot ()));
+  Alcotest.(check bool) "an agent's write" true (update ~refresh:true "b1" 2);
+  Alcotest.(check int) "the signal is replaced, not added" 1
+    (List.length (Front_state.call hub Front_state.Signals));
+  Alcotest.(check int) "a refresh queued" 1 (List.length (snapshot ()));
+  Alcotest.(check bool) "an invalid envelope" false
+    (Front_state.call hub
+       (Front_state.Board_updated
+          { envelope = `Assoc []; identity = 5.; name = "b1"; refresh = true }));
+  Alcotest.(check int) "queues nothing" 1 (List.length (snapshot ()));
+  let document session target =
+    Front_state.call hub
+      (Front_state.Open_document
+         (fun seq ->
+           `Assoc
+             [
+               ("kind", `String "file");
+               ("target", `String target);
+               ("seq", `Int seq);
+               ("session", match session with Some s -> `String s | None -> `Null);
+             ]))
+  in
+  document (Some "b1") "/a.md";
+  document None "/b.md";
+  document (Some "b1") "/c.md";
+  Alcotest.(check (list string)) "the session's own documents, in order"
+    [ "/a.md"; "/c.md" ] (targets "b1");
+  Alcotest.(check (list string)) "a command has no target" [] (targets "none");
+  for i = 1 to 25 do
+    document (Some "x") (Printf.sprintf "/n%d" i)
+  done;
+  Alcotest.(check int) "the queue is bounded" Open_queue.keep (List.length (snapshot ()))
+
 let skeleton_answer () =
   with_hub @@ fun _ hub ->
   let text =
@@ -252,6 +308,8 @@ let () =
           Alcotest.test_case "events as the state machine" `Quick events_as_state_machine;
           Alcotest.test_case "token bucket" `Quick token_bucket;
           Alcotest.test_case "signals" `Quick signals;
+          Alcotest.test_case "board updates and opened documents" `Quick
+            board_updated_and_documents;
           Alcotest.test_case "skeleton answer" `Quick skeleton_answer;
         ] );
       ( "lifecycle",

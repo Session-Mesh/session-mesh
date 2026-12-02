@@ -18,3 +18,14 @@
     runs on the hub. *)
 
 val routes : Front_state.t -> Route_handler.native list
+
+val writes :
+  Front_state.t -> g2:G2_routes.backends -> g3:G3_routes.t -> Route_handler.native list
+(** The routes that write to the hub's signal registry and open queue, which
+    the listing on the same hub serves to the pages: [PUT /api/board/@self],
+    [PUT /api/board/{name}], the two board [revision/restore] routes,
+    [POST /api/demo-scene/@self/open-named] ({!G2_routes.write_routes}),
+    [POST /api/open] and [POST /api/stat] ({!G3_routes.opens_routes}). Bound
+    by [mesh-web] only when the hub runs the listing ([native_listing]):
+    while [server.py] answers [GET /api/sessions] it owns the queue and the
+    registry, and these routes stay forwarded to it. *)

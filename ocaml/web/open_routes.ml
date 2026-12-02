@@ -35,3 +35,59 @@ let routes hub =
         ( Route_registry.post_api_demo_scene_self_open,
           queue hub (Open_queue.Demo_open None) );
     ]
+
+(* the hub's answers to a whiteboard write and a document open ([G2_routes.hub],
+   [G3_routes.opens]): the registry and the queue [GET /api/sessions] reads *)
+let float_of_created = function
+  | `Int n -> float_of_int n
+  | `Float f -> f
+  | _ -> invalid_arg "a session's creation time is a number"
+
+let board_hub hub =
+  {
+    G2_routes.board_updated =
+      (fun ~name ~version ~identity ~agent ->
+        let identity = float_of_created identity in
+        let envelope =
+          `Assoc
+            [
+              ("v", `Int 0);
+              ("type", `String "board.updated");
+              ("source", `String name);
+              ( "object",
+                `Assoc
+                  [
+                    ("kind", `String "board");
+                    ("id", `String name);
+                    ("version", version);
+                  ] );
+              ("at", `Float (Wall_clock.now ()));
+            ]
+        in
+        ignore
+          (Front_state.call hub
+             (Front_state.Board_updated
+                { envelope; identity; name; refresh = agent })));
+    demo_open =
+      (fun ~session ~identity ~demo_id ->
+        ignore
+          (Front_state.call hub
+             (Front_state.Open_record
+                {
+                  session;
+                  identity = float_of_created identity;
+                  command = Open_queue.Demo_open (Some demo_id);
+                })));
+  }
+
+let opens hub =
+  {
+    G3_routes.record =
+      (fun build -> Front_state.call hub (Front_state.Open_document build));
+    targets =
+      (fun ~session -> Front_state.call hub (Front_state.Open_targets session));
+  }
+
+let writes hub ~g2 ~g3 =
+  G2_routes.write_routes g2 (board_hub hub)
+  @ G3_routes.opens_routes g3 (opens hub)

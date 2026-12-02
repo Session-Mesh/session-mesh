@@ -441,6 +441,14 @@ let run ?(extra_native : extra_native option) ?(native_listing = false)
             (G1_routes.real_backends ~net ~clock ~mgr ~getenv:Sys.getenv_opt
                ~install_dir ~pty_socket:config.pty_socket)
         @ G2_routes.routes g2
+        @ (match !hub with
+           | Some h when native_listing ->
+               (* the hub's open queue is what the listing serves: the agent's
+                  open routes (bound above under native_wake) and the writes
+                  that queue to it *)
+               (if native_wake then [] else Open_routes.routes h)
+               @ Open_routes.writes h ~g2 ~g3
+           | Some _ | None -> [])
         @ G6_routes.routes (G6_routes.real_backends ~getenv:Sys.getenv_opt)
         @ G3_routes.routes g3
         @ Files_routes.routes

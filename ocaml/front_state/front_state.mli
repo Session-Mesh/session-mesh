@@ -321,6 +321,21 @@ type _ request =
       (** [discard_board_open], [discard_demo_scene_open] *)
   | Open_snapshot : (string * float) list option -> Yojson.Safe.t list request
       (** [opens.snapshot(live)], for the listing *)
+  | Open_document : (int -> Yojson.Safe.t) -> unit request
+      (** [api_open]'s append: [_prune()], the entry built from its sequence number, then
+          the bound ({!Open_queue.record_document}) *)
+  | Open_targets : string -> string list request
+      (** the targets of the documents a session opened, unpruned ([_mtimes]) *)
+  | Board_updated : {
+      envelope : Yojson.Safe.t;
+      identity : float;
+      name : string;
+      refresh : bool;
+    }
+      -> bool request
+      (** [_publish_board_update]: [SIGNALS.publish], then, for an agent's write ([refresh]),
+          [record_board_refresh], as one request (Python has no await between them); [false]
+          for an invalid envelope, which queues nothing *)
 
 val call : t -> 'a request -> 'a
 (** Send the request to the owner and wait for its answer.
