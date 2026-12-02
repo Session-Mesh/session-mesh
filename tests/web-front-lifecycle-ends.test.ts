@@ -150,6 +150,7 @@ test('the front kills a session and discards an offer as server.py does, on a re
   const front = new Side('front', await scratchHome('front-ends-oc-', {MESH_MESH_HISTORY_CMD: HISTORY}));
   const sides = [python, front];
   let compared = 0;
+  const statuses: [string, number][] = [];
   const failures: string[] = [];
   const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'front-ends-cwd-'));
   /** The same request to each side in turn, built for that side; their answers must be equal. */
@@ -157,6 +158,7 @@ test('the front kills a session and discards an offer as server.py does, on a re
     const answers: Normal[] = [];
     for (const side of sides) answers.push(await side.send(await make(side)));
     compared += 1;
+    statuses.push([name, answers[0]!.status]);
     try { assert.deepEqual(answers[1], answers[0]); } catch {
       failures.push(`${name}:\n  python ${JSON.stringify(answers[0])}\n  front  ${JSON.stringify(answers[1])}`);
     }
@@ -244,6 +246,13 @@ test('the front kills a session and discards an offer as server.py does, on a re
     assert.deepEqual(names(front), names(python), 'the conversation names');
     assert.deepEqual((names(front) as {name: string; closed: boolean}[]).map(e => [e.name, e.closed]),
       [['s1', true], ['s2', false], ['s3', false]]);
+    // the statuses themselves, not only their equality: the same failure on both sides must not pass
+    const expected: Record<string, number> = {
+      'kill, over 1 MiB': 413, 'kill, unknown session': 409, 'kill, another incarnation': 409, 'kill, GET': 405,
+      'kill, no credential': 401, 'kill s1': 200, 'kill s1 again': 409, 'discard, empty list': 200,
+      'discard, unknown': 200, 'discard, folder gone': 200, 'discard old3': 200,
+    };
+    assert.deepEqual(statuses, statuses.map(([name]) => [name, expected[name] ?? 400]), 'the statuses');
     assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);
     console.log(`kill and discard: ${compared} requests compared, 0 differ`);
   } finally {

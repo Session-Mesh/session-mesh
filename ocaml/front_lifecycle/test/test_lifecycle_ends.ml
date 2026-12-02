@@ -167,4 +167,58 @@ let ends () =
   Alcotest.(check (list string)) "its hint discarded" [ "old1" ] (signals ());
   Alcotest.(check int) "its board open discarded, its demo open kept" 2 (opens ())
 
-let () = Alcotest.run "lifecycle_ends" [ ("ends", [ Alcotest.test_case "kill and discard" `Quick ends ]) ]
+
+(* app["organisation_lock"] is the process's (App_locks), shared with the listing producer's
+   _record_listing: a discard held behind it neither reads nor drops anything until it is released *)
+let discard_waits_for_the_organisation_lock () =
+  Eio_main.run @@ fun env ->
+  let clock = Eio.Stdenv.clock env in
+  Eio.Switch.run @@ fun sw ->
+  let conf = Filename.temp_dir "lifecycle-ends-lock-" "" in
+  let snapshot = Filename.concat conf "sessions-snapshot.json" in
+  write snapshot
+    (Yojson.Safe.to_string
+       (`Assoc
+          [
+            ("version", `Int 1);
+            ("host", `Null);
+            ("live", `List []);
+            ("lost", `List [ entry ~cwd:conf ~lost_at:1. "old3" 7.; entry ~cwd:conf ~lost_at:1. "old1" 9. ]);
+          ]));
+  let hub = Front_state.create (effects ~clock:(clock :> float Eio.Time.clock_ty Eio.Resource.t)) in
+  Front_state.start ~sw hub;
+  Fun.protect ~finally:(fun () -> Front_state.shutdown hub) @@ fun () ->
+  let listing = { Lifecycle_ends.hub; describe = (fun ~prune:_ rows -> rows) } in
+  let requests = ref [] in
+  Eio.Mutex.lock App_locks.organisation;
+  let held = ref true in
+  let release () = if !held then (held := false; Eio.Mutex.unlock App_locks.organisation) in
+  let discarded =
+    Fun.protect ~finally:release
+      (fun () ->
+        let pending =
+          Eio.Fiber.fork_promise ~sw (fun () ->
+              Lifecycle_ends.discard_on (host ~created:5. ~requests) (Lifecycle_stores.conf_dir conf) listing
+                ~body:{|{"names": ["old3"]}|})
+        in
+        for _ = 1 to 100 do Eio.Fiber.yield () done;
+        Eio.Time.sleep clock 0.05;
+        Alcotest.(check bool) "the discard waits for the lock" false (Eio.Promise.is_resolved pending);
+        Alcotest.(check (list string)) "nothing dropped while it waits" [ "old1"; "old3" ] (names_of "lost" snapshot);
+        release ();
+        Eio.Promise.await_exn pending)
+  in
+  ok "discard after the release" discarded;
+  Alcotest.(check (list string)) "dropped once the lock is released" [ "old1" ] (names_of "lost" snapshot);
+  Alcotest.(check bool) "the lock is free again" true (Eio.Mutex.try_lock App_locks.organisation);
+  Eio.Mutex.unlock App_locks.organisation
+
+let () =
+  Alcotest.run "lifecycle_ends"
+    [
+      ( "ends",
+        [
+          Alcotest.test_case "kill and discard" `Quick ends;
+          Alcotest.test_case "a discard waits for the organisation lock" `Quick discard_waits_for_the_organisation_lock;
+        ] );
+    ]
