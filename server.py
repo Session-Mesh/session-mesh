@@ -2953,6 +2953,14 @@ def _account_fields(session):
     meta = session.get("meta") or {}
     if not account and _accounts_digest(meta.get("account_context_revision")):
         return {"default_context_revision": meta["account_context_revision"]}
+    if not account:
+        # A fresh default launch stores no revision: derive it from the server environment. The switch route
+        # compares it with the agent process's own default context, so a stale value refuses the switch.
+        try:
+            return {"default_context_revision":
+                    accountswitch.default_context(meta.get("known_agent"), os.environ)["context_revision"]}
+        except (accountswitch.UnboundDefault, UnicodeError, TypeError):
+            return {}
     return ({"account": account, "account_label": account_label(account, meta.get("known_agent") or meta.get("agent")),
             **({"account_context_revision": meta["account_context_revision"]}
                if _accounts_digest(meta.get("account_context_revision")) else {})} if account else {})

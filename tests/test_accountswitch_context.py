@@ -1258,3 +1258,42 @@ async def test_bound_opencode_stop_refuses_busy_pending_or_unproven_idle(monkeyp
     with pytest.raises(web.HTTPConflict) as refused:
         await server._validate_native_switch(raw, "opencode", {}, {})
     assert "nothing was stopped" in refused.value.text
+
+
+def test_listed_default_session_derives_its_revision(monkeypatch):
+    monkeypatch.setenv("HOME", "/tmp/account-one")
+    for name in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", *accountswitch._OVERRIDES["codex"], *accountswitch._OVERRIDES["claude"]):
+        monkeypatch.delenv(name, raising=False)
+    for kind in ("claude", "codex"):
+        expected = accountswitch.default_context(kind, os.environ)["context_revision"]
+        assert server._account_fields({"meta": {"known_agent": kind}}) == {"default_context_revision": expected}
+    stored = "b" * 64
+    assert server._account_fields({"meta": {"known_agent": "claude", "account_context_revision": stored}}) == {
+        "default_context_revision": stored}
+    aliased = server._account_fields({"meta": {"known_agent": "claude", "account": "work", "account_context_revision": stored}})
+    assert aliased["account"] == "work" and aliased["account_context_revision"] == stored
+    assert "default_context_revision" not in aliased
+    for kind in ("pi", "opencode", "shell", None):
+        assert server._account_fields({"meta": {"known_agent": kind}}) == {}
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    assert server._account_fields({"meta": {"known_agent": "claude"}}) == {}
+    assert "default_context_revision" in server._account_fields({"meta": {"known_agent": "codex"}})
+
+
+def test_listed_revision_of_another_config_dir_refuses_the_switch(monkeypatch):
+    monkeypatch.setattr(server, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setenv("HOME", "/tmp/account-one")
+    for name in ("CODEX_HOME", *accountswitch._OVERRIDES["codex"]):
+        monkeypatch.delenv(name, raising=False)
+    listed = server._account_fields({"meta": {"known_agent": "codex"}})["default_context_revision"]
+    observed = {"type": "codex", "pid": 42, "foreground": True}
+    # the agent process was started under another configuration folder than the server's
+    selected = {**accountswitch.default_context("codex", {"HOME": "/tmp/account-two"}),
+                "process_pid": 42, "process_start": "1234"}
+    monkeypatch.setattr(accountswitch, "process_default_context", lambda kind, pid: selected)
+    with pytest.raises(web.HTTPConflict) as error:
+        asyncio.run(server._switch_profile_context("default", "codex", listed, observed))
+    assert "Account profile context changed" in error.value.text
+    same = {**accountswitch.default_context("codex", os.environ), "process_pid": 42, "process_start": "1234"}
+    monkeypatch.setattr(accountswitch, "process_default_context", lambda kind, pid: same)
+    assert asyncio.run(server._switch_profile_context("default", "codex", listed, observed))["context_revision"] == listed

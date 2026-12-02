@@ -128,11 +128,20 @@ type Normal = {status: number; headers: [string, string][]; skeleton: string; va
 const TIME_KEYS = new Set(['now', 'observed_at', 'start', 'end', 'lost_at', 'at', 'observed_stopped_at', 'seen', 'closed_at', 'received', 'time']);
 const CLOCK_SLACK = 30;
 
+/** The revision of a side's default account root (its own home): hashed as the producers do, then masked. */
+function defaultRevision(side: Side, kind: string): string {
+  const root = path.join(side.where.home, kind === 'codex' ? '.codex' : '.claude');
+  return crypto.createHash('sha256').update(`mesh-default-v1\0${kind}\0${root}`).digest('hex');
+}
+function maskRevisions(text: string, side: Side): string {
+  return ['codex', 'claude'].reduce((t, kind) => t.split(defaultRevision(side, kind)).join('<DEFAULT-REVISION>'), text);
+}
+
 function mask(value: unknown, side: Side, isolated: boolean, own: Set<number>, key = '', parent?: Record<string, unknown>): unknown {
   if (typeof value === 'string') {
     // each side has its own scripted host process: its identity (pid:start ticks) differs
     if (key === 'host' && /^[0-9]+:[0-9]+$/.test(value)) return '<HOST>';
-    return value.split(side.where.home).join('<HOME>');
+    return maskRevisions(value, side).split(side.where.home).join('<HOME>');
   }
   if (typeof value === 'number') {
     if (TIME_KEYS.has(key)) return {clock: value};
@@ -162,7 +171,7 @@ function mask(value: unknown, side: Side, isolated: boolean, own: Set<number>, k
  * (or generations, or measured values) masked; every other number is compared as written. */
 const MASKED = /("(?:now|observed_at|start|end|lost_at|at|observed_stopped_at|seen|closed_at|received|time|value|generation)": )-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 function skeleton(text: string, side: Side): string {
-  return text.split(side.where.home).join('<HOME>').replace(/"instance": "[0-9a-f]{16}"/g, '"instance": "<I>"')
+  return maskRevisions(text, side).split(side.where.home).join('<HOME>').replace(/"instance": "[0-9a-f]{16}"/g, '"instance": "<I>"')
     .replace(MASKED, '$1#');
 }
 
@@ -425,6 +434,14 @@ async function scenario(isolated: boolean): Promise<void> {
     assert.equal(claudeRow.label, 'Main work');
     assert.equal(first!.mesh.find((r: {name: string}) => r.name === 'codex1').agent.type, 'codex');
     assert.equal(first!.mesh.find((r: {name: string}) => r.name === 'acct1').account, 'work');
+    // a default-account session lists the revision derived from the server environment; an alias keeps its own,
+    // and a session of no known account agent lists none
+    const row = (name: string) => first!.mesh.find((r: {name: string}) => r.name === name);
+    assert.equal(row('codex1').default_context_revision, defaultRevision(sides[1]!, 'codex'));
+    assert.equal(row('acct1').default_context_revision, undefined);
+    assert.equal(row('acct1').account_context_revision, DIGEST);
+    assert.equal(row('shell1').default_context_revision, undefined);
+    assert.equal(row('notice1').default_context_revision, undefined);
     if (isolated && own.size > 0) assert.ok(first!.external.length >= 1, 'an external terminal');
     await one('cookie', get('/api/sessions', {kind: 'cookie'}));
     await one('second listing', get());
