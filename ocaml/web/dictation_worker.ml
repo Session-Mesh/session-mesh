@@ -304,13 +304,13 @@ let confirm_current t =
   | None -> ()
   | Some expected -> ignore (sync t expected ~seconds:1.)
 
-type slot = { worker_owner : t; mutable active : bool }
+type slot = { supervisor : t; mutable active : bool }
 
 let with_slot t run =
   match t.await_slot () with
   | Error `Timeout -> Error `Busy
   | Ok () ->
-      let slot = { worker_owner = t; active = true } in
+      let slot = { supervisor = t; active = true } in
       Fun.protect
         ~finally:(fun () ->
             slot.active <- false;
@@ -357,7 +357,7 @@ let endpoint = function
       (`Post, "/internal/relay/commit", [ ("X-Mesh-Relay-Claim", claim) ])
 
 let relay slot expected operation ~headers ~body =
-  let t = slot.worker_owner in
+  let t = slot.supervisor in
   if not slot.active then Error Unavailable
   else if not (stable t expected) then Error Generation_changed
   else
@@ -376,6 +376,13 @@ let relay slot expected operation ~headers ~body =
                   | "x-mesh-created" | "x-mesh-request-id") as safe -> Some (safe, value)
                 | _ -> None)
               headers
+          in
+          let headers =
+            (* aiohttp supplies this media type when its body payload does
+               not name one. The worker distinguishes it from a missing
+               Content-Type on an upload. *)
+            if List.mem_assoc "content-type" headers then headers
+            else ("content-type", "application/octet-stream") :: headers
           in
           let body = match body with
             | None -> Reverse_proxy.Bytes ""
