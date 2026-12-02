@@ -116,6 +116,20 @@
  (action
   (run %{exe:ptyhost_interop.exe} --diagnostic-test)))
 
+(test
+ (name ptyhost_harness_cleanup_test)
+ (modules ptyhost_harness_cleanup_test)
+ (libraries
+  eio_main
+  mesh_platform
+  mesh_pty_client
+  mtime.clock.os
+  ptyhost_blackbox
+  unix
+  yojson)
+ (action
+  (run %{test} %{exe:ptyhost_harness.exe} %{dep:../../bin/mesh_ptyhost_main.exe})))
+
 ; The opam package quint-connect (>= 0.3.0, a test dependency) installs the findlib
 ; library ocaml-quint-connect: the replay runs where it is installed and is
 ; skipped elsewhere.
