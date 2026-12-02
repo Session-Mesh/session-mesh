@@ -304,8 +304,9 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
         });
       }
     }
-    assert.notEqual((await front.send(http('POST', '/api/session-actions/operator/switch', front.token, 'cookie', '{}'))).status,
-      502, 'the operator\'s switch answered natively (web-front-operator-switch.test.ts compares it)');
+    const opSwitch = await front.send(http('POST', '/api/session-actions/operator/switch', front.token, 'cookie', '{}'));
+    assert.deepEqual([opSwitch.status, opSwitch.body], [400, 'Invalid switch selection'],
+      'the operator\'s switch answered natively (web-front-operator-switch.test.ts compares it)');
 
     // who may decide or recover: the owner only
     for (const auth of ['none', 'cx1', 'shell1', 'cookie', 'cookie-origin', 'bearer']) {
