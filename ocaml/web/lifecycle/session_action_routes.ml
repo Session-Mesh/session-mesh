@@ -105,16 +105,16 @@ let self_accounts t accounts (agent : A.agent) (ctx : Route_handler.context) =
 
 let actions_of ?(pending = fun host ->
                    let module H = (val host : G7b_host.HOST) in
-                   (module Front_session_actions.Unwired (H) : Front_session_actions.PENDING)) ~sw ~env ~config () =
+                   (module Front_session_actions.Unwired (H) : Front_session_actions.PENDING)) ~sw ~env ~config ~store () =
   let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
-  let conf_dir = Lifecycle_stores.conf_dir config.Front_env.conf_dir in
-  let store = open_store conf_dir in
-  Eio.Switch.on_release sw (fun () -> Session_request_db.close store);
   Front_session_actions.create ~sw ~clock
     ~pty:(Pty_client.unix ~net config.Front_env.pty_socket)
-    ~conf_dir ~store ~pending
+    ~conf_dir:(Lifecycle_stores.conf_dir config.Front_env.conf_dir) ~store ~pending
 
-let extra_native ~sw ~env ~config = routes ~trust_proxy:config.Front_env.trust_proxy (actions_of ~sw ~env ~config ())
+let extra_native ~sw ~env ~config =
+  let store = open_store (Lifecycle_stores.conf_dir config.Front_env.conf_dir) in
+  Eio.Switch.on_release sw (fun () -> Session_request_db.close store);
+  routes ~trust_proxy:config.Front_env.trust_proxy (actions_of ~sw ~env ~config ~store ())
 
 (* the effects of the requests and of their execution: the launch owner given (its settings, options,
    catalogue, accounts program and new_session), the listing's describer and alias cache; mesh-platform found
@@ -147,19 +147,30 @@ let listing_requests effects t () =
       flush stdout;
       None
 
-let with_launch (o : Front_main.owners) ~sw ~env ~config ~launch =
+type with_launch = {
+  actions : Front_session_actions.t;
+  routes : Route_handler.native list;
+  listed_requests : unit -> Yojson.Safe.t option;
+}
+
+let with_launch (o : Front_main.owners) ~sw ~env ~config ~launch ~store =
   let effects = effects_of o ~env ~config ~launch in
-  let t = actions_of ~pending:(Session_action_effects.pending effects) ~sw ~env ~config () in
-  o.provide_session_requests (listing_requests effects t);
-  routes ~trust_proxy:config.Front_env.trust_proxy t
-  @ Route_handler.
-      [
-        Native
-          ( Route_registry.get_api_session_actions_self_accounts,
-            self_accounts t (Session_self_accounts.of_view o.view_accounts) );
-        Native (Route_registry.get_api_session_actions_self_request, request t);
-        Native (Route_registry.post_api_session_actions_self_request, request t);
-        Native (Route_registry.post_api_session_actions_request_id_decision, decision t);
-        Native (Route_registry.post_api_session_actions_request_id_recover_fence, recover_fence t);
-        Native (Route_registry.post_api_session_actions_operator_switch, operator_switch ~trust_proxy:config.Front_env.trust_proxy t);
-      ]
+  let t = actions_of ~pending:(Session_action_effects.pending effects) ~sw ~env ~config ~store () in
+  let trust_proxy = config.Front_env.trust_proxy in
+  {
+    actions = t;
+    listed_requests = listing_requests effects t;
+    routes =
+      routes ~trust_proxy t
+      @ Route_handler.
+          [
+            Native
+              ( Route_registry.get_api_session_actions_self_accounts,
+                self_accounts t (Session_self_accounts.of_view o.view_accounts) );
+            Native (Route_registry.get_api_session_actions_self_request, request t);
+            Native (Route_registry.post_api_session_actions_self_request, request t);
+            Native (Route_registry.post_api_session_actions_request_id_decision, decision t);
+            Native (Route_registry.post_api_session_actions_request_id_recover_fence, recover_fence t);
+            Native (Route_registry.post_api_session_actions_operator_switch, operator_switch ~trust_proxy t);
+          ];
+  }

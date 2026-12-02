@@ -790,7 +790,7 @@ The other routes of the group stay forwarded:
 
 | Route | Why it stays forwarded |
 |---|---|
-| `/api/session-actions/*` (8) | See "Session-action routes on the front": the eight bound by the test server `front_all_web.exe`; `mesh-web` binds none until the cutover moves them together. |
+| `/api/session-actions/*` (8) | See "Session-action routes on the front": the eight bound by the production composition (`Front_composition`), which `front_all_web.exe` runs; `mesh-web` binds none until the cutover opts it in. |
 
 Tests: `dune runtest front_lifecycle` (the file effects), the differential test above. Python removed at: final
 cutover.
@@ -826,8 +826,8 @@ each closed. `web/lifecycle/session_action_routes.ml` writes the HTTP side.
 The test server `front_lifecycle_web.exe` binds the two routes whose every branch runs on a real effect, and
 `tests/web-front-session-actions-differential.test.ts` compares it with `server.py` (the front opens the database
 `server.py` wrote). On `Unwired`, approved requests are not scheduled at start. With the listing's owners and
-the launch owner of `POST /api/new` and `POST /api/restore` (`Session_action_routes.with_launch`, in
-`front_all_web.exe`, which builds one launch owner for the three), `web/lifecycle/session_self_accounts.ml` also
+the launch owner of `POST /api/new` and `POST /api/restore` (`Session_action_routes.with_launch`, in the
+production composition below, which builds one launch owner for all of them), `web/lifecycle/session_self_accounts.ml` also
 answers `GET /api/session-actions/@self/accounts` on the server's alias cache (`View_accounts`, `_ACCOUNTS`), compared
 with `server.py` by `tests/web-front-session-accounts.test.ts` (legacy aliases, native profiles, a refused and an
 absent `accounts.json`), and the agent's requests, the owner's decision and the fence recovery run on
@@ -836,8 +836,19 @@ absent `accounts.json`), and the agent's requests, the owner's decision and the 
 the checks before the stop, `_prepared_launch` on the launch owner's effects, the arrangement carried
 (`organize.carry`), and the identity registry's holder carried across the stop
 (`Listing_files.hold_across_stop`: written durably, kept by every listing record until the start is settled).
-Approved requests found in the store at start are not scheduled (`Front_session_actions.start` is not called): the
-single owner of the request store and of that start is the cutover's decision. The same server gives the listing
+These routes, the store and the start are wired by one function, the production composition
+(`web/lifecycle/front_composition.ml`, `Front_composition.on_listing`), which `front_all_web.exe` calls and `mesh-web`
+calls only when its caller opts in (`Front_composition.run` with `own_session_actions`; `mesh_web_main.ml` passes
+`Front_composition.mesh_web`, where it is off). In this order, each step a `let` of its own (`dune runtest
+web/lifecycle` pins it): the store opened (its owner lock, then the restart barrier; a refused lock ends the process
+with one line and status 1), the launch owner, the adopt owner (`pending.json` loaded), on that one launch owner the
+kill, discard, restore, rebind and `POST /api/new` routes, `POST /api/adopt` (its idle watcher started), the eight
+session-action routes, the listing's `sessionRequests` read, and last `Front_session_actions.start`: the approved
+requests found in the store at start are scheduled, each once. It returns the routes and a `close` that releases the
+store. `tests/web-front-production-composition.test.ts` starts `mesh-web`'s own body with the opt-in
+(`front_production_web.exe`) and no `server.py`: every route of the composition answers natively, a second owner is
+refused, a request approved but not begun before a kill runs once at the next start, and a kill during an execution
+never leaves two agents on a conversation. The same server gives the listing
 producer the owner's approval queue, the `sessionRequests` field of `GET /api/sessions` (`_read_extras`): the
 pending and claimed requests of the store (`Session_request_db.pending`) through `_with_account_labels` and
 `_with_launch_options` (`Session_action_effects.listed_requests`: the public fields, the labels of a switch's

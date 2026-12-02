@@ -24,6 +24,21 @@
  (optional)
  (libraries mesh_web_front mesh_web_lifecycle))
 
+; Test server: mesh-web's own body with the session-request store's owner
+; opted in (native probe MESH_FRONT_PRODUCTION_WEB).
+
+(executable
+ (name front_production_web)
+ (modules front_production_web)
+ (optional)
+ (libraries mesh_web_lifecycle))
+
+(test
+ (name test_front_composition)
+ (modules test_front_composition)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_lifecycle alcotest))
+
 (test
  (name test_launch_accounts)
  (modules test_launch_accounts)

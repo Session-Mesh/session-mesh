@@ -63,8 +63,9 @@ val on_listing_restore : Front_main.on_listing
 
 val restore_routes : Front_main.owners -> lifecycle:Front_lifecycle.t -> launch:Launch_owner.t -> Route_handler.native list
 (** {!on_listing_restore}'s routes on a lifecycle and a launch owner the
-    caller built: a test server that gives the same launch owner to the
-    session actions ({!Session_action_routes.with_launch}). *)
+    caller built: the production composition ({!Front_composition}), which
+    gives the same launch owner to the adopt owner and the session actions
+    ({!Session_action_routes.with_launch}). *)
 
 (** {1 For the restore owner} *)
 

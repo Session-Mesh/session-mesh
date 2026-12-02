@@ -1,6 +1,7 @@
 ; The lifecycle routes (group G7b) and the launch owner (POST /api/new) answered by the front on
-; mesh_front_lifecycle. mesh-web does not bind them yet; the test server of
-; test/ does (ocaml/README.md, "Lifecycle routes on the front").
+; mesh_front_lifecycle. mesh-web binds them only when its caller opts in
+; (Front_composition.run); the test servers of
+; test/ do (ocaml/README.md, "Lifecycle routes on the front").
 
 (library
  (name mesh_web_lifecycle)

@@ -63,14 +63,26 @@ val extra_native : Front_main.extra_native
     the pending effects {!Front_session_actions.Unwired}, and no approved
     request scheduled ({!Front_session_actions.start} is not called). *)
 
+type with_launch = {
+  actions : Front_session_actions.t;
+      (** the requests' owner: {!Front_session_actions.start} is the caller's *)
+  routes : Route_handler.native list;
+  listed_requests : unit -> Yojson.Safe.t option;
+      (** the listing's [sessionRequests] read: the pending requests of the
+          store as {!Session_action_effects.listed_requests} shows them
+          ([None], logged, when a read fails) *)
+}
+
 val with_launch :
   Front_main.owners ->
   sw:Eio.Switch.t ->
   env:Eio_unix.Stdenv.base ->
   config:Front_env.t ->
   launch:Launch_owner.t ->
-  Route_handler.native list
-(** {!extra_native}'s routes, [GET /api/session-actions/@self/accounts] on
+  store:Session_request_db.t ->
+  with_launch
+(** On [store], already opened by the caller ({!open_store}), who closes it:
+    {!extra_native}'s routes, [GET /api/session-actions/@self/accounts] on
     the listing owners' alias cache ([owners.view_accounts]), [GET] and
     [POST /api/session-actions/@self/request], the owner's decision
     ([POST /api/session-actions/{request_id}/decision]), the fence
@@ -80,11 +92,8 @@ val with_launch :
     [launch], the launch owner of [POST /api/new] and [POST /api/restore]
     ({!Lifecycle_routes.restore_routes}), whose [new_session] an approved
     create, restart or settings change calls. An approval (the owner's
-    decision, or the operator's switch, approved as it is created) schedules the
-    execution in the server's switch; the approved requests the store holds
-    at start are not scheduled ({!Front_session_actions.start} is not
-    called: whether they run at start is the cutover's single-owner
-    decision). It also gives the listing producer its [sessionRequests] read
-    ([owners.provide_session_requests]): the pending requests of the store as
-    {!Session_action_effects.listed_requests} shows them. Use it instead of
-    {!extra_native}, never both: each opens the request store. *)
+    decision, or the operator's switch, approved as it is created) schedules
+    the execution in the server's switch. It neither schedules the approved
+    requests the store holds at start nor gives the listing its read: the
+    composition does both, in its order ({!Front_composition}). Use it
+    instead of {!extra_native}, never both on one configuration directory. *)
