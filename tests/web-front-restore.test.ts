@@ -10,9 +10,9 @@
 // Both sides get the same requests in the same order; every answer must be equal but for the headers each server
 // writes itself and the creation times each host gives; the statuses and the outcomes are pinned. Then each side's
 // PTY host, snapshot, organisation and boards must show the same thing, and the session token a relaunched agent
-// received must be sessiontoken.issue(name, nonce) of its new incarnation.
+// received must be sessiontoken.issue(name, nonce) of its new incarnation. Needs MESH_PTYHOST_CMD (the native PTY host).
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -25,6 +25,8 @@ const SID = '11111111-2222-4333-8444-555555555555';      // the conversation c1 
 const ACCOUNT_SID = '66666666-7777-4888-8999-aaaaaaaaaaaa';
 const OLD_SID = '77777777-8888-4999-8aaa-bbbbbbbbbbbb';   // an offer lost two days ago, its transcript kept
 const NONCE = '0123456789abcdef0123456789abcdef';
+const EXACT_SID = '88888888-9999-4aaa-8bbb-cccccccccccc';  // a Claude offer restored exactly
+const RUNNING_SID = '99999999-aaaa-4bbb-8ccc-dddddddddddd';  // run by an agent in a terminal outside the mesh
 const EMPTY_BOARD = {elements: [], appState: {}, files: {}, version: 0};
 
 /** A fake agent: answers --version, else records its words and environment and waits, its process named as the
@@ -60,7 +62,7 @@ function placeholders(side: Side, text: string): string {
 }
 
 const SEEDED = new Set([1_700_000_000.5, 1_700_000_001, 1_700_000_002, 1_700_000_003, 1_700_000_004, 1_700_000_005,
-  1_700_000_006, 1_700_000_007, 1_700_000_008]);
+  1_700_000_006, 1_700_000_007, 1_700_000_008, 1_700_000_009, 1_700_000_010, 1_700_000_011, 1_700_000_012]);
 
 /** Offers seeded before the servers start: lost a minute ago, so that their mail retention has not ended. */
 function seededSnapshot(home: string, outside: string): string {
@@ -81,6 +83,13 @@ function seededSnapshot(home: string, outside: string): string {
     lost('marked', 1_700_000_007, {restoring: {nonce: NONCE}}),
     // its mail retention ended: nothing to carry, a note says so
     lost('oldc', 1_700_000_008, {agent: {type: 'claude', session_id: OLD_SID, argv: ['claude']}, lost_at: now - 2 * 86400}),
+    // two restores of it at once: one session
+    lost('race', 1_700_000_009),
+    // the conversation oldc resumes: claimed by oldc once it runs it
+    lost('dup', 1_700_000_010, {agent: {type: 'claude', session_id: OLD_SID, argv: ['claude']}}),
+    // a conversation an agent outside the mesh runs
+    lost('ext', 1_700_000_012, {agent: {type: 'claude', session_id: RUNNING_SID, argv: ['claude']}}),
+    lost('exactc', 1_700_000_011, {agent: {type: 'claude', session_id: EXACT_SID, argv: ['claude']}}),
   ]}, null, 1);
 }
 
@@ -129,6 +138,8 @@ test('the front restores lost sessions as server.py does (POST /api/restore), on
       fs.mkdirSync(projects, {recursive: true});
       fs.writeFileSync(path.join(projects, `${SID}.jsonl`), '{}\n');
       fs.writeFileSync(path.join(projects, `${OLD_SID}.jsonl`), '{}\n');
+      fs.writeFileSync(path.join(projects, `${EXACT_SID}.jsonl`), '{}\n');
+      fs.writeFileSync(path.join(projects, `${RUNNING_SID}.jsonl`), '{}\n');
       fs.mkdirSync(path.join(side.where.scratch, 'outside'));
       const settings = path.join(side.where.scratch, 'launch-settings.json');
       fs.writeFileSync(settings, JSON.stringify({v: 1, workspace_roots: [side.where.home],
@@ -148,6 +159,7 @@ esac
       // the board of old1's offered incarnation: a restore carries it to the new one
       fs.writeFileSync(path.join(side.where.confDir, 'board.json'), JSON.stringify({version: 1, boards: {
         old1: {created: 1_700_000_000.5, document: {...EMPTY_BOARD, elements: [{id: 'kept'}]}},
+        exactc: {created: 1_700_000_011, document: {...EMPTY_BOARD, elements: [{id: 'kept too'}]}},
       }}), {mode: 0o600});
       await side.startHost();
     }
@@ -197,9 +209,22 @@ esac
       for (const file of fs.readdirSync(side.where.home)) if (/^agent-(argv|env)-/.test(file)) fs.rmSync(path.join(side.where.home, file));
       await side.startHost();
     }
-    const offered = ['acct', 'c1', 'c2', 'exact1', 'marked', 'old1', 'old2', 'old3', 'oldc', 'outside', 'sh1', 'x1'];
+    const offered = ['acct', 'c1', 'c2', 'dup', 'exact1', 'exactc', 'ext', 'marked', 'old1', 'old2', 'old3', 'oldc', 'outside',
+      'race', 'sh1', 'x1'];
     for (const side of sides)
       await waitFor(`${side.label}: the offers`, 30000, async () => JSON.stringify(await restorable(side)) === JSON.stringify(offered));
+    // agent mail between the lost incarnation of c1 and the acct offer (never restored): a restore of c1 carries
+    // exactly what names c1's old incarnation, and nothing else
+    const oldC1 = new Map<Side, number>();
+    for (const side of sides) {
+      const created = (side.snapshot().lost as unknown as Entry[]).find(entry => entry.name === 'c1')!.created;
+      oldC1.set(side, created);
+      const c1 = {id: 'c1', created, agent: 'claude'}, acct = {id: 'acct', created: 1_700_000_004, agent: 'claude'};
+      const message = (n: number, source: unknown, target: unknown) => ({id: `${n}`.repeat(32), conversation_id: `${n + 4}`.repeat(32),
+        source, target, kind: 'message', text: `hello ${n}`, created: 1_700_000_100 + n, seq: n});
+      fs.writeFileSync(path.join(side.where.confDir, 'agent-mail.json'), JSON.stringify({version: 4, next_seq: 3,
+        messages: [message(1, acct, c1), message(2, c1, acct)], wakes: [], consent_requests: [], always_policies: []}), {mode: 0o600});
+    }
     if (process.env.RESTORE_DEBUG) for (const side of sides) console.log(side.label, JSON.stringify(side.snapshot(), null, 1));
 
     // refusals of the body
@@ -259,6 +284,37 @@ esac
     await restore('oldc, retention ended', '{"names":["oldc"]}');
     await restore('exact1, exact', side => JSON.stringify({names: ['exact1'], expected: expected(side, 'exact1', 1_700_000_005)}));
     await restore('exact1, exact, again', side => JSON.stringify({names: ['exact1'], expected: expected(side, 'exact1', 1_700_000_005)}));
+    await restore('dup, its conversation claimed', '{"names":["dup"]}');
+    // an agent in a terminal of its own (a pty outside the mesh, which both listings see) runs ext's conversation
+    const outsider = path.join(python.where.scratch, 'outsider');
+    fs.mkdirSync(outsider);
+    const external = spawn('script', ['-qfec', `${path.join(python.where.home, '.local', 'bin', 'claude')} --resume ${RUNNING_SID}`, '/dev/null'],
+      {env: {PATH: process.env.PATH, HOME: outsider, SHELL: '/bin/bash'}, stdio: 'ignore', detached: true});
+    try {
+      // its conversation id, as Claude records it per process (~/.claude/sessions/<pid>.json) in each side's home
+      let agent = 0;
+      await waitFor('the outside agent started', 10000, async () => {
+        for (const pid of fs.readdirSync('/proc').filter(name => /^\d+$/.test(name))) {
+          try {
+            const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+            if (Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]) === external.pid) agent = Number(pid);
+          } catch { /* gone */ }
+        }
+        return agent !== 0;
+      });
+      for (const side of sides) {
+        fs.mkdirSync(path.join(side.where.home, '.claude', 'sessions'), {recursive: true});
+        fs.writeFileSync(path.join(side.where.home, '.claude', 'sessions', `${agent}.json`), JSON.stringify({pid: agent, sessionId: RUNNING_SID}));
+      }
+      for (const side of sides)
+        await waitFor(`${side.label}: the outside agent listed`, 30000, async () =>
+          ((await sessionsOf(side)).external as {agent?: {session_id?: string}}[] ?? []).some(row => row.agent?.session_id === RUNNING_SID));
+      await restore('ext, its conversation running', '{"names":["ext"]}');
+    } finally {
+      try { process.kill(-external.pid!, 'SIGKILL'); } catch { /* gone */ }
+    }
+    await restore('exactc, exact', side => JSON.stringify({names: ['exactc'], expected: {name: 'exactc', created: 1_700_000_011,
+      agent_kind: 'claude', resume_id: EXACT_SID, cwd: path.join(side.where.home, 'work')}}));
     // a discarded offer is gone
     await both('discard old3', side => http('POST', '/api/restore/discard', side.token, '{"names":["old3"]}'));
     await restore('old3 after its discard', '{"names":["old3"]}');
@@ -277,6 +333,7 @@ esac
       'exact1, exact': 200, 'exact1, exact, again': 200, 'discard old3': 200, 'old3 after its discard': 200,
       'outside the roots': 200, 'outside the roots, exact': 200, 'marked': 200, 'marked, exact': 200,
       'oldc, retention ended': 200, 'kill sh1': 200, 'sh1 after its kill': 200,
+      'dup, its conversation claimed': 200, 'ext, its conversation running': 200, 'exactc, exact': 200,
     };
     assert.deepEqual(outcomes.map(([name, status]) => [name, status]), outcomes.map(([name]) => [name, statuses[name] ?? 400]), 'the statuses');
     const result = (name: string) => outcomes.find(([n]) => n === name)![2] as {results: Record<string, Record<string, unknown>>};
@@ -315,7 +372,24 @@ esac
     assert.equal(result('marked, exact').results.marked!.code, 'restore-interrupted');
     assert.deepEqual(result('oldc, retention ended'), {results: {oldc: {ok: true, id: 'oldc', resumed: true,
       warnings: ['mail expired: agent mail is kept 24 hours after the loss; none was found for this session']}}});
+    assert.deepEqual(result('dup, its conversation claimed'), {results: {dup: {ok: true, id: 'dup', resumed: false,
+      note: 'Conversation claimed by another session: restarted as a plain shell'}}});
+    assert.deepEqual(result('ext, its conversation running'), {results: {ext: {ok: false,
+      error: 'This conversation is already running (another session): nothing was restarted'}}});
+    assert.deepEqual(result('exactc, exact').results.exactc, {ok: true, id: 'exactc', created: '<CREATED>', resumed: true,
+      guarded: true, previous: {name: 'exactc', created: 1_700_000_011}});
     assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);
+
+    // two restores of one offer at once, on each side: one session, the other answer "not found"
+    for (const side of sides) {
+      const send = () => side.send(http('POST', '/api/restore', side.token, '{"names":["race"]}'));
+      const answers = (await Promise.all([send(), send()])).map(answer => [answer.status, JSON.parse(answer.body)]);
+      assert.deepEqual(answers.map(([status]) => status), [200, 200], `${side.label}: ${JSON.stringify(answers)}`);
+      const bodies = answers.map(([, body]) => JSON.stringify(body)).sort();
+      assert.deepEqual(bodies, [JSON.stringify({results: {race: notFound}}), JSON.stringify({results: {race: {ok: true, id: 'race', resumed: false}}})].sort(),
+        `${side.label}: one restore, one refusal`);
+      assert.deepEqual([...(await side.listed()).keys()].filter(name => name.startsWith('race')), ['race'], `${side.label}: one session`);
+    }
 
     // what each side holds now
     const state = async (side: Side) => {
@@ -325,7 +399,12 @@ esac
       const mesh = JSON.parse(fs.readFileSync(path.join(side.where.confDir, 'mesh.json'), 'utf8')) as
         {folders: string[]; sessions: Record<string, Record<string, unknown>>; order: string[]};
       const created = new Map(listed.map(item => [item.name, item.created]));
+      const mail = JSON.parse(fs.readFileSync(path.join(side.where.confDir, 'agent-mail.json'), 'utf8')) as
+        {messages: {id: string; source: {id: string; created: number}; target: {id: string; created: number}}[]};
+      const who = (identity: {id: string; created: number}) => [identity.id,
+        identity.created === created.get(identity.id) ? 'live' : identity.created === oldC1.get(side) ? 'old' : identity.created];
       return {
+        mail: mail.messages.map(m => [m.id, who(m.source), who(m.target)]),
         sessions: listed.map(item => item.name).sort(),
         offers: snapshot.lost.map(entry => [entry.name, entry.restoring ?? null]).sort(),
         // the board followed old1 to its new incarnation
@@ -338,22 +417,24 @@ esac
     };
     const held = await state(python);
     assert.deepEqual(await state(front), held, 'the sessions, offers, boards and organisation');
-    assert.deepEqual(held.sessions, ['c1', 'c2', 'exact1', 'old1', 'old2', 'oldc', 'x1']);
-    assert.deepEqual(held.offers, [['acct', null], ['gone', null], ['marked', {nonce: NONCE}], ['outside', null]],
+    assert.deepEqual(held.sessions, ['c1', 'c2', 'dup', 'exact1', 'exactc', 'old1', 'old2', 'oldc', 'race', 'x1']);
+    assert.deepEqual(held.offers, [['acct', null], ['ext', null], ['gone', null], ['marked', {nonce: NONCE}], ['outside', null]],
       'the refused offers kept, the withdrawn intent gone, the recorded one kept');
-    assert.deepEqual(held.boards, [['old1', true]]);
+    assert.deepEqual(held.boards, [['old1', true], ['exactc', true]]);
+    assert.deepEqual(held.mail, [['1'.repeat(32), ['acct', 1_700_000_004], ['c1', 'live']],
+      ['2'.repeat(32), ['c1', 'live'], ['acct', 1_700_000_004]]], 'the mail of c1 carried to its new incarnation only');
     if (process.env.RESTORE_DEBUG) console.log(JSON.stringify(held, null, 1));
 
     // the session token of the relaunched agent: sessiontoken.issue(name, nonce) of its new incarnation
-    for (const side of sides) {
-      const c1 = (await hostRequest(side.socket, {op: 'list'}) as Listed[]).find(item => item.name === 'c1')!;
-      const dump = path.join(side.where.home, 'agent-env-c1');
+    for (const side of sides) for (const name of ['c1', 'exactc']) {
+      const c1 = (await hostRequest(side.socket, {op: 'list'}) as Listed[]).find(item => item.name === name)!;
+      const dump = path.join(side.where.home, `agent-env-${name}`);
       await waitFor(`${side.label}: the relaunched agent's environment`, 15000, async () => fs.existsSync(dump) && fs.statSync(dump).size > 0);
       const env = new Map(fs.readFileSync(dump, 'utf8').split('\n').map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
-      assert.equal(env.get('MESH_SESSION'), 'c1');
-      assert.equal(env.get('MESH_SESSION_TOKEN'), pythonToken(side.where.confDir, 'c1', String(c1.meta.nonce)), `${side.label}: the token`);
-      const argv = fs.readFileSync(path.join(side.where.home, 'agent-argv-c1'), 'utf8').split('\n');
-      assert.ok(argv.includes('--resume'), `${side.label}: c1 resumed: ${argv.join(' ')}`);
+      assert.equal(env.get('MESH_SESSION'), name);
+      assert.equal(env.get('MESH_SESSION_TOKEN'), pythonToken(side.where.confDir, name, String(c1.meta.nonce)), `${side.label}: the token of ${name}`);
+      const argv = fs.readFileSync(path.join(side.where.home, `agent-argv-${name}`), 'utf8').split('\n');
+      assert.ok(argv.includes('--resume'), `${side.label}: ${name} resumed: ${argv.join(' ')}`);
     }
     for (const side of sides)
       assert.doesNotMatch(side.output(), /handler failed|native route:|Traceback/, `${side.label}: a failure was logged`);
