@@ -434,7 +434,9 @@ let run ?(extra_native : extra_native option)
         | Some build, Some hub, Some describe ->
             extra
             @ build ~hub ~describe ~sw ~env:(env :> Eio_unix.Stdenv.base) ~config
-        | None, _, _ | Some _, None, _ | Some _, Some _, None -> extra
+        | None, _, _ -> extra
+        | Some _, None, _ | Some _, Some _, None ->
+            fail "native_on_listing needs native_listing: its routes run on the listing's hub"
       in
       let history =
         Option.map
