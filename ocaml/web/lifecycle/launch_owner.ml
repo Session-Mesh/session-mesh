@@ -77,13 +77,17 @@ let launch_context_json (c : G5_aliases.Launch_context.t) =
       ("context_revision", `String (c.context_revision :> string));
     ]
 
+(* a context whose env or unset is not what the accounts program gives is never replaced by the
+   ambient environment (fail closed): Python's KeyError, a 500 *)
+let malformed = "KeyError: a launch context without its env and unset"
+
 let profile_env d context =
   match context with
-  | None -> d.process_env
+  | None -> Ok d.process_env
   | Some c -> (
       match Launch_effects.profile_of_json c with
-      | Some p -> Launch_effects.profile_environ ~environ:d.process_env p
-      | None -> d.process_env)
+      | Some p -> Ok (Launch_effects.profile_environ ~environ:d.process_env p)
+      | None -> Error (G7b_error.Crash malformed))
 
 let settings d = (Front_config.call d.config_hub Front_config.Launch).settings
 
@@ -162,7 +166,8 @@ end) : G7b_session.ENV with type context = json = struct
 
   let pi_runtime context =
     blocking (fun () ->
-        Result.map pi_runtime_json (of_lh (Lh_pi.pi_runtime d.lh (Env.of_list (profile_env d context)))))
+        Result.bind (profile_env d context) (fun env ->
+            Result.map pi_runtime_json (of_lh (Lh_pi.pi_runtime d.lh (Env.of_list env)))))
 
   let pi_command command runtime session_dir =
     match pi_runtime_of_json runtime with
@@ -176,11 +181,12 @@ end) : G7b_session.ENV with type context = json = struct
 
   let opencode_command command ~cwd context ~fresh =
     blocking (fun () ->
+        Result.bind (profile_env d context) @@ fun env ->
         let request =
           {
             (Lh_opencode.default_request d.lh ~command) with
             Lh_opencode.cwd;
-            env = Env.of_list (profile_env d context);
+            env = Env.of_list env;
             fresh;
             require_v2 = Option.is_some context;
             profile =
@@ -243,7 +249,10 @@ end) : G7b_session.ENV with type context = json = struct
                | Mesh_claude_wake.Kept _ -> command)
            | Error _, _, _ | Ok _, None, _ | Ok _, Some _, None -> command))
 
-  let profile_command command context _agent = Launch_effects.profile_command command (Launch_effects.profile_of_json context)
+  let profile_command command context _agent =
+    match Launch_effects.profile_of_json context with
+    | Some p -> Launch_effects.profile_command command (Some p)
+    | None -> raise (G7b_py.Crash malformed)  (* G7b_error.guard: a 500, never the bare command *)
 
   let with_account command environment =
     let pairs = match environment with `Assoc f -> List.filter_map (fun (k, v) -> match v with `String s -> Some (k, s) | _ -> None) f | _ -> [] in
