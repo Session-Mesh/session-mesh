@@ -50,7 +50,7 @@ module type PENDING = sig
   (** [_flow_record] (flow events). *)
 end
 
-module Unwired (H : G7b_host.HOST) : PENDING
+module Unwired (H : G7b_host.HOST) : PENDING with type context = json and type lease = unit
 (** Every effect fails closed: [Crash "not wired natively: <name>"] (a value
     that is not a result raises {!G7b_py.Crash}, which the libraries turn
     into the same failure). Reachable only from a route that stays

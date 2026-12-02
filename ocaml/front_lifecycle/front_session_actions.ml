@@ -26,7 +26,7 @@ end
 let unwired what = Error (Crash ("not wired natively: " ^ what))
 let refuse what = raise (G7b_py.Crash ("not wired natively: " ^ what))
 
-module Unwired (H : G7b_host.HOST) : PENDING = struct
+module Unwired (H : G7b_host.HOST) : PENDING with type context = json and type lease = unit = struct
   include H
 
   type context = json
@@ -356,9 +356,18 @@ end)
   let same_origin _ = match C.caller with Browser_caller (_, same) -> same | Agent_caller _ | Owner_caller _ -> false
   let control_status = S.control_status
 
+  (* the store asks only of the body's preset and the source's agent: both are answered here, in the fiber (the
+     launch settings are the configuration owner's, which answers there), before the store's system thread *)
   let create ~source body ~current_account ~conversation ~switch_binding ~unique_active_switch =
+    let asked =
+      List.filter_map
+        (function `String s -> Some s | _ -> None)
+        [ G7b_py.get_or_null body "preset"; G7b_py.get_or_null source "agent" ]
+    in
+    let enabled = List.filter S.agent_enabled asked and resumable = List.filter S.resumable asked in
     in_thread (fun () ->
-        Db.create t.store ~source body ~enabled_agent:S.agent_enabled ~resumable:S.resumable ?current_account
+        Db.create t.store ~source body ~enabled_agent:(fun p -> List.mem p enabled)
+          ~resumable:(fun a -> List.mem a resumable) ?current_account
           ?conversation:(match conversation with Some (`String c) -> Some c | Some _ | None -> None)
           ?switch_binding ~unique_active_switch ())
 

@@ -759,7 +759,7 @@ The other routes of the group stay forwarded:
 |---|---|
 | `POST /api/adopt` | Blocked: `sessions()` (the listing producer) and an owner of the restart-when-idle state (`G7b_adopt.state` is the library; `PENDING`, `idle_watcher`). |
 | `POST /api/restore/rebind` | Not attempted (size): `G5_aliases.profile_launch_context` with the `mesh-platform accounts` runner, the identity-registry read, the transcript search. |
-| `/api/session-actions/*` (8) | See "Session-action routes on the front": three bound, five waiting for the listing, the launch and relaunch effects or the profile helper. |
+| `/api/session-actions/*` (8) | See "Session-action routes on the front": five bound, three waiting for the launch and relaunch effects or the profile helper. |
 
 Tests: `dune runtest front_lifecycle` (the file effects), the differential test above. Python removed at: final
 cutover.
@@ -795,7 +795,7 @@ The test server `front_lifecycle_web.exe` binds the two routes whose every branc
 |---|---|---|
 | `POST /api/session-actions/{request_id}/claim` | test server | Bound: every branch runs on the request store. |
 | `GET /api/session-actions/operator/switch/{request_id}` | test server | Bound: every branch runs on the request store. |
-| `GET`, `POST /api/session-actions/@self/request` | no | The control view (`GET ?view=control`), a settings request and an account-switch request read the listing; the latter two also the settings program and the accounts program. `?id=`, create and restart need only the store. |
+| `GET`, `POST /api/session-actions/@self/request` | test server (`front_all_web.exe`) | Bound where the listing owners exist: `web/lifecycle/session_action_effects.ml` (the listing, the settings program, the aliases, the switch profile contexts), compared with `server.py` by `tests/web-front-session-request.test.ts`. A native OpenCode switch request fails closed (500): `discover.opencode_session_exists` is not ported. |
 | `POST /api/session-actions/{request_id}/decision` | no | An approval runs the action: the launch effects of `POST /api/new` (create) or the listing and the relaunch with `G7b_relaunch`'s holder carry (restart, settings, switch). Refusals and rejections need only the store. |
 | `POST /api/session-actions/{request_id}/recover-fence` | no | The OpenCode checkpoint repair (`_recover_opencode_checkpoint`: the switch profile context, the process environment, the OpenCode route). Release without a checkpoint and the abandon path need only native effects. |
 | `POST /api/session-actions/operator/switch` | no | The listing (twice), the switch profile context, the profile helper, then an approved switch runs. |
