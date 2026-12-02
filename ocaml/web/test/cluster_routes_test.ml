@@ -31,8 +31,7 @@ let hub () =
 
 let ids natives = List.map Route_handler.id natives
 
-let routes () =
-  let hub = hub () in
+let wake hub host =
   let mail =
     Mesh_agent_mail.create
       {
@@ -42,37 +41,144 @@ let routes () =
         offers = (fun () -> None);
       }
   in
-  let host _ = Host_request.Unreachable in
-  let wake =
-    Mail_wake.create
-      {
-        Mail_wake.hub;
-        mail;
-        host;
-        blocking = (fun f -> f ());
-        mono = (fun () -> 0.);
-        within = (fun _ _ -> false);
-        log = ignore;
-        claude =
-          Claude_poster.create
-            {
-              Claude_poster.directory = "/nonexistent/claude-wake";
-              confirm_seconds = 20.;
-              clock = (fun () -> 1.);
-              send = (fun ~path:_ _ -> false);
-            };
-        codex =
-          Codex_wake.create
-            {
-              Codex_wake.conf_dir = "/nonexistent";
-              getenv = (fun _ -> None);
-              host_list = (fun () -> None);
-              blocking = (fun f -> f ());
-              log = ignore;
-            };
-      }
+  Mail_wake.create
+    {
+      Mail_wake.hub;
+      mail;
+      host;
+      blocking = (fun f -> f ());
+      mono = (fun () -> 0.);
+      within = (fun _ _ -> false);
+      log = ignore;
+      claude =
+        Claude_poster.create
+          {
+            Claude_poster.directory = "/nonexistent/claude-wake";
+            confirm_seconds = 20.;
+            clock = (fun () -> 1.);
+            send = (fun ~path:_ _ -> false);
+          };
+      codex =
+        Codex_wake.create
+          {
+            Codex_wake.conf_dir = "/nonexistent";
+            getenv = (fun _ -> None);
+            host_list = (fun () -> None);
+            blocking = (fun f -> f ());
+            log = ignore;
+          };
+    }
+
+let wake_capabilities () =
+  Eio_main.run @@ fun _ ->
+  Eio.Switch.run @@ fun sw ->
+  let hub = hub () in
+  Front_state.start ~sw hub;
+  let session ?capabilities name created agent nonce =
+    let agent_fields =
+      if agent = "pi" then
+        [ ("agent", `String "shell"); ("known_agent", `String "pi") ]
+      else [ ("agent", `String agent) ]
+    in
+    let fields =
+      [
+        ("name", `String name);
+        ("pid", `Int 4242);
+        ("cwd", `String "/tmp");
+        ("created", `Float created);
+        ("activity", `Float created);
+        ("attached", `Int 0);
+        ( "meta",
+          `Assoc (("nonce", `String (String.make 32 nonce)) :: agent_fields) );
+      ]
+    in
+    `Assoc
+      (fields
+      @ Option.fold ~none:[]
+          ~some:(fun caps -> [ ("pty_capabilities", caps) ])
+          capabilities)
   in
-  let mail_routes = Mail_routes.routes { Mail_routes.wake; host; flow_record = ignore } in
+  let wake_v1 = `String "agent_wake_v1" in
+  let lease_v1 = `String "human_input_lease_v1" in
+  let invalid =
+    [
+      None;
+      Some wake_v1;
+      Some (`List [ wake_v1 ]);
+      Some (`List [ wake_v1; wake_v1; lease_v1 ]);
+      Some (`List [ wake_v1; `Int 7; lease_v1 ]);
+      Some (`List [ wake_v1; `Assoc []; lease_v1 ]);
+    ]
+  in
+  let valid = `List [ wake_v1; lease_v1; `String "future_extension" ] in
+  let check targets expected =
+    match Mail_wake.targets targets with
+    | None -> Alcotest.fail "wake targets not available"
+    | Some rows ->
+        let open Yojson.Safe.Util in
+        let actual =
+          List.map
+            (fun row ->
+              ( row |> member "id" |> to_string,
+                row |> member "wake_capable" |> to_bool ))
+            rows
+        in
+        Alcotest.(check (list (pair string bool)))
+          "wake capabilities by identity" expected actual
+  in
+  List.iter
+    (fun capabilities ->
+      let listed =
+        `List
+          [
+            session ?capabilities "alpha" 1. "claude" 'a';
+            session ?capabilities "beta" 2. "claude" 'b';
+          ]
+      in
+      check
+        (wake hub (fun _ -> Host_request.Reply listed))
+        [ ("alpha", false); ("beta", false) ])
+    invalid;
+  let pi = ref (session ~capabilities:valid "pi" 3. "pi" 'c') in
+  let targets =
+    wake hub (fun _ ->
+        Host_request.Reply
+          (`List
+             [
+               session "alpha" 1. "claude" 'a';
+               session ~capabilities:valid "beta" 2. "claude" 'b';
+               !pi;
+             ]))
+  in
+  check targets [ ("alpha", false); ("beta", true); ("pi", false) ];
+  let pi_identity =
+    match
+      Mesh_mail_ids.Identity.of_json
+        (`Assoc
+           [
+             ("id", `String "pi");
+             ("created", `Float 3.);
+             ("agent", `String "pi");
+           ])
+    with
+    | Some identity -> identity
+    | None -> Alcotest.fail "invalid Pi test identity"
+  in
+  (match Mail_wake.pi_stream targets pi_identity ~keep_alive:true with
+  | Ok _ -> ()
+  | Error _ -> Alcotest.fail "Pi could not register its wake stream");
+  check targets [ ("alpha", false); ("beta", true); ("pi", true) ];
+  pi := session ~capabilities:valid "pi" 4. "pi" 'd';
+  check targets [ ("alpha", false); ("beta", true); ("pi", false) ];
+  Mail_wake.shutdown targets
+
+let routes () =
+  let hub = hub () in
+  let host _ = Host_request.Unreachable in
+  let wake = wake hub host in
+  let mail_routes =
+    Mail_routes.routes { Mail_routes.wake; host; flow_record = ignore }
+  in
   Alcotest.(check (list string))
     "the wake owner's routes"
     [
@@ -125,10 +231,18 @@ let routes () =
   | Ok d ->
       List.iter
         (fun id ->
-          Alcotest.(check bool) (id ^ " native") true
+          Alcotest.(check bool)
+            (id ^ " native") true
             (List.assoc id d = Front_auth.Native_route))
         (ids all)
 
 let () =
   Alcotest.run "cluster_routes"
-    [ ("routes", [ Alcotest.test_case "bound natively" `Quick routes ]) ]
+    [
+      ("routes", [ Alcotest.test_case "bound natively" `Quick routes ]);
+      ( "mail",
+        [
+          Alcotest.test_case "wake capabilities follow live identities" `Quick
+            wake_capabilities;
+        ] );
+    ]

@@ -16,11 +16,13 @@
 // The open queue's agent routes are compared by their answers; the queue itself by
 // tests/front-open-queue-vectors.test.ts.
 import assert from 'node:assert/strict';
-import {spawn, type ChildProcess} from 'node:child_process';
+import {execFile, spawn, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import {createInterface} from 'node:readline';
+import {Readable} from 'node:stream';
 import test from 'node:test';
 import {freePort, removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
@@ -520,5 +522,112 @@ test('the wake owner answers the agent mail routes as server.py does', {timeout:
     for (const host of hosts) host.server.close();
     removeScratch(py.scratch);
     removeScratch(fr.scratch);
+  }
+});
+
+test('native Pi and MCP mail stay usable while a wake awaits confirmation', {timeout: 20_000}, async () => {
+  const where = await scratchHome('front-wake-native-');
+  const token = 'w'.repeat(40);
+  const base = `http://127.0.0.1:${where.port}/api/agent-mail`;
+  const sessionAuth = (name: string) => `MeshSession ${sessionToken(token, name, NONCES[name]!)}`;
+  const streamSignal = new AbortController();
+  let host: Host | undefined;
+  let front: Awaited<ReturnType<typeof startWakeFront>> | undefined;
+
+  const call = (name: string, route: string, body?: unknown, timeout = 3000): Promise<Response> => {
+    const headers = new Headers();
+    if (name === 'cookie')
+      headers.set('Cookie', `mesh_auth=${crypto.createHmac('sha256', token).update('session-mesh').digest('hex')}`);
+    else if (name !== 'none') headers.set('Authorization', sessionAuth(name));
+    if (body !== undefined) headers.set('Content-Type', 'application/json');
+    return fetch(base + route, {
+      headers, method: body === undefined ? 'GET' : 'POST',
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.any([streamSignal.signal, AbortSignal.timeout(timeout)]),
+    });
+  };
+  const ok = async (result: Promise<Response>) => {
+    const response = await result;
+    const body = await response.text();
+    assert.equal(response.status, 200, body);
+    return JSON.parse(body);
+  };
+
+  try {
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(where.confDir, 'token'), `${token}\n`, {mode: 0o600});
+    fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    where.env.MESH_MESH_HISTORY_CMD = history(where.scratch);
+    host = await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'));
+    front = await startWakeFront(where.env, where.port);
+
+    const peers = await ok(call('pi1', '/@self/peers'));
+    assert.ok(peers.peers.some((peer: {id: string}) => peer.id === 'agent1'));
+    const mcp = nativeProbe('MESH_BOARD_MCP_CMD');
+    const mcpRequest = [
+      {jsonrpc: '2.0', id: 1, method: 'initialize', params: {
+        protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'pi-test', version: '1'},
+      }},
+      {jsonrpc: '2.0', method: 'notifications/initialized', params: {}},
+      {jsonrpc: '2.0', id: 2, method: 'tools/call', params: {
+        name: 'mail', arguments: {action: 'send', arguments: {
+          target: 'agent1', target_created: CREATED.agent1, kind: 'task', text: 'hello from the real MCP',
+        }},
+      }},
+    ];
+    const mcpOutput = await new Promise<string>((resolve, reject) => {
+      const env: NodeJS.ProcessEnv = {...where.env, MESH_SESSION_TOKEN: sessionToken(token, 'pi1', NONCES.pi1!)};
+      delete env.MESH_MCP_TRACE_PLUGIN;
+      delete env.MESH_MCP_TRACE_JOURNAL;
+      const process = execFile(mcp, [], {env, timeout: 5000, killSignal: 'SIGKILL'}, (error, stdout, stderr) => {
+        if (error) reject(new Error(stderr || error.message, {cause: error}));
+        else resolve(stdout);
+      });
+      process.stdin!.on('error', reject);
+      process.stdin!.end(mcpRequest.map(request => JSON.stringify(request)).join('\n') + '\n');
+    });
+    const [initialize, tool] = mcpOutput.trim().split('\n').map(line => JSON.parse(line));
+    assert.ok(initialize?.result, mcpOutput);
+    assert.equal(tool?.id, 2, mcpOutput);
+    assert.equal(tool.result?.isError, false, mcpOutput);
+    const sourceInbox = await ok(call('agent1', '/@self/inbox'));
+    assert.equal(sourceInbox.messages.length, 1);
+    assert.deepEqual(sourceInbox.messages[0].source, {id: 'pi1', created: CREATED.pi1, agent: 'pi'});
+    assert.equal('text' in sourceInbox.messages[0], false);
+
+    const wakeRoute = '/@self/pi-wakes';
+    assert.equal((await call('none', wakeRoute)).status, 401);
+    assert.equal((await call('agent1', wakeRoute)).status, 403);
+    const stream = await call('pi1', wakeRoute, undefined, 9000);
+    assert.equal(stream.status, 200);
+    assert.ok(stream.body);
+    const lines = createInterface({input: Readable.fromWeb(stream.body)})[Symbol.asyncIterator]();
+    assert.deepEqual(JSON.parse((await lines.next()).value), {ready: true});
+    assert.equal((await call('pi1', wakeRoute)).status, 409);
+
+    const outgoing = {target: 'pi1', target_created: CREATED.pi1, kind: 'task', text: 'first'};
+    const sent = await ok(call('agent1', '/@self/send', outgoing));
+    const consent = await ok(call('cookie', '/consent'));
+    const pending = consent.requests.find((row: {message_id: string}) => row.message_id === sent.receipt.id);
+    assert.ok(pending);
+    await ok(call('cookie', `/consent/${pending.id}/decision`, {decision: 'yes'}));
+    const notice = JSON.parse((await lines.next()).value);
+    assert.match(notice.notification_id, /^[0-9a-f]{32}$/);
+    assert.equal(notice.count, 1);
+
+    // The second send and both inbox entries must be visible while the first
+    // notice is still outstanding. Waking a Pi must not keep the mailbox lock.
+    const second = await ok(call('agent1', '/@self/send', {...outgoing, text: 'second'}, 1000));
+    const inbox = await ok(call('pi1', '/@self/inbox'));
+    assert.deepEqual(inbox.messages.map((row: {id: string}) => row.id).sort(), [sent.receipt.id, second.receipt.id].sort());
+    const ackRoute = '/@self/pi-wake-ack';
+    assert.equal((await call('agent1', ackRoute, {notification_id: notice.notification_id})).status, 403);
+    assert.equal((await call('pi2', ackRoute, {notification_id: notice.notification_id})).status, 409);
+    assert.deepEqual(await ok(call('pi1', ackRoute, {notification_id: notice.notification_id})), {ok: true});
+  } finally {
+    streamSignal.abort();
+    await front?.stop();
+    host?.server.close();
+    removeScratch(where.scratch);
   }
 });
