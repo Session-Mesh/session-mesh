@@ -44,6 +44,7 @@ val run :
   ?native_push:bool ->
   ?push_listing:(unit -> Yojson.Safe.t option) ->
   ?native_config:bool ->
+  ?native_signin:bool ->
   native_events:bool ->
   unit ->
   unit
@@ -66,5 +67,10 @@ val run :
     {!Push_https}; with [push_listing] (the listing [sessions()] answers,
     [None] when unreadable) also run the notifier on it ({!Push_watcher}) when
     [MESH_PUSH] is not ["0"].
+
+    [native_signin] (default [false]): also answer [GET]/[POST /login],
+    [POST /api/logout] and [POST /api/logout-all] ({!Signin_routes}); its
+    logout-all closes the front's terminal sockets and forgets the
+    configuration owner's elevations.
 
     [mesh-web] passes none of them; only the test servers of [web/test] do. *)

@@ -59,6 +59,7 @@
   open_routes
   wall_clock
   front_terminal
+  signin_routes
   reverse_proxy)
  (foreign_stubs
   (language c)

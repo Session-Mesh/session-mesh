@@ -995,6 +995,22 @@ location from `uucp` and `uunf`, clamped to Unicode 15.0; `tests/web-front-files
 routes with `server.py` (the uploads tree and the opener's arguments included) and both tables with Python 3.12 over
 every code point. Python removed at: final cutover.
 
+## Sign-in routes on the front
+
+`web/signin_routes.ml` answers `GET /login`, `POST /login`, `POST /api/logout` and `POST /api/logout-all` on
+`Legacy_owner` (the master token, the `mesh_auth` cookie and the cookie generation), with its own cache of the
+generation file: a logout-all replaces the file, and the admission's cache reads it again on its next request. A
+refused token waits one second, as `asyncio.sleep(1)`; there is no lockout. The form of `POST /login` is read as
+`request.post()` reads a URL-encoded body; a multipart form is not read (its form has no token), a compressed body is
+not decompressed, and a charset outside UTF-8, ASCII and Latin-1 is a 500. The logout-all closes the front's terminal sockets
+with 1008 `logout` and forgets the configuration owner's elevations. `mesh-web` does not bind them yet: `server.py`
+still answers its own settings elevations and dictation, whose `api_logout_all` clears the elevations and confirms
+the dictation principal at once (both follow the generation anyway: an elevation is bound to the cookie, and a
+dictation transfer confirms the principal first). Without them, `/api/logout-all` stays forwarded and the front
+closes its sockets on a 2xx. The test server `web/test/front_signin_web.exe` binds the four routes;
+`tests/web-front-signin-differential.test.ts` compares them with `server.py`, refused tokens, cookie attributes and
+the revocation sequence included.
+
 ## Libraries: webpush, session_state and discover (G7a)
 
 Three libraries (`webpush/`, `session_state/`, `discover/`, plus `py_json/`, Python's `json.dumps`) port the pure cores

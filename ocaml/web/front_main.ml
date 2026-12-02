@@ -208,7 +208,7 @@ let run ?(extra_native : extra_native option)
     ?(native_listing = false)
     ?native_history ?native_history_resume ?(native_wake = false) ?(native_push = false)
     ?push_listing
-    ?(native_config = false) ~native_events () =
+    ?(native_config = false) ?(native_signin = false) ~native_events () =
   let static =
     match Sys.argv with
     | [| _; dir |] -> (
@@ -455,8 +455,23 @@ let run ?(extra_native : extra_native option)
               | None -> []
               | Some build -> build ~sw ~env ~config ~install_dir ~history:h ~accounts)
       in
+      (* the sign-in group (Signin_routes): the test server only; its
+         logout-all closes the terminal sockets created below *)
+      let revoke_signed_in = ref ignore in
+      let signin =
+        if not native_signin then []
+        else
+          match
+            Signin_routes.create ~fs
+              ~delay:(fun () -> Eio.Time.sleep clock 1.0)
+              ~after_revocation:(fun () -> !revoke_signed_in ())
+              ~conf_dir:config.conf_dir ~proxy_trust static
+          with
+          | Ok s -> Signin_routes.routes s
+          | Error message -> fail message
+      in
       let native =
-        state @ extra @ history_routes
+        signin @ state @ extra @ history_routes
         @ (if native_push then push_routes ~sw ~net ~clock ?push_listing config
            else [])
         @ G1_routes.routes
@@ -500,6 +515,10 @@ let run ?(extra_native : extra_native option)
           ~wake:(fun () -> Option.iter Mail_wake.trigger !wake)
           auth
       in
+      (revoke_signed_in :=
+         fun () ->
+           Front_terminal.revoke_all terminals Term_session.Logout;
+           Option.iter Config_routes.clear_elevations configuration);
       Eio.Fiber.fork_daemon ~sw (fun () ->
           Front_terminal.watch_generation terminals);
       let forward ?on_status connection request body pass =
