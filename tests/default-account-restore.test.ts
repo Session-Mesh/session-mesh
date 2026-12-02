@@ -114,14 +114,27 @@ test('a default session whose default account changed refuses the restore and ke
     offer(confDir, () => ({default_context_revision: revision('claude', '/elsewhere/.claude')}), home);
   }}));
 
+/** accounts.json declaring the named account `work`, its Claude folder holding no transcript. */
+function namedAccount(home: string, confDir: string): void {
+  const work = path.join(home, '.agent-accounts', 'work', '.claude');
+  fs.mkdirSync(path.join(work, 'projects'), {recursive: true, mode: 0o700});
+  fs.writeFileSync(path.join(confDir, 'accounts.json'),
+    JSON.stringify({v: 1, accounts: [{id: 'work', label: 'Work', claude_config_dir: work}]}), {mode: 0o600});
+  fs.rmSync(claudeTranscript(home));
+}
+
+// Without native backend profiles, a bound named offer is refused before its transcript is looked for.
 test('a named account session whose conversation is missing refuses the restore and keeps the offer', TIMEOUT, () =>
-  withLab(lab => assertRefused(lab, /refused$/), {env, prepare: (home, confDir) => {
-    const work = path.join(home, '.agent-accounts', 'work', '.claude');
-    fs.mkdirSync(path.join(work, 'projects'), {recursive: true, mode: 0o700});
-    fs.writeFileSync(path.join(confDir, 'accounts.json'),
-      JSON.stringify({v: 1, accounts: [{id: 'work', label: 'Work', claude_config_dir: work}]}), {mode: 0o600});
-    fs.rmSync(claudeTranscript(home));
+  withLab(lab => assertRefused(lab, 'Account profile context changed; resume refused'), {env, prepare: (home, confDir) => {
+    namedAccount(home, confDir);
     offer(confDir, () => ({account: 'work', account_context_revision: 'a'.repeat(64)}), home);
+  }}));
+
+test('a named account session without a conversation to resume refuses the restore and keeps the offer', TIMEOUT, () =>
+  withLab(lab => assertRefused(lab, REFUSED), {env, prepare: (home, confDir) => {
+    namedAccount(home, confDir);
+    offer(confDir, () => ({account: 'work', account_context_revision: 'a'.repeat(64),
+      agent: {type: 'claude', session_id: null, argv: ['claude']}}), home);
   }}));
 
 test('a default session resumed once, then lost with its transcript, restarts as a plain shell', TIMEOUT, () =>
@@ -136,6 +149,7 @@ test('a default session resumed once, then lost with its transcript, restarts as
     await waitFor('the session offered again', 20000, async () =>
       (await lab.sessionsJson()).json.restorable?.some((item: any) => item.name === name));
     const entry = lab.snapshotLost().find(item => item.name === name);
+    assert.ok(entry, 'the session is offered in the snapshot');
     assert.equal(entry.default_context_revision, revision('claude', rootOf(lab.mesh.home, 'claude')), JSON.stringify(entry));
     fs.rmSync(claudeTranscript(lab.mesh.home));
     const claimsBefore = claims(lab);
