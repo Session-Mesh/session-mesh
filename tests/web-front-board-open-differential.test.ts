@@ -319,6 +319,26 @@ test('mesh-web answers the board writes and the opens as server.py does', {timeo
     console.log(`compared ${compared} vectors, 0 differ; statuses ${JSON.stringify([...statuses].sort((a, b) => a[0] - b[0]))}`);
     assert.ok((statuses.get(200) ?? 0) >= 15, 'the successful paths ran, not only the refusals');
 
+    // the pages read the queue and the registry from GET /api/sessions: the same entries on both sides
+    const shape = (side: Side, value: unknown): unknown => JSON.parse(JSON.stringify(value, (key, v) =>
+      key === 'seq' || key === 'at' ? 0 : typeof v === 'number' && key.endsWith('_until') ? 0 : v)
+      .replaceAll(side.where.scratch, '<scratch>'));
+    const pages = async (side: Side): Promise<unknown> => {
+      const r = await send(side, {name: 'sessions', method: 'GET', path: '/api/sessions', auth: 'owner'}, token);
+      assert.equal(r.parsed?.status, 200, 'GET /api/sessions');
+      const body = JSON.parse(r.parsed!.body.toString('utf8')) as {opens: unknown[]; signals: unknown[]};
+      return shape(side, {opens: body.opens, signals: body.signals});
+    };
+    const [seenPython, seenFront] = [await pages(sides[0]), await pages(sides[1])];
+    assert.ok((seenPython as {opens: unknown[]; signals: unknown[]}).opens.length >= 3, 'queued entries are listed');
+    assert.ok((seenPython as {signals: unknown[]}).signals.length >= 1, 'a board.updated reference is listed');
+    assert.deepEqual(seenFront, seenPython, 'GET /api/sessions: opens and signals');
+    // the table the front now writes: the same documents, the same shape
+    const table = (side: Side): unknown => JSON.parse(JSON.stringify(shape(side, JSON.parse(
+      fs.readFileSync(path.join(side.where.confDir, 'session-opened-documents.json'), 'utf8')))),
+    (_key, v) => (typeof v === 'number' && v > 1e6 ? 1 : v));
+    assert.deepEqual(table(sides[1]), table(sides[0]), 'session-opened-documents.json');
+
     // what the writes changed is what the pages read: the board store the front wrote is the one server.py reads
     for (const p of ['/api/board/agent1', '/api/board/agent1/revisions']) {
       const [a, b] = await Promise.all(sides.map(s => send(s, {name: p, method: 'GET', path: p, auth: 'owner'}, token)));
