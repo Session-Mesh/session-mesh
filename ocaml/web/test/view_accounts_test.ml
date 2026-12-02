@@ -151,6 +151,51 @@ let native_refused () =
   ok_or_fail (View_accounts.refresh t);
   Alcotest.(check (list string)) "the native roots" [ "/srv/p" ] (last r)
 
+let native_recovers_after_permission_repair () =
+  with_conf @@ fun conf ->
+  write (Filename.concat conf "backend-profiles.json") "{}";
+  Unix.chmod conf 0o770;
+  let modes = ref [] in
+  let list_accounts () =
+    let mode = (Unix.stat conf).Unix.st_perm land 0o777 in
+    modes := mode :: !modes;
+    if mode land 0o077 <> 0 then
+      View_accounts.Answered
+        { code = 1; output = {|{"error":"unsafe root","code":"unsafe-root"}|} }
+    else
+      View_accounts.Answered
+        {
+          code = 0;
+          output =
+            {|{"accounts":[],"protected_roots":[],"launch_profiles":[]}|};
+        }
+  in
+  let t =
+    View_accounts.create ~hub:(current_hub ()) ~history:View_accounts.Read_only
+      ~conf_dir:conf ~list_accounts ~apply:ignore ~sleep:ignore ~log:ignore
+  in
+  let check_unavailable () =
+    match View_accounts.refresh t with
+    | Error `Protection_unavailable -> ()
+    | Ok () -> Alcotest.fail "unrepaired directory was accepted"
+  in
+  check_unavailable ();
+  let before = View_accounts.accounts t in
+  Alcotest.(check bool)
+    "refusal is cached" true (before.file = Front_config.Refused);
+  check_unavailable ();
+  Alcotest.(check (list int)) "unchanged refusal is cached" [ 0o770 ] !modes;
+  Unix.chmod conf 0o700;
+  ok_or_fail (View_accounts.refresh t);
+  let after = View_accounts.accounts t in
+  Alcotest.(check bool)
+    "signature changed with the directory mode" true
+    (before.signature <> after.signature);
+  Alcotest.(check bool)
+    "cache recovered" true (after.file = Front_config.Read_whole);
+  Alcotest.(check (list int))
+    "helper reran after the repair" [ 0o770; 0o700 ] (List.rev !modes)
+
 let unavailable_retried () =
   with_conf @@ fun conf ->
   write (Filename.concat conf "backend-profiles.migrated") "";
@@ -243,6 +288,8 @@ let () =
           Alcotest.test_case "no alias files" `Quick no_aliases;
           Alcotest.test_case "declared aliases" `Quick declared;
           Alcotest.test_case "native mode, refused" `Quick native_refused;
+          Alcotest.test_case "repairing permissions reloads the aliases" `Quick
+            native_recovers_after_permission_repair;
           Alcotest.test_case "program unavailable" `Quick unavailable_retried;
           Alcotest.test_case "an exception leaves the lock usable" `Quick
             raised_once;
