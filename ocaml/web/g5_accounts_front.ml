@@ -287,3 +287,9 @@ let routes t =
         "/api/accounts/consent/remove-pair";
       route post_api_accounts_consent_reset "/api/accounts/consent/reset";
     ]
+
+(* _managed_launch_context(ref): the reference is checked as _managed_profile_ref checks it *)
+let managed_launch_context t reference =
+  match A.Invocation.managed_ref reference with
+  | None -> Error `Refused
+  | Some r -> A.managed_launch_context ~pending:t.env.A.pending ~run:t.env.A.run r

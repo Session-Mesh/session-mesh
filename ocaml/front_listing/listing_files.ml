@@ -496,3 +496,67 @@ let create ~conf_dir ~wall ~mono ~log =
     listed = R.Listed_memo.empty;
     integral_created = Hashtbl.create 16;
   }
+
+(* ------------------------------------------------- launch claims *)
+
+(* respawn.update_identities(change, required=True): a result not written
+   (a newer version holds the file, the write or the lock failed) is an error,
+   the text of Python's OSError *)
+let update_identities_required t change =
+  match
+    with_identity_lock t (fun () ->
+        let read = read_identities t in
+        match
+          R.Registry_update.decide read
+            ~migrated:(fun () -> R.migrated_identities (snapshot_state t) ~now:(t.wall ()))
+            change
+        with
+        | R.Registry_update.Keep r -> Ok r
+        | R.Registry_update.Refuse_newer _ ->
+            Error "identity registry of a newer version: not replaced"
+        | R.Registry_update.Write { after; _ } -> (
+            match atomic_write ~sync_dir:true (identity_file t) (registry_text t after) with
+            | () ->
+                (match read with
+                | R.Registry_update.Read { dropped = true; _ } ->
+                    t.log "respawn: identity registry dropped and replaced"
+                | R.Registry_update.Read { dropped = false; _ } | R.Registry_update.Missing -> ());
+                Ok after
+            | exception (Unix.Unix_error _ as e) ->
+                t.log ("respawn: identity registry not written: " ^ error_text e);
+                Error (error_text e)))
+  with
+  | result -> result
+  | exception (Unix.Unix_error _ as e) -> Error (error_text e)
+
+let incarnations live = List.filter_map I.incarnation_of_json live
+
+(* respawn.claim_identity(session, agent, sid, "chosen", evidence, live=live, required=True) *)
+let claim_launch t ~session ~agent ~sid ~evidence ~live =
+  let live = incarnations live in
+  let input = { R.c_session = session; c_agent = agent; c_id = sid; c_source = "chosen"; c_evidence = evidence } in
+  match
+    R.claim_change input ~live:(Some live) ~listed:(Some live) ~read_at:None ~fill_only:false
+      ~now:(t.wall ())
+  with
+  | None -> Ok None
+  | Some change ->
+      let held = ref false in
+      Result.map
+        (fun after -> R.claim_outcome input ~held:!held after)
+        (update_identities_required t (fun r ->
+             let r', h = change r in
+             if h then held := true;
+             r'))
+
+(* respawn.forget_identity: an update that is not required (a failed write is logged) *)
+let forget_identity t ~session =
+  match I.incarnation_of_json session with
+  | None -> Ok ()
+  | Some inc -> (
+      match
+        update_identities t ~before:(snapshot_state t) (fun r ->
+            { r with I.entries = List.filter (fun (e : I.entry) -> not (I.same_incarnation e.session inc)) r.I.entries })
+      with
+      | Some _ -> Ok ()
+      | None -> Error "identity registry not updated")

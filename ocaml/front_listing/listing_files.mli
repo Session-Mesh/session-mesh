@@ -90,3 +90,23 @@ val observe_names :
 
 val usable : string -> bool
 (** [respawn.usable]: the directory exists. *)
+
+(** {1 Launch claims} *)
+
+val claim_launch :
+  t ->
+  session:json ->
+  agent:string ->
+  sid:string ->
+  evidence:string ->
+  live:json list ->
+  ([ `Held | `Active | `Contested ] option, string) result
+(** [respawn.claim_identity(session, agent, sid, "chosen", evidence,
+    live=live, required=True)] under the producer's identity lock: [Error] (the
+    text of Python's [OSError]) when the claim is not durably written; [Ok
+    None] for an invalid claim or one that leaves the launch's incarnation
+    without this id. [live]: the host's list as [{name, created, nonce}]. *)
+
+val forget_identity : t -> session:json -> (unit, string) result
+(** [respawn.forget_identity(session)]: the incarnation's entries dropped; a
+    failed write is logged as Python's ([update_identities] not required). *)
