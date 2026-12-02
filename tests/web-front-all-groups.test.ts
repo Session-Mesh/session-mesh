@@ -18,9 +18,10 @@ import {accepts, exchange, parseResponse, sleep} from './web-front-lib.ts';
 const FRONT_ALL_WEB = nativeProbe('MESH_FRONT_ALL_WEB');
 
 test('every native group binds its routes once', async () => {
-  const where = await scratchHome('front-all-');
+  const where = await scratchHome('front-all-', {MESH_WHISPER_URL: undefined});
+  const token = crypto.randomBytes(32).toString('hex');
   fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
-  fs.writeFileSync(path.join(where.confDir, 'token'), crypto.randomBytes(32).toString('hex') + '\n', {mode: 0o600});
+  fs.writeFileSync(path.join(where.confDir, 'token'), token + '\n', {mode: 0o600});
   fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
   let output = '';
   const child = spawn(FRONT_ALL_WEB, [path.join(REPO, 'static')], {env: where.env, stdio: ['ignore', 'pipe', 'pipe']});
@@ -35,6 +36,12 @@ test('every native group binds its routes once', async () => {
     assert.equal(listening, true, `front_all_web did not listen:\n${output}`);
     const {data} = await exchange(where.port, `GET /api/sessions HTTP/1.1\r\nHost: 127.0.0.1:${where.port}\r\nConnection: close\r\n\r\n`, {quiet: 3000});
     assert.equal(parseResponse(data).status, 401);
+    const dictation = await exchange(where.port,
+      `GET /api/transcribe/config HTTP/1.1\r\nHost: 127.0.0.1:${where.port}\r\nAuthorization: Bearer ${token}\r\nConnection: close\r\n\r\n`,
+      {quiet: 3000});
+    const reply = parseResponse(dictation.data);
+    assert.equal(reply.status, 200);
+    assert.deepEqual(JSON.parse(reply.body.toString('utf8')), {enabled: false, disabled_reason: 'not_configured'});
   } finally {
     if (child.exitCode === null) {
       const closed = new Promise(resolve => child.on('close', resolve));
