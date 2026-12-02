@@ -3,6 +3,11 @@
  (modules test_front_lifecycle astring_like)
  (libraries mesh_front_lifecycle mesh_worklog alcotest yojson unix))
 
+(test
+ (name test_session_request_storage)
+ (modules test_session_request_storage)
+ (libraries mesh_front_lifecycle sqlite3 alcotest yojson unix))
+
 ; The session-request store against the state machine of server_state, its
 ; custody checks and reopening, and the tasks on doubles of the effects that
 ; are not native yet.
