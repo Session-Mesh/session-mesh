@@ -592,6 +592,34 @@ let test_codex_table () =
       | Launch_grammar.Keep_flag | Drop_flag -> true
       | _ -> false))
 
+let test_agent_catalogs () =
+  let module Capability = Mesh_agentcap in
+  let supported feature =
+    List.filter_map
+      (fun agent ->
+        match Capability.status agent feature with
+        | Capability.Supported -> Some (Capability.agent_name agent)
+        | Capability.Unavailable | Capability.Unknown -> None)
+      Capability.agents
+  in
+  let check name expected actual =
+    Alcotest.(check (list string)) name
+      (List.sort String.compare expected)
+      (List.sort String.compare actual)
+  in
+  check "launch agents agree with the capability matrix"
+    (List.map Capability.agent_name Capability.agents)
+    (List.map Launch_agent.Agent.to_string Launch_agent.Agent.all);
+  check "History agents agree with the capability matrix"
+    (supported Capability.History)
+    (List.map Mesh_history_state.Agent.to_string Mesh_history_state.Agent.all);
+  (* History_resume resolves Pi's transcript directly. The generic launch
+     grammar describes the other resume agents. *)
+  check "resume agents agree with the capability matrix"
+    (supported Capability.Resume)
+    (Launch_agent.Agent.to_string Launch_agent.Agent.Pi
+     :: List.map Launch_agent.Resumable.to_string Launch_agent.Resumable.all)
+
 let () =
   Random.self_init ();
   Alcotest.run "launch_args"
@@ -611,6 +639,7 @@ let () =
       ( "codex table",
         [ Alcotest.test_case "same as the listing's" `Quick test_codex_table ]
       );
+      ("catalogs", [ Alcotest.test_case "agent capabilities" `Quick test_agent_catalogs ]);
       ("plan", [ Alcotest.test_case "build and refusal" `Quick test_plan ]);
       ("text", [ Alcotest.test_case "shlex, floats, keys" `Quick test_text ]);
     ]
