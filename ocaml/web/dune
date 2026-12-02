@@ -129,4 +129,4 @@
  (modules mesh_web_main)
  (flags
   (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
- (libraries mesh_web_front))
+ (libraries mesh_web_front mesh_web_lifecycle))

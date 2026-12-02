@@ -19,6 +19,7 @@ MESH_DISCOVER_DESCRIBE_PROBE mesh_sessions/discover/test/describe_probe.exe
 MESH_FRONT_LISTING_ROUTES_PROBE front_listing/test/routes_probe.exe
 MESH_FRONT_LIFECYCLE_WEB web/lifecycle/test/front_lifecycle_web.exe
 MESH_FRONT_ALL_WEB web/lifecycle/test/front_all_web.exe
+MESH_FRONT_PRODUCTION_WEB web/lifecycle/test/front_production_web.exe
 MESH_FRONT_HISTORY_WEB web/test/front_history_web.exe
 MESH_FRONT_HISTORY_RESUME_WEB web/test/front_history_resume_web.exe
 MESH_FRONT_SIGNIN_WEB web/test/front_signin_web.exe

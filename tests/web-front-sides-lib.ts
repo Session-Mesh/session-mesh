@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The two sides of the lifecycle differentials (tests/web-front-lifecycle-*.test.ts): server.py, or the test server
-// with every native group (ocaml/web/lifecycle/test/front_all_web.exe) with no server.py behind it, each with its own
-// home, configuration directory and real native PTY host.
+// with every native group (ocaml/web/lifecycle/test/front_all_web.exe, or another native probe given to the side)
+// with no server.py behind it, each with its own home, configuration directory and real native PTY host.
 import assert from 'node:assert/strict';
 import {spawn, type ChildProcess} from 'node:child_process';
 import fs from 'node:fs';
@@ -37,7 +37,11 @@ export class Side {
   host: ChildProcess | null = null;
   server: {stop: () => Promise<void>; kill: () => Promise<void>} | null = null;
   output: () => string = () => '';
-  constructor(label: string, where: Scratch) { this.label = label; this.where = where; }
+  readonly probe: string;
+  /** probe: the native probe a side other than ``python`` runs (tests/native-probes.txt). */
+  constructor(label: string, where: Scratch, probe = 'MESH_FRONT_ALL_WEB') {
+    this.label = label; this.where = where; this.probe = probe;
+  }
 
   get socket(): string { return path.join(this.where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'); }
 
@@ -91,7 +95,7 @@ export class Side {
       return;
     }
     let output = '';
-    const child = spawn(nativeProbe('MESH_FRONT_ALL_WEB'), [path.join(REPO, 'static')], {env: this.where.env, stdio: ['ignore', 'pipe', 'pipe']});
+    const child = spawn(nativeProbe(this.probe), [path.join(REPO, 'static')], {env: this.where.env, stdio: ['ignore', 'pipe', 'pipe']});
     child.stdout!.on('data', chunk => { output += chunk; });
     child.stderr!.on('data', chunk => { output += chunk; });
     this.output = () => output;
@@ -108,7 +112,7 @@ export class Side {
       await sleep(25);
     }
     await stop();
-    throw new Error(`front_all_web did not listen:\n${output}`);
+    throw new Error(`${this.probe} did not listen:\n${output}`);
   }
 
   async stopServer(): Promise<void> { await this.server?.stop(); this.server = null; }
