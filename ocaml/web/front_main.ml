@@ -245,29 +245,24 @@ let run ?(extra_native : extra_native option) ?(native_listing = false)
       let mail = mailbox config in
       let hub = ref None in
       let wake = ref None in
+      let wake_trigger () = Option.iter Mail_wake.trigger !wake in
       let state =
-        if native_listing then begin
-          let h, routes =
-            Front_listing_wiring.start ~sw ~env ~config
-              ~static_dir:(Static_policy.root_path static) ~install_dir
-              ~getenv:Sys.getenv_opt
+        if native_listing || native_events || native_wake then begin
+          let h, base =
+            if native_listing then
+              Front_listing_wiring.start ~wake_trigger ~sw ~env ~config
+                ~static_dir:(Static_policy.root_path static) ~install_dir
+                ~getenv:Sys.getenv_opt
+            else begin
+              let effects =
+                Front_state_effects.real ~net ~clock
+                  ~pty_socket:config.pty_socket
+              in
+              let h = Front_state.create { effects with wake_trigger } in
+              Front_state.start ~sw h;
+              (h, if native_events then State_routes.event_routes h else [])
+            end
           in
-          hub := Some h;
-          routes
-        end
-        else if native_events || native_wake then begin
-          let effects =
-            Front_state_effects.real ~net ~clock ~pty_socket:config.pty_socket
-          in
-          let h =
-            Front_state.create
-              {
-                effects with
-                wake_trigger =
-                  (fun () -> Option.iter Mail_wake.trigger !wake);
-              }
-          in
-          Front_state.start ~sw h;
           hub := Some h;
           let mail_routes =
             if native_wake then begin
@@ -281,9 +276,7 @@ let run ?(extra_native : extra_native option) ?(native_listing = false)
             end
             else []
           in
-          (if native_events then State_routes.event_routes h else [])
-          @ mail_routes
-          @ if native_wake then Open_routes.routes h else []
+          base @ mail_routes @ if native_wake then Open_routes.routes h else []
         end
         else []
       in

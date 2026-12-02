@@ -11,7 +11,8 @@ module Portfolio = Mesh_project_reads.Portfolio
 let lexists path =
   match Unix.lstat path with _ -> true | exception Unix.Unix_error _ -> false
 
-let start ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir ~getenv =
+let start ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir
+    ~getenv =
   let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
   let real =
     Front_state_effects.real ~net ~clock ~pty_socket:config.pty_socket
@@ -29,6 +30,8 @@ let start ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir ~getenv =
   let effects =
     {
       real with
+      Front_state.wake_trigger =
+        wake_trigger;
       Front_state.read_host = (fun () -> Listing_host.read host);
       claim_conversation =
         (fun claim ->
