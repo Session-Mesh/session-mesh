@@ -13,4 +13,4 @@
 (test
  (name test_launch_claims)
  (modules test_launch_claims)
- (libraries mesh_front_listing alcotest fmt yojson unix))
+ (libraries mesh_front_listing mesh_identity alcotest fmt yojson unix))

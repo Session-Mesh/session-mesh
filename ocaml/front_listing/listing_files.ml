@@ -14,6 +14,9 @@ type json = Yojson.Safe.t
    mesh_worklog links: Unix.lockf is a different lock on Linux. *)
 external flock_try : Unix.file_descr -> bool = "mesh_worklog_flock_try"
 
+(* a conversation holder carried across an agent's stop (Respawn_snapshot.Holder_carry) *)
+type hold = { mutable carry : R.Holder_carry.t }
+
 type t = {
   conf_dir : string;
   wall : unit -> float;
@@ -23,6 +26,9 @@ type t = {
   snapshot_lock : Mutex.t;  (** respawn._lock *)
   identity_lock : Mutex.t;  (** respawn._identity_thread_lock *)
   mutable listed : R.Listed_memo.t;  (** respawn._LAST_LISTED *)
+  mutable carried : hold list;
+      (** The carries {!record} keeps ({!R.Holder_carry.retained}); read and
+          written under the identity lock only. *)
   integral_created : (string * float, unit) Hashtbl.t;
       (** The incarnations whose [created] the host or the registry file gave
           as an integer: Python keeps that integer, {!Mesh_identity} a float. *)
@@ -322,14 +328,21 @@ let record t ~mesh ~host ~seen ~nonces ~order =
         in
         (old, next, durable))
   in
-  let listed, change =
-    R.record_change ~carried:[] ~mesh ~nonces ~seen ~after:next ~now ~read_at
-  in
+  let change ~carried = R.record_change ~carried ~mesh ~nonces ~seen ~after:next ~now ~read_at in
+  let listed, _ = change ~carried:[] in
   Mutex.protect t.identity_lock (fun () ->
       t.listed <- R.Listed_memo.keep t.listed ~order ~read_at listed);
+  (* the carries are read under the identity lock the change runs under: a carry written before it is kept *)
   let registry =
-    match update_identities t ~before:old change with
-    | Some r -> r
+    match
+      update_identities t ~before:old (fun r ->
+          let _, change = change ~carried:(List.map (fun h -> h.carry) t.carried) in
+          change r)
+    with
+    | Some r ->
+        Mutex.protect t.identity_lock (fun () ->
+            t.carried <- List.filter (fun h -> R.Holder_carry.retained r h.carry) t.carried);
+        r
     | None -> identities t
   in
   (R.public ~usable:usable_entry registry next.lost, durable)
@@ -494,6 +507,7 @@ let create ~conf_dir ~wall ~mono ~log =
     snapshot_lock = Process_locks.respawn;
     identity_lock = Process_locks.identity;
     listed = R.Listed_memo.empty;
+    carried = [];
     integral_created = Hashtbl.create 16;
   }
 
@@ -563,3 +577,45 @@ let forget_identity t ~session =
       with
       | Some _ -> Ok ()
       | None -> Error "identity registry not updated")
+
+(* ------------------------------------------- holder across a stop *)
+
+(* Respawn_snapshot.Holder_carry.carry, written as a launch claim is (required): the carry is retained
+   by every record that follows until it is settled and its entry pruned *)
+let hold_across_stop t ~stopped ~created =
+  match I.incarnation_of_json stopped with
+  | None -> Ok None
+  | Some stopped -> (
+      let added = ref None and full = ref false in
+      match
+        update_identities_required t (fun r ->
+            match R.Holder_carry.carry r ~stopped ~created ~now:(t.wall ()) with
+            | Ok (r', carry) ->
+                (* under the identity lock: no record can read the carries between the write and this *)
+                (match carry with
+                | Some c ->
+                    let h = { carry = c } in
+                    added := Some h;
+                    t.carried <- h :: t.carried
+                | None -> added := None);
+                r'
+            | Error R.Holder_carry.Registry_full ->
+                full := true;
+                r)
+      with
+      | _ when !full -> Error "identity registry full: holder not carried"
+      | Ok _ -> Ok !added
+      | Error e ->
+          (* not durable: the carry is not kept, the caller starts nothing *)
+          Option.iter
+            (fun h -> Mutex.protect t.identity_lock (fun () -> t.carried <- List.filter (fun h' -> h' != h) t.carried))
+            !added;
+          Error e)
+
+let release_hold t h =
+  Mutex.protect t.identity_lock (fun () -> t.carried <- List.filter (fun h' -> h' != h) t.carried);
+  match update_identities t ~before:(snapshot_state t) (fun r -> R.Holder_carry.release r h.carry) with
+  | Some _ -> ()
+  | None -> t.log "respawn: carried conversation holder not released"
+
+let keep_hold t h = Mutex.protect t.identity_lock (fun () -> h.carry <- R.Holder_carry.settled h.carry)

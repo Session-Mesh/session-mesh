@@ -60,6 +60,11 @@ val on_listing_restore : Front_main.on_listing
     and identity registry, and the process's mailbox. Opt-in: only the test
     server with every group binds it. *)
 
+val restore_routes : Front_main.owners -> lifecycle:Front_lifecycle.t -> launch:Launch_owner.t -> Route_handler.native list
+(** {!on_listing_restore}'s routes on a lifecycle and a launch owner the
+    caller built: a test server that gives the same launch owner to the
+    session actions ({!Session_action_routes.with_launch}). *)
+
 (** {1 For the restore owner} *)
 
 val with_body : Route_handler.context -> (string -> G7b_body.reply G7b_error.r) -> Ws_http.response_action

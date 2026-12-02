@@ -59,3 +59,16 @@ val api_new : t -> record_folder:bool -> body:string -> G7b_body.reply G7b_error
 (** [api_new]; [record_folder]: the owner's browser started it
     ([_record_recent_folder]). The launch settings and stored options are read
     at each call. *)
+
+module Session_env (D : sig
+  val d : deps
+end) : G7b_session.ENV with type context = json
+(** The launch effects {!create} gives [new_session]: also what a relaunch
+    prepares before its stop ([_prepared_launch]) and its start command. *)
+
+val stored_options : deps -> string -> string list G7b_error.r
+(** [stored_options(kind)]: the owner's stored options of a preset ([[]] for
+    another kind); 409 when the options file cannot be read. *)
+
+val uuid4 : unit -> string
+(** [str(uuid.uuid4())]. *)
