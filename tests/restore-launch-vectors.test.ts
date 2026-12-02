@@ -16,8 +16,11 @@
 // _profile_launch_context (the accounts program) answers the case's context or refusal; its calls are compared. For
 // the identity cases respawn.restore_identity answers the case's (entry, reason): only the disk part is compared here.
 //
-// Deviations, checked apart: a board configuration that Python's json.loads or tomllib reads and the strict readers
-// refuse (a repeated key, NaN, an integer beyond 63 bits) is refused by the port (`refused`), where Python keeps going.
+// Deviations, checked apart (DEVIATIONS): a board configuration that Python's json.loads or tomllib reads and the
+// strict readers refuse (a repeated JSON key, a JSON NaN, a float overflow such as 1e400, an integer beyond 63 bits)
+// is refused by the port (`refused`), where Python keeps going; a bound Pi profile without a history root is refused
+// (Python looks in the ambient Pi folder, or raises KeyError); a conversation id is matched literally, never as a glob;
+// an alias that is not a str is refused before the accounts helper.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -46,7 +49,8 @@ def run(case):
     os.environ.update(base)
     os.environ.update(case.get("env") or {})
     folders = case.get("folders") or {}
-    server.account_folder = lambda account, kind: folders.get(account)
+    # as server.account_folder compares ids: an alias that is not a str names no folder
+    server.account_folder = lambda account, kind: folders.get(account) if isinstance(account, str) else None
     calls = []
     async def profile(account, agent, expected_revision=None):
         calls.append([account, agent, expected_revision])
@@ -262,6 +266,8 @@ function cases(): Case[] {
   resume('pi link out of the history', agent('pi', S.piOut), {roots: {history: PI_HISTORY}});
   resume('pi relative history', agent('pi', S.piHistory), {roots: {history: 'pi-history'}});
   resume('pi not a uuid', agent('pi', 'ABCDEFGH-bbbb-cccc-dddd-eeeeeeeeeeee'));
+  resume('pi history not a str', agent('pi', S.piHistory), {roots: {history: {}}});
+  resume('saved word not a str', agent('claude', S.claude, ['claude', '--disallowedTools', 5 as unknown as string, 'Bash']));
 
   // _conversation_found_in_root
   const found = (name: string, root: unknown, kind: string, sid: string) => add(`found: ${name}`, 'found', {root, kind, sid});
@@ -332,6 +338,11 @@ function cases(): Case[] {
   identity('bound default unbound', entry(agent('claude', S.gone), {default_context_revision: R}), null,
     {env: {CLAUDE_CONFIG_DIR: 'relative'}});
   identity('pi not checked', entry(agent('pi', S.gone)));
+  identity('account not a str: no default folder', entry(agent('claude', S.gone)), null, {});
+  for (const account of [1, ['work'], true]) {
+    identity(`account ${JSON.stringify(account)} looks in no folder`, entry(agent('claude', S.gone), {account}));
+  }
+  identity('empty agent', entry({}, {account: 'work'}));
   const piOffer = (name: string, e: unknown) => add(`pi offer: ${name}`, 'pi_offer', {entry: e});
   piOffer('account without revision', entry(agent('pi', S.pi), {account: 'work'}));
   piOffer('account with revision', entry(agent('pi', S.pi), {account: 'work', account_context_revision: R}));
@@ -374,18 +385,42 @@ function cases(): Case[] {
       {native: true, profile: ctx({history: PI_HISTORY})});
     v('gemini account', entry(agent('gemini', S.gone), {account: 'work', account_context_revision: R}),
       {native: true, profile: ctx({config: ACCOUNT_CLAUDE})});
+    for (const account of [1, ['work'], true]) {
+      const a = JSON.stringify(account);
+      v(`account ${a}, native, no revision`, entry(agent('claude', S.claude), {account}), {native: true});
+      v(`account ${a}, not native, revision`, entry(agent('claude', S.claude), {account, account_context_revision: R}));
+      v(`account ${a}, not native`, entry(agent('claude', S.claude), {account}));
+    }
+    v('empty agent with an account', entry({}, {account: 'work'}), {native: true});
   }
   return out;
 }
 
-// what the port refuses where Python keeps going (see the header)
-const DEVIATIONS: Case[] = [
+// what the port refuses where Python keeps going (see the header): `ocaml` is the port's answer
+const DEVIATIONS: (Case & {ocaml: unknown})[] = [
   {name: 'deviation: duplicate key in a board value', op: 'inject', kind: 'claude',
-    argv: ['claude', '--mcp-config', '{"mcpServers": {"mesh-board": {}, "mesh-board": {}}}']},
+    argv: ['claude', '--mcp-config', '{"mcpServers": {"mesh-board": {}, "mesh-board": {}}}'], ocaml: {refused: true}},
   {name: 'deviation: NaN in a board value', op: 'inject', kind: 'claude',
-    argv: ['claude', '--mcp-config', '{"mcpServers": {"mesh-board": NaN}}']},
+    argv: ['claude', '--mcp-config', '{"mcpServers": {"mesh-board": NaN}}'], ocaml: {refused: true}},
+  {name: 'deviation: float overflow in a board value', op: 'inject', kind: 'claude',
+    argv: ['claude', '--mcp-config', '{"mcpServers": {"mesh-board": 1e400}}'], ocaml: {refused: true}},
   {name: 'deviation: integer beyond 63 bits in a Codex server override', op: 'inject', kind: 'codex',
-    argv: ['codex', '-c', 'mcp_servers.mesh-board.startup_timeout_sec=99999999999999999999']},
+    argv: ['codex', '-c', 'mcp_servers.mesh-board.startup_timeout_sec=99999999999999999999'], ocaml: {refused: true}},
+  // Python falls back to the ambient Pi folder for a bound profile without a history root; the port refuses
+  {name: 'deviation: Pi history root null', op: 'resume', agent: {type: 'pi', session_id: S.pi, argv: []},
+    context: {roots: {history: null}}, ocaml: {status: 409, text: 'Pi conversation missing or ambiguous; resume refused'}},
+  // Python raises KeyError (500)
+  {name: 'deviation: Pi context without a history root', op: 'resume', agent: {type: 'pi', session_id: S.pi, argv: []},
+    context: {roots: {}}, ocaml: {status: 409, text: 'Pi conversation missing or ambiguous; resume refused'}},
+  // Python globs the id; the port reads it literally (a snapshot id never holds these characters)
+  {name: 'deviation: glob characters in an id', op: 'found', root: path.join(HOME, '.claude'), kind: 'claude',
+    sid: '0a1b2c3d-1111-*', ocaml: {ok: false}},
+  // Python hands an alias that is not a str to the accounts helper
+  {name: 'deviation: account not a str, native, revision', op: 'verified', native: true,
+    entry: {name: 's1', cwd: '/', created: 1, agent: {type: 'claude', session_id: S.claude, argv: []}, cmd: null,
+      lost_at: null, org: {label: null, folder: null, rank: null}, account: 1, account_context_revision: R},
+    profile: {roots: {config: ACCOUNT_CLAUDE}},
+    ocaml: {status: 409, text: 'Account profile context unknown; resume refused', calls: []}},
 ];
 
 function run(program: string, args: string[], env: Record<string, string>, input: string) {
@@ -436,6 +471,11 @@ for (const bin of ['bin-full', 'bin-none']) {
     // the cases reach what they are meant to cover (Python's answers)
     const by = (name: string) => python[all.findIndex(c => c.name === name)];
     assert.equal(by('found: claude home').ok, true);
+    for (const a of ['1', '["work"]', 'true']) {
+      assert.equal(by(`verified: account ${a}, native, no revision`).text, 'Account profile context unknown; resume refused');
+      assert.equal(by(`verified: account ${a}, not native, revision`).text, 'Account profile context changed; resume refused');
+    }
+    assert.equal(by('resume: saved word not a str').crash, 'AttributeError');
     assert.equal(by('found: claude hidden project').ok, false);
     assert.equal(by('found: claude through a link').ok, true);
     assert.equal(by('found: codex home').ok, true);
@@ -465,11 +505,11 @@ for (const bin of ['bin-full', 'bin-none']) {
   });
 }
 
-test('restore launch: the port refuses a board value only Python reads', async () => {
+test('restore launch: the listed deviations, where the port refuses or reads literally', async () => {
   prepare();
   const {python, ocaml} = await both(DEVIATIONS, 'bin-full');
   DEVIATIONS.forEach((c, i) => {
-    assert.ok('ok' in python[i], `${c.name}: python ${JSON.stringify(python[i])}`);
-    assert.deepEqual(ocaml[i], {refused: true}, c.name);
+    assert.notDeepEqual(python[i], ocaml[i], `${c.name}: no longer a deviation`);
+    assert.deepEqual(ocaml[i], c.ocaml, c.name);
   });
 });
