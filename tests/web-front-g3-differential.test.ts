@@ -328,6 +328,37 @@ function vectors(docs: string, token: string): Vector[] {
   ];
 }
 
+async function checkCodeviewSubresources(front: Scratch, token: string, docs: string): Promise<void> {
+  const rep = path.join(docs, 'rep');
+  const page = path.join(rep, 'index.html');
+  const stylesheet = 'body{color:red}';
+  const script = 'console.log(1)';
+  write(page, '<link rel=stylesheet href="style.css"><script src="app.js"></script>');
+  write(path.join(rep, 'style.css'), stylesheet);
+  write(path.join(rep, 'app.js'), script);
+
+  const request = async (v: Vector): Promise<Parsed> =>
+    parseResponse((await exchange(front.port, requestOf(v, token), {quiet: 3000})).data);
+  const minted = await request({name: 'Codeview subresources', method: 'POST', path: '/api/view', auth: 'bearer',
+    contentType: 'application/json', body: JSON.stringify({target: page})});
+  assert.equal(minted.status, 200);
+  const {url} = JSON.parse(minted.body.toString('utf8'));
+  assert.match(url, /^\/view\/.+\/rep\/index\.html$/);
+  const base = url.slice(0, url.lastIndexOf('/'));
+
+  const asset = async (file: string, dest: string, contentType: RegExp): Promise<string> => {
+    const response = await request({name: `${dest} ${file}`, method: 'GET', path: `${base}/${file}`, auth: 'none',
+      headers: [`Sec-Fetch-Dest: ${dest}`]});
+    assert.equal(response.status, 200, `${dest} ${file}`);
+    const type = response.headers.find(([name]) => name === 'content-type')?.[1] ?? '';
+    assert.match(type, contentType, `${dest} ${file}`);
+    return response.body.toString('utf8');
+  };
+  assert.equal(await asset('style.css', 'style', /^text\/css(?:;|$)/), stylesheet);
+  assert.equal(await asset('app.js', 'script', /^(?:text|application)\/javascript(?:;|$)/), script);
+  assert.match(await asset('app.js', 'iframe', /^text\/html(?:;|$)/), /id="src"/);
+}
+
 type Observed = {status: number; headers: [string, string][]; body: string} | string;
 
 async function observe(where: Scratch, token: string, v: Vector): Promise<Observed> {
@@ -535,6 +566,7 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
       {name: 'NUL', method: 'GET', auth: 'none', path: `/view/v2.f.${exp}.${mac(token, 'f', exp, readme)}${encode(readme)}%00`})));
     assert.equal((nul[0] as {status: number}).status, 403, 'server.py: 403 for a NUL in the path');
     assert.equal((nul[1] as {status: number}).status, 400, 'the front: 400 for a NUL in the path');
+    await checkCodeviewSubresources(front, token, docs);
 
     // a document a session opens later: server.py records it; the front, reading the table, signs it file-scoped
     for (const where of [direct, front])
