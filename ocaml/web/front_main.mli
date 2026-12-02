@@ -21,7 +21,7 @@ type on_listing =
   extra_native
 (** More native routes that need the state hub and the listing producer's
     [_describe_with_hooks] ({!Front_listing_wiring.start}): built only with
-    [native_listing]. *)
+    [native_listing]; given without it, the server refuses to start. *)
 
 val run :
   ?extra_native:extra_native ->
