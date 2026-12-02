@@ -519,7 +519,13 @@ function cases(): Case[] {
   // str.isprintable is false on a code point Unicode 15.0 leaves unassigned (Cn) and on a private-use one (Co)
   req('req/unassigned-name', src, {account: 'a\u0378b'}, [], {}, {projection});
   req('req/private-name', src, {account: 'a\u{F0000}b'}, [], {}, {projection});
-  return [...bases.flatMap((b) => mutations(b, r, 6, CRITICAL)), ...carryReceiptCases];
+  return [
+    ...bases.flatMap((b) => mutations(b, r, 6, CRITICAL)),
+    ...carryReceiptCases,
+    {name: 'switch/native-replacement-refused', fn: 'execute', args: {item: sw({switch_binding: binding()})},
+      host: [listed(raw())], native: true,
+      stubs: {...clone(nat), replace_session: [{raise: {http: 409, text: 'native source unchanged'}}]}},
+  ];
 }
 
 
