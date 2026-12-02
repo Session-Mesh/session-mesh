@@ -148,7 +148,9 @@ async def test_bound_default_without_conversation_is_a_shell_only_when_known_gon
 
 @pytest.mark.parametrize("kind", ["claude", "codex"])
 def test_default_root_listable_needs_a_readable_folder(tmp_path, monkeypatch, kind):
-    variable, _, data, _ = server._conversation_layout(kind, SID)
+    """Listable only when the root, its data folder and every folder of the transcript pattern can be read: with a
+    transcript present below any folder it cannot read, a missing transcript proves nothing."""
+    variable, _, data, pattern = server._conversation_layout(kind, SID)
     for name in server.accountswitch._OVERRIDES[kind]:
         monkeypatch.delenv(name, raising=False)
     root = tmp_path / "root"
@@ -158,15 +160,24 @@ def test_default_root_listable_needs_a_readable_folder(tmp_path, monkeypatch, ki
     assert server._default_root_listable(kind) is False          # not a folder
     root.unlink()
     root.mkdir()
-    assert server._default_root_listable(kind) is True           # present, no data folder yet
-    (root / data).mkdir()
+    assert server._default_root_listable(kind) is False          # no data folder: an empty or unmounted root
+    leaf = root / data
+    for component in pattern[:-1]:
+        leaf /= "project" if component == "*" else component
+    leaf.mkdir(parents=True)
+    (leaf / pattern[-1].replace("*", "fixture")).write_text("fixture")
     assert server._default_root_listable(kind) is True
     if os.geteuid() != 0:
-        (root / data).chmod(0o300)
-        try:
-            assert server._default_root_listable(kind) is False  # a data folder it cannot list
-        finally:
-            (root / data).chmod(0o700)
+        # each folder down to the transcript's, made unreadable or impossible to enter in turn
+        folders = [root, root / data, *[leaf.parents[i] for i in range(len(pattern) - 3, -1, -1)], leaf]
+        for folder in folders:
+            for mode in (0o600, 0o000):
+                folder.chmod(mode)
+                try:
+                    assert server._default_root_listable(kind) is False, (folder, oct(mode))
+                finally:
+                    folder.chmod(0o700)
+        assert server._default_root_listable(kind) is True
     monkeypatch.setenv(variable, "relative")
     assert server._default_root_listable(kind) is False          # no identifiable default account
 
