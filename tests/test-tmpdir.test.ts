@@ -36,6 +36,19 @@ afterEach(() => { fs.rmSync(parent, {recursive: true, force: true}); });
 
 function sorted(dir: string): string[] { return fs.readdirSync(dir).sort(); }
 
+test('the full test wrapper prepares scratch before installing frontend dependencies', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'scripts', 'test-local.sh'), 'utf8');
+  const helper = /^prepare_scratch\(\) \{\n(.*?)^\}/ms.exec(source)?.[1];
+  assert.ok(helper);
+  assert.match(helper, /^  mesh_prepare_test_tmpdir$/m);
+  const entry = source.slice(source.indexOf('\nrequire_tools\n'));
+  const scratch = entry.indexOf('\nprepare_scratch\n');
+  assert.ok(scratch >= 0, 'the wrapper prepares scratch');
+  assert.ok(entry.indexOf('\nfrontend_checks\n') > scratch, 'the full wrapper checks the frontend after scratch preparation');
+  assert.ok(entry.indexOf('npm ci') > scratch, 'the Node-only target runs npm after scratch preparation');
+  assert.ok(!source.includes('mktemp -d /tmp/smt.'));
+});
+
 describe('short parent, private directory and real socket headroom', () => {
   for (const custom of [false, true, 'maximum'] as const) {
     test(`custom=${custom}`, async () => {

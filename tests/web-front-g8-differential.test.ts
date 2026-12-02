@@ -226,6 +226,7 @@ test('mesh-web answers the G8 page and app files as server.py does', {timeout: 3
     assert.ok(version, 'the page carries a client version');
     assert.ok(!page.includes('__CLIENT_VERSION__'));
     assert.match(page, /<script src="\/static\/app\.js\?v=\d+"><\/script>/);
+    assert.ok(page.includes('rel="manifest" href="/manifest.webmanifest"'));
     // and the version server.py announces in /api/sessions: the page (the front) and the listing (server.py) agree
     const sessions = await send(direct, `GET /api/sessions HTTP/1.1\r\nHost: ${HOST}\r\nAuthorization: Bearer ${token}\r\nConnection: close\r\n\r\n`);
     assert.equal(sessions.status, 200, sessions.body.toString('utf8'));
