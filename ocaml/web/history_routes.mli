@@ -20,10 +20,13 @@
     [server.py]'s index, which only its History routes refresh, would go stale
     for the listing. They are bound with the listing, at the flip.
 
-    [POST /api/history/resume] is not here: it starts a session (the launch
-    path of [/api/new]), under [server.py]'s restore and organisation locks,
-    with its recently restored conversations and [HIST_RESUMING]; see
-    {!RESUME}. *)
+    [POST /api/history/resume] is {!History_resume}'s: it starts a session
+    (the launch path of [/api/new]), under [server.py]'s restore and
+    organisation locks.
+
+    [GET /api/history] and the detail first give the History owner the config
+    folders of the native account profiles ([_sync_history_roots]), and the
+    detail adds [accounts] and [in_default_account] ([_history_accounts]). *)
 
 type live = { host : string option }
 (** Where a conversation runs ([live_where]): the session's [host] field. *)
@@ -37,6 +40,9 @@ type backends = {
   history : Front_history.t;
   registry : string;  (** [<conf dir>/conversation-names.json] *)
   live_where : live_where;
+  accounts : History_accounts.t;
+      (** the native account profiles' folders, {!History_accounts.none}
+          without the native profile mode *)
   search :
     string list ->
     (string list, Front_history.literal_error) result;
@@ -47,41 +53,14 @@ type backends = {
 val routes : backends -> Route_handler.native list
 (** The four routes, in the registry's order. *)
 
-(** {1 The resume route, for the step that binds it}
-
-    What [api_history_resume] needs, as an interface for the lifecycle owner
-    that implements [new_session] (the launch path of [/api/new]). Not
-    implemented and not instantiated here. *)
-module type RESUME = sig
-  type t
-
-  type refusal =
-    | Bad_request  (** [HTTPBadRequest()]: agent or id refused *)
-    | In_progress  (** 409 ["Resume already in progress"] *)
-    | Just_restored
-        (** 409 ["This conversation was just restored: nothing was started"] *)
-    | Guessed of { agent : string; host : string option }
-        (** 409: the live session's id is only a guess *)
-    | Running_elsewhere of { host : string }
-        (** 409: running outside the mesh, ["use “Restart” on that terminal"] *)
-    | Not_resumable of Mesh_history_state.Agent.t
-        (** 409 with [NOT_RESUMABLE_HERE[agent]] (gemini, agy) *)
-    | Folder_gone of string  (** 400 ["The session folder no longer exists: …"] *)
-    | Pi_transcript_missing  (** 404 ["Pi transcript missing or ambiguous"] *)
-    | Launch_failed of { status : int; text : string }
-        (** what [new_session] raised *)
-
-  val resume :
-    t ->
-    agent:Mesh_history_state.Agent.t ->
-    sid:Front_history.Sid.t ->
-    detail:Yojson.Safe.t ->
-    (string, refusal) result
-  (** [_resume_history] under [restore_lock] then [organisation_lock], with
-      [HIST_RESUMING] held for [MESH_HISTORY_RESUME_GRACE] seconds after a
-      start and the conversation remembered as a restore remembers it: the
-      mesh session name ([{"id": name}]). *)
-end
+val detail_or_refusal :
+  Front_history.t ->
+  Mesh_history_state.Agent.t ->
+  Front_history.Sid.t ->
+  ((string * Yojson.Safe.t) list, Json_api.reply) result
+(** [history_detail]: the detail of a conversation, or the refusal
+    [server.py] raises (503 while the index is being built and the scan does
+    not end in 10 s, 404 when it is not indexed). *)
 
 (** {1 For the tests} *)
 

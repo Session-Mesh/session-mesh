@@ -203,6 +203,9 @@ type _ request =
       exclude : string list;
     }
       -> string option request
+  | Set_account_roots : (agent * string) list -> bool request
+  | Holders : agent * Sid.t -> string list request
+  | Account_detail : agent * Sid.t * string -> (string * string) option request
 
 let answer : type a. t -> a request -> a =
  fun t -> function
@@ -224,6 +227,10 @@ let answer : type a. t -> a request -> a =
   | Search_ids paths -> I.search_ids t.index paths
   | Newest_for { agent; cwd; since; exclude } ->
       I.newest_for t.index agent ~cwd ~since ~exclude
+  | Set_account_roots roots -> I.set_account_roots t.index roots
+  | Holders (agent, sid) -> List.sort compare (I.holders t.index (agent, Some (Sid.to_string sid)))
+  | Account_detail (agent, sid, root) ->
+      I.account_detail t.index agent (Sid.to_string sid) ~root
 
 let call t req =
   if t.stopped then raise Shut_down;

@@ -42,7 +42,10 @@
   config_host
   config_report
   config_routes
+  history_accounts
   history_routes
+  history_resume
+  conversation_holds
   history_web
   claude_poster
   codex_wake

@@ -44,15 +44,17 @@ let create () =
   in
   { history; env }
 
+let history t = t.history
 let start ~sw ~clock t = Front_history.start ~sw ~clock t.history
 let shutdown t = Front_history.shutdown t.history
 
-let routes ~mgr ~live_where t =
+let routes ?(accounts = History_accounts.none) ~mgr ~live_where t =
   History_routes.routes
     {
       History_routes.history = t.history;
       registry = Filename.concat t.env.conf_dir "conversation-names.json";
       live_where;
+      accounts;
       search = (fun argv -> Front_history.literal_search t.history ~mgr argv);
       blocking = (fun f -> Eio_unix.run_in_systhread ~label:"history-registry" f);
     }

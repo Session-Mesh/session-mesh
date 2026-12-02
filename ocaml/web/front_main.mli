@@ -15,10 +15,22 @@ type extra_native =
 (** More native routes, built once the server's switch and environment exist
     (the test servers of the route groups bound outside [mesh-web]). *)
 
+type history_resume =
+  sw:Eio.Switch.t ->
+  env:Eio_unix.Stdenv.base ->
+  config:Front_env.t ->
+  install_dir:string ->
+  history:History_web.t ->
+  accounts:History_accounts.t ->
+  Route_handler.native list
+(** The routes that start from the History owner and the native account
+    profiles ({!History_resume}), built beside the four History routes. *)
+
 val run :
   ?extra_native:extra_native ->
   ?native_listing:bool ->
   ?native_history:History_routes.live_where ->
+  ?native_history_resume:history_resume ->
   ?native_wake:bool ->
   ?native_push:bool ->
   ?push_listing:(unit -> Yojson.Safe.t option) ->
@@ -36,6 +48,8 @@ val run :
 
     [native_history]: also answer the four History routes on a History owner
     ({!History_routes}), with this liveness check for DELETE.
+    [native_history_resume]: with it, also the routes this builds on that
+    owner ([POST /api/history/resume], {!History_resume}).
     [native_wake] (default [false]): also own the agent mail wakes
     ({!Mail_wake}) and answer {!Mail_routes} on them, with the open queue's
     agent routes ({!Open_routes}). [native_push] (default [false]): answer

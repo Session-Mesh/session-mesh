@@ -15,31 +15,10 @@ type backends = {
   history : H.t;
   registry : string;
   live_where : live_where;
+  accounts : History_accounts.t;
   search : string list -> (string list, H.literal_error) result;
   blocking : 'a. (unit -> 'a) -> 'a;
 }
-
-module type RESUME = sig
-  type t
-
-  type refusal =
-    | Bad_request
-    | In_progress
-    | Just_restored
-    | Guessed of { agent : string; host : string option }
-    | Running_elsewhere of { host : string }
-    | Not_resumable of Mesh_history_state.Agent.t
-    | Folder_gone of string
-    | Pi_transcript_missing
-    | Launch_failed of { status : int; text : string }
-
-  val resume :
-    t ->
-    agent:Mesh_history_state.Agent.t ->
-    sid:H.Sid.t ->
-    detail:Yojson.Safe.t ->
-    (string, refusal) result
-end
 
 (* An aiohttp HTTPException raised in the middle of a handler: its reply. *)
 exception Stop of Json_api.reply
@@ -134,26 +113,39 @@ let since_param q =
   | Some text -> Option.map (fun n -> max 0 n) (G2_routes.python_int text)
 
 (* [history_detail]: a session not indexed yet while a scan runs may be late *)
-let history_detail b agent sid =
-  let d = H.call b.history (H.Detail (agent, sid)) in
+let detail_in history agent sid =
+  let d = H.call history (H.Detail (agent, sid)) in
   let d =
     match d with
     | Some _ -> d
     | None ->
-        let scan = H.scan b.history in
+        let scan = H.scan history in
         if H.scan_done scan then d
         else (
-          (match H.await_scan b.history scan ~timeout:10. with
+          (match H.await_scan history scan ~timeout:10. with
           | `Done -> ()
           | `Timed_out ->
               stop
                 (Json_api.text 503
                    "History is being indexed, try again in a moment"));
-          H.call b.history (H.Detail (agent, sid)))
+          H.call history (H.Detail (agent, sid)))
   in
   match d with
   | Some (`Assoc fields) -> fields
   | Some _ | None -> stop (Json_api.text 404 "Session not found")
+
+let history_detail b agent sid = detail_in b.history agent sid
+
+let detail_or_refusal history agent sid =
+  match detail_in history agent sid with
+  | fields -> Ok fields
+  | exception Stop reply -> Error reply
+
+(* [_sync_history_roots] *)
+let sync_roots b =
+  ignore
+    (H.call b.history (H.Set_account_roots (History_accounts.roots b.accounts))
+      : bool)
 
 (* [HTTPConflict(text=f"{agent} is still running in {live.get('host') or 'the mesh'}: stop it first")] *)
 let live_refusal agent live =
@@ -167,6 +159,7 @@ let live_refusal agent live =
 
 let api_history b owner (_ : Route_handler.context) =
   answer @@ fun () ->
+  sync_roots b;
   let q = query (Auth.view owner) in
   let scan = H.scan b.history in
   ignore (H.await_scan b.history scan ~timeout:2. : [ `Done | `Timed_out ]);
@@ -244,6 +237,7 @@ let api_history_search b owner (_ : Route_handler.context) =
 
 let api_history_detail b owner (_ : Route_handler.context) =
   answer @@ fun () ->
+  sync_roots b;
   let agent, sid = hist_key (Auth.view owner) in
   let detail = history_detail b agent sid in
   let field k = Option.value ~default:`Null (List.assoc_opt k detail) in
@@ -254,7 +248,12 @@ let api_history_detail b owner (_ : Route_handler.context) =
     | `Assoc fields -> fields
     | _ -> raise (Registry_failed "enrich")
   in
-  json (`Assoc (merge detail fields))
+  let extra =
+    History_accounts.choices_json
+      (History_accounts.choices b.accounts agent
+         ~holders:(H.call b.history (H.Holders (agent, sid))))
+  in
+  json (`Assoc (merge (merge detail fields) extra))
 
 let api_history_delete b owner (_ : Route_handler.context) =
   answer @@ fun () ->
