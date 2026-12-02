@@ -147,7 +147,9 @@ let spawn ~sw ~mgr ~clock ~install_dir ~inventory ~node ~env ~key ~principal use
             match await 3. with
             | Ok _ -> ()
             | Error `Timeout ->
-                Eio.Process.signal process Sys.sigkill;
+                (* The child can exit after the timeout and before the signal. *)
+                (try Eio.Process.signal process Sys.sigkill
+                 with Unix.Unix_error (Unix.ESRCH, _, _) -> ());
                 ignore (await 1.)))
   in
   Fun.protect ~finally:finish (fun () ->

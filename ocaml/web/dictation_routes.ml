@@ -218,7 +218,7 @@ let active auth worker owner endpoint context =
           | Error _ -> unauthorized ())
       | Error Worker.Generation_changed -> unauthorized ())
 
-let endpoint ~transfer view =
+let raw_path view =
   let target = Request_view.target view in
   let raw = Request_target.raw target in
   let path =
@@ -231,21 +231,10 @@ let endpoint ~transfer view =
     || Request_view.has_header view "content-encoding"
     || String.exists (function '#' | '%' | '\\' -> true | _ -> false) path
   then None
-  else
-    match String.split_on_char '/' path with
-    | [ ""; "api"; "transcribe" ] when transfer -> Some Transfer
-    | [ ""; "api"; "transcribe"; "config" ] -> Some (Worker Worker.Config)
-    | [ ""; "api"; "transcribe"; "request"; id ] ->
-        Some (Worker (Worker.Lookup_request id))
-    | [ ""; "api"; "transcribe"; id ] -> Some (Worker (Worker.Job id))
-    | [ ""; "api"; "transcribe"; id; "cancel" ] ->
-        Some (Worker (Worker.Cancel id))
-    | [ ""; "api"; "transcribe"; id; "settle" ] ->
-        Some (Worker (Worker.Settle id))
-    | _ -> None
+  else Some path
 
 let routes ~proxy_trust ~current =
-  let route ?(transfer = false) entry =
+  let route entry select =
     Route_handler.Native
       ( entry,
         fun owner context ->
@@ -253,7 +242,7 @@ let routes ~proxy_trust ~current =
           let reply =
             if not (Origin.same_origin proxy_trust view) then forbidden
             else
-              match endpoint ~transfer view with
+              match Option.bind (raw_path view) select with
               | None -> invalid_request
               | Some endpoint -> (
                   match current () with
@@ -265,11 +254,23 @@ let routes ~proxy_trust ~current =
           in
           Json_api.respond reply )
   in
+  (* Dispatch already matched the path and method. The matched route supplies
+     both the operation and the position of its parameter. *)
+  let worker_route entry ~id_segment operation =
+    route entry (fun path ->
+        List.nth_opt (String.split_on_char '/' path) id_segment
+        |> Option.map (fun id -> Worker (operation id)))
+  in
   [
-    route Route_registry.get_api_transcribe_config;
-    route ~transfer:true Route_registry.post_api_transcribe;
-    route Route_registry.get_api_transcribe_request_request_id;
-    route Route_registry.get_api_transcribe_job_id;
-    route Route_registry.post_api_transcribe_job_id_cancel;
-    route Route_registry.post_api_transcribe_job_id_settle;
+    route Route_registry.get_api_transcribe_config (fun _ ->
+        Some (Worker Worker.Config));
+    route Route_registry.post_api_transcribe (fun _ -> Some Transfer);
+    worker_route Route_registry.get_api_transcribe_request_request_id
+      ~id_segment:4 (fun id -> Worker.Lookup_request id);
+    worker_route Route_registry.get_api_transcribe_job_id ~id_segment:3
+      (fun id -> Worker.Job id);
+    worker_route Route_registry.post_api_transcribe_job_id_cancel ~id_segment:3
+      (fun id -> Worker.Cancel id);
+    worker_route Route_registry.post_api_transcribe_job_id_settle ~id_segment:3
+      (fun id -> Worker.Settle id);
   ]
