@@ -37,25 +37,17 @@
     :with-test
     (>= 6.0)))
   ; The push notifier's HTTPS client (web/push_https.ml): TLS on Eio, the
-  ; system's trust anchors, the random generator TLS needs. :with-test as
-  ; cohttp-eio, for the same reason: only mesh-web's library uses them.
+  ; system's trust anchors, the random generator TLS needs. Runtime
+  ; dependencies: the client is production code of mesh-web's library.
   (tls-eio
-   (and
-    :with-test
-    (>= 2.0.0)))
+   (>= 2.0.0))
   (tls
-   (and
-    :with-test
-    (>= 2.0.0)))
+   (>= 2.0.0))
   (ca-certs
-   (and
-    :with-test
-    (>= 1.0.0)))
-  (domain-name :with-test)
+   (>= 1.0.0))
+  domain-name
   (mirage-crypto-rng
-   (and
-    :with-test
-    (>= 2.0.0)))
+   (>= 2.0.0))
   cohttp-lwt
   cohttp-lwt-unix
   lwt
