@@ -155,9 +155,11 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
   const failures: string[] = [];
   // the digest of the offer whose folder is in the side's home differs by side
   const digests = new Map<Side, string[]>();
+  const swap = (text: string, from: string, to: string): string => text.split(from).join(to);
   const placeholders = (side: Side, text: string): string =>
-    (digests.get(side) ?? []).reduce((t, digest) => t.replaceAll(digest, '<DIGEST>'), text).replaceAll(side.where.confDir, '<CONF>').replaceAll(side.where.home, '<HOME>')
-      .replace(/"created":\s*(\d{10,}(\.\d+)?)/g, (whole, value: string) => Number(value) >= 1_700_000_100 &&
+    swap(swap((digests.get(side) ?? []).reduce((t, digest) => swap(t, digest, '<DIGEST>'), text), side.where.confDir, '<CONF>'),
+      side.where.home, '<HOME>')
+      .replace(/"created":\s*(\d{10,}(\.\d+)?)/g, (whole: string, value: string) => Number(value) >= 1_700_000_100 &&
         Number(value) <= 1_700_000_112 ? whole : '"created":"<CREATED>"');
   /** The same request to each side in turn, built for that side; their answers must be equal. */
   const both = async (name: string, make: (side: Side) => Buffer): Promise<Normal[]> => {
@@ -358,11 +360,11 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
     assert.deepEqual((result('leg1 confirm') as Record<string, unknown>).action, 'confirm');
     assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);
 
-    // a confirm while a session starts on the host and GET /api/sessions asks for rounds: the rounds write the
-    // snapshot (the new live session) while the confirm writes the binding; both must be in the file after
+    // a confirm while a session starts on the host and GET /api/sessions asks for rounds that record it: both the
+    // binding and the new live session must be in the snapshot after. This end-to-end step does not force the two
+    // writes to interleave; that the shared process lock serialises them is ocaml/front_lifecycle/test/
+    // test_snapshot_writers.ml's.
     for (const side of sides) {
-      const file = path.join(side.where.confDir, 'sessions-snapshot.json');
-      const written = fs.statSync(file).mtimeMs;
       const rounds = Array.from({length: 6}, () => side.send(request('GET', '/api/sessions', side.token, undefined, 'bearer')));
       const bound = side.send(request('POST', '/api/restore/rebind', side.token, confirm(eReg, pReg.offer_digest!, pReg.context_revision!)));
       const [answer] = await Promise.all([bound, side.newSessions(['live1']), ...rounds]);
@@ -371,7 +373,6 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
         await side.send(request('GET', '/api/sessions', side.token, undefined, 'bearer'));
         return side.snapshot().live.some(entry => entry.name === 'live1');
       });
-      assert.ok(fs.statSync(file).mtimeMs > written, `${side.label}: the rounds wrote the snapshot`);
       const entry = lost(side).find(e => e.name === 'legreg')!;
       assert.equal(entry.account, 'work', `${side.label}: legreg rebound`);
       assert.equal(entry.account_context_revision, REV_1);

@@ -40,3 +40,19 @@
   eio
   eio_main
   unix))
+
+; The rebind and a listing round writing sessions-snapshot.json at once: the
+; shared process lock (Process_locks.respawn) keeps both writes.
+
+(test
+ (name test_snapshot_writers)
+ (modules test_snapshot_writers)
+ (libraries
+  mesh_front_lifecycle
+  mesh_front_listing
+  mesh_lifecycle
+  mesh_identity
+  threads.posix
+  alcotest
+  yojson
+  unix))
