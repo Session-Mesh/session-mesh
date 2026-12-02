@@ -376,7 +376,8 @@ test('the History routes answer as server.py does', {timeout: 1_800_000}, async 
         }
       });
     }
-    assert.ok(total > 300, `${total} answers compared`);
+    // Without ripgrep only the two grep-only modes run (about 170 answers): the floor follows the modes that ran.
+    assert.ok(total > (RIPGREP ? 300 : 100), `${total} answers compared`);
     t.diagnostic(`${total} answers compared, 0 differ; pinned: the encoded slash (404 against 400), no compression (the inflated body is equal)`);
   } finally {
     host.close();
