@@ -78,6 +78,11 @@ module type ENV = sig
   val new_nonce : unit -> string
   val native_profile_mode : unit -> bool
   val validate_default_restore : known_agent:string -> revision:json -> unit G7b_error.r
+
+  val default_root_listable : known_agent:string -> bool
+  (** [_default_root_listable]: whether the default account's folder (and its data folder, when
+      present) can be listed, so that a transcript missing from it is known to be gone. *)
+
   val verified_restore_context : json -> context option G7b_error.r
   val context_present : context -> bool
   val resume_argv : json -> context option -> string list G7b_error.r

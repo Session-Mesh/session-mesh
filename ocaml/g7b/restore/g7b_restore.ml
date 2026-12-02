@@ -50,6 +50,7 @@ module type ENV = sig
   val new_nonce : unit -> string
   val native_profile_mode : unit -> bool
   val validate_default_restore : known_agent:string -> revision:json -> unit G7b_error.r
+  val default_root_listable : known_agent:string -> bool
   val verified_restore_context : json -> context option G7b_error.r
   val context_present : context -> bool
   val resume_argv : json -> context option -> string list G7b_error.r
@@ -278,8 +279,15 @@ module Make (E : ENV) = struct
         else Ok ()
       in
       let* () =
-        if G7b_py.truthy agent && (not resumable)
-           && (G7b_py.truthy (get entry "account_context_revision") || G7b_py.truthy (get entry "default_context_revision"))
+        if G7b_py.truthy agent && (not resumable) && G7b_py.truthy (get entry "account_context_revision")
+        then Error (conflict "Bound account conversation unavailable; restore refused")
+        else Ok ()
+      in
+      let* () =
+        (* A default conversation restarts as a shell only when it is known gone: its transcript missing
+           from a root the server can list. An unknown or contested id, or an unreadable root, keeps the offer. *)
+        if G7b_py.truthy agent && (not resumable) && G7b_py.truthy (get entry "default_context_revision")
+           && not (reason = Some "not found" && E.default_root_listable ~known_agent:(agent_type agent))
         then Error (conflict "Bound account conversation unavailable; restore refused")
         else Ok ()
       in
