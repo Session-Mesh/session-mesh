@@ -682,6 +682,94 @@ let test_storage_unavailable () =
         | Error (Mail.Storage _) -> ()
         | _ -> Alcotest.fail "expected a storage error")
 
+let test_global_capacity () =
+  let root = tmpdir () in
+  let mail, file, _, _ = make_mail root in
+  let recipient n =
+    ident
+      (`Assoc
+         [
+           ("id", `String (Printf.sprintf "recipient-%d" n));
+           ("created", `Int (n + 2));
+           ("agent", `String "claude");
+         ])
+  in
+  let filled = List.init 8 recipient and spare = recipient 8 in
+  let live = alpha :: spare :: filled in
+  let checked = function
+    | Ok value -> value
+    | Error error -> Alcotest.fail (Mail.error_message error)
+  in
+  let send target text =
+    Mail.Agent.send mail ~source:alpha ~target ~kind:"message" ~text ~live ()
+  in
+  let read target (receipt : Mail.receipt) =
+    Mail.Agent.read mail ~target
+      ~message_id:(Hex32.to_string receipt.id)
+      ~live ()
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      let config = Filename.dirname file in
+      if Sys.file_exists config then (
+        Array.iter
+          (fun name -> Sys.remove (Filename.concat config name))
+          (Sys.readdir config);
+        Unix.rmdir config);
+      Unix.rmdir root)
+    (fun () ->
+      let receipts =
+        List.map
+          (fun target ->
+            let first = checked (send target "first") in
+            let pending =
+              match read target first with
+              | Error (Mail.Consent_pending pending) -> pending
+              | _ -> Alcotest.fail "expected a pending consent request"
+            in
+            (* Give each pair a policy so the consent limit cannot refuse the
+               final send independently of the global message limit. *)
+            ignore
+              (checked
+                 (Mail.Owner.decide mail
+                    ~request_id:(Hex32.to_string pending.id)
+                    ~decision:"always" ()));
+            let rest =
+              List.init 31 (fun i ->
+                  checked (send target (Printf.sprintf "message %d" (i + 2))))
+            in
+            (target, first :: rest))
+          filled
+      in
+      let before = slurp file in
+      Alcotest.(check bool)
+        "257th message, to an empty inbox, is refused" true
+        (send spare "over the global limit" = Error Mail.Full);
+      Alcotest.(check string)
+        "the refusal leaves the file intact" before (slurp file);
+      List.iter
+        (fun (target, sent) ->
+          let inbox = checked (Mail.Agent.inbox mail ~target ~live) in
+          Alcotest.(check (list string))
+            "each full inbox retains all its messages"
+            (List.map (fun (m : Mail.receipt) -> Hex32.to_string m.id) sent)
+            (List.map
+               (fun (m : Mail.inbox_entry) -> Hex32.to_string m.id)
+               inbox))
+        receipts;
+      let target, sent = List.hd receipts in
+      let first = List.hd sent in
+      Alcotest.(check string)
+        "the oldest text is still readable" "first"
+        (Text.to_string (checked (read target first)).text);
+      let id = Hex32.to_string first.id in
+      Alcotest.(check (list string))
+        "acknowledging one message releases a slot" [ id ]
+        (checked (Mail.Agent.acknowledge mail ~target ~ids:[ id ] ~live));
+      let accepted = checked (send spare "now there is room") in
+      Alcotest.(check int)
+        "the refused send consumed no sequence" 257 accepted.seq)
+
 let test_default_token () =
   let a = Mail.default_token () and b = Mail.default_token () in
   Alcotest.(check bool)
@@ -727,6 +815,7 @@ let () =
        [
          ("private files", `Quick, test_private_files);
          ("storage unavailable", `Quick, test_storage_unavailable);
+         ("global capacity across inboxes", `Quick, test_global_capacity);
          ("default token", `Quick, test_default_token);
          ("smart constructors", `Quick, test_smart_constructors);
        ] )
