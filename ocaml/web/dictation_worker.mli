@@ -6,7 +6,13 @@
 (******************************************************************************)
 
 (** The private Node worker and its transfers. The switch that runs the front's
-    hub also reaps the worker. No worker credential is exposed by this API. *)
+    hub also reaps the worker. No worker credential is exposed by this API.
+
+    The private HTTP client uses one Unix connection per exchange and bounds
+    each reply to 128 KiB of unique-key JSON. The public route still follows the
+    front's usual framing, admission and streamed-body limits. If the worker
+    responds ahead of the rest of the upload, the front writes that response and
+    then drains the remaining body within its keep-alive limits (issue #331). *)
 
 type t
 
@@ -71,6 +77,6 @@ val relay :
   operation ->
   headers:(string * string) list ->
   body:Ws_http.Body.t option ->
-  ((int * Yojson.Safe.t), refusal) result
+  (int * Yojson.Safe.t, refusal) result
 (** A bounded exchange on the private socket. Only the closed set of public
     metadata fields is sent in addition to the worker credentials. *)

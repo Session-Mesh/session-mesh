@@ -25,28 +25,41 @@ let with_worker ?(enabled = true) ?(node = stub) ?(invalid = false)
     | _ -> None
   in
   let environ =
-    [| "PATH=/bin:/usr/bin"; "MESH_UNRELATED=fixture"; "MESH_WHISPER_UNIT_TEST=yes";
-       "MESH_WHISPER_UNIT_INVALID=" ^ if invalid then "yes" else "no" |]
+    [|
+      "PATH=/bin:/usr/bin";
+      "MESH_UNRELATED=fixture";
+      "MESH_WHISPER_UNIT_TEST=yes";
+      ("MESH_WHISPER_UNIT_INVALID=" ^ if invalid then "yes" else "no");
+    |]
   in
   let worker =
-    Worker.start ~sw ~mgr:(Eio.Stdenv.process_mgr env) ~net:(Eio.Stdenv.net env)
-      ~clock:(Eio.Stdenv.clock env) ~install_dir:"/unused"
-      ~inventory:"/unused/worker-test-pty.sock" ~getenv ~environ
-      ~generation:(fun () -> !generation) ~random_bytes
+    Worker.start ~sw
+      ~mgr:(Eio.Stdenv.process_mgr env)
+      ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env)
+      ~install_dir:"/unused" ~inventory:"/unused/worker-test-pty.sock" ~getenv
+      ~environ
+      ~generation:(fun () -> !generation)
+      ~random_bytes
   in
-  Fun.protect ~finally:(fun () -> Worker.shutdown worker) (fun () -> run worker generation)
+  Fun.protect
+    ~finally:(fun () -> Worker.shutdown worker)
+    (fun () -> run worker generation)
 
 let expect_disabled expected worker _ =
   match Worker.state worker with
   | Ok () -> Alcotest.fail "unexpected worker startup"
-  | Error why -> Alcotest.(check string) "disabled reason" expected (Worker.reason why)
+  | Error why ->
+      Alcotest.(check string) "disabled reason" expected (Worker.reason why)
 
 let startup () =
   with_worker ~enabled:false (expect_disabled "not_configured");
   with_worker ~node:"relative" (expect_disabled "invalid_configuration");
-  with_worker ~node:"/missing/worker-test-node" (expect_disabled "runtime_unavailable");
+  with_worker ~node:"/missing/worker-test-node"
+    (expect_disabled "runtime_unavailable");
   with_worker ~invalid:true (expect_disabled "invalid_configuration");
-  with_worker ~random_bytes:(fun _ -> failwith "unavailable") (expect_disabled "worker_failed")
+  with_worker
+    ~random_bytes:(fun _ -> failwith "unavailable")
+    (expect_disabled "worker_failed")
 
 let entered worker run =
   match Worker.with_slot worker run with
@@ -58,7 +71,8 @@ let slots () =
       Alcotest.(check bool) "worker ready" true (Worker.state worker = Ok ());
       let rec full count =
         if count = 0 then
-          Alcotest.(check bool) "33rd transfer is busy" true
+          Alcotest.(check bool)
+            "33rd transfer is busy" true
             (Worker.with_slot worker (fun _ -> ()) = Error `Busy)
         else entered worker (fun _ -> full (count - 1))
       in
@@ -67,13 +81,17 @@ let slots () =
           entered worker (fun _ -> raise Exit));
       let inside, notify = Eio.Promise.create () in
       Eio.Fiber.first
-        (fun () -> entered worker (fun _ ->
-             Eio.Promise.resolve notify (); Eio.Fiber.await_cancel ()))
+        (fun () ->
+          entered worker (fun _ ->
+              Eio.Promise.resolve notify ();
+              Eio.Fiber.await_cancel ()))
         (fun () -> Eio.Promise.await inside);
       full 32;
       let expired = entered worker Fun.id in
-      Alcotest.(check bool) "slot cannot be reused after release" true
-        (Worker.relay expired (gen 0) Worker.Config ~headers:[] ~body:None = Error Worker.Unavailable))
+      Alcotest.(check bool)
+        "slot cannot be reused after release" true
+        (Worker.relay expired (gen 0) Worker.Config ~headers:[] ~body:None
+        = Error Worker.Unavailable))
 
 let query slot generation =
   match Worker.relay slot generation Worker.Config ~headers:[] ~body:None with
@@ -86,33 +104,51 @@ let principal () =
       let rotations slot epoch expected =
         let open Yojson.Safe.Util in
         let state = query slot (gen epoch) in
-        Alcotest.(check int) "epoch rotations" expected (member "rotations" state |> to_int);
-        Alcotest.(check int) "epoch reads" expected (member "reads" state |> to_int);
+        Alcotest.(check int)
+          "epoch rotations" expected
+          (member "rotations" state |> to_int);
+        Alcotest.(check int)
+          "epoch reads" expected
+          (member "reads" state |> to_int);
         member "socket" state |> to_string
       in
-      let socket = entered worker (fun slot ->
-          ignore (rotations slot 0 0);
-          change 1;
-          Alcotest.(check bool) "old generation cannot be confirmed" true
-            (Worker.sync_principal worker (gen 0) = Error Worker.Generation_changed);
-          Alcotest.(check bool) "cannot relay before confirming" true
-            (Worker.relay slot (gen 1) Worker.Config ~headers:[] ~body:None = Error Worker.Unavailable);
-          Alcotest.(check bool) "re-read and rotate after the lost acknowledgement" true
-            (Worker.sync_principal worker (gen 1) = Ok ());
-          ignore (rotations slot 1 2);
-          Alcotest.(check bool) "a confirmed generation is cached" true
-            (Worker.sync_principal worker (gen 1) = Ok ());
-          ignore (rotations slot 1 2);
-          change 2;
-          Worker.confirm_current worker;
-          rotations slot 2 3) in
+      let socket =
+        entered worker (fun slot ->
+            ignore (rotations slot 0 0);
+            change 1;
+            Alcotest.(check bool)
+              "old generation cannot be confirmed" true
+              (Worker.sync_principal worker (gen 0)
+              = Error Worker.Generation_changed);
+            Alcotest.(check bool)
+              "cannot relay before confirming" true
+              (Worker.relay slot (gen 1) Worker.Config ~headers:[] ~body:None
+              = Error Worker.Unavailable);
+            Alcotest.(check bool)
+              "re-read and rotate after the lost acknowledgement" true
+              (Worker.sync_principal worker (gen 1) = Ok ());
+            ignore (rotations slot 1 2);
+            Alcotest.(check bool)
+              "a confirmed generation is cached" true
+              (Worker.sync_principal worker (gen 1) = Ok ());
+            ignore (rotations slot 1 2);
+            change 2;
+            Worker.confirm_current worker;
+            rotations slot 2 3)
+      in
       Worker.shutdown worker;
-      Alcotest.(check bool) "private directory removed at shutdown" false
+      Alcotest.(check bool)
+        "private directory removed at shutdown" false
         (Sys.file_exists (Filename.dirname socket)))
 
 let () =
   let argv = [| Sys.argv.(0) |] in
   Alcotest.run ~argv "dictation worker"
-    [ ("lifecycle", [ Alcotest.test_case "startup states" `Quick startup ]);
-      ("transfer", [ Alcotest.test_case "slots and failures" `Quick slots;
-                     Alcotest.test_case "principal epoch" `Quick principal ]) ]
+    [
+      ("lifecycle", [ Alcotest.test_case "startup states" `Quick startup ]);
+      ( "transfer",
+        [
+          Alcotest.test_case "slots and failures" `Quick slots;
+          Alcotest.test_case "principal epoch" `Quick principal;
+        ] );
+    ]
