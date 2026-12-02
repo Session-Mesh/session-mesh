@@ -830,6 +830,15 @@ module Make (E : ENV) = struct
             ~cwd:(str_of (G7b_py.item raw "cwd")) ~command:(G7b_py.shlex_join argv) ~agent:(Some kind) ~known_agent:kind
             ~account ~source:raw ()
         in
+        (* Python's finally: an exception (a cancellation included) ends the lease as not completed, then propagates *)
+        let call () =
+          match call () with
+          | r -> r
+          | exception e ->
+              let bt = Printexc.get_raw_backtrace () in
+              Option.iter (fun lease -> ignore (E.legacy_switch_end lease ~completed:false)) lease;
+              Printexc.raise_with_backtrace e bt
+        in
         let outcome, completed =
           match call () with
           | Ok n -> (Ok n, true)

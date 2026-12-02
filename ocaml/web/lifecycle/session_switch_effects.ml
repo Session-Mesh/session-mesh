@@ -116,10 +116,19 @@ let legacy_switch_begin ~conf ~request_id ~name ~created =
       let root = (s.st_dev, s.st_ino) in
       verify dir conf root;
       let lock_path = Filename.concat conf ".backend-profiles.lock" in
-      (match Unix.lstat lock_path with
-      | s -> if s.st_kind <> Unix.S_REG then raise Changed
-      | exception Unix.Unix_error (Unix.ENOENT, _, _) -> ());
-      let fd = Unix.openfile lock_path [ Unix.O_RDWR; Unix.O_CREAT; Unix.O_NONBLOCK; Unix.O_CLOEXEC ] 0o600 in
+      (* as Mesh_backend_migration.acquire_migration_lock: an existing lock is opened only when it is a private regular
+         file, and an absent one is created O_EXCL, so a link planted meanwhile is never followed into a creation *)
+      let open_existing () = Unix.openfile lock_path [ Unix.O_RDWR; Unix.O_NONBLOCK; Unix.O_CLOEXEC ] 0 in
+      let private_file (st : Unix.stats) =
+        st.st_kind = Unix.S_REG && st.st_uid = Unix.geteuid () && st.st_perm land 0o077 = 0 && st.st_nlink = 1
+      in
+      let fd =
+        match Unix.lstat lock_path with
+        | st -> if private_file st then open_existing () else raise Changed
+        | exception Unix.Unix_error (Unix.ENOENT, _, _) -> (
+            try Unix.openfile lock_path [ Unix.O_RDWR; Unix.O_CREAT; Unix.O_EXCL; Unix.O_NONBLOCK; Unix.O_CLOEXEC ] 0o600
+            with Unix.Unix_error (Unix.EEXIST, _, _) -> raise Changed)
+      in
       lock := Some fd;
       let valid_lock () =
         let opened = Unix.fstat fd and named = Unix.lstat lock_path and euid = Unix.geteuid () in

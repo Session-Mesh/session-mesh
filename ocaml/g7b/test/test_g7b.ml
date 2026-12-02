@@ -49,5 +49,42 @@ let () =
                 (Yojson.Safe.to_string c) (Yojson.Safe.to_string e) (Yojson.Safe.to_string got)))
         (List.combine cases expected))
     sections;
+  (* _legacy_switch_end runs in a finally: an exception escaping the replacement still ends the lease, not
+     completed, before it propagates (the vectors cannot carry an exception) *)
+  (let v = Yojson.Safe.from_file "vectors/switch.json" in
+   let begun c =
+     Yojson.Safe.Util.(member "fn" c = `String "execute")
+     && (match Double.field (Double.field c "stubs") "legacy_begin" with `List (_ :: _) -> true | _ -> false)
+     && match Double.field (Double.field c "stubs") "replace_session" with `List (_ :: _) -> true | _ -> false
+   in
+   match List.find_opt begun Yojson.Safe.Util.(member "cases" v |> to_list) with
+   | None ->
+       incr failures;
+       print_endline "switch: no legacy execute case to raise in"
+   | Some c ->
+       let c =
+         match c with
+         | `Assoc l ->
+             `Assoc
+               (List.map
+                  (fun (k, x) ->
+                    if k <> "stubs" then (k, x)
+                    else
+                      match x with
+                      | `Assoc st ->
+                          (k, `Assoc (("replace_session", `List [ `Assoc [ ("exn", `Bool true) ] ]) :: List.remove_assoc "replace_session" st))
+                      | other -> (k, other))
+                  l)
+         | other -> other
+       in
+       incr total;
+       (match Switch_vectors.run c with
+       | _ ->
+           incr failures;
+           print_endline "switch: the replacement's exception did not propagate"
+       | exception Failure _ ->
+           if not (List.mem (`List [ `String "legacy_end"; `Bool false ]) !Double.trace) then (
+             incr failures;
+             print_endline "switch: the lease was not ended when the replacement raised")));
   Printf.printf "g7b vectors: %d cases, %d differ; %d carry the holder across a stop\n" !total !failures !carried;
   if !failures > 0 then exit 1

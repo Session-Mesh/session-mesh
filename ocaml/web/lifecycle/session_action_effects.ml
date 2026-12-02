@@ -537,8 +537,8 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
 
     let legacy_phase = Session_switch_effects.legacy_phase
 
-    let legacy_switch_end lease ~completed =
-      Eio_unix.run_in_systhread ~label:"switch" (fun () -> Session_switch_effects.legacy_switch_end lease ~completed)
+    (* a few system calls, run in place: the end must happen even in a cancelled fiber *)
+    let legacy_switch_end lease ~completed = Session_switch_effects.legacy_switch_end lease ~completed
 
     (* [_flow_record(event)]: best effort *)
     let flow_record event =

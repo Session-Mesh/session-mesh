@@ -152,7 +152,13 @@ let legacy () =
   (* a lock file that is a link *)
   Unix.unlink (Filename.concat conf ".backend-profiles.lock");
   Unix.symlink "/dev/null" (Filename.concat conf ".backend-profiles.lock");
-  busy "a linked lock" (begin_ ())
+  busy "a linked lock" (begin_ ());
+  (* a dangling link: never followed into a creation *)
+  Unix.unlink (Filename.concat conf ".backend-profiles.lock");
+  let target = Filename.concat conf "elsewhere" in
+  Unix.symlink target (Filename.concat conf ".backend-profiles.lock");
+  busy "a dangling linked lock" (begin_ ());
+  Alcotest.(check bool) "nothing created through the link" false (Sys.file_exists target)
 
 let () =
   Alcotest.run "session_action_effects"
