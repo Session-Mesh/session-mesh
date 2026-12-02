@@ -229,9 +229,12 @@ let resume_argv ~install ~fs ~environ ~home (agent : json) (context : json optio
               | Some r -> (
                   let argv =
                     match member "argv" agent with
-                    | `List words -> List.filter_map str_opt words
+                    | `List words -> List.map (fun w -> match w with `String w -> Some w | _ -> None) words
                     | _ -> []
                   in
+                  if List.mem None argv then Error (Crash "AttributeError: a saved argv word that is not a str")
+                  else
+                  let argv = List.filter_map Fun.id argv in
                   match Launch_argv.conversation sid with
                   | None -> Error (Crash "ValueError: a conversation id with NUL")
                   | Some conv -> (
@@ -245,7 +248,8 @@ let resume_argv ~install ~fs ~environ ~home (agent : json) (context : json optio
 
 (* ------------------------------------------------------ the restore offer *)
 
-let entry_agent entry = match member "agent" entry with `Assoc _ as a -> Some a | _ -> None
+(* entry["agent"] when truthy: an empty agent is no agent, as Python reads it *)
+let entry_agent entry = match member "agent" entry with `Assoc (_ :: _) as a -> Some a | _ -> None
 
 (* _unavailable_pi_profile_offer *)
 let unavailable_pi_profile_offer entry =
@@ -262,7 +266,8 @@ let restore_identity_on_disk ~environ ~home ~account_folder (entry, reason) =
   | None -> (entry, reason)
   | Some agent -> (
       let kind = match member "type" agent with `String k -> k | _ -> "" in
-      let account = str_opt (member "account" entry) in
+      (* account is not None: an alias that is not a str names no folder, never the default account's *)
+      let account = match member "account" entry with `Null -> None | `String a -> Some a | _ -> Some "" in
       let bound_default = (not (truthy (member "account" entry))) && member "default_context_revision" entry <> `Null in
       let bound_root = if bound_default then `Root (default_root ~environ kind) else `None in
       match bound_root with
@@ -297,16 +302,20 @@ let restore_launch_context ~native ~environ ~profile entry =
         | _ -> Error (conflict "Default account context changed; resume refused"))
     | Some _ | None -> Ok ()
   in
-  match (account, agent) with
-  | `String account, Some a when account <> "" ->
+  match agent with
+  | Some a when truthy account ->
       if not native then
         if truthy (member "account_context_revision" entry) then
           Error (conflict "Account profile context changed; resume refused")
         else Ok None
       else (
         match member "account_context_revision" entry with
-        | `String revision when G7b_ids.accounts_digest (`String revision) ->
-            profile ~account ~agent:(match member "type" a with `String t -> t | _ -> "") ~revision
+        | `String revision when G7b_ids.accounts_digest (`String revision) -> (
+            match account with
+            | `String account -> profile ~account ~agent:(match member "type" a with `String t -> t | _ -> "") ~revision
+            | _ ->
+                (* deviation: Python hands an alias that is not a str to the accounts helper; refused here *)
+                Error (conflict "Account profile context unknown; resume refused"))
         | _ -> Error (conflict "Account profile context unknown; resume refused"))
   | _ -> Ok None
 
