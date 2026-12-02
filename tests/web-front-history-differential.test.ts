@@ -120,12 +120,17 @@ async function script({send, home, note}: Ctx, mode: Mode): Promise<void> {
   await send('detail, unknown id', 'GET', '/api/history/claude/ffffffff-0000-0000-0000-000000000000');
   await send('detail, codex sub-agent', 'GET', '/api/history/codex/019a0000-aaaa-bbbb-cccc-000000000001');
   // searches
-  for (const q of [null, '', 'ab', 'a%0Ab', 'a%0Dbc', '%20%20ab%20', 'needle', 'Needle', 'NEEDLE', '%C3%BCn%C3%AF', 'codex+prompt',
+  // The short query matches the same transcript as the longer positive control.
+  const emptyQueries = [null, '', 'he', 'a%0Ab', 'a%0Dbc', '%20%20he%20'];
+  for (const q of [...emptyQueries, 'needle', 'Needle', 'NEEDLE', '%C3%BCn%C3%AF', 'codex+prompt',
     'hello%20there', 'v2%20prompt', 'answer', 'zzzz-nothing-here', '%20%20pi%20prompt%20%20', 'the%20opencode', 'sub%20agent', '-e%20x']) {
     const response = await send(`search ${q}`, 'GET', q === null ? '/api/history/search' : `/api/history/search?q=${q}`);
-    if (q === 'ab' || q === 'a%0Ab') {
+    if (emptyQueries.includes(q)) {
       assert.equal(response.status, 200, response.body);
-      assert.deepEqual(JSON.parse(response.body), []);
+      assert.deepEqual(JSON.parse(response.body), [], `search ${JSON.stringify(q)}`);
+    } else if (q === 'hello%20there') {
+      assert.equal(response.status, 200, response.body);
+      assert.ok(JSON.parse(response.body).includes(`claude:${SID}`), response.body);
     }
   }
   await send('search, q repeated', 'GET', '/api/history/search?q=ab&q=needle');
