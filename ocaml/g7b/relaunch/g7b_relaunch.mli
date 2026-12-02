@@ -417,6 +417,14 @@ module Make (E : ENV) : sig
       Pi native switch too), else by a new session (never for a native
       switch, refused before anything stops). *)
 
+  val opencode_checkpoint_peer : json -> shell_pid:json -> E.context -> json -> bool G7b_error.r
+  (** [_opencode_checkpoint_peer(identity, shell_pid, context, target_identity)]:
+      the host observes the reporter's process alone, the context's roots are
+      still [target_identity], and {!ENV.opencode_peer_matches}. *)
+
+  val save_opencode_epoch : creation_receipt:string -> json -> json -> unit G7b_error.r
+  (** [_save_opencode_epoch(creation_receipt, request, native_id)]. *)
+
   val foreground_process_identity : source:json -> json -> json G7b_error.r
   val settings_process_binding : source:json -> json -> json G7b_error.r
 end

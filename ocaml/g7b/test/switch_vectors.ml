@@ -236,7 +236,7 @@ module Env = struct
     record [ `String "opencode_version"; path ];
     outcome (stub "opencode_version")
 
-  let transfer_storage () = Ok ("<conf>/opencode-transfer-receipts", "<rt>/source", "<rt>/target")
+  let with_transfer_storage f = Some (f ("<conf>/opencode-transfer-receipts", "<rt>/source", "<rt>/target"))
   let home = "<home>"
   let work_child_env () = `Assoc [ ("HOME", `String "<home>") ]
   let conf_dir = "<conf>"

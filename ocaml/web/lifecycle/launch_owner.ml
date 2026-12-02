@@ -27,6 +27,7 @@ type deps = {
   getenv : string -> string option;
   process_env : (string * string) list;
   opencode_cache : Lh_opencode.cache;
+  platform : string option;
   log : string -> unit;
 }
 
@@ -106,6 +107,30 @@ let pi_runtime_of_json j =
   | Some executable, Some overlay -> Some { Lh_pi.executable; overlay }
   | _ -> None
 
+(* [_opencode_command(command, cwd, _profile_environ(context), fresh=..., require_v2=context is not None,
+   profile=context, require_lock=...)]; the helper is work_command("mesh-platform") *)
+let opencode_command d ?(require_lock = false) command ~cwd context ~fresh =
+  blocking (fun () ->
+      Result.bind (profile_env d context) @@ fun env ->
+      let request =
+        {
+          (Lh_opencode.default_request d.lh ~command) with
+          Lh_opencode.cwd;
+          env = Env.of_list env;
+          fresh;
+          require_v2 = Option.is_some context;
+          profile =
+            Option.map
+              (fun c -> { Lh_opencode.id = str_field "id" c; context_revision = str_field "context_revision" c })
+              context;
+          require_lock;
+          helper = d.platform;
+        }
+      in
+      Result.map
+        (fun ((line : Shell_line.t), notice) -> ((line :> string), Option.map Lh_opencode.notice_to_string notice))
+        (of_lh (Lh_opencode.opencode_command d.lh d.opencode_cache request)))
+
 module Session_env (D : sig
   val d : deps
 end) : G7b_session.ENV with type context = json = struct
@@ -179,25 +204,7 @@ end) : G7b_session.ENV with type context = json = struct
           ~selected_transcript:(fun _ _ -> false)
           ~runtime ~session_dir command
 
-  let opencode_command command ~cwd context ~fresh =
-    blocking (fun () ->
-        Result.bind (profile_env d context) @@ fun env ->
-        let request =
-          {
-            (Lh_opencode.default_request d.lh ~command) with
-            Lh_opencode.cwd;
-            env = Env.of_list env;
-            fresh;
-            require_v2 = Option.is_some context;
-            profile =
-              Option.map
-                (fun c -> { Lh_opencode.id = str_field "id" c; context_revision = str_field "context_revision" c })
-                context;
-          }
-        in
-        Result.map
-          (fun ((line : Shell_line.t), notice) -> ((line :> string), Option.map Lh_opencode.notice_to_string notice))
-          (of_lh (Lh_opencode.opencode_command d.lh d.opencode_cache request)))
+  let opencode_command command ~cwd context ~fresh = opencode_command d command ~cwd context ~fresh
 
   let gemini_command command =
     blocking (fun () -> Result.map (fun (l : Shell_line.t) -> (l :> string)) (of_lh (Lh_gemini.gemini_command d.lh command)))

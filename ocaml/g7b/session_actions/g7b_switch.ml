@@ -91,7 +91,7 @@ module type ENV = sig
   val opencode_profiles_idle : json list -> bool G7b_error.r
   val opencode_resolved : json -> (json * json) G7b_error.r
   val opencode_version : json -> json -> json G7b_error.r
-  val transfer_storage : unit -> (string * string * string) G7b_error.r
+  val with_transfer_storage : (string * string * string -> 'a G7b_error.r) -> 'a G7b_error.r option
   val home : string
   val work_child_env : unit -> json
   val conf_dir : string
@@ -572,28 +572,28 @@ module Make (E : ENV) = struct
     if not idle then
       Error (Accounts_unavailable { message = "An OpenCode profile may still be in use"; code = Some "opencode-profile-busy" })
     else
-      let* receipts, source_runtime, target_runtime =
-        match E.transfer_storage () with
-        | Error (Os_error _) ->
-            Error
-              (Accounts_unavailable
-                 { message = "OpenCode transfer storage unavailable"; code = Some "opencode-transfer-preflight" })
-        | other -> other
+      let transfer (receipts, source_runtime, target_runtime) =
+        guard @@ fun () ->
+        let request =
+          `Assoc
+            [
+              ("binary", binary); ("home", `String home); ("workspace", G7b_py.item source "cwd");
+              ("source_runtime", `String source_runtime); ("target_runtime", `String target_runtime);
+              ("conversation", G7b_py.item origin_j "conversation"); ("from_account", G7b_py.item origin_j "id");
+              ("to_account", G7b_py.item target_j "id"); ("source_revision", G7b_py.item origin_j "context_revision");
+              ("target_revision", G7b_py.item target_j "context_revision"); ("logical_id", `String logical_id);
+              ("epoch", `Int epoch); ("receipt_directory", `String receipts); ("operation_id", `String (sha256 operation));
+            ]
+        in
+        let* native_id = carry_opencode_request request ~program ~env:(E.work_child_env ()) in
+        Ok (request, native_id)
       in
-      guard @@ fun () ->
-      let request =
-        `Assoc
-          [
-            ("binary", binary); ("home", `String home); ("workspace", G7b_py.item source "cwd");
-            ("source_runtime", `String source_runtime); ("target_runtime", `String target_runtime);
-            ("conversation", G7b_py.item origin_j "conversation"); ("from_account", G7b_py.item origin_j "id");
-            ("to_account", G7b_py.item target_j "id"); ("source_revision", G7b_py.item origin_j "context_revision");
-            ("target_revision", G7b_py.item target_j "context_revision"); ("logical_id", `String logical_id);
-            ("epoch", `Int epoch); ("receipt_directory", `String receipts); ("operation_id", `String (sha256 operation));
-          ]
-      in
-      let* native_id = carry_opencode_request request ~program ~env:(E.work_child_env ()) in
-      Ok (request, native_id)
+      match E.with_transfer_storage transfer with
+      | Some outcome -> outcome
+      | None ->
+          Error
+            (Accounts_unavailable
+               { message = "OpenCode transfer storage unavailable"; code = Some "opencode-transfer-preflight" })
 
   let first j = match j with `List (x :: _) -> x | _ -> raise (G7b_py.Crash "TypeError subscript")
   let half_gib = 512 * 1024 * 1024

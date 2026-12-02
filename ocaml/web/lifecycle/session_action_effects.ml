@@ -166,42 +166,7 @@ let process_binding (module H : G7b_host.HOST) ~source agent =
         | _ -> Error unavailable_identity)
   | _ -> Error (conflict "The requesting foreground agent is unavailable; nothing was stopped")
 
-(* /proc, as accountswitch reads it *)
-module Proc = struct
-  let euid = Unix.geteuid
-
-  let stat path =
-    match Unix.stat path with
-    | s -> Ok { Account_context.uid = s.Unix.st_uid; dev = s.st_dev; ino = s.st_ino; is_dir = s.st_kind = Unix.S_DIR }
-    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error Account_context.Not_found
-    | exception Unix.Unix_error _ -> Error Account_context.Other
-
-  let read path ~max =
-    match Unix.openfile path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 with
-    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error Account_context.Not_found
-    | exception Unix.Unix_error _ -> Error Account_context.Other
-    | fd ->
-        Fun.protect
-          ~finally:(fun () -> Unix.close fd)
-          (fun () ->
-            let b = Buffer.create 4096 and chunk = Bytes.create 65536 in
-            let rec loop () =
-              if Buffer.length b >= max then Ok (Buffer.contents b)
-              else
-                match Unix.read fd chunk 0 (min 65536 (max - Buffer.length b)) with
-                | 0 -> Ok (Buffer.contents b)
-                | k ->
-                    Buffer.add_subbytes b chunk 0 k;
-                    loop ()
-                | exception Unix.Unix_error _ -> Error Account_context.Other
-            in
-            loop ())
-
-  let list_dir path =
-    match Sys.readdir path with names -> Ok (Array.to_list names) | exception Sys_error _ -> Error Account_context.Other
-end
-
-module Ctx = Account_context.Make (Proc)
+module Ctx = Session_opencode_effects.Ctx
 
 (* pimcp.profile_overlay_matches: the private overlay made for this profile *)
 let overlay_matches ~overlay ~conf_dir ~profile =
@@ -396,7 +361,12 @@ let has_conversation t ~kind ~sid context =
              Restore_launch.pi_session_path ~environ:t.deps.Launch_owner.process_env
                ~home:(Mesh_pycompat.expanduser ~environ:t.deps.getenv "~") sid history
              <> None))
-  | "opencode" -> Error (Crash "not wired natively: discover.opencode_session_exists")
+  | "opencode" ->
+      let environ = Session_opencode_effects.profile_environ ~process_env:t.deps.Launch_owner.process_env context in
+      let home = Mesh_pycompat.expanduser ~environ:t.deps.getenv "~" in
+      Ok
+        (Eio_unix.run_in_systhread ~label:"conversation" (fun () ->
+             Mesh_agent_discover.opencode_session_exists ~home ~environ sid))
   | _ ->
       let root = match field "config" roots with `String r -> Some r | _ -> crash "KeyError: 'config'" in
       Ok (Eio_unix.run_in_systhread ~label:"conversation" (fun () -> Restore_launch.conversation_found_in_root ~root ~kind ~sid))
@@ -499,6 +469,11 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
       Session_relaunch.create ~launch:t.launch ~view:t.view ~describe:t.describe ~conf_dir:t.conf_dir
         ~switch_context:(fun ~account ~kind ~revision ?observed ?source () ->
           switch_profile_context ~account ~kind ~revision ?observed ?source ())
+        ~accounts_program:(fun args request ->
+          let* answer = run_accounts_program t ~request args in
+          match answer with
+          | Ok answer -> Ok answer
+          | Error (f : G7b_switch.accounts_failure) -> Error (Accounts_unavailable { message = f.message; code = f.code }))
 
     let restart_profile_context ~source ~account ~known_agent =
       Session_relaunch.restart_profile_context relaunch ~source ~account ~known_agent ~switch:false
@@ -560,6 +535,28 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
     let settings_program ~mode ~agent ~argv settings = run_settings_program t ~mode ~agent ~argv settings
     let settings_process_binding ~source agent = process_binding (module H) ~source agent
     let home = Mesh_pycompat.expanduser ~environ:d.getenv "~"
+
+    (* the OpenCode switch's own effects (Session_opencode_effects) *)
+    let profile_environ context _agent =
+      Session_opencode_effects.environ_json (Session_opencode_effects.profile_environ ~process_env:d.process_env context)
+
+    let opencode_profiles_idle roots =
+      guard @@ fun () -> Ok (Eio_unix.run_in_systhread ~label:"opencode" (fun () -> Session_opencode_effects.profiles_idle roots))
+
+    let opencode_resolved environ =
+      Ok
+        (Eio_unix.run_in_systhread ~label:"opencode" (fun () ->
+             Session_opencode_effects.resolved d.lh d.opencode_cache (Session_opencode_effects.environ_of_json environ)))
+
+    let opencode_version binary environ =
+      guard @@ fun () ->
+      Ok
+        (Eio_unix.run_in_systhread ~label:"opencode" (fun () ->
+             Session_opencode_effects.version d.lh d.opencode_cache binary (Session_opencode_effects.environ_of_json environ)))
+
+    let with_transfer_storage f = Session_opencode_effects.with_transfer_storage ~conf_dir:t.conf_dir f
+    let recover_opencode_checkpoint evidence fence = Session_relaunch.recover_opencode_checkpoint relaunch (module H) evidence fence
+
     let work_child_env () = `Assoc (List.map (fun (k, v) -> (k, `String v)) (child_env t))
     let conf_dir = t.conf_dir
 
