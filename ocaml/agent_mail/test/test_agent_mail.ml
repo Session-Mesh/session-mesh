@@ -688,6 +688,30 @@ let test_default_token () =
     "32 hex digits, distinct" true
     (String.length (Hex32.to_string a) = 32 && not (Hex32.equal a b))
 
+let test_consent_refuses_newer_mailbox () =
+  let root = tmpdir () in
+  let mail, file, _, _ = make_mail root in
+  let dir = Filename.dirname file in
+  let bytes = "{\"version\": 99, \"future\": []}\n" in
+  write_file file bytes;
+  Fun.protect
+    ~finally:(fun () ->
+      Array.iter
+        (fun name -> Unix.unlink (Filename.concat dir name))
+        (Sys.readdir dir);
+      Unix.rmdir dir;
+      Unix.rmdir root)
+    (fun () ->
+      (match Mail.Owner.consent_projection mail with
+      | Error (Mail.Storage message) ->
+          Alcotest.(check string)
+            "newer version refusal"
+            "Agent messages were written by a newer version, refusing to \
+             change them"
+            message
+      | _ -> Alcotest.fail "expected a storage refusal");
+      Alcotest.(check string) "original bytes remain" bytes (slurp file))
+
 let test_smart_constructors () =
   Alcotest.(check bool)
     "upper-case hex refused" true
@@ -727,6 +751,9 @@ let () =
        [
          ("private files", `Quick, test_private_files);
          ("storage unavailable", `Quick, test_storage_unavailable);
+         ( "consent refuses a newer mailbox",
+           `Quick,
+           test_consent_refuses_newer_mailbox );
          ("default token", `Quick, test_default_token);
          ("smart constructors", `Quick, test_smart_constructors);
        ] )
