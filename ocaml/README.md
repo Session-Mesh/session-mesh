@@ -761,7 +761,7 @@ is an `external` row of `sessions()` (the same producer round as the restore's);
 home checks are the launch owner's (`Launch_owner.adopt_effects`); the stop is `kill(pid, SIGTERM)` of a positive pid
 and the wait reads `/proc/<pid>/stat`. After each change the owner publishes a copy of `PENDING` and `DONE` to the
 listing (`front_listing/listing_idle.ml`, `Front_main.owners.idle`): the `pending` flag of an `external` row and the
-listing's `moved`. Only the test server with every native group binds it (`Adopt_routes.on_listing`), compared with
+listing's `moved`. Only the production composition binds it (`Adopt_routes.owner_routes`, in `Front_composition`), compared with
 `server.py` by `tests/web-front-adopt.test.ts`: agents in terminals of their own outside the mesh, the refusals before
 any stop (each agent still running after them), the PTY host down, an agent that ignores SIGTERM and a second request
 while the first waits, the modes `when-idle` and `cancel` with `pending.json` and the listing, an adoption by hand and
@@ -777,7 +777,7 @@ profile helper (`Launch_accounts.profile_launch_context`), the transcript under 
 under `Process_locks.respawn`, the lock the producer's snapshot writes take
 (`front_lifecycle/test/test_snapshot_writers.ml` shows that a listing round waits for a rebind in progress). It is
 bound with the restore (`Lifecycle_routes.restore_routes`): through `on_listing_restore`, and through
-`Adopt_routes.on_listing` and `Adopt_routes.with_launch` (the GET stays in `Lifecycle_routes.routes`), compared with
+the production composition (`Front_composition`; the GET stays in `Lifecycle_routes.routes`), compared with
 `server.py` by `tests/web-front-restore-rebind.test.ts`.
 
 `mesh-web` must not bind this route on its own. The session-action routes it still forwards write the same snapshot

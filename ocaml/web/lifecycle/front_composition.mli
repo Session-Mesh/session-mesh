@@ -59,13 +59,38 @@ val sequence : ('store, 'launch, 'adopt, 'actions, 'route) steps -> 'route compo
 (** Runs the steps in the order above. A step that raises after the store
     was opened closes it, then the exception goes on. *)
 
+type ('store, 'launch, 'adopt, 'built, 'actions, 'listed, 'route) deps = {
+  store : unit -> 'store;  (** {!Session_action_routes.open_store} *)
+  release : 'store -> unit;  (** [Session_request_db.close] *)
+  launch : unit -> 'launch;  (** {!Lifecycle_routes.launch_owner} *)
+  adopt : 'launch -> 'adopt;  (** {!Adopt_owner.create}: loads [pending.json] *)
+  restore : 'launch -> 'route list;  (** {!Lifecycle_routes.restore_routes} *)
+  adopt_bound : 'adopt -> 'route list;  (** {!Adopt_routes.owner_routes} *)
+  session_actions_on : 'store -> 'launch -> 'built;  (** {!Session_action_routes.with_launch} *)
+  routes_of : 'built -> 'route list;
+  listed_of : 'built -> 'listed;
+  provide : 'listed -> unit;  (** [Front_main.owners.provide_session_requests] *)
+  actions_of : 'built -> 'actions;
+  start_actions : 'actions -> unit;  (** {!Front_session_actions.start} *)
+}
+(** The functions {!compose} gives {!steps_of}, as parameters so a test
+    can check which step calls which. *)
+
+val steps_of :
+  ('store, 'launch, 'adopt, 'built, 'actions, 'listed, 'route) deps ->
+  ('store, 'launch, 'adopt, 'built, 'route) steps
+(** The steps {!compose} runs: each slot of {!steps} on its function of
+    [deps] ([start] calls [start_actions] on the actions the session-action
+    step built). *)
+
 val compose :
   Front_main.owners ->
   sw:Eio.Switch.t ->
   env:Eio_unix.Stdenv.base ->
   config:Front_env.t ->
   Route_handler.native composed
-(** {!sequence} on the front's owners: the production steps. *)
+(** [sequence (steps_of deps)] on the front's owners: the production
+    functions named in {!deps}. *)
 
 val on_listing : Front_main.on_listing
 (** {!compose}, its [close] run when [sw] ends. *)

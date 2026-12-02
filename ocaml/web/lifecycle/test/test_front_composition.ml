@@ -73,6 +73,45 @@ let refused_store () =
   Alcotest.check_raises "a refused store" (Step_failed "open_store") (fun () -> ignore (C.sequence steps));
   Alcotest.(check (list string)) "nothing else ran, nothing to close" [ "open_store" ] (log ())
 
+(* compose's slots: each step calls its own function of the deps, the start on the built actions *)
+let slots () =
+  let log = ref [] in
+  let note line = log := line :: !log in
+  let deps =
+    {
+      C.store = (fun () -> note "store"; "s");
+      release = (fun s -> note ("release " ^ s));
+      launch = (fun () -> note "launch"; "l");
+      adopt = (fun l -> note ("adopt " ^ l); "a");
+      restore = (fun l -> note ("restore " ^ l); [ "restore" ]);
+      adopt_bound = (fun a -> note ("adopt_bound " ^ a); [ "adopt" ]);
+      session_actions_on = (fun s l -> note ("session_actions_on " ^ s ^ " " ^ l); ("built", "listed", "actions"));
+      routes_of = (fun (b, _, _) -> note ("routes_of " ^ b); [ "claim" ]);
+      listed_of = (fun (_, listed, _) -> listed);
+      provide = (fun listed -> note ("provide " ^ listed));
+      actions_of = (fun (_, _, actions) -> actions);
+      start_actions = (fun actions -> note ("start_actions " ^ actions));
+    }
+  in
+  let composed = C.sequence (C.steps_of deps) in
+  Alcotest.(check (list string))
+    "each slot on its function"
+    [
+      "store";
+      "launch";
+      "adopt l";
+      "restore l";
+      "adopt_bound a";
+      "session_actions_on s l";
+      "routes_of built";
+      "provide listed";
+      "start_actions actions";
+    ]
+    (List.rev !log);
+  Alcotest.(check (list string)) "the routes" [ "restore"; "adopt"; "claim" ] composed.routes;
+  composed.close ();
+  Alcotest.(check string) "close releases the store" "release s" (List.hd !log)
+
 let off_by_default () =
   Alcotest.(check bool) "mesh-web does not own the store by default" false C.mesh_web.own_session_actions
 
@@ -84,6 +123,7 @@ let () =
           Alcotest.test_case "sequential steps" `Quick order;
           Alcotest.test_case "a refused store" `Quick refused_store;
           Alcotest.test_case "off by default" `Quick off_by_default;
+          Alcotest.test_case "compose's slots" `Quick slots;
         ] );
       ( "failure",
         List.map

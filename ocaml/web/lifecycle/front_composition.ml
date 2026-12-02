@@ -45,24 +45,56 @@ let sequence s =
       close ();
       Printexc.raise_with_backtrace e bt
 
+type ('store, 'launch, 'adopt, 'built, 'actions, 'listed, 'route) deps = {
+  store : unit -> 'store;
+  release : 'store -> unit;
+  launch : unit -> 'launch;
+  adopt : 'launch -> 'adopt;
+  restore : 'launch -> 'route list;
+  adopt_bound : 'adopt -> 'route list;
+  session_actions_on : 'store -> 'launch -> 'built;
+  routes_of : 'built -> 'route list;
+  listed_of : 'built -> 'listed;
+  provide : 'listed -> unit;
+  actions_of : 'built -> 'actions;
+  start_actions : 'actions -> unit;
+}
+
+let steps_of d =
+  {
+    open_store = d.store;
+    close_store = d.release;
+    launch_owner = d.launch;
+    adopt_owner = d.adopt;
+    restore_routes = d.restore;
+    adopt_routes = d.adopt_bound;
+    session_actions =
+      (fun store launch ->
+        let built = d.session_actions_on store launch in
+        (built, d.routes_of built));
+    provide_requests = (fun built -> d.provide (d.listed_of built));
+    start = (fun built -> d.start_actions (d.actions_of built));
+  }
+
 let compose (o : Front_main.owners) ~sw ~env ~config =
   let lifecycle = Lifecycle_routes.lifecycle_of ~env ~config in
   sequence
-    {
-      open_store =
-        (fun () -> Session_action_routes.open_store (Lifecycle_stores.conf_dir config.Front_env.conf_dir));
-      close_store = Session_request_db.close;
-      launch_owner = (fun () -> Lifecycle_routes.launch_owner o ~env ~config lifecycle);
-      adopt_owner = (fun launch -> Adopt_owner.create ~lifecycle ~launch ~sessions:o.sessions ~idle:o.idle ());
-      restore_routes = (fun launch -> Lifecycle_routes.restore_routes o ~lifecycle ~launch);
-      adopt_routes = (fun adopt -> Adopt_routes.owner_routes ~sw adopt);
-      session_actions =
-        (fun store launch ->
-          let w = Session_action_routes.with_launch o ~sw ~env ~config ~launch ~store in
-          (w, w.Session_action_routes.routes));
-      provide_requests = (fun w -> o.provide_session_requests w.Session_action_routes.listed_requests);
-      start = (fun w -> Front_session_actions.start w.Session_action_routes.actions);
-    }
+    (steps_of
+       {
+         store = (fun () -> Session_action_routes.open_store (Lifecycle_stores.conf_dir config.Front_env.conf_dir));
+         release = Session_request_db.close;
+         launch = (fun () -> Lifecycle_routes.launch_owner o ~env ~config lifecycle);
+         adopt = (fun launch -> Adopt_owner.create ~lifecycle ~launch ~sessions:o.sessions ~idle:o.idle ());
+         restore = (fun launch -> Lifecycle_routes.restore_routes o ~lifecycle ~launch);
+         adopt_bound = Adopt_routes.owner_routes ~sw;
+         session_actions_on =
+           (fun store launch -> Session_action_routes.with_launch o ~sw ~env ~config ~launch ~store);
+         routes_of = (fun w -> w.Session_action_routes.routes);
+         listed_of = (fun w -> w.Session_action_routes.listed_requests);
+         provide = o.provide_session_requests;
+         actions_of = (fun w -> w.Session_action_routes.actions);
+         start_actions = Front_session_actions.start;
+       })
 
 let on_listing (o : Front_main.owners) ~sw ~env ~config =
   let c = compose o ~sw ~env ~config in
