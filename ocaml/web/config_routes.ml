@@ -830,3 +830,25 @@ let of_environment ~hub ~accounts ?report ~conf_dir ~getenv ~proxy_trust ~deny
        ~secret:(Mesh_python_text.unicode_strip text)
        ~getenv ~home:(home_of getenv) ~conf_dir ~deny ~proxy_trust ~random_bytes
        ())
+
+(* _record_recent_folder after the owner's browser started a session: the folder, resolved, first in
+   the runner's recent folders, under LAUNCH_WRITE_LOCK; a failure is logged, never raised *)
+let record_recent_folder t cwd =
+  match
+    Front_config.with_write_lock t.hub (fun () ->
+        let resolved =
+          match Launch_settings.realpath ~strict:false cwd with Ok r -> r | Error _ -> cwd
+        in
+        match usable_recent_folders t (`List [ `String resolved ]) with
+        | [] -> ()
+        | usable -> (
+            match
+              in_thread (fun () ->
+                  Launch_settings.add_recent_folders (runner_settings_path t) usable ~newest:true)
+            with
+            | Ok _ -> ()
+            | Error e -> print_endline ("new: recent folder not recorded: " ^ Launch_settings.message e)))
+  with
+  | exception (Eio.Cancel.Cancelled _ as c) -> raise c
+  | exception exn -> print_endline ("new: recent folder not recorded: " ^ Printexc.to_string exn)
+  | () -> ()

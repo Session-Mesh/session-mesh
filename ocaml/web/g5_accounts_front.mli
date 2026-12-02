@@ -55,3 +55,8 @@ val provision_capabilities : t -> G5_accounts_route.capabilities
 
 val routes : t -> Route_handler.native list
 (** The twelve routes, in registry order. *)
+
+val managed_launch_context :
+  t -> Yojson.Safe.t -> (G5_accounts_route.managed_context, [ `Refused ]) result
+(** [_managed_launch_context(ref)] on this owner's helper slots and queue: for
+    [POST /api/new] with a managed Codex profile. *)

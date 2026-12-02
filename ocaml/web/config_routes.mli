@@ -116,3 +116,10 @@ val of_environment :
   (t, string) result
 (** The routes on a started [hub], with the token and the cookie generation of
     [conf_dir]. *)
+
+val record_recent_folder : t -> string -> unit
+(** [_record_folder(cwd)] under the launch write lock, for [POST /api/new]
+    from the owner's browser: the folder, resolved, first in the runner's
+    recent folders when [GET /api/dirs] could list it. A failure is logged and
+    never raised (the session has started). The caller checks the browser
+    (owner cookie, no [Authorization] header). *)
