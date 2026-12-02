@@ -182,6 +182,15 @@ type _ request =
     }
       -> unit request
   | Open_snapshot : (string * float) list option -> Yojson.Safe.t list request
+  | Open_document : (int -> Yojson.Safe.t) -> unit request
+  | Open_targets : string -> string list request
+  | Board_updated : {
+      envelope : Yojson.Safe.t;
+      identity : float;
+      name : string;
+      refresh : bool;
+    }
+      -> bool request
 
 (* A message: the request and where its answer goes. *)
 type message =
@@ -329,6 +338,19 @@ let handle : type a. t -> a request -> a =
   | Open_discard { family; session; identity } ->
       Open_queue.discard o.opens ~now:(e.wall ()) family ~session ~identity
   | Open_snapshot live -> Open_queue.snapshot o.opens ~now:(e.wall ()) ~live
+  | Open_document build -> Open_queue.record_document o.opens ~now:(e.wall ()) build
+  | Open_targets session -> Open_queue.document_targets o.opens ~session
+  | Board_updated { envelope; identity; name; refresh } -> (
+      (* [_publish_board_update]: the signal, then an agent write's refresh, with no await between *)
+      match Signals.publish o.signals envelope ~identity with
+      | Ok next ->
+          o.signals <- next;
+          if refresh then
+            ignore
+              (Open_queue.record o.opens ~now:(e.wall ()) ~session:name ~identity
+                 Open_queue.Board_refresh);
+          true
+      | Error Signal_bus.Invalid_signal -> false)
 
 let owner t =
   let rec loop () =

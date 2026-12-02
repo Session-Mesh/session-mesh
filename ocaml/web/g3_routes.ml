@@ -506,6 +506,217 @@ let api_ls t (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
       | Ok listing -> json_reply (View_browse.listing_json listing)
       | Error e -> policy_refusal ctx.request e)
 
+
+(* ------------------------------------------------------------ /api/open, /api/stat *)
+
+(* The hub's open queue, as [opens.OPENS]: an appended document and the
+   targets a session opened *)
+type opens = {
+  record : (int -> Yojson.Safe.t) -> unit;
+  targets : session:string -> string list;
+}
+
+(* [opens._json_object]: at most 256 KiB, "Invalid JSON body" when it is not
+   JSON, "JSON object expected" when it is not an object *)
+let opens_body_max = 256 * 1024
+
+let read_opens_object (ctx : Route_handler.context) k =
+  match Json_api.read_body ~cap:opens_body_max ctx.body with
+  | Error `Unreadable -> Json_api.unreadable
+  | Ok body when Json_api.over ~cap:opens_body_max body ->
+      Json_api.respond
+        (Json_api.error ~request:ctx.request
+           (Json_api.Entity_too_large { max_size = opens_body_max }))
+  | Ok body -> (
+      match
+        Mesh_jsonl_value.decode
+          {
+            Mesh_jsonl_value.max_bytes = opens_body_max + 1;
+            max_depth = 128;
+            invalid_utf8 = Reject;
+          }
+          body.bytes
+      with
+      | Ok (`Assoc fields) -> k fields
+      | Ok _ ->
+          Json_api.respond (Json_api.text 400 "JSON object expected")
+      | Error _ -> Json_api.respond (Json_api.text 400 "Invalid JSON body"))
+
+(* the session of a token; [None] for the owner ([request.get("mesh_session")]) *)
+let caller_session = function
+  | `Owner _ -> None
+  | `Agent agent ->
+      Some
+        (Session_token.Session_name.to_string
+           (Session_token.live_session (Auth.agent_session agent)))
+
+let protected_then t ctx k =
+  match View_accounts.refresh t.accounts with
+  | Error `Protection_unavailable ->
+      Json_api.respond (Json_api.text 503 View_accounts.unavailable_text)
+  | Ok () -> k ()
+  | exception (Eio.Cancel.Cancelled _ as cancelled) -> raise cancelled
+  | exception _ -> internal ctx.Route_handler.request
+
+let is_true fields key = List.assoc_opt key fields = Some (`Bool true)
+
+(* [api_open]: the description, the session's file scope, the queue entry *)
+let api_open t opens caller (ctx : Route_handler.context) =
+  read_opens_object ctx (fun body ->
+      protected_then t ctx (fun () ->
+          let session = caller_session caller in
+          let field key = List.assoc_opt key body in
+          let outcome =
+            with_policy t (fun p ->
+                View_policy.reload_file_scope p;
+                match
+                  View_policy.guard (fun () ->
+                      View_policy.describe_target p (signer t)
+                        (Option.value ~default:`Null (field "target"))
+                        ~base:(field "base") ~bases:None)
+                with
+                | Error e -> Error e
+                | Ok d -> (
+                    let scoped =
+                      match session with
+                      | Some _
+                        when List.mem d.View_policy.ext
+                               View_policy.session_file_scope_ext ->
+                          View_policy.file_scope_only p d.target
+                      | Some _ | None -> Ok ()
+                    in
+                    match scoped with
+                    | Error e -> Error e
+                    | Ok () ->
+                        let watch = is_true body "watch" in
+                        let mtime =
+                          if watch then
+                            Some
+                              (match
+                                 View_policy.stat_target p
+                                   (View_path.to_string d.target)
+                               with
+                              | Ok (Some m) -> `String m
+                              | Ok None | Error _ -> `Null)
+                          else None
+                        in
+                        Ok (d, watch, mtime)))
+          in
+          match outcome with
+          | Error e -> policy_refusal ctx.request e
+          | Ok (d, watch, mtime) ->
+              let target = View_path.to_string d.View_policy.target in
+              let now = Wall_clock.now () in
+              opens.record (fun seq ->
+                  `Assoc
+                    ([
+                       ("kind", `String "file");
+                       ("target", `String target);
+                       ("ext", `String d.ext);
+                       ( "sandbox",
+                         match d.sandbox with
+                         | Some s -> `String s
+                         | None -> `Null );
+                       ("inert", `Bool d.inert);
+                       ("opens_links", `Bool d.opens_links);
+                       ("opens_sessions", `Bool d.opens_sessions);
+                       ("keeps_scroll", `Bool d.keeps_scroll);
+                       ("seq", `Int seq);
+                       ("at", `Float now);
+                       ( "session",
+                         match session with
+                         | Some s -> `String s
+                         | None -> `Null );
+                       ("reload", `Bool (watch || is_true body "reload"));
+                       ("watch", `Bool watch);
+                     ]
+                    @ match mtime with Some m -> [ ("mtime", m) ] | None -> []));
+              (* a session token must not be a read capability: no signed URL
+                 goes back to it *)
+              json_reply
+                (match session with
+                | Some _ ->
+                    View_json.Object
+                      [
+                        ("kind", View_json.String "file");
+                        ("target", View_json.String target);
+                      ]
+                | None -> View_policy.description_json d)))
+
+(* [_stat_targets] *)
+let stat_targets body =
+  match List.assoc_opt "targets" body with
+  | Some (`List targets) when List.length targets <= 20 ->
+      let texts =
+        List.filter_map (function `String s -> Some s | _ -> None) targets
+      in
+      if List.length texts = List.length targets then Some texts else None
+  | _ -> None
+
+(* [api_stat]: the mtime of each target; a session only learns about the
+   documents it opened itself *)
+let api_stat t opens caller (ctx : Route_handler.context) =
+  read_opens_object ctx (fun body ->
+      match stat_targets body with
+      | None ->
+          Json_api.respond
+            (Json_api.text 400 "targets: list of paths expected")
+      | Some targets ->
+          protected_then t ctx (fun () ->
+              let opened =
+                Option.map (fun session -> opens.targets ~session)
+                  (caller_session caller)
+              in
+              let outcome =
+                with_policy t (fun p ->
+                    List.fold_left
+                      (fun acc target ->
+                        match acc with
+                        | Error _ -> acc
+                        | Ok found -> (
+                            let visible =
+                              match opened with
+                              | None -> true
+                              | Some opened -> List.mem target opened
+                            in
+                            match
+                              if visible then
+                                View_policy.stat_target p target
+                              else Ok None
+                            with
+                            | Error e -> Error e
+                            | Ok m ->
+                                let value =
+                                  match m with
+                                  | Some m -> View_json.String m
+                                  | None -> View_json.Null
+                                in
+                                (* a dict: a repeated target keeps its place
+                                   and its last value *)
+                                if List.mem_assoc target found then
+                                  Ok
+                                    (List.map
+                                       (fun (k, v) ->
+                                         if k = target then (k, value)
+                                         else (k, v))
+                                       found)
+                                else Ok (found @ [ (target, value) ])))
+                      (Ok []) targets)
+              in
+              match outcome with
+              | Error e -> policy_refusal ctx.request e
+              | Ok mtimes ->
+                  json_reply
+                    (View_json.Object
+                       [ ("mtimes", View_json.Object mtimes) ])))
+
+let opens_routes t opens =
+  Route_handler.
+    [
+      Native (Route_registry.post_api_open, api_open t opens);
+      Native (Route_registry.post_api_stat, api_stat t opens);
+    ]
+
 let routes t =
   Route_handler.
     [

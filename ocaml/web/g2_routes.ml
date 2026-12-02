@@ -637,6 +637,211 @@ let frame ~with_demo b owner (ctx : Route_handler.context) =
             ("Cross-Origin-Resource-Policy", "same-origin");
           ] ))
 
+
+(* ---------------------------------------------------------------- the writes *)
+
+(* What a write tells the pages: the hub's registry and open queue. *)
+type hub = {
+  board_updated :
+    name:string -> version:json -> identity:json -> agent:bool -> unit;
+      (** [_publish_board_update] *)
+  demo_open : session:string -> identity:json -> demo_id:string -> unit;
+      (** [record_demo_scene_open(name, created, demo_id)] *)
+}
+
+(* [json_object]: the body whole under aiohttp's [client_max_size], a JSON
+   object or 400 *)
+let json_object (ctx : Route_handler.context) =
+  let cap = 1024 * 1024 in
+  match Json_api.read_body ~cap ctx.body with
+  | Error `Unreadable -> `Unreadable
+  | Ok body when Json_api.over ~cap body ->
+      stop
+        (Json_api.error ~request:ctx.request
+           (Json_api.Entity_too_large { max_size = cap }))
+  | Ok body -> (
+      match Json_api.decode_object ~max_bytes:cap body.bytes with
+      | Ok fields -> `Object fields
+      | Error `Invalid -> stop (Json_api.text 400 "JSON object expected"))
+
+(* [_restore_body]: exactly the two revisions, integers from 0 to 10^9 *)
+let restore_revisions fields =
+  if List.sort compare (List.map fst fields) <> [ "expected_version"; "version" ]
+  then stop (bare 400);
+  let revision key =
+    match List.assoc key fields with
+    | `Int n when n >= 0 && n <= 1_000_000_000 -> n
+    | _ -> stop (bare 400)
+  in
+  let version = revision "version" in
+  (version, revision "expected_version")
+
+(* [api_board_put_for] and [_board_restore_for]: list, the store, list again,
+   the same incarnation, then the pages are told. The identity published is
+   the one the second list shows. *)
+let board_write b h ~request ~name ~provenance ~agent op fields ~on_error =
+  let listed_live = live ~request (rows_of ~request (host_list b ~request)) in
+  let fields =
+    (("name", `String name) :: fields)
+    @ [
+        ("provenance", `String provenance);
+        ("at", `Float (Wall_clock.now ()));
+        ("sessions", sessions_of listed_live);
+      ]
+  in
+  let saved =
+    match board_request b op fields with
+    | Ok saved -> saved
+    | Error e -> stop (on_error e)
+  in
+  let confirmed = live_list b ~request in
+  if
+    not (same (List.assoc_opt name confirmed) (List.assoc_opt name listed_live))
+  then stop (Json_api.text 409 "Session replaced: reload the whiteboard");
+  let identity, version =
+    match (List.assoc_opt name confirmed, saved) with
+    | Some identity, `Assoc fields -> (
+        match List.assoc_opt "version" fields with
+        | Some version -> (identity, version)
+        | None -> stop (internal request))
+    | _ -> stop (internal request)
+  in
+  h.board_updated ~name ~version ~identity ~agent;
+  Json_api.json_response ~cache_control:no_store 200
+    (Pyjson.dumps_default saved)
+
+let put_error = function
+  | Not_live -> bare 404
+  | Conflict -> bare 409
+  | Storage message -> Json_api.text 503 message
+  | Value message -> Json_api.text 400 message
+
+let restore_error = function
+  | Not_live -> bare 404
+  | Conflict -> Json_api.text 409 "Whiteboard version out of date"
+  | Value _ -> Json_api.text 404 "Whiteboard revision unavailable"
+  | Storage message -> Json_api.text 503 message
+
+let put_with b h ~request ~name ~provenance ~agent fields =
+  board_write b h ~request ~name ~provenance ~agent "replace"
+    [ ("document", `Assoc fields) ]
+    ~on_error:put_error
+
+let restore_with_board b h ~request ~name ~provenance ~agent fields =
+  let version, expected = restore_revisions fields in
+  board_write b h ~request ~name ~provenance ~agent "restore"
+    [ ("revision", `Int version); ("expected_revision", `Int expected) ]
+    ~on_error:restore_error
+
+let board_put_self b h agent (ctx : Route_handler.context) =
+  answer (fun () ->
+      match json_object ctx with
+      | `Unreadable -> `Unreadable
+      | `Object fields ->
+          let name, _ = self_identity agent in
+          plain
+            (put_with b h ~request:ctx.request ~name ~provenance:"mcp-session"
+               ~agent:true fields))
+
+let board_restore_self b h agent (ctx : Route_handler.context) =
+  answer (fun () ->
+      match json_object ctx with
+      | `Unreadable -> `Unreadable
+      | `Object fields ->
+          let name, _ = self_identity agent in
+          plain
+            (restore_with_board b h ~request:ctx.request ~name
+               ~provenance:"mcp-session" ~agent:true fields))
+
+let owner_name owner =
+  let name = segment (Auth.view owner) 3 in
+  if not (valid_name name) then stop (bare 400);
+  name
+
+let board_put_named b h owner (ctx : Route_handler.context) =
+  answer (fun () ->
+      let name = owner_name owner in
+      match json_object ctx with
+      | `Unreadable -> `Unreadable
+      | `Object fields ->
+          plain
+            (put_with b h ~request:ctx.request ~name ~provenance:"owner"
+               ~agent:false fields))
+
+let board_restore_named b h owner (ctx : Route_handler.context) =
+  answer (fun () ->
+      let name = owner_name owner in
+      match json_object ctx with
+      | `Unreadable -> `Unreadable
+      | `Object fields ->
+          plain
+            (restore_with_board b h ~request:ctx.request ~name
+               ~provenance:"owner" ~agent:false fields))
+
+(* [api_demo_scene_self_open_named]: the body at most 128 bytes, the
+   incarnation checked before and after the store, then the open queued *)
+let demo_open_named b h agent (ctx : Route_handler.context) =
+  answer (fun () ->
+      let cap = Demo_call.Open_named.limit in
+      match Json_api.read_body ~cap ctx.body with
+      | Error `Unreadable -> `Unreadable
+      | Ok body when Json_api.over ~cap body ->
+          stop
+            (Json_api.error ~request:ctx.request
+               (Json_api.Entity_too_large { max_size = cap }))
+      | Ok body -> (
+          match Demo_call.Open_named.of_body body.bytes with
+          | Error `Too_large ->
+              stop
+                (Json_api.error ~request:ctx.request
+                   (Json_api.Entity_too_large { max_size = cap }))
+          | Error `Invalid -> stop (Json_api.text 400 "Invalid demo ID")
+          | Ok demo_id ->
+              let name, created = self_identity agent in
+              let created = `Float created in
+              let replaced () = Json_api.text 409 "Demo session replaced" in
+              let listed = host_list b ~request:ctx.request in
+              let listed_rows = rows_of ~request:ctx.request listed in
+              if
+                not
+                  (same (Some created)
+                     (List.assoc_opt name
+                        (live ~request:ctx.request listed_rows)))
+              then stop (replaced ());
+              (match
+                 b.blocking (fun () ->
+                     Store.get_demo b.demo
+                       (Demo_call.live_of_rows listed_rows)
+                       (demo_name name) ~demo_id ~version:None)
+               with
+              | Ok _ -> ()
+              | Error (Demo_store.Invalid _ | Demo_store.Demo_not_found) ->
+                  stop (Json_api.text 404 "Demo missing")
+              | Error (Demo_store.Storage _ as e) ->
+                  stop (Json_api.text 503 (Demo_store.error_message e))
+              | Error
+                  ( Demo_store.Not_live | Demo_store.Conflict _
+                  | Demo_store.Capacity ) ->
+                  stop (internal ctx.request));
+              if
+                not
+                  (same (Some created)
+                     (List.assoc_opt name (live_list b ~request:ctx.request)))
+              then stop (replaced ());
+              h.demo_open ~session:name ~identity:created ~demo_id;
+              plain (Json_api.json_response 200 {|{"ok": true}|})))
+
+let write_routes b h =
+  let open Route_registry in
+  Route_handler.
+    [
+      Native (put_api_board_self, board_put_self b h);
+      Native (post_api_board_self_revision_restore, board_restore_self b h);
+      Native (put_api_board_name, board_put_named b h);
+      Native (post_api_board_name_revision_restore, board_restore_named b h);
+      Native (post_api_demo_scene_self_open_named, demo_open_named b h);
+    ]
+
 let routes b =
   let open Route_registry in
   Route_handler.

@@ -22,8 +22,10 @@
 
     Kept forwarded, with the reason:
     - [POST /api/open], [POST /api/stat] ([Owner_or_session_token]): they read
-      and write [opens.OPENS], the queue [server.py]'s session listing
-      ([/api/sessions]) serves to the pages, in [server.py]'s memory;
+      and write [opens.OPENS], the queue the session listing serves to the
+      pages, which lives in the memory of whoever answers [/api/sessions]:
+      {!opens_routes} answers them on the state hub, bound only where the hub
+      runs the listing;
     - [GET /api/dirs], [POST /api/dirs/recent]: [LAUNCH_SETTINGS] is
       [server.py]'s in-memory copy (changed by [/api/config/launch]), and the
       runner settings file is written under [server.py]'s [LAUNCH_WRITE_LOCK] by
@@ -34,10 +36,12 @@
     [POST /api/upload] and [POST /api/external-open] are answered by
     {!Files_routes}.
 
-    {b State.} The session-opened documents ([session-opened-documents.json])
-    stay [server.py]'s: [/api/open] records them. The front reads the table
-    again before each description it signs ({!View_policy.reload_file_scope})
-    and never writes it. The protected account folders: see {!View_accounts}.
+    {b State.} The session-opened documents ([session-opened-documents.json]):
+    [/api/open] on a session token records them, and {!opens_routes} does when
+    it is bound (the front is then the only runtime writer: [server.py] writes
+    the table only when it starts). The front reads the table again before each
+    description it signs ({!View_policy.reload_file_scope}) and writes it only
+    through that route. The protected account folders: see {!View_accounts}.
 
     Every call into the view policy runs on a system thread, one at a time (the
     policy's state is shared), as [asyncio.to_thread] keeps the lookups off the
@@ -79,3 +83,21 @@ val with_policy : t -> (View_policy.t -> 'a) -> 'a
 
 val routes : t -> Route_handler.native list
 (** The native routes of the group, in registry order. *)
+
+(** {1 The open queue} *)
+
+type opens = {
+  record : (int -> Yojson.Safe.t) -> unit;
+      (** [OPENS.append(_record(...))]: [_prune()], the entry built from its
+          sequence number, the bound of the queue. *)
+  targets : session:string -> string list;
+      (** The targets of the documents [session] opened, unpruned. *)
+}
+
+val opens_routes : t -> opens -> Route_handler.native list
+(** [POST /api/open] and [POST /api/stat] ([Owner_or_session_token]), on the
+    open queue of the state hub. Not in {!routes}: bound only where the hub is
+    the one owner of the queue the pages read. A session token's [/api/open]
+    answers [kind] and [target] only and records the document's file scope
+    ({!View_policy.file_scope_only}); this process is then the only writer of
+    [session-opened-documents.json] while it runs. *)

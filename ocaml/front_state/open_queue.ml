@@ -105,6 +105,19 @@ let record_document t ~now build =
   let seq = next t in
   t.entries <- trim (t.entries @ [ Document { seq; json = build seq } ])
 
+let document_targets t ~session =
+  (* [{e["target"] for e in OPENS if e["session"] == session}]; a transient command has no
+     target: Python raises KeyError there (a 500 while one is queued for the session), here it
+     adds none *)
+  List.filter_map
+    (function
+      | Document { json = `Assoc fields; _ } -> (
+          match (List.assoc_opt "session" fields, List.assoc_opt "target" fields) with
+          | Some (`String s), Some (`String target) when s = session -> Some target
+          | _ -> None)
+      | Document _ | Transient _ -> None)
+    t.entries
+
 let discard t ~now family ~session ~identity =
   let in_family = function
     | Board_open | Board_refresh -> family = Board

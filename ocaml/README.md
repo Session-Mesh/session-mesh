@@ -327,9 +327,11 @@ on `demo-scenes.json` and `demo-catalogs.json`. Both take the locks `server.py`'
 `demo_scene.py` take, so either process can write them while the other runs. Store calls run on a
 system thread, as `server.py` runs them with `asyncio.to_thread`.
 
-Stay forwarded: the board writes (`PUT` and `revision/restore`, owner and session) and the
-`open`/`refresh` requests of boards and demo scenes, which publish to `server.py`'s signal
-registry and open queue; and the History routes, whose index, cache and database `server.py`
+Bound only when the state hub runs the listing (`Open_routes.writes`; see "Front owners"): the board
+writes (`PUT` and `revision/restore`, owner and session), `POST /api/demo-scene/@self/open-named`,
+`POST /api/open` and `POST /api/stat`, which publish to the signal registry and open queue the hub owns
+and the listing serves. Stay forwarded otherwise (`server.py` owns them while it answers
+`/api/sessions`), and the History routes, whose index, cache and database `server.py`
 keeps for its session listing too.
 
 `web/g6_routes.ml` answers `GET /api/docs` (`recent_docs`).
@@ -372,8 +374,8 @@ document is served from the descriptor `open_checked` returned, never reopened b
 (`Static_files.descriptor_response`). Before a document is described or served, the account
 aliases' login folders are refreshed as `server.py` refreshes them (`web/view_accounts.ml`, with
 the same `mesh-platform accounts list` and the same checks). The front only reads
-`accounts-protected.json` and `session-opened-documents.json`, which `server.py` keeps writing:
-`/api/open` (which records the session-opened documents) and `/api/stat` stay in `server.py`, and
+`accounts-protected.json`, which `server.py` keeps writing. `session-opened-documents.json` is written by
+`/api/open`: by `server.py` while it answers it, by the front when the hub runs the listing (`G3_routes.opens_routes`);
 the front reads the table again before each description it signs. Every other G3 route but
 `/api/upload` and `/api/external-open` (see [Library: front_config](#library-front_config-configuration-owner-and-the-fronts-file-routes))
 stays forwarded (`g3_routes.mli` gives the reason for each). `tests/web-front-g3-differential.test.ts`
@@ -789,8 +791,14 @@ Three more owners of `server.py`'s in-process state, for the step where the fron
   compares what both deliver to a local push service, in a private network namespace.
 - `Open_queue`: `opens.OPENS` and its incarnation tables, on the hub's owner (`Front_state.Open_record`,
   `Open_discard`, `Open_snapshot`). `Open_routes` answers the board open and refresh and the demo open agent routes.
-  `POST /api/open`, `POST /api/stat` and `POST /api/demo-scene/@self/open-named` need the viewer policy and the demo
-  catalogue in the front.
+  `Open_routes.writes` adds the routes that queue to it or publish on the hub's signal registry: the board writes
+  (`G2_routes.write_routes`, which also holds `POST /api/demo-scene/@self/open-named`) and `POST /api/open`,
+  `POST /api/stat` (`G3_routes.opens_routes`). `Front_state.Board_updated` publishes the signal and queues an
+  agent's refresh as one request, `Open_document` and `Open_targets` are `api_open` and the read of `_mtimes`.
+  `Front_listing_wiring` serves the queue in the listing's `opens`. `mesh-web` binds them with the listing only
+  (`native_listing`): one owner of the queue and the registry, the one the pages read. While `server.py` still
+  answers the kill and restore routes, its `_purge_board_open` empties its own queue, not the hub's; the listing's
+  live filter drops a command of a session that is gone.
 
 `mesh-web` binds none of these routes: while `server.py` runs, its dispatcher claims the wakes in the same mailbox,
 its notifier writes `push.json`, its listing reads its own queue, and a Pi stream must be held by the process whose

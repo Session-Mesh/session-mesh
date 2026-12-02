@@ -17,15 +17,17 @@
       revisions, the catalog of named demos, a selected demo, their writes and
       restores, and the two frame pages ([/demo-scene/...]).
 
-    Forwarded, and why:
+    Bound only on the state hub ({!write_routes}, {!Open_routes.writes}), which owns
+    the signal registry and the open queue the listing on that hub serves to the
+    pages; forwarded to [server.py] otherwise (its memory is where its
+    [/api/sessions] reads them, and answered here the write would succeed and no
+    page would hear of it):
     - [PUT /api/board/@self], [PUT /api/board/{name}] and the two board
       [revision/restore] routes: after the write they publish a [board.updated]
-      reference on [server.py]'s signal registry and queue a refresh in its open
-      queue ([_publish_board_update]); both live in [server.py]'s memory, where
-      [/api/sessions] reads them. Answered here, the write would succeed and no
-      page would hear of it.
-    - [POST /api/board/@self/open], [/refresh], [/api/demo-scene/@self/open] and
-      [/open-named]: they only queue an entry in that same open queue.
+      reference and, for an agent, queue a refresh ([_publish_board_update]);
+    - [POST /api/demo-scene/@self/open-named]: it queues an entry in that queue.
+    [POST /api/board/@self/open], [/refresh] and [/api/demo-scene/@self/open]
+    are {!Open_routes.routes}.
 
     {b One owner per state.} The board store is the [mesh-history --board-store]
     protocol run in this process ({!Board_protocol.handle_file}, the code the
@@ -62,6 +64,24 @@ type backends = {
 
 val routes : backends -> Route_handler.native list
 (** The native routes, in registry order. *)
+
+(** What a whiteboard write or a named demo open tells the pages. *)
+type hub = {
+  board_updated :
+    name:string -> version:json -> identity:json -> agent:bool -> unit;
+      (** [_publish_board_update]: the content-free [board.updated] reference
+          on the signal registry and, for an agent's write ([agent]), a
+          refresh in the open queue. [identity]: the [created] of the second
+          session list. *)
+  demo_open : session:string -> identity:json -> demo_id:string -> unit;
+      (** [record_demo_scene_open(name, created, demo_id)] *)
+}
+
+val write_routes : backends -> hub -> Route_handler.native list
+(** [PUT /api/board/@self], [PUT /api/board/{name}], the two board
+    [revision/restore] routes and [POST /api/demo-scene/@self/open-named]:
+    the writes whose effect on the pages goes through [hub]. Bound only where
+    the hub is the one owner of the signal registry and the open queue. *)
 
 val real_backends :
   net:[> [ `Generic | `Unix ] Eio.Net.ty ] Eio.Resource.t ->

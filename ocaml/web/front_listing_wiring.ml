@@ -81,7 +81,26 @@ let start ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_di
             (getenv "MESH_AGY_QUIET_SECONDS");
         blocking =
           { Listing_producer.run = (fun f -> Eio_unix.run_in_systhread f) };
-        providers = Listing_producer.empty_providers ~native_profile_mode;
+        providers =
+          {
+            (Listing_producer.empty_providers ~native_profile_mode) with
+            (* the open queue the hub owns: the commands and documents the
+               agent routes and /api/open queue *)
+            opens =
+              (fun live ->
+                let number = function
+                  | `Int n -> float_of_int n
+                  | `Float f -> f
+                  | _ -> nan
+                in
+                `List
+                  (Front_state.call hub
+                     (Front_state.Open_snapshot
+                        (Option.map
+                           (List.map (fun (name, created) ->
+                                (name, number created)))
+                           live))));
+          };
       }
   in
   Front_state.start ~sw ~producer hub;

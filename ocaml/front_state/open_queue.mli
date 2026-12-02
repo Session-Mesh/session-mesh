@@ -46,6 +46,10 @@ val record : t -> now:float -> session:string -> identity:float -> command -> bo
 val record_document : t -> now:float -> (int -> Yojson.Safe.t) -> unit
 (** [api_open]'s append: the entry built from its sequence number. *)
 
+val document_targets : t -> session:string -> string list
+(** The targets of the documents opened under [session], in queue order, without pruning
+    ([_mtimes]). *)
+
 type family = Board  (** board-open and board-refresh *) | Demo
 
 val discard : t -> now:float -> family -> session:string -> identity:float option -> unit
