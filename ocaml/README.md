@@ -731,7 +731,7 @@ other routes of the group stay forwarded:
 | `POST /api/restore` | Waits for the launch: `new_session` (`G7b_session.ENV`, as `POST /api/new`) and the resume line. Also not instantiated yet: the identity registry (`Mesh_identity.read`/`update` with `respawn`'s migration), the mail transfer (`Mesh_agent_mail`), the board transfer. |
 | `POST /api/new` | Not attempted (size). Libraries to instantiate: `Launch_settings` (roots, presets, stored options, recent folders), the Claude wake launch line (`Mesh_claude_wake.launch_command`), the account environment and profile context (`G5_aliases`, with a runner of `mesh-platform accounts`), the identity registry and the launch claim (`Mesh_identity`, `Respawn_snapshot.claim_change`). Not found under `ocaml/`: `_pi_runtime`, `_opencode_command`, `_gemini_command`, `_copilot_command`, `_prepare_vibe`, `_mesh_reach_env`. |
 | `POST /api/restore/rebind` | Not attempted (size): `G5_aliases.profile_launch_context` with the `mesh-platform accounts` runner, the identity-registry read, the transcript search. |
-| `/api/session-actions/*` (8) | See "Session-action routes on the front": two bound, six waiting for the listing, the launch and relaunch effects or the accounts cache. |
+| `/api/session-actions/*` (8) | See "Session-action routes on the front": two bound, six waiting for the listing, the launch and relaunch effects or the accounts cache. The eight move together, in the same change that removes `server.py`'s opening of the store (`make_app`): the store has one owner, and with both opening it the second to start exits 1. |
 
 Tests: `dune runtest front_lifecycle` (the file effects), the differential test above. Python removed at: final
 cutover.
@@ -746,7 +746,12 @@ in the other, but never while the other has it open: both take the same non-bloc
 `session-requests.sqlite3.lock` before touching the database and hold it until they close the store or exit (a crash
 leaves no stale lock), and a second opener (mesh-web or `server.py`) exits with `refusing to start: another process
 owns the session-request store` before the barrier could cancel the owner's execution
-(`tests/session-request-store-owner.test.ts`). Its operations are checked call by call against the state machine `Session_requests` of
+(`tests/session-request-store-owner.test.ts`). On NFS, Linux emulates `flock` with `fcntl` byte-range locks, so the
+two sides still exclude each other there. `server.py` opens the store at every start (`make_app`), so production
+mesh-web cannot bind any session-action route while `server.py` runs behind it on the same configuration directory:
+whichever starts second exits 1 and its service restarts in a loop. The eight routes of the table below therefore
+move together, in the change that removes `server.py`'s opening of the store; there is no switch to share it. Its
+operations are checked call by call against the state machine `Session_requests` of
 `server_state/` (`dune runtest front_lifecycle`), itself checked against the Python. It uses the `sqlite3` binding
 (now a runtime dependency; `caqti-driver-sqlite3` already brings it) for the store's user function
 `mesh_retain_terminal`.
@@ -762,7 +767,8 @@ each closed. `web/lifecycle/session_action_routes.ml` writes the HTTP side.
 The test server `front_lifecycle_web.exe` binds the two routes whose every branch runs on a real effect, and
 `tests/web-front-session-actions-differential.test.ts` compares it with `server.py` (the front opens the database
 `server.py` wrote). On `Unwired`, approved requests are not scheduled at start. The other routes are written and
-stay forwarded:
+stay forwarded. Production mesh-web binds none of the eight until all of them move, together with the removal of
+`server.py`'s opening of the store (the single owner above):
 
 | Route | Native | Why it stays forwarded |
 |---|---|---|

@@ -9,6 +9,7 @@ one short lease before it can decide. Persisting the execution boundary makes
 an interrupted result explicit instead of silently replaying an action.
 """
 
+import errno
 import fcntl
 import json
 import os
@@ -87,9 +88,14 @@ def _owner_lock(path):
     try:
         fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     except OSError as exc:
-        raise ValueError(f"Request storage lock is not a regular file: {lock_path} ({exc.strerror})") from None
+        if exc.errno == errno.ELOOP:    # O_NOFOLLOW met a symbolic link
+            raise ValueError(f"Request storage lock is not a regular file: {lock_path}") from None
+        raise ValueError(f"Request storage lock cannot be opened: {lock_path}: {exc.strerror}") from None
     try:
-        opened, named = os.fstat(fd), os.lstat(lock_path)
+        try:
+            opened, named = os.fstat(fd), os.lstat(lock_path)
+        except OSError as exc:
+            raise ValueError(f"Request storage lock cannot be checked: {lock_path}: {exc.strerror}") from None
         if not (stat.S_ISREG(opened.st_mode) and (opened.st_dev, opened.st_ino) == (named.st_dev, named.st_ino)
                 and opened.st_nlink == 1):
             raise ValueError(f"Request storage lock is not a regular file: {lock_path}")
@@ -99,6 +105,8 @@ def _owner_lock(path):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise StoreOwned(f"another process owns the session-request store (lock {lock_path} is held)") from None
+        except OSError as exc:      # ENOLCK and the like: one line, never a traceback
+            raise ValueError(f"Request storage lock cannot be taken: {lock_path}: {exc.strerror}") from None
     except BaseException:
         os.close(fd)
         raise

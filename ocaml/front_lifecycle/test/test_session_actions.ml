@@ -489,6 +489,9 @@ let lock_custody () =
   Unix.symlink (Filename.concat dir "other") lock;
   refused "a link to a private file" ("Request storage lock is not a regular file: " ^ lock) path;
   Unix.unlink lock;
+  Unix.link (Filename.concat dir "other") lock;
+  refused "a hard link" ("Request storage lock is not a regular file: " ^ lock) path;
+  Unix.unlink lock;
   Out_channel.with_open_gen [ Open_creat; Open_wronly ] 0o600 lock ignore;
   Unix.chmod lock 0o644;
   refused "a shared lock" ("Request storage lock is not private: " ^ lock) path;
