@@ -1118,17 +1118,18 @@ installs the pins above and the package's dependencies and test dependencies, bu
 `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp` and `work-write` into that switch.
 `bash scripts/bootstrap.sh --install-only` installs the same dependencies but runs no test.
 
-Some OCaml tests drive `mesh-ptyhost` through the Python test harness `tests/ptyhost_proc.py`: the
-interpreter named by `PYTHON`, otherwise `python3`, must provide `pytest` (the `.venv/` that
-`scripts/test-local.sh` creates does). The bootstrap says so before installing anything when it
-does not. Without `pytest`, `dune test` fails those cases on Linux and skips them with a
-printed reason elsewhere.
+The OCaml wire interop and lifecycle tests start `mesh-ptyhost` through the Dune target
+`mesh_wire/test/ptyhost_harness.exe`. The harness uses the executable named by
+`MESH_PTYHOST_CMD` or finds `mesh-ptyhost` on `PATH`. It runs the host in a private runtime
+directory and cleans up when the test client closes its end of the lifetime pipe.
+
+The default bootstrap checks that the interpreter named by `PYTHON` (or `python3` by default)
+provides `pytest` before installing anything. `scripts/test-local.sh` creates a `.venv/` for this.
 
 On macOS the suite runs except for these parts, each skipped with a printed reason or not built:
 the live checks of the Linux backend against the running kernel (the macOS backend has its own),
-the `mesh-platform` CLI cases that need `/dev/full` or Linux executables, the cases that use
-the Python test harness when the Python interpreter has no `pytest` (on Linux a missing `pytest` fails them),
-and the two host checks that read another process's working directory and environment through
+the `mesh-platform` CLI cases that need `/dev/full` or Linux executables, and the two host checks
+that read another process's working directory and environment through
 `/proc`. Host tests put their scratch directories under `/tmp` when the temporary directory is too
 long for a socket path (the default macOS one is).
 
