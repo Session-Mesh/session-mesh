@@ -43,9 +43,14 @@ type deps = {
   log : string -> unit;
 }
 
+val launch_context_json : G5_aliases.Launch_context.t -> json
+(** The context dict [_profile_launch_context] returns. *)
+
 type t
 
 val create : deps -> t
+
+val deps : t -> deps
 
 val new_session : t -> ?extra:G7b_session.extra -> G7b_launch.start -> string G7b_error.r
 (** [new_session(...)]: what [POST /api/restore] and the History resume call. *)

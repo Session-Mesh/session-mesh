@@ -95,4 +95,10 @@ let start ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_di
     @ Portfolio_diff_route.routes hub portfolio
         ~mgr:(Eio.Stdenv.process_mgr env) ~clock ~install_dir
   in
-  (hub, routes, Listing_producer.describe_with_hooks listing, files)
+  (* sessions(organisation_lock=...): a round of the producer the hub runs (its _RECORDED), on a fresh read
+     of the host; the round takes the organisation lock itself *)
+  let sessions () =
+    let module P = (val producer) in
+    P.round (Listing_host.read host)
+  in
+  (hub, routes, Listing_producer.describe_with_hooks listing, files, sessions)

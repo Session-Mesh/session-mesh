@@ -23,6 +23,7 @@
     of the group stay forwarded (ocaml/README.md, "Lifecycle routes on the front"): each needs
     an effect that has no native implementation yet. *)
 
+type json = Yojson.Safe.t
 type t
 
 val create :
@@ -51,6 +52,15 @@ val organize : t -> body:string -> G7b_body.reply G7b_error.r
     a folder rename, [respawn.rename_folder] with the rollback of the
     organisation when the snapshot cannot be written. [body] is the request
     body as read, at most {!G7b_body.body_max} + 1 bytes. *)
+
+val live_of : json -> Organize_core.live G7b_error.r
+(** [{s["name"]: s["created"] for s in sessions}] of a host list: a [Crash] for a
+    row of another shape. *)
+
+val organize_apply : t -> json -> json -> json G7b_error.r
+(** [organize.apply(op, live)] (with its conversation-name record of a rename),
+    in a system thread, no lock taken: a [ValueError] is a 400, a failed write
+    an [Os_error]. *)
 
 type owner_browser = Mesh_server_auth.Auth.browser_owner Mesh_server_auth.Auth.request
 (** The proof of an [Auth.Owner_browser] route. *)
