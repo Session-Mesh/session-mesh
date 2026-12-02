@@ -388,6 +388,50 @@ function responses(data: Buffer, heads: boolean[]): Parsed[] {
 
 const keepAlive = (request: Buffer): Buffer => Buffer.from(request.toString('latin1').replace('Connection: close\r\n', ''), 'latin1');
 
+async function checkCodeviewSizeCases(front: Scratch, token: string, docs: string): Promise<void> {
+  const request = async (v: Vector): Promise<Parsed> =>
+    parseResponse((await exchange(front.port, requestOf(v, token), {quiet: 3000})).data);
+  const mint = async (name: string, contents: Buffer): Promise<string> => {
+    const target = path.join(docs, name);
+    write(target, contents);
+    const response = await request({name, method: 'POST', path: '/api/view', auth: 'bearer',
+      contentType: 'application/json', body: JSON.stringify({target})});
+    assert.equal(response.status, 200, `mint ${name}`);
+    return JSON.parse(response.body.toString('utf8')).url;
+  };
+  const fetchView = async (url: string, type: RegExp): Promise<Buffer> => {
+    const response = await request({name: url, method: 'GET', path: url, auth: 'none'});
+    assert.equal(response.status, 200);
+    assert.match(response.headers.find(([name]) => name === 'content-type')?.[1] ?? '', type);
+    return response.body;
+  };
+
+  const cutoff = 4 * 1024 * 1024;
+  const plain = /^text\/plain(?:;|$)/;
+  const log = Buffer.concat([Buffer.alloc(cutoff + 10, 'x'), Buffer.from('TAIL_MARKER')]);
+  const logUrl = await mint('big.log', log);
+  for (const suffix of ['', '?raw=1']) {
+    const streamed = await fetchView(logUrl + suffix, plain);
+    assert.equal(streamed.length, log.length, `complete log ${suffix}`);
+    assert.ok(streamed.equals(log), `unchanged log bytes ${suffix}`);
+  }
+
+  const markdown = Buffer.concat([Buffer.from('# x\n'), Buffer.alloc(cutoff + 10, 'y')]);
+  const markdownUrl = await mint('big.md', markdown);
+  assert.ok((await fetchView(markdownUrl, plain)).equals(markdown), 'large Markdown is streamed as plain text');
+
+  const invalid = Buffer.alloc(100_000, 0xff);
+  const invalidUrl = await mint('bad.py', invalid);
+  const rendered = await fetchView(invalidUrl, /^text\/html(?:;|$)/);
+  assert.ok(rendered.length < 400_000, `invalid UTF-8 produces a bounded editor page (${rendered.length} bytes)`);
+  const source = /<script type="application\/json" id="src"[^>]*>([^<]*)<\/script>/.exec(rendered.toString('utf8'))?.[1];
+  assert.ok(source, 'the editor source is present');
+  const decoded = JSON.parse(source);
+  assert.equal(typeof decoded, 'string');
+  assert.equal(decoded.length, invalid.length);
+  assert.match(decoded, /^\ufffd+$/u, 'the editor keeps one replacement character per invalid byte');
+}
+
 async function compare(direct: Scratch, front: Scratch, token: string, vs: Vector[], failures: string[]): Promise<void> {
   for (const v of vs) {
     const expected = await observe(direct, token, v);
@@ -431,6 +475,7 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
     const failures: string[] = [];
     const all = vectors(docs, token);
     await compare(direct, front, token, all, failures);
+    await checkCodeviewSizeCases(front, token, docs);
 
     // several requests on one connection: in turn and pipelined, whatever framing each response has
     const byName = (name: string): Vector => all.find(v => v.name === name)!;
