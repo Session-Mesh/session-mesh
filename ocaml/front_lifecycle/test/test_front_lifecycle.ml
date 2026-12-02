@@ -91,6 +91,44 @@ let conversation () =
   | Error _ -> ()
   | Ok _ -> Alcotest.fail "a refused request is the helper's RuntimeError"
 
+let respawn_snapshot () =
+  let dir = scratch () in
+  let cleanup () =
+    Array.iter (fun name -> Unix.unlink (Filename.concat dir name)) (Sys.readdir dir);
+    Unix.rmdir dir
+  in
+  Fun.protect ~finally:cleanup @@ fun () ->
+  let conf = Lifecycle_stores.conf_dir dir in
+  let file = "sessions-snapshot.json" in
+  let snapshot = Filename.concat dir file in
+  let record ~now session_id =
+    let agent = `Assoc [ ("type", `String "claude"); ("session_id", `String session_id) ] in
+    let row = `Assoc [ ("name", `String "a"); ("created", `Float 1.0); ("cwd", `String dir); ("agent", agent) ] in
+    let answer = Respawn_snapshot.Answered { mesh = [ row ]; seen = None; host = `String "100:5" } in
+    let _, saved = Lifecycle_stores.Respawn.record conf answer ~now in
+    Alcotest.(check bool) "snapshot durable" true saved
+  in
+  let check_private ~session_id =
+    Alcotest.(check int) "mode 0600" 0o600 (Unix.stat snapshot).st_perm;
+    Alcotest.(check (list string)) "no temporary file left" [ file ] (Array.to_list (Sys.readdir dir));
+    let open Yojson.Safe.Util in
+    match Yojson.Safe.from_string (read snapshot) |> member "live" |> to_list with
+    | [ entry ] ->
+        Alcotest.(check string) "saved conversation" session_id (entry |> member "agent" |> member "session_id" |> to_string)
+    | _ -> Alcotest.fail "expected one live session"
+  in
+  record ~now:10. "0abcdefgh";
+  check_private ~session_id:"0abcdefgh";
+  (* Give an unnecessary write a different timestamp without a sleep. *)
+  Unix.utimes snapshot 86400. 86400.;
+  let before = Unix.stat snapshot in
+  record ~now:11. "0abcdefgh";
+  let after = Unix.stat snapshot in
+  Alcotest.(check int) "unchanged inode" before.st_ino after.st_ino;
+  Alcotest.(check (float 0.)) "unchanged mtime" before.st_mtime after.st_mtime;
+  record ~now:12. "1abcdefgh";
+  check_private ~session_id:"1abcdefgh"
+
 let () =
   Alcotest.run "front_lifecycle"
     [
@@ -100,5 +138,9 @@ let () =
           Alcotest.test_case "atomic_write" `Quick atomic_write;
           Alcotest.test_case "with_flock" `Quick with_flock;
         ] );
-      ("stores", [ Alcotest.test_case "conversation names" `Quick conversation ]);
+      ( "stores",
+        [
+          Alcotest.test_case "conversation names" `Quick conversation;
+          Alcotest.test_case "private stable respawn snapshot" `Quick respawn_snapshot;
+        ] );
     ]
