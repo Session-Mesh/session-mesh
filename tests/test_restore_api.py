@@ -656,6 +656,46 @@ async def test_rebind_offers_owner_projection_excludes_ineligible_and_sensitive_
     assert (await response.json())['offers'] == []
 
 
+async def test_rebind_offers_and_binds_the_conversation_the_registry_holds(
+        client, auth_cookie, fake_host, tmp_path, monkeypatch):
+    known, contested, unknown = (mesh_item(n, tmp_path, float(i + 1), claude()) for i, n in
+                                 enumerate(('reg-known', 'reg-contested', 'reg-unknown')))
+    for item in (known, contested, unknown):
+        item['agent']['session_id'] = None     # a saved Claude session: the id is in the registry, not the snapshot
+        item['account'] = 'old'
+    lose(tmp_path, known, contested, unknown)
+    answers = {'reg-known': ('active', SID2), 'reg-contested': ('contested', None), 'reg-unknown': ('none', None)}
+    monkeypatch.setattr(respawn, 'resolve_identity', lambda _registry, name, *_rest: answers[name])
+    response = await client.get('/api/restore/rebind', headers=auth_cookie)
+    entry = respawn.lost_entry('reg-known')
+    expected = {'name': 'reg-known', 'created': entry['created'], 'agent_kind': 'claude', 'resume_id': SID2,
+                'cwd': entry['cwd']}
+    assert await response.json() == {'offers': [{'expected': expected, 'previous_account': 'old'}]}
+    root = tmp_path / 'profile'
+    transcript = root / 'projects' / 'project' / (SID2 + '.jsonl')
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text('transcript')
+    revision = 'a' * 64
+
+    async def context(_account, _kind, selected=None):
+        return {'context_revision': revision, 'label': 'Work', 'roots': {'config': str(root)}}
+
+    monkeypatch.setattr(server, '_profile_launch_context', context)
+    request = {'action': 'preview', 'expected': expected, 'account': 'work'}
+    preview = await (await client.post('/api/restore/rebind', json=request, headers=auth_cookie)).json()
+    confirm = {**request, 'action': 'confirm', 'context_revision': revision, 'offer_digest': preview['offer_digest']}
+    assert (await client.post('/api/restore/rebind', json=confirm, headers=auth_cookie)).status == 200
+    bound = respawn.lost_entry('reg-known')
+    assert bound['account'] == 'work' and bound['account_context_revision'] == revision
+    assert bound['agent']['session_id'] is None     # stored as it was
+    for name in ('reg-contested', 'reg-unknown'):
+        other = respawn.lost_entry(name)
+        refused = await client.post('/api/restore/rebind', json={**request, 'expected': {
+            **expected, 'name': name, 'created': other['created'], 'cwd': other['cwd']}}, headers=auth_cookie)
+        assert refused.status == 409
+    assert fake_host.new_requests == []
+
+
 async def test_rebind_rejects_registry_conversation_change(client, auth_cookie, fake_host, tmp_path, monkeypatch):
     item = mesh_item('legacy-identity', tmp_path, 1.0, claude())
     item['account'] = 'old'

@@ -323,10 +323,16 @@ respawn.usable = lambda e: not e["cwd"].startswith("/gone")
 real_write = respawn.fsutil.atomic_write
 def failing(*a, **k):
     raise OSError("refused")
+respawn.time.time = lambda: 5000.0     # the registry migration reads the clock
 out = []
 for case in INPUT:
     respawn.FILE.parent.mkdir(parents=True, exist_ok=True)
     respawn.FILE.write_text(json.dumps(case["initial"]))
+    if respawn.identity_file().exists():
+        respawn.identity_file().unlink()
+    if case.get("registry") is not None:
+        respawn.identity_file().write_text(json.dumps(case["registry"]))
+        os.chmod(respawn.identity_file(), 0o600)
     results = []
     for op in case["ops"]:
         respawn.fsutil.atomic_write = failing if op.get("fail") else real_write
@@ -353,7 +359,7 @@ for case in INPUT:
         except OSError:
             res = "oserror"
         respawn.fsutil.atomic_write = real_write
-        results.append({"result": res, "file": respawn.FILE.read_text()})
+        results.append({"result": res, "file": respawn.FILE.read_text(), "legacy": respawn.legacy_rebind_offers()})
     out.append(results)
 print(json.dumps(out))
 `;
@@ -413,6 +419,23 @@ describe('respawn restore', () => {
         if (op.op === 'bind') op.nonce = nonces[op.name];
       }
     }
+    // Saved Claude offers carry no conversation in the snapshot: the registry holds it (listed with the registry's id, and
+    // only that id can be bound), a contested one and one without registry entry are not listed.
+    const U = '11111111-2222-3333-4444-555555555555';
+    const registryEntry = (name: string, created: number, id: string | null, generation: number) => ({
+      session: {name, created, nonce: null}, agent: 'claude', id, source: 'observed', evidence: 'migrated:hooks',
+      agent_started: null, observed_at: 5000, generation, state: id ? 'active' : 'contested', holds_open: false});
+    const bare = (name: string, created: number, sid: string | null) =>
+      lostEntry(name, created, {account: 'work', agent: {type: 'claude', session_id: sid, argv: []}});
+    const claude = (name: string, created: number, id: string | null) => ({op: 'rebind', fail: false, account: 'work',
+      revision: HEX64, expected: {name, created, agent_kind: 'claude', resume_id: id, cwd: '/tmp/' + name}});
+    cases.push({
+      initial: {version: 1, host: null, live: [],
+        lost: [bare('a', 1, null), bare('b', 2, null), bare('c', 3, null), bare('d', 4, SIDS[1])]},
+      registry: {version: 1, generation: 3, entries: [registryEntry('a', 1, U, 1), registryEntry('b', 2, null, 2),
+        registryEntry('d', 4, U, 3)]},
+      ops: [claude('c', 3, SIDS[0]), claude('b', 2, U), claude('a', 1, null), claude('a', 1, SIDS[0]), claude('d', 4, SIDS[1]),
+        claude('d', 4, U), claude('a', 1, U)]});
     check('respawn-restore.json', {input: cases, output: python(RESTORE_PROBE, cases)});
   });
 });

@@ -36,6 +36,8 @@ module type ENV = sig
 
   val lost_entry : json -> json G7b_error.r
   val offer_mismatch : json -> json -> json G7b_error.r
+  (** [respawn.offer_mismatch], applied to the {e resolved} entry. *)
+
   val restore_identity : json -> (json * json) G7b_error.r
   (** [(resolved entry, reason)]. *)
 

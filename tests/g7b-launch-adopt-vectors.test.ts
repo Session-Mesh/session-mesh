@@ -391,6 +391,13 @@ function rebindCases(): Case[] {
   add('rebind/restoring', preview, {...clone(ok), lost_entry: [{ok: entry({restoring: {nonce: 'n'}})}]});
   add('rebind/contested', preview, {...clone(ok), restore_identity: [{ok: [entry(), 'contested']}]});
   add('rebind/other-conversation', preview, {...clone(ok), restore_identity: [{ok: [entry({agent: {session_id: 'x'}}), null]}]});
+  // A saved Claude offer: no conversation in the snapshot, the registry resolves one (the offer names the resolved id).
+  const stored = entry({agent: {type: 'claude', session_id: null}});
+  const resolved = entry();
+  add('rebind/registry-identity', preview, {...clone(ok), lost_entry: [{ok: stored}], restore_identity: [{ok: [resolved, null]}]});
+  add('rebind/registry-identity-confirm', {...confirm, offer_digest: crypto.createHash('sha256').update(pyDumps(stored)).digest('hex')},
+    {...clone(ok), lost_entry: [{ok: stored}], restore_identity: [{ok: [resolved, null]}, {ok: [resolved, null]}]});
+  add('rebind/registry-unknown', preview, {...clone(ok), lost_entry: [{ok: stored}], restore_identity: [{ok: [stored, 'unknown']}]});
   add('rebind/no-context', preview, {...clone(ok), profile_launch_context: [{ok: null}]});
   add('rebind/context-no-roots', preview, {...clone(ok), profile_launch_context: [{ok: {label: 'x'}}]});
   add('rebind/not-found', preview, {...clone(ok), conversation_found_in_root: [{ok: false}]});

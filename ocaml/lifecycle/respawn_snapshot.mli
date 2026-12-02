@@ -200,10 +200,14 @@ val offer_mismatch : entry -> expected -> string list
 (** The keys that differ, in [name, created, agent_kind, resume_id, cwd]
     order. *)
 
-val legacy_rebind_offers : usable:usable -> state -> json list
+val legacy_rebind_offers : usable:usable -> Mesh_identity.registry -> state -> json list
+(** The offers a legacy bind can name: the expected conversation is the
+    resolved one ({!resolved_identity}); an entry whose conversation is
+    contested or unknown is not offered. *)
 
 val rebind_offer :
   usable:usable ->
+  Mesh_identity.registry ->
   state ->
   expected ->
   original:entry ->
@@ -461,6 +465,7 @@ module Make (S : STORE) : sig
   val rebind_offer :
     S.t ->
     usable:usable ->
+    Mesh_identity.registry ->
     expected ->
     original:entry ->
     Account.t ->
