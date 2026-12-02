@@ -799,6 +799,12 @@ with no `server.py` behind; `tests/web-front-wake-differential.test.ts`, `tests/
 and `tests/front-open-queue-vectors.test.ts` compare them with `server.py` and `opens.py`. Python removed at: final
 cutover.
 
+`Front_main.run` takes every optional native group (`native_listing`, `native_config`, `native_history`, `native_wake`,
+`native_push` with `push_listing`, `native_events`, and `extra_native` for the lifecycle and session-action routes);
+`mesh-web` passes none. The groups compose: on the listing hub the wake owner's trigger is the hub's `wake_trigger`, and
+each route is bound by exactly one group (`POST /api/event` by the listing routes when `native_listing` is set, by
+`State_routes.event_routes` otherwise).
+
 ## mesh-history
 
 One process, one request per input line, one response per line; the protocol is documented in
