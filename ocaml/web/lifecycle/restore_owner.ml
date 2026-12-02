@@ -232,6 +232,12 @@ end) : G7b_restore.ENV with type context = json = struct
     Launch_effects.validate_default_restore ~environ ~known_agent:(Some known_agent)
       ~revision:(match revision with `String r -> r | _ -> "")
 
+  (* _default_root_listable, for the restore ENV's default-account shell restart (#444 adds it to
+     G7b_restore.ENV; unused until then) *)
+  let default_root_listable ~known_agent =
+    in_thread (fun () -> Restore_launch.default_root_listable ~environ ~kind:known_agent)
+  [@@warning "-32"]
+
   let verified_restore_context entry =
     Restore_launch.verified_restore_context ~native:(native_profile_mode ()) ~environ ~home:(home ()) ~profile entry
 
