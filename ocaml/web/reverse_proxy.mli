@@ -93,6 +93,25 @@ val max_request_body : int
     dictation service without a bound of its own; every other route reads less.
 *)
 
+type private_body =
+  | Bytes of string
+  | Pieces_from of Ws_http.Body.t
+
+val private_json :
+  net:_ Eio.Net.t ->
+  clock:_ Eio.Time.clock ->
+  socket:string ->
+  meth:[ `Get | `Post ] ->
+  path:string ->
+  headers:(string * string) list ->
+  body:private_body ->
+  max:int ->
+  (int * string, [ `Unavailable ]) result
+(** A bounded private HTTP exchange. The caller supplies only the worker's
+    own headers. An early response is read independently of the upload;
+    socket-write failures cannot discard a valid response already on the
+    connection. The source's caller is responsible for unread client bytes. *)
+
 val body_mode : Http.Request.t -> Ws_http.body_mode
 (** For {!Ws_http.run}: [Streamed { max = max_request_body }] for every request
     but those whose target is under [/ws/] or [/static] (the front's own
