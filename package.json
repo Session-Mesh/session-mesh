@@ -39,6 +39,7 @@
     "build:workspace-spec": "node tools/build-workspace-spec.mjs",
     "check:workspace-spec": "tsc --project tsconfig.workspace-spec.json && node tools/build-workspace-spec.mjs --check && node tools/test-workspace-spec.mjs",
     "check:ptyhost-lifecycle": "node tools/check-ptyhost-lifecycle-itf.mjs",
+    "check:lifecycle-model": "node tools/check-lifecycle-replay-itf.mjs",
     "lint:js": "eslint eslint.config.mjs static/app.js static/board-src.mjs static/board-fonts.mjs static/sw.js static/mesh-frame-history.js tools",
     "check:bridge-quality": "node tools/test-bridge-quality.mjs",
     "check:demo-runtime": "node demo-runtime/test-boundary-v0.mjs && node demo-runtime/test-boundary-v2.mjs && node demo-runtime/test-admission-record-v1.mjs && node demo-runtime/test-packet-v3.mjs",

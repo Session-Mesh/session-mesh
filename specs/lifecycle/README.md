@@ -12,9 +12,15 @@ checking with Apalache (`quint verify`).
 | `lifecycle_test.qnt` | Scenario tests: one run per flow, plus the deliberate defect |
 | `traces/defect-early-release.itf.json` | The counterexample Apalache found for the deliberate defect (ITF) |
 | `traces/python-holder-restart-resume.itf.json` | The counterexample Apalache found for the Python reference semantics of the registry holder (ITF) |
+| `traces/replay-scenario.itf.json` | The request-level scenario the servers replay (ITF, generated with a fixed seed) |
 
-Nothing in the build or in CI runs these files. They need Quint 0.32.0 and, for `quint verify`,
-a Java runtime (Quint downloads Apalache on first use).
+`npm run check:lifecycle-model` (`tools/check-lifecycle-replay-itf.mjs`, run by
+`scripts/test-local.sh`) checks the parts of this directory that are cheap enough for every
+change: the typecheck, the scenario tests, the replayed scenario, a bounded simulation of the
+request-level steps and one deliberate defect (see [Request-level replay](#request-level-replay)).
+It uses the lockfile-pinned Quint 0.32.0, its local TypeScript backend and an empty, throwaway
+`QUINT_HOME`, as `check:ptyhost-lifecycle` does. The other checks below need `quint verify`, which
+needs a Java runtime (Quint downloads Apalache on first use); nothing in CI runs them.
 
 ## Reading the model
 
@@ -79,6 +85,11 @@ Each invariant is a `val` of `lifecycle.qnt`. `safety` is their conjunction.
 | I4 `noDataLoss` | Every session, offer and process names an account that holds the transcript, and the source transcript stays while a switch is in flight (`transcriptsPresent`). A conversation a mesh session ran is always held by a live session, a process, an offer, the operation in flight or a notice to the owner, unless the owner let it go (`noOrphan`); in particular, an offer is dropped only once a session runs its conversation. |
 | I5 `atMostOnce` | A request begins execution at most once, and only after its approval. |
 | I6 `noStaleDelivery` | A wake addressed to one incarnation of a session never reaches a process of another. |
+| I7 `noDoubleClaim` | The identity registry binds a conversation to at most one live session. |
+| I8 `carriedSafety` | A board and a wake stay with the incarnation they were written for, or go to a session restored from it (`restoredFrom`): never to another session, nor to a later incarnation of the same name that does not descend from it (`boardsFollow`, `mailFollows`). |
+| I9 `killExact` | A kill ends at most the incarnation its `created` names: a kill of an old incarnation never ends the new one. |
+| I10 `noReappear` | An incarnation killed through the mesh, or an offer discarded, is never offered again. |
+| I11 `restoredOnce` | No two live sessions are restored from one offered incarnation. |
 
 I2 is the property behind the requirement "the fence is never released before the stop of the
 source is confirmed". The switch releases the fence on its own in exactly three cases:
@@ -120,7 +131,11 @@ named. The OCaml functions are those of the G7b ports:
 | `recoverFence` | `api_session_action_recover_fence`, `_recover_session_action_fence` | `G7b_action_routes.Make.recover_fence` (`Evidence.t` `unchecked`/`matched`, `Released`) |
 | `pageCreate`, `pageComplete` | `api_restore`, `restore_one`, `_create_restored`, `_complete_restored`, `hold_offer` | `G7b_restore.Make.restore` |
 | `exactBegin`, `exactCreate`, `exactRetry`, `exactComplete` | `restore_exact`, `_start_exact`, `_create_exact`, `_withdraw_intent`, `_complete_exact`, `_finish_exact`; `respawn.begin_restoring`, `bind_restoring`, `clear_restoring`, `drop_lost` | `G7b_restore.Make.restore_exact` (`Intent`); `Respawn_snapshot.Make.begin_restoring`, `bind_restoring`, `withdraw_restoring` |
-| `discard` | `api_restore_discard` | `G7b_restore.Make.discard` |
+| `discard` | `api_restore_discard`, `board.remove` | `G7b_restore.Make.discard` |
+| `kill` (with the `created` it names) | `api_kill` (`kill_if`, `forget_live`, `board.remove`) | `G7b_session.Make_routes.kill` |
+| `writeBoard` | `PUT /api/board/{name}` | the board store |
+| `organize` | `api_organize` (a label) under the organisation lock | `Front_lifecycle.organize_apply` |
+| `carried` (in `pageComplete`, `exactComplete`) | `board.transfer`, `agentmail.transfer_incarnation`, `restore_organisation` | `G7b_restore` (`board_transfer`, `transfer_mail`, `organize_apply`) |
 | `enqueueMail`, `deliverMail` | agent-mail wakes typed by the PTY host on `(name, created)` | not in G7b |
 | `webRestart` | `start_session_actions` (only `approved` requests are scheduled again) | `G7b_session_actions` |
 
@@ -165,6 +180,10 @@ Results on one laptop core with Quint 0.32.0 and its bundled Apalache:
 | `quint verify`, `noDoubleRun`, `stepRestartResume` from `initPythonHolder` | 7 steps | violation at 4 steps (the kept trace) | 49 s |
 | `quint verify`, `noDoubleRun`, `stepRestartResume` from `init` | 7 steps | no violation | 25.5 min |
 | `quint run`, `stepRestartResume` | 10 000 runs of 7 steps, seed 1 | `noDoubleRun` violated from `initPythonHolder`; `safety` holds from `init` | 5 s; 8 s |
+| `quint run`, `safety` with I7 to I11, full model | 500 runs of 30 steps, seed 1, TypeScript backend | no violation | 11 s |
+| `quint run`, `safety`, `stepReplay` from `initReplay` | 2 000 runs of 20 steps, seed 1, TypeScript backend | no violation | 17 s |
+| `quint run`, `killExact`, `stepKillByName`; `mailFollows`, `stepMailByName` | seed 1 | violation | under 1 s; 65 s |
+| `quint run`, `wKillRefused`, `wBoardCarried`, `wMailCarried`, `wDiscard` | 2 000 runs of 30 steps, seed 7 | reached | under 1 s each |
 
 The rows above the `stepRestartResume` ones were measured before the registry binding was added.
 With `holderSurvivesRestart` true the binding always equals the incarnation, so those runs explore
@@ -286,7 +305,10 @@ refused in that window.
   Nothing in the model deletes a transcript, so the transcript part of I4 checks which account each
   session, offer and process names, not deletion.
 - **The snapshot is always current.** Every session that ran a conversation becomes an offer
-  when its PTY host dies. One offer per name.
+  when its PTY host dies. One offer per name. A kill is one step (`kill_if` then `forget_live`),
+  and the offers are made from the PTY host's state, not from the listing rounds that write the
+  snapshot: a listing that reads the host before a kill and writes the snapshot after its
+  `forget_live`, followed by a host restart, is not modelled (see `noReappear`).
 - **Processes.** A PTY-host crash and `kill_if` end every process of the session. An agent left
   by an uncertain stop is modelled only for `stop_agent_if`. The scope is a PTY host that serves
   `agent_relaunch_v1`. The `replace_session` docstring notes that with an older host an agent
@@ -301,8 +323,70 @@ refused in that window.
   - Pi and OpenCode specifics, the OpenCode checkpoint, `abandon_opencode_checkpoint`
   - settings requests, `create` requests, the claim lease expiry
   - the legacy switch marker file; legacy switches through a standby session
-  - board and organisation state (only the drop of the offer is checked)
+  - folders, ranks and the order of the organisation (a label per incarnation only); the board
+    signals and opens purged after a restore
   - rebind of offers, the idle watcher of adopt, the 25 s listing memo
+
+## Request-level replay
+
+The replay drives the real servers, `server.py` and the OCaml front, one HTTP request at a time.
+It cannot stop a request between two steps of the model, nor make the host lose a reply. The
+replayed trace therefore comes from request-level actions, each the composition of the pure
+functions of the actions above along the path the servers take when every write and every reply
+succeeds:
+
+| Action | Request or event | Composition |
+| --- | --- | --- |
+| `rNew` | `POST /api/new` (a Claude session) | `newSession` |
+| `rKill` | `POST /api/kill/{name}` with the live `created` or an earlier one | `kill` |
+| `rRestartHost` | the PTY host killed and started again, then a listing | `hostCrash`, `hostRestart` |
+| `rMail`, `rBoard` | an agent-mail message, a board, written to the session's identity | `enqueueMail`, `writeBoard` |
+| `rOrganize` | `POST /api/organize` (rename) | `organize` |
+| `rPage` | `POST /api/restore {names}` | `pageCreate`, `pageComplete` |
+| `rExact` | `POST /api/restore {names, expected}`, with the offer's `created` or another | `exactBegin`, `exactCreate`, `exactComplete` |
+| `rDiscard` | `POST /api/restore/discard` | `discard` |
+| `rRestoreTwice` | two page restores of one offer at once | `rPage` twice (the restore lock serialises them) |
+| `rRestoreKill` | a page restore and a kill naming the offered incarnation at once | `rPage`, then `kill` (`kill_if` never matches the restored session) |
+| `rRestoreOrganize` | a page restore and a label on another session at once | `rPage`, then `organize` (the restore holds the organisation lock) |
+
+A request a check refuses leaves the state as it is. Each action records in `view` what the
+replay observes: the live sessions and the offers by name, with their conversation, label and
+intent; where each board and each wake sits relative to its name (`live`, `offer` or `other`,
+never an incarnation number); and the outcome class of each request (`restored`, `not_found`,
+`conversation_running`, `expected_mismatch`, `kill_refused`, ...). `initReplay` starts with no
+session.
+
+`stepReplay` is every request-level action; `stepScenario` is one fixed path through it, 21
+requests long:
+
+1. a session `n1` with a label, a board and a wake; a host restart; a session `n2`;
+2. a restore of `n1` racing a label on `n2`: the board, the wake and the label follow `n1`;
+3. a kill naming `n1`'s old incarnation (refused); a host restart;
+4. a guarded restore of `n2` with a stale `created` (refused), then with the right one;
+5. a page restore of `n1`, refused because its conversation was just restored; a discard;
+6. a new `n1`; a kill of `n2`; a host restart, after which `n2` is not offered;
+7. two restores of `n1` at once (one restores, one finds nothing); a new `n2`; a host restart;
+8. a restore of `n2` racing a kill of its old incarnation; a guarded restore of `n1`, refused.
+
+The scope is what the replay drives: one account, agent sessions only (the model offers no plain
+shell), a page restore under the offer's own name (the model has no `-2` names, and a page
+restore whose conversation another live session holds, which the servers restart as a plain
+shell, is disabled), and no History resume, adopt, switch or web-server crash. The recent
+conversations never expire in the model; the servers forget them after 120 s, so the scenario
+must run within that time.
+
+The check regenerates the scenario with the fixed seed, compares it with
+`traces/replay-scenario.itf.json` (whose `#meta` records the model's SHA-256), runs 300 random
+runs of 20 request-level steps against `safety`, and requires `stepKillByName`, a kill by name
+alone, to break `killExact`. `node tools/check-lifecycle-replay-itf.mjs --write` regenerates the
+trace after a change of the model. The other deliberate defect, `stepMailByName` (a page restore
+that carries every wake of the name), breaks `mailFollows`, but random simulation needs about a
+minute to find it:
+
+```sh
+quint run lifecycle.qnt --step stepMailByName --invariant mailFollows --max-steps 30 \
+  --max-samples 20000 --seed 1
+```
 
 ## Invariants held by a single guard
 
@@ -330,7 +414,5 @@ the code by hand, and nothing yet checks that the code refines it. A pass says n
 runs longer than the bounds, two operations in flight at once, or the parts listed above as
 abstracted.
 
-The next step is to replay traces of this model against the OCaml libraries with
-ocaml-quint-connect, an OCaml library that replays Quint ITF traces against an implementation
-(`quint run --mbt --out-itf`, then one handler per action). That would turn this mapping into a
-checked one. It is not a dependency of this repository.
+The request-level scenario is the part of the model the servers replay (see
+[Request-level replay](#request-level-replay)); the rest of the mapping is still checked by hand.

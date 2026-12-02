@@ -174,6 +174,6 @@ module lifecycle_test {
     init
       .then(enqueueMail("n1"))
       .then(ownerRelaunch("n1", "restart", "A")).then(stopAgent("ok")).then(startTarget("ok"))
-      .then(deliverMail({ name: "n1", inc: 1 }))
+      .then(deliverMail({ name: "n1", inc: 1, origin: 1 }))
       .expect(safety and s.events.contains("stale-mail-refused"))
 }
