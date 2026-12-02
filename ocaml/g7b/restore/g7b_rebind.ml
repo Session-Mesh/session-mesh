@@ -45,8 +45,7 @@ module Make (E : ENV) = struct
     Ok (G7b_body.json ~no_store:true (`Assoc [ ("offers", offers) ]))
 
   (* [reason == "contested" or resolved["agent"]["session_id"] != expected["resume_id"]] *)
-  let identity_moved entry expected =
-    let* resolved, reason = E.restore_identity entry in
+  let moved_by resolved reason expected =
     guard (fun () ->
         Ok
           (G7b_py.eq reason (`String "contested")
@@ -54,6 +53,10 @@ module Make (E : ENV) = struct
                (G7b_py.eq
                   (G7b_py.item (G7b_py.item resolved "agent") "session_id")
                   (G7b_py.item expected "resume_id"))))
+
+  let identity_moved entry expected =
+    let* resolved, reason = E.restore_identity entry in
+    moved_by resolved reason expected
 
   let rebind (_ : E.owner) ~body =
     let* body = G7b_body.json_object body in
@@ -89,20 +92,22 @@ module Make (E : ENV) = struct
               let* unexpected =
                 if entry = `Null then Ok true
                 else
-                  let* mismatch = E.offer_mismatch entry expected in
-                  if G7b_py.truthy mismatch then Ok true
-                  else
+                  let* refused =
                     guard (fun () ->
                         Ok
                           ((not (G7b_py.truthy (G7b_py.get_or_null entry "account")))
                           || G7b_py.truthy (G7b_py.get_or_null entry "account_context_revision")
                           || G7b_py.truthy (G7b_py.get_or_null entry "restoring")))
+                  in
+                  if refused then Ok true
+                  else
+                    (* The offer is compared as a restore resolves it (registry first), not as stored. *)
+                    let* resolved, reason = E.restore_identity entry in
+                    let* mismatch = E.offer_mismatch resolved expected in
+                    if G7b_py.truthy mismatch then Ok true else moved_by resolved reason expected
               in
               if unexpected then Error not_expected
               else
-                let* moved = identity_moved entry expected in
-                if moved then Error not_expected
-                else
                   let digest = offer_digest entry in
                   if confirm && not (G7b_py.eq (`String digest) (G7b_py.item body "offer_digest")) then
                     Error not_expected

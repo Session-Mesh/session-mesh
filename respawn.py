@@ -515,23 +515,33 @@ def offer_mismatch(entry, expected):
 
 
 def legacy_rebind_offers():
-    """Owner-only projection; excludes commands, arguments and credentials."""
+    """Owner-only projection; excludes commands, arguments and credentials. The offered conversation is the
+    resolved one (identity registry first, then the snapshot's): a saved Claude offer carries none in the snapshot."""
     with _lock:
         entries = _load()["lost"]
-    return [{"expected": {"name": e["name"], "created": e["created"],
-                          "agent_kind": e["agent"]["type"], "resume_id": e["agent"]["session_id"],
-                          "cwd": e["cwd"]}, "previous_account": e["account"]}
-            for e in entries if usable(e) and e.get("account") and not e.get("account_context_revision")
-            and not e.get("restoring") and e.get("agent")
-            and e["agent"]["type"] in ("claude", "codex") and e["agent"].get("session_id")]
+    registry = identities()
+    offers = []
+    for e in entries:
+        if not (usable(e) and e.get("account") and not e.get("account_context_revision")
+                and not e.get("restoring") and e.get("agent") and e["agent"]["type"] in ("claude", "codex")):
+            continue
+        resolved, reason = resolved_identity(e, registry)
+        sid = resolved["agent"]["session_id"]
+        if reason is None and sid:
+            offers.append({"expected": {"name": e["name"], "created": e["created"],
+                                        "agent_kind": e["agent"]["type"], "resume_id": sid, "cwd": e["cwd"]},
+                           "previous_account": e["account"]})
+    return offers
 
 
 def rebind_offer(expected, original, account, revision):
-    """Bind exactly the unchanged legacy offer; never create or resume a session."""
+    """Bind exactly the unchanged legacy offer; never create or resume a session. The offer is compared as a
+    restore resolves it (identities() takes the lock itself when no registry file exists: read it first)."""
+    registry = identities()
     with _lock:
         old = _load()
         entry = next((e for e in old["lost"] if e["name"] == expected["name"] and usable(e)), None)
-        if (entry != original or entry is None or offer_mismatch(entry, expected)
+        if (entry != original or entry is None or offer_mismatch(resolved_identity(entry, registry)[0], expected)
                 or not entry.get("account") or entry.get("account_context_revision")
                 or entry.get("restoring")):
             raise LookupError("offer changed")

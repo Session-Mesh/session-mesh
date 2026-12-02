@@ -97,6 +97,12 @@ let registry_read text =
       let registry, writable, dropped = R.Registry_update.decode t in
       R.Registry_update.Read { registry; writable; dropped }
 
+(* identities (): the registry on disk, or what the migration would start from. *)
+let registry_of file snapshot ~now =
+  match registry_read file with
+  | R.Registry_update.Missing -> R.migrated_identities snapshot ~now
+  | R.Registry_update.Read { registry; _ } -> registry
+
 (* Every write of the in-memory files below fails while this is set (Python's atomic_write raising). *)
 let failing = ref false
 
@@ -172,7 +178,7 @@ let test_record () =
             (opt (fun l -> `List l) (R.mail_offers (source_of !file) ~now));
           same ~what:(what "by_rank") (member "by_rank" exp)
             (`List (List.map (fun n -> `String n) (R.by_rank s [ "a"; "b"; "c"; "z" ])));
-          same ~what:(what "legacy") (member "legacy" exp) (`List (R.legacy_rebind_offers ~usable s));
+          same ~what:(what "legacy") (member "legacy" exp) (`List (R.legacy_rebind_offers ~usable (registry_of !registry_file s ~now) s));
           same ~what:(what "lost_entry") (member "lost_entry" exp) (opt R.entry_to_json (R.lost_entry ~usable s "a")))
         (List.combine (list (member "steps" case)) (list expected)))
     (List.combine (list (member "input" v)) (list (member "output" v)))
@@ -184,6 +190,8 @@ let test_restore () =
   List.iteri
     (fun ci (case, expected) ->
       let file = ref (Some (Yojson.Safe.to_string (member "initial" case))) in
+      let registry_file = ref (match member "registry" case with `Null -> None | r -> Some (Yojson.Safe.to_string r)) in
+      let now = 5000.0 in
       let initial = R.load (Mem_snapshot.read file) in
       let intents = Hashtbl.create 4 in
       let find name created =
@@ -243,7 +251,7 @@ let test_restore () =
                 | Some original -> (
                     let account = Option.get (R.Account.of_string (string (member "account" op))) in
                     let revision = Option.get (R.Revision.of_string (string (member "revision" op))) in
-                    match Snap.rebind_offer file ~usable x ~original account revision with
+                    match Snap.rebind_offer file ~usable (registry_of !registry_file (Snap.current file) ~now) x ~original account revision with
                     | Ok () -> "ok"
                     | Error `Offer_changed -> "lookup"
                     | Error (`Write_failed _) -> "oserror"))
@@ -251,7 +259,11 @@ let test_restore () =
           in
           failing := false;
           Alcotest.(check string) what (string (member "result" exp)) res;
-          same_file ~what (member "file" exp) !file)
+          same_file ~what (member "file" exp) !file;
+          same ~what:(what ^ " legacy") (member "legacy" exp)
+            (`List
+              (let s = Snap.current file in
+               R.legacy_rebind_offers ~usable (registry_of !registry_file s ~now) s)))
         (List.combine (list (member "ops" case)) (list expected)))
     (List.combine (list (member "input" v)) (list (member "output" v)))
 
