@@ -4,6 +4,7 @@
   "accountSwitch.openCodePending": "Change account from {account} after OpenCode processes its pending message.",
   "accountSwitch.destination": "Destination account",
   "accountSwitch.from": "Session {session} currently uses {account}.",
+  "accountSwitch.to": "Switch to: {account}",
   "accountSwitch.warning": "The conversation transcript will be copied to {to} and sent to its provider. In-memory drafts, pending approvals and work in progress are not guaranteed to carry over.",
   "accountSwitch.confirm": "Change account",
   "accountSwitch.submitting": "Starting the account change…",

@@ -2588,6 +2588,8 @@ class Pane {
       ? t("accountSwitch.openCodePending", { account: badge.textContent })
       : t("accountSwitch.open", { account: badge.textContent });
     badge.setAttribute("aria-label", switchLabel);
+    badge.setAttribute("aria-haspopup", "menu");
+    if (!badge.hasAttribute("aria-expanded")) badge.setAttribute("aria-expanded", "false");
     if (waitingForOpenCode) badge.title = switchLabel;
     // Only a session launched as a messaging agent has a mailbox; a plain shell does not.
     $('[data-act="compose"]', this.el).hidden = !mesh || !localMeshEffectsAllowed() || !MeshPaneActions.hasMailbox(s);
@@ -5677,6 +5679,7 @@ const accountSwitchPicker = MeshPaneActions.createAccountSwitchPicker($("#dlg-ac
   label: s => label(s),
   t, serverText,
   notice: text => flash(text, 6000),
+  anchor: () => accountSwitchPane?.el?.querySelector?.(".p-account") ?? null,
   profiles: async () => {
     const response = await requestLocal("/api/accounts/profiles", { cache: "no-store" });
     const body = await response.json();
@@ -5701,6 +5704,12 @@ const accountSwitchPicker = MeshPaneActions.createAccountSwitchPicker($("#dlg-ac
     if (body?.request?.action !== "switch_account") throw new Error();
     return body.request;
   },
+});
+document.addEventListener("keydown", event => {
+  const badge = event.target?.closest?.("#panes .pane .p-account");
+  if (!badge || event.key !== "ArrowDown" || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  badge.click();
 });
 document.addEventListener("click", event => {
   const badge = event.target?.closest?.("#panes .pane .p-account");

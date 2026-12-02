@@ -4,6 +4,7 @@
   "accountSwitch.openCodePending": "Le changement depuis {account} sera possible après le traitement du message en attente dans OpenCode.",
   "accountSwitch.destination": "Compte de destination",
   "accountSwitch.from": "La session {session} utilise actuellement {account}.",
+  "accountSwitch.to": "Nouveau compte : {account}",
   "accountSwitch.warning": "La transcription sera copiée vers {to} et envoyée à son fournisseur. La conservation des brouillons en mémoire, des approbations en attente et des tâches en cours n’est pas garantie.",
   "accountSwitch.confirm": "Changer de compte",
   "accountSwitch.submitting": "Changement de compte en cours de lancement…",
