@@ -19,6 +19,7 @@
   yojson
   unix
   eio
+  eio.mock
   eio_main
   eio.unix
   digestif)

@@ -90,4 +90,87 @@ let iso =
         check 1_764_460_800. "2025-11-30T00:00:00+00:00");
   ]
 
-let () = Alcotest.run "issues" [ ("scenarios", scenarios); ("iso", iso) ]
+let live_reader () =
+  let root = tmp_root () in
+  Fun.protect ~finally:(fun () -> remove_tree root) @@ fun () ->
+  apply_fs root
+    [
+      `Assoc
+        [ ("path", `String "bin/gh"); ("kind", `String "file");
+          ("text", `String "#!/bin/sh\nexit 1\n"); ("mode", `String "755") ];
+    ];
+  let bin = Filename.concat root "bin" in
+  let scenario = Scenario.make root in
+  let source =
+    `Assoc
+      [ ("id", `String "forge"); ("kind", `String "github");
+        ("url", `String "https://github.com/example/project/issues") ]
+  in
+  let case = `Assoc [ ("by_kind", `Assoc [ ("source", `Assoc [ ("kind", `String "source"); ("source", source) ]) ]) ] in
+  let request =
+    Scenario.request_of scenario
+      (`Assoc [ ("query", `Assoc [ ("source_id", `String "forge"); ("page", `Int 1) ]) ])
+  in
+  let query =
+    match Project_issues.query_of_json request with
+    | Ok q -> q
+    | Error _ -> Alcotest.fail "valid issue query"
+  in
+  let host body =
+    let target = member "settings" body in
+    Ok (Scenario.host_reply case scenario ~request ~target ~step:`Null ~defaults:[])
+  in
+  Eio_mock.Backend.run_full @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let entered = Eio.Stream.create 2 in
+  let release, release_others = Eio.Promise.create () in
+  let started = ref 0 and drained = ref [] in
+  let cli =
+    {
+      Cli_runner.run =
+        (fun ~allow_list ~executable _ ->
+          Alcotest.(check bool) "issues permit an array reply" true allow_list;
+          Alcotest.(check (option string)) "declared provider CLI" (Some (Filename.concat bin "gh")) executable;
+          incr started;
+          let call = !started in
+          Fun.protect ~finally:(fun () -> drained := call :: !drained) @@ fun () ->
+          Eio.Stream.add entered call;
+          Eio.Promise.await release;
+          Ok (`List []));
+    }
+  in
+  let reader =
+    Project_issues.create ~host ~cli ~clock:(env#clock) ~now:(fun () -> 1_700_000_000.)
+      ~getenv:(function "PATH" -> Some bin | _ -> None) ()
+  in
+  let read ?disconnected () = Project_issues.request reader query ~disconnected in
+  let check field label expected outcome =
+    Alcotest.check json_testable label expected (member field (Project_issues.reply query outcome))
+  in
+  let disconnect_first = ref false in
+  let first = Eio.Fiber.fork_promise ~sw (read ~disconnected:(fun () -> !disconnect_first)) in
+  let second = Eio.Fiber.fork_promise ~sw (fun () -> read ()) in
+  Alcotest.(check (list int)) "two provider operations started" [ 1; 2 ]
+    (List.init 2 (fun _ -> Eio.Stream.take entered));
+  let busy = read () in
+  check "code" "third reader refused" (`String "issue-reader-busy") busy;
+  Alcotest.(check bool) "busy reply contains no data" false (Scenario.has "issues" (Project_issues.reply query busy));
+  Alcotest.(check int) "no third provider operation" 2 !started;
+  disconnect_first := true;
+  let cancelled = Eio.Promise.await_exn first in
+  check "status" "disconnected client gets cancelled" (`String "cancelled") cancelled;
+  check "code" "cancellation reason" (`String "issue-reader-disconnected") cancelled;
+  Alcotest.(check (list int)) "cancelled provider drained before reply" [ 1 ] !drained;
+  let replacement = Eio.Fiber.fork_promise ~sw (fun () -> read ()) in
+  Alcotest.(check int) "cancelled read releases its slot" 3 (Eio.Stream.take entered);
+  check "code" "the other slot was still held" (`String "issue-reader-busy") (read ());
+  Eio.Promise.resolve release_others ();
+  List.iter
+    (fun pending -> check "status" "remaining provider replied" (`String "ok") (Eio.Promise.await_exn pending))
+    [ second; replacement ];
+  Alcotest.(check (list int)) "all provider operations settled" [ 1; 2; 3 ] (List.sort Int.compare !drained)
+
+let () =
+  Alcotest.run "issues"
+    [ ("scenarios", scenarios); ("iso", iso);
+      ("reader", [ Alcotest.test_case "bounded requests and disconnect drainage" `Quick live_reader ]) ]
