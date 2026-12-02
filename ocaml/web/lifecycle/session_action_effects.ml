@@ -1,0 +1,535 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+open G7b_error
+
+type json = Yojson.Safe.t
+
+type t = {
+  run : env:(string * string) list -> executable:string -> args:string list -> stdin:string option -> timeout:float ->
+        Helper_process.outcome;
+  deps : Launch_owner.deps;
+  view : View_accounts.t;
+  describe : prune:bool -> json list -> json list;
+  platform : string option;
+  conf_dir : string;
+  settings_slots : Eio.Semaphore.t;
+}
+
+let create ~mgr ~clock ~deps ~view ~describe ~platform ~conf_dir =
+  {
+    run =
+      (fun ~env ~executable ~args ~stdin ~timeout ->
+        Helper_process.run ~mgr ~clock ~env ~executable ~args ~stdin ~timeout Helper_process.Whole);
+    deps;
+    view;
+    describe;
+    platform;
+    conf_dir;
+    settings_slots = Eio.Semaphore.make 4;
+  }
+
+let sys_platform =
+  match View_policy.platform with View_policy.Linux -> "linux" | View_policy.Darwin -> "darwin" | View_policy.Other -> "unknown"
+
+let log_line line =
+  print_endline line;
+  flush stdout
+
+let str = function `String s -> s | other -> G7b_py.to_str other
+let field k j = G7b_py.get_or_null j k
+let crash m = raise (G7b_py.Crash m)
+
+(* the JSON of a decoded answer: one value, as json.loads *)
+let decode text =
+  Mesh_jsonl_value.decode
+    { Mesh_jsonl_value.max_bytes = String.length text + 1; max_depth = 128; invalid_utf8 = Reject }
+    (String.trim text)
+
+let child_env t = Mesh_work_api.child_env ~getenv:t.deps.Launch_owner.getenv
+
+(* [_accounts_program]: a dict, or AccountsUnavailable with its code and candidates *)
+let run_accounts_program t ?program ?(timeout = 10.) ?env ?request args : (json, G7b_switch.accounts_failure) result G7b_error.r =
+  let unavailable ?code ?candidates message = Ok (Error { G7b_switch.message; code; candidates }) in
+  let program = match program with Some (`String p) when p <> "" -> Some p | Some _ | None -> t.platform in
+  match program with
+  | None -> unavailable ~code:"helper-unavailable" "mesh-platform not found"
+  | Some executable -> (
+      let env =
+        match env with
+        | Some (`Assoc l) when l <> [] -> List.map (fun (k, v) -> (k, str v)) l
+        | Some _ | None -> child_env t
+      in
+      let stdin = Option.map Py_json.dumps request in
+      match t.run ~env ~executable ~args:("accounts" :: args) ~stdin ~timeout with
+      | Helper_process.No_answer -> unavailable ~code:"helper-unavailable" "TimeoutError()"
+      | Helper_process.Exited { code; output } -> (
+          match decode output with
+          | Error _ -> unavailable "ValueError('invalid JSON answer')"
+          | Ok (`Assoc _ as answer) when code = 0 -> Ok (Ok answer)
+          | Ok (`Assoc _ as answer) ->
+              let candidates = match field "candidates" answer with `List l -> Some l | _ -> None in
+              let code = match field "code" answer with `String c -> Some c | _ -> None in
+              unavailable ?code ?candidates (str (field "error" answer))
+          | Ok other -> unavailable (str other)))
+
+(* [_session_settings_program]: four at once, a fifth is refused; mesh-platform session-settings MODE *)
+let run_settings_program t ~mode ~agent ~argv settings =
+  let busy = Error (http Service_unavailable ~text:"Session settings helper busy") in
+  let unavailable = Error (http Service_unavailable ~text:"Session settings helper unavailable") in
+  if Eio.Semaphore.get_value t.settings_slots = 0 then busy
+  else (
+    Eio.Semaphore.acquire t.settings_slots;
+    Fun.protect ~finally:(fun () -> Eio.Semaphore.release t.settings_slots) @@ fun () ->
+    guard @@ fun () ->
+    let kind =
+      match Launch_agent.Resumable.of_string agent with Some k -> k | None -> crash ("KeyError: " ^ agent)
+    in
+    let argv = List.map str (G7b_py.list_items argv) in
+    let options, tail = Launch_grammar.settings_option_groups kind ~saved:(mode = "inspect") argv in
+    if mode = "apply" && tail <> [] then Error (conflict "Unread launch arguments prevent a settings change")
+    else
+      match t.platform with
+      | None -> unavailable
+      | Some executable -> (
+          let request =
+            `Assoc
+              ([
+                 ("agent", `String agent);
+                 ("options", `List (List.map (fun g -> `List (List.map (fun s -> `String s) g)) options));
+                 ("tail", `List (List.map (fun s -> `String s) tail));
+               ]
+              @ settings)
+          in
+          match
+            t.run ~env:(child_env t) ~executable ~args:[ "session-settings"; mode ]
+              ~stdin:(Some (Py_json.dumps request)) ~timeout:3.
+          with
+          | Helper_process.Exited { code = 0; output } -> (
+              match decode output with Ok (`Assoc _ as answer) -> Ok answer | Ok _ | Error _ -> unavailable)
+          | Helper_process.Exited _ | Helper_process.No_answer -> unavailable))
+
+let relaunches_bound_in_place raw =
+  match if G7b_py.is_dict raw then field "pty_capabilities" raw else `Null with
+  | `List caps -> List.mem (`String "agent_relaunch_v1") caps && List.mem (`String "agent_relaunch_bound_v1") caps
+  | _ -> false
+
+let unavailable_identity = conflict "The agent process identity is unavailable; nothing was stopped"
+
+(* [_foreground_process_identity] then [_settings_process_binding] *)
+let process_binding (module H : G7b_host.HOST) ~source agent =
+  let pid = field "pid" agent in
+  match pid with
+  | `Int p when p > 0 && field "foreground" agent = `Bool true -> (
+      let* reply = H.host (`Assoc [ ("op", `String "processes"); ("pids", `List [ pid ]) ]) in
+      guard @@ fun () ->
+      let rows = field "processes" reply in
+      let row = match rows with `List [ r ] -> r | _ -> `Null in
+      let ok =
+        G7b_py.is_dict reply
+        && field "version" reply = `Int 1
+        && field "complete" reply = `Bool true
+        && field "errors" reply = `List []
+        && G7b_py.is_dict row
+        && field "pid" row = `Int p
+        && (match (field "sid" row, field "pid" source) with `Int s, `Int sp -> s = sp | _ -> false)
+      in
+      if not ok then Error unavailable_identity
+      else
+        match field "incarnation" row with
+        | `String i
+          when String.length i >= 1 && String.length i <= 19 && i.[0] <> '0'
+               && String.for_all (fun c -> c >= '0' && c <= '9') i
+               && (String.length i < 19 || String.compare i "9223372036854775807" <= 0) ->
+            let input_at = field "last_input" source in
+            if not (G7b_py.finite_number input_at) then Error unavailable_identity
+            else Ok (`Assoc [ ("agent_pid", pid); ("agent_incarnation", `String i); ("agent_input_at", input_at) ])
+        | _ -> Error unavailable_identity)
+  | _ -> Error (conflict "The requesting foreground agent is unavailable; nothing was stopped")
+
+(* /proc, as accountswitch reads it *)
+module Proc = struct
+  let euid = Unix.geteuid
+
+  let stat path =
+    match Unix.stat path with
+    | s -> Ok { Account_context.uid = s.Unix.st_uid; dev = s.st_dev; ino = s.st_ino; is_dir = s.st_kind = Unix.S_DIR }
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error Account_context.Not_found
+    | exception Unix.Unix_error _ -> Error Account_context.Other
+
+  let read path ~max =
+    match Unix.openfile path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 with
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error Account_context.Not_found
+    | exception Unix.Unix_error _ -> Error Account_context.Other
+    | fd ->
+        Fun.protect
+          ~finally:(fun () -> Unix.close fd)
+          (fun () ->
+            let b = Buffer.create 4096 and chunk = Bytes.create 65536 in
+            let rec loop () =
+              if Buffer.length b >= max then Ok (Buffer.contents b)
+              else
+                match Unix.read fd chunk 0 (min 65536 (max - Buffer.length b)) with
+                | 0 -> Ok (Buffer.contents b)
+                | k ->
+                    Buffer.add_subbytes b chunk 0 k;
+                    loop ()
+                | exception Unix.Unix_error _ -> Error Account_context.Other
+            in
+            loop ())
+
+  let list_dir path =
+    match Sys.readdir path with names -> Ok (Array.to_list names) | exception Sys_error _ -> Error Account_context.Other
+end
+
+module Ctx = Account_context.Make (Proc)
+
+(* pimcp.profile_overlay_matches: the private overlay made for this profile *)
+let overlay_matches ~overlay ~conf_dir ~profile =
+  let root = Filename.concat conf_dir "pi-agent-overlays" in
+  let realpath p = Result.to_option (Launch_settings.realpath ~strict:true p) in
+  let private_dir p =
+    match Unix.lstat p with
+    | s -> s.Unix.st_kind = Unix.S_DIR && s.st_uid = Unix.geteuid () && s.st_perm land 0o7777 = 0o700
+    | exception Unix.Unix_error _ -> false
+  in
+  (not (Filename.is_relative overlay))
+  && (match (realpath (Filename.dirname overlay), realpath root) with Some a, Some b -> a = b | _ -> false)
+  && private_dir root && private_dir overlay
+  && match Unix.readlink (Filename.concat overlay "sessions") with
+     | target -> target = Filename.concat profile "sessions"
+     | exception Unix.Unix_error _ -> false
+
+exception Unbound
+
+let pid_of observed = match field "pid" observed with `Int p when p > 0 -> p | _ -> raise Unbound
+
+let binding_fields (b : Account_context.binding) =
+  [ ("process_pid", `Int b.pid); ("process_start", `String b.process_start) ]
+
+let merge context extra = match context with `Assoc l -> `Assoc (List.filter (fun (k, _) -> not (List.mem_assoc k extra)) l @ extra) | _ -> crash "TypeError: context"
+
+let profile_context t ~account ~agent ~revision =
+  Result.map
+    (Option.map Launch_owner.launch_context_json)
+    (Launch_accounts.profile_launch_context t.deps.Launch_owner.accounts ~account:(Some account) ~agent:(Some agent)
+       ~expected_revision:revision)
+
+let changed = conflict "Account profile context changed; nothing was stopped"
+
+let string_list j = List.map str (G7b_py.list_items j)
+
+(* [_switch_profile_context(account, agent, expected_revision, observed_agent, source)] *)
+let profile_switch_context t ~account ~kind ~(revision : json) ?observed ?(source : json option) () =
+  ignore source;
+  let account = match account with `String a -> a | other -> G7b_py.to_str other in
+  let revision = match revision with `String r -> Some r | _ -> None in
+  let environ = t.deps.Launch_owner.process_env in
+  match kind with
+  | "opencode" -> (
+      if account = "default" then Error (conflict "OpenCode switching requires two named profiles")
+      else
+        let* context = profile_context t ~account ~agent:kind ~revision in
+        match (context, observed) with
+        | None, _ -> Error changed
+        | Some context, None -> Ok context
+        | Some context, Some observed -> (
+            try
+              if field "type" observed <> `String "opencode" || field "foreground" observed <> `Bool true || sys_platform <> "linux"
+              then raise Unbound;
+              let expected = match field "env" context with `Assoc l -> List.map (fun (k, v) -> (k, str v)) l | _ -> [] in
+              let unset = List.filter (fun k -> k <> "OPENCODE_CONFIG_CONTENT") (string_list (field "unset" context)) in
+              match Ctx.process_environment ~proc_root:"/proc" ~pid:(pid_of observed) ~selected:(List.map fst expected @ unset) with
+              | Error _ -> raise Unbound
+              | Ok (values, binding) ->
+                  if
+                    List.exists (fun (k, v) -> List.assoc_opt k values <> Some v) expected
+                    || List.exists (fun k -> match List.assoc_opt k values with Some v -> v <> "" | None -> false) unset
+                  then raise Unbound;
+                  Ok (merge context (binding_fields binding))
+            with Unbound -> Error changed))
+  | "pi" -> (
+      if account = "default" then Error (conflict "Pi switching requires two named profiles")
+      else
+        let* context = profile_context t ~account ~agent:kind ~revision in
+        guard @@ fun () ->
+        let context = match context with Some c -> c | None -> crash "TypeError: 'NoneType' object is not subscriptable" in
+        match observed with
+        | None -> Ok context
+        | Some observed -> (
+            if field "type" observed <> `String "pi" || field "foreground" observed <> `Bool true then
+              Error (conflict "Foreground Pi process unavailable; nothing was stopped")
+            else
+              let overrides = string_list (field "unset" context) in
+              let roots = field "roots" context in
+              try
+                let history = match field "history" roots with `String h -> h | _ -> raise Unbound in
+                (* the macOS observation (_darwin observe-pi-overlay) is not ported *)
+                if sys_platform <> "linux" then raise Unbound;
+                match
+                  Ctx.process_environment ~proc_root:"/proc" ~pid:(pid_of observed)
+                    ~selected:([ "PI_CODING_AGENT_DIR"; "PI_CODING_AGENT_SESSION_DIR" ] @ overrides)
+                with
+                | Error _ -> raise Unbound
+                | Ok (values, binding) ->
+                    if
+                      List.exists (fun k -> match List.assoc_opt k values with Some v -> v <> "" | None -> false) overrides
+                      || List.assoc_opt "PI_CODING_AGENT_SESSION_DIR" values <> Some history
+                    then raise Unbound;
+                    let overlay = Option.value (List.assoc_opt "PI_CODING_AGENT_DIR" values) ~default:"" in
+                    let config = str (field "config" roots) in
+                    if not (Eio_unix.run_in_systhread ~label:"pi-overlay" (fun () -> overlay_matches ~overlay ~conf_dir:t.conf_dir ~profile:config))
+                    then raise Unbound;
+                    Ok (merge context (binding_fields binding))
+              with Unbound -> Error (conflict "Pi account context unavailable; nothing was stopped")))
+  | _ -> (
+      let unavailable = conflict "Default account context is unavailable; nothing was stopped" in
+      let observe () =
+        match observed with
+        | None -> Ok None
+        | Some observed -> (
+            if field "type" observed <> `String kind || field "foreground" observed <> `Bool true then raise Unbound;
+            (* the macOS observation (_darwin_switch_observation) is not ported *)
+            if sys_platform = "darwin" then raise Unbound;
+            match Ctx.process_default_context ~proc_root:"/proc" ~kind ~pid:(pid_of observed) with
+            | Ok (c, b) -> Ok (Some (c, b))
+            | Error _ -> raise Unbound)
+      in
+      match observe () with
+      | exception Unbound -> Error unavailable
+      | Error e -> Error e
+      | Ok selected -> (
+          if account <> "default" then
+            let* context = profile_context t ~account ~agent:kind ~revision in
+            guard @@ fun () ->
+            match selected with
+            | None -> Ok (match context with Some c -> c | None -> `Null)
+            | Some ((c : Account_context.context), b) ->
+                let context = match context with Some c -> c | None -> crash "TypeError: 'NoneType' object is not subscriptable" in
+                if field "config" (field "roots" context) <> `String c.root then Error unavailable
+                else Ok (merge context (binding_fields b))
+          else
+            match selected with
+            | None -> Launch_effects.default_switch_context ~environ ~agent:kind ~expected_revision:revision
+            | Some ((c : Account_context.context), b) ->
+                if revision <> None && revision <> Some c.context_revision then Error changed
+                else
+                  (* the default context of the observed process's own environment, bound to it *)
+                  let variable = if kind = "codex" then "CODEX_HOME" else "CLAUDE_CONFIG_DIR" in
+                  let role, child = if kind = "codex" then ("state", "sessions") else ("history", "projects") in
+                  let unset =
+                    List.fold_left (fun acc k -> if List.mem k acc then acc else acc @ [ k ]) []
+                      (G5_env.provider_overrides @ G5_env.account_overrides variable)
+                  in
+                  Ok
+                    (`Assoc
+                      ([
+                         ("backend", `String kind);
+                         ("id", `String account);
+                         ("label", `String "Default account");
+                         ("env", `Assoc [ (variable, `String c.root) ]);
+                         ("roots", `Assoc [ ("config", `String c.root); (role, `String (Lh_common.os_path_join c.root child)) ]);
+                         ("unset", `List (List.map (fun s -> `String s) unset));
+                         ("context_revision", `String c.context_revision);
+                       ]
+                      @ binding_fields b))))
+
+(* the layout of _conversation_layout: the folder variable and the home folder *)
+let found_conversation t ~kind ~sid ~account =
+  guard @@ fun () ->
+  let variable, default =
+    match kind with
+    | "claude" -> ("CLAUDE_CONFIG_DIR", ".claude")
+    | "codex" -> ("CODEX_HOME", ".codex")
+    | _ -> crash "TypeError: cannot unpack non-iterable NoneType object"
+  in
+  let sid = str sid in
+  let root =
+    match account with
+    | None ->
+        let configured = Option.value (t.deps.Launch_owner.getenv variable) ~default:"" in
+        Some
+          (if (not (Filename.is_relative configured)) && configured <> "" then configured
+           else Filename.concat (Mesh_pycompat.expanduser ~environ:t.deps.getenv "~") default)
+    | Some account ->
+        let accounts = View_accounts.accounts t.view in
+        Option.map
+          (fun (f : G5_ids.Folder.t) -> (f :> string))
+          (G5_aliases.account_folder
+             { G5_aliases.accounts = accounts.Front_config.declared; launch_profiles = accounts.launch_profiles }
+             ~account ~kind)
+  in
+  Ok (Eio_unix.run_in_systhread ~label:"conversation" (fun () -> Restore_launch.conversation_found_in_root ~root ~kind ~sid))
+
+let has_conversation t ~kind ~sid context =
+  guard @@ fun () ->
+  let sid = str sid in
+  let roots = field "roots" context in
+  match kind with
+  | "pi" ->
+      let history = match field "history" roots with `String h -> Some h | _ -> crash "KeyError: 'history'" in
+      Ok
+        (Eio_unix.run_in_systhread ~label:"conversation" (fun () ->
+             Restore_launch.pi_session_path ~environ:t.deps.Launch_owner.process_env
+               ~home:(Mesh_pycompat.expanduser ~environ:t.deps.getenv "~") sid history
+             <> None))
+  | "opencode" -> Error (Crash "not wired natively: discover.opencode_session_exists")
+  | _ ->
+      let root = match field "config" roots with `String r -> Some r | _ -> crash "KeyError: 'config'" in
+      Ok (Eio_unix.run_in_systhread ~label:"conversation" (fun () -> Restore_launch.conversation_found_in_root ~root ~kind ~sid))
+
+let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING) =
+  let d = t.deps in
+  let launch_settings () = (Front_config.call d.Launch_owner.config_hub Front_config.Launch).settings in
+  let presets () =
+    let enabled = Launch_settings.enabled_agents (launch_settings ()) in
+    List.filter (fun (p, _) -> List.mem p enabled) d.catalogue
+  in
+  let accounts_state () =
+    let a = View_accounts.accounts t.view in
+    { G5_aliases.accounts = a.Front_config.declared; launch_profiles = a.launch_profiles }
+  in
+  (module struct
+    include Front_session_actions.Unwired (H)
+
+    let log = log_line
+    let platform = sys_platform
+    let native_profile_mode () = View_accounts.native_profile_mode t.view
+
+    let describe listed =
+      match t.describe ~prune:true (G7b_py.list_items listed) with
+      | rows -> `Assoc [ ("mesh", `List rows) ]
+      | exception (Eio.Cancel.Cancelled _ as e) -> raise e
+      | exception G7b_py.Crash m -> crash m
+      | exception e -> crash ("describe: " ^ Printexc.to_string e)
+
+    let is_dir p = try Sys.is_directory p with Sys_error _ -> false
+    let allows_cwd cwd = Launch_settings.allows_cwd (launch_settings ()) cwd = Ok true
+
+    let agent_enabled p =
+      match Launch_agent.Preset.of_string p with Some p -> List.mem_assoc p (presets ()) | None -> false
+
+    let resumable a =
+      List.exists
+        (fun (p, _) ->
+          let agent = Launch_agent.Agent.to_string (Launch_agent.Agent.of_preset p) in
+          agent = a
+          &&
+          match Mesh_agentcap.agent_of_string agent with
+          | Some ag -> Mesh_agentcap.status ag Mesh_agentcap.Resume = Mesh_agentcap.Supported
+          | None -> false)
+        (presets ())
+
+    let options_revision () =
+      match (Front_config.call d.config_hub Front_config.Options).revision with
+      | Some r -> Launch_settings.revision_hex r
+      | None -> ""
+
+    let declared_accounts () =
+      ignore (View_accounts.refresh t.view);
+      Ok ()
+
+    let accounts_projection () = G7b_py.list_items (G5_aliases.projection (accounts_state ()))
+    let account_label account backend = G5_aliases.label (accounts_state ()) ~account ~backend:(Some backend)
+    let accounts_file_state () = Session_self_accounts.file_state (View_accounts.accounts t.view).Front_config.file
+    let accounts_file = Filename.concat t.conf_dir "accounts.json"
+
+    let account_environment account agent =
+      Launch_accounts.account_environment d.accounts ~account ~agent:(Some agent)
+
+    let accounts_program ?program ?timeout ?env ?request args = run_accounts_program t ?program ?timeout ?env ?request args
+
+    let switch_profile_context ~account ~kind ~revision ?observed ?source () =
+      profile_switch_context t ~account ~kind ~revision ?observed ?source ()
+
+    let native_switch_has_conversation ~kind ~sid context = has_conversation t ~kind ~sid context
+    let conversation_found ~kind ~sid ~account = found_conversation t ~kind ~sid ~account
+    let settings_program ~mode ~agent ~argv settings = run_settings_program t ~mode ~agent ~argv settings
+    let settings_process_binding ~source agent = process_binding (module H) ~source agent
+    let home = Mesh_pycompat.expanduser ~environ:d.getenv "~"
+    let work_child_env () = `Assoc (List.map (fun (k, v) -> (k, `String v)) (child_env t))
+    let conf_dir = t.conf_dir
+
+    (* [_session_control_status(source)] *)
+    let control_status source =
+      let* listed = H.host (G7b_host.op "list" []) in
+      guard @@ fun () ->
+      let described = describe listed in
+      let entry =
+        List.find_opt
+          (fun e ->
+            G7b_py.eq (G7b_py.item e "id") (G7b_py.item source "id")
+            && G7b_py.eq (G7b_py.item e "created") (G7b_py.item source "created"))
+          (G7b_py.list_items (G7b_py.item described "mesh"))
+      in
+      let entry =
+        match entry with
+        | Some e when G7b_py.truthy (field "agent" e) && G7b_py.eq (field "type" (field "agent" e)) (G7b_py.item source "agent") -> Some e
+        | Some _ | None -> None
+      in
+      let raw =
+        List.find_opt
+          (fun item ->
+            G7b_py.is_dict item
+            && G7b_py.eq (field "name" item) (G7b_py.item source "id")
+            && G7b_py.eq (field "created" item) (G7b_py.item source "created"))
+          (G7b_py.list_items listed)
+      in
+      let agent = match entry with Some e -> field "agent" e | None -> `Null in
+      let kind = G7b_py.item source "agent" in
+      let status extra =
+        let base =
+          [
+            ("agent", kind);
+            ("state", if G7b_py.truthy agent then field "status" agent else `Null);
+            ("transition", `String "unavailable");
+            ("launch_model", `Null);
+            ("launch_effort", `Null);
+            ("observed_model", `Null);
+            ("observed_effort", `Null);
+            ("effort_choices", `List []);
+          ]
+        in
+        `Assoc (List.map (fun (k, v) -> match List.assoc_opt k extra with Some v -> (k, v) | None -> (k, v)) base)
+      in
+      if (not (G7b_py.truthy agent)) || not (List.mem kind [ `String "claude"; `String "codex" ]) then Ok (status [])
+      else
+        let argv = field "argv" agent in
+        match settings_program ~mode:"inspect" ~agent:(str kind) ~argv:(if G7b_py.truthy argv then argv else `List []) [] with
+        | Error e when is_service_unavailable e -> Ok (status [])
+        | Error e -> Error e
+        | Ok settings ->
+            let launch =
+              List.filter_map
+                (fun k -> match settings with `Assoc l -> Option.map (fun v -> (k, v)) (List.assoc_opt k l) | _ -> None)
+                [ "launch_model"; "launch_effort" ]
+            in
+            let module W = G7b_switch.Make (struct
+              include Front_session_actions.Unwired (H)
+
+              let is_dir p = try Sys.is_directory p with Sys_error _ -> false
+              let allows_cwd cwd = Launch_settings.allows_cwd (launch_settings ()) cwd = Ok true
+            end) in
+            let conversation = W.session_control_conversation source entry in
+            match (conversation, raw) with
+            | Some c, Some raw when G7b_py.truthy c && relaunches_bound_in_place raw -> (
+                match settings_process_binding ~source:raw agent with
+                | Error e when is_http e -> Ok (status launch)
+                | Error e -> Error e
+                | Ok _ ->
+                    Ok
+                      (status
+                         (launch
+                         @ [
+                             ("transition", `String "restart");
+                             ( "effort_choices",
+                               match settings with
+                               | `Assoc l -> Option.value (List.assoc_opt "effort_choices" l) ~default:(`List [])
+                               | _ -> `List [] );
+                           ])))
+            | _ -> Ok (status launch)
+  end : Front_session_actions.PENDING)

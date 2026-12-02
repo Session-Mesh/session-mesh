@@ -44,3 +44,9 @@
   eio
   eio_main
   unix))
+
+(test
+ (name test_session_action_effects)
+ (modules test_session_action_effects)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_lifecycle alcotest yojson unix))
