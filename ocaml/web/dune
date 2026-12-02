@@ -106,7 +106,6 @@
   mesh_history_index
   mesh_history_sqlite
   conversation_protocol
-  mesh_py_json
   ptime
   ptime.clock.os
   yojson

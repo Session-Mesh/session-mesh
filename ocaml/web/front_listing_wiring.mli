@@ -20,6 +20,7 @@
     empty values for them ({!Listing_producer.empty_providers}). *)
 
 val start :
+  wake_trigger:(unit -> unit) ->
   sw:Eio.Switch.t ->
   env:Eio_unix.Stdenv.base ->
   config:Front_env.t ->
@@ -29,4 +30,6 @@ val start :
   Front_state.t * Route_handler.native list
 (** Create the hub with the front's effects (the host's list read by
     {!Listing_host}, with its identity), start it with the producer, and return
-    it with its routes. *)
+    it with its routes. 
+    [wake_trigger] is [agent_wakes.trigger()] ({!Mail_wake.trigger} when the front owns the wakes, a
+    no-op otherwise). *)
