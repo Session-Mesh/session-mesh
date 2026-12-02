@@ -259,6 +259,78 @@ let rec copy_until_close br emit =
       copy_until_close br emit
   | exception End_of_file -> ()
 
+type private_body = Bytes of string | Pieces_from of Ws_http.Body.t
+
+(* A private worker returns a bounded JSON value, not a public HTTP response.
+   Read the response independently of the upload: a worker's early refusal
+   can close its read side before the complete recording arrived. *)
+let private_json ~net ~clock ~socket ~meth ~path ~headers ~body ~max =
+  let send_body flow = function
+    | Bytes s -> Eio.Flow.copy_string s flow
+    | Pieces_from source ->
+        let chunk = Cstruct.create piece in
+        let rec loop () =
+          match Ws_http.Body.read_piece source chunk with
+          | Ok 0 -> Eio.Flow.copy_string "0\r\n\r\n" flow
+          | Ok n ->
+              Eio.Flow.write flow
+                [ Cstruct.of_string (Printf.sprintf "%x\r\n" n);
+                  Cstruct.sub chunk 0 n; Cstruct.of_string "\r\n" ];
+              loop ()
+          | Error _ -> Eio.Flow.shutdown flow `Send
+        in
+        loop ()
+  in
+  let send_head flow =
+    let b = Buffer.create 512 in
+    let verb = match meth with `Get -> "GET" | `Post -> "POST" in
+    let header (name, value) =
+      if not (target_ok name) || String.exists (function '\r' | '\n' -> true | _ -> false) value
+      then raise Backend_failed;
+      Printf.bprintf b "%s: %s\r\n" name value
+    in
+    if not (target_ok path) then raise Backend_failed;
+    Printf.bprintf b "%s %s HTTP/1.1\r\nHost: dictation\r\nConnection: close\r\n"
+      verb path;
+    List.iter header headers;
+    (match body with
+    | Bytes s -> Printf.bprintf b "Content-Length: %d\r\n" (String.length s)
+    | Pieces_from _ -> Buffer.add_string b "Transfer-Encoding: chunked\r\n");
+    Buffer.add_string b "\r\n";
+    Eio.Flow.copy_string (Buffer.contents b) flow
+  in
+  let read_response flow =
+    let br = Eio.Buf_read.of_flow ~max_size:16384 flow in
+    let head = read_head br in
+    let output = Buffer.create 1024 in
+    let emit s =
+      if String.length s > max - Buffer.length output then raise Backend_failed;
+      Buffer.add_string output s
+    in
+    (match response_framing ~meth:`GET head with
+    | Empty -> ()
+    | Fixed n ->
+        if n > max then raise Backend_failed;
+        copy_exact br n emit
+    | Chunked_body -> copy_chunked br emit
+    | Until_close -> copy_until_close br emit);
+    (head.status, Buffer.contents output)
+  in
+  match
+    Eio.Time.with_timeout clock 20. (fun () ->
+        Eio.Switch.run @@ fun sw ->
+        let flow = Eio.Net.connect ~sw net (`Unix socket) in
+        send_head flow;
+        Eio.Fiber.fork_daemon ~sw (fun () ->
+            (try send_body flow body with Eio.Io _ -> ());
+            `Stop_daemon);
+        Ok (read_response flow))
+  with
+  | Ok answer -> Ok answer
+  | Error `Timeout -> Error `Unavailable
+  | exception (Backend_failed | Eio.Io _ | Eio.Buf_read.Buffer_limit_exceeded) ->
+      Error `Unavailable
+
 let response_hop_by_hop =
   [
     "connection";
