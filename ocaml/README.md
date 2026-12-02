@@ -805,7 +805,12 @@ in the other, but never while the other has it open: both take the same non-bloc
 `session-requests.sqlite3.lock` before touching the database and hold it until they close the store or exit (a crash
 leaves no stale lock), and a second opener (mesh-web or `server.py`) exits with `refusing to start: another process
 owns the session-request store` before the barrier could cancel the owner's execution
-(`tests/session-request-store-owner.test.ts`). Its operations are checked call by call against the state machine `Session_requests` of
+(`tests/session-request-store-owner.test.ts`). On NFS, Linux emulates `flock` with `fcntl` byte-range locks, so the
+two sides still exclude each other there. `server.py` opens the store at every start (`make_app`), so production
+mesh-web cannot bind any session-action route while `server.py` runs behind it on the same configuration directory:
+whichever starts second exits 1 and its service restarts in a loop. The eight routes of the table below therefore
+move together, in the change that removes `server.py`'s opening of the store; there is no switch to share it. Its
+operations are checked call by call against the state machine `Session_requests` of
 `server_state/` (`dune runtest front_lifecycle`), itself checked against the Python. It uses the `sqlite3` binding
 (now a runtime dependency; `caqti-driver-sqlite3` already brings it) for the store's user function
 `mesh_retain_terminal`.

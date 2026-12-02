@@ -2,6 +2,7 @@
 # Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import os
 import sqlite3
 import stat
@@ -219,11 +220,32 @@ def test_the_owner_lock_refuses_links_and_shared_files(tmp_path):
         sessionrequests.Requests(path)
     assert not (tmp_path / "missing").exists()
     lock.unlink()
+    other = tmp_path / "other"
+    other.touch(mode=0o600)
+    os.link(other, lock)        # a hard link: another name could swap the lock under it
+    with pytest.raises(ValueError, match="lock is not a regular file"):
+        sessionrequests.Requests(path)
+    lock.unlink()
     lock.touch(mode=0o600)
     lock.chmod(0o644)
     with pytest.raises(ValueError, match="lock is not private"):
         sessionrequests.Requests(path)
     assert not path.exists()
+
+
+def test_a_refused_opener_never_sets_a_damaged_store_aside(tmp_path):
+    path = tmp_path / "session-requests.sqlite3"
+    path.write_bytes(b"x" * 4096)
+    path.chmod(0o600)
+    fd = os.open(f"{path}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)       # another owner
+        with pytest.raises(sessionrequests.StoreOwned):
+            sessionrequests.Requests(path)
+    finally:
+        os.close(fd)
+    assert path.read_bytes() == b"x" * 4096
+    assert not list(tmp_path.glob("session-requests.sqlite3.corrupt-*"))
 
 
 def test_server_refuses_to_start_on_a_store_another_owner_holds(tmp_path):
