@@ -86,6 +86,51 @@ const run = (command: string, args: string[], input: string, cwd: string): Recor
   return result.stdout.trim().split('\n').map(line => JSON.parse(line));
 };
 
+test('the native board queue preserves the closed shape, expiry and incarnation', () => {
+  const now = 1_700_000_000;
+  const create = {op: 'create', now};
+  const record = (at = now, identity = 1, kind = 'board-open') => ({op: 'record', kind, session: 'alpha', identity, now: at});
+  const discard = (identity: number) => ({op: 'discard', family: 'board', session: 'alpha', identity, now});
+  const snapshot = (at: number, live?: [string, number][]) => ({op: 'snapshot', now: at, live});
+  const doc = (n: number) => ({op: 'document', target: `/tmp/doc${n}`, now});
+  const send = (...ops: Record<string, unknown>[]) => run(PROBE, [], [create, ...ops].map(op => JSON.stringify(op)).join('\n') + '\n', REPO).slice(1);
+  const only = (row: Record<string, unknown>) => {
+    assert.ok(Array.isArray(row.queue));
+    assert.equal(row.queue.length, 1);
+    return row.queue[0];
+  };
+
+  const [first, coalesced, renewed] = send(record(), record(now + 11.999), record(now + 12));
+  assert.equal(first!.result, true);
+  const seq = only(first!).seq;
+  assert.ok(seq > 10 ** 12);
+  assert.deepEqual(only(first!), {kind: 'board-open', session: 'alpha', seq, at: now});
+  assert.deepEqual(coalesced, {result: false, queue: first!.queue});
+  assert.equal(renewed!.result, true);
+  assert.ok(only(renewed!).seq > seq);
+
+  const [file, , expired] = send(doc(1), record(), snapshot(now + 12));
+  assert.deepEqual(expired, {result: file!.queue, queue: file!.queue});
+  const bounded = send(...Array.from({length: 24}, (_, n) => doc(n)), record()).at(-1)!;
+  assert.ok(Array.isArray(bounded.queue));
+  assert.equal(bounded.queue.length, 20);
+  assert.equal(bounded.queue.at(-1)!.kind, 'board-open');
+
+  const [, reused, next] = send(record(), snapshot(now, [['alpha', 2]]), record(now, 2));
+  assert.deepEqual(reused, {result: [], queue: []});
+  assert.deepEqual(only(next!), {kind: 'board-open', session: 'alpha', seq: seq + 1, at: now});
+
+  const [, refresh, duplicate, staleDiscard, currentDiscard] = send(record(now, 2), record(now, 2, 'board-refresh'),
+    record(now, 2, 'board-refresh'), discard(1), discard(2));
+  assert.ok(Array.isArray(refresh!.queue));
+  assert.deepEqual(refresh.queue[1], {kind: 'board-refresh', session: 'alpha', seq: seq + 1, at: now});
+  assert.deepEqual(duplicate, {result: false, queue: refresh.queue});
+  assert.deepEqual(staleDiscard, {result: null, queue: refresh.queue});
+  assert.deepEqual(currentDiscard, {result: null, queue: []});
+  const [, noLongerLive] = send(record(now, 1, 'board-refresh'), snapshot(now, [['alpha', 2]]));
+  assert.deepEqual(noLongerLive, {result: [], queue: []});
+});
+
 test('the open queue answers as opens.py, operation by operation', () => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'open-queue-'));
   try {
