@@ -323,8 +323,14 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
     await settled('oc2', 'oc-b', () => 1);
     await settled('oc3', 'oc-a', () => 1);
     await both('control oc1', 'GET', `${REQUEST}?view=control`, 'oc1');
-    const kill = (name: string) => both(`kill ${name}`, 'POST', `/api/kill/${name}`, 'cookie-origin',
-      f => JSON.stringify({created: created.get(f)!.get(name)}));
+    /** Stopped, and its agent gone: a switch's check sees every live OpenCode of the user, and the host answers the
+     * kill before its agent has exited. */
+    const kill = async (name: string, profile: string) => {
+      await both(`kill ${name}`, 'POST', `/api/kill/${name}`, 'cookie-origin',
+        f => JSON.stringify({created: created.get(f)!.get(name)}));
+      for (const f of fixtures)
+        await waitFor(`${f.side.label}: the agent of ${name} gone`, 30000, () => agentsIn(name, profileRoot(f, profile, 'data')).length === 0);
+    };
     /** Asked, claimed and decided: each side's request after the decision. */
     const run = async (name: string, session: string, account: string) => {
       assert.ok(await ask(name, session, {action: 'switch_account', account}), `${name} asked`);
@@ -339,7 +345,7 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
     for (const o of await run('switch oc1 to oc-b, target in use', 'oc1', 'oc-b'))
       assert.deepEqual([o.state, o.result], ['failed', {error: 'The target OpenCode profile is in use; nothing was stopped'}]);
     assert.deepEqual(pids('oc1'), before, 'oc1 not stopped');
-    await kill('oc2');
+    await kill('oc2', 'oc-b');
 
     // the source profile still written by another OpenCode (oc3) once oc1 stopped: the carry refuses, nothing is
     // carried, and the conversation resumes under oc-a in the same terminal
@@ -348,7 +354,7 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
       assert.deepEqual([o.result.code, o.result.rolled_back, o.result.target_copy_remains], ['opencode-profile-busy', true, false]);
     }
     await settled('oc1', 'oc-a', () => 2);
-    await kill('oc3');
+    await kill('oc3', 'oc-a');
 
     // the transfer's receipts folder planted as a link: refused after the stop (nothing carried, nothing written
     // through the link), and the conversation resumes under oc-a
@@ -417,9 +423,12 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
       'cookie-origin', JSON.stringify({approve: true, claim_nonce: claims.get('switch oc1 to oc-a')![fixtures.indexOf(f)]})))
       .catch(() => null));
     const checkpoint = (f: Fixture): string => fencePath(f, idOf('switch oc1 to oc-a')(f)).replace(/\.json$/, '.checkpoint');
-    for (const f of fixtures) await waitFor(`${f.side.label}: the checkpoint written`, 60000, () => fs.existsSync(checkpoint(f)));
-    await sleep(500);
-    for (const f of fixtures) await f.side.killServer();
+    // each server killed as soon as its own checkpoint exists, well within the 10 s its stalled helper call may last
+    await Promise.all(fixtures.map(async f => {
+      await waitFor(`${f.side.label}: the checkpoint written`, 60000, () => fs.existsSync(checkpoint(f)));
+      await sleep(500);
+      await f.side.killServer();
+    }));
     await Promise.all(switching);
     for (const f of fixtures) fs.rmSync(f.stall);
     await python.startServer();

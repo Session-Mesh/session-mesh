@@ -50,3 +50,15 @@
  (modules test_session_action_effects)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_lifecycle alcotest yojson unix))
+
+(executable
+ (name resume_client)
+ (modules resume_client)
+ (libraries unix))
+
+(test
+ (name test_session_opencode_effects)
+ (modules test_session_opencode_effects)
+ (build_if %{lib-available:cohttp-eio})
+ (deps resume_client.exe)
+ (libraries mesh_web_lifecycle mesh_g7b_core alcotest yojson eio eio_main eio.unix unix))

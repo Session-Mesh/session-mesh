@@ -55,7 +55,9 @@ val describe : t -> view -> sid:int -> json
 val opencode_session_exists : home:string -> environ:(string * string) list -> string -> bool
 (** [opencode_session_exists(sid, environ)]: OpenCode's store of [environ]
     ([XDG_DATA_HOME], else [HOME] or [home], then [~] expanded with [home])
-    holds the conversation, opened read-only. [home]: [discover.HOME]. *)
+    holds the conversation, opened read-only. [home]: [discover.HOME].
+    Deviation: only [~] and [~/] are expanded, not [~user] (profile roots
+    are absolute). *)
 
 val save_rollout_meta : t -> unit
 (** [save_rollout_meta]: at the end of a listing, write [META_FILE] when the
