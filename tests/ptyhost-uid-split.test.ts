@@ -89,6 +89,9 @@ async function withHost(native: string, base: string, name: string, options: {ui
 async function uidSplit(native: string, node: string, base: string): Promise<void> {
   const cwd = path.join(base, 'agent-cwd');
   mkdirOwned(cwd, AGENT_UID, 0o700);
+  const sharedCwd = path.join(base, 'reachable-cwd');
+  fs.mkdirSync(sharedCwd);
+  fs.chmodSync(sharedCwd, 0o755);
   const secret = path.join(base, 'runner-secret');
   fs.writeFileSync(secret, CANARY, {mode: 0o600});
   fs.chownSync(secret, RUNNER_UID, RUNNER_UID);
@@ -97,6 +100,7 @@ async function uidSplit(native: string, node: string, base: string): Promise<voi
   // Restart with a fresh runtime directory before running without the UID-drop capabilities.
   for (const [attempt, uidDrop] of [[1, true], [2, true], [3, false]] as const) {
     await withHost(native, base, `runtime-${attempt}`, {uidDrop}, async (socket, pid) => {
+      const shellCwd = uidDrop ? cwd : sharedCwd;
       assert.equal(procStatus(pid, 'Uid').split(/\s+/)[0], String(RUNNER_UID));
       assert.equal(fs.statSync(socket).mode & 0o777, 0o660);
       const web = runAs(WEB_UID, [node, '-e', CONNECT, socket], `--groups=${RUNNER_UID}`);
@@ -104,14 +108,25 @@ async function uidSplit(native: string, node: string, base: string): Promise<voi
       assert.deepEqual(await request(socket, {op: 'new', name: 'rejected-env', cwd, env: {LD_PRELOAD: '/nonexistent/fixture.so'}}),
         {error: 'invalid env'});
 
-      const marker = path.join(cwd, `started-${attempt}`);
-      const command = `touch '${marker}'; printf 'MESH_UID_SPLIT_READY\\n'; `
+      const marker = path.join(uidDrop ? cwd : base, `started-${attempt}`);
+      // The failure case must detect a fallback even if the command wrongly
+      // starts under the runner UID rather than the isolated agent UID.
+      if (!uidDrop) {
+        fs.writeFileSync(marker, '');
+        fs.chmodSync(marker, 0o666);
+        for (const uid of [RUNNER_UID, AGENT_UID]) {
+          assert.equal(runAs(uid, ['/usr/bin/test', '-x', shellCwd]).status, 0);
+          assert.equal(runAs(uid, ['/usr/bin/test', '-w', marker]).status, 0);
+        }
+      }
+      const command = `printf 'started\\n' > '${marker}'; printf 'MESH_UID_SPLIT_READY\\n'; `
         + `if /usr/bin/setpriv --reuid=${RUNNER_UID} --regid=${RUNNER_UID} --clear-groups true >/dev/null 2>&1; `
         + 'then echo REGAINED; else echo REGAIN_REFUSED; fi; sleep 20';
-      assert.deepEqual(await request(socket, {op: 'new', name: 'isolated', cwd, command}), {ok: true, name: 'isolated'});
+      assert.deepEqual(await request(socket, {op: 'new', name: 'isolated', cwd: shellCwd, command}), {ok: true, name: 'isolated'});
+      const list = async () => await request(socket, {op: 'list'}) as {name: string; pid: number}[];
       if (!uidDrop) {
-        await new Promise(resolve => setTimeout(resolve, 600));
-        assert.equal(fs.existsSync(marker), false, 'a failed UID drop must not run the shell');
+        await waitFor('the failed launch ends', 5000, async () => !(await list()).some(row => row.name === 'isolated'));
+        assert.equal(fs.readFileSync(marker, 'utf8'), '', 'a failed UID drop must not run the shell');
         return;
       }
 
@@ -125,7 +140,7 @@ async function uidSplit(native: string, node: string, base: string): Promise<voi
         assert.doesNotMatch(attached.output(), /REGAINED\r|runner-secret-canary/);
       } finally { attached.close(); }
 
-      const sessions = await request(socket, {op: 'list'}) as {name: string; pid: number}[];
+      const sessions = await list();
       const session = sessions.find(row => row.name === 'isolated');
       assert.ok(session);
       for (const field of ['Uid', 'Gid']) {
