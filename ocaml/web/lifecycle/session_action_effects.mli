@@ -8,8 +8,8 @@
 (** The effects of the session-action requests on the front: an agent's
     request ([GET] and [POST /api/session-actions/@self/request]) and the
     execution of an approved create, restart, settings change or account
-    switch ([_execute_session_action]), over {!Front_session_actions.Unwired}
-    for the rest (the operator's switch).
+    switch ([_execute_session_action]), and the operator's switch's own
+    effects, over {!Front_session_actions.Unwired} for the rest.
 
     Real here, each as server.py does it:
     - the listing ([_describe_with_hooks]: the listing producer's describer)
@@ -36,7 +36,12 @@
       {!Session_opencode_effects}: [_profile_environ],
       [opencode_profiles_idle], [agentmcp.opencode_resolved] and
       [opencode_version], the transfer's storage) and the fence recovery's
-      [_recover_opencode_checkpoint].
+      [_recover_opencode_checkpoint];
+    - the operator's switch: [discover.proc_start] of the process the
+      browser named (as the listing reads it) and
+      [_profile_envelope("profiles.list", *_profile_run("operator-switch",
+      ...))] ({!G5_accounts_front.operator_profiles}, on the launch owner's
+      helper slots).
 
     {b Deviations} (each fails closed):
     - [_switch_profile_context] of an observed process on macOS

@@ -145,4 +145,5 @@ let with_launch (o : Front_main.owners) ~sw ~env ~config ~launch =
         Native (Route_registry.post_api_session_actions_self_request, request t);
         Native (Route_registry.post_api_session_actions_request_id_decision, decision t);
         Native (Route_registry.post_api_session_actions_request_id_recover_fence, recover_fence t);
+        Native (Route_registry.post_api_session_actions_operator_switch, operator_switch ~trust_proxy:config.Front_env.trust_proxy t);
       ]
