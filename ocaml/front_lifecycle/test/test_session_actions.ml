@@ -344,6 +344,7 @@ let refused label expected path =
   match open_at path with
   | Error (Db.Refused m) -> Alcotest.(check string) label expected m
   | Error (Db.Unusable m) -> Alcotest.failf "%s: unusable %s" label m
+  | Error (Db.Held m) -> Alcotest.failf "%s: held %s" label m
   | Ok db ->
       Db.close db;
       Alcotest.failf "%s: opened" label
@@ -387,6 +388,113 @@ let custody () =
       Alcotest.check json "unknown's result" (`Assoc [ ("error", `String "Execution result unknown after restart") ]) (result "aaaaaaaaaaaaaaaaaaaaaaaa");
       Alcotest.check json "pending kept" (`String "pending") (state "bbbbbbbbbbbbbbbbbbbbbbbb");
       Alcotest.check json "upgrade" (`Assoc [ ("error", `String "Settings approval invalidated during upgrade") ]) (result "cccccccccccccccccccccccc")
+
+(* ---- the owner lock: one opener at a time, the restart barrier only by the owner ---- *)
+
+let row_state path id =
+  let db = Sqlite3.db_open ~mode:`READONLY path in
+  Fun.protect ~finally:(fun () -> ignore (Sqlite3.db_close db)) @@ fun () ->
+  let found = ref None in
+  ignore
+    (Sqlite3.exec_not_null_no_headers db
+       ~cb:(fun row -> found := Some row.(0))
+       ("SELECT state FROM session_requests WHERE id = '" ^ id ^ "'"));
+  !found
+
+let set_executing path id =
+  let db = Sqlite3.db_open path in
+  Sqlite3.busy_timeout db 5000;
+  Fun.protect ~finally:(fun () -> ignore (Sqlite3.db_close db)) @@ fun () ->
+  match
+    Sqlite3.exec db
+      ("INSERT INTO session_requests (id, action, source_json, state, created_at) VALUES ('" ^ id
+     ^ "', 'restart', '{}', 'executing', 1e10)")
+  with
+  | Sqlite3.Rc.OK -> ()
+  | rc -> Alcotest.failf "insert: %s" (Sqlite3.Rc.to_string rc)
+
+let held label path =
+  match open_at path with
+  | Error (Db.Held m) ->
+      Alcotest.(check string) label
+        ("another process owns the session-request store (lock " ^ Db.lock_file path ^ " is held)")
+        m
+  | Error (Db.Refused m | Db.Unusable m) -> Alcotest.failf "%s: %s" label m
+  | Ok db ->
+      Db.close db;
+      Alcotest.failf "%s: a second owner opened the store" label
+
+let single_owner () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  let path = Filename.concat dir "session-requests.sqlite3" and id = "dddddddddddddddddddddddd" in
+  let first = match open_at path with Ok db -> db | Error _ -> Alcotest.fail "first open" in
+  Alcotest.(check int) "the lock private" 0o600 (Unix.stat (Db.lock_file path)).st_perm;
+  set_executing path id;
+  (* a second opener, here in the same process, is refused and rewrites nothing *)
+  held "a second opener" path;
+  Alcotest.(check (option string)) "the execution left alone" (Some "executing") (row_state path id);
+  (* closing releases the lock; the next owner applies the barrier *)
+  Db.close first;
+  (match open_at path with Ok db -> Db.close db | Error _ -> Alcotest.fail "after close");
+  Alcotest.(check (option string)) "the next owner's barrier" (Some "execution_unknown") (row_state path id);
+  (* the end of the holding process releases it too: no stale lock *)
+  let ready_r, ready_w = Unix.pipe ~cloexec:true () in
+  match Unix.fork () with
+  | 0 ->
+      (match open_at path with
+      | Ok _ -> ignore (Unix.write_substring ready_w "o" 0 1)
+      | Error _ -> ignore (Unix.write_substring ready_w "e" 0 1));
+      Unix.sleepf 60.;
+      Unix._exit 0
+  | child ->
+      Unix.close ready_w;
+      let b = Bytes.create 1 in
+      let n = Unix.read ready_r b 0 1 in
+      Unix.close ready_r;
+      Alcotest.(check string) "the child owns the store" "o" (Bytes.sub_string b 0 n);
+      held "while another process owns it" path;
+      Unix.kill child Sys.sigkill;
+      ignore (Unix.waitpid [] child);
+      (match open_at path with Ok db -> Db.close db | Error _ -> Alcotest.fail "after the holder was killed");
+      Alcotest.(check bool) "the lock file stays" true (Sys.file_exists (Db.lock_file path))
+
+external flock_try : Unix.file_descr -> bool = "mesh_worklog_flock_try"
+
+(* the lock comes before anything else: a refused opener does not even set a damaged database aside *)
+let held_before_set_aside () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  let path = Filename.concat dir "session-requests.sqlite3" in
+  let garbage = String.make 4096 'x' in
+  Out_channel.with_open_gen [ Open_creat; Open_wronly ] 0o600 path (fun oc -> output_string oc garbage);
+  let fd = Unix.openfile (Db.lock_file path) [ O_RDWR; O_CREAT; O_CLOEXEC ] 0o600 in
+  Fun.protect ~finally:(fun () -> Unix.close fd) @@ fun () ->
+  Alcotest.(check bool) "another holder" true (flock_try fd);
+  held "a damaged store another process owns" path;
+  Alcotest.(check string) "the file untouched" garbage (In_channel.with_open_bin path In_channel.input_all);
+  Alcotest.(check bool) "nothing set aside" false
+    (Array.exists (String.starts_with ~prefix:"session-requests.sqlite3.corrupt-") (Sys.readdir dir))
+
+let lock_custody () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  let path = Filename.concat dir "session-requests.sqlite3" in
+  let lock = Db.lock_file path in
+  Unix.symlink (Filename.concat dir "missing") lock;
+  refused "a dangling link" ("Request storage lock is not a regular file: " ^ lock) path;
+  Alcotest.(check bool) "the link not followed" false (Sys.file_exists (Filename.concat dir "missing"));
+  Unix.unlink lock;
+  Out_channel.with_open_gen [ Open_creat; Open_wronly ] 0o600 (Filename.concat dir "other") ignore;
+  Unix.symlink (Filename.concat dir "other") lock;
+  refused "a link to a private file" ("Request storage lock is not a regular file: " ^ lock) path;
+  Unix.unlink lock;
+  Out_channel.with_open_gen [ Open_creat; Open_wronly ] 0o600 lock ignore;
+  Unix.chmod lock 0o644;
+  refused "a shared lock" ("Request storage lock is not private: " ^ lock) path;
+  Alcotest.(check bool) "no database made" false (Sys.file_exists path);
+  Unix.chmod lock 0o600;
+  match open_at path with Ok db -> Db.close db | Error _ -> Alcotest.fail "a private lock"
 
 (* ---- the tasks, on a scripted host and a double of the pending effects ---- *)
 
@@ -789,6 +897,9 @@ let () =
           Alcotest.test_case "against the state machine" `Quick against_the_machine;
           Alcotest.test_case "terminal budget" `Quick terminal_budget;
           Alcotest.test_case "custody and reopening" `Quick custody;
+          Alcotest.test_case "a single owner" `Quick single_owner;
+          Alcotest.test_case "held before the set-aside" `Quick held_before_set_aside;
+          Alcotest.test_case "the owner lock's custody" `Quick lock_custody;
         ] );
       ("tasks", [ Alcotest.test_case "run once, on doubles" `Quick tasks ]);
       ("fences", [ Alcotest.test_case "recovery, on a scripted host" `Quick fences ]);

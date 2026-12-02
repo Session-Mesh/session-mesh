@@ -9596,7 +9596,8 @@ def make_app(*, session_request_path=None):
         app["session_requests"] = sessionrequests.Requests(
             SESSION_REQUESTS_FILE if session_request_path is None else session_request_path,
             retain_terminal=_native_fence_exists)
-    except ValueError as exc:   # a symlinked or shared database: one line, not a restart loop of tracebacks
+    except ValueError as exc:   # a symlinked or shared database, or another owner (sessionrequests.StoreOwned):
+        # one line and a non-zero exit, not a restart loop of tracebacks nor a server without its store
         raise SystemExit(f"session-mesh: refusing to start: {exc}") from None
     app["session_action_tasks"] = {}
     app["session_action_recovery_lock"] = asyncio.Lock()

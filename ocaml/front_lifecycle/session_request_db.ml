@@ -17,7 +17,7 @@ type json = Yojson.Safe.t
 
 exception Store_failed of string
 
-type open_error = Refused of string | Unusable of string
+type open_error = Refused of string | Unusable of string | Held of string
 
 let max_active_requests = 128
 let max_active_per_source = 16
@@ -117,6 +117,7 @@ type t = {
   retain : string -> bool;
   lock : Mutex.t;
   mutable db : Sqlite3.db option;
+  mutable owner : Unix.file_descr option;
 }
 
 let db t = match t.db with Some db -> db | None -> raise (Store_failed "Cannot operate on a closed database.")
@@ -158,13 +159,58 @@ let rec mkdir_parents path mode =
       mkdir_parents (Filename.dirname path) 0o777;
       Unix.mkdir path mode
 
-let prepare_private_database path =
-  let parent = Filename.dirname path in
+let private_directory parent =
   (try mkdir_parents parent 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
   let info = Unix.lstat parent in
   if info.st_kind <> Unix.S_DIR then raise (Custody ("Invalid configuration directory: " ^ parent));
   if info.st_uid <> Unix.geteuid () || info.st_perm land 0o077 <> 0 then
-    raise (Custody ("Configuration directory is not private: " ^ parent));
+    raise (Custody ("Configuration directory is not private: " ^ parent))
+
+(* The BSD flock binding of mesh_worklog: sessionrequests.py takes fcntl.flock
+   on the same file, and Unix.lockf is a different lock on Linux. *)
+external flock_try : Unix.file_descr -> bool = "mesh_worklog_flock_try"
+
+exception Owned of string
+
+let lock_file path = path ^ ".lock"
+
+(* [sessionrequests._owner_lock]: the store has one owner at a time (mesh-web
+   or server.py, never both on one configuration directory), because opening it
+   turns every in-flight row into execution_unknown. A non-blocking exclusive
+   flock on <store>.lock, held until [close]: it belongs to the open file
+   description, so it dies with the process (a crash leaves no stale lock) and
+   O_CLOEXEC keeps it from children. The file is created 0600 with O_EXCL (which
+   never follows a link) and never removed; an existing one must be this user's
+   private regular file, the very one opened (no symbolic link, dangling or not). *)
+let owner_lock path =
+  let lock = lock_file path in
+  private_directory (Filename.dirname path);
+  let not_regular () = raise (Custody ("Request storage lock is not a regular file: " ^ lock)) in
+  let fd =
+    match Unix.openfile lock [ O_RDWR; O_CREAT; O_EXCL; O_CLOEXEC ] 0o600 with
+    | fd -> fd
+    | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
+        if (Unix.lstat lock).st_kind <> Unix.S_REG then not_regular ();
+        Unix.openfile lock [ O_RDWR; O_CLOEXEC ] 0
+  in
+  match
+    let opened = Unix.fstat fd and named = Unix.lstat lock in
+    if
+      opened.st_kind <> Unix.S_REG || named.st_kind <> Unix.S_REG || opened.st_dev <> named.st_dev
+      || opened.st_ino <> named.st_ino || opened.st_nlink <> 1
+    then not_regular ();
+    if opened.st_uid <> Unix.geteuid () || opened.st_perm land 0o077 <> 0 then
+      raise (Custody ("Request storage lock is not private: " ^ lock));
+    if not (flock_try fd) then
+      raise (Owned ("another process owns the session-request store (lock " ^ lock ^ " is held)"))
+  with
+  | () -> fd
+  | exception e ->
+      (try Unix.close fd with Unix.Unix_error _ -> ());
+      raise e
+
+let prepare_private_database path =
+  private_directory (Filename.dirname path);
   (match Unix.openfile path [ O_CREAT; O_EXCL; O_WRONLY; O_CLOEXEC ] 0o600 with
   | fd -> Unix.close fd
   | exception Unix.Unix_error (Unix.EEXIST, _, _) -> private_file path);
@@ -423,8 +469,14 @@ let open_once t =
     close_db t;
     raise e
 
-let open_store ?(clock = Unix.gettimeofday) ?(token = token_urlsafe) ~retain_terminal path =
-  let t = { path; clock; token; retain = retain_terminal; lock = Mutex.create (); db = None } in
+let release_owner t =
+  match t.owner with
+  | Some fd ->
+      t.owner <- None;
+      (try Unix.close fd with Unix.Unix_error _ -> ())
+  | None -> ()
+
+let open_unlocked t path =
   let attempt () =
     try
       open_once t;
@@ -442,9 +494,30 @@ let open_store ?(clock = Unix.gettimeofday) ?(token = token_urlsafe) ~retain_ter
       | exception (Unix.Unix_error _ | Sys_error _) -> Error (Unusable m))
   | r -> r
 
+let open_store ?(clock = Unix.gettimeofday) ?(token = token_urlsafe) ~retain_terminal path =
+  let t = { path; clock; token; retain = retain_terminal; lock = Mutex.create (); db = None; owner = None } in
+  (* the owner lock first: before the file is created, set aside or rewritten *)
+  match owner_lock path with
+  | exception Owned m -> Error (Held m)
+  | exception Custody m -> Error (Refused m)
+  | exception Unix.Unix_error (e, f, a) -> Error (Unusable (Printf.sprintf "%s: %s (%s)" f (Unix.error_message e) a))
+  | exception Sys_error m -> Error (Unusable m)
+  | fd -> (
+      t.owner <- Some fd;
+      match open_unlocked t path with
+      | Ok _ as r -> r
+      | Error _ as r ->
+          release_owner t;
+          r
+      | exception e ->
+          release_owner t;
+          raise e)
+
 let close t =
   Mutex.lock t.lock;
-  Fun.protect ~finally:(fun () -> Mutex.unlock t.lock) (fun () -> close_db t)
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock t.lock)
+    (fun () -> Fun.protect ~finally:(fun () -> release_owner t) (fun () -> close_db t))
 
 (* ---- validation (Requests._switch, _switch_binding, create) ---- *)
 
