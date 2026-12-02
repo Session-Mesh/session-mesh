@@ -240,6 +240,42 @@ let test_incremental () =
       let counted = Mesh_agent_codex.counters adapter in
       Alcotest.(check (pair int int)) "one start, then appends" (1, 4) (counted.restarted, counted.appended))
 
+let test_said_sources () =
+  let context = {|{"type":"turn_context","payload":{"cwd":"/w"}}|} in
+  let user = {|{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"user prompt 1"}]}}|} in
+  let completed =
+    {|{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","content":[{"type":"Text","text":"assistant text 1"}]}}}|}
+  in
+  let response =
+    {|{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"assistant text 1"}]}}|}
+  in
+  let task text =
+    Printf.sprintf {|{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":"%s"}}|} text
+  in
+  let legacy = {|{"type":"event_msg","payload":{"type":"agent_message","message":" older reply \n"}}|} in
+  let cases =
+    [
+      ("item_completed alone", [ completed ], Some "assistant text 1");
+      ("response_item alone", [ response ], Some "assistant text 1");
+      ("task_complete alone", [ task "assistant text 1" ], Some "assistant text 1");
+      ("older agent_message", [ legacy ], Some "older reply");
+      ( "latest assistant reply",
+        [ completed; response; task "assistant text 1"; task "assistant text 2"; user ],
+        Some "assistant text 2" );
+      ("user message is never a reply", [], None);
+    ]
+  in
+  List.iter
+    (fun (name, records, expected) ->
+      Support.with_directory (fun home ->
+          let rollout = first_line id_a ^ String.concat "\n" (context :: user :: records) ^ "\n" in
+          ignore (Fake_codex.write_rollout ~home ~name:"a" ~mtime:(now -. 100.) rollout);
+          let row = List.hd (describe home [ codex 100 ] [ 100 ]) in
+          Alcotest.(check bool) "unique cwd rollout found" true (source row = Some (`String "cwd_unique"));
+          let said = match List.assoc "said" row with `Null -> None | `String text -> Some text | _ -> Alcotest.fail "invalid said field" in
+          Alcotest.(check (option string)) name expected said))
+    cases
+
 let () =
   Alcotest.run "mesh_agent_codex"
     [
@@ -259,5 +295,7 @@ let () =
           Alcotest.test_case "later without id" `Quick test_later_without_id;
           Alcotest.test_case "registry hook" `Quick test_registry_hook;
         ] );
-      ("fold", [ Alcotest.test_case "incremental" `Quick test_incremental ]);
+      ( "fold",
+        [ Alcotest.test_case "incremental" `Quick test_incremental;
+          Alcotest.test_case "last-message sources" `Quick test_said_sources ] );
     ]

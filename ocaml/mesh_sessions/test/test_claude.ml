@@ -221,6 +221,77 @@ let test_late_listing () =
 
 let write_metadata home text = Fake.write (Printf.sprintf "%s/.claude/sessions/%d.json" home pid) text
 
+let assistant content =
+  Printf.sprintf {|{"type":"assistant","message":{"content":%s}}|} content ^ "\n"
+
+let test_said_forms () =
+  let cases =
+    [
+      ("plain text", {|"plain text"|}, `String "plain text");
+      ("text block", {|[{"type":"text","text":"done, tests green"}]|}, `String "done, tests green");
+      ( "last tool block",
+        {|[{"type":"text","text":"running it"},{"type":"tool_use","name":"Bash","input":{"command":"git push"}}]|},
+        `String "⚙ Bash · git push" );
+      ( "file argument",
+        {|[{"type":"tool_use","name":"Edit","input":{"file_path":"/a/b.py","old_string":"x"}}]|},
+        `String "⚙ Edit · /a/b.py" );
+      ( "question",
+        {|[{"type":"tool_use","name":"AskUserQuestion","input":{"questions":[{"question":"Delete the copies?"}]}}]|},
+        `String "❓ Delete the copies?" );
+      ("malformed tool input", {|[{"type":"tool_use","name":"TodoWrite","input":"odd"}]|}, `String "⚙ TodoWrite");
+      ("thinking", {|[{"type":"thinking","thinking":"hm"}]|}, `Null);
+      ("empty blocks", "[]", `Null);
+      ("null content", "null", `Null);
+      ("non-object block", "[42]", `Null);
+      ("non-string text", {|[{"type":"text","text":42}]|}, `Null);
+    ]
+  in
+  List.iter
+    (fun (name, content, expected) ->
+      with_home (fun home ->
+          Support.write_file (transcript_path home) (assistant content);
+          Alcotest.check fields name [ ("said", expected) ] [ ("said", field "said" (cold home)) ]))
+    cases
+
+let test_waiting_metadata () =
+  with_home (fun home ->
+      write_metadata home
+        (Printf.sprintf {|{"sessionId":"%s","status":"waiting","waitingFor":"input needed","statusUpdatedAt":1790000000000}|} id);
+      let transcript =
+        prompt "push it"
+        ^ assistant {|[{"type":"tool_use","name":"Bash","input":{"command":"git push"}}]|}
+        ^ {|{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"sub-agent noise"}]}}|}
+        ^ "\n"
+      in
+      Support.write_file (transcript_path home) transcript;
+      let described = cold home in
+      let expected =
+        [ ("status", `String "waiting"); ("waiting_for", `String "input needed");
+          ("since", `Float 1790000000.); ("said", `String "⚙ Bash · git push"); ("last", `String "push it") ]
+      in
+      let select row = List.map (fun (key, _) -> (key, List.assoc key row)) expected in
+      Alcotest.check fields "waiting and last main-agent message" expected (select described);
+      write_metadata home {|{"sessionId":null,"status":"idle","waitingFor":"stale","statusUpdatedAt":"junk"}|};
+      let idle = cold home in
+      Alcotest.check fields "idle has no stale wait reason or invented time"
+        [ ("status", `String "idle"); ("waiting_for", `Null); ("since", `Null) ]
+        (List.map (fun key -> (key, List.assoc key idle)) [ "status"; "waiting_for"; "since" ]))
+
+let test_malformed_assistant_lines () =
+  with_home (fun home ->
+      let malformed =
+        {|{"type":"assistant","message":null}
+{"type":"assistant","message":"odd"}
+{"type":"user","message":null}
+42
+[1]
+|}
+      in
+      Support.write_file (transcript_path home)
+        (assistant {|[{"type":"text","text":"ok"}]|} ^ malformed);
+      Alcotest.check fields "malformed rows keep the last valid answer" [ ("said", `String "ok") ]
+        [ ("said", List.assoc "said" (cold home)) ])
+
 let test_hostile_metadata () =
   with_home (fun home ->
       write_metadata home (String.make 10_000 '[');
@@ -279,5 +350,11 @@ let () =
           Alcotest.test_case "newer copy" `Quick test_newer_copy;
           Alcotest.test_case "late listing" `Quick test_late_listing;
           Alcotest.test_case "metadata" `Quick test_hostile_metadata;
+        ] );
+      ( "discovery output",
+        [
+          Alcotest.test_case "exact last-message forms" `Quick test_said_forms;
+          Alcotest.test_case "waiting and idle metadata" `Quick test_waiting_metadata;
+          Alcotest.test_case "malformed assistant lines" `Quick test_malformed_assistant_lines;
         ] );
     ]
