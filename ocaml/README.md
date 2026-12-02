@@ -793,13 +793,13 @@ The test server `front_lifecycle_web.exe` binds the two routes whose every branc
 
 | Route | Native | Why it stays forwarded |
 |---|---|---|
-| `POST /api/session-actions/{request_id}/claim` | test server | |
-| `GET /api/session-actions/operator/switch/{request_id}` | test server | |
+| `POST /api/session-actions/{request_id}/claim` | test server | Bound: every branch runs on the request store. |
+| `GET /api/session-actions/operator/switch/{request_id}` | test server | Bound: every branch runs on the request store. |
 | `GET`, `POST /api/session-actions/@self/request` | no | The control view (`GET ?view=control`), a settings request and an account-switch request read the listing; the latter two also the settings program and the accounts program. `?id=`, create and restart need only the store. |
 | `POST /api/session-actions/{request_id}/decision` | no | An approval runs the action: the launch effects of `POST /api/new` (create) or the listing and the relaunch with `G7b_relaunch`'s holder carry (restart, settings, switch). Refusals and rejections need only the store. |
 | `POST /api/session-actions/{request_id}/recover-fence` | no | The OpenCode checkpoint repair (`_recover_opencode_checkpoint`: the switch profile context, the process environment, the OpenCode route). Release without a checkpoint and the abandon path need only native effects. |
 | `POST /api/session-actions/operator/switch` | no | The listing (twice), the switch profile context, the profile helper, then an approved switch runs. |
-| `GET /api/session-actions/@self/accounts` | test server (`front_all_web.exe`) | |
+| `GET /api/session-actions/@self/accounts` | test server (`front_all_web.exe`) | Bound where the listing owners exist: it reads their alias cache. |
 
 Tests: the differential test above (the front also makes a new store with server.py's schema and modes, and
 server.py opens the store the front wrote); `dune runtest front_lifecycle`: the store call by call against

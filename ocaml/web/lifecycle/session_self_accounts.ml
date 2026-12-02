@@ -74,22 +74,25 @@ let answer accounts ~source ~raw =
         ("accounts", `List (default_account :: projection));
       ])
 
+let for_source t accounts ~source =
+  let* listed = Front_session_actions.list t in
+  let* raw =
+    guard @@ fun () ->
+    Ok
+      (List.find_opt
+         (fun item ->
+           G7b_py.eq (G7b_py.item item "name") (G7b_py.item source "id")
+           && G7b_py.eq (G7b_py.item item "created") (G7b_py.item source "created"))
+         listed)
+  in
+  match raw with
+  | None -> Error (conflict "Requesting session replaced")
+  | Some raw ->
+      let* body = answer accounts ~source ~raw in
+      Ok (G7b_body.json ~no_store:true body)
+
 let handle t accounts proof (request : G7b_action_routes.request) =
   if request.query <> [] then Error (bad_request "This route takes no parameter")
   else
     let* _live, source = Front_session_actions.agent_source t proof in
-    let* listed = Front_session_actions.list t in
-    let* raw =
-      guard @@ fun () ->
-      Ok
-        (List.find_opt
-           (fun item ->
-             G7b_py.eq (G7b_py.item item "name") (G7b_py.item source "id")
-             && G7b_py.eq (G7b_py.item item "created") (G7b_py.item source "created"))
-           listed)
-    in
-    match raw with
-    | None -> Error (conflict "Requesting session replaced")
-    | Some raw ->
-        let* body = answer accounts ~source ~raw in
-        Ok (G7b_body.json ~no_store:true body)
+    for_source t accounts ~source

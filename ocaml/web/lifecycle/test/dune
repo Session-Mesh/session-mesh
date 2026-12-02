@@ -29,3 +29,18 @@
  (modules test_launch_accounts)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_lifecycle alcotest fmt yojson eio eio_main))
+
+(test
+ (name test_session_self_accounts)
+ (modules test_session_self_accounts)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries
+  mesh_web_lifecycle
+  mesh_web_front
+  mesh_front_lifecycle
+  mesh_g7b_core
+  alcotest
+  yojson
+  eio
+  eio_main
+  unix))
