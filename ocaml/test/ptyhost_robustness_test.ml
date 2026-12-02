@@ -326,6 +326,22 @@ let stale_socket_is_replaced () =
       with_host fixture (fun pid ->
           expect "the host serves" (exited pid = None)))
 
+let listing_names_the_listening_host () =
+  (* The listing derives host identity from Linux peer credentials and procfs. *)
+  if not (Sys.file_exists "/proc/self/stat") then Alcotest.skip ();
+  with_fixture quiet_program (fun fixture _ ->
+      with_host fixture (fun host ->
+          let start =
+            match Listing_observability.Proc.read_start_ticks host.pid with
+            | Some ticks -> ticks
+            | None -> Alcotest.fail "cannot read the host's start ticks"
+          in
+          let identity = Some (Printf.sprintf "%d:%d" host.pid start) in
+          Alcotest.(check (option string)) "listener identity" identity
+            (Listing_host.identity ~socket:fixture.socket_path);
+          Alcotest.(check (option string)) "listener identity remains stable" identity
+            (Listing_host.identity ~socket:fixture.socket_path)))
+
 (* A second host must not take the socket of one that still answers. *)
 let live_socket_is_not_taken () =
   with_fixture quiet_program (fun fixture session_pids ->
@@ -886,6 +902,8 @@ let () =
             probe_closed_peer_has_deadline;
           Alcotest.test_case "a stale socket is replaced" `Quick
             stale_socket_is_replaced;
+          Alcotest.test_case "listing names the listening host" `Quick
+            listing_names_the_listening_host;
           Alcotest.test_case "a live host's socket is not taken" `Quick
             live_socket_is_not_taken;
           Alcotest.test_case "hosts started together leave one serving" `Quick
