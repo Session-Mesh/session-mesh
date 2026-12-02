@@ -43,6 +43,11 @@ val answer : accounts -> source:json -> raw:json -> json G7b_error.r
     ([_native_switch_available], Linux), [accounts_file], [current] and
     [accounts], in this key order, after [declared_accounts()]. *)
 
+val for_source : Front_session_actions.t -> accounts -> source:json -> G7b_body.reply G7b_error.r
+(** What follows the agent's identity: the host's list read again, the
+    session found there by name and creation time (a 409 "Requesting session
+    replaced" when it is gone), then {!answer}. *)
+
 val handle :
   Front_session_actions.t ->
   accounts ->
