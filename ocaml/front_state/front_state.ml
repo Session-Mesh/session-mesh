@@ -152,6 +152,7 @@ type _ request =
   | Answer : { since : int option; client_version : string } -> string request
   | Publish_signal : Yojson.Safe.t * float -> bool request
   | Discard_board_signal : string -> unit request
+  | Discard_board_signal_of : string * float -> unit request
   | Signals : Signal_bus.reference list request
   | Begin_read : string -> unit request
   | End_read : string -> unit request
@@ -286,6 +287,12 @@ let handle : type a. t -> a request -> a =
       let next, _ =
         Signals.discard o.signals ~signal_type:"board.updated" ~kind:"board"
           ~id:name
+      in
+      o.signals <- next
+  | Discard_board_signal_of (name, created) ->
+      let next, _ =
+        Signals.discard_if o.signals (fun reference identity ->
+            String.equal reference.Signal_bus.id name && Float.equal identity created)
       in
       o.signals <- next
   | Signals -> Signals.snapshot o.signals

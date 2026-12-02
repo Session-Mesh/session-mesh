@@ -70,3 +70,12 @@ type config = {
 }
 
 val make : config -> (module Front_state.PRODUCER)
+
+val describe_with_hooks : config -> prune:bool -> json list -> json list
+(** [_describe_with_hooks(listed, prune)]: the mesh rows of [list_sessions(listed,
+    False)] (the organisation read without a prune) with the hook state
+    applied on the hub ([expose] with [prune]: [false] for a list of some
+    sessions only, the reported state, the
+    Copilot hooks, the history identity), then the live OpenCode routes. For
+    the lifecycle routes (a kill observes the conversation names first), from
+    a fiber: the discovery runs in [blocking]. *)

@@ -490,9 +490,9 @@ let create ~conf_dir ~wall ~mono ~log =
     wall;
     mono;
     log;
-    organisation_lock = Mutex.create ();
-    snapshot_lock = Mutex.create ();
-    identity_lock = Mutex.create ();
+    organisation_lock = Process_locks.organize;
+    snapshot_lock = Process_locks.respawn;
+    identity_lock = Process_locks.identity;
     listed = R.Listed_memo.empty;
     integral_created = Hashtbl.create 16;
   }

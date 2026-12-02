@@ -18,8 +18,9 @@
     One {!t} per server: the locks serialise the requests of all the routes
     built on it.
 
-    Bound: [POST /api/organize], [GET /api/restore/rebind]. The other routes of the group stay
-    forwarded (ocaml/README.md, "Lifecycle routes on the front"): each needs
+    Bound: [POST /api/organize], [GET /api/restore/rebind]; [POST /api/kill/{name}] and
+    [POST /api/restore/discard] on the listing producer's hub ({!Lifecycle_ends}). The other routes
+    of the group stay forwarded (ocaml/README.md, "Lifecycle routes on the front"): each needs
     an effect that has no native implementation yet. *)
 
 type t
@@ -29,7 +30,13 @@ val create :
   pty:(module Pty_client.TRANSPORT) ->
   conf_dir:Lifecycle_stores.conf_dir ->
   t
-(** {post} the locks free; nothing read or written. *)
+(** Nothing read or written. The locks are the process's ({!App_locks}),
+    shared with the native listing producer. *)
+
+val host : t -> (module G7b_host.HOST)
+(** [host()]: the PTY host of {!create}. *)
+
+val conf_dir : t -> Lifecycle_stores.conf_dir
 
 val host_transport :
   clock:_ Eio.Time.clock -> (module Pty_client.TRANSPORT) -> (module G7b_host.TRANSPORT)

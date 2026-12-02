@@ -23,3 +23,20 @@
   eio
   eio_main
   unix))
+
+; The kill and the discard (Lifecycle_ends) on a scripted PTY host, a real
+; state hub and real files: what they forget, and what they keep.
+
+(test
+ (name test_lifecycle_ends)
+ (modules test_lifecycle_ends)
+ (libraries
+  mesh_front_lifecycle
+  mesh_front_state
+  mesh_g7b_core
+  mesh_pty_client
+  alcotest
+  yojson
+  eio
+  eio_main
+  unix))
