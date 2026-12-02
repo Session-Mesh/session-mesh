@@ -5,18 +5,24 @@
 (*                                                                            *)
 (******************************************************************************)
 
-type 'route composed = { routes : 'route list; close : unit -> unit }
+type 'route composed = {
+  routes : 'route list;
+  start : unit -> (unit, string) result;
+  stop : unit -> unit;
+  close : unit -> unit;
+}
 
-type ('store, 'launch, 'adopt, 'actions, 'route) steps = {
+type ('ctx, 'store, 'launch, 'adopt, 'actions, 'route) steps = {
   open_store : unit -> 'store;
   close_store : 'store -> unit;
-  launch_owner : unit -> 'launch;
-  adopt_owner : 'launch -> 'adopt;
-  restore_routes : 'launch -> 'route list;
-  adopt_routes : 'adopt -> 'route list;
-  session_actions : 'store -> 'launch -> 'actions * 'route list;
-  provide_requests : 'actions -> unit;
-  start : 'actions -> unit;
+  launch_owner : 'ctx -> 'launch;
+  adopt_owner : 'ctx -> 'launch -> 'adopt;
+  restore_routes : 'ctx -> 'launch -> 'route list;
+  adopt_routes : 'ctx -> 'adopt -> 'route list;
+  session_actions : 'ctx -> 'store -> 'launch -> 'actions * 'route list;
+  provide_requests : 'ctx -> 'actions -> unit;
+  start : 'actions -> (unit, string) result;
+  stop : 'actions -> unit;
 }
 
 (* One let per step: never a list expression, whose operands OCaml evaluates right to left. *)
@@ -29,35 +35,50 @@ let sequence s =
       s.close_store store
     end
   in
-  match
-    let launch = s.launch_owner () in
-    let adopt = s.adopt_owner launch in
-    let restore = s.restore_routes launch in
-    let adopt_routes = s.adopt_routes adopt in
-    let actions, action_routes = s.session_actions store launch in
-    s.provide_requests actions;
-    s.start actions;
-    restore @ adopt_routes @ action_routes
-  with
-  | routes -> { routes; close }
-  | exception e ->
-      let bt = Printexc.get_raw_backtrace () in
-      close ();
-      Printexc.raise_with_backtrace e bt
+  let closing_on_failure f =
+    match f () with
+    | v -> v
+    | exception e ->
+        let bt = Printexc.get_raw_backtrace () in
+        close ();
+        Printexc.raise_with_backtrace e bt
+  in
+  fun ctx ->
+    closing_on_failure @@ fun () ->
+    let launch = s.launch_owner ctx in
+    let adopt = s.adopt_owner ctx launch in
+    let restore = s.restore_routes ctx launch in
+    let adopt_routes = s.adopt_routes ctx adopt in
+    let actions, action_routes = s.session_actions ctx store launch in
+    s.provide_requests ctx actions;
+    let started = ref false in
+    let start () =
+      if !started then Ok ()
+      else begin
+        started := true;
+        match closing_on_failure (fun () -> s.start actions) with
+        | Ok () -> Ok ()
+        | Error _ as e ->
+            close ();
+            e
+      end
+    in
+    { routes = restore @ adopt_routes @ action_routes; start; stop = (fun () -> s.stop actions); close }
 
-type ('store, 'launch, 'adopt, 'built, 'actions, 'listed, 'route) deps = {
+type ('ctx, 'store, 'launch, 'adopt, 'built, 'actions, 'listed, 'route) deps = {
   store : unit -> 'store;
   release : 'store -> unit;
-  launch : unit -> 'launch;
-  adopt : 'launch -> 'adopt;
-  restore : 'launch -> 'route list;
-  adopt_bound : 'adopt -> 'route list;
-  session_actions_on : 'store -> 'launch -> 'built;
+  launch : 'ctx -> 'launch;
+  adopt : 'ctx -> 'launch -> 'adopt;
+  restore : 'ctx -> 'launch -> 'route list;
+  adopt_bound : 'ctx -> 'adopt -> 'route list;
+  session_actions_on : 'ctx -> 'store -> 'launch -> 'built;
   routes_of : 'built -> 'route list;
   listed_of : 'built -> 'listed;
-  provide : 'listed -> unit;
+  provide : 'ctx -> 'listed -> unit;
   actions_of : 'built -> 'actions;
-  start_actions : 'actions -> unit;
+  start_actions : 'actions -> (unit, string) result;
+  stop_actions : 'actions -> unit;
 }
 
 let steps_of d =
@@ -69,37 +90,60 @@ let steps_of d =
     restore_routes = d.restore;
     adopt_routes = d.adopt_bound;
     session_actions =
-      (fun store launch ->
-        let built = d.session_actions_on store launch in
+      (fun ctx store launch ->
+        let built = d.session_actions_on ctx store launch in
         (built, d.routes_of built));
-    provide_requests = (fun built -> d.provide (d.listed_of built));
+    provide_requests = (fun ctx built -> d.provide ctx (d.listed_of built));
     start = (fun built -> d.start_actions (d.actions_of built));
+    stop = (fun built -> d.stop_actions (d.actions_of built));
   }
 
-let compose (o : Front_main.owners) ~sw ~env ~config =
-  let lifecycle = Lifecycle_routes.lifecycle_of ~env ~config in
-  sequence
-    (steps_of
-       {
-         store = (fun () -> Session_action_routes.open_store (Lifecycle_stores.conf_dir config.Front_env.conf_dir));
-         release = Session_request_db.close;
-         launch = (fun () -> Lifecycle_routes.launch_owner o ~env ~config lifecycle);
-         adopt = (fun launch -> Adopt_owner.create ~lifecycle ~launch ~sessions:o.sessions ~idle:o.idle ());
-         restore = (fun launch -> Lifecycle_routes.restore_routes o ~lifecycle ~launch);
-         adopt_bound = Adopt_routes.owner_routes ~sw;
-         session_actions_on =
-           (fun store launch -> Session_action_routes.with_launch o ~sw ~env ~config ~launch ~store);
-         routes_of = (fun w -> w.Session_action_routes.routes);
-         listed_of = (fun w -> w.Session_action_routes.listed_requests);
-         provide = o.provide_session_requests;
-         actions_of = (fun w -> w.Session_action_routes.actions);
-         start_actions = Front_session_actions.start;
-       })
+type ctx = {
+  owners : Front_main.owners;
+  sw : Eio.Switch.t;
+  env : Eio_unix.Stdenv.base;
+  lifecycle : Front_lifecycle.t;
+}
 
-let on_listing (o : Front_main.owners) ~sw ~env ~config =
-  let c = compose o ~sw ~env ~config in
-  Eio.Switch.on_release sw c.close;
-  c.routes
+let production ~(config : Front_env.t) =
+  {
+    store = (fun () -> Session_action_routes.open_store (Lifecycle_stores.conf_dir config.conf_dir));
+    release = Session_request_db.close;
+    launch = (fun c -> Lifecycle_routes.launch_owner c.owners ~env:c.env ~config c.lifecycle);
+    adopt =
+      (fun c launch ->
+        Adopt_owner.create ~lifecycle:c.lifecycle ~launch ~sessions:c.owners.sessions ~idle:c.owners.idle ());
+    restore = (fun c launch -> Lifecycle_routes.restore_routes c.owners ~lifecycle:c.lifecycle ~launch);
+    adopt_bound = (fun c adopt -> Adopt_routes.owner_routes ~sw:c.sw adopt);
+    session_actions_on =
+      (fun c store launch -> Session_action_routes.with_launch c.owners ~sw:c.sw ~env:c.env ~config ~launch ~store);
+    routes_of = (fun w -> w.Session_action_routes.routes);
+    listed_of = (fun w -> w.Session_action_routes.listed_requests);
+    provide = (fun c -> c.owners.provide_session_requests);
+    actions_of = (fun w -> w.Session_action_routes.actions);
+    start_actions = Front_session_actions.start;
+    stop_actions = Front_session_actions.stop;
+  }
+
+let store_owner (config : Front_env.t) : Front_main.store_owner =
+  (* the store opened now, before anything else of the process: its owner lock, then the restart barrier *)
+  let compose = sequence (steps_of (production ~config)) in
+  fun owners ~sw ~env ~config ->
+    let c = compose { owners; sw; env; lifecycle = Lifecycle_routes.lifecycle_of ~env ~config } in
+    Eio.Switch.on_release sw c.close;
+    {
+      Front_main.routes = c.routes;
+      start =
+        (fun () ->
+          match c.start () with
+          | Ok () -> ()
+          | Error message ->
+              (* the store is closed already: one line, exit status 1, nothing served *)
+              let one_line = String.map (function '\n' | '\r' -> ' ' | c -> c) message in
+              prerr_endline ("session-mesh: refusing to start: " ^ one_line);
+              exit 1);
+      stop = c.stop;
+    }
 
 type options = { own_session_actions : bool }
 
@@ -107,5 +151,4 @@ let mesh_web = { own_session_actions = false }
 
 let run options =
   if not options.own_session_actions then Front_main.run ~native_events:false ()
-  else
-    Front_main.run ~native_on_listing:on_listing ~native_listing:true ~native_config:true ~native_events:false ()
+  else Front_main.run ~native_store_owner:store_owner ~native_listing:true ~native_config:true ~native_events:false ()
