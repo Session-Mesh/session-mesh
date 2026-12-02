@@ -33,8 +33,8 @@ let create ~clock ~pty ~conf_dir =
   let module T = (val host_transport ~clock pty) in
   {
     conf = conf_dir;
-    organisation_lock = Eio.Mutex.create ();
-    restore_lock = Eio.Mutex.create ();
+    organisation_lock = App_locks.organisation;
+    restore_lock = App_locks.restore;
     host = (module G7b_host.Make (T));
   }
 
@@ -157,3 +157,6 @@ let restore_rebind_offers t (owner : owner_browser) =
   end in
   let module R = G7b_rebind.Make (E) in
   R.offers owner
+
+let host t = t.host
+let conf_dir t = t.conf

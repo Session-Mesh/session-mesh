@@ -59,3 +59,31 @@ let extra_native ~sw:_ ~env ~config =
     (Front_lifecycle.create ~clock
        ~pty:(Pty_client.unix ~net config.Front_env.pty_socket)
        ~conf_dir:(Lifecycle_stores.conf_dir config.Front_env.conf_dir))
+
+(* request.match_info["name"]: the decoded path after the route's literal *)
+let path_tail ~prefix proof =
+  let path = Request_view.path (Auth.view proof) in
+  let p = String.length prefix in
+  String.sub path p (String.length path - p)
+
+let kill lifecycle listing (owner : Auth.owner Auth.request) (ctx : Route_handler.context) =
+  let name = path_tail ~prefix:"/api/kill/" owner in
+  with_body ctx (fun body -> Lifecycle_ends.kill lifecycle listing ~name ~body)
+
+let discard lifecycle listing (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
+  with_body ctx (fun body -> Lifecycle_ends.discard lifecycle listing ~body)
+
+let listing_routes lifecycle listing =
+  Route_handler.
+    [
+      Native (Route_registry.post_api_kill_name, kill lifecycle listing);
+      Native (Route_registry.post_api_restore_discard, discard lifecycle listing);
+    ]
+
+let on_listing ~hub ~describe ~sw:_ ~env ~config =
+  let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
+  listing_routes
+    (Front_lifecycle.create ~clock
+       ~pty:(Pty_client.unix ~net config.Front_env.pty_socket)
+       ~conf_dir:(Lifecycle_stores.conf_dir config.Front_env.conf_dir))
+    { Lifecycle_ends.hub; describe }

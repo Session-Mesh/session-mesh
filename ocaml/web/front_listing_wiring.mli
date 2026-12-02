@@ -27,9 +27,10 @@ val start :
   static_dir:string ->
   install_dir:string ->
   getenv:(string -> string option) ->
-  Front_state.t * Route_handler.native list
+  Front_state.t * Route_handler.native list * (prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list)
 (** Create the hub with the front's effects (the host's list read by
     {!Listing_host}, with its identity), start it with the producer, and return
-    it with its routes. 
+    it with its routes and the producer's [_describe_with_hooks]
+    ({!Listing_producer.describe_with_hooks}). 
     [wake_trigger] is [agent_wakes.trigger()] ({!Mail_wake.trigger} when the front owns the wakes, a
     no-op otherwise). *)

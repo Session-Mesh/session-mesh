@@ -23,7 +23,7 @@ module Organize_store = struct
   let file dir = Filename.concat dir "mesh.json"
 
   (* organize._lock: one per process, before the file lock *)
-  let lock = Mutex.create ()
+  let lock = Process_locks.organize
   let with_lock dir f = Mutex.protect lock (fun () -> Lifecycle_files.with_flock (file dir ^ ".lock") f)
   let read dir = Lifecycle_files.read_text (file dir)
 
@@ -49,7 +49,7 @@ module Respawn_store = struct
   let file dir = Filename.concat dir "sessions-snapshot.json"
 
   (* respawn._lock *)
-  let lock = Mutex.create ()
+  let lock = Process_locks.respawn
   let with_lock _ f = Mutex.protect lock f
   let read dir = Lifecycle_files.read_text (file dir)
 

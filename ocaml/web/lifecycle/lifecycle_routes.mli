@@ -12,7 +12,10 @@
     under its own in-process locks, so the group moves when [server.py] stops
     serving it. The test server [front_lifecycle_web.exe] binds them, and
     [tests/web-front-lifecycle-differential.test.ts] compares it with
-    [server.py] byte for byte.
+    [server.py] byte for byte. The kill and the discard ({!listing_routes})
+    need the state hub and the native listing producer: only the test server
+    with every native group ([front_all_web.exe]) binds them, compared with
+    [server.py] by [tests/web-front-lifecycle-ends.test.ts].
 
     {b pre} the proof of the route's class ([Auth.owner Auth.request]): a
     handler is reachable only through {!Route_handler.binding}.
@@ -30,3 +33,13 @@ val routes : Front_lifecycle.t -> Route_handler.native list
 val extra_native : Front_main.extra_native
 (** {!routes} on a {!Front_lifecycle.t} built from the server's
     configuration: the PTY host's socket and [MESH_CONF_DIR]. *)
+
+val listing_routes : Front_lifecycle.t -> Lifecycle_ends.listing -> Route_handler.native list
+(** [POST /api/kill/{name}] and [POST /api/restore/discard] (owner): they
+    need the state hub and the listing producer's describer
+    ({!Lifecycle_ends}). *)
+
+val on_listing : Front_main.on_listing
+(** {!listing_routes} on a {!Front_lifecycle.t} built from the server's
+    configuration, for [Front_main.run ~native_on_listing] (with
+    [native_listing] only). *)

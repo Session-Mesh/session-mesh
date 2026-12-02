@@ -333,7 +333,9 @@ let round config ~recorded (read : Front_state.host_read) =
   in
   let mesh, folders, restorable, durable =
     if listed then begin
-      (* the host is read again, in this fiber; the files in a system thread *)
+      (* the host is read again, in this fiber; the files in a system thread;
+         under app["organisation_lock"], which the lifecycle routes take *)
+      App_locks.with_lock App_locks.organisation @@ fun () ->
       let read_at = Unix.gettimeofday () in
       let r = Listing_host.read config.host in
       config.blocking.run (fun () ->
@@ -456,3 +458,20 @@ let make config : (module Front_state.PRODUCER) =
         agent_mail_consent = config.providers.agent_mail_consent ();
       }
   end)
+
+(* ------------------------------------------------ _describe_with_hooks *)
+
+(* [list_sessions(listed, False)] then [_apply_hook_state] (its history
+   identity included) and [_apply_opencode_routes], in Python's order *)
+let describe_with_hooks config ~prune raw =
+  let data = config.blocking.run (fun () -> list_sessions config raw) in
+  Front_state.call config.hub
+    (Front_state.Expose { mesh = data.mesh; raw; prune })
+  |> Reported.apply_reported_state ~now:(Unix.gettimeofday ())
+       ~agy_quiet:config.agy_quiet
+  |> Reported.apply_copilot_hooks
+  |> fun mesh ->
+  config.blocking.run (fun () ->
+      Listing_routes.apply_opencode_routes
+        (Listing_routes.apply_history_identity config.providers.history_newest
+           mesh))

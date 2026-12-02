@@ -15,8 +15,17 @@ type extra_native =
 (** More native routes, built once the server's switch and environment exist
     (the test servers of the route groups bound outside [mesh-web]). *)
 
+type on_listing =
+  hub:Front_state.t ->
+  describe:(prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list) ->
+  extra_native
+(** More native routes that need the state hub and the listing producer's
+    [_describe_with_hooks] ({!Front_listing_wiring.start}): built only with
+    [native_listing]. *)
+
 val run :
   ?extra_native:extra_native ->
+  ?native_on_listing:on_listing ->
   ?native_listing:bool ->
   ?native_history:History_routes.live_where ->
   ?native_wake:bool ->

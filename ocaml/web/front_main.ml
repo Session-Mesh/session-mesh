@@ -189,7 +189,14 @@ let push_routes ~sw ~net ~clock ?push_listing (config : Front_env.t) =
   in
   Push_routes.routes ?act owner
 
-let run ?(extra_native : extra_native option) ?(native_listing = false)
+type on_listing =
+  hub:Front_state.t ->
+  describe:(prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list) ->
+  extra_native
+
+let run ?(extra_native : extra_native option)
+    ?(native_on_listing : on_listing option)
+    ?(native_listing = false)
     ?native_history ?(native_wake = false) ?(native_push = false)
     ?push_listing
     ?(native_config = false) ~native_events () =
@@ -244,15 +251,21 @@ let run ?(extra_native : extra_native option) ?(native_listing = false)
       in
       let mail = mailbox config in
       let hub = ref None in
+      let describe = ref None in
       let wake = ref None in
       let wake_trigger () = Option.iter Mail_wake.trigger !wake in
       let state =
         if native_listing || native_events || native_wake then begin
           let h, base =
-            if native_listing then
-              Front_listing_wiring.start ~wake_trigger ~sw ~env ~config
-                ~static_dir:(Static_policy.root_path static) ~install_dir
-                ~getenv:Sys.getenv_opt
+            if native_listing then begin
+              let h, routes, d =
+                Front_listing_wiring.start ~wake_trigger ~sw ~env ~config
+                  ~static_dir:(Static_policy.root_path static) ~install_dir
+                  ~getenv:Sys.getenv_opt
+              in
+              describe := Some d;
+              (h, routes)
+            end
             else begin
               let effects =
                 Front_state_effects.real ~net ~clock
@@ -406,6 +419,13 @@ let run ?(extra_native : extra_native option) ?(native_listing = false)
         match extra_native with
         | None -> []
         | Some build -> build ~sw ~env:(env :> Eio_unix.Stdenv.base) ~config
+      in
+      let extra =
+        match (native_on_listing, !hub, !describe) with
+        | Some build, Some hub, Some describe ->
+            extra
+            @ build ~hub ~describe ~sw ~env:(env :> Eio_unix.Stdenv.base) ~config
+        | None, _, _ | Some _, None, _ | Some _, Some _, None -> extra
       in
       let history =
         Option.map

@@ -60,8 +60,7 @@ let start ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_di
       ~key:(Front_state.diff_selector_key hub)
       ~random:real.random_bytes
   in
-  let producer =
-    Listing_producer.make
+  let listing =
       {
         Listing_producer.hub;
         host;
@@ -84,6 +83,7 @@ let start ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_di
         providers = Listing_producer.empty_providers ~native_profile_mode;
       }
   in
+  let producer = Listing_producer.make listing in
   Front_state.start ~sw ~producer hub;
   let version = Listing_client_version.create ~static:static_dir in
   let routes =
@@ -95,4 +95,4 @@ let start ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_di
     @ Portfolio_diff_route.routes hub portfolio
         ~mgr:(Eio.Stdenv.process_mgr env) ~clock ~install_dir
   in
-  (hub, routes)
+  (hub, routes, Listing_producer.describe_with_hooks listing)
