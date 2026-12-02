@@ -153,6 +153,7 @@ let check_copy ~remains ~uncertain result =
 let message result = Json.to_string (Json.member "error" result)
 
 let fence_release () =
+  let private_id = "private" in
   List.iter
     (fun (phase, remains) ->
       let outcome =
@@ -169,7 +170,7 @@ let fence_release () =
       failure
         (G7b_error.Fence_recovery_required
            {
-             fence = `Assoc [ ("fence_id", `String "private") ];
+             fence = `Assoc [ ("fence_id", `String private_id) ];
              message = "Release outcome uncertain";
              outcome;
            })
@@ -183,9 +184,17 @@ let fence_release () =
           Alcotest.check jstr "known copy state"
             (if Option.is_some phase then `Bool remains else `Null)
             (Json.member "target_copy_remains" result);
-          Alcotest.(check bool)
-            "fence stays internal" false
-            (List.mem_assoc "fence_id" (Json.to_assoc result));
+          let serialized = Yojson.Safe.to_string result in
+          let contains fragment =
+            let length = String.length fragment in
+            let rec search offset =
+              offset + length <= String.length serialized
+              && (String.sub serialized offset length = fragment || search (offset + 1))
+            in
+            search 0
+          in
+          Alcotest.(check bool) "fence field stays internal" false (contains "fence_id");
+          Alcotest.(check bool) "fence value stays internal" false (contains private_id);
           Alcotest.(check string)
             "public explanation"
             "Release outcome uncertain; inspect the session before explicit fence recovery."
