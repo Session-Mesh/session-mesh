@@ -33,6 +33,14 @@ type listing = {
 
 type board_error = Not_live | Conflict | Value of string | Storage of string
 
+val board_request :
+  Lifecycle_stores.conf_dir -> op:string -> (string * json) list -> (json, board_error) result
+(** [board._request(op, **fields)] on [<conf_dir>/board.json]: the [result] of the
+    store's reply. [fields] are written as given (numbers already {!board_number}). Blocks. *)
+
+val board_number : json -> json
+(** [board._number]: a finite number as it is, anything else [null]. *)
+
 val board_remove :
   Lifecycle_stores.conf_dir -> name:string -> created:json -> (unit, board_error) result
 (** [board.remove(name, created)] on [<conf_dir>/board.json]: a reply the
@@ -51,6 +59,23 @@ val discard : Front_lifecycle.t -> listing -> body:string -> G7b_body.reply G7b_
 (** [api_restore_discard]: under the organisation lock, the offers named
     read then dropped from the snapshot; then for each one that existed, its
     board, its board hint and its queued board opens forgotten. *)
+
+(** {1 The effects shared with the restore ([G7b_restore.ENV])} *)
+
+val forget_board : Lifecycle_stores.conf_dir -> string -> json -> unit G7b_error.r
+(** [_forget_board(name, created)]: a store that fails is logged, [Ok ()]. *)
+
+val lost_entry : Lifecycle_stores.conf_dir -> string -> json option G7b_error.r
+(** [respawn.lost_entry(name)], in a system thread. *)
+
+val drop_lost : Lifecycle_stores.conf_dir -> string list -> required:bool -> unit G7b_error.r
+(** [respawn.drop_lost(names, required=...)]. *)
+
+val purge_board : listing -> string -> unit
+(** [_purge_board_signal(name)], [_purge_board_open(name)]. *)
+
+val with_lock : [ `Restore | `Organisation ] -> (unit -> 'a G7b_error.r) -> 'a G7b_error.r
+(** [app["restore_lock"]], [app["organisation_lock"]]: the process's ({!App_locks}). *)
 
 (** {1 On any host} *)
 

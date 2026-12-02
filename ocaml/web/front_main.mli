@@ -31,6 +31,11 @@ type owners = {
   describe : prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list;
       (** the listing producer's [_describe_with_hooks] *)
   files : Listing_files.t;  (** the producer's files: the identity registry *)
+  sessions : unit -> Front_state.listing;
+      (** [sessions()]: one round of the producer the hub runs, on a fresh host
+          read; it takes the organisation lock (never call it under it) and may
+          raise *)
+  mail : Mesh_agent_mail.t;  (** the process's mailbox *)
   config_hub : Front_config.t;  (** launch settings, options, the write lock *)
   view_accounts : View_accounts.t;  (** the alias cache ([declared_accounts]) *)
   accounts : G5_accounts_front.t;  (** the profile helper's queue *)

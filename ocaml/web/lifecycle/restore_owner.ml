@@ -1,0 +1,325 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+(* POST /api/restore: G7b_restore.ENV on the front's effects. *)
+
+open G7b_error
+
+type json = Yojson.Safe.t
+
+module Stores = Lifecycle_stores
+
+type t = {
+  lifecycle : Front_lifecycle.t;
+  listing : Lifecycle_ends.listing;
+  launch : Launch_owner.t;
+  files : Listing_files.t;
+  sessions : unit -> Front_state.listing;
+  mail : Mesh_agent_mail.t;
+  view : View_accounts.t;
+  resuming_conversations : unit -> string list;
+  state : G7b_restore.State.t;
+}
+
+let create ?(resuming_conversations = fun () -> []) ~lifecycle ~listing ~launch ~files ~sessions ~mail ~view () =
+  {
+    lifecycle;
+    listing;
+    launch;
+    files;
+    sessions;
+    mail;
+    view;
+    resuming_conversations;
+    state = G7b_restore.State.create ();
+  }
+
+let in_thread f = Eio_unix.run_in_systhread ~label:"restore" f
+let os_error e = Os_error (Lifecycle_files.repr_error e)
+
+let monotonic () = Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) /. 1e9
+
+let random_hex n =
+  let raw = In_channel.with_open_bin "/dev/urandom" (fun ic -> really_input_string ic n) in
+  String.concat "" (List.map (fun c -> Printf.sprintf "%02x" (Char.code c)) (List.of_seq (String.to_seq raw)))
+
+let reason_text = function `Contested -> "contested" | `Unknown -> "unknown"
+
+(* the snapshot's checked entry of a JSON entry G7b passes back *)
+let entry_of json =
+  match Respawn_snapshot.valid_entry json with
+  | Some e -> Ok e
+  | None -> Error (Crash "ValueError: not a recovery entry")
+
+(* the offer (name, created) of the snapshot, as it is now *)
+let offer conf name created =
+  let state = Stores.Respawn.current conf in
+  List.find_opt
+    (fun (e : Respawn_snapshot.entry) -> (e.name :> string) = name && G7b_py.eq e.created created)
+    state.Respawn_snapshot.lost
+
+(* respawn._set_marker: LookupError (no such offer) and OSError are the caught failures *)
+let no_offer = Os_error "LookupError('no such offer')"
+
+let marker_error = function `No_such_offer -> no_offer | `Write_failed e -> Os_error e
+
+let board_failure = function
+  | Lifecycle_ends.Not_live -> Crash "BoardNotLive"
+  | Lifecycle_ends.Conflict -> Crash "BoardConflict"
+  | Lifecycle_ends.Value m -> Crash ("ValueError: " ^ m)
+  | Lifecycle_ends.Storage m -> Crash ("BoardStorageError: " ^ m)
+
+(* the 400 Front_lifecycle.organize_apply makes of organize.apply's ValueError *)
+let value_error = function
+  | Http { status; _ } -> status = Bad_request
+  | Cancelled | Crash _ | Os_error _ | Whole_session_only _ | Accounts_unavailable _ | Switch_undone _
+  | Recovery_failed _ | Target_start_unconfirmed _ | Fence_recovery_required _ | Account_context_changed ->
+      false
+
+module Env (D : sig
+  val t : t
+end) : G7b_restore.ENV with type context = json = struct
+  let t = D.t
+  let conf = Front_lifecycle.conf_dir t.lifecycle
+  let deps = Launch_owner.deps t.launch
+
+  include (val Front_lifecycle.host t.lifecycle)
+
+  type context = json
+
+  let monotonic = monotonic
+  let wall () = Unix.gettimeofday ()
+
+  let sleep seconds =
+    Eio_unix.sleep seconds;
+    Ok ()
+
+  let log line =
+    print_endline line;
+    flush stdout
+
+  let environ = deps.process_env
+
+  (* discover.HOME: os.path.expanduser("~") *)
+  let home () = Mesh_pycompat.expanduser ~environ:deps.getenv "~"
+
+  (* _native_profile_mode(): os.path.lexists of backend-profiles.json or backend-profiles.migrated *)
+  let native_profile_mode () = View_accounts.native_profile_mode t.view
+
+  (* account_folder(account, kind): the last reading of the aliases, no refresh; read in the fiber (the
+     configuration owner answers there), used in the system thread *)
+  let account_folder () =
+    let accounts = View_accounts.accounts t.view in
+    fun ~account ~kind ->
+    Option.map
+      (fun (f : G5_ids.Folder.t) -> (f :> string))
+      (G5_aliases.account_folder
+         { G5_aliases.accounts = accounts.Front_config.declared; launch_profiles = accounts.launch_profiles }
+         ~account ~kind)
+
+  let profile ~account ~agent ~revision =
+    Result.map
+      (Option.map Launch_owner.launch_context_json)
+      (Launch_accounts.profile_launch_context deps.accounts ~account:(Some account) ~agent:(Some agent)
+         ~expected_revision:(Some revision))
+
+  (* sessions(organisation_lock=...): {"mesh": [...], "external": [...]} of one round, which records the
+     snapshot *)
+  let sessions () =
+    match t.sessions () with
+    | listing ->
+        Ok
+          (`Assoc
+            [
+              ("mesh", `List listing.Front_state.rows);
+              ("external", match List.assoc_opt "external" listing.top with Some e -> e | None -> `List []);
+            ])
+    | exception (Eio.Cancel.Cancelled _ as e) -> raise e
+    | exception e -> Error (Crash ("sessions: " ^ Printexc.to_string e))
+
+  let declared_accounts () =
+    ignore (Launch_accounts.declared deps.accounts);
+    Ok ()
+
+  let resuming_conversations = t.resuming_conversations
+  let lost_entry = Lifecycle_ends.lost_entry conf
+  let unavailable_pi_profile_offer = Restore_launch.unavailable_pi_profile_offer
+
+  (* respawn.restore_identity: the identity registry's conversation first *)
+  let registry_identity entry =
+    let* e = entry_of entry in
+    match in_thread (fun () -> Respawn_snapshot.resolved_identity (Listing_files.identities t.files) e) with
+    | resolved, reason -> Ok (Respawn_snapshot.entry_to_json resolved, Option.map reason_text reason)
+    | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
+
+  let restore_identity = registry_identity
+
+  (* _restore_identity: then the conversation looked for on disk *)
+  let restore_identity_on_disk entry =
+    let* resolved = registry_identity entry in
+    let account_folder = account_folder () in
+    Ok
+      (in_thread (fun () ->
+           Restore_launch.restore_identity_on_disk ~environ ~home:(home ()) ~account_folder resolved))
+
+  let by_rank names =
+    match in_thread (fun () -> Respawn_snapshot.by_rank (Stores.Respawn.current conf) names) with
+    | ranked -> Ok ranked
+    | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
+
+  let drop_lost = Lifecycle_ends.drop_lost conf
+
+  let parse_expected json =
+    match Respawn_snapshot.parse_expected json with
+    | Ok e -> Ok (Respawn_snapshot.expected_to_json e)
+    | Error e -> Error (Respawn_snapshot.expected_error_message e)
+
+  let offer_mismatch entry expected =
+    let* e = entry_of entry in
+    match Respawn_snapshot.parse_expected expected with
+    | Ok x -> Ok (Respawn_snapshot.offer_mismatch e x)
+    | Error _ -> Error (Crash "ValueError: not an expected offer")
+
+  (* the three intent writes, on the offer (name, created) as the snapshot holds it now (under the
+     restore lock: nothing else moves it) *)
+  let transition name created f =
+    match
+      in_thread (fun () ->
+          match offer conf name created with
+          | None -> Error no_offer
+          | Some e -> f (Respawn_snapshot.Restore.classify e))
+    with
+    | r -> r
+    | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
+
+  let nonce_of n =
+    match Respawn_snapshot.Nonce.of_string n with Some n -> Ok n | None -> Error (Crash "ValueError: nonce")
+
+  let begin_restoring name created nonce =
+    let* nonce = nonce_of nonce in
+    transition name created (function
+      | Respawn_snapshot.Restore.Unmarked o ->
+          Result.map ignore (Result.map_error marker_error (Stores.Respawn.begin_restoring conf o nonce))
+      | Respawn_snapshot.Restore.Intent _ | Respawn_snapshot.Restore.Bound _ ->
+          (* G7b begins only an unmarked offer, under the restore lock *)
+          Error (Crash "an offer already marked"))
+
+  let bind_restoring name created _nonce session_created =
+    transition name created (function
+      | Respawn_snapshot.Restore.Intent o ->
+          Result.map ignore
+            (Result.map_error marker_error (Stores.Respawn.bind_restoring conf o ~created:session_created))
+      | Respawn_snapshot.Restore.Unmarked _ | Respawn_snapshot.Restore.Bound _ ->
+          Error (Crash "an offer without an unbound intent"))
+
+  let clear_restoring name created =
+    transition name created (function
+      | Respawn_snapshot.Restore.Intent o ->
+          Result.map_error marker_error (Stores.Respawn.withdraw_restoring conf o)
+      | Respawn_snapshot.Restore.Unmarked _ -> Ok ()
+      | Respawn_snapshot.Restore.Bound _ -> Error (Crash "a bound intent is never withdrawn"))
+
+  (* sessiontoken.new_nonce *)
+  let new_nonce () = random_hex 16
+
+  let native_profile_mode = native_profile_mode
+
+  let validate_default_restore ~known_agent ~revision =
+    Launch_effects.validate_default_restore ~environ ~known_agent:(Some known_agent)
+      ~revision:(match revision with `String r -> r | _ -> "")
+
+  let verified_restore_context entry =
+    Restore_launch.verified_restore_context ~native:(native_profile_mode ()) ~environ ~home:(home ()) ~profile entry
+
+  (* `if context`: a dict's truthiness *)
+  let context_present = function
+    | `Null | `Bool false | `Assoc [] | `List [] | `String "" | `Int 0 -> false
+    | `Float f when f = 0. -> false
+    | `Bool true | `Assoc _ | `List _ | `String _ | `Int _ | `Intlit _ | `Float _ -> true
+
+  let resume_argv agent context =
+    Restore_launch.resume_argv ~install:deps.lh.Lh_types.install ~fs:(Launch_fs.real ~env:deps.getenv) ~environ
+      ~home:(home ()) agent context
+
+  let new_session start = Launch_owner.new_session t.launch start
+
+  (* agentmail.transfer_incarnation: every MailError (an identity it refuses included) is the caught one *)
+  let transfer_mail _entry old_ new_ =
+    match (Mesh_mail_ids.Identity.of_json old_, Mesh_mail_ids.Identity.of_json new_) with
+    | Some old_, Some new_ -> (
+        match in_thread (fun () -> Mesh_agent_mail.Maintenance.transfer_incarnation t.mail ~old_ ~new_) with
+        | Ok moved -> Ok (G7b_restore.Moved moved)
+        | Error _ -> Ok G7b_restore.Mail_error)
+    | None, _ | _, None -> Ok G7b_restore.Mail_error
+
+  let mail_retention_ended entry =
+    match Respawn_snapshot.valid_entry entry with
+    | Some e -> Respawn_snapshot.mail_retention_ended e ~now:(wall ())
+    | None -> false
+
+  (* board.transfer: any failure propagates *)
+  let board_transfer name created new_ new_created =
+    match
+      in_thread (fun () ->
+          Lifecycle_ends.board_request conf ~op:"transfer"
+            [
+              ("old_name", `String name);
+              ("old_created", Lifecycle_ends.board_number created);
+              ("new_name", `String new_);
+              ("new_created", Lifecycle_ends.board_number new_created);
+            ])
+    with
+    | Ok _ -> Ok ()
+    | Error e -> Error (board_failure e)
+
+  (* _board_store_ready: board.revisions of the offered identity; only a BoardStorageError is "not ready" *)
+  let board_store_ready name created =
+    let sessions =
+      match Lifecycle_ends.board_number created with
+      | `Null -> []
+      | c -> [ `Assoc [ ("name", `String name); ("created", c) ] ]
+    in
+    match
+      in_thread (fun () ->
+          Lifecycle_ends.board_request conf ~op:"revisions" [ ("name", `String name); ("sessions", `List sessions) ])
+    with
+    | Ok _ -> Ok true
+    | Error (Lifecycle_ends.Storage _) -> Ok false
+    | Error ((Lifecycle_ends.Not_live | Lifecycle_ends.Conflict | Lifecycle_ends.Value _) as e) ->
+        Error (board_failure e)
+
+  let board_remove name created = Lifecycle_ends.forget_board conf name created
+  let purge_board = Lifecycle_ends.purge_board t.listing
+
+  (* organize.view(live, False)["folders"]: run under the organisation lock, which it does not take *)
+  let organize_view_folders live =
+    let* live = Front_lifecycle.live_of live in
+    match in_thread (fun () -> Stores.Organize.view conf ~prune:false live) with
+    | Ok view -> Ok (`List (List.map (fun f -> `String f) view.Organize_core.view_folders))
+    | Error e -> Error (Os_error e)
+    | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
+
+  (* organize.apply(op, live): its ValueError is the caught failure ("organisation not restored") *)
+  let organize_apply op live =
+    match Front_lifecycle.organize_apply t.lifecycle op live with
+    | Ok _ -> Ok ()
+    | Error e -> if value_error e then Error (Crash ("ValueError: " ^ G7b_error.message e)) else Error e
+
+  let with_lock = Lifecycle_ends.with_lock
+end
+
+let restore t ~body =
+  let module R = G7b_restore.Make (Env (struct
+    let t = t
+  end)) in
+  R.restore t.state ~body
+
+let discard t ~body =
+  let module R = G7b_restore.Make (Env (struct
+    let t = t
+  end)) in
+  R.discard ~body

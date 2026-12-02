@@ -285,6 +285,7 @@ let create deps =
   { deps; new_session = S.new_session }
 
 let new_session t ?extra start = t.new_session ?extra start
+let deps t = t.deps
 
 let stored_options d kind =
   let options = Front_config.call d.config_hub Front_config.Options in

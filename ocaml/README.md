@@ -739,12 +739,25 @@ the recent folders and the session token checked against `sessiontoken.py` both 
 rather than guessed: `_selected_pi_transcript` (a Pi `--session` path with a profile is refused) and
 `discover.opencode_session_exists` (an OpenCode conversation named by the command reads as unknown).
 
+`POST /api/restore` runs on the restore owner (`web/lifecycle/restore_owner.ml`): `G7b_restore.Make` on the same
+launch owner, with one `G7b_restore.State` per server (the recent conversations and the held offers). `sessions()`
+is one more round of the producer the hub runs (`Front_main.owners.sessions`, its own `_RECORDED`), on a fresh host
+read, outside the organisation lock that the round takes itself; the registry's conversation is read on the
+producer's files (`Listing_files.identities`); the identity looked for on disk, the bound context and the resume line
+are `launch_effects/restore_launch.ml`'s; the board is read and carried through the board store in process
+(`board.revisions`, `board.transfer`); the agent mail through the process's mailbox
+(`Maintenance.transfer_incarnation`); the organisation through `organize.view` and `organize.apply` under the
+organisation lock already held. Only the test server with every native group binds it
+(`Lifecycle_routes.on_listing_restore`), compared with `server.py` by `tests/web-front-restore.test.ts`: sessions
+started with fake agent programs and arranged, the PTY host killed and started again, then the page and the exact
+restores, the snapshot, boards and organisation they leave and the relaunched agent's session token. The History
+resume's `HIST_RESUMING` is not owned here: `resuming_conversations` is `[]` until that owner is bound beside it.
+
 The other routes of the group stay forwarded:
 
 | Route | Why it stays forwarded |
 |---|---|
 | `POST /api/adopt` | Blocked: `sessions()` (the listing producer) and an owner of the restart-when-idle state (`G7b_adopt.state` is the library; `PENDING`, `idle_watcher`). |
-| `POST /api/restore` | The launch is ported (`Launch_owner.new_session`); still to instantiate: the resume line and `_verified_restore_context`. Also not instantiated yet: the identity registry (`Mesh_identity.read`/`update` with `respawn`'s migration), the mail transfer (`Mesh_agent_mail`), the board transfer. |
 | `POST /api/restore/rebind` | Not attempted (size): `G5_aliases.profile_launch_context` with the `mesh-platform accounts` runner, the identity-registry read, the transcript search. |
 | `/api/session-actions/*` (8) | See "Session-action routes on the front": two bound, six waiting for the listing, the launch and relaunch effects or the accounts cache. |
 

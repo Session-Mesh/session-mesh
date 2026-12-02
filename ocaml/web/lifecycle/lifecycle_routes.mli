@@ -52,3 +52,23 @@ val on_listing_launch : Front_main.on_listing
     test server with every group binds it; it refuses to start without
     [native_config] or when the installation's launch catalogue cannot be
     built. *)
+
+val on_listing_restore : Front_main.on_listing
+(** {!on_listing_launch} and [POST /api/restore] (owner) on the restore owner
+    (the discard too, on the same effects)
+    ({!Restore_owner}), with the same launch owner, the producer's [sessions()]
+    and identity registry, and the process's mailbox. Opt-in: only the test
+    server with every group binds it. *)
+
+(** {1 For the restore owner} *)
+
+val with_body : Route_handler.context -> (string -> G7b_body.reply G7b_error.r) -> Ws_http.response_action
+(** The body as aiohttp reads it (at most {!G7b_body.body_max} + 1 bytes), then {!respond}. *)
+
+val lifecycle_of : env:Eio_unix.Stdenv.base -> config:Front_env.t -> Front_lifecycle.t
+
+val launch_owner : Front_main.owners -> env:Eio_unix.Stdenv.base -> config:Front_env.t -> Front_lifecycle.t -> Launch_owner.t
+(** The launch owner {!on_listing_launch} builds: exits the server (status 2) when it cannot be built. *)
+
+val launch_routes : Launch_owner.t -> Route_handler.native list
+(** [POST /api/new] (owner) on this launch owner. *)

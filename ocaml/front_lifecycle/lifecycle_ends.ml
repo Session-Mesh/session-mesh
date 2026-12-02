@@ -42,22 +42,13 @@ let private_lock path =
   | fd -> Unix.close fd
   | exception Unix.Unix_error _ -> ()
 
-(* board._request("remove", ...): one frame to the store, its reply judged as Python judges it *)
-let board_remove conf ~name ~created =
+(* board._request(op, ...): one frame to the store, its reply judged as Python judges it *)
+let board_request conf ~op fields =
   let reply =
     match Board_ids.Store_path.of_string (Filename.concat (Stores.conf_dir_path conf) "board.json") with
     | None -> None
     | Some path -> (
-        let frame =
-          Yojson.Safe.to_string
-            (`Assoc
-               [
-                 ("version", `Int 1);
-                 ("op", `String "remove");
-                 ("name", `String name);
-                 ("created", board_number created);
-               ])
-        in
+        let frame = Yojson.Safe.to_string (`Assoc ([ ("version", `Int 1); ("op", `String op) ] @ fields)) in
         match
           private_lock (Board_ids.Store_path.lock_file path);
           Board_protocol.handle_file ~path frame
@@ -74,7 +65,7 @@ let board_remove conf ~name ~created =
   | None -> Error (Storage storage_unavailable)
   | Some reply -> (
       match List.sort String.compare (List.map fst reply) with
-      | [ "result"; "version" ] -> Ok ()
+      | [ "result"; "version" ] -> Ok (List.assoc "result" reply)
       | [ "error"; "version" ] -> (
           let error = List.assoc "error" reply in
           match (member "kind" error, member "message" error) with
@@ -84,6 +75,11 @@ let board_remove conf ~name ~created =
           | `String "storage", `String m -> Error (Storage m)
           | _ -> Error (Storage storage_unavailable))
       | _ -> Error (Storage storage_unavailable))
+
+(* board.remove(name, created) *)
+let board_remove conf ~name ~created =
+  Result.map ignore
+    (board_request conf ~op:"remove" [ ("name", `String name); ("created", board_number created) ])
 
 (* _forget_board: a store that fails (BoardStorageError, ValueError) is logged; BoardNotLive and
    BoardConflict are not caught *)
@@ -174,6 +170,30 @@ let kill_on (module H : G7b_host.HOST) conf listing ~name ~body =
 
 (* ---------------------------------------------------- api_restore_discard *)
 
+(* respawn.lost_entry: the full entry offered under [name], its directory present *)
+let lost_entry conf name =
+  match in_thread (fun () -> Respawn_snapshot.lost_entry ~usable (Stores.Respawn.current conf) name) with
+  | entry -> Ok (Option.map Respawn_snapshot.entry_to_json entry)
+  | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
+
+let drop_lost conf names ~required =
+  match in_thread (fun () -> Stores.Respawn.drop_lost conf names ~required) with
+  | Ok () -> Ok ()
+  | Error `No_such_offer -> Error (Crash "LookupError: no such offer")
+  | Error (`Write_failed e) -> Error (Os_error e)
+  | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
+
+(* _purge_board_signal, _purge_board_open *)
+let purge_board listing name =
+  Front_state.call listing.hub (Front_state.Discard_board_signal name);
+  Front_state.call listing.hub
+    (Front_state.Open_discard { family = Open_queue.Board; session = name; identity = None })
+
+let with_lock which f =
+  match which with
+  | `Organisation -> App_locks.with_lock App_locks.organisation f
+  | `Restore -> App_locks.with_lock App_locks.restore f
+
 let discard_on (module H : G7b_host.HOST) conf listing ~body =
   let module E = struct
     include H
@@ -182,34 +202,11 @@ let discard_on (module H : G7b_host.HOST) conf listing ~body =
 
     let not_bound what = Error (Crash ("not bound here: " ^ what))
 
-    (* respawn.lost_entry: the full entry offered under [name], its directory present *)
-    let lost_entry name =
-      match
-        in_thread (fun () ->
-            Respawn_snapshot.lost_entry ~usable (Stores.Respawn.current conf) name)
-      with
-      | entry -> Ok (Option.map Respawn_snapshot.entry_to_json entry)
-      | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
-
-    let drop_lost names ~required =
-      match in_thread (fun () -> Stores.Respawn.drop_lost conf names ~required) with
-      | Ok () -> Ok ()
-      | Error `No_such_offer -> Error (Crash "LookupError: no such offer")
-      | Error (`Write_failed e) -> Error (Os_error e)
-      | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
-
+    let lost_entry = lost_entry conf
+    let drop_lost = drop_lost conf
     let board_remove name created = forget_board conf name created
-
-    (* _purge_board_signal, _purge_board_open *)
-    let purge_board name =
-      Front_state.call listing.hub (Front_state.Discard_board_signal name);
-      Front_state.call listing.hub
-        (Front_state.Open_discard { family = Open_queue.Board; session = name; identity = None })
-
-    let with_lock which f =
-      match which with
-      | `Organisation -> App_locks.with_lock App_locks.organisation f
-      | `Restore -> App_locks.with_lock App_locks.restore f
+    let purge_board = purge_board listing
+    let with_lock = with_lock
 
     let log = Stores.log
 
