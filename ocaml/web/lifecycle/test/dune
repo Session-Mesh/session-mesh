@@ -23,3 +23,9 @@
  (modules front_all_web)
  (optional)
  (libraries mesh_web_front mesh_web_lifecycle))
+
+(test
+ (name test_launch_accounts)
+ (modules test_launch_accounts)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_lifecycle alcotest fmt yojson eio eio_main))
