@@ -50,6 +50,7 @@ val replace_session :
   t ->
   (module G7b_host.HOST) ->
   ?phase:G7b_launch.Phase.t ->
+  ?switch:json G7b_relaunch.switch ->
   ?settings_guard:(unit -> unit G7b_error.r) ->
   ?settings_binding:json ->
   old_name:string ->
@@ -63,4 +64,4 @@ val replace_session :
   source:json ->
   unit ->
   string G7b_error.r
-(** [replace_session(...)] without an account switch. *)
+(** [replace_session(...)], with an account switch or not. *)

@@ -125,11 +125,12 @@ let effects_of (o : Front_main.owners) ~env ~config ~launch =
     { Mesh_work_api.getenv = deps.Launch_owner.getenv; home = Option.value (deps.getenv "HOME") ~default:"/";
       install_dir = o.install_dir }
   in
-  let platform =
-    match Mesh_work_api.helper_command installation "mesh-platform" with Ok found -> found | Error `Not_absolute -> None
+  let work_command name =
+    match Mesh_work_api.helper_command installation name with Ok found -> found | Error `Not_absolute -> None
   in
   Session_action_effects.create ~mgr:(Eio.Stdenv.process_mgr env) ~clock:(Eio.Stdenv.clock env) ~launch
-    ~view:o.view_accounts ~describe:o.describe ~platform ~conf_dir:config.Front_env.conf_dir
+    ~view:o.view_accounts ~describe:o.describe ~platform:(work_command "mesh-platform") ~work_command
+    ~install_dir:o.install_dir ~conf_dir:config.Front_env.conf_dir
 
 let with_launch (o : Front_main.owners) ~sw ~env ~config ~launch =
   let effects = effects_of o ~env ~config ~launch in
