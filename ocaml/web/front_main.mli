@@ -26,8 +26,17 @@ type history_resume =
 (** The routes that start from the History owner and the native account
     profiles ({!History_resume}), built beside the four History routes. *)
 
+type on_listing =
+  hub:Front_state.t ->
+  describe:(prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list) ->
+  extra_native
+(** More native routes that need the state hub and the listing producer's
+    [_describe_with_hooks] ({!Front_listing_wiring.start}): built only with
+    [native_listing]. *)
+
 val run :
   ?extra_native:extra_native ->
+  ?native_on_listing:on_listing ->
   ?native_listing:bool ->
   ?native_history:History_routes.live_where ->
   ?native_history_resume:history_resume ->

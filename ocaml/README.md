@@ -708,18 +708,27 @@ application's `organisation_lock` and `restore_lock` as Eio mutexes. `web/lifecy
 `POST /api/organize` and `GET /api/restore/rebind` and writes aiohttp's answers (`web.json_response`, the HTTP
 errors' texts, aiohttp's 500).
 
+`POST /api/kill/{name}` and `POST /api/restore/discard` (`front_lifecycle/lifecycle_ends.ml`) also need what the
+listing owns: the state hub (the board signals, the open queue) and, for a kill, the listing producer's
+`_describe_with_hooks` (`Listing_producer.describe_with_hooks`), whose conversation names are observed before the
+stop. `Front_main.run ~native_on_listing` builds them on the hub of `native_listing`. The board of the ended
+incarnation is removed through the board store in process (`Board_protocol`, as `board.remove`). The locks are the
+process's, as Python's are its modules' and its application's: `Process_locks` (`organize._lock`, `respawn._lock`,
+`respawn._identity_thread_lock`, shared by `Lifecycle_stores` and the producer's `Listing_files`) and `App_locks`
+(`app["organisation_lock"]`, which the producer's `_record_listing` takes, and `app["restore_lock"]`).
+
 `mesh-web` does not bind them: `server.py`, behind it, writes the same files under its own in-process locks, so the
 group moves when `server.py` stops serving it. The test server `web/lifecycle/test/front_lifecycle_web.exe` (native
 probe `MESH_FRONT_LIFECYCLE_WEB`, through `Front_main.run ~extra_native`) binds them, and
 `tests/web-front-lifecycle-differential.test.ts` compares it with `server.py`, each with its own real native PTY host
-and configuration directory. The other routes of the group stay forwarded:
+and configuration directory. The kill and the discard are bound by the test server with every native group
+(`front_all_web.exe`, `MESH_FRONT_ALL_WEB`), compared with `server.py` by `tests/web-front-lifecycle-ends.test.ts`. The
+other routes of the group stay forwarded:
 
 | Route | Why it stays forwarded |
 |---|---|
-| `POST /api/kill/{name}` | Blocked: `_describe_with_hooks` (`discover.describe`, the listing producer) has no port, and the conversation names it observes before the kill would be lost. Its cleanup also purges the open queue (`opens.py`, no port); the board store (`Board_store`) and the signal registry (the hub) exist. |
 | `POST /api/adopt` | Blocked: `sessions()` (the listing producer) and an owner of the restart-when-idle state (`G7b_adopt.state` is the library; `PENDING`, `idle_watcher`). |
-| `POST /api/restore` | Blocked: `sessions()` and the open queue. Libraries not instantiated yet: the identity registry (`Mesh_identity.read`/`update` with `respawn`'s migration), the mail transfer (`Mesh_agent_mail`), the board transfer. |
-| `POST /api/restore/discard` | Blocked: the open queue (`_purge_board_open`). |
+| `POST /api/restore` | Waits for the launch: `new_session` (`G7b_session.ENV`, as `POST /api/new`) and the resume line. Also not instantiated yet: the identity registry (`Mesh_identity.read`/`update` with `respawn`'s migration), the mail transfer (`Mesh_agent_mail`), the board transfer. |
 | `POST /api/new` | Not attempted (size). Libraries to instantiate: `Launch_settings` (roots, presets, stored options, recent folders), the Claude wake launch line (`Mesh_claude_wake.launch_command`), the account environment and profile context (`G5_aliases`, with a runner of `mesh-platform accounts`), the identity registry and the launch claim (`Mesh_identity`, `Respawn_snapshot.claim_change`). Not found under `ocaml/`: `_pi_runtime`, `_opencode_command`, `_gemini_command`, `_copilot_command`, `_prepare_vibe`, `_mesh_reach_env`. |
 | `POST /api/restore/rebind` | Not attempted (size): `G5_aliases.profile_launch_context` with the `mesh-platform accounts` runner, the identity-registry read, the transcript search. |
 | `/api/session-actions/*` (8) | See "Session-action routes on the front": two bound, six waiting for the listing, the launch and relaunch effects or the accounts cache. |

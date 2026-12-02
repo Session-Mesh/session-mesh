@@ -7,7 +7,8 @@
 
 (* Test server only, never installed: mesh-web with every optional native
    group of Front_main.run at once (listing, configuration, History, wake,
-   push, lifecycle and session actions). The dispatch refuses to start when a
+   push, lifecycle and session actions; the kill and the discard on the
+   listing's hub). The dispatch refuses to start when a
    route is bound twice or a native handler has no route, so starting it
    checks that the groups share the closed route table
    (tests/web-front-all-groups.test.ts). *)
@@ -17,6 +18,7 @@ let extra_native ~sw ~env ~config =
   @ Session_action_routes.extra_native ~sw ~env ~config
 
 let () =
-  Front_main.run ~extra_native ~native_listing:true ~native_config:true
+  Front_main.run ~extra_native ~native_on_listing:Lifecycle_routes.on_listing
+    ~native_listing:true ~native_config:true
     ~native_history:(fun _ _ -> None)
     ~native_wake:true ~native_push:true ~native_events:true ()

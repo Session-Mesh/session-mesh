@@ -283,6 +283,9 @@ type _ request =
       (** [SIGNALS.publish(envelope, created)]; [false] for an invalid one *)
   | Discard_board_signal : string -> unit request
       (** [_purge_board_signal] *)
+  | Discard_board_signal_of : string * float -> unit request
+      (** [SIGNALS.discard_if] of [api_kill]: the board hint of this one
+          incarnation ([name], [created]) *)
   | Signals : Mesh_server_state.Signal_bus.reference list request
   | Begin_read : string -> unit request
   | End_read : string -> unit request
