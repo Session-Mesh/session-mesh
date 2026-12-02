@@ -122,10 +122,9 @@ test('the front answers GET /api/session-actions/@self/accounts as server.py doe
     await front.startServer();
     front.token = python.token;
 
-    // the session-action routes the front still forwards (no server.py behind it: a 502)
-    for (const [method, target, auth] of [['POST', '/api/session-actions/operator/switch', 'cookie'],
-      ['POST', '/api/session-actions/x/recover-fence', 'bearer'], ['POST', '/api/session-actions/x/decision', 'bearer']])
-      assert.equal((await front.send(http(method!, target!, front.token, auth!))).status, 502, `${method} ${target} stays forwarded`);
+    // the session-action route the front still forwards (no server.py behind it: a 502)
+    assert.equal((await front.send(http('POST', '/api/session-actions/operator/switch', front.token, 'cookie'))).status, 502,
+      'POST /api/session-actions/operator/switch stays forwarded');
 
     // who may call it: the agent of a live session, by its token alone
     for (const auth of ['none', 'bearer', 'cookie', 'cookie-and-agent', 'wrong-bearer', 'shell1', 'dead-session',

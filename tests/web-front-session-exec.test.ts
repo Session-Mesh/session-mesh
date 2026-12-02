@@ -1,0 +1,475 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+// The owner's decision on an agent's request (POST /api/session-actions/{id}/decision) and the fence recovery
+// (POST /api/session-actions/{id}/recover-fence) answered by the front against server.py: an approval runs the
+// action (ocaml/web/lifecycle/session_action_effects.ml and session_relaunch.ml: the restart in the agent's terminal,
+// a settings change, a new session), with the launch owner of POST /api/new. The front is the test server with every
+// native group (ocaml/web/lifecycle/test/front_all_web.exe), with no server.py behind it.
+//
+// Each side has its own home, configuration directory, request store and real native PTY host running the same
+// sessions: two fake Codex agents holding their rollouts open (the second, in a folder holding .stubborn, ignores
+// SIGHUP), a Claude session whose agent is not running, and a shell. Both get the same requests in the same order,
+// and every answer must be equal byte for byte, but for the headers each server writes for itself and for what
+// differs by side: the request ids and claim nonces each store draws, the times (of the request, its lease and the
+// sessions' incarnations), the home folder and the conversation ids each fake drew. The fakes' launch logs are then
+// compared: the same launches, a resume of the same conversation, never two agents on one conversation.
+//
+// An agent that is its terminal's program is replaced by a new session (kill_if, then the resume once the source is
+// gone). Then, on each side: the web server killed (SIGKILL) while it stops the stubborn agent, and started again: the
+// request reads as execution_unknown (the store's restart barrier) and nothing is started a second time. Last, on the
+// front only, an approved account switch, with legacy aliases then native profiles: its execution is not wired
+// natively, so it fails before anything is stopped.
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {installFakeCodex, launchesIn} from './fake-codex-lib.ts';
+import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
+import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
+import {HOST, Side, type Normal} from './web-front-sides-lib.ts';
+import {sleep} from './web-front-lib.ts';
+
+const PLATFORM = process.env.MESH_MESH_PLATFORM_CMD
+  || path.join(REPO, 'ocaml', '_build', 'default', 'platform', 'cli', 'mesh_platform_main.exe');
+const NONCE = (c: string): string => c.repeat(32);
+const SESSIONS: {name: string; command: string | null; folder: string; meta: Record<string, unknown>}[] = [
+  {name: 'cx1', command: 'codex', folder: '', meta: {agent: 'codex', known_agent: 'codex', nonce: NONCE('a')}},
+  {name: 'cx2', command: 'codex', folder: 'stubborn', meta: {agent: 'codex', known_agent: 'codex', nonce: NONCE('d')}},
+  {name: 'cx3', command: 'exec codex', folder: '', meta: {agent: 'codex', known_agent: 'codex', nonce: NONCE('f')}},
+  {name: 'cl1', command: null, folder: '', meta: {agent: 'claude', known_agent: 'claude', nonce: NONCE('b')}},
+  {name: 'shell1', command: null, folder: '', meta: {agent: null, known_agent: null, nonce: NONCE('c')}},
+];
+const REQUEST = '/api/session-actions/@self/request';
+const actions = (id: string, what: string): string => `/api/session-actions/${id}/${what}`;
+
+function sessionToken(master: string, name: string, n: string): string {
+  const key = crypto.createHmac('sha256', master).update('session-mesh/session-token/v1').digest();
+  const mac = crypto.createHmac('sha256', key).update(`ms1\0${name}\0${n}`).digest('hex');
+  return `ms1.${name}.${n}.${mac}`;
+}
+
+function credentials(auth: string, token: string): string {
+  const session = SESSIONS.find(s => s.name === auth);
+  if (session) return `Authorization: MeshSession ${sessionToken(token, session.name, session.meta.nonce as string)}\r\n`;
+  const cookie = crypto.createHmac('sha256', token).update('session-mesh').digest('hex');
+  switch (auth) {
+    case 'none': return '';
+    case 'bearer': return `Authorization: Bearer ${token}\r\n`;
+    case 'cookie': return `Cookie: mesh_auth=${cookie}\r\n`;
+    case 'cookie-origin': return `Cookie: mesh_auth=${cookie}\r\nOrigin: http://${HOST}\r\n`;
+    default: throw new Error(`unknown auth ${auth}`);
+  }
+}
+
+function http(method: string, target: string, token: string, auth: string, body?: string): Buffer {
+  const payload = Buffer.from(body ?? '', 'utf8');
+  return Buffer.concat([Buffer.from(`${method} ${target} HTTP/1.1\r\nHost: ${HOST}\r\n${credentials(auth, token)}` +
+    (body === undefined ? '' : 'Content-Type: application/json\r\n') +
+    `Content-Length: ${payload.length}\r\nConnection: close\r\n\r\n`, 'latin1'), payload]);
+}
+
+type Fixture = {side: Side; bin: string; log: string; sids: Map<string, string>; ids: string[]};
+
+/** What differs by side, replaced by a name in the raw text: the rest is compared byte for byte. */
+function mask(f: Fixture, answer: Normal): Normal {
+  let body = answer.body.split(f.side.where.home).join('<home>');
+  for (const [name, sid] of f.sids) body = body.split(sid).join(`<conversation ${name}>`);
+  body = body.replace(/"id": "([A-Za-z0-9_-]{16,64})"/g, (_whole, id: string) => {
+    if (!f.ids.includes(id)) f.ids.push(id);
+    return '"id": "<request>"';
+  });
+  body = body.replace(/"claim_nonce": "[^"]*"/g, '"claim_nonce": "<claim>"');
+  body = body.replace(/"(created_at|lease_expires_at|created)": (-?[0-9][0-9.eE+-]*)/g, (_whole, key: string, digits: string) => {
+    assert.ok(Math.abs(Number(digits) - Date.now() / 1000) < 3600, `${f.side.label}: a time near now`);
+    return `"${key}": "<time>"`;
+  });
+  const headers = answer.headers.filter(([name]) => name !== 'content-length');
+  return {...answer, headers, body};
+}
+
+/** The live fake Codex processes holding the rollout of conversation ``sid`` open (/proc). */
+function agentsOf(sid: string): number[] {
+  const found: number[] = [];
+  for (const entry of fs.readdirSync('/proc')) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      const stat = fs.readFileSync(`/proc/${entry}/stat`, 'utf8');
+      if (stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) === 'Z') continue;
+      if (fs.readlinkSync(`/proc/${entry}/fd/3`).includes(sid)) found.push(Number(entry));
+    } catch { /* gone meanwhile, or not ours */ }
+  }
+  return found;
+}
+
+const fencePath = (f: Fixture, id: string): string =>
+  path.join(f.side.where.confDir, 'switch-fences', `${crypto.createHash('sha256').update(id).digest('hex')}.json`);
+
+test('the front decides and runs an agent\'s request as server.py does, on real PTY hosts', {
+  timeout: 900_000, skip: process.platform === 'linux' ? false : 'reads /proc'}, async () => {
+  assert.ok(fs.existsSync(PLATFORM), `mesh-platform is required: ${PLATFORM}`);
+  const fixtures: Fixture[] = [];
+  for (const label of ['python', 'front']) {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), `front-exec-bin-${label}-`));
+    const {PATH, log} = installFakeCodex(bin);
+    const where = await scratchHome(`front-exec-${label}-`, {MESH_MESH_PLATFORM_CMD: PLATFORM, PATH,
+      CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined});
+    fixtures.push({side: new Side(label, where), bin, log, sids: new Map(), ids: []});
+  }
+  const [python, front] = fixtures.map(f => f.side) as [Side, Side];
+  let compared = 0;
+  const statuses: [string, number][] = [];
+  const states: [string, string][] = [];   // the request's state each decision answered
+  const failures: string[] = [];
+  /** One step on both sides; ``target`` and ``body`` may depend on the side (its request ids). */
+  const both = async (name: string, method: string, target: string | ((f: Fixture) => string), auth: string,
+    body?: string | ((f: Fixture) => string)): Promise<{raw: Normal[]; masked: Normal[]}> => {
+    const raw: Normal[] = [], masked: Normal[] = [];
+    for (const f of fixtures) {
+      const answer = await f.side.send(http(method, typeof target === 'string' ? target : target(f), f.side.token, auth,
+        typeof body === 'function' ? body(f) : body));
+      raw.push(answer);
+      masked.push(mask(f, answer));
+    }
+    compared += 1;
+    statuses.push([name, masked[0]!.status]);
+    const state = /^\{"request": \{.*"state": "([a-z_]+)"/.exec(masked[0]!.body)?.[1];
+    if (state && /^(decide|the killed)/.test(name)) states.push([name, state]);
+    if (process.env.REQ_DEBUG) console.log(name, JSON.stringify(masked[0]).slice(0, 900));
+    try { assert.deepEqual(masked[1], masked[0]); } catch {
+      if (process.env.REQ_DEBUG) console.log('DIFFERS', name, JSON.stringify(masked[1]).slice(0, 900));
+      failures.push(`${name}:\n  python ${JSON.stringify(masked[0])}\n  front  ${JSON.stringify(masked[1])}`);
+    }
+    return {raw, masked};
+  };
+  const asked = new Map<string, string[]>();   // step name: the request id on each side
+  const ask = async (name: string, session: string, body: object): Promise<void> => {
+    const {raw} = await both(`ask ${name}`, 'POST', REQUEST, session, JSON.stringify(body));
+    asked.set(name, raw.map(r => r.status === 202 ? (JSON.parse(r.body) as {request: {id: string}}).request.id : ''));
+    return raw[0]!.status === 202;
+  };
+  const idOf = (name: string) => (f: Fixture): string => asked.get(name)![fixtures.indexOf(f)]!;
+  const claims = new Map<string, string[]>();
+  const claim = async (name: string): Promise<void> => {
+    const {raw} = await both(`claim ${name}`, 'POST', f => actions(idOf(name)(f), 'claim'), 'cookie-origin',
+      JSON.stringify({tab_nonce: NONCE('e')}));
+    claims.set(name, raw.map(r => r.status === 200 ? (JSON.parse(r.body) as {claim_nonce: string}).claim_nonce : ''));
+  };
+  const decide = (step: string, name: string, decision: Record<string, unknown>, auth = 'cookie-origin') =>
+    both(step, 'POST', f => actions(idOf(name)(f), 'decision'), auth,
+      f => JSON.stringify({...decision, claim_nonce: claims.get(name)![fixtures.indexOf(f)]}));
+  /** Asked, claimed and decided: the decision's answer (the outcome of the execution for an approval). */
+  const run = async (name: string, session: string, body: object, decision: Record<string, unknown> = {approve: true}) => {
+    if (!await ask(name, session, body)) return;
+    await claim(name);
+    await decide(`decide ${name}`, name, decision);
+  };
+  const launches = (f: Fixture, session: string): string[][] => launchesIn(f.log).filter(l => l[2] === session);
+  /** On each side, ``session``'s fake Codex started ``count`` times, alone on its conversation and listed with it. */
+  const settled = async (session: string, count: (f: Fixture) => number): Promise<void> => {
+    for (const f of fixtures) {
+      await waitFor(`${f.side.label}: ${session} started ${count(f)} times and listed`, 20000, async () => {
+        if (launches(f, session).length !== count(f)) return false;
+        const sid = f.sids.get(session)!;
+        const pid = Number(fs.readFileSync(`${f.log}.${session}`, 'utf8').trim());
+        if (agentsOf(sid).join() !== String(pid)) return false;
+        const control = await f.side.send(http('GET', `${REQUEST}?view=control`, f.side.token, session));
+        return control.status === 200 && JSON.parse(control.body).control.state !== null;
+      });
+    }
+  };
+  /** The fakes' launches of ``session`` from the ``from``-th on, as compared between the sides. */
+  const launchShape = (f: Fixture, session: string, from: number): string[][] =>
+    launches(f, session).slice(from).map(([agent, home, name, args, token, overlap]) => [agent!,
+      home!.split(f.side.where.home).join('<home>'), name!, args!.split(f.sids.get(session) ?? '\0').join('<conversation>'),
+      token ? '<token>' : '', overlap!]);
+
+  try {
+    for (const f of fixtures) {
+      const side = f.side;
+      fs.chmodSync(side.where.home, 0o700);
+      fs.mkdirSync(side.where.confDir, {recursive: true, mode: 0o700});
+      fs.mkdirSync(path.join(side.where.home, 'stubborn'), {mode: 0o700});
+      fs.writeFileSync(path.join(side.where.home, 'stubborn', '.stubborn'), '');
+      const root = path.join(side.where.home, '.agent-accounts');
+      fs.mkdirSync(path.join(root, 'work/.codex'), {recursive: true, mode: 0o700});
+      fs.chmodSync(root, 0o700);
+      fs.writeFileSync(path.join(side.where.confDir, 'accounts.json'), JSON.stringify({v: 1, accounts: [
+        {id: 'work', label: 'Work', codex_home: path.join(root, 'work/.codex')}]}), {mode: 0o600});
+      await side.startHost();
+      for (const {name, command, folder, meta} of SESSIONS) {
+        const reply = await hostRequest(side.socket, {op: 'new', name, cwd: path.join(side.where.home, folder), command,
+          env: {MESH_SESSION: name}, meta}) as Record<string, unknown>;
+        assert.equal(reply.ok, true, JSON.stringify(reply));
+      }
+    }
+    await python.startServer();
+    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
+    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    await front.startServer();
+    front.token = python.token;
+    // each fake Codex is listed with its conversation on each side
+    for (const f of fixtures) {
+      for (const session of ['cx1', 'cx2', 'cx3']) {
+        await waitFor(`${f.side.label}: ${session} listed with its conversation`, 30000, async () => {
+          const started = launches(f, session);
+          if (started.length !== 1) return false;
+          const rollouts = path.join(f.side.where.home, '.codex', 'sessions', '2026', '11', '20');
+          const sid = (fs.existsSync(rollouts) ? fs.readdirSync(rollouts) : [])
+            .map(n => n.replace(/^rollout-2026-11-20T10-00-00-/, '').replace(/\.jsonl$/, ''))
+            .find(id => ![...f.sids.values()].includes(id) && agentsOf(id).length === 1
+              && agentsOf(id)[0] === Number(fs.readFileSync(`${f.log}.${session}`, 'utf8').trim()));
+          if (!sid) return false;
+          const control = await f.side.send(http('GET', `${REQUEST}?view=control`, f.side.token, session));
+          if (control.status !== 200 || JSON.parse(control.body).control.state === null) return false;
+          f.sids.set(session, sid);
+          return true;
+        });
+      }
+    }
+    assert.equal((await front.send(http('POST', '/api/session-actions/operator/switch', front.token, 'cookie', '{}'))).status,
+      502, 'the operator\'s switch stays forwarded');
+
+    // who may decide or recover: the owner only
+    for (const auth of ['none', 'cx1', 'shell1', 'cookie', 'cookie-origin', 'bearer']) {
+      await both(`decision auth ${auth}`, 'POST', actions('nobody', 'decision'), auth, '{"approve":false,"claim_nonce":"x"}');
+      await both(`recover auth ${auth}`, 'POST', actions('nobody', 'recover-fence'), auth, '{"action":"release_fence"}');
+    }
+    // the decision's body
+    for (const [name, body] of [['empty', ''], ['not json', '{"approve":'], ['array', '[]'], ['no claim', '{"approve":true}'],
+      ['approve not a bool', '{"approve":1,"claim_nonce":"x"}'], ['claim not a string', '{"approve":true,"claim_nonce":1}'],
+      ['revision not a string', '{"approve":true,"claim_nonce":"x","options_revision":1}'],
+      ['extra field', '{"approve":true,"claim_nonce":"x","x":1}'], ['unknown request', '{"approve":true,"claim_nonce":"x"}']] as const)
+      await both(`decision body ${name}`, 'POST', actions('nobody', 'decision'), 'bearer', body);
+
+    // a restart of the Codex in its terminal: the same conversation resumed, never two agents on it
+    const before = fixtures.map(f => launches(f, 'cx1').length);
+    const after = (n: number) => (f: Fixture): number => before[fixtures.indexOf(f)]! + n;
+    // the registry names cx1's conversation (as a hook of its agent would have reported it)
+    for (const f of fixtures) {
+      const file = path.join(f.side.where.confDir, 'session-identities.json');
+      const entry = {session: {name: 'cx1', created: (await f.side.listed()).get('cx1'), nonce: NONCE('a')}, agent: 'codex',
+        id: f.sids.get('cx1'), source: 'hook', evidence: 'hook:session-start', agent_started: null,
+        observed_at: Date.now() / 1000, generation: 1, state: 'active', holds_open: false};
+      fs.writeFileSync(`${file}.new`, JSON.stringify({version: 1, generation: 1, entries: [entry]}), {mode: 0o600});
+      fs.renameSync(`${file}.new`, file);
+    }
+    await run('restart cx1', 'cx1', {action: 'restart'});
+    await settled('cx1', after(1));
+    // the front carried the conversation's holder to the incarnation the stop left (the listing keeps it since)
+    const identities = JSON.parse(fs.readFileSync(path.join(front.where.confDir, 'session-identities.json'), 'utf8')) as {
+      entries: {session: {name: string; created: number}; id: string}[]};
+    const cx1Created = (await front.listed()).get('cx1');
+    assert.ok(identities.entries.some(e => e.session.name === 'cx1' && e.session.created === cx1Created
+      && e.id === fixtures[1]!.sids.get('cx1')), 'the holder of cx1\'s conversation is its new incarnation');
+    await decide('decide restart cx1 again', 'restart cx1', {approve: true});
+    await run('restart cx1 with a model', 'cx1', {action: 'restart', model: 'gpt-5.1'});
+    await settled('cx1', after(2));
+    await run('settings cx1', 'cx1', {action: 'settings', effort: 'high'});
+    await settled('cx1', after(3));
+    assert.deepEqual(launchShape(fixtures[1]!, 'cx1', before[1]!), launchShape(fixtures[0]!, 'cx1', before[0]!),
+      'the launches of the restarts');
+    for (const [, , , args, , overlap] of launchShape(fixtures[1]!, 'cx1', before[1]!)) {
+      assert.match(args!, /^resume <conversation>/, 'each restart resumes the conversation');
+      assert.equal(overlap, 'no', 'the stopped agent was gone before the new one started');
+    }
+
+    // a refused approval, a denial, a request whose agent is not running
+    await ask('restart cx1, denied', 'cx1', {action: 'restart'});
+    await claim('restart cx1, denied');
+    await decide('decide restart cx1, denied', 'restart cx1, denied', {approve: false});
+    await decide('approve after a denial', 'restart cx1, denied', {approve: true});
+    await ask('restart cl1', 'cl1', {action: 'restart'});
+    await claim('restart cl1');
+    await decide('decide restart cl1', 'restart cl1', {approve: true});
+
+    // a new session: the options revision the owner saw is required
+    await ask('create codex', 'cl1', {action: 'create', preset: 'codex', name: 'made-by-agent'});
+    await claim('create codex');
+    await decide('decide create, no revision', 'create codex', {approve: true});
+    const stale = await decide('decide create, stale revision', 'create codex', {approve: true, options_revision: 'stale'});
+    const revision = (JSON.parse(stale.raw[0]!.body) as {revision: string}).revision;
+    await decide('decide create', 'create codex', {approve: true, options_revision: revision});
+    for (const f of fixtures)
+      await waitFor(`${f.side.label}: made-by-agent started`, 20000, () => launches(f, 'made-by-agent').length === 1);
+    assert.deepEqual(launchShape(fixtures[1]!, 'made-by-agent', 0).map(l => l.slice(0, 4)),
+      launchShape(fixtures[0]!, 'made-by-agent', 0).map(l => l.slice(0, 4)), 'the new session\'s launch');
+
+    // an agent that is its terminal's program cannot be stopped alone: the whole session is replaced by a new one,
+    // which resumes the conversation once the source is gone
+    await run('restart cx3', 'cx3', {action: 'restart'});
+    for (const f of fixtures) {
+      await waitFor(`${f.side.label}: cx3 replaced`, 30000, async () => {
+        const names = [...(await f.side.listed()).keys()];
+        const made = names.find(n => n.startsWith('cx3') && n !== 'cx3');
+        if (names.includes('cx3') || !made || launches(f, made).length !== 1) return false;
+        f.sids.set(made, f.sids.get('cx3')!);
+        return agentsOf(f.sids.get('cx3')!).length === 1;
+      });
+    }
+    const made = (f: Fixture): string => [...f.sids.keys()].find(n => n.startsWith('cx3') && n !== 'cx3')!;
+    assert.equal(made(fixtures[1]!), made(fixtures[0]!), 'the same new session');
+    assert.deepEqual(launchShape(fixtures[1]!, made(fixtures[1]!), 0), launchShape(fixtures[0]!, made(fixtures[0]!), 0),
+      'the replacement\'s launch');
+    assert.match(launchShape(fixtures[1]!, made(fixtures[1]!), 0)[0]![3]!, /^resume <conversation>/);
+
+    // the fence recovery: an explicit release only, of a switch's own evidence
+    await ask('switch cx1 to work', 'cx1', {action: 'switch_account', account: 'work'});
+    for (const [name, body] of [['empty', '{}'], ['other action', '{"action":"resume"}'],
+      ['extra field', '{"action":"release_fence","x":1}']] as const)
+      await both(`recover body ${name}`, 'POST', f => actions(idOf('switch cx1 to work')(f), 'recover-fence'), 'bearer', body);
+    const recover = (step: string, id: (f: Fixture) => string, body = '{"action":"release_fence"}') =>
+      both(step, 'POST', f => actions(id(f), 'recover-fence'), 'bearer', body);
+    await recover('recover, unknown request', () => 'nobody');
+    await recover('recover, not a switch', idOf('restart cx1'));
+    await recover('recover, an orphan without evidence', () => `sha256-${'0'.repeat(64)}`);
+    await recover('recover, no evidence', idOf('switch cx1 to work'));
+    const bound = new Map<Fixture, Record<string, unknown>>();
+    for (const f of fixtures) {
+      const rows = await hostRequest(f.side.socket, {op: 'list_bound'}) as Record<string, unknown>[];
+      bound.set(f, rows.find(row => row.name === 'cx1')!);
+      fs.mkdirSync(path.join(f.side.where.confDir, 'switch-fences'), {recursive: true, mode: 0o700});
+    }
+    const plant = (f: Fixture, evidence: unknown, checkpoint?: unknown): void => {
+      const file = fencePath(f, idOf('switch cx1 to work')(f));
+      fs.writeFileSync(file, typeof evidence === 'string' ? evidence : JSON.stringify(evidence), {mode: 0o600});
+      if (checkpoint !== undefined)
+        fs.writeFileSync(file.replace(/\.json$/, '.checkpoint'), JSON.stringify(checkpoint), {mode: 0o600});
+    };
+    const sourceCreated = async (f: Fixture): Promise<number> => (await f.side.listed()).get('cx1')!;
+    for (const f of fixtures) plant(f, '{"name":');
+    await recover('recover, unreadable evidence', idOf('switch cx1 to work'));
+    for (const f of fixtures)
+      plant(f, {name: 'cx2', created: await sourceCreated(f), creation_receipt: 'r', fence_id: 'f'});
+    await recover('recover, another session\'s evidence', idOf('switch cx1 to work'));
+    for (const f of fixtures)
+      plant(f, {name: 'cx1', created: await sourceCreated(f), creation_receipt: 'not-this-terminal', fence_id: 'f'});
+    await recover('recover, terminal not found', idOf('switch cx1 to work'));
+    // an OpenCode checkpoint beside the evidence: server.py cannot repair this one; the front does not repair any
+    // (not wired natively): neither releases the fence
+    for (const f of fixtures) {
+      const created = await sourceCreated(f);
+      plant(f, {name: 'cx1', created, creation_receipt: bound.get(f)!.creation_receipt, fence_id: 'f'},
+        {fence_id: 'f', created: bound.get(f)!.created, transfer: {}});
+    }
+    await recover('recover, a checkpoint', idOf('switch cx1 to work'));
+    await recover('abandon, a checkpoint', idOf('switch cx1 to work'), '{"action":"abandon_opencode_checkpoint"}');
+    for (const f of fixtures) assert.ok(fs.existsSync(fencePath(f, idOf('switch cx1 to work')(f))), `${f.side.label}: the fence kept`);
+
+    // the web server killed while it stops an agent that ignores SIGHUP, then started again: the request's outcome
+    // is unknown, and nothing starts the agent a second time
+    await ask('restart cx2', 'cx2', {action: 'restart'});
+    await claim('restart cx2');
+    const cx2Before = fixtures.map(f => launches(f, 'cx2').length);
+    const pending = fixtures.map(f => f.side.send(http('POST', actions(idOf('restart cx2')(f), 'decision'), f.side.token,
+      'cookie-origin', JSON.stringify({approve: true, claim_nonce: claims.get('restart cx2')![fixtures.indexOf(f)]}))).catch(() => null));
+    for (const f of fixtures) {
+      await waitFor(`${f.side.label}: the restart of cx2 executing`, 10000, async () => {
+        const read = await f.side.send(http('GET', `${REQUEST}?id=${idOf('restart cx2')(f)}`, f.side.token, 'cx2'));
+        return read.status === 200 && (JSON.parse(read.body) as {request: {state: string}}).request.state === 'executing';
+      });
+    }
+    await sleep(500);
+    for (const f of fixtures) await f.side.killServer();
+    await Promise.all(pending);
+    await python.startServer();
+    await front.startServer();
+    front.token = python.token;
+    await both('the killed restart, read again', 'GET', f => `${REQUEST}?id=${idOf('restart cx2')(f)}`, 'cx2');
+    await decide('the killed restart, decided again', 'restart cx2', {approve: true});
+    await sleep(3000);
+    for (const f of fixtures) {
+      assert.equal(launches(f, 'cx2').length, cx2Before[fixtures.indexOf(f)], `${f.side.label}: cx2 not started again`);
+      assert.ok(agentsOf(f.sids.get('cx2')!).length <= 1, `${f.side.label}: at most one agent on cx2's conversation`);
+    }
+
+    for (const f of fixtures) {
+      if (process.env.REQ_DEBUG) console.log(f.side.label, f.side.output());
+      assert.doesNotMatch(f.side.output(), /handler failed|Traceback/, `${f.side.label}: a handler failed`);
+    }
+    const expected: Record<string, number> = {
+      'decision auth none': 401, 'recover auth none': 401, 'decision auth cx1': 401, 'recover auth cx1': 401,
+      'decision auth shell1': 401, 'recover auth shell1': 401, 'decision auth cookie': 409,
+      'recover auth cookie': 404, 'decision auth cookie-origin': 409, 'recover auth cookie-origin': 404,
+      'decision auth bearer': 409, 'recover auth bearer': 404, 'decision body empty': 400,
+      'decision body not json': 400, 'decision body array': 400, 'decision body no claim': 400,
+      'decision body approve not a bool': 400, 'decision body claim not a string': 400,
+      'decision body revision not a string': 400, 'decision body extra field': 400,
+      'decision body unknown request': 409, 'ask restart cx1': 202, 'claim restart cx1': 200,
+      'decide restart cx1': 200, 'decide restart cx1 again': 200, 'ask restart cx1 with a model': 202,
+      'claim restart cx1 with a model': 200, 'decide restart cx1 with a model': 200, 'ask settings cx1': 202,
+      'claim settings cx1': 200, 'decide settings cx1': 200, 'ask restart cx1, denied': 202,
+      'claim restart cx1, denied': 200, 'decide restart cx1, denied': 200, 'approve after a denial': 409,
+      'ask restart cl1': 202, 'claim restart cl1': 200, 'decide restart cl1': 200, 'ask create codex': 202,
+      'claim create codex': 200, 'decide create, no revision': 400, 'decide create, stale revision': 409,
+      'decide create': 200, 'ask restart cx3': 202, 'claim restart cx3': 200,
+      'decide restart cx3': 200, 'ask switch cx1 to work': 202, 'recover body empty': 400,
+      'recover body other action': 400, 'recover body extra field': 400, 'recover, unknown request': 404,
+      'recover, not a switch': 404, 'recover, an orphan without evidence': 404, 'recover, no evidence': 404,
+      'recover, unreadable evidence': 404, "recover, another session's evidence": 409,
+      'recover, terminal not found': 409, 'recover, a checkpoint': 409, 'abandon, a checkpoint': 409,
+      'ask restart cx2': 202, 'claim restart cx2': 200, 'the killed restart, read again': 200,
+      'the killed restart, decided again': 200,
+    };
+    if (process.env.REQ_STATUSES) console.log(JSON.stringify(Object.fromEntries(statuses)));
+    assert.deepEqual(failures, [], `${failures.length} of ${compared} answers differ:\n${failures.join('\n')}`);
+    assert.deepEqual(Object.fromEntries(statuses), expected, 'the statuses');
+    assert.deepEqual(Object.fromEntries(states), {
+      'decide restart cx1': 'completed', 'decide restart cx1 again': 'completed', 'decide restart cx1 with a model': 'completed',
+      'decide settings cx1': 'completed', 'decide restart cx1, denied': 'rejected', 'decide restart cl1': 'failed',
+      'decide create': 'completed', 'decide restart cx3': 'completed', 'the killed restart, read again': 'execution_unknown',
+      'the killed restart, decided again': 'execution_unknown',
+    }, 'the requests\' states');
+
+    // the front alone: an approved account switch is not executed natively; it fails before anything is stopped
+    const f = fixtures[1]!;
+    const pid = fs.readFileSync(`${f.log}.cx1`, 'utf8').trim();
+    const cx1Launches = launches(f, 'cx1').length;
+    const claimed = await front.send(http('POST', actions(idOf('switch cx1 to work')(f), 'claim'), front.token, 'cookie-origin',
+      JSON.stringify({tab_nonce: NONCE('e')})));
+    const switched = await front.send(http('POST', actions(idOf('switch cx1 to work')(f), 'decision'), front.token,
+      'cookie-origin', JSON.stringify({approve: true, claim_nonce: (JSON.parse(claimed.body) as {claim_nonce: string}).claim_nonce})));
+    assert.equal(switched.status, 200, switched.body);
+    const outcome = (JSON.parse(switched.body) as {request: {state: string; result: unknown}}).request;
+    assert.equal(outcome.state, 'failed', switched.body);
+    assert.deepEqual(outcome.result, {error: 'Action failed'}, 'a failure the owner can see, with no detail');
+    assert.equal(fs.readFileSync(`${f.log}.cx1`, 'utf8').trim(), pid, 'the agent was not stopped');
+    assert.equal(launches(f, 'cx1').length, cx1Launches, 'nothing was started');
+    assert.deepEqual(agentsOf(f.sids.get('cx1')!), [Number(pid)], 'the same agent holds the conversation');
+
+    // the same with native profiles: the switch binds the foreground agent, then fails before its stop
+    const root = path.join(f.side.where.home, '.agent-accounts');
+    for (const folder of ['work/state', 'travel/.codex', 'travel/state'])
+      fs.mkdirSync(path.join(root, folder), {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(f.side.where.confDir, 'backend-profiles.json'), JSON.stringify({version: 1, profiles: [
+      {backend: 'codex', id: 'work', label: 'Work', enabled: true,
+        roots: {config: path.join(root, 'work/.codex'), state: path.join(root, 'work/state')}},
+      {backend: 'codex', id: 'travel', label: 'Travel', enabled: true,
+        roots: {config: path.join(root, 'travel/.codex'), state: path.join(root, 'travel/state')}}]}), {mode: 0o600});
+    const native = await front.send(http('POST', REQUEST, front.token, 'cx1', JSON.stringify({action: 'switch_account', account: 'travel'})));
+    assert.equal(native.status, 202, native.body);
+    const nativeId = (JSON.parse(native.body) as {request: {id: string}}).request.id;
+    const nativeClaim = await front.send(http('POST', actions(nativeId, 'claim'), front.token, 'cookie-origin',
+      JSON.stringify({tab_nonce: NONCE('e')})));
+    const nativeDecided = await front.send(http('POST', actions(nativeId, 'decision'), front.token, 'cookie-origin',
+      JSON.stringify({approve: true, claim_nonce: (JSON.parse(nativeClaim.body) as {claim_nonce: string}).claim_nonce})));
+    assert.equal(nativeDecided.status, 200, nativeDecided.body);
+    assert.equal((JSON.parse(nativeDecided.body) as {request: {state: string}}).request.state, 'failed', nativeDecided.body);
+    assert.equal(fs.readFileSync(`${f.log}.cx1`, 'utf8').trim(), pid, 'the agent was not stopped');
+    assert.equal(launches(f, 'cx1').length, cx1Launches, 'nothing was started');
+    assert.deepEqual(fs.readdirSync(path.join(root, 'travel/.codex')), [], 'nothing carried to the target profile');
+    assert.ok(!fs.existsSync(fencePath(f, nativeId)), 'no fence taken');
+  } finally {
+    for (const f of fixtures) {
+      if (process.env.REQ_DEBUG) console.log(`--- ${f.side.label} output\n${f.side.output()}`);
+      await f.side.stopServer();
+      await f.side.stopHost();
+      spawnSync('pkill', ['-KILL', '-f', path.join(f.bin, 'real', 'codex')]);
+      fs.rmSync(f.bin, {recursive: true, force: true});
+      removeScratch(f.side.where.scratch);
+    }
+  }
+});

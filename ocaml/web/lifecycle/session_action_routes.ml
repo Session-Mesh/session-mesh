@@ -116,11 +116,11 @@ let actions_of ?(pending = fun host ->
 
 let extra_native ~sw ~env ~config = routes ~trust_proxy:config.Front_env.trust_proxy (actions_of ~sw ~env ~config ())
 
-(* the request's effects: the launch owner's settings, options, catalogue and accounts program, the listing's
-   describer and alias cache; mesh-platform found as work_command finds it *)
-let effects_of (o : Front_main.owners) ~env ~config =
-  let lifecycle = Lifecycle_routes.lifecycle_of ~env ~config in
-  let deps = Launch_owner.deps (Lifecycle_routes.launch_owner o ~env ~config lifecycle) in
+(* the effects of the requests and of their execution: the launch owner given (its settings, options,
+   catalogue, accounts program and new_session), the listing's describer and alias cache; mesh-platform found
+   as work_command finds it *)
+let effects_of (o : Front_main.owners) ~env ~config ~launch =
+  let deps = Launch_owner.deps launch in
   let installation =
     { Mesh_work_api.getenv = deps.Launch_owner.getenv; home = Option.value (deps.getenv "HOME") ~default:"/";
       install_dir = o.install_dir }
@@ -128,11 +128,11 @@ let effects_of (o : Front_main.owners) ~env ~config =
   let platform =
     match Mesh_work_api.helper_command installation "mesh-platform" with Ok found -> found | Error `Not_absolute -> None
   in
-  Session_action_effects.create ~mgr:(Eio.Stdenv.process_mgr env) ~clock:(Eio.Stdenv.clock env) ~deps
+  Session_action_effects.create ~mgr:(Eio.Stdenv.process_mgr env) ~clock:(Eio.Stdenv.clock env) ~launch
     ~view:o.view_accounts ~describe:o.describe ~platform ~conf_dir:config.Front_env.conf_dir
 
-let on_listing (o : Front_main.owners) ~sw ~env ~config =
-  let effects = effects_of o ~env ~config in
+let with_launch (o : Front_main.owners) ~sw ~env ~config ~launch =
+  let effects = effects_of o ~env ~config ~launch in
   let t = actions_of ~pending:(Session_action_effects.pending effects) ~sw ~env ~config () in
   routes ~trust_proxy:config.Front_env.trust_proxy t
   @ Route_handler.
@@ -142,4 +142,6 @@ let on_listing (o : Front_main.owners) ~sw ~env ~config =
             self_accounts t (Session_self_accounts.of_view o.view_accounts) );
         Native (Route_registry.get_api_session_actions_self_request, request t);
         Native (Route_registry.post_api_session_actions_self_request, request t);
+        Native (Route_registry.post_api_session_actions_request_id_decision, decision t);
+        Native (Route_registry.post_api_session_actions_request_id_recover_fence, recover_fence t);
       ]

@@ -33,7 +33,7 @@ export class Side {
   readonly where: Scratch;
   token = '';
   host: ChildProcess | null = null;
-  server: {stop: () => Promise<void>} | null = null;
+  server: {stop: () => Promise<void>; kill: () => Promise<void>} | null = null;
   output: () => string = () => '';
   constructor(label: string, where: Scratch) { this.label = label; this.where = where; }
 
@@ -84,7 +84,7 @@ export class Side {
       assert.equal(started.result.listened, true, started.result.output);
       const child = started.child;
       this.output = started.output;
-      this.server = {stop: () => stopServer(child)};
+      this.server = {stop: () => stopServer(child), kill: () => killed(child)};
       this.token = fs.readFileSync(path.join(this.where.confDir, 'token'), 'utf8').trim();
       return;
     }
@@ -99,7 +99,7 @@ export class Side {
       child.kill('SIGTERM');
       await closed;
     };
-    this.server = {stop};
+    this.server = {stop, kill: () => killed(child)};
     for (let attempt = 0; attempt < 400; attempt += 1) {
       if (child.exitCode !== null) break;
       if (output.includes('mesh-web on') && await accepts(this.where.port)) return;
@@ -111,10 +111,20 @@ export class Side {
 
   async stopServer(): Promise<void> { await this.server?.stop(); this.server = null; }
 
+  /** The web server killed (SIGKILL): nothing it was doing gets to finish. */
+  async killServer(): Promise<void> { await this.server?.kill(); this.server = null; }
+
   async send(raw: Buffer): Promise<Normal> {
     const {data} = await exchange(this.where.port, raw, {quiet: 8000});
     return normalise(parseResponse(data, raw.subarray(0, 5).toString('latin1') === 'HEAD '));
   }
+}
+
+async function killed(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const closed = new Promise(resolve => child.once('close', resolve));
+  child.kill('SIGKILL');
+  await closed;
 }
 
 export function http(method: string, target: string, token: string, body?: string | Buffer): Buffer {

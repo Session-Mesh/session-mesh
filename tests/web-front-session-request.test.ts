@@ -12,7 +12,8 @@
 // every answer must be equal byte for byte, but for the headers each server writes for itself and for what differs
 // by side: the request ids each store draws, the creation times (the request's and the session's), the home folder
 // and the conversation id each fake drew. The account switch runs with legacy aliases, then with native profiles
-// (the switch binds the foreground process, read in /proc).
+// (the switch binds the foreground process, read in /proc). The routes' execution, once the owner decides, is
+// compared by tests/web-front-session-exec.test.ts.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -152,10 +153,9 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
       });
     }
 
-    // the session-action routes the front still forwards (no server.py behind it: a 502)
-    for (const [target, auth] of [['/api/session-actions/operator/switch', 'cookie'],
-      ['/api/session-actions/x/recover-fence', 'bearer'], ['/api/session-actions/x/decision', 'bearer']])
-      assert.equal((await front.send(http('POST', target!, front.token, auth!, '{}'))).status, 502, `${target} stays forwarded`);
+    // the session-action route the front still forwards (no server.py behind it: a 502)
+    assert.equal((await front.send(http('POST', '/api/session-actions/operator/switch', front.token, 'cookie', '{}'))).status,
+      502, 'the operator\'s switch stays forwarded');
 
     // who may call it: the agent of a live session, by its token alone
     for (const auth of ['none', 'bearer', 'cookie', 'wrong-bearer', 'shell1', 'dead-session', 'forged-session'])
@@ -180,6 +180,7 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
     await post('create, no preset', 'cl1', {action: 'create'});
     await post('create, unknown preset', 'cl1', {action: 'create', preset: 'nobody'});
     await post('create, invalid name', 'cl1', {action: 'create', preset: 'codex', name: 'a b'});
+    await post('create codex-yolo', 'cl1', {action: 'create', preset: 'codex-yolo'});
     await post('create codex', 'cl1', {action: 'create', preset: 'codex', name: 'made-by-agent'});
     await post('create codex again', 'cl1', {action: 'create', preset: 'codex', name: 'made-by-agent'});
     // a restart
@@ -249,7 +250,7 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
       'GET query ?x=1': 400, 'HEAD control': 400,
       'body empty': 400, 'body not json': 400, 'body array': 400, 'body string': 400, 'body no action': 400,
       'body unknown action': 400, 'body extra field': 400, 'body duplicate key': 202, 'body NaN': 400,
-      'create, no preset': 400, 'create, unknown preset': 400, 'create, invalid name': 400, 'create codex': 202,
+      'create, no preset': 400, 'create, unknown preset': 400, 'create codex-yolo': 400, 'create, invalid name': 400, 'create codex': 202,
       'create codex again': 202,
       'restart, with a preset': 400, 'restart, invalid model': 400, 'restart cx1': 202, 'restart cx1 again': 202,
       'GET own request': 200, "GET another session's request": 404,
@@ -284,8 +285,11 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
         source: {id: string; context_revision: string}; target: {id: string; context_revision: string}};
       assert.equal(binding.backend, 'codex');
       assert.equal(binding.conversation, f.sid, `${f.side.label}: the fake's conversation`);
-      assert.ok(Number.isInteger(binding.agent_pid) && (binding.agent_pid as number) > 0, `${f.side.label}: the process`);
-      assert.match(String(binding.agent_start), /^[0-9]+$/);
+      // the foreground fake Codex itself (its pid kept through exec) and its incarnation (/proc/<pid>/stat, field 22)
+      const pid = Number(fs.readFileSync(path.join(f.bin, 'launches.log.cx1'), 'utf8').trim());
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      assert.equal(binding.agent_pid, pid, `${f.side.label}: the foreground fake Codex`);
+      assert.equal(binding.agent_start, stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19], `${f.side.label}: its incarnation`);
       assert.equal(binding.source.id, 'default');
       assert.equal(binding.target.id, 'travel');
       assert.match(binding.source.context_revision, /^[0-9a-f]{64}$/);
