@@ -15,6 +15,9 @@ module lifecycle {
 
   pure val NAMES = Set("n1", "n2")
   pure val CONVS = Set("c1", "c2", "c3")
+  // The request-level replay creates one more conversation (see stepScenario); the invariants
+  // range over all of them.
+  pure val ALL_CONVS = CONVS.union(Set("c4"))
   pure val ACCTS = Set("A", "B")
   pure val TABS = Set("t1", "t2")
   pure val REQS = Set(1, 2)
@@ -64,8 +67,30 @@ module lifecycle {
   // The private fence evidence of a native switch (switch-fences/<sha256(request)>.json).
   type FenceFile = { present: bool, name: str, rcpt: int, fence: int }
 
-  // An agent-mail wake addressed to one session incarnation.
-  type Mail = { name: str, inc: int }
+  // An agent-mail wake addressed to one session incarnation. origin (ghost): the incarnation it
+  // was first addressed to, before any restore carried it.
+  type Mail = { name: str, inc: int, origin: int }
+
+  // The board of a session name (board.json keys boards by name): the incarnation it belongs to
+  // (0: none) and, ghost, the incarnation it was written for.
+  type Board = { inc: int, origin: int }
+
+  // The last kill_if (ghost): the incarnation the request named, and the one it ended (0: none).
+  type KillRecord = { target: int, ended: int }
+
+  // What a replay observes from outside after a request-level step (see the replay section):
+  // the live sessions by name, the offers by name, where each board and each wake sits relative
+  // to the session of its name, and the outcome class of the request. No incarnation number:
+  // "live" is the name's live incarnation, "offer" the offered one, "other" any other.
+  type LiveView = { conv: str, labelled: bool }
+  type OfferView = { conv: str, marked: bool }
+  type View = {
+    live: str -> LiveView,
+    offers: str -> OfferView,
+    boards: str -> str,
+    mail: Set[(str, str)],
+    outcome: List[str],   // the class of each request of the step, in order
+  }
 
   type St = {
     hostUp: bool,
@@ -94,6 +119,13 @@ module lifecycle {
     // Python reference semantics, the entry stays bound to the old incarnation until an agent starts
     // in the new one. See registryHolds and stopAgentWith.
     holderSurvivesRestart: bool,
+    boards: str -> Board,
+    labels: Set[int],            // incarnations whose organisation carries a label (organize)
+    restoredFrom: Set[(int, int)], // ghost: (offered incarnation, a session restored from it), transitive
+    ended: Set[int],             // ghost: incarnations killed through the mesh, and offers discarded
+    lastKill: KillRecord,        // ghost
+    view: View,                  // the replay's observation, set by the request-level steps only
+    replayStep: int,             // how many request-level steps ran (the scenario's position)
   }
 
   var s: St
@@ -109,23 +141,37 @@ module lifecycle {
   pure val NO_REQ: Req = { state: "none", kind: "", name: "", conv: "", dst: "", tab: "", execs: 0 }
   pure val NO_PROC: Proc = { pid: 0, conv: "", acct: "", at: "", inc: 0, fg: false }
   pure val NO_FENCE: FenceFile = { present: false, name: "", rcpt: 0, fence: 0 }
+  pure val NO_BOARD: Board = { inc: 0, origin: 0 }
+  pure val NO_KILL: KillRecord = { target: 0, ended: 0 }
 
-  def T(n: str): Term = s.term.get(n)
-  def fgAt(n: str): bool = s.procs.exists(p => p.at == n and p.fg)
-  def running(c: str): bool = s.procs.exists(p => p.conv == c)
-  def recorded(c: str): bool = NAMES.exists(n => T(n).live and T(n).conv == c)
-  def offered(c: str): bool = NAMES.exists(n => s.offers.get(n).present and s.offers.get(n).conv == c)
+  // The helpers on any state (the request-level steps of the replay compose the actions' pure
+  // functions), then the same on the current state.
+  pure def tOf(st: St, n: str): Term = st.term.get(n)
+  pure def runningIn(st: St, c: str): bool = st.procs.exists(p => p.conv == c)
   // The registry-holder rule (respawn.claim_identity with `live`, same_incarnation, _among): an
   // active entry for c refuses a launch only while the incarnation it is bound to is listed by the
   // PTY host. An entry bound to an earlier `created` of a session that is still listed is no holder.
-  def registryHolds(c: str): bool = NAMES.exists(n => T(n).live and T(n).conv == c and T(n).reg == T(n).inc)
+  pure def registryHoldsIn(st: St, c: str): bool =
+    NAMES.exists(n => tOf(st, n).live and tOf(st, n).conv == c and tOf(st, n).reg == tOf(st, n).inc)
   // The holder seen by a launch: live_where (a process runs it, in the mesh or outside) or the
   // identity registry. Every launch of an existing conversation is guarded by it.
-  def holderVisible(c: str): bool = running(c) or registryHolds(c)
-  def freeName(n: str): bool = not(T(n).live) and not(s.offers.get(n).present)
-  def onDisk(c: str): bool = ACCTS.exists(a => s.disk.contains((c, a)))
-  def opIs(k: str, ph: str): bool = s.webUp and s.op.kind == k and s.op.phase == ph
-  def restoreBusy: bool = s.op.kind == "exact" or s.op.kind == "page"
+  pure def holderVisibleIn(st: St, c: str): bool = runningIn(st, c) or registryHoldsIn(st, c)
+  pure def freeNameIn(st: St, n: str): bool = not(tOf(st, n).live) and not(st.offers.get(n).present)
+  pure def onDiskIn(st: St, c: str): bool = ACCTS.exists(a => st.disk.contains((c, a)))
+  pure def opIsIn(st: St, k: str, ph: str): bool = st.webUp and st.op.kind == k and st.op.phase == ph
+  pure def restoreBusyIn(st: St): bool = st.op.kind == "exact" or st.op.kind == "page"
+
+  def T(n: str): Term = tOf(s, n)
+  def fgAt(n: str): bool = s.procs.exists(p => p.at == n and p.fg)
+  def running(c: str): bool = runningIn(s, c)
+  def recorded(c: str): bool = NAMES.exists(n => T(n).live and T(n).conv == c)
+  def offered(c: str): bool = NAMES.exists(n => s.offers.get(n).present and s.offers.get(n).conv == c)
+  def registryHolds(c: str): bool = registryHoldsIn(s, c)
+  def holderVisible(c: str): bool = holderVisibleIn(s, c)
+  def freeName(n: str): bool = freeNameIn(s, n)
+  def onDisk(c: str): bool = onDiskIn(s, c)
+  def opIs(k: str, ph: str): bool = opIsIn(s, k, ph)
+  def restoreBusy: bool = restoreBusyIn(s)
 
   pure def withEvent(st: St, ev: str): St =
     if (ev == "") st else { ...st, events: st.events.union(Set(ev)) }
@@ -198,6 +244,13 @@ module lifecycle {
       staleDelivered: false,
       events: Set(),
       holderSurvivesRestart: true,
+      boards: NAMES.mapBy(n => NO_BOARD),
+      labels: Set(),
+      restoredFrom: Set(),
+      ended: Set(),
+      lastKill: NO_KILL,
+      view: { live: Map(), offers: Map(), boards: Map(), mail: Set(), outcome: ["initial"] },
+      replayStep: 0,
   }
 
   // The OCaml design (HOLDER_SURVIVES_RESTART = true): every check of the full model and of the
@@ -218,19 +271,19 @@ module lifecycle {
 
   // The PTY host dies: every session and its processes end; the snapshot turns each session that
   // ran a conversation into a restore offer (an offer already there for that name is kept).
-  action hostCrash = all {
-    s.hostUp,
-    val lostNonces = NAMES.filter(n => T(n).live).map(n => T(n).nonce)
-    s' = { ...s,
+  pure def hostCrashF(st: St): St =
+    val lostNonces = NAMES.filter(n => tOf(st, n).live).map(n => tOf(st, n).nonce)
+    { ...st,
       hostUp: false,
-      term: NAMES.mapBy(n => { ...T(n), live: false, fence: 0 }),
-      procs: s.procs.filter(p => p.at == EXT),
+      term: NAMES.mapBy(n => { ...tOf(st, n), live: false, fence: 0 }),
+      procs: st.procs.filter(p => p.at == EXT),
       offers: NAMES.mapBy(n =>
-        if (s.offers.get(n).present or not(T(n).live) or T(n).conv == "") s.offers.get(n)
-        else { present: true, conv: T(n).conv, acct: T(n).acct, inc: T(n).inc, intent: 0 }),
-      staleOk: s.staleOk.union(lostNonces),
+        if (st.offers.get(n).present or not(tOf(st, n).live) or tOf(st, n).conv == "") st.offers.get(n)
+        else { present: true, conv: tOf(st, n).conv, acct: tOf(st, n).acct, inc: tOf(st, n).inc, intent: 0 }),
+      staleOk: st.staleOk.union(lostNonces),
     }
-  }
+
+  action hostCrash = all { s.hostUp, s' = hostCrashF(s) }
 
   action hostRestart = all { not(s.hostUp), s' = { ...s, hostUp: true } }
 
@@ -257,9 +310,30 @@ module lifecycle {
   }
 
   // An agent-mail wake is queued for the current incarnation of a session.
+  pure def enqueueMailF(st: St, n: str): St =
+    { ...st, mail: st.mail.union(Set({ name: n, inc: tOf(st, n).inc, origin: tOf(st, n).inc })) }
+
   action enqueueMail(n: str): bool = all {
     T(n).live, s.mail.size() < MAX_MAIL,
-    s' = { ...s, mail: s.mail.union(Set({ name: n, inc: T(n).inc })) }
+    s' = enqueueMailF(s, n)
+  }
+
+  // A board is written for the current incarnation of a session (PUT /api/board/{name}).
+  pure def writeBoardF(st: St, n: str): St =
+    { ...st, boards: st.boards.set(n, { inc: tOf(st, n).inc, origin: tOf(st, n).inc }) }
+
+  action writeBoard(n: str): bool = all {
+    s.webUp, T(n).live, s.boards.get(n).inc == 0,
+    s' = writeBoardF(s, n)
+  }
+
+  // api_organize (a label on a session): under the organisation lock, which a restore holds from
+  // its first check to its end (restore_one, restore_exact), so never in the middle of one.
+  pure def organizeF(st: St, n: str): St = { ...st, labels: st.labels.union(Set(tOf(st, n).inc)) }
+
+  action organize(n: str): bool = all {
+    s.webUp, s.hostUp, not(restoreBusy), T(n).live,
+    s' = organizeF(s, n)
   }
 
   // The wake is delivered: the host types it only into the incarnation it names, never under a
@@ -299,9 +373,14 @@ module lifecycle {
   // ------------------------------------------------------------------ new, history, kill, adopt
 
   // api_new: a new agent on a new conversation (the mesh chooses the id: _chosen_launch).
+  pure def newSessionOk(st: St, n: str, c: str): bool =
+    st.webUp and st.hostUp and freeNameIn(st, n) and not(onDiskIn(st, c)) and not(holderVisibleIn(st, c))
+  pure def newSessionF(st: St, n: str, c: str, a: str): St =
+    withEvent({ ...created(st, n, c, a), disk: st.disk.union(Set((c, a))) }, "new")
+
   action newSession(n: str, c: str, a: str): bool = all {
-    s.webUp, s.hostUp, freeName(n), not(onDisk(c)), not(holderVisible(c)),
-    s' = withEvent({ ...created(s, n, c, a), disk: s.disk.union(Set((c, a))) }, "new")
+    newSessionOk(s, n, c),
+    s' = newSessionF(s, n, c, a)
   }
 
   // api_history_resume: resume a conversation of the History in a new session, under the restore
@@ -315,15 +394,27 @@ module lifecycle {
     s' = withEvent({ ...created(s, n, c, a), recent: s.recent.union(Set(c)) }, "history")
   }
 
-  // api_kill: kill_if on the exact incarnation; the session and its processes end, and the
-  // owner lets the conversation go.
-  action kill(n: str): bool = all {
+  // api_kill: kill_if on the exact incarnation (the request names its `created`, i); the session
+  // and its processes end, its board is removed, it is never offered again (forget_live), and the
+  // owner lets the conversation go. Any other incarnation: 409, nothing happens. byName: the
+  // mutant that ignores `created` (a name-only kill), for stepKillByName.
+  pure def killF(st: St, n: str, i: int, byName: bool): St =
+    val t = tOf(st, n)
+    if (t.live and (t.inc == i or byName))
+      val c = t.conv
+      val st2 = { ...setTerm(st, n, { ...t, live: false, fence: 0 }), procs: dropAt(st.procs, n),
+                  staleOk: st.staleOk.union(Set(t.nonce)),
+                  boards: if (st.boards.get(n).inc == t.inc) st.boards.set(n, NO_BOARD) else st.boards,
+                  ended: st.ended.union(Set(t.inc)), lastKill: { target: i, ended: t.inc } }
+      withEvent(if (c == "") st2 else { ...st2, released: st2.released.union(Set(c)) }, "kill")
+    else withEvent({ ...st, lastKill: { target: i, ended: 0 } }, if (t.live) "kill-refused" else "")
+
+  action killWith(n: str, i: int, byName: bool): bool = all {
     s.webUp, s.hostUp, T(n).live,
-    val c = T(n).conv
-    val st = { ...setTerm(s, n, { ...T(n), live: false, fence: 0 }), procs: dropAt(s.procs, n),
-               staleOk: s.staleOk.union(Set(T(n).nonce)) }
-    s' = withEvent(if (c == "") st else { ...st, released: st.released.union(Set(c)) }, "kill")
+    s' = killF(s, n, i, byName)
   }
+
+  action kill(n: str, i: int): bool = killWith(n, i, false)
 
   // api_adopt (resume): SIGTERM the outside agent, then wait for it to end (_wait_dead).
   action adoptStop(p: Proc, dead: bool): bool = all {
@@ -627,77 +718,112 @@ module lifecycle {
 
   // restore_one: no durable intent; the conversation must not be held, the offer not held in
   // memory. The session is created under any free name (unique_name).
-  action pageCreate(n: str, m: str, out: str): bool = all {
-    s.webUp, s.op.kind == "idle", s.hostUp,
-    val o = s.offers.get(n)
-    all {
-      o.present, o.intent == 0, not(s.held.contains(n)),
-      not(holderVisible(o.conv)), not(s.recent.contains(o.conv)),
-      not(T(m).live), m == n or not(s.offers.get(m).present),
-      s.disk.contains((o.conv, o.acct)),
-      val st = { ...created(s, m, o.conv, o.acct), recent: s.recent.union(Set(o.conv)) }
-      if (out == "ok") s' = { ...st, op: { ...IDLE, kind: "page", phase: "created", name: n, to: m, conv: o.conv } }
-      else if (out == "lost")   // CreationUncertain: the offer and the conversation are held
-        s' = { ...st, held: s.held.union(Set(n)) }
-      else s' = s   // refused before or by the host: nothing created, offer kept
+  pure def pageCreateOk(st: St, n: str, m: str): bool =
+    val o = st.offers.get(n)
+    and {
+      st.webUp, st.op.kind == "idle", st.hostUp,
+      o.present, o.intent == 0, not(st.held.contains(n)),
+      not(holderVisibleIn(st, o.conv)), not(st.recent.contains(o.conv)),
+      not(tOf(st, m).live), m == n or not(st.offers.get(m).present),
+      st.disk.contains((o.conv, o.acct)),
     }
+  pure def pageCreateF(st: St, n: str, m: str, out: str): St =
+    val o = st.offers.get(n)
+    val st2 = { ...created(st, m, o.conv, o.acct), recent: st.recent.union(Set(o.conv)) }
+    if (out == "ok") { ...st2, op: { ...IDLE, kind: "page", phase: "created", name: n, to: m, conv: o.conv } }
+    else if (out == "lost")   // CreationUncertain: the offer and the conversation are held
+      { ...st2, held: st.held.union(Set(n)) }
+    else st   // refused before or by the host: nothing created, offer kept
+
+  action pageCreate(n: str, m: str, out: str): bool = all {
+    pageCreateOk(s, n, m),
+    s' = pageCreateF(s, n, m, out)
   }
 
-  // _complete_restored: confirm the session, carry the mail, settle the offer.
-  action pageComplete(ok: bool): bool = all {
-    opIs("page", "created"),
-    val n = s.op.name
-    val m = s.op.to
-    val live = s.hostUp and T(m).live and T(m).conv == s.op.conv
-    val o = s.offers.get(n)
-    val moved = s.mail.map(x => if (x.name == n and x.inc == o.inc) { name: m, inc: T(m).inc } else x)
+  // What follows a restore that created session m for the offer of n: the restored incarnation
+  // descends from the offered one (ghost), and the board, the wakes and the label of the offered
+  // incarnation go to it. mailByName: the mutant that carries every wake of the name, whatever
+  // incarnation it names (for stepMailByName).
+  pure def carried(st: St, n: str, m: str, mailByName: bool): St =
+    val o = st.offers.get(n)
+    val i = tOf(st, m).inc
+    val b = st.boards.get(n)
+    val boards2 = if (b.inc == o.inc) st.boards.set(n, NO_BOARD).set(m, { ...b, inc: i }) else st.boards
+    { ...st,
+      mail: st.mail.map(x => if (x.name == n and (x.inc == o.inc or mailByName)) { ...x, name: m, inc: i } else x),
+      boards: boards2,
+      labels: if (st.labels.contains(o.inc)) st.labels.union(Set(i)) else st.labels,
+      restoredFrom: st.restoredFrom.union(Set((o.inc, i)))
+        .union(st.restoredFrom.filter(r => r._2 == o.inc).map(r => (r._1, i))),
+    }
+
+  pure def pageCompleteF(st: St, ok: bool, mailByName: bool): St =
+    val n = st.op.name
+    val m = st.op.to
+    val live = st.hostUp and tOf(st, m).live and tOf(st, m).conv == st.op.conv
     if (live and ok)
-      s' = finish({ ...s, mail: moved, offers: s.offers.set(n, NO_OFFER) }, true, false, "page-done")
-    else s' = finish({ ...s, held: s.held.union(Set(n)) }, false, false, "")   // the offer stays, held
+      finish({ ...carried(st, n, m, mailByName), offers: st.offers.set(n, NO_OFFER) }, true, false, "page-done")
+    else finish({ ...st, held: st.held.union(Set(n)) }, false, false, "")   // the offer stays, held
+
+  // _complete_restored: confirm the session, carry the mail and the board, settle the offer.
+  action pageCompleteWith(ok: bool, mailByName: bool): bool = all {
+    opIs("page", "created"),
+    s' = pageCompleteF(s, ok, mailByName)
   }
+
+  action pageComplete(ok: bool): bool = pageCompleteWith(ok, false)
 
   // ------------------------------------------------------------------ restore (exact)
 
   // restore_exact, unmarked offer: the checks, then the intent written durably (begin_restoring).
   // wrote: the write reached the file; synced: it completed. A failed write is withdrawn
   // (_withdraw_intent), which can itself fail (clearOk).
-  action exactBegin(n: str, wrote: bool, synced: bool, clearOk: bool): bool = all {
-    s.webUp, s.op.kind == "idle",
-    val o = s.offers.get(n)
-    all {
-      o.present, o.intent == 0, not(s.held.contains(n)),
-      not(holderVisible(o.conv)), not(s.recent.contains(o.conv)), not(T(n).live),
-      val k = s.clock
-      val st = { ...s, clock: s.clock + 1, exactNonces: s.exactNonces.union(Set(k)) }
-      if (wrote and synced)
-        s' = { ...st, offers: s.offers.set(n, { ...o, intent: k }),
-                      op: { ...IDLE, kind: "exact", phase: "intent", name: n, conv: o.conv, src: o.acct, nonce: k } }
-      else if (wrote and not(clearOk))   // the intent stays; a retry answers restore-interrupted
-        s' = { ...st, offers: s.offers.set(n, { ...o, intent: k }), staleOk: s.staleOk.union(Set(k)) }
-      else s' = st                       // not-restored: nothing created
+  pure def exactBeginOk(st: St, n: str): bool =
+    val o = st.offers.get(n)
+    and {
+      st.webUp, st.op.kind == "idle",
+      o.present, o.intent == 0, not(st.held.contains(n)),
+      not(holderVisibleIn(st, o.conv)), not(st.recent.contains(o.conv)), not(tOf(st, n).live),
     }
+  pure def exactBeginF(st: St, n: str, wrote: bool, synced: bool, clearOk: bool): St =
+    val o = st.offers.get(n)
+    val k = st.clock
+    val st2 = { ...st, clock: st.clock + 1, exactNonces: st.exactNonces.union(Set(k)) }
+    if (wrote and synced)
+      { ...st2, offers: st.offers.set(n, { ...o, intent: k }),
+                op: { ...IDLE, kind: "exact", phase: "intent", name: n, conv: o.conv, src: o.acct, nonce: k } }
+    else if (wrote and not(clearOk))   // the intent stays; a retry answers restore-interrupted
+      { ...st2, offers: st.offers.set(n, { ...o, intent: k }), staleOk: st.staleOk.union(Set(k)) }
+    else st2                           // not-restored: nothing created
+
+  action exactBegin(n: str, wrote: bool, synced: bool, clearOk: bool): bool = all {
+    exactBeginOk(s, n),
+    s' = exactBeginF(s, n, wrote, synced, clearOk)
   }
 
   // _create_exact: new_session with exact=True and the recorded nonce.
   //   ok: created; refused: a final refusal (name taken, launch refused) -> withdraw the intent;
   //   lost: the outcome is unknown (CreationUncertain), the intent stays.
-  action exactCreate(out: str, applied: bool, clearOk: bool): bool = all {
-    opIs("exact", "intent"),
-    val n = s.op.name
-    val k = s.op.nonce
-    val o = s.offers.get(n)
-    val free = s.hostUp and not(T(n).live) and not(holderVisible(s.op.conv))
-    val made = { ...created(s, n, s.op.conv, s.op.src), recent: s.recent.union(Set(s.op.conv)) }
+  pure def exactCreateF(st: St, out: str, applied: bool, clearOk: bool): St =
+    val n = st.op.name
+    val k = st.op.nonce
+    val o = st.offers.get(n)
+    val free = st.hostUp and not(tOf(st, n).live) and not(holderVisibleIn(st, st.op.conv))
+    val made = { ...created(st, n, st.op.conv, st.op.src), recent: st.recent.union(Set(st.op.conv)) }
     val madeK = setTerm(made, n, { ...made.term.get(n), nonce: k })
-    if (free and out == "ok") s' = { ...madeK, op: { ...s.op, phase: "created" } }
+    if (free and out == "ok") { ...madeK, op: { ...st.op, phase: "created" } }
     else if (free and out == "lost")
-      s' = finish({ ...(if (applied) madeK else s), recent: s.recent.union(Set(s.op.conv)),
-                    staleOk: s.staleOk.union(Set(k)) }, false, false, "")
+      finish({ ...(if (applied) madeK else st), recent: st.recent.union(Set(st.op.conv)),
+               staleOk: st.staleOk.union(Set(k)) }, false, false, "")
     else
       // a final refusal: no session can appear, the intent is withdrawn
-      s' = finish({ ...s, offers: if (clearOk) s.offers.set(n, { ...o, intent: 0 }) else s.offers,
-                    staleOk: if (clearOk) s.staleOk else s.staleOk.union(Set(k)) }, false, false,
-                  if (clearOk) "intent-withdrawn" else "")
+      finish({ ...st, offers: if (clearOk) st.offers.set(n, { ...o, intent: 0 }) else st.offers,
+               staleOk: if (clearOk) st.staleOk else st.staleOk.union(Set(k)) }, false, false,
+             if (clearOk) "intent-withdrawn" else "")
+
+  action exactCreate(out: str, applied: bool, clearOk: bool): bool = all {
+    opIs("exact", "intent"),
+    s' = exactCreateF(s, out, applied, clearOk)
   }
 
   // A retry of the same guarded restore of a marked offer: straight to the completion.
@@ -712,29 +838,45 @@ module lifecycle {
 
   // _complete_exact: the session of the intent (by its nonce) is bound, then finished (board,
   // mail, drop_lost). ok = false: completion-failed, the offer and its intent stay for a retry.
+  pure def exactCompleteF(st: St, ok: bool): St =
+    val n = st.op.name
+    val live = st.hostUp and tOf(st, n).live and tOf(st, n).nonce == st.op.nonce
+    if (live and ok)
+      finish({ ...carried(st, n, n, false), offers: st.offers.set(n, NO_OFFER) }, true, false, "exact-done")
+    else finish(st, false, false, "")   // restore-interrupted, host-error or completion-failed
+
   action exactComplete(ok: bool): bool = all {
     opIs("exact", "created"),
-    val n = s.op.name
-    val o = s.offers.get(n)
-    val live = s.hostUp and T(n).live and T(n).nonce == s.op.nonce
-    val moved = s.mail.map(x => if (x.name == n and x.inc == o.inc) { name: n, inc: T(n).inc } else x)
-    if (live and ok)
-      s' = finish({ ...s, mail: moved, offers: s.offers.set(n, NO_OFFER) }, true, false, "exact-done")
-    else s' = finish(s, false, false, "")   // restore-interrupted, host-error or completion-failed
+    s' = exactCompleteF(s, ok)
   }
 
-  // api_restore_discard: the owner drops an offer.
+  // api_restore_discard: the owner drops an offer, and its board.
+  pure def discardF(st: St, n: str): St =
+    val o = st.offers.get(n)
+    val c = o.conv
+    val recordedC = NAMES.exists(x => tOf(st, x).live and tOf(st, x).conv == c)
+    withEvent({ ...st, offers: st.offers.set(n, NO_OFFER), held: st.held.exclude(Set(n)),
+                boards: if (st.boards.get(n).inc == o.inc) st.boards.set(n, NO_BOARD) else st.boards,
+                ended: st.ended.union(Set(o.inc)),
+                released: if (recordedC or runningIn(st, c)) st.released else st.released.union(Set(c)) },
+              "discard")
+
   action discard(n: str): bool = all {
     s.webUp, not(restoreBusy), s.offers.get(n).present,
-    val c = s.offers.get(n).conv
-    s' = withEvent({ ...s, offers: s.offers.set(n, NO_OFFER), held: s.held.exclude(Set(n)),
-                     released: if (recorded(c) or running(c)) s.released else s.released.union(Set(c)) },
-                   "discard")
+    s' = discardF(s, n)
   }
 
   // ------------------------------------------------------------------ steps
 
   pure val STOP_OUTS = Set("ok", "refused", "uncGone", "uncLinger", "uncKept", "late")
+
+  // The `created` a kill names: the live incarnation, the offered one of that name, or an
+  // earlier one (a page left open across a restart or a restore).
+  pure val KILL_TARGETS = Set("current", "offered", "earlier")
+  def killTarget(n: str, which: str): int =
+    if (which == "current") T(n).inc
+    else if (which == "offered") s.offers.get(n).inc
+    else T(n).inc - 1
 
   // Everything but the stop, shared by the correct model and the defect.
   action stepOthers = any {
@@ -743,7 +885,7 @@ module lifecycle {
     agentExit(pid),
     nondet n = NAMES.oneOf()
     enqueueMail(n),
-    nondet m = s.mail.union(Set({ name: "n1", inc: 0 })).oneOf()
+    nondet m = s.mail.union(Set({ name: "n1", inc: 0, origin: 0 })).oneOf()
     deliverMail(m),
     nondet n = NAMES.oneOf()
     ownerTypeResume(n),
@@ -754,7 +896,8 @@ module lifecycle {
     nondet a = ACCTS.oneOf()
     any { newSession(n, c, a), historyResume(n, c, a) },
     nondet n = NAMES.oneOf()
-    kill(n),
+    nondet i = KILL_TARGETS.oneOf()
+    kill(n, killTarget(n, i)),
     nondet p = s.procs.union(Set(NO_PROC)).oneOf()
     nondet dead = Bool.oneOf()
     adoptStop(p, dead),
@@ -827,6 +970,10 @@ module lifecycle {
     exactComplete(ok),
     nondet n = NAMES.oneOf()
     discard(n),
+    nondet n = NAMES.oneOf()
+    writeBoard(n),
+    nondet n = NAMES.oneOf()
+    organize(n),
   }
 
   action step = any {
@@ -852,14 +999,15 @@ module lifecycle {
     agentExit(pid),
     nondet n = NAMES.oneOf()
     enqueueMail(n),
-    nondet m = s.mail.union(Set({ name: "n1", inc: 0 })).oneOf()
+    nondet m = s.mail.union(Set({ name: "n1", inc: 0, origin: 0 })).oneOf()
     deliverMail(m),
     nondet n = NAMES.oneOf()
     ownerTypeResume(n),
     nondet c = CONVS.oneOf()
     ownerInspect(c),
     nondet n = NAMES.oneOf()
-    kill(n),
+    nondet i = KILL_TARGETS.oneOf()
+    kill(n, killTarget(n, i)),
     nondet r = REQS.oneOf()
     beginExecution(r),
     nondet ok = Bool.oneOf()
@@ -894,6 +1042,22 @@ module lifecycle {
     stopAgentDefect(out),
   }
 
+  // Two deliberate defects for the invariants added with the replay (each must be reported):
+  // a kill by name alone (killExact), and a page restore that carries every wake of the name
+  // (mailFollows).
+  action stepKillByName = any {
+    step,
+    nondet n = NAMES.oneOf()
+    nondet i = KILL_TARGETS.oneOf()
+    killWith(n, killTarget(n, i), true),
+  }
+
+  action stepMailByName = any {
+    step,
+    nondet ok = Bool.oneOf()
+    pageCompleteWith(ok, true),
+  }
+
   // The registry holder across an in-place restart: the owner restart and the legacy switch in
   // place, a History resume of any conversation into any free name, the owner's input, agent exits
   // and crashes. A restriction of `step` (each branch is a branch of `step`), used from init (the
@@ -923,11 +1087,215 @@ module lifecycle {
     undoStart(out),
   }
 
+  // ------------------------------------------------------------------ request-level replay
+  //
+  // The replay (ocaml/web/lifecycle/test/lifecycle_replay_itf.ml, tests/lifecycle-replay.test.ts)
+  // drives the real servers one HTTP request at a time; it cannot stop a request between two of
+  // the steps above, nor make the host lose a reply. So the replayed trace comes from
+  // `initReplay` and `stepReplay`: each action is one request (or one environment event) and is
+  // the composition of the pure functions of the actions above along the path the servers take
+  // when every write and every reply succeeds. A request a check refuses leaves the state as it
+  // is and names its outcome class. `view` is what the replay observes; the invariants are checked
+  // on `stepReplay` as on `step`.
+  //
+  // Restricted to what the replay drives: one account (A), agent sessions only (the model offers
+  // no plain shell), a page restore under the offer's own name (the model has no "-2" names), and
+  // no History resume, adopt, switch or crash of the web server.
+
+  pure def placeOf(st: St, n: str, i: int): str =
+    if (tOf(st, n).live and tOf(st, n).inc == i) "live"
+    else if (st.offers.get(n).present and st.offers.get(n).inc == i) "offer"
+    else "other"
+
+  pure def viewOf(st: St, outcome: List[str]): View = {
+    live: NAMES.filter(n => tOf(st, n).live)
+      .mapBy(n => { conv: tOf(st, n).conv, labelled: st.labels.contains(tOf(st, n).inc) }),
+    offers: NAMES.filter(n => st.offers.get(n).present)
+      .mapBy(n => { conv: st.offers.get(n).conv, marked: st.offers.get(n).intent != 0 }),
+    boards: NAMES.filter(n => st.boards.get(n).inc != 0).mapBy(n => placeOf(st, n, st.boards.get(n).inc)),
+    mail: st.mail.map(m => (m.name, placeOf(st, m.name, m.inc))),
+    outcome: outcome,
+  }
+
+  pure def observedAll(st: St, outcome: List[str]): St =
+    { ...st, view: viewOf(st, outcome), replayStep: st.replayStep + 1 }
+  pure def observed(st: St, outcome: str): St = observedAll(st, [outcome])
+
+  pure val INIT_REPLAY: St = {
+    ...INIT,
+    term: NAMES.mapBy(n => NO_TERM),
+    procs: Set(),
+    disk: Set(),
+    owned: Set(),
+  }
+
+  action initReplay = all { s' = observed(INIT_REPLAY, "initial") }
+
+  // POST /api/restore {names: [n]}: restore_one, under the restore and organisation locks.
+  pure def pageRestoreF(st: St, n: str): St =
+    val o = st.offers.get(n)
+    if (not(o.present)) observed(st, "not_found")
+    else if (o.intent != 0) observed(st, "in_progress")
+    else if (holderVisibleIn(st, o.conv) or st.recent.contains(o.conv)) observed(st, "conversation_running")
+    else if (not(pageCreateOk(st, n, n))) observed(st, "refused")
+    else observed(pageCompleteF(pageCreateF(st, n, n, "ok"), true, false), "restored")
+
+  // POST /api/restore {names: [n], expected: ...}: restore_exact. stale: the expected offer is an
+  // earlier one (another `created`).
+  pure def exactRestoreF(st: St, n: str, stale: bool): St =
+    val o = st.offers.get(n)
+    if (not(o.present)) observed(st, "not_found")
+    else if (stale) observed(st, "expected_mismatch")
+    else if (o.intent != 0) observed(st, "interrupted")
+    else if (holderVisibleIn(st, o.conv) or st.recent.contains(o.conv)) observed(st, "conversation_running")
+    else if (tOf(st, n).live) observed(st, "target_occupied")
+    else if (not(exactBeginOk(st, n))) observed(st, "refused")
+    else observed(exactCompleteF(exactCreateF(exactBeginF(st, n, true, true, true), "ok", true, true), true),
+                  "restored")
+
+  pure def killOutcome(st: St): str = if (st.lastKill.ended != 0) "killed" else "kill_refused"
+
+  action rNew(n: str, c: str): bool = all {
+    newSessionOk(s, n, c),
+    s' = observed(newSessionF(s, n, c, "A"), "created")
+  }
+
+  action rKill(n: str, which: str): bool = all {
+    s.webUp, s.hostUp, T(n).live,
+    val st = killF(s, n, killTarget(n, which), false)
+    s' = observed(st, killOutcome(st))
+  }
+
+  // The PTY host dies and starts again; the next listing records the offers.
+  action rRestartHost = all {
+    s.hostUp,
+    s' = observed({ ...hostCrashF(s), hostUp: true }, "restarted")
+  }
+
+  action rMail(n: str): bool = all {
+    T(n).live, s.mail.size() < MAX_MAIL, not(s.mail.exists(m => m.name == n)),
+    s' = observed(enqueueMailF(s, n), "mail")
+  }
+
+  action rBoard(n: str): bool = all {
+    s.webUp, T(n).live, s.boards.get(n).inc == 0,
+    s' = observed(writeBoardF(s, n), "board")
+  }
+
+  action rOrganize(n: str): bool = all {
+    s.webUp, s.hostUp, T(n).live, not(s.labels.contains(T(n).inc)),
+    s' = observed(organizeF(s, n), "organized")
+  }
+
+  action rPage(n: str): bool = all {
+    s.webUp, s.hostUp, s.op.kind == "idle",
+    s' = pageRestoreF(s, n)
+  }
+
+  action rExact(n: str, stale: bool): bool = all {
+    s.webUp, s.hostUp, s.op.kind == "idle", s.offers.get(n).present,
+    s' = exactRestoreF(s, n, stale)
+  }
+
+  action rDiscard(n: str): bool = all {
+    s.webUp, s.op.kind == "idle", s.offers.get(n).present,
+    s' = observed(discardF(s, n), "discarded")
+  }
+
+  // Two page restores of one offer at once: the restore lock runs them one after the other.
+  action rRestoreTwice(n: str): bool = all {
+    s.webUp, s.hostUp, s.op.kind == "idle", s.offers.get(n).present,
+    val first = pageRestoreF(s, n)
+    val second = pageRestoreF(first, n)
+    s' = { ...second, view: { ...second.view, outcome: first.view.outcome.concat(second.view.outcome) },
+           replayStep: s.replayStep + 1 }
+  }
+
+  // A page restore of n and, at the same time, a kill naming the offered incarnation of n (a page
+  // that still shows the lost session): kill_if never matches the restored session, whichever runs
+  // first.
+  action rRestoreKill(n: str): bool = all {
+    s.webUp, s.hostUp, s.op.kind == "idle", s.offers.get(n).present,
+    val restored = pageRestoreF(s, n)
+    val killed = killF(restored, n, s.offers.get(n).inc, false)
+    s' = { ...observedAll(killed, restored.view.outcome.append(killOutcome(killed))), replayStep: s.replayStep + 1 }
+  }
+
+  // A page restore of n and, at the same time, a label on another live session m: the restore
+  // holds the organisation lock, so the label is written before or after it, and both stay.
+  action rRestoreOrganize(n: str, m: str): bool = all {
+    s.webUp, s.hostUp, s.op.kind == "idle", s.offers.get(n).present, m != n, T(m).live,
+    not(s.labels.contains(T(m).inc)),
+    val restored = pageRestoreF(s, n)
+    s' = { ...observedAll(organizeF(restored, m), restored.view.outcome.append("organized")),
+           replayStep: s.replayStep + 1 }
+  }
+
+  action stepReplay = any {
+    nondet n = NAMES.oneOf()
+    nondet c = ALL_CONVS.oneOf()
+    rNew(n, c),
+    nondet n = NAMES.oneOf()
+    nondet which = Set("current", "earlier").oneOf()
+    rKill(n, which),
+    rRestartHost,
+    nondet n = NAMES.oneOf()
+    rMail(n),
+    nondet n = NAMES.oneOf()
+    rBoard(n),
+    nondet n = NAMES.oneOf()
+    rOrganize(n),
+    nondet n = NAMES.oneOf()
+    rPage(n),
+    nondet n = NAMES.oneOf()
+    nondet stale = Bool.oneOf()
+    rExact(n, stale),
+    nondet n = NAMES.oneOf()
+    rDiscard(n),
+    nondet n = NAMES.oneOf()
+    rRestoreTwice(n),
+    nondet n = NAMES.oneOf()
+    rRestoreKill(n),
+    nondet n = NAMES.oneOf()
+    nondet m = NAMES.oneOf()
+    rRestoreOrganize(n, m),
+  }
+
+  // The replayed scenario: one fixed path through stepReplay (each branch is a branch of it),
+  // checked in as specs/lifecycle/traces/replay-scenario.itf.json. It reaches, in order: a
+  // restore racing a label on another session, with the board, the wake and the label carried; a
+  // kill naming the old incarnation; a stale and a good guarded restore; the conversation guard; a
+  // discard; a kill that is never offered again; two restores of one offer at once; a restore
+  // racing a kill of the old incarnation.
+  action stepScenario = any {
+    all { s.replayStep == 1, nondet n = Set("n1").oneOf() nondet c = Set("c1").oneOf() rNew(n, c) },
+    all { s.replayStep == 2, nondet n = Set("n1").oneOf() rOrganize(n) },
+    all { s.replayStep == 3, nondet n = Set("n1").oneOf() rBoard(n) },
+    all { s.replayStep == 4, nondet n = Set("n1").oneOf() rMail(n) },
+    all { s.replayStep == 5, rRestartHost },
+    all { s.replayStep == 6, nondet n = Set("n2").oneOf() nondet c = Set("c2").oneOf() rNew(n, c) },
+    all { s.replayStep == 7, nondet n = Set("n1").oneOf() nondet m = Set("n2").oneOf() rRestoreOrganize(n, m) },
+    all { s.replayStep == 8, nondet n = Set("n1").oneOf() nondet which = Set("earlier").oneOf() rKill(n, which) },
+    all { s.replayStep == 9, rRestartHost },
+    all { s.replayStep == 10, nondet n = Set("n2").oneOf() nondet stale = Set(true).oneOf() rExact(n, stale) },
+    all { s.replayStep == 11, nondet n = Set("n2").oneOf() nondet stale = Set(false).oneOf() rExact(n, stale) },
+    all { s.replayStep == 12, nondet n = Set("n1").oneOf() rPage(n) },
+    all { s.replayStep == 13, nondet n = Set("n1").oneOf() rDiscard(n) },
+    all { s.replayStep == 14, nondet n = Set("n1").oneOf() nondet c = Set("c3").oneOf() rNew(n, c) },
+    all { s.replayStep == 15, nondet n = Set("n2").oneOf() nondet which = Set("current").oneOf() rKill(n, which) },
+    all { s.replayStep == 16, rRestartHost },
+    all { s.replayStep == 17, nondet n = Set("n1").oneOf() rRestoreTwice(n) },
+    all { s.replayStep == 18, nondet n = Set("n2").oneOf() nondet c = Set("c4").oneOf() rNew(n, c) },
+    all { s.replayStep == 19, rRestartHost },
+    all { s.replayStep == 20, nondet n = Set("n2").oneOf() rRestoreKill(n) },
+    all { s.replayStep == 21, nondet n = Set("n1").oneOf() nondet stale = Set(false).oneOf() rExact(n, stale) },
+  }
+
   // ------------------------------------------------------------------ invariants
 
   // I1. A conversation is never run by two processes at once (across accounts: a carried copy is
   // the same conversation).
-  val noDoubleRun = CONVS.forall(c => s.procs.filter(p => p.conv == c).size() <= 1)
+  val noDoubleRun = ALL_CONVS.forall(c => s.procs.filter(p => p.conv == c).size() <= 1)
 
   // I2. The fence is held from its acquisition until an outcome is known: while the switch is
   // between the acquisition and the release, and as long as an agent an uncertain stop left
@@ -976,8 +1344,35 @@ module lifecycle {
   // I6. A wake addressed to an incarnation never reaches a process of another one.
   val noStaleDelivery = not(s.staleDelivered)
 
+  // I7. A conversation is claimed in the identity registry by at most one live session: a
+  // registry entry bound to the incarnation the PTY host lists (claim_identity, "held").
+  val noDoubleClaim = ALL_CONVS.forall(c =>
+    NAMES.filter(n => T(n).live and T(n).conv == c and T(n).reg == T(n).inc).size() <= 1)
+
+  // I8. A board and a wake go only to the incarnation they were written for, or to a session
+  // restored from it: never to another session, nor to a later incarnation of the same name that
+  // does not descend from it.
+  def descends(origin: int, i: int): bool = i == origin or s.restoredFrom.contains((origin, i))
+  val boardsFollow = NAMES.forall(n => s.boards.get(n).inc != 0 implies descends(s.boards.get(n).origin, s.boards.get(n).inc))
+  val mailFollows = s.mail.forall(m => descends(m.origin, m.inc))
+  val carriedSafety = boardsFollow and mailFollows
+
+  // I9. A kill ends at most the incarnation it names (kill_if): a kill of an old incarnation never
+  // ends the new one.
+  val killExact = s.lastKill.ended == 0 or s.lastKill.ended == s.lastKill.target
+
+  // I10. An incarnation killed through the mesh, or an offer discarded, is never offered again.
+  val noReappear = NAMES.forall(n => s.offers.get(n).present implies not(s.ended.contains(s.offers.get(n).inc)))
+
+  // I11. An offer is restored at most once: no two sessions restored from one offered incarnation
+  // live at the same time.
+  val restoredOnce = NAMES.forall(a => NAMES.forall(b =>
+    (a != b and T(a).live and T(b).live) implies
+      not(s.restoredFrom.exists(r => r._2 == T(a).inc and s.restoredFrom.contains((r._1, T(b).inc))))))
+
   val safety = and {
     noDoubleRun, fenceSafety, intentSafety, noDataLoss, atMostOnce, noStaleDelivery,
+    noDoubleClaim, carriedSafety, killExact, noReappear, restoredOnce,
   }
 
   // ------------------------------------------------------------------ reachability witnesses
@@ -995,4 +1390,8 @@ module lifecycle {
   val wIntentWithdrawn = not(s.events.contains("intent-withdrawn"))
   val wStaleMailRefused = not(s.events.contains("stale-mail-refused"))
   val wLingering = not(s.procs.exists(p => not(p.fg)))
+  val wKillRefused = not(s.events.contains("kill-refused"))
+  val wBoardCarried = not(NAMES.exists(n => s.boards.get(n).inc != 0 and s.boards.get(n).inc != s.boards.get(n).origin))
+  val wMailCarried = not(s.mail.exists(m => m.inc != m.origin))
+  val wDiscard = not(s.events.contains("discard"))
 }
