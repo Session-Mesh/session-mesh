@@ -5,7 +5,7 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(* The session action tools of mesh-board against a one-shot fake Mesh server
+(* The mesh-board tools against a one-shot fake Mesh server
    that records the request it got: which route and body each tool sends, and
    that a refusal reaches the agent with the server's cause (code and message)
    instead of a bare HTTP status. *)
@@ -437,9 +437,33 @@ let test_control_rejects_invalid_calls () =
       ("settings_request", [ ("model", `String "a"); ("account", `String "another") ]);
     ]
 
+let test_mail_send_carries_session_credential () =
+  let payload =
+    {|{"target":"beta","target_created":2.0,"kind":"task","text":"hello from real mcp"}|}
+  in
+  let (is_error, text), request =
+    with_server "200 OK" {|{"receipt":{"conversation_id":"fixture"}}|}
+      (fun port -> call ~group:"mail" port "send" (Yojson.Safe.from_string payload))
+  in
+  Alcotest.(check bool) "tool succeeds" false is_error;
+  Alcotest.(check bool) "receipt is shown" true (contains text "conversation fixture");
+  Alcotest.(check string)
+    "posts to the session mail route" "POST /api/agent-mail/@self/send HTTP/1.1"
+    (request_line request);
+  Alcotest.(check bool)
+    "uses the session authorization" true
+    (contains (String.lowercase_ascii request) "authorization: meshsession token\r\n");
+  Alcotest.(check string) "posts the exact mail arguments" payload
+    (request_body request)
+
 let () =
   Alcotest.run "mesh-board-session-actions"
     [
+      ( "mail",
+        [
+          Alcotest.test_case "sends with session authorization" `Quick
+            test_mail_send_carries_session_credential;
+        ] );
       ( "control",
         [
           Alcotest.test_case "reads self status" `Quick test_control_status;
