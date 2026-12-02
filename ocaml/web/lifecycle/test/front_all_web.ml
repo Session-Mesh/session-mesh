@@ -7,7 +7,7 @@
 
 (* Test server only, never installed: mesh-web with every optional native
    group of Front_main.run at once (listing, configuration, wake, push,
-   sign-in, lifecycle, History and session actions). The routes on the listing are the
+   sign-in, dictation, lifecycle, History and session actions). The routes on the listing are the
    production composition's (Front_composition.store_owner, the one mesh-web
    runs when its caller opts in): the request store opened first of all, one
    launch owner for POST /api/new, the restore, the rebind, the adopt, the
@@ -20,4 +20,5 @@
 
 let () =
   Front_main.run ~extra_native:Lifecycle_routes.extra_native ~native_store_owner:Front_composition.store_owner
-    ~native_listing:true ~native_config:true ~native_wake:true ~native_push:true ~native_signin:true ~native_events:true ()
+    ~native_listing:true ~native_config:true ~native_wake:true ~native_push:true
+    ~native_signin:true ~native_dictation:true ~native_events:true ()
