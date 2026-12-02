@@ -173,6 +173,7 @@ let run case =
         (fun l -> `List (List.map str_json l))
         (Launch_effects.parse_launch_options ~enabled:(strings "enabled" case)
            ~kind:(str "kind" case) (field "value" case))
+  | "board" -> `Assoc [ ("ok", `Bool (Launch_effects.claude_board_entry (strings "argv" case))) ]
   | op -> fail ("unknown op " ^ op)
 
 let () =

@@ -80,10 +80,107 @@ let listing_routes lifecycle listing =
       Native (Route_registry.post_api_restore_discard, discard lifecycle listing);
     ]
 
-let on_listing ~hub ~describe ~sw:_ ~env ~config =
+let lifecycle_of ~env ~config =
   let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
-  listing_routes
-    (Front_lifecycle.create ~clock
-       ~pty:(Pty_client.unix ~net config.Front_env.pty_socket)
-       ~conf_dir:(Lifecycle_stores.conf_dir config.Front_env.conf_dir))
-    { Lifecycle_ends.hub; describe }
+  Front_lifecycle.create ~clock
+    ~pty:(Pty_client.unix ~net config.Front_env.pty_socket)
+    ~conf_dir:(Lifecycle_stores.conf_dir config.Front_env.conf_dir)
+
+let on_listing (o : Front_main.owners) ~sw:_ ~env ~config =
+  listing_routes (lifecycle_of ~env ~config) { Lifecycle_ends.hub = o.hub; describe = o.describe }
+
+(* POST /api/new: _record_recent_folder only for the owner's browser (cookie, no Authorization) *)
+let api_new owner_launch (owner : Auth.owner Auth.request) (ctx : Route_handler.context) =
+  let record_folder =
+    match Auth.owner_evidence owner with
+    | Auth.Browser_session { authorization_header } -> not authorization_header
+    | Auth.Machine_bearer -> false
+  in
+  with_body ctx (fun body -> Launch_owner.api_new owner_launch ~record_folder ~body)
+
+let launch_routes owner_launch = Route_handler.[ Native (Route_registry.post_api_new, api_new owner_launch) ]
+
+let startup_failure message =
+  prerr_endline ("mesh-web: " ^ message);
+  exit 2
+
+let launch_deps (o : Front_main.owners) ~env ~config lifecycle =
+  let ok = function Ok v -> v | Error m -> startup_failure m in
+  let getenv = Sys.getenv_opt in
+  let process_env =
+    List.map
+      (fun kv ->
+        match String.index_opt kv '=' with
+        | Some i -> (String.sub kv 0 i, String.sub kv (i + 1) (String.length kv - i - 1))
+        | None -> (kv, ""))
+      (Array.to_list (Unix.environment ()))
+  in
+  let configuration =
+    match o.configuration with
+    | Some c -> c
+    | None -> startup_failure "the launch routes need native_config: they write the runner's recent folders"
+  in
+  let conf_dir = config.Front_env.conf_dir in
+  let master = ok (Front_auth.read_token (Filename.concat conf_dir "token")) in
+  let hooks =
+    match Launch_json.decode (In_channel.with_open_bin (Filename.concat o.install_dir "agent-hooks.json") In_channel.input_all) with
+    | Ok v -> v
+    | Error _ -> startup_failure "agent-hooks.json cannot be read"
+  in
+  let install =
+    match Launch_install.load ~env:getenv ~source_dir:o.install_dir ~hooks with
+    | Ok i -> i
+    | Error e -> startup_failure (Launch_install.error_message e)
+  in
+  let abs what p = match Lh_types.Abs_path.of_string p with Some a -> a | None -> startup_failure (what ^ " is not absolute") in
+  let sys = Lh_sys.unix ~process_env ~opencode_session_exists:(fun _ _ -> false) in
+  let lh =
+    {
+      Lh_types.install;
+      conf_dir = abs "MESH_CONF_DIR" conf_dir;
+      port =
+        (match Lh_types.Port.of_int (Front_env.Port.to_int config.Front_env.port) with
+        | Some p -> p
+        | None -> startup_failure "port");
+      source_dir = abs "the installation" o.install_dir;
+      pty_socket = abs "the PTY host socket" config.Front_env.pty_socket;
+      linux = View_policy.platform = View_policy.Linux;
+      process_env = Lh_types.Env.of_list process_env;
+      sys;
+    }
+  in
+  let catalogue =
+    List.map
+      (function Ok entry -> entry | Error _ -> startup_failure "launch argv contains an invalid argument")
+      (Launch_plan.catalogue install)
+  in
+  let installation = { Mesh_work_api.getenv; home = Option.value (getenv "HOME") ~default:"/"; install_dir = o.install_dir } in
+  let platform =
+    match Mesh_work_api.helper_command installation "mesh-platform" with Ok found -> found | Error `Not_absolute -> None
+  in
+  let mgr = Eio.Stdenv.process_mgr env and clock = Eio.Stdenv.clock env in
+  {
+    Launch_owner.host = Front_lifecycle.host lifecycle;
+    files = o.files;
+    config_hub = o.config_hub;
+    accounts =
+      Launch_accounts.create ~mgr ~clock ~command:platform ~env:(Mesh_work_api.child_env ~getenv) ~conf_dir
+        ~view:o.view_accounts;
+    managed = o.accounts;
+    config_routes = configuration;
+    master;
+    lh;
+    catalogue;
+    board_available = (fun () -> Lh_common.is_executable sys (Launch_install.board install));
+    wake_dir = Claude_poster.wake_directory ~pty_socket:config.Front_env.pty_socket;
+    pi_extension = Filename.concat o.install_dir "pi_mesh_wake.mjs";
+    getenv;
+    process_env;
+    opencode_cache = Lh_opencode.cache ();
+    log = (fun line -> print_endline line; flush stdout);
+  }
+
+let on_listing_launch (o : Front_main.owners) ~sw:_ ~env ~config =
+  let lifecycle = lifecycle_of ~env ~config in
+  listing_routes lifecycle { Lifecycle_ends.hub = o.hub; describe = o.describe }
+  @ launch_routes (Launch_owner.create (launch_deps o ~env ~config lifecycle))

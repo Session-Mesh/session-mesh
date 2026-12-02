@@ -9,128 +9,16 @@
 // for the headers each server writes for itself. After them, each side's PTY host and recovery snapshot must show
 // the same thing: the killed shell gone and never offered, the discarded offer gone, the others kept.
 import assert from 'node:assert/strict';
-import {spawn, type ChildProcess} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {nativePtyhost} from './helpers/native-ptyhost.ts';
-import {removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {nativeProbe} from './native-probe.ts';
-import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
-import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
+import {removeScratch, scratchHome} from './mesh-server-lib.ts';
+import {waitFor} from './ptyhost-wire-lib.ts';
+import {HISTORY, HOST, http, Side, type Normal} from './web-front-sides-lib.ts';
 
-const FRONT_ALL_WEB = nativeProbe('MESH_FRONT_ALL_WEB');
-const HISTORY = process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe');
-const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
-const HOST = 'mesh.test';
 const SESSIONS = ['s1', 's2', 's3'];
 const EMPTY_BOARD = {elements: [], appState: {}, files: {}, version: 0};
-
-type Normal = {status: number; headers: [string, string][]; body: string};
-const normalise = (response: Parsed): Normal => ({
-  status: response.status,
-  headers: response.headers.filter(([name]) => !VOLATILE.has(name)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-  body: response.body.toString('utf8'),
-});
-
-type Snapshot = {live: {name: string}[]; lost: {name: string}[]};
-
-/** One side: its home, its PTY host, its web server (server.py or the front). */
-class Side {
-  readonly label: string;
-  readonly where: Scratch;
-  token = '';
-  host: ChildProcess | null = null;
-  server: {stop: () => Promise<void>} | null = null;
-  output: () => string = () => '';
-  constructor(label: string, where: Scratch) { this.label = label; this.where = where; }
-
-  get socket(): string { return path.join(this.where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'); }
-
-  async startHost(): Promise<void> {
-    fs.rmSync(this.socket, {force: true});
-    const [command, ...args] = nativePtyhost();
-    this.host = spawn(command!, args, {cwd: this.where.home, stdio: 'ignore',
-      env: {PATH: this.where.env.PATH, HOME: this.where.home, XDG_RUNTIME_DIR: this.where.env.XDG_RUNTIME_DIR,
-        LANG: 'C', SHELL: '/bin/sh'}});
-    await waitFor(`${this.label}: the PTY host answering`, 10000, async () => {
-      if (!fs.existsSync(this.socket)) return false;
-      try { await hostRequest(this.socket, {op: 'list'}); return true; } catch { return false; }
-    });
-  }
-
-  async stopHost(): Promise<void> {
-    const host = this.host;
-    if (!host || host.exitCode !== null || host.signalCode !== null) return;
-    const gone = new Promise(resolve => host.once('close', resolve));
-    host.kill('SIGKILL');
-    await gone;
-  }
-
-  async newSessions(): Promise<void> {
-    for (const name of SESSIONS) {
-      const reply = await hostRequest(this.socket, {op: 'new', name, cwd: this.where.home, command: null,
-        env: {MESH_SESSION: name}, meta: {agent: null, known_agent: null, nonce: `n-${name}`}}) as Record<string, unknown>;
-      assert.equal(reply.ok, true, JSON.stringify(reply));
-    }
-  }
-
-  /** The PTY host's sessions: name to creation time. */
-  async listed(): Promise<Map<string, number>> {
-    const listed = await hostRequest(this.socket, {op: 'list'}) as {name: string; created: number}[];
-    return new Map(listed.map(item => [item.name, item.created]));
-  }
-
-  snapshot(): Snapshot {
-    return JSON.parse(fs.readFileSync(path.join(this.where.confDir, 'sessions-snapshot.json'), 'utf8')) as Snapshot;
-  }
-
-  async startServer(): Promise<void> {
-    if (this.label === 'python') {
-      const started = await runServer(this.where);
-      assert.equal(started.result.listened, true, started.result.output);
-      const child = started.child;
-      this.output = started.output;
-      this.server = {stop: () => stopServer(child)};
-      this.token = fs.readFileSync(path.join(this.where.confDir, 'token'), 'utf8').trim();
-      return;
-    }
-    let output = '';
-    const child = spawn(FRONT_ALL_WEB, [path.join(REPO, 'static')], {env: this.where.env, stdio: ['ignore', 'pipe', 'pipe']});
-    child.stdout!.on('data', chunk => { output += chunk; });
-    child.stderr!.on('data', chunk => { output += chunk; });
-    this.output = () => output;
-    const stop = async (): Promise<void> => {
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      const closed = new Promise(resolve => child.on('close', resolve));
-      child.kill('SIGTERM');
-      await closed;
-    };
-    this.server = {stop};
-    for (let attempt = 0; attempt < 400; attempt += 1) {
-      if (child.exitCode !== null) break;
-      if (output.includes('mesh-web on') && await accepts(this.where.port)) return;
-      await sleep(25);
-    }
-    await stop();
-    throw new Error(`front_all_web did not listen:\n${output}`);
-  }
-
-  async stopServer(): Promise<void> { await this.server?.stop(); this.server = null; }
-
-  async send(raw: Buffer): Promise<Normal> {
-    const {data} = await exchange(this.where.port, raw, {quiet: 8000});
-    return normalise(parseResponse(data, raw.subarray(0, 5).toString('latin1') === 'HEAD '));
-  }
-}
-
-function http(method: string, target: string, token: string, body?: string | Buffer): Buffer {
-  const payload = body === undefined ? Buffer.alloc(0) : Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
-  const head = `${method} ${target} HTTP/1.1\r\nHost: ${HOST}\r\nAuthorization: Bearer ${token}\r\n` +
-    `Content-Type: application/json\r\nContent-Length: ${payload.length}\r\nConnection: close\r\n\r\n`;
-  return Buffer.concat([Buffer.from(head, 'latin1'), payload]);
-}
 
 /** Lost sessions of the recovery snapshot: offers to discard, one whose folder is gone. */
 function seededSnapshot(cwd: string, missing: string): string {
@@ -172,7 +60,7 @@ test('the front kills a session and discards an offer as server.py does, on a re
     const seeded = seededSnapshot(shared, path.join(shared, 'gone'));   // one text: the same lost_at on both sides
     for (const side of sides) {
       await side.startHost();
-      await side.newSessions();
+      await side.newSessions(SESSIONS);
       fs.mkdirSync(side.where.confDir, {recursive: true, mode: 0o700});
       fs.writeFileSync(path.join(side.where.confDir, 'sessions-snapshot.json'), seeded, {mode: 0o600});
       // a board for a live shell, one for another of its incarnations, one for an offer: a kill and a discard

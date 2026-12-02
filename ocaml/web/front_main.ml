@@ -198,10 +198,18 @@ let push_routes ~sw ~net ~clock ?push_listing (config : Front_env.t) =
   in
   Push_routes.routes ?act owner
 
-type on_listing =
-  hub:Front_state.t ->
-  describe:(prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list) ->
-  extra_native
+type owners = {
+  hub : Front_state.t;
+  describe : prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list;
+  files : Listing_files.t;
+  config_hub : Front_config.t;
+  view_accounts : View_accounts.t;
+  accounts : G5_accounts_front.t;
+  configuration : Config_routes.t option;
+  install_dir : string;
+}
+
+type on_listing = owners -> extra_native
 
 let run ?(extra_native : extra_native option)
     ?(native_on_listing : on_listing option)
@@ -261,18 +269,20 @@ let run ?(extra_native : extra_native option)
       let mail = mailbox config in
       let hub = ref None in
       let describe = ref None in
+      let files = ref None in
       let wake = ref None in
       let wake_trigger () = Option.iter Mail_wake.trigger !wake in
       let state =
         if native_listing || native_events || native_wake then begin
           let h, base =
             if native_listing then begin
-              let h, routes, d =
+              let h, routes, d, f =
                 Front_listing_wiring.start ~wake_trigger ~sw ~env ~config
                   ~static_dir:(Static_policy.root_path static) ~install_dir
                   ~getenv:Sys.getenv_opt
               in
               describe := Some d;
+              files := Some f;
               (h, routes)
             end
             else begin
@@ -430,12 +440,23 @@ let run ?(extra_native : extra_native option)
         | Some build -> build ~sw ~env:(env :> Eio_unix.Stdenv.base) ~config
       in
       let extra =
-        match (native_on_listing, !hub, !describe) with
-        | Some build, Some hub, Some describe ->
+        match (native_on_listing, !hub, !describe, !files) with
+        | Some build, Some hub, Some describe, Some files ->
             extra
-            @ build ~hub ~describe ~sw ~env:(env :> Eio_unix.Stdenv.base) ~config
-        | None, _, _ -> extra
-        | Some _, None, _ | Some _, Some _, None ->
+            @ build
+                {
+                  hub;
+                  describe;
+                  files;
+                  config_hub;
+                  view_accounts = G3_routes.accounts g3;
+                  accounts;
+                  configuration;
+                  install_dir;
+                }
+                ~sw ~env:(env :> Eio_unix.Stdenv.base) ~config
+        | None, _, _, _ -> extra
+        | Some _, None, _, _ | Some _, Some _, None, _ | Some _, Some _, Some _, None ->
             fail "native_on_listing needs native_listing: its routes run on the listing's hub"
       in
       let history =
