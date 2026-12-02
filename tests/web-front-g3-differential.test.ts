@@ -533,7 +533,7 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
 
     execFileSync('mkfifo', [path.join(docs, 'traps', 'fifo')]);
 
-    await assertBackendBehind(front.port, token);
+    await assertBackendBehind(front, token);
 
     const inventory = fs.readFileSync(
       path.join(import.meta.dirname, '..', 'static', 'vendor', 'THIRD_PARTY.md'), 'utf8');

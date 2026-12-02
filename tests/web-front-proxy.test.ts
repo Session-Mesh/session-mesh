@@ -145,8 +145,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
     });
 
     await t.test('request streaming: the backend gets the body as it comes, beyond 1 MiB', {timeout: 30_000}, async () => {
-      // a relayed route may carry a body up to the front's bound (api_transcribe relays its body unbounded): the front must not stop a body at its own 1 MiB, nor
-      // hold it until it is complete.
+      // The front must stream a relayed body within the relay bound as it arrives.
       fresh();
       const size = 3 * 1024 * 1024;
       const first = Buffer.alloc(64 * 1024, 'a');
@@ -163,7 +162,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
           let got = '';
           s.on('data', c => { got += c; });
           s.on('end', () => resolve({early, response: got}));
-          s.write(auth(`POST /api/transcribe HTTP/1.1\r\nHost: h\r\nContent-Length: ${size}\r\nConnection: close\r\n\r\n`));
+          s.write(auth(`POST /api/stat HTTP/1.1\r\nHost: h\r\nContent-Length: ${size}\r\nConnection: close\r\n\r\n`));
           s.write(first);
           // the first piece reaches the backend before the client sends the rest
           for (let i = 0; i < 200 && early < first.length; i++) {
