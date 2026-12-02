@@ -79,9 +79,13 @@ val peer_matches : identity:json -> observed:json -> shell_pid:json -> env:json 
 
 val write_atomic : string -> string -> unit
 (** [fsutil.atomic_write(path, text, sync_dir=True)]: a private temporary
-    file beside it, synced, renamed over it, the folder synced. *)
+    file beside it, synced, renamed over it, the folder synced. Deviation: a
+    missing parent folder (one level) is created 0700, where Python's
+    [mkdir(parents=True)] uses the default mode. *)
 
 val resume_listener :
+  ?read_seconds:float ->
+  ?report_seconds:float ->
   operation:string ->
   conversation:string ->
   verify_peer:(json -> bool G7b_error.r) ->
@@ -92,6 +96,9 @@ val resume_listener :
     is read only from a peer of this user: one line of at most 512 bytes
     within 1.5 s, equal to [{"operation", "session"}]; its process identity
     is passed to [verify_peer], one at a time, and the first accepted is
-    answered [ok]. Once the body succeeded, waits 15 s for that report
+    answered [ok], unless the listener was cancelled meanwhile. Once the body
+    succeeded, waits 15 s ([report_seconds]) for that report
     ([Crash "TimeoutError"] otherwise). Every reader has finished, the
-    socket and its folder are removed, before it returns. *)
+    socket and its folder are removed, before it returns. [read_seconds]
+    (1.5): the reading delay. Deviation: a connection whose reading fails is
+    logged, and the listener goes on. *)
