@@ -9,6 +9,7 @@ one short lease before it can decide. Persisting the execution boundary makes
 an interrupted result explicit instead of silently replaying an action.
 """
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -55,8 +56,7 @@ def _private_file(path):
         raise ValueError(f"Request storage is not private: {path}")
 
 
-def _prepare_private_database(path):
-    parent = Path(path).parent
+def _private_directory(parent):
     try:
         parent.mkdir(mode=0o700, parents=True)
     except FileExistsError:
@@ -66,6 +66,48 @@ def _prepare_private_database(path):
         raise ValueError(f"Invalid configuration directory: {parent}")
     if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
         raise ValueError(f"Configuration directory is not private: {parent}")
+
+
+class StoreOwned(ValueError):
+    """Another process owns the request store: opening it must not rewrite a row."""
+
+
+def _owner_lock(path):
+    """Take the store's owner lock, <store>.lock, for the life of this Requests.
+
+    The store has one owner at a time (server.py or mesh-web, never both on one configuration
+    directory): opening it turns every in-flight row into execution_unknown, so a second opener
+    would cancel the first one's live execution. A non-blocking BSD flock, the lock mesh-web takes
+    too; it belongs to the open file description, so it dies with the process (a crash or a
+    SIGKILL leaves no stale lock to clear) and the descriptor is never inherited (O_CLOEXEC).
+    The file is created 0600 and never removed; a symbolic link (dangling or not) or a file that
+    is not this user's private regular file is refused."""
+    lock_path = f"{path}.lock"
+    _private_directory(Path(path).parent)
+    try:
+        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except OSError as exc:
+        raise ValueError(f"Request storage lock is not a regular file: {lock_path} ({exc.strerror})") from None
+    try:
+        opened, named = os.fstat(fd), os.lstat(lock_path)
+        if not (stat.S_ISREG(opened.st_mode) and (opened.st_dev, opened.st_ino) == (named.st_dev, named.st_ino)
+                and opened.st_nlink == 1):
+            raise ValueError(f"Request storage lock is not a regular file: {lock_path}")
+        if opened.st_uid != os.geteuid() or stat.S_IMODE(opened.st_mode) & 0o077:
+            raise ValueError(f"Request storage lock is not private: {lock_path}")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise StoreOwned(f"another process owns the session-request store (lock {lock_path} is held)") from None
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _prepare_private_database(path):
+    parent = Path(path).parent
+    _private_directory(parent)
     try:
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
     except FileExistsError:
@@ -117,14 +159,25 @@ class Requests:
         self._retain_terminal = retain_terminal or (lambda _request_id: False)
         self._lock = threading.RLock()
         self._path = str(path)
+        # The owner lock comes first: before the file is created, set aside or rewritten.
+        self._owner = None if self._path == ":memory:" else _owner_lock(self._path)
         try:
-            self._open(path)
-        except sqlite3.DatabaseError as exc:
-            # OperationalError (locked, I/O, permissions) is not damage: never discard for it.
-            if self._path == ":memory:" or isinstance(exc, sqlite3.OperationalError):
-                raise
-            _set_aside(path, exc)
-            self._open(path)
+            try:
+                self._open(path)
+            except sqlite3.DatabaseError as exc:
+                # OperationalError (locked, I/O, permissions) is not damage: never discard for it.
+                if self._path == ":memory:" or isinstance(exc, sqlite3.OperationalError):
+                    raise
+                _set_aside(path, exc)
+                self._open(path)
+        except BaseException:
+            self._release_owner()
+            raise
+
+    def _release_owner(self):
+        owner, self._owner = self._owner, None
+        if owner is not None:
+            os.close(owner)
 
     def _open(self, path):
         try:
@@ -257,7 +310,10 @@ class Requests:
 
     def close(self):
         with self._lock:
-            self._db.close()
+            try:
+                self._db.close()
+            finally:
+                self._release_owner()
 
     def _retain_terminal_safely(self, request_id):
         # Inaccessible evidence must retain the result, not roll back completion.

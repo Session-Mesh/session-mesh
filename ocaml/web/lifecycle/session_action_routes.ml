@@ -93,7 +93,7 @@ let open_store conf =
       (Session_request_db.file conf)
   with
   | Ok store -> store
-  | Error (Session_request_db.Refused reason) ->
+  | Error (Session_request_db.Refused reason | Session_request_db.Held reason) ->
       prerr_endline ("session-mesh: refusing to start: " ^ reason);
       exit 1
   | Error (Session_request_db.Unusable reason) ->

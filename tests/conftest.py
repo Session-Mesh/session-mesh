@@ -159,6 +159,20 @@ from ptyhost_proc import daemon  # noqa: E402,F401  (fixture, used by ``pty``)
 
 _check_bound_paths()
 
+# A session-request store has one owner at a time (sessionrequests._owner_lock), and an app a test builds
+# without starting it never closes its store: each app built with the default path gets its own store.
+_make_app = server.make_app
+_app_stores = iter(range(1, 1 << 30))
+
+
+def _make_app_with_own_store(*, session_request_path=None):
+    if session_request_path is None:
+        session_request_path = server.CONF_DIR / f"session-requests-app-{next(_app_stores)}.sqlite3"
+    return _make_app(session_request_path=session_request_path)
+
+
+server.make_app = _make_app_with_own_store
+
 
 def pytest_sessionfinish(session, exitstatus):
     shutil.rmtree(TEST_ROOT, ignore_errors=True)
