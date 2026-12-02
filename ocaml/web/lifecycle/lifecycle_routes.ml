@@ -194,7 +194,7 @@ let api_restore owner (_ : Auth.owner Auth.request) (ctx : Route_handler.context
 let restore_discard owner (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
   with_body ctx (fun body -> Restore_owner.discard owner ~body)
 
-let on_listing_restore (o : Front_main.owners) ~sw:_ ~env ~config =
+let restore_group (o : Front_main.owners) ~env ~config =
   let lifecycle = lifecycle_of ~env ~config in
   let listing = { Lifecycle_ends.hub = o.hub; describe = o.describe } in
   let launch = launch_owner o ~env ~config lifecycle in
@@ -202,10 +202,17 @@ let on_listing_restore (o : Front_main.owners) ~sw:_ ~env ~config =
     Restore_owner.create ~lifecycle ~listing ~launch ~files:o.files ~sessions:o.sessions ~mail:o.mail
       ~view:o.view_accounts ()
   in
-  Route_handler.
-    [
-      Native (Route_registry.post_api_kill_name, kill lifecycle listing);
-      Native (Route_registry.post_api_restore_discard, restore_discard owner);
-      Native (Route_registry.post_api_restore, api_restore owner);
-    ]
-  @ launch_routes launch
+  let routes =
+    Route_handler.
+      [
+        Native (Route_registry.post_api_kill_name, kill lifecycle listing);
+        Native (Route_registry.post_api_restore_discard, restore_discard owner);
+        Native (Route_registry.post_api_restore, api_restore owner);
+      ]
+    @ launch_routes launch
+  in
+  (lifecycle, launch, routes)
+
+let on_listing_restore o ~sw:_ ~env ~config =
+  let _, _, routes = restore_group o ~env ~config in
+  routes

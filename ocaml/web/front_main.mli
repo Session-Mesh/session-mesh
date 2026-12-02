@@ -41,6 +41,9 @@ type owners = {
   accounts : G5_accounts_front.t;  (** the profile helper's queue *)
   configuration : Config_routes.t option;  (** with [native_config] only *)
   install_dir : string;
+  idle : Listing_idle.t;
+      (** the listing's [pending] and [moved]: the owner of [POST /api/adopt]
+          publishes them *)
 }
 (** The owners a route on the listing reuses: one instance each per process,
     never a second cache or queue. *)

@@ -610,7 +610,8 @@ the database through a `mirror` record and the database reads the index through 
   `tests/web-front-history-differential.test.ts` compares them with `server.py` byte for byte.
 - `idle_watch/` (`mesh_idle_watch`): the idle watcher (`PENDING`, `DONE`, `RESUMING`, `pending.json`,
   `idle_watcher`, `_watch_one`, the state of `api_adopt`'s modes), one owner fibre with typed requests;
-  nothing starts it (the adopt route belongs to the lifecycle routes). `tests/idle-watch-differential.test.ts`
+  nothing starts it (the front's adopt owner uses `G7b_adopt`, see "Lifecycle routes on the front").
+  `tests/idle-watch-differential.test.ts`
   runs `server.py`'s own loop against it.
 
 Python removed at: final cutover.
@@ -753,11 +754,27 @@ started with fake agent programs and arranged, the PTY host killed and started a
 restores, the snapshot, boards and organisation they leave and the relaunched agent's session token. The History
 resume's `HIST_RESUMING` is not owned here: `resuming_conversations` is `[]` until that owner is bound beside it.
 
+`POST /api/adopt` runs on the adopt owner (`web/lifecycle/adopt_owner.ml`): `G7b_adopt.Make` on the same launch
+owner, with one `G7b_adopt.state` per server (`PENDING`, `RESUMING`, `DONE`) that the request handler and the idle
+watcher's fibre share, `pending.json` loaded at start and written as `fsutil.atomic_write` does. The terminal to adopt
+is an `external` row of `sessions()` (the same producer round as the restore's); the resume line is
+`Restore_launch.resume_argv` with no account context; the OpenCode, Pi and Vibe preparation and the workspace-root and
+home checks are the launch owner's (`Launch_owner.adopt_effects`); the stop is `kill(pid, SIGTERM)` of a positive pid
+and the wait reads `/proc/<pid>/stat`. After each change the owner publishes a copy of `PENDING` and `DONE` to the
+listing (`front_listing/listing_idle.ml`, `Front_main.owners.idle`): the `pending` flag of an `external` row and the
+listing's `moved`. Only the test server with every native group binds it (`Adopt_routes.on_listing`), compared with
+`server.py` by `tests/web-front-adopt.test.ts`: agents in terminals of their own outside the mesh, the refusals before
+any stop (each agent still running after them), the PTY host down, an agent that ignores SIGTERM and a second request
+while the first waits, the modes `when-idle` and `cancel` with `pending.json` and the listing, an adoption by hand and
+one by the idle watcher (the listing's `moved`), and the adopted agent's session token. `idle_watch/` stays
+uninstantiated: its `target` keeps only the fields the watcher reads, not the folder, words and conversation a
+restart needs. Deviations: a `pending.json` that is not an object is ignored (Python does not start); where `/proc` is
+absent (macOS) a zombie is not seen, the process counts as gone when `kill(pid, 0)` says so.
+
 The other routes of the group stay forwarded:
 
 | Route | Why it stays forwarded |
 |---|---|
-| `POST /api/adopt` | Blocked: `sessions()` (the listing producer) and an owner of the restart-when-idle state (`G7b_adopt.state` is the library; `PENDING`, `idle_watcher`). |
 | `POST /api/restore/rebind` | Not attempted (size): `G5_aliases.profile_launch_context` with the `mesh-platform accounts` runner, the identity-registry read, the transcript search. |
 | `/api/session-actions/*` (8) | See "Session-action routes on the front": two bound, six waiting for the listing, the launch and relaunch effects or the accounts cache. |
 

@@ -72,3 +72,11 @@ val launch_owner : Front_main.owners -> env:Eio_unix.Stdenv.base -> config:Front
 
 val launch_routes : Launch_owner.t -> Route_handler.native list
 (** [POST /api/new] (owner) on this launch owner. *)
+
+val restore_group :
+  Front_main.owners ->
+  env:Eio_unix.Stdenv.base ->
+  config:Front_env.t ->
+  Front_lifecycle.t * Launch_owner.t * Route_handler.native list
+(** What {!on_listing_restore} builds: its lifecycle, its launch owner and its
+    routes, for a group that shares that launch owner ({!Adopt_routes}). *)

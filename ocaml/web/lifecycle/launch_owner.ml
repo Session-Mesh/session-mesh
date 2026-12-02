@@ -357,3 +357,23 @@ let api_new t ~record_folder ~body =
     let record_recent_folder cwd = if record_folder then Config_routes.record_recent_folder d.config_routes cwd
   end) in
   N.api_new ~body
+
+type adopt_effects = {
+  allows_cwd : string -> bool;
+  is_home_directory : string -> bool;
+  opencode_command : string -> cwd:string -> (string * string option) G7b_error.r;
+  pi_runtime : unit -> json G7b_error.r;
+  prepare_vibe : string -> cwd:string -> G7b_launch.vibe G7b_error.r;
+}
+
+let adopt_effects t =
+  let module S = Session_env (struct
+    let d = t.deps
+  end) in
+  {
+    allows_cwd = S.allows_cwd;
+    is_home_directory = S.is_home_directory;
+    opencode_command = (fun command ~cwd -> S.opencode_command command ~cwd None ~fresh:false);
+    pi_runtime = (fun () -> S.pi_runtime None);
+    prepare_vibe = S.prepare_vibe;
+  }

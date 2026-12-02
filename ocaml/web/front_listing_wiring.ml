@@ -11,7 +11,7 @@ module Portfolio = Mesh_project_reads.Portfolio
 let lexists path =
   match Unix.lstat path with _ -> true | exception Unix.Unix_error _ -> false
 
-let start ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir
+let start ~idle ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir
     ~getenv =
   let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
   let real =
@@ -99,6 +99,8 @@ let start ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_di
                            (List.map (fun (name, created) ->
                                 (name, number created)))
                            live))));
+            moved = (fun () -> Listing_idle.moved idle);
+            pending = Listing_idle.pending idle;
           };
       }
   in

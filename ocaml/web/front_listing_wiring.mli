@@ -15,11 +15,13 @@
     identity registry, the organisation, the witnessed-stop ledger and the
     conversation names, which [server.py]'s own round writes while it runs
     behind the front: only the test server of [web/test] starts it, with no
-    [server.py] behind it. The open queue, the idle watcher, the wake lines, the
-    session requests and the mail consent are other owners': the producer gets
-    empty values for them ({!Listing_producer.empty_providers}). *)
+    [server.py] behind it. The open queue, the wake lines, the session requests
+    and the mail consent are other owners': the producer gets empty values for
+    them ({!Listing_producer.empty_providers}); the idle watcher's [pending]
+    and [moved] are read from [idle]. *)
 
 val start :
+  idle:Listing_idle.t ->
   wake_trigger:(unit -> unit) ->
   sw:Eio.Switch.t ->
   env:Eio_unix.Stdenv.base ->
@@ -32,7 +34,8 @@ val start :
   * (prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list)
   * Listing_files.t
   * (unit -> Front_state.listing)
-(** Create the hub with the front's effects (the host's list read by
+(** [idle]: what the idle watcher's owner publishes ([moved], [pending]).
+    Create the hub with the front's effects (the host's list read by
     {!Listing_host}, with its identity), start it with the producer, and return
     it with its routes and the producer's [_describe_with_hooks]
     ({!Listing_producer.describe_with_hooks}), and the producer's files
