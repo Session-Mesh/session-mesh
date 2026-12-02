@@ -539,7 +539,7 @@ test('mesh-web answers the G2 and G6 routes as server.py does', {timeout: 600_00
     fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
     mesh = await startRealPair(front);
 
-    await assertBackendBehind(front.port, token);
+    await assertBackendBehind(front, token);
 
     if (process.env.G2_TRACE) {
       hosts[0]!.ops.length = 0;

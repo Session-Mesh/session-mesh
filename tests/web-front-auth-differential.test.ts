@@ -4,7 +4,7 @@
 // Admission in mesh-web against server.py's auth_mw, route by route: for every route of the
 // table (ocaml/server_auth/test/python-routes.txt), the same requests with no credential, a wrong
 // one, a forged or dead session token, a foreign origin, a method the path does not take, sent to
-// server.py on its port and to server.py behind mesh-web. Refusals must be the same status, the same
+// server.py on its port and to mesh-web in the deployed pair. Refusals must be the same status, the same
 // Location and Allow, the same body. Requests that would run a handler with authority that can
 // change something (an admitted POST, PUT or DELETE) are not sent.
 import assert from 'node:assert/strict';
@@ -178,29 +178,31 @@ test('mesh-web admits and refuses as auth_mw on every route', {timeout: 900_000}
     t.diagnostic(`${compared} requests compared`);
     assert.deepEqual(failures, [], failures.join('\n'));
 
-    await t.test('the front refuses by itself: without its backend, only what auth_mw admits gets a 502', async () => {
+    await t.test('without its backend, the installed front still agrees with auth_mw on every route', async () => {
       await stopServer(backend!);
       backend = undefined;
-      let admitted = 0;
-      let refused = 0;
       const wrong: string[] = [];
       const check = async ([label, request, head]: [string, string, boolean]): Promise<void> => {
-        const alone = await observe(behind, request, head) as Outcome;
-        const python = pythonSaid.get(label) as Outcome;
-        if (alone.status === 502) {
-          admitted += 1;
-          // a false allow: auth_mw refused it (401, 302 to the login page, or 403 for an origin), the
-          // front forwarded it
-          if (python.status === 401 || python.location === '/login' || (python.status === 403 && /origin/.test(label))) wrong.push(`${label}: admitted, python ${JSON.stringify(python)}`);
-        } else {
-          refused += 1;
-          try { assert.deepEqual(alone, python); } catch { wrong.push(`${label}: front alone ${JSON.stringify(alone)}, python ${JSON.stringify(python)}`); }
+        const alone = await observe(behind, request, head);
+        const python = pythonSaid.get(label);
+        if (typeof alone === 'string' || alone.status === 502) {
+          wrong.push(`${label}: expected a local response, got ${JSON.stringify(alone)}`);
+          return;
         }
+        try { assert.deepEqual(alone, python); }
+        catch { wrong.push(`${label}: front alone ${JSON.stringify(alone)}, python ${JSON.stringify(python)}`); }
       };
       await inBatches(jobs, check);
-      t.diagnostic(`without the backend: ${admitted} forwarded, ${refused} refused by the front`);
-      assert.ok(admitted > 0 && refused > 0);
       assert.deepEqual(wrong, [], wrong.join('\n'));
+      t.diagnostic(`without the backend: ${jobs.length} local responses compared`);
+
+      const dictation = routes.filter(({pattern}) => /^\/api\/transcribe(?:\/|$)/.test(pattern));
+      assert.equal(dictation.length, 6);
+      for (const {method, pattern} of dictation) {
+        const request = `${method} ${sample(pattern)} HTTP/1.1\r\nHost: mesh.test\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`;
+        const answer = await observe(behind, request, false);
+        assert.equal(typeof answer === 'string' ? answer : answer.status, 401, `${method} ${pattern} requires owner authentication`);
+      }
     });
 
     await t.test('the PTY host gone: a session token gets 503 from both', async () => {
