@@ -210,6 +210,7 @@ type owners = {
   accounts : G5_accounts_front.t;
   configuration : Config_routes.t option;
   install_dir : string;
+  idle : Listing_idle.t;
 }
 
 type on_listing = owners -> extra_native
@@ -276,12 +277,13 @@ let run ?(extra_native : extra_native option)
       let sessions = ref None in
       let wake = ref None in
       let wake_trigger () = Option.iter Mail_wake.trigger !wake in
+      let idle = Listing_idle.create () in
       let state =
         if native_listing || native_events || native_wake then begin
           let h, base =
             if native_listing then begin
               let h, routes, d, f, s, provide =
-                Front_listing_wiring.start ~wake_trigger ~sw ~env ~config
+                Front_listing_wiring.start ~idle ~wake_trigger ~sw ~env ~config
                   ~static_dir:(Static_policy.root_path static) ~install_dir
                   ~getenv:Sys.getenv_opt
               in
@@ -461,6 +463,7 @@ let run ?(extra_native : extra_native option)
                   accounts;
                   configuration;
                   install_dir;
+                  idle;
                 }
                 ~sw ~env:(env :> Eio_unix.Stdenv.base) ~config
         | None, _, _, _, _ -> extra
