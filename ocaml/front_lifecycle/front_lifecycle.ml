@@ -140,7 +140,16 @@ let restore_rebind_offers t (owner : owner_browser) =
     let legacy_rebind_offers () =
       match
         in_thread (fun () ->
-            `List (Respawn_snapshot.legacy_rebind_offers ~usable (Stores.Respawn.current t.conf)))
+            (* the identity registry (respawn.identities): a Claude offer names its conversation only there *)
+            let registry =
+              match
+                Mesh_identity.read ~formats:Respawn_snapshot.formats
+                  (Filename.concat (Stores.conf_dir_path t.conf) "session-identities.json")
+              with
+              | Mesh_identity.Missing -> Mesh_identity.empty
+              | Mesh_identity.Read (registry, _) -> registry
+            in
+            `List (Respawn_snapshot.legacy_rebind_offers ~usable registry (Stores.Respawn.current t.conf)))
       with
       | offers -> Ok offers
       | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
