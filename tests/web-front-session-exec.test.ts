@@ -17,9 +17,11 @@
 //
 // An agent that is its terminal's program is replaced by a new session (kill_if, then the resume once the source is
 // gone). Then, on each side: the web server killed (SIGKILL) while it stops the stubborn agent, and started again: the
-// request reads as execution_unknown (the store's restart barrier) and nothing is started a second time. Last, on the
-// front only, an approved account switch, with legacy aliases then native profiles: its execution is not wired
-// natively, so it fails before anything is stopped.
+// request reads as execution_unknown (the store's restart barrier) and nothing is started a second time. Last, the
+// account switches (session_switch_effects.ml): with legacy aliases (one completed, one killed during its stop, whose
+// marker then refuses the next), then with native profiles (a target linked out of its folder, undone; one
+// completed; one killed while fenced, then its fence released by recover-fence). The source account's credentials
+// and the server's ambient API keys never reach the switched agent or its target folder.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
@@ -137,7 +139,9 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), `front-exec-bin-${label}-`));
     const {PATH, log} = installFakeCodex(bin);
     const where = await scratchHome(`front-exec-${label}-`, {MESH_MESH_PLATFORM_CMD: PLATFORM, PATH,
-      CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined});
+      CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined,
+      // ambient credentials of the server's environment, which a switched agent must not inherit
+      OPENAI_API_KEY: 'sk-ambient', CODEX_API_KEY: 'ambient'});
     fixtures.push({side: new Side(label, where), bin, log, sids: new Map(), ids: []});
   }
   const [python, front] = fixtures.map(f => f.side) as [Side, Side];
@@ -186,8 +190,14 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
   const run = async (name: string, session: string, body: object, decision: Record<string, unknown> = {approve: true}) => {
     if (!await ask(name, session, body)) return;
     await claim(name);
-    await decide(`decide ${name}`, name, decision);
+    return await decide(`decide ${name}`, name, decision);
   };
+  /** The request each side's decision answered (state and result). */
+  const outcome = (answer: {raw: Normal[]} | undefined): {state: string; result: Record<string, unknown>}[] =>
+    answer!.raw.map(r => (JSON.parse(r.body) as {request: {state: string; result: Record<string, unknown>}}).request);
+  /** The names of the API-key variables in a live process's environment. */
+  const apiKeysOf = (pid: string): string[] => fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0')
+    .map(e => e.split('=')[0]!).filter(k => k === 'OPENAI_API_KEY' || k === 'CODEX_API_KEY');
   const launches = (f: Fixture, session: string): string[][] => launchesIn(f.log).filter(l => l[2] === session);
   /** On each side, ``session``'s fake Codex started ``count`` times, alone on its conversation and listed with it. */
   const settled = async (session: string, count: (f: Fixture) => number): Promise<void> => {
@@ -427,8 +437,11 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
       'the switched agent\'s launch');
     assert.match(launchShape(fixtures[1]!, 'cx1', cx1Switch[1]!)[0]![1]!, /\/\.agent-accounts\/work\/\.codex$/);
     assert.deepEqual(tree(fixtures[1]!, 'work/.codex'), tree(fixtures[0]!, 'work/.codex'), 'the alias folder after the carry');
-    for (const f of fixtures)
+    for (const f of fixtures) {
       assert.ok(!fs.existsSync(path.join(f.side.where.confDir, '.backend-profiles.legacy-switch')), `${f.side.label}: no marker left`);
+      assert.deepEqual(apiKeysOf(fs.readFileSync(`${f.log}.cx1`, 'utf8').trim()), [],
+        `${f.side.label}: the switched agent has no ambient API key`);
+    }
 
     // a legacy switch whose server is killed while it stops an agent that ignores SIGHUP: execution_unknown, and
     // the migration marker it wrote stays, so the next legacy switch is refused before its stop
@@ -454,7 +467,9 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
     }
     const cx4Busy = fixtures.map(f => launches(f, 'cx4').length);
     const cx4Pid = fixtures.map(f => fs.readFileSync(`${f.log}.cx4`, 'utf8').trim());
-    await run('switch cx4 to work, a marker left', 'cx4', {action: 'switch_account', account: 'work'});
+    const busy = await run('switch cx4 to work, a marker left', 'cx4', {action: 'switch_account', account: 'work'});
+    for (const o of outcome(busy))
+      assert.deepEqual([o.state, o.result], ['failed', {error: 'Account migration or switch is busy; nothing was stopped'}]);
     for (const f of fixtures) {
       const i = fixtures.indexOf(f);
       assert.equal(fs.readFileSync(`${f.log}.cx4`, 'utf8').trim(), cx4Pid[i], `${f.side.label}: cx4 not stopped`);
@@ -489,7 +504,13 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
       fs.writeFileSync(path.join(f.side.where.confDir, 'backend-profiles.json'), JSON.stringify(profiles), {mode: 0o600});
     }
     const cx4Trap = fixtures.map(f => launches(f, 'cx4').length);
-    await run('switch cx4 to trap', 'cx4', {action: 'switch_account', account: 'trap'});
+    const trapped = await run('switch cx4 to trap', 'cx4', {action: 'switch_account', account: 'trap'});
+    for (const o of outcome(trapped)) {
+      assert.equal(o.state, 'failed');
+      assert.equal(o.result.code, 'unsafe_entry');
+      assert.equal(o.result.rolled_back, true);
+      assert.deepEqual([o.result.target_copy_remains, o.result.target_copy_uncertain], [false, false]);
+    }
     await settled('cx4', f => cx4Trap[fixtures.indexOf(f)]! + 1);
     assert.deepEqual(launchShape(fixtures[1]!, 'cx4', cx4Trap[1]!), launchShape(fixtures[0]!, 'cx4', cx4Trap[0]!),
       'the undone switch\'s launch');
@@ -511,6 +532,8 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
         'sessions/2026/11 dir 700', 'sessions/2026/11/20 dir 700',
         `sessions/2026/11/20/rollout-2026-11-20T10-00-00-<conversation ${session}>.jsonl file 600`], `the carry into ${folder}`);
     for (const f of fixtures) {
+      assert.deepEqual(apiKeysOf(fs.readFileSync(`${f.log}.cx4`, 'utf8').trim()), [],
+        `${f.side.label}: the natively switched agent has no ambient API key`);
       assert.ok(!fs.existsSync(fencePath(f, idOf('switch cx4 to travel')(f))), `${f.side.label}: the fence evidence forgotten`);
       assert.equal(launchShape(f, 'cx4', cx4Switch[fixtures.indexOf(f)]!)[0]![5], 'no', `${f.side.label}: never two agents`);
     }
@@ -536,6 +559,11 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
     // while the host still stops the agent the release is not confirmed (503, the evidence kept); then it is
     const released: Normal[] = [];
     for (const f of fixtures) {
+      const first = mask(f, await f.side.send(http('POST', actions(idOf('switch cx5 to travel')(f), 'recover-fence'),
+        f.side.token, 'bearer', '{"action":"release_fence"}')));
+      assert.deepEqual([first.status, first.body], [503, 'Fence release could not be confirmed; inspect before another action'],
+        `${f.side.label}: the release refused while the host still stops the agent`);
+      assert.ok(fs.existsSync(fencePath(f, idOf('switch cx5 to travel')(f))), `${f.side.label}: the evidence kept on a 503`);
       let last: Normal | undefined;
       await waitFor(`${f.side.label}: the fence released`, 40000, async () => {
         last = mask(f, await f.side.send(http('POST', actions(idOf('switch cx5 to travel')(f), 'recover-fence'), f.side.token,

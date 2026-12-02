@@ -124,6 +124,8 @@ module Env = struct
         (match settings_binding with Some b -> b | None -> `Null); `Bool (Option.is_some settings_guard);
       ];
     let o = stub "replace_session" in
+    (* an exception escaping the replacement (only in test_g7b's own check, never in a Python vector) *)
+    if has o "exn" then failwith "replace_session raised";
     let open G7b_error in
     let* () =
       match settings_guard with Some g when G7b_py.truthy (field o "guard") -> g () | Some _ | None -> Ok ()
@@ -165,8 +167,15 @@ module Env = struct
     record [ `String "account_environment"; str_opt account; `String agent ];
     Result.map (function `Null -> `Assoc [] | e -> e) (outcome (stub "account_environment"))
 
-  let switch_profile_context ~account ~kind ~revision ?observed:_ ?source:_ () =
-    record [ `String "switch_profile_context"; account; `String kind; revision ];
+  let switch_profile_context ~account ~kind ~revision ?observed ?source () =
+    let bound =
+      match (observed, source) with
+      | None, None -> []
+      | _ ->
+          let part key = function Some (`Assoc _ as j) -> field j key | Some j -> j | None -> `Null in
+          [ part "pid" observed; part "name" source ]
+    in
+    record ([ `String "switch_profile_context"; account; `String kind; revision ] @ bound);
     outcome (stub "switch_profile_context")
 
   let validate_switch_binding b ~source:_ ~from_account:_ ~account:_ =
