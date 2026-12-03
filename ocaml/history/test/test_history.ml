@@ -129,6 +129,150 @@ let jstr =
     (fun fmt j -> Format.pp_print_string fmt (Yojson.Safe.to_string j))
     ( = )
 
+let codex_path h =
+  Filename.concat h.dir
+    (Printf.sprintf
+       ".codex/sessions/2026/10/01/rollout-2026-10-01T10-00-00-%s.jsonl"
+       codex_sid)
+
+let codex_meta ?(id = codex_sid) ?(source = `String "cli") h =
+  `Assoc
+    [
+      ("type", `String "session_meta");
+      ("timestamp", `String "2026-10-01T10:00:00Z");
+      ( "payload",
+        `Assoc [ ("id", `String id); ("cwd", `String h.dir); ("source", source) ]
+      );
+    ]
+
+let codex_event text =
+  `Assoc
+    [
+      ("type", `String "event_msg");
+      ( "payload",
+        `Assoc [ ("type", `String "user_message"); ("message", `String text) ]
+      );
+    ]
+
+let codex_response ~role ~kind text =
+  `Assoc
+    [
+      ("type", `String "response_item");
+      ( "payload",
+        `Assoc
+          [
+            ("type", `String "message");
+            ("role", `String role);
+            ( "content",
+              `List [ `Assoc [ ("type", `String kind); ("text", `String text) ] ]
+            );
+          ] );
+    ]
+
+let codex_user_response = codex_response ~role:"user" ~kind:"input_text"
+
+let scan_codex h rows =
+  let path = codex_path h in
+  write path (lines rows);
+  set_mtime path 1_790_000_000.;
+  let index = I.create (env h) in
+  Alcotest.(check bool) "initial scan" true (I.refresh index);
+  index
+
+let only_codex index =
+  match items index with
+  | [ item ] ->
+      Alcotest.check jstr "conversation id" (`String codex_sid) (field "id" item);
+      item
+  | _ -> Alcotest.fail "expected one Codex conversation"
+
+let test_codex_response_messages () =
+  with_home (fun h ->
+      let idx =
+        scan_codex h
+          [
+            codex_meta h;
+            codex_user_response "recover my audit";
+            codex_response ~role:"assistant" ~kind:"output_text"
+              "audit recovered";
+          ]
+      in
+      let item = only_codex idx in
+      Alcotest.check jstr "one user message" (`Int 1) (field "n_user" item);
+      Alcotest.check jstr "one assistant message" (`Int 1)
+        (field "n_assistant" item);
+      Alcotest.check jstr "first prompt" (`String "recover my audit")
+        (field "first" item);
+      Alcotest.check jstr "last answer" (`String "audit recovered")
+        (field "last_assistant" item))
+
+let test_codex_pairs_both_orders () =
+  let event = codex_event "same prompt" in
+  let response = codex_user_response "same prompt" in
+  let check_pairs order a b =
+    with_home (fun h ->
+        let idx = scan_codex h [ codex_meta h; a; b; a; b ] in
+        Alcotest.check jstr order (`Int 2) (field "n_user" (only_codex idx)))
+  in
+  check_pairs "event before response" event response;
+  check_pairs "response before event" response event
+
+let test_codex_pair_survives_reload () =
+  with_home (fun h ->
+      let idx = scan_codex h [ codex_meta h; codex_event "same prompt" ] in
+      I.flush idx;
+      let cached = I.create (env h) in
+      Alcotest.(check bool)
+        "unchanged file loaded from cache" false (I.refresh cached);
+      Alcotest.check jstr "cached user message" (`Int 1)
+        (field "n_user" (only_codex cached));
+      let path = codex_path h in
+      append path (lines [ codex_user_response "same prompt" ]);
+      set_mtime path 1_790_000_001.;
+      let restarted = I.create (env h) in
+      Alcotest.(check bool) "appended response read" true (I.refresh restarted);
+      Alcotest.check jstr "the two forms still count once" (`Int 1)
+        (field "n_user" (only_codex restarted)))
+
+let test_old_codex_cache_is_reparsed () =
+  with_home (fun h ->
+      let idx = scan_codex h [ codex_meta h; codex_event "same prompt" ] in
+      I.flush idx;
+      let cache_file = (env h).cache_file in
+      let cache = Yojson.Safe.from_file cache_file in
+      let update key f obj =
+        let fields = Yojson.Safe.Util.to_assoc obj in
+        `Assoc ((key, f (List.assoc key fields)) :: List.remove_assoc key fields)
+      in
+      let stale =
+        update "v" (fun _ -> `Int 3) cache
+        |> update "files"
+             (update (codex_path h)
+                (update "s" (update "n_user" (fun _ -> `Int 0))))
+      in
+      Yojson.Safe.to_file cache_file stale;
+      let restarted = I.create (env h) in
+      Alcotest.(check bool)
+        "unchanged transcript was parsed" true (I.refresh restarted);
+      Alcotest.check jstr "the obsolete count was ignored" (`Int 1)
+        (field "n_user" (only_codex restarted)))
+
+let test_codex_subagent_keeps_its_identity () =
+  with_home (fun h ->
+      let source =
+        `Assoc [ ("subagent", `Assoc [ ("parent_thread_id", `String sid) ]) ]
+      in
+      let idx =
+        scan_codex h
+          [ codex_meta ~source h; codex_meta ~id:sid h; codex_event "child prompt" ]
+      in
+      Alcotest.(check (list jstr)) "not promoted into the listing" [] (ids idx);
+      (match I.find idx Agent.Codex codex_sid with
+      | Some (_, state) -> Alcotest.(check bool) "still a subagent" true state.sub
+      | None -> Alcotest.fail "missing the subagent's own identity");
+      Alcotest.(check bool) "no entry under the parent id" true
+        (Option.is_none (I.find idx Agent.Codex sid)))
+
 let test_refresh_indexes_and_reads_only_appended_lines () =
   with_home (fun h ->
       let p = put_claude h in
@@ -169,6 +313,50 @@ let test_malformed_lines_are_skipped () =
       ignore (I.refresh idx);
       Alcotest.check jstr "still indexed" (`Int 1)
         (field "n_user" (List.hd (items idx))))
+
+let test_file_parse_failure_preserves_the_previous_entry () =
+  with_home (fun h ->
+      let path = put_claude ~text:(String.make 256 'a') h in
+      ignore (put_claude ~id:sid2 h);
+      let environment = env h in
+      let fail_parse = ref false and failures = ref 0 and logs = ref [] in
+      let rand () =
+        if !fail_parse then (
+          incr failures;
+          raise Exit);
+        environment.rand ()
+      in
+      let idx =
+        I.create
+          { environment with rand; log = (fun entry -> logs := entry :: !logs) }
+      in
+      ignore (I.refresh idx);
+      let before = items idx in
+      let rewrite text mtime =
+        write path (lines (claude_lines ~text h.dir));
+        set_mtime path mtime
+      in
+      (* A shorter transcript makes the parser allocate a fresh epoch. *)
+      fail_parse := true;
+      rewrite "bad first" 1_790_000_100.;
+      ignore (I.refresh idx);
+      ignore (I.refresh idx);
+      Alcotest.(check int) "failed stamp tried once" 1 !failures;
+      Alcotest.(check int) "one skipped file" 1 (I.skipped_count idx);
+      Alcotest.(check (list string)) "one log with path only"
+        [ "history: claude file skipped: " ^ path ] !logs;
+      Alcotest.(check (list jstr)) "both original entries are kept" before
+        (items idx);
+      rewrite "still bad" 1_790_000_200.;
+      ignore (I.refresh idx);
+      Alcotest.(check int) "changed stamp is retried" 2 !failures;
+      fail_parse := false;
+      rewrite "fine now" 1_790_000_300.;
+      ignore (I.refresh idx);
+      let entry = Option.get (I.detail idx Agent.Claude sid) in
+      Alcotest.check jstr "recovered entry" (`String "fine now")
+        (field "last_user" entry);
+      Alcotest.(check int) "skip cleared" 0 (I.skipped_count idx))
 
 let test_cache_is_private_and_reloaded () =
   with_home (fun h ->
@@ -251,12 +439,77 @@ let test_account_roots_are_added_and_removed () =
       Alcotest.(check bool) "profile transcripts stay on disk" true
         (List.for_all Sys.file_exists [ in_both; only_in_account ]))
 
+let test_stopped_scan_can_restart () =
+  with_home (fun h ->
+      ignore (put_claude h);
+      let idx = I.create (env h) in
+      I.request_stop idx;
+      Alcotest.(check bool) "stopped before the first file" false (I.refresh idx);
+      Alcotest.(check (list jstr)) "nothing indexed yet" [] (ids idx);
+      I.flush idx;
+      Alcotest.(check bool) "the next scan runs" true (I.refresh idx);
+      Alcotest.(check (list jstr)) "the transcript is indexed" [ `String sid ]
+        (ids idx))
+
+let test_non_file_failure_does_not_end_the_scan () =
+  with_home (fun h ->
+      ignore (put_claude h);
+      write (Filename.concat h.dir ".codex/state_0.sqlite") "codex title source";
+      let failing = ref true and logs = ref [] and finishes = ref 0 in
+      let codex_titles ~db:_ = if !failing then raise Exit else Ok [] in
+      let environment = { (env h) with log = (fun entry -> logs := entry :: !logs) } in
+      let mirror = { I.no_mirror with finish = (fun () -> incr finishes) } in
+      let idx = I.create ~mirror ~codex_titles environment in
+      Alcotest.(check bool) "the transcript was read" true (I.refresh idx);
+      Alcotest.(check bool) "scan is degraded" true (I.scan_degraded idx);
+      Alcotest.(check int) "no file failure" 0 (I.failed_file_count idx);
+      Alcotest.(check bool) "cache still saved" true
+        (Sys.file_exists environment.cache_file);
+      Alcotest.(check (list jstr)) "the index still serves" [ `String sid ]
+        (ids idx);
+      ignore (I.refresh idx);
+      Alcotest.(check int) "database finish ran on both scans" 2 !finishes;
+      Alcotest.(check (list string))
+        "the recurring step failure is logged once"
+        [ "history: scan step codex titles failed" ] !logs;
+      failing := false;
+      ignore (I.refresh idx);
+      Alcotest.(check bool) "the recovered scan is healthy" false
+        (I.scan_degraded idx))
+
+let test_a_failed_source_scan_keeps_the_index () =
+  with_home (fun h ->
+      ignore (put_claude h);
+      let fail_sources = ref false in
+      let environment = env h in
+      let getenv key =
+        if key = "PI_CODING_AGENT_DIR" && !fail_sources then raise Exit;
+        environment.getenv key
+      in
+      let idx = I.create { environment with getenv } in
+      ignore (I.refresh idx);
+      let generation = I.gen idx in
+      fail_sources := true;
+      Alcotest.(check bool) "no index change" false (I.refresh idx);
+      Alcotest.(check bool) "source scan degraded" true (I.scan_degraded idx);
+      Alcotest.(check (list jstr)) "the indexed session is kept" [ `String sid ]
+        (ids idx);
+      Alcotest.(check int) "no generation change" generation (I.gen idx);
+      fail_sources := false;
+      ignore (I.refresh idx);
+      Alcotest.(check bool) "the next scan recovers" false (I.scan_degraded idx))
+
 let test_listing_deltas () =
   with_home (fun h ->
       ignore (put_claude h);
       let idx = I.create (env h) in
       ignore (I.refresh idx);
       let g = I.gen idx in
+      let unchanged, gone, full = I.listing idx ~since:(Some g) in
+      Alcotest.(check (list jstr)) "no changes" [] unchanged;
+      Alcotest.(check (list jstr)) "no removals" [] gone;
+      Alcotest.(check bool)
+        "at the current generation, no full snapshot" false full;
       ignore (put_claude ~id:sid2 h);
       ignore (I.refresh idx);
       let got, gone, full = I.listing idx ~since:(Some g) in
@@ -273,11 +526,32 @@ let test_listing_deltas () =
       Alcotest.(check bool) "delta after removal" false full;
       Alcotest.(check int) "no changed item" 0 (List.length got);
       Alcotest.(check (list jstr)) "removal" [ `String ("claude:" ^ sid) ] gone;
-      let _, _, full = I.listing idx ~since:(Some (I.gen idx + 1000)) in
+      let got, gone, full = I.listing idx ~since:(Some (I.gen idx + 1000)) in
       Alcotest.(check bool)
         "a generation from the future gets everything" true full;
+      Alcotest.(check (list jstr)) "all current sessions"
+        [ `String sid2 ] (List.map (field "id") got);
+      Alcotest.(check (list jstr)) "a full snapshot has no removals" [] gone;
       let _, _, full = I.listing idx ~since:(Some 1) in
       Alcotest.(check bool) "before the process gets everything" true full)
+
+let test_poll_before_cache_load () =
+  with_home (fun h ->
+      ignore (put_claude h);
+      let idx = I.create (env h) in
+      ignore (I.refresh idx);
+      I.flush idx;
+      let restarted = I.create (env h) in
+      Alcotest.(check (list jstr)) "no sessions before loading the cache" []
+        (ids restarted);
+      let early = I.gen restarted in
+      Alcotest.(check bool) "cached transcript does not need re-parsing" false
+        (I.refresh restarted);
+      let got, gone, full = I.listing restarted ~since:(Some early) in
+      Alcotest.(check bool) "full snapshot for the early client" true full;
+      Alcotest.(check (list jstr)) "cached session is present" [ `String sid ]
+        (List.map (field "id") got);
+      Alcotest.(check (list jstr)) "no removals" [] gone)
 
 let test_delete () =
   with_home (fun h ->
@@ -381,6 +655,17 @@ let test_a_failed_file_is_counted_and_skipped () =
         Alcotest.(check int) "the other is indexed" 1 (List.length (items idx)));
       Alcotest.(check bool)
         "not degraded: a file failure is counted" false (I.scan_degraded idx))
+
+let test_delete_of_a_vanished_file () =
+  with_home (fun h ->
+      let path = put_claude h in
+      let idx = I.create (env h) in
+      ignore (I.refresh idx);
+      Sys.remove path;
+      (match I.delete idx Agent.Claude sid with
+      | Error I.Not_found -> ()
+      | _ -> Alcotest.fail "expected the vanished transcript to be not found");
+      Alcotest.(check (list jstr)) "the stale entry is removed" [] (ids idx))
 
 let test_search_helpers () =
   with_home (fun h ->
@@ -591,6 +876,45 @@ let test_opencode_store_gone_or_locked () =
 
 let oc_session ?(updated = Int 2) () =
   [ Text "ses_abcdefgh1234"; Text "/w"; Text "t"; Text "1"; Int 1; updated ]
+
+let test_opencode_read_failure_preserves_the_previous_entry () =
+  let fail_read = ref false and reads = ref 0 in
+  let module Store = struct
+    include Fake
+
+    let messages con ~kind ~sid ~after ~upto =
+      incr reads;
+      if !fail_read then raise Exit;
+      Fake.messages con ~kind ~sid ~after ~upto
+  end in
+  let oc = I.opencode_of_store (module Store) in
+  with_home (fun h ->
+      Fake.db.present <- true;
+      Fake.db.locked <- false;
+      let update n = Fake.db.sessions <- [ oc_session ~updated:(Int n) () ] in
+      update 1000;
+      Fake.db.msgs <- [ fst (oc_message 1 "" "user") ];
+      let idx = I.create ~opencode:oc (env h) in
+      ignore (I.refresh idx);
+      let before = items idx and initial_reads = !reads in
+      Alcotest.(check int) "one initial conversation" 1 (List.length before);
+      fail_read := true;
+      update 2000;
+      ignore (I.refresh idx);
+      ignore (I.refresh idx);
+      Alcotest.(check int) "failed stamp tried once" (initial_reads + 1) !reads;
+      Alcotest.(check int) "one skipped conversation" 1 (I.skipped_count idx);
+      Alcotest.(check (list jstr)) "original conversation is kept" before
+        (items idx);
+      fail_read := false;
+      update 3000;
+      Fake.db.msgs <- Fake.db.msgs @ [ fst (oc_message 2 "" "user") ];
+      ignore (I.refresh idx);
+      Alcotest.(check int) "changed stamp is retried" (initial_reads + 2) !reads;
+      let entry = Option.get (I.detail idx Agent.Opencode "ses_abcdefgh1234") in
+      Alcotest.check jstr "new message is visible" (`Int 2)
+        (field "n_user" entry);
+      Alcotest.(check int) "skip cleared" 0 (I.skipped_count idx))
 
 let test_opencode_store_is_closed_when_a_callback_raises () =
   let module Oc = Mesh_history_opencode.Make (Fake) in
@@ -927,6 +1251,8 @@ let () =
             test_refresh_indexes_and_reads_only_appended_lines;
           Alcotest.test_case "malformed lines" `Quick
             test_malformed_lines_are_skipped;
+          Alcotest.test_case "failed parse keeps previous entry" `Quick
+            test_file_parse_failure_preserves_the_previous_entry;
           Alcotest.test_case "cache" `Quick test_cache_is_private_and_reloaded;
           Alcotest.test_case "cache parents" `Quick
             test_cache_parents_are_created;
@@ -934,13 +1260,36 @@ let () =
             test_cache_write_failure_does_not_break_refresh;
           Alcotest.test_case "account roots are added and removed" `Quick
             test_account_roots_are_added_and_removed;
+          Alcotest.test_case "a stopped scan can restart" `Quick
+            test_stopped_scan_can_restart;
+          Alcotest.test_case "a failed step does not end the scan" `Quick
+            test_non_file_failure_does_not_end_the_scan;
+          Alcotest.test_case "a failed source scan keeps the index" `Quick
+            test_a_failed_source_scan_keeps_the_index;
           Alcotest.test_case "listing deltas" `Quick test_listing_deltas;
+          Alcotest.test_case "poll before loading the cache" `Quick
+            test_poll_before_cache_load;
           Alcotest.test_case "delete" `Quick test_delete;
+          Alcotest.test_case "deleting a vanished file drops its stale entry"
+            `Quick test_delete_of_a_vanished_file;
           Alcotest.test_case "failed file" `Quick
             test_a_failed_file_is_counted_and_skipped;
           Alcotest.test_case "a transcript unlinked during parsing is not published"
             `Quick test_a_transcript_unlinked_during_parse_is_not_published;
           Alcotest.test_case "search helpers" `Quick test_search_helpers;
+        ] );
+      ( "codex",
+        [
+          Alcotest.test_case "response-only messages" `Quick
+            test_codex_response_messages;
+          Alcotest.test_case "dual-format messages in both orders" `Quick
+            test_codex_pairs_both_orders;
+          Alcotest.test_case "dual-format message survives cache reload" `Quick
+            test_codex_pair_survives_reload;
+          Alcotest.test_case "stale cache is rebuilt" `Quick
+            test_old_codex_cache_is_reparsed;
+          Alcotest.test_case "embedded parent cannot replace child identity"
+            `Quick test_codex_subagent_keeps_its_identity;
         ] );
       ( "opencode",
         [
@@ -948,6 +1297,8 @@ let () =
             test_opencode_settles_the_newest_message_only_when_idle;
           Alcotest.test_case "store gone or locked" `Quick
             test_opencode_store_gone_or_locked;
+          Alcotest.test_case "failed read keeps previous conversation" `Quick
+            test_opencode_read_failure_preserves_the_previous_entry;
           Alcotest.test_case "store closed when a callback raises" `Quick
             test_opencode_store_is_closed_when_a_callback_raises;
           Alcotest.test_case "search: cancellation before open" `Quick

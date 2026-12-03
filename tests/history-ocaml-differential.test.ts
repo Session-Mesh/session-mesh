@@ -171,6 +171,34 @@ describe('history: OCaml against Python', () => {
     assert.deepEqual(ml, py);
   });
 
+  test('malformed transcripts do not discard valid sessions from other agents', () => {
+    for (const home of Object.values(roots)) {
+      build(home);
+      const badFiles = [
+        ['.claude', 'projects', '-bad', 'bbbbbbbb-0000-4000-8000-000000000001.jsonl'],
+        ['.codex', 'sessions', '2026', '10', '02', 'rollout-2026-10-02T10-00-00-bad.jsonl'],
+        ['pi', 'sessions', 'bad', 'bad.jsonl'],
+        ['.gemini', 'tmp', 'bad', 'chats', 'session-9.jsonl'],
+        ['.copilot', 'session-state', '5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22', 'events.jsonl'],
+        ['.gemini', 'antigravity-cli', 'brain', 'agybad00-2222', '.system_generated', 'logs', 'transcript.jsonl'],
+        ['.vibe', 'logs', 'session', 'unified', 'bad', 'meta.json'],
+      ];
+      const badContents = Buffer.concat([Buffer.from([0xff, 0xfe, 0xff, 0x0a]), Buffer.from('['.repeat(200_000) + '\n')]);
+      for (const names of badFiles) {
+        const file = path.join(home, ...names);
+        fs.mkdirSync(path.dirname(file), {recursive: true});
+        fs.writeFileSync(file, badContents);
+      }
+    }
+    const {py, ml} = scanBoth();
+    const ids = new Set(ml.items.map((item: {agent: string; id: string}) => `${item.agent}:${item.id}`));
+    for (const expected of [`claude:${SID}`, `codex:${CODEX_SID}`, `pi:${PI_SID}`,
+      `gemini:${GEM_USER}`, `copilot:${COPILOT}`, `agy:${AGY}`, `vibe:${VIBE}`]) {
+      assert.ok(ids.has(expected), `missing ${expected}`);
+    }
+    assert.deepEqual(ml, py);
+  });
+
   test('a second scan after appends, a rewrite and a removal reads only what changed and agrees', () => {
     build(roots.py);
     build(roots.ml);
@@ -224,12 +252,13 @@ describe('history: OCaml against Python', () => {
       const at = (...p: string[]): string => path.join(home, ...p);
       return [at('.claude', 'projects', '-x', `${SID}.jsonl`), at('.claude', 'projects', '-x', SID, 'subagents', 'agent-1.jsonl'), '/elsewhere.jsonl',
         at('.vibe', 'logs', 'session', 'unified', 's1', 'chunks', `${'a'.repeat(64)}.json`), at('.gemini', 'antigravity-cli', 'brain', AGY, '.system_generated', 'logs', 'transcript_full.jsonl'),
-        at('.claude', 'projects', '-x', `${SID}.jsonl`)];
+        at('.claude', 'projects', '-x', `${SID}.jsonl`), at('pi', 'sessions', 'a', 'one.jsonl')];
     };
     const pyIds = python(roots.py, 'history.refresh()\nprint(json.dumps(history.search_ids(json.loads(sys.stdin.read()))))', JSON.stringify(hits(roots.py)));
     const mlIds = probe(roots.ml, ['search_ids'], hits(roots.ml));
     assert.deepEqual(mlIds, pyIds);
     assert.ok(pyIds.length >= 3);
+    assert.ok(mlIds.includes(`pi:${PI_SID}`));
     for (const [agent, since] of [['claude', '0'], ['codex', '1790000000'], ['codex', '0'], ['gemini', '0'], ['agy', '0'], ['pi', '0']] as const) {
       const cwd = path.join(roots.py, 'work');
       const py = python(roots.py, `history.refresh()\nprint(json.dumps(history.newest_for(${JSON.stringify(agent)}, ${JSON.stringify(cwd)}, ${since})))`);
