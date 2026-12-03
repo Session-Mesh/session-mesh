@@ -592,7 +592,9 @@ test('running app: a failed startup config can recover through a fresh successfu
   await withFixture(async lab => {
     const config: {flag: unknown; status: number; contentType?: string} = {flag: true, status: 503};
     const context = await lab.context('en', 1440, config);
-    const page = await lab.page(context, 'en', true, false);
+    const startupResponse = context.waitForEvent('response', {predicate: response => new URL(response.url()).pathname === '/api/config'});
+    const [page, response] = await Promise.all([lab.page(context, 'en', true, false), startupResponse]);
+    await response.finished();
     assert.equal(await dialog(page).count(), 0);
     assert.equal(await page.locator('#btn-accounts').getAttribute('hidden'), '');
     assert.equal(await page.locator('[data-mobile-action="btn-accounts"]').getAttribute('hidden'), '');
