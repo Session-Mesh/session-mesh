@@ -447,6 +447,14 @@ test('the OCaml view library answers as view.py, codeview.py and browse.py', () 
     const native = JSON.parse(execFileSync(probe, [], {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8',
       maxBuffer: 1 << 28}));
     assert.equal(native.length, request.ops.length);
+    const security = fs.readFileSync(path.join(REPO, 'SECURITY.md'), 'utf8');
+    const credentialSection = security.split('\n- **Well-known credential files.**')[1]?.split('\n\n')[0];
+    const listStart = credentialSection?.indexOf('\n  - ') ?? -1;
+    assert.ok(credentialSection && listStart >= 0, 'SECURITY.md has a credential path list');
+    const documented = Array.from(credentialSection.slice(listStart).matchAll(/`~\/([^`\r\n]+)`/g), ([, name]) => name);
+    const constants = native[request.ops.findIndex(({op}) => op === 'constants')];
+    assert.deepEqual([...constants.deny_under_home].sort(), documented.sort(),
+      'SECURITY.md lists exactly the native deny_under_home paths');
     // The one intended difference: browse.py lists protected entries by name (a protected file, a
     // link into a protected folder, a hard link to a key), which SECURITY.md says the file tree
     // never shows; the port leaves them out. Python must still list them here, so that the
