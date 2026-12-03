@@ -146,6 +146,46 @@ let test_invalid_utf_8_is_replaced () =
               `String "\u{FFFD}\u{FFFD}";
             ]))
 
+let test_snapshot_invalid_utf_8_name () =
+  if Mesh_platform.platform <> Mesh_platform.Linux then Alcotest.skip ();
+  let dirname = Filename.temp_dir "mesh-platform-comm-" "" in
+  let name = Filename.concat dirname "x\xff" in
+  Fun.protect
+    ~finally:(fun () ->
+      (try Unix.unlink name with Unix.Unix_error (Unix.ENOENT, _, _) -> ());
+      Unix.rmdir dirname)
+    (fun () ->
+      Unix.symlink "/bin/sleep" name;
+      let child =
+        Unix.create_process name [| name; "30" |] Unix.stdin Unix.stdout Unix.stderr
+      in
+      Fun.protect
+        ~finally:(fun () ->
+          (try Unix.kill child Sys.sigkill with Unix.Unix_error (Unix.ESRCH, _, _) -> ());
+          ignore (Unix.waitpid [] child))
+        (fun () ->
+          let rec wait_for_exec tries =
+            match Mesh_platform.process child with
+            | Ok p when p.comm = Filename.basename name -> ()
+            | _ when tries > 0 ->
+                Unix.sleepf 0.05;
+                wait_for_exec (tries - 1)
+            | _ -> Alcotest.fail "child did not acquire its process name"
+          in
+          wait_for_exec 40;
+          let status, stdout_text, stderr_text = run [| "mesh-platform"; "snapshot" |] in
+          Alcotest.(check bool) ("snapshot exits successfully: " ^ stderr_text)
+            true (status = Unix.WEXITED 0);
+          Alcotest.(check bool) "valid UTF-8" true (String.is_valid_utf_8 stdout_text);
+          let open Yojson.Safe.Util in
+          let processes = Yojson.Safe.from_string stdout_text |> to_list in
+          let process = List.find_opt (fun row -> member "pid" row = `Int child) processes in
+          let process = match process with Some row -> row | None -> Alcotest.fail "child missing from snapshot" in
+          Alcotest.(check string) "replacement character" "x\u{FFFD}" (member "comm" process |> to_string);
+          Alcotest.(check int) "parent PID" (Unix.getpid ()) (member "ppid" process |> to_int);
+          let incarnation = member "incarnation" process |> to_string |> Int64.of_string in
+          Alcotest.(check bool) "positive incarnation" true (incarnation > 0L)))
+
 let string_field name stdout_text =
   match Yojson.Safe.from_string stdout_text with
   | `Assoc fields -> (
@@ -483,5 +523,7 @@ let tests =
       test_pi_profile_observation_input;
     Alcotest.test_case "invalid UTF-8 is replaced" `Quick
       test_invalid_utf_8_is_replaced;
+    Alcotest.test_case "snapshot replaces an invalid UTF-8 process name" `Quick
+      test_snapshot_invalid_utf_8_name;
   ]
   @ failing_stdout_cases @ shadowed_cases

@@ -113,7 +113,7 @@ function seedPi(home: string, cwd: string): void {
     {type: 'session', version: 3, cwd, id: ids.pi},
     {message: {role: 'user', content: [{type: 'text', text: 'pi prompt'}]}},
     {message: {role: 'assistant', content: [{type: 'text', text: 'pi answer'}]}},
-  ]), FUTURE);
+  ]) + '['.repeat(100_000) + '\n', FUTURE);
   // another folder's transcript: not this Pi's
   write(path.join(home, '.pi', 'agent', 'sessions', 'p', 'two.jsonl'), lines([{type: 'session', version: 3, cwd: '/elsewhere', id: ids.codexLone}]), FUTURE);
 }
@@ -253,6 +253,7 @@ test('discover.describe of every agent kind is the same in the front as in disco
         assert.equal(source('codexNamed'), 'argv_resume');
         assert.equal(source('codexLone'), 'cwd_unique');
         assert.equal(source('pi'), 'unique_pi_transcript');
+        assert.equal(rows.pi!.agent!.said, 'pi answer');
         assert.equal(source('opencode'), 'unique_opencode_session');
         assert.equal(rows.opencode!.agent!.said, 'oc last');
         assert.equal(source('opencodeNamed'), 'argv_session');
