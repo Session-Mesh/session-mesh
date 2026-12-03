@@ -108,6 +108,11 @@ async function script({send, home, note}: Ctx, mode: Mode): Promise<void> {
   await send('detail of an unlisted indexed conversation', 'GET', `/api/history/claude/${SID2}`);
   await send('detail, unknown agent', 'GET', `/api/history/nobody/${SID}`);
   await send('detail, short id', 'GET', '/api/history/claude/short');
+  for (const method of ['GET', 'DELETE']) {
+    const refused = await send(`${method}, id with a trailing newline`, method, `/api/history/claude/${SID}%0A`);
+    assert.equal(refused.status, 400);
+    assert.equal(refused.body, '400: Bad Request');
+  }
   await send('detail, id with a dash first', 'GET', '/api/history/claude/-abcdefgh');
   await send('detail, escaped slash', 'GET', '/api/history/claude/abcd%2Fefghi');
   await send('detail, escaped id', 'GET', `/api/history/claude/${SID.replace('0a', '%30a')}`);

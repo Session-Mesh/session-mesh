@@ -80,6 +80,8 @@ test('the front kills a session and discards an offer as server.py does, on a re
 
     // POST /api/kill/{name}: the name, the body, the incarnation
     await kill('kill, invalid name', '/api/kill/a%20b', created => JSON.stringify({created}));
+    const [newline] = await kill('kill, name with a trailing newline', '/api/kill/s1%0A', created => JSON.stringify({created}));
+    assert.equal(newline!.body, '400: Bad Request');
     await kill('kill, name too long', `/api/kill/${'n'.repeat(80)}`, created => JSON.stringify({created}));
     await kill('kill, empty body', '/api/kill/s1', () => '');
     await kill('kill, not json', '/api/kill/s1', () => '{"created":');
