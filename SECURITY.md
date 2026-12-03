@@ -59,6 +59,23 @@ install.
   commit is `main`'s head or an ancestor of it, not the checks, and a person with write access can
   run it on a nightly-shaped tag, or move the tag between the two steps. The boundary that matters
   is therefore write access to the repository, as for stable releases.
+- **The extra queue runners of the CI**, if they are switched on. Test jobs of `public-ci.yml` may
+  run on two self-hosted runners that add capacity to the merge queue
+  ([details](docs/development.md#extra-queue-runners)). `main`'s workflow routes a job there only
+  for the merge queue's commit (`merge_group`), which holds pull requests a maintainer queued, while
+  the repository variable `MESH_QUEUE_RUNNERS` is `true`; and for manual runs (`workflow_dispatch`,
+  which only people with write access can start) of a branch other than `main` and `release/**`,
+  with that variable or, even when it is unset, with the run's input `queue_runners`. A manual run of
+  `main`, of a release branch or of a tag is never routed. A pull request's own runs stay on
+  GitHub's runners, but a pull request's own copy of a workflow can ask for the runners' labels: a
+  fork's run then waits for a maintainer's approval, which must not be given before reading a
+  change to `.github/`. The jobs there hold no secret and a read-only token; the runner is a
+  container limited to its work folder, without a Docker socket. Residual risks: the runners are
+  persistent (not recreated between jobs), jobs have passwordless `sudo` inside the container, the
+  container reaches the same network as its host, and the runner reports the results of required
+  checks, so a runner altered by an earlier job could report a false success. The variable only
+  stops `main`'s workflow from routing jobs; stopping or removing the runners is the off switch.
+  Releases never run there (the tests of `release.yml` refuse any self-hosted runner).
 
 ### What session-mesh defends against
 

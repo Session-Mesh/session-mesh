@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Invariants of the public CI (.github/workflows/): GitHub-hosted runners only, no secret, a
+// Invariants of the public CI (.github/workflows/): GitHub-hosted runners, plus the extra queue runners
+// through one guarded expression (merge queue and manual runs only, see below), no secret, a
 // read-only token, third-party actions pinned by full commit SHA, `pull_request` and never
 // `pull_request_target`, no ignored failure, container images pinned by digest, bounded jobs,
 // and the leak check with the public rules only. The release workflow has its own profile and
@@ -15,7 +16,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {describe, test} from 'node:test';
 import {blockOf, jobBlocks, parseLines, stepOf, usesOf} from './public-ci-workflow-lib.ts';
-import {checkWorkflow, type Profile} from './public-ci-workflow-checks.ts';
+import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, queueRunsOn} from './public-ci-workflow-checks.ts';
 import {gitleaksAvailable} from '../tools/leak-guard/gitleaks.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -196,6 +197,167 @@ describe('public CI workflow checker', () => {
       `    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@${'a'.repeat(40)} # v1\n` +
       `        with:\n          persist-credentials: false\n`;
     assert.deepEqual(checkWorkflow(good), []);
+  });
+});
+
+// The extra queue runners (docs/development.md, "Extra queue runners"): a `runs-on:` names them only through
+// the guarded expression, which gives them a job on `merge_group` with the repository variable
+// MESH_QUEUE_RUNNERS set to 'true', and on `workflow_dispatch` of a branch (not a tag) other than main and release/**
+// with that variable or the input queue_runners. The jobs routed there are pinned: routing another one
+// is a deliberate change.
+export const QUEUE_ROUTED_JOBS = ['browser_parts', 'native', 'python', 'scope'];
+
+// Evaluates a `${{ }}` runs-on expression of this form the way GitHub does: `&&` and `||` return an
+// operand, a missing property is null, and `==`, `!=` and startsWith ignore the case of strings (the
+// context's strings are lower-cased here; the expression's own literals are lower case already).
+function evaluateRunsOn(value: string, context: {event: string; ref?: string; variable?: string; input?: boolean; matrix?: Record<string, string>}): unknown {
+  const body = /^\$\{\{ (.*) \}\}$/.exec(value)?.[1];
+  assert.ok(body, `not an expression: ${value}`);
+  assert.doesNotMatch(body, /[;`]|=>|\bfunction\b/, 'unexpected syntax in the expression');
+  const evaluate = new Function('github', 'vars', 'inputs', 'matrix', 'fromJSON', 'startsWith', `return (${body});`);
+  const startsWith = (text: unknown, prefix: unknown) => String(text ?? '').toLowerCase().startsWith(String(prefix ?? '').toLowerCase());
+  const vars = context.variable === undefined ? {} : {MESH_QUEUE_RUNNERS: context.variable.toLowerCase()};
+  const inputs = context.input === undefined ? {} : {queue_runners: context.input};
+  const ref = (context.ref ?? 'refs/heads/feature').toLowerCase();
+  return evaluate({event_name: context.event, ref}, vars, inputs, context.matrix ?? {}, JSON.parse, startsWith);
+}
+
+describe('the extra queue runners', () => {
+  const head = 'on:\n  merge_group:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  a:\n';
+  const job = (runsOn: string) => `${head}    runs-on: ${runsOn}\n    timeout-minutes: 5\n    steps:\n      - run: echo hi\n`;
+  const QUEUE = ['self-hosted', 'mesh-queue'];
+
+  test('the guarded expression passes the public checks, with or without a matrix term', () => {
+    assert.deepEqual(checkWorkflow(job(queueRunsOn())), []);
+    assert.deepEqual(checkWorkflow(job(queueRunsOn("matrix.kind == 'node' && "))), []);
+  });
+
+  test('picks the extra runners on the merge queue and manual runs only, and only when switched on', () => {
+    const cases: [string, string | undefined, boolean | undefined, boolean][] = [
+      ['merge_group', 'true', undefined, true],
+      ['workflow_dispatch', 'true', false, true],
+      ['workflow_dispatch', undefined, true, true],
+      ['workflow_dispatch', 'false', true, true],
+      // Off switch: the variable unset or anything but 'true' leaves every event on the hosted runner.
+      ['merge_group', undefined, undefined, false],
+      ['merge_group', 'false', undefined, false],
+      ['merge_group', 'yes', undefined, false],
+      ['merge_group', '', undefined, false],
+      // GitHub compares strings without case.
+      ['merge_group', 'TRUE', undefined, true],
+      ['workflow_dispatch', undefined, false, false],
+      ['workflow_dispatch', undefined, undefined, false],
+      // Never for code of an unmerged pull request or of an arbitrary push, whatever the variable says.
+      ['pull_request', 'true', undefined, false],
+      ['pull_request', 'true', true, false],
+      ['pull_request_target', 'true', true, false],
+      ['push', 'true', true, false],
+      ['schedule', 'true', undefined, false],
+    ];
+    for (const [event, variable, input, queue] of cases) {
+      const runner = evaluateRunsOn(queueRunsOn(), {event, variable, input});
+      assert.deepEqual(runner, queue ? QUEUE : 'ubuntu-24.04', `${event}, variable ${variable}, input ${input}`);
+    }
+    // A manual run of main, of a release branch or of a tag never runs there, whatever the variable and
+    // the input say: those cache scopes are the ones releases and hosted jobs restore. Any other branch may.
+    const dispatch = (ref: string, variable?: string, input?: boolean) =>
+      evaluateRunsOn(queueRunsOn(), {event: 'workflow_dispatch', ref, variable, input});
+    for (const ref of ['refs/heads/main', 'refs/heads/release/latest', 'refs/heads/release/0.1', 'refs/heads/MAIN', 'refs/heads/Release/x',
+      'refs/tags/v1.0.0', 'refs/tags/nightly-20261203']) {
+      assert.equal(dispatch(ref, 'true', true), 'ubuntu-24.04', ref);
+      assert.equal(dispatch(ref, 'true', false), 'ubuntu-24.04', ref);
+      assert.equal(dispatch(ref, undefined, true), 'ubuntu-24.04', ref);
+    }
+    for (const ref of ['refs/heads/feature', 'refs/heads/main-next', 'refs/heads/releases']) {
+      assert.deepEqual(dispatch(ref, undefined, true), QUEUE, ref);
+      assert.deepEqual(dispatch(ref, 'true', false), QUEUE, ref);
+      assert.equal(dispatch(ref, undefined, false), 'ubuntu-24.04', ref);
+    }
+    // The merge queue's own ref is not main: the guard does not depend on it.
+    assert.deepEqual(evaluateRunsOn(queueRunsOn(), {event: 'merge_group', ref: 'refs/heads/gh-readonly-queue/main/pr-1-abc', variable: 'true'}), QUEUE);
+    const half = queueRunsOn("matrix.kind == 'python' && ");
+    assert.deepEqual(evaluateRunsOn(half, {event: 'merge_group', variable: 'true', matrix: {kind: 'python'}}), QUEUE);
+    assert.equal(evaluateRunsOn(half, {event: 'merge_group', variable: 'true', matrix: {kind: 'node'}}), 'ubuntu-24.04');
+    assert.equal(evaluateRunsOn(half, {event: 'pull_request', variable: 'true', matrix: {kind: 'python'}}), 'ubuntu-24.04');
+    assert.equal(evaluateRunsOn(half, {event: 'merge_group', matrix: {kind: 'python'}}), 'ubuntu-24.04');
+  });
+
+  const guard = queueRunsOn();
+  const refused: [string, string, RegExp][] = [
+    ['a self-hosted runner without the guard', '[self-hosted, mesh-queue]', /self-hosted runner outside the guarded/],
+    ['the queue label alone', 'mesh-queue', /self-hosted runner outside the guarded/],
+    ['the labels from an unguarded expression', `\${{ fromJSON('["self-hosted","mesh-queue"]') }}`, /self-hosted runner outside the guarded/],
+    ['a guard that admits pull_request', guard.replace("github.event_name == 'merge_group'", "github.event_name == 'pull_request'"),
+      /self-hosted runner outside the guarded/],
+    ['a guard that admits push', guard.replace("github.event_name == 'workflow_dispatch'", "github.event_name == 'push'"),
+      /self-hosted runner outside the guarded/],
+    ['a guard that admits pull_request_target', guard.replace("github.event_name == 'merge_group'", "github.event_name == 'pull_request_target'"),
+      /privileged trigger pull_request_target/],
+    ['another variable', guard.replaceAll('vars.MESH_QUEUE_RUNNERS', 'vars.OTHER_SWITCH'), /self-hosted runner outside the guarded/],
+    ['the input on every event', guard.replace("(github.event_name == 'workflow_dispatch' && ", '(') , /self-hosted runner outside the guarded/],
+    ['a dispatch of main', guard.replace("github.ref != 'refs/heads/main' && ", ''), /self-hosted runner outside the guarded/],
+    ['a dispatch of a tag', guard.replace("startsWith(github.ref, 'refs/heads/') && ", ''), /self-hosted runner outside the guarded/],
+    ['a dispatch of a release branch', guard.replace("!startsWith(github.ref, 'refs/heads/release/') && ", ''),
+      /self-hosted runner outside the guarded/],
+    ['another self-hosted label', guard.replace('"mesh-queue"', '"gpu"'), /self-hosted runner outside the guarded/],
+    ['a term that widens the guard', queueRunsOn("github.event_name != 'x' || "), /self-hosted runner outside the guarded/],
+    ['a matrix term joined with ||', queueRunsOn("matrix.kind == 'node' || "), /self-hosted runner outside the guarded/],
+    ['another fallback runner', guard.replace("|| 'ubuntu-24.04'", "|| 'ubuntu-22.04'"), /self-hosted runner outside the guarded/],
+  ];
+  for (const [label, runsOn, pattern] of refused) {
+    test(`refuses ${label}`, () => {
+      const problems = checkWorkflow(job(runsOn));
+      assert.ok(problems.some((problem) => pattern.test(problem)), `not reported:\n${problems.join('\n')}`);
+    });
+  }
+
+  test('the guarded expression is refused by every other profile', () => {
+    for (const profile of ['site', 'macos', 'description', 'policy', 'nightly'] as Profile[]) {
+      const problems = checkWorkflow(job(guard), profile);
+      assert.ok(problems.some((problem) => /self-hosted runner/.test(problem)), `${profile} accepted it:\n${problems.join('\n')}`);
+    }
+  });
+
+  test('a self-hosted label elsewhere in the public workflow is refused', () => {
+    const text = job(guard) + '        env:\n          LABEL: self-hosted\n';
+    assert.ok(checkWorkflow(text).includes('self-hosted label outside runs-on'));
+  });
+
+  const text = fs.readFileSync(path.join(WORKFLOWS, PUBLIC_WORKFLOW), 'utf8');
+  const jobs = jobBlocks(parseLines(text));
+
+  test('public-ci.yml routes exactly the pinned jobs, each through the guarded expression', () => {
+    const routed = jobs.filter((item) => item.block.some((line) => line.key === 'runs-on' && line.value !== 'ubuntu-24.04'));
+    assert.deepEqual(routed.map((item) => item.name).sort(), [...QUEUE_ROUTED_JOBS].sort());
+    for (const item of routed) {
+      const value = item.block.find((line) => line.key === 'runs-on')!.value;
+      assert.ok(value.includes(QUEUE_RUNNERS_GUARD), `${item.name}: ${value}`);
+    }
+    // Only the Python half of the browser matrix; the other routed jobs whole.
+    const runsOn = (name: string) => jobs.find((item) => item.name === name)!.block.find((line) => line.key === 'runs-on')!.value;
+    assert.equal(runsOn('browser_parts'), queueRunsOn("matrix.kind == 'python' && "));
+    for (const name of ['scope', 'native', 'python']) assert.equal(runsOn(name), queueRunsOn(), name);
+  });
+
+  // The extra queue runners appear in public-ci.yml alone: the checker's public profile also covers
+  // other workflow files, which must not name them.
+  test('no other workflow names the extra queue runners', () => {
+    for (const name of workflowFiles().filter((file) => file !== PUBLIC_WORKFLOW)) {
+      const other = fs.readFileSync(path.join(WORKFLOWS, name), 'utf8');
+      assert.doesNotMatch(other, /mesh-queue|MESH_QUEUE_RUNNERS|queue_runners/i, name);
+    }
+  });
+
+  // The runners are unprivileged containers: no docker daemon, no AppArmor, no systemd.
+  test('no routed job needs docker, AppArmor or systemd', () => {
+    for (const item of jobs.filter((job) => QUEUE_ROUTED_JOBS.includes(job.name))) {
+      const body = item.block.filter((line) => !/^\s*#/.test(line.raw)).map((line) => line.raw).join('\n');
+      assert.doesNotMatch(body, /\bdocker\s|apparmor|systemctl|\bservices:|\bcontainer:/, item.name);
+    }
+  });
+
+  test('the queue_runners input is a boolean that defaults to false', () => {
+    assert.match(text, /^ {2}workflow_dispatch:\n {4}inputs:\n {6}queue_runners:\n {8}description: .+\n {8}type: boolean\n {8}default: false\n/m);
   });
 });
 

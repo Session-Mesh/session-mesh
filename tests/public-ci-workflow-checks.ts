@@ -4,7 +4,8 @@
 // Invariant checks of the workflows in .github/workflows/, shared by tests/public-ci-workflow.test.ts
 // and tests/release-workflow.test.ts. No YAML parser is available without a new dependency: the checks
 // read the text line by line and refuse every construct they do not resolve (see UNPARSED).
-// The profiles include `public` (public-ci.yml: one runner, read-only token, 15-minute jobs, docker
+// The profiles include `public` (public-ci.yml: one hosted runner, plus the extra queue runners through
+// the one guarded expression of checkRunners, read-only token, 15-minute jobs, docker
 // commands through digest-pinned *_IMAGE variables, no macOS job), `macos` (public-ci-macos.yml: the
 // public rules with one exception, the informational macOS job of tests/public-ci-macos-checks.ts),
 // `description` (the public rules plus the one allowed use of the pull request body), `site` (site.yml: the public rules, except that the
@@ -93,17 +94,49 @@ function checkDockerImages(lines: Line[]): string[] {
   return problems;
 }
 
+// The extra queue runners (docs/development.md, "Extra queue runners"): self-hosted runners labelled
+// `mesh-queue` that add capacity to the merge queue. In the public profile only (and a test of
+// tests/public-ci-workflow.test.ts keeps the label out of every workflow file but public-ci.yml), a
+// `runs-on:` may name them through exactly this expression: the merge queue (`merge_group`) with the
+// repository variable MESH_QUEUE_RUNNERS set to 'true', or a manual run (`workflow_dispatch`, writers
+// only) of a branch, not a tag, other than main and release/** with that variable or the input queue_runners. A
+// manual run of main, of a release branch or of a tag never runs there, so no routed job runs in the
+// cache scope that releases and hosted jobs restore from. Every other event, and an unset variable, gives the hosted
+// runner. An optional matrix term in front (`matrix.kind == 'node' && `) routes part of a matrix only.
+// Any other form, and any other self-hosted runner, is refused.
+export const QUEUE_RUNNERS_GUARD = "((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || " +
+  "(github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && " +
+  "!startsWith(github.ref, 'refs/heads/release/') && " +
+  "(vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))";
+export const QUEUE_RUNNERS_LABELS = `fromJSON('["self-hosted","mesh-queue"]')`;
+const MATRIX_TERM = /^matrix\.[a-z_]+ == '[a-z0-9_-]+' && $/;
+
+// The guarded `runs-on:` value; `matrixTerm` is '' or `matrix.<key> == '<value>' && `.
+export function queueRunsOn(matrixTerm = ''): string {
+  return `\${{ ${matrixTerm}${QUEUE_RUNNERS_GUARD} && ${QUEUE_RUNNERS_LABELS} || '${RUNNER}' }}`;
+}
+
+export function isQueueRunsOn(value: string): boolean {
+  const head = '${{ ', tail = `${QUEUE_RUNNERS_GUARD} && ${QUEUE_RUNNERS_LABELS} || '${RUNNER}' }}`;
+  if (!value.startsWith(head) || !value.endsWith(tail)) return false;
+  const term = value.slice(head.length, value.length - tail.length);
+  return term === '' || MATRIX_TERM.test(term);
+}
+
 // `runnerOf`: the one runner a `runs-on:` line may name (the public profile gives the macOS job its own).
-function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RUNNER): string[] {
+// `queueRunners`: the guarded expression of the extra queue runners is accepted too (public profile only).
+function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RUNNER, queueRunners = false): string[] {
   const problems: string[] = [];
+  const guarded = new Set<Line>();
   lines.forEach((line, index) => {
     if (line.key !== 'runs-on') return;
     const value = line.value || blockOf(lines, index).map((item) => item.text.trim()).join(' ');
     const expected = runnerOf(line);
-    if (/self-hosted/i.test(value)) problems.push(`line ${line.number}: self-hosted runner`);
+    if (queueRunners && expected === RUNNER && isQueueRunsOn(value)) guarded.add(line);
+    else if (/self-hosted|mesh-queue/i.test(value)) problems.push(`line ${line.number}: self-hosted runner outside the guarded queue runner expression`);
     else if (value !== expected) problems.push(`line ${line.number}: runner ${value || '(empty)'} is not ${expected}`);
   });
-  if (/self-hosted/i.test(lines.map((line) => line.text).join('\n')) &&
+  if (/self-hosted|mesh-queue/i.test(lines.filter((line) => !guarded.has(line)).map((line) => line.text).join('\n')) &&
       problems.every((problem) => !problem.includes('self-hosted'))) problems.push('self-hosted label outside runs-on');
   return problems;
 }
@@ -279,7 +312,7 @@ function profileChecks(profile: Profile): {runners: Check; secrets: Check; injec
       return {...shared, secrets: checkRegisterSecrets, injection: checkRegisterEvent, actions: (items) => checkActions(items, false),
         triggers: checkRegisterTriggers, permissions: checkRegisterPermissions};
     case 'public':
-      return {...shared, injection: (items) => checkInjection(items, false, true)};
+      return {...shared, runners: (items) => checkRunners(items, () => RUNNER, true), injection: (items) => checkInjection(items, false, true)};
     case 'macos':
       // public-ci-macos.yml: the informational macOS job is the one exception (tests/public-ci-macos-checks.ts).
       return {...shared, runners: (items) => checkRunners(items, runnerFor(items, RUNNER)),
