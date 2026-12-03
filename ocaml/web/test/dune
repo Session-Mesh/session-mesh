@@ -266,6 +266,12 @@
  (libraries mesh_web_front mesh_cli alcotest eio eio_main eio.unix yojson)
  (action (run %{test} %{exe:dictation_worker_stub.exe})))
 
+(test
+ (name config_recent_folder_test)
+ (modules config_recent_folder_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front alcotest eio eio_main yojson unix))
+
 ; GET /api/config's release identity, on the layouts server.py was run on.
 
 (test
