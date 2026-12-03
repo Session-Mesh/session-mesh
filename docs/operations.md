@@ -1975,15 +1975,30 @@ Claude treats an unset `CLAUDE_CONFIG_DIR` differently from an explicit value of
 `~/.claude`: the former reads `~/.claude.json`, the latter
 `~/.claude/.claude.json`. These global files hold account metadata, user MCP
 configuration and project state; they are separate from `settings.json`.
-A bound restore, restart or switch to the default account can explicitly select
-`CLAUDE_CONFIG_DIR` even when an ordinary fresh default launch leaves it unset.
+Earlier versions could inject `CLAUDE_CONFIG_DIR` at a bound restore or restart
+although a fresh default launch left it unset. Mesh now pins the service's default
+store when creating identifiable default Claude and Codex sessions, and records
+that choice for restoration. Implicit Claude launches keep `CLAUDE_CONFIG_DIR`
+unset; explicit launches retain its value. Claude's context identity distinguishes
+these modes even when their directory is the same. Codex launches retain the
+service's `CODEX_HOME`, including a custom directory.
+
+A changed context refuses a bound restore before starting an agent. Older Claude
+revisions identify only a directory and cannot prove which global file was used;
+these restores are also refused. Verify the intended layout, then resume the
+conversation from History with the intended account. A snapshot without any
+recorded context retains its legacy launch behavior; Mesh no longer invents a
+revision for such a session from the current service environment. Defaults with
+provider overrides remain unbound. Named profiles continue to use their selected
+configuration and history roots.
 
 At browser startup, Mesh warns when both conventional files exist as distinct
 regular files, or when only the legacy file exists in the conventional layout.
-This warns before the first bound restore creates a second configuration.
+The notice helps reconcile files left by earlier launches or other Claude launchers.
 **Review migration** opens a manual proposal:
 stop affected Claude processes, privately back up both files, compare them locally,
 and retain the intended account, MCP servers and project trust decisions. To
+keep the legacy layout, leave `CLAUDE_CONFIG_DIR` unset in all launchers. To
 standardize on the redirected layout, prepare `~/.claude/.claude.json` from the
 reviewed configuration and set `CLAUDE_CONFIG_DIR` to the absolute directory path
 in the Mesh service and all other Claude launchers. Copy the legacy file only when
@@ -1996,8 +2011,15 @@ contents, and the proposal performs no copy, merge or account change. Closing it
 is not consent and does not suppress later warnings. A successful configuration
 refresh or page reload updates the warning. Other named profile roots are excluded;
 two paths resolving to the same file are not reported as distinct configurations.
-Shell exports and custom launch wrappers can override the service environment and
-are not inspected. This notice does not change existing launch or binding semantics.
+Custom wrappers and launches outside Mesh are not inspected. For identifiable
+default launches, Mesh applies the selected store after login-shell exports.
+
+The backend audit found the analogous custom-`CODEX_HOME` launch/restore mismatch;
+it is covered by the same launch binding. Pi and OpenCode default accounts cannot
+enter this context-switch path (it requires named profiles). Gemini, Copilot, Vibe
+and Agy do not use Claude/Codex default context resolution. Their existing launch
+preparation is shared by creation and restore; this does not qualify every backend
+configuration option or provider.
 
 ## Account aliases: separate Claude and Codex accounts
 
@@ -2006,7 +2028,8 @@ example several work accounts and clients beside a personal one. You can declare
 aliases, up to 64, each Claude-only, Codex-only or both. An alias has an id, a label and up to two
 folders: a Claude configuration folder (given to Claude as `CLAUDE_CONFIG_DIR`) and a Codex home
 (given to Codex as `CODEX_HOME`). A session started without an alias, and every session when no
-alias is declared, runs exactly as before.
+alias is declared, uses the service's default configuration when its context can
+be identified, as described above.
 
 Each folder holds that account's own login, settings, history and conversations: a conversation
 started under an alias is not in the default account's history, and the reverse. Mesh never opens

@@ -135,24 +135,8 @@ let account_fields accounts raw =
       if accounts_digest revision then
         [ ("default_context_revision", revision) ]
       else
-        (* A fresh default launch stores no revision: derive it from the
-           server environment, as the switch route re-checks it against the
-           agent process. *)
-        let environ =
-          Array.to_list (Unix.environment ())
-          |> List.filter_map (fun entry ->
-                 Option.map
-                   (fun i ->
-                     ( String.sub entry 0 i,
-                       String.sub entry (i + 1) (String.length entry - i - 1) ))
-                   (String.index_opt entry '='))
-        in
-        (match meta_get raw "known_agent" with
-         | `String kind -> (
-             match Account_context.default_context kind environ with
-             | Ok c -> [ ("default_context_revision", `String c.context_revision) ]
-             | Error _ -> [])
-         | _ -> [])
+        (* Do not invent a launch identity from the current service environment. *)
+        []
   | Some account ->
       let known = meta_get raw "known_agent" in
       let backend = if truthy known then known else meta_get raw "agent" in

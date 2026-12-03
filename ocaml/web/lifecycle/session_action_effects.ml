@@ -300,27 +300,14 @@ let profile_switch_context t ~account ~kind ~(revision : json) ?observed ?(sourc
             match selected with
             | None -> Launch_effects.default_switch_context ~environ ~agent:kind ~expected_revision:revision
             | Some ((c : Account_context.context), b) ->
-                if revision <> None && revision <> Some c.context_revision then Error changed
-                else
-                  (* the default context of the observed process's own environment, bound to it *)
-                  let variable = if kind = "codex" then "CODEX_HOME" else "CLAUDE_CONFIG_DIR" in
-                  let role, child = if kind = "codex" then ("state", "sessions") else ("history", "projects") in
-                  let unset =
-                    List.fold_left (fun acc k -> if List.mem k acc then acc else acc @ [ k ]) []
-                      (G5_env.provider_overrides @ G5_env.account_overrides variable)
-                  in
-                  Ok
-                    (`Assoc
-                      ([
-                         ("backend", `String kind);
-                         ("id", `String account);
-                         ("label", `String "Default account");
-                         ("env", `Assoc [ (variable, `String c.root) ]);
-                         ("roots", `Assoc [ ("config", `String c.root); (role, `String (Lh_common.os_path_join c.root child)) ]);
-                         ("unset", `List (List.map (fun s -> `String s) unset));
-                         ("context_revision", `String c.context_revision);
-                       ]
-                      @ binding_fields b))))
+                (* Reuse the launch constructor with the observed store and layout,
+                   never with the current service environment. *)
+                let selected = match c.claude_home with
+                  | Some home -> [ ("HOME", home) ]
+                  | None -> [ ((if kind = "codex" then "CODEX_HOME" else "CLAUDE_CONFIG_DIR"), c.root) ]
+                in
+                let* context = Launch_effects.default_switch_context ~environ:selected ~agent:kind ~expected_revision:revision in
+                Ok (merge context (binding_fields b))))
 
 (* the layout of _conversation_layout: the folder variable and the home folder *)
 let found_conversation t ~kind ~sid ~account =

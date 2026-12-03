@@ -137,8 +137,9 @@ function setup() {
   fs.writeFileSync(LOG, '');
 }
 
-const revision = (kind: string, root: string) =>
-  crypto.createHash('sha256').update(`mesh-default-v1\0${kind}\0${root}`).digest('hex');
+const revision = (kind: string, root: string, mode = 'implicit') =>
+  crypto.createHash('sha256').update(kind === 'claude'
+    ? `mesh-default-v2\0claude\0${root}\0${mode}` : `mesh-default-v1\0${kind}\0${root}`).digest('hex');
 
 function cases(): Case[] {
   const out: Case[] = [];
@@ -214,6 +215,10 @@ function cases(): Case[] {
     out.push({name: `restore: ${name}`, op: 'restore', agent, revision: rev, env: [...(base ?? env()), ...extra]});
   restore('codex, same revision', 'codex', revision('codex', codexRoot));
   restore('claude, same revision', 'claude', revision('claude', path.join(HOME, '.claude')));
+  restore('claude, layout changed in the same folder', 'claude', revision('claude', path.join(HOME, '.claude')),
+    [['CLAUDE_CONFIG_DIR', path.join(HOME, '.claude')]]);
+  restore('claude, explicit revision', 'claude', revision('claude', path.join(HOME, '.claude'), 'explicit'),
+    [['CLAUDE_CONFIG_DIR', path.join(HOME, '.claude')]]);
   restore('claude given the codex revision', 'claude', revision('codex', codexRoot));
   restore('codex, other valid revision', 'codex', revision('codex', '/elsewhere'));
   restore('invalid revision', 'codex', 'abc');
@@ -239,6 +244,8 @@ function cases(): Case[] {
     out.push({name: `switch: ${name}`, op: 'switch', agent, expected, env: [...(base ?? env()), ...extra]});
   sw('codex', 'codex', null);
   sw('claude', 'claude', null);
+  sw('claude, explicit conventional folder', 'claude', null, [['CLAUDE_CONFIG_DIR', path.join(HOME, '.claude')]]);
+  sw('claude, empty selector', 'claude', null, [['CLAUDE_CONFIG_DIR', '']]);
   sw('codex, expected revision', 'codex', revision('codex', codexRoot));
   sw('claude, other revision', 'claude', revision('codex', codexRoot));
   sw('codex, invalid expected revision', 'codex', 'x');
@@ -251,6 +258,8 @@ function cases(): Case[] {
   sw('pi', 'pi', revision('codex', codexRoot));
   sw('gemini', 'gemini', null);
   sw('copilot with an expected revision', 'copilot', 'x');
+  sw('vibe', 'vibe', null);
+  sw('agy', 'agy', null);
 
   // _profile_environ
   const context = (envPairs: Record<string, string>, unset: string[]) => ({env: envPairs, unset});
@@ -450,6 +459,22 @@ test('launch effects: server.py and the OCaml port agree on every case', async (
   assert.equal(by('home: cwd through a link').ok, true);
   assert.equal(by('home: subfolder').ok, false);
   assert.deepEqual(by('restore: codex, same revision'), {ok: null});
+  assert.deepEqual(by('restore: claude, same revision'), {ok: null});
+  assert.deepEqual(by('restore: claude, explicit revision'), {ok: null});
+  assert.equal(by('restore: claude, layout changed in the same folder').status, 409);
+  const implicit = by('switch: claude').ok as any;
+  const explicit = by('switch: claude, explicit conventional folder').ok as any;
+  assert.deepEqual(implicit.env, {HOME});
+  assert.ok(implicit.unset.includes('CLAUDE_CONFIG_DIR'));
+  assert.deepEqual(explicit.env, {CLAUDE_CONFIG_DIR: path.join(HOME, '.claude')});
+  assert.ok(!explicit.unset.includes('CLAUDE_CONFIG_DIR'));
+  assert.equal(implicit.roots.config, explicit.roots.config);
+  assert.notEqual(implicit.context_revision, explicit.context_revision);
+  assert.deepEqual(by('switch: claude, empty selector').ok, implicit);
+  for (const name of ['switch: opencode', 'switch: pi', 'switch: gemini', 'switch: copilot with an expected revision',
+    'switch: vibe', 'switch: agy']) {
+    assert.equal(by(name).status, 409, `${name}: cannot acquire a Claude/Codex default context`);
+  }
   assert.equal(by('restore: no agent').status, 409);
   assert.equal(by('switch: pi').status, 409);
   assert.equal(by('pi: not pi').status, 400);

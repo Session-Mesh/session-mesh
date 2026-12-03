@@ -184,14 +184,14 @@ def test_darwin_default_switch_with_explicit_server_root(monkeypatch, agent, var
 
     async def observe(_source, _observed, kind, expected_root, *, default_home):
         assert kind == agent and expected_root == root
-        assert default_home == (home if matches_home else None)
+        assert default_home == (home if matches_home and agent == "codex" else None)
         if default_home is None:
             raise accountswitch.UnboundDefault("Agent account folder differs from the recorded profile")
         return {"process_pid": 42, "process_start": "1234"}
 
     monkeypatch.setattr(server, "_darwin_switch_observation", observe)
     observed = {"type": agent, "pid": 42, "foreground": True}
-    if matches_home:
+    if matches_home and agent == "codex":
         context = asyncio.run(server._switch_profile_context("default", agent, observed_agent=observed))
         assert context["roots"]["config"] == root
     else:
@@ -1260,13 +1260,12 @@ async def test_bound_opencode_stop_refuses_busy_pending_or_unproven_idle(monkeyp
     assert "nothing was stopped" in refused.value.text
 
 
-def test_listed_default_session_derives_its_revision(monkeypatch):
+def test_listed_default_session_requires_a_recorded_revision(monkeypatch):
     monkeypatch.setenv("HOME", "/tmp/account-one")
     for name in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", *accountswitch._OVERRIDES["codex"], *accountswitch._OVERRIDES["claude"]):
         monkeypatch.delenv(name, raising=False)
     for kind in ("claude", "codex"):
-        expected = accountswitch.default_context(kind, os.environ)["context_revision"]
-        assert server._account_fields({"meta": {"known_agent": kind}}) == {"default_context_revision": expected}
+        assert server._account_fields({"meta": {"known_agent": kind}}) == {}
     stored = "b" * 64
     assert server._account_fields({"meta": {"known_agent": "claude", "account_context_revision": stored}}) == {
         "default_context_revision": stored}
@@ -1277,7 +1276,7 @@ def test_listed_default_session_derives_its_revision(monkeypatch):
         assert server._account_fields({"meta": {"known_agent": kind}}) == {}
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     assert server._account_fields({"meta": {"known_agent": "claude"}}) == {}
-    assert "default_context_revision" in server._account_fields({"meta": {"known_agent": "codex"}})
+    assert server._account_fields({"meta": {"known_agent": "codex"}}) == {}
 
 
 def test_listed_revision_of_another_config_dir_refuses_the_switch(monkeypatch):
@@ -1285,7 +1284,8 @@ def test_listed_revision_of_another_config_dir_refuses_the_switch(monkeypatch):
     monkeypatch.setenv("HOME", "/tmp/account-one")
     for name in ("CODEX_HOME", *accountswitch._OVERRIDES["codex"]):
         monkeypatch.delenv(name, raising=False)
-    listed = server._account_fields({"meta": {"known_agent": "codex"}})["default_context_revision"]
+    revision = accountswitch.default_context("codex", os.environ)["context_revision"]
+    listed = server._account_fields({"meta": {"known_agent": "codex", "account_context_revision": revision}})["default_context_revision"]
     observed = {"type": "codex", "pid": 42, "foreground": True}
     # the agent process was started under another configuration folder than the server's
     selected = {**accountswitch.default_context("codex", {"HOME": "/tmp/account-two"}),

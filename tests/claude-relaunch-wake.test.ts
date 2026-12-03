@@ -34,6 +34,8 @@ const FAKE = [
   "if (args[0] === '--version') { process.stdout.write('2.1.325 (Claude Code)\\n'); process.exit(0); }",
   "const resumed = args.indexOf('--resume'), sid = resumed >= 0 ? args[resumed + 1] : crypto.randomUUID();",
   "const claude = path.join(process.env.HOME, '.claude');",
+  "const globalConfig = process.env.CLAUDE_CONFIG_DIR ? path.join(process.env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(process.env.HOME, '.claude.json');",
+  "fs.appendFileSync('./config-paths.log', globalConfig + '\\n');",
   "fs.mkdirSync(path.join(claude, 'sessions'), {recursive: true}); fs.mkdirSync(path.join(claude, 'projects', 'p'), {recursive: true});",
   "fs.appendFileSync(path.join(claude, 'projects', 'p', sid + '.jsonl'), JSON.stringify({type: 'user', sessionId: sid}) + '\\n');",
   "fs.writeFileSync(path.join(claude, 'sessions', process.pid + '.json'), JSON.stringify({sessionId: sid, status: 'idle'}));",
@@ -152,6 +154,9 @@ async function restartBinds(agent: Agent): Promise<void> {
   assert.equal(second.split(' ')[2], socket, 'at the same path: the nonce is kept');
   assert.equal(fs.readFileSync(path.join(agent.dir, 'token'), 'utf8').trim(), agent.token, 'the same shell');
   assert.equal(await sessionId(agent), sid, 'the same conversation');
+  assert.deepEqual(fs.readFileSync(path.join(agent.dir, 'config-paths.log'), 'utf8').trim().split('\n'),
+    [path.join(mesh!.home, '.claude.json'), path.join(mesh!.home, '.claude.json')],
+    'creation and in-place restart keep the implicit global configuration without a native profile registry');
 }
 
 describe('a Claude restarted in its terminal listens on its wake socket again',

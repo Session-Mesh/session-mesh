@@ -35,6 +35,7 @@ module type ENV = sig
     account:string option -> known_agent:string option -> revision:string option -> context option G7b_error.r
 
   val switch_profile_context : id:string -> known_agent:string option -> revision:string -> context G7b_error.r
+  val default_launch_context : string option -> context option
   val account_environment : string option -> string option -> json G7b_error.r
   val codex_hook_trust : string -> string G7b_error.r
   val pi_runtime : context option -> json G7b_error.r
@@ -231,6 +232,11 @@ module Make (E : ENV) = struct
       | Some revision ->
           Result.map Option.some
             (E.switch_profile_context ~id:G7b_launch.default_account ~known_agent:known ~revision)
+      | None when context = None && (s.account = None || s.account = Some "")
+                  && not (Option.fold ~none:false ~some:G7b_py.truthy s.account_env)
+                  && not (Option.fold ~none:false ~some:(fun (_, _, origin) -> origin = "launch:restore") s.conversation)
+                  && Option.fold ~none:false ~some:(( <> ) "") command ->
+          Ok (E.default_launch_context known)
       | None -> Ok context
     in
     let has_command = match command with Some c -> c <> "" | None -> false in

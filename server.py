@@ -1333,7 +1333,8 @@ async def _darwin_switch_observation(source, observed, agent, expected_root, *, 
         return reply["matches"]
 
     try:
-        confirmed = await matches(variable, expected_root, overrides)
+        confirmed = (False if agent == "claude" and default_home is not None
+                     else await matches(variable, expected_root, overrides))
         if not confirmed and default_home is not None:
             confirmed = await matches("HOME", default_home, {*overrides, variable})
     except AccountsUnavailable as exc:
@@ -1426,6 +1427,8 @@ async def _switch_profile_context(account, agent, expected_revision=None, observ
                 if (os.path.isabs(home) and "\x00" not in home
                         and accountswitch.default_context(agent, {"HOME": home})["root"] == selected["root"]):
                     fallback_home = home
+                if agent == "claude":
+                    fallback_home = selected.get("claude_home")
                 binding = await _darwin_switch_observation(source, observed_agent, agent, selected["root"],
                                                           default_home=fallback_home)
                 selected.update(binding)
@@ -1448,12 +1451,26 @@ async def _switch_profile_context(account, agent, expected_revision=None, observ
     root = selected["root"]
     variable = "CODEX_HOME" if agent == "codex" else "CLAUDE_CONFIG_DIR"
     role, child = ("state", "sessions") if agent == "codex" else ("history", "projects")
+    implicit_home = selected.get("claude_home")
     return {"backend": agent, "id": account, "label": DEFAULT_ACCOUNT["label"],
-            "env": {variable: root}, "roots": {"config": root, role: os.path.join(root, child)},
-            "unset": list(dict.fromkeys((*_PROFILE_PROVIDER_OVERRIDES, *ACCOUNT_OVERRIDES.get(variable, ())))),
+            "env": {"HOME": implicit_home} if implicit_home is not None else {variable: root},
+            "roots": {"config": root, role: os.path.join(root, child)},
+            "unset": list(dict.fromkeys((*_PROFILE_PROVIDER_OVERRIDES, *ACCOUNT_OVERRIDES.get(variable, ()),
+                                         *((variable,) if implicit_home is not None else ())))),
             "context_revision": revision,
             **({"process_pid": selected["process_pid"], "process_start": selected["process_start"]}
                if observed_agent is not None else {})}
+
+
+async def _default_launch_context(agent):
+    """Pin the default store at creation too, without stripping shell provider credentials."""
+    if agent not in ("claude", "codex"):
+        return None
+    try:
+        context = await _switch_profile_context("default", agent)
+    except web.HTTPConflict:
+        return None  # an ambiguous/provider-selected default stays unbound
+    return {**context, "unset": [key for key in context["unset"] if key == "CLAUDE_CONFIG_DIR"]}
 
 
 async def _validate_native_switch(source, kind, source_context, target_context):
@@ -1902,6 +1919,9 @@ async def new_session(base, cwd, command=None, agent=None, known_agent=None, kee
         context = await _profile_launch_context(account, known_agent, account_revision) if account else None
     if default_context_revision is not None:
         context = await _switch_profile_context(DEFAULT_ACCOUNT["id"], known_agent, default_context_revision)
+    elif (context is None and not account and not account_env and command
+          and not (conversation and conversation[2] == "launch:restore")):
+        context = await _default_launch_context(known_agent)
     if context is not None:
         if pi_runtime is not None or opencode is not None:
             raise web.HTTPConflict(text="A prepared launch without the selected account context is refused")
@@ -2053,11 +2073,11 @@ async def _restart_profile_context(source, account, known_agent, switch):
     native = _native_profile_mode()
     if account is not None and known_agent == "pi" and not native:
         raise web.HTTPConflict(text=PI_PROFILE_UNAVAILABLE)
-    if revision and not native:
+    if revision and not native and account:
         raise web.HTTPConflict(text="Account profile context changed; restart refused")
     if switch and native:
         raise web.HTTPConflict(text="Native profile switching is not qualified")
-    if native and not account and revision:
+    if not account and revision:
         described = await asyncio.to_thread(_describe_with_hooks, [source], False)
         entry = next((item for item in described["mesh"] if item.get("id") == source.get("name")
                       and item.get("created") == source.get("created")), None)
@@ -2969,13 +2989,9 @@ def _account_fields(session):
     if not account and _accounts_digest(meta.get("account_context_revision")):
         return {"default_context_revision": meta["account_context_revision"]}
     if not account:
-        # A fresh default launch stores no revision: derive it from the server environment. The switch route
-        # compares it with the agent process's own default context, so a stale value refuses the switch.
-        try:
-            return {"default_context_revision":
-                    accountswitch.default_context(meta.get("known_agent"), os.environ)["context_revision"]}
-        except (accountswitch.UnboundDefault, UnicodeError, TypeError):
-            return {}
+        # Older sessions may have selected a different store in their login shell.
+        # Only a context actually pinned at launch can identify their snapshot.
+        return {}
     return ({"account": account, "account_label": account_label(account, meta.get("known_agent") or meta.get("agent")),
             **({"account_context_revision": meta["account_context_revision"]}
                if _accounts_digest(meta.get("account_context_revision")) else {})} if account else {})
@@ -6999,6 +7015,8 @@ async def _switch_session(item, raw, conversation, argv, observed_agent=None):
         if native:
             default_context = next((c for c in (source_context, target_context) if c["id"] == "default"), None)
             if default_context:
+                for key in default_context.get("unset", ()):
+                    environ.pop(key, None)
                 environ.update(default_context["env"])
         _legacy_check_active()
         result = await _accounts_program("carry", str(ACCOUNTS_FILE), kind, conversation, item["from_account"],

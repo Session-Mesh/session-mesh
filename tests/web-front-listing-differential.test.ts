@@ -434,10 +434,10 @@ async function scenario(isolated: boolean): Promise<void> {
     assert.equal(claudeRow.label, 'Main work');
     assert.equal(first!.mesh.find((r: {name: string}) => r.name === 'codex1').agent.type, 'codex');
     assert.equal(first!.mesh.find((r: {name: string}) => r.name === 'acct1').account, 'work');
-    // a default-account session lists the revision derived from the server environment; an alias keeps its own,
-    // and a session of no known account agent lists none
+    // An unbound default session must not acquire an identity from the server
+    // environment; an alias keeps its recorded identity.
     const row = (name: string) => first!.mesh.find((r: {name: string}) => r.name === name);
-    assert.equal(row('codex1').default_context_revision, defaultRevision(sides[1]!, 'codex'));
+    assert.equal(row('codex1').default_context_revision, undefined);
     assert.equal(row('acct1').default_context_revision, undefined);
     assert.equal(row('acct1').account_context_revision, DIGEST);
     assert.equal(row('shell1').default_context_revision, undefined);

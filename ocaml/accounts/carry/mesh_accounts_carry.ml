@@ -410,7 +410,11 @@ let carry_accounts ?(io = default_io) ?(limits = default_limits) ?expected_conte
        | Some (source_revision, target_revision) ->
            let default_revision folder =
              let backend = match kind with Claude -> "claude" | Codex -> "codex" in
-             Digestif.SHA256.(to_hex (digest_string ("mesh-default-v1\000" ^ backend ^ "\000" ^ folder)))
+             let env = List.filter_map (fun key -> Option.map (fun value -> (key, value)) (getenv key))
+                 [ "HOME"; "CLAUDE_CONFIG_DIR"; "CODEX_HOME" ] in
+             match Account_context.default_context backend env with
+             | Ok c when c.root = folder -> c.context_revision
+             | _ -> ""
            in
            if (from_account <> R.default_id || default_revision source = source_revision)
               && (to_account <> R.default_id || default_revision target = target_revision)

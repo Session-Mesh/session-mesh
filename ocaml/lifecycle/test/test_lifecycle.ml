@@ -610,7 +610,9 @@ let test_management () =
 (* ----------------------------------------------------------- accountswitch *)
 
 let error_or f = function Ok v -> `Assoc [ ("ok", f v) ] | Error e -> `Assoc [ ("error", `String (A.unbound_message e)) ]
-let context_json (c : A.context) = [ ("root", `String c.root); ("context_revision", `String c.context_revision) ]
+let context_json (c : A.context) =
+  [ ("root", `String c.root); ("context_revision", `String c.context_revision) ]
+  @ Option.fold ~none:[] ~some:(fun home -> [ ("claude_home", `String home) ]) c.claude_home
 let binding_json (b : A.binding) = [ ("process_pid", `Int b.pid); ("process_start", `String b.process_start) ]
 
 let replace ~sub ~by s =
@@ -704,7 +706,7 @@ let test_accountswitch () =
                   (fun ((c : A.context), b) ->
                     let c =
                       if String.starts_with ~prefix:"/scratch" c.root then
-                        [ ("root", `String c.root); ("context_revision", `String "<digest of a scratch path>") ]
+                        List.map (fun (k, v) -> (k, if k = "context_revision" then `String "<digest of a scratch path>" else v)) (context_json c)
                       else context_json c
                     in
                     `Assoc (c @ binding_json b))

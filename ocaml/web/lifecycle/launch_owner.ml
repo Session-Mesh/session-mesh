@@ -180,6 +180,19 @@ end) : G7b_session.ENV with type context = json = struct
     Launch_effects.default_switch_context ~environ:d.process_env ~agent:(Option.value known_agent ~default:"")
       ~expected_revision:(Some revision)
 
+  let default_launch_context = function
+    | Some (("claude" | "codex") as agent) -> (
+        match Launch_effects.default_switch_context ~environ:d.process_env ~agent ~expected_revision:None with
+        | Error _ -> None
+        | Ok (`Assoc fields) ->
+            let unset = match List.assoc_opt "unset" fields with
+              | Some (`List keys) -> `List (List.filter (( = ) (`String "CLAUDE_CONFIG_DIR")) keys)
+              | _ -> `List []
+            in
+            Some (`Assoc (List.map (fun (k, v) -> (k, if k = "unset" then unset else v)) fields))
+        | Ok _ -> None)
+    | _ -> None
+
   let account_environment account agent = Launch_accounts.account_environment d.accounts ~account ~agent
 
   let codex_hook_trust command =

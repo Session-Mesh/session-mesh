@@ -771,6 +771,8 @@ module Make (E : ENV) = struct
             | Some (_, sc, tc) -> (
                 match List.find_opt (fun c -> G7b_py.eq (G7b_py.item (E.context_json c) "id") (`String "default")) [ sc; tc ] with
                 | Some c -> (
+                    let unset = match G7b_py.get_or_null (E.context_json c) "unset" with `List keys -> keys | _ -> [] in
+                    let environ = List.filter (fun (key, _) -> not (List.mem (`String key) unset)) environ in
                     match G7b_py.item (E.context_json c) "env" with
                     | `Assoc l ->
                         List.fold_left
