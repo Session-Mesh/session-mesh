@@ -10,7 +10,7 @@
   "tailnetIpv6Groups": ["fd7a", "115c", "a1e0"],
   "tailnetExampleLabels": ["example", "tailnet", "your-tailnet", "tailnet-name", "tailxxxx"],
   "vendor": {
-    "prefixes": ["static/vendor/"],
+    "prefixes": ["static/vendor/", "scripts/bundle/notices/"],
     "exemptRules": ["email", "tailnet-host"]
   },
   "identity": {

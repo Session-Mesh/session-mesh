@@ -57,9 +57,11 @@ describe('content rules: allowed forms pass', () => {
   for (const [label, text] of Object.entries(ALLOWED)) test(`${label} passes`, () => assert.deepEqual(rulesIn(text), []));
   test('IPv4 outside the tailnet range passes', () => assert.deepEqual(rulesIn('100.' + '63.1.1 and 100.' + '128.1.1'), []));
   test('a path segment named home is not a home directory', () => assert.deepEqual(rulesIn('root/' + 'home/cwd'), []));
-  test('static/vendor/ is exempt from email and host rules only', () => {
+  test('static/vendor/ and scripts/bundle/notices/ are exempt from email and host rules only', () => {
     const text = `${FAKE.email} ${FAKE.tailnetHost} ${FAKE.home}`;
     assert.deepEqual(rulesIn(text, 'static/vendor/lib.js'), ['home-path']);
+    assert.deepEqual(rulesIn(text, 'scripts/bundle/notices/gmp/README'), ['home-path']);
+    assert.deepEqual(rulesIn(text, 'scripts/bundle/gmp.sha256').sort(), ['email', 'home-path', 'tailnet-host'].sort());
   });
 });
 
