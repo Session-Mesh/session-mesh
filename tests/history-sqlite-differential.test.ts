@@ -94,6 +94,8 @@ function build(home: string, now: number): void {
     ['INSERT INTO threads VALUES (?,?)', [7, 'Integer id']],
     ['INSERT INTO threads VALUES (?,?)', ['t0', 0]],
     ['INSERT INTO threads VALUES (?,?)', ['t1', 1.5]],
+    ['INSERT INTO threads VALUES (?,?)', ['integer-title', 42n]],
+    ['INSERT INTO threads VALUES (?,?)', ['empty-title', '']],
     ['INSERT INTO threads VALUES (?,?)', ['tn', null]],
   ]);
   sqlite(path.join(codex, 'state_6.sqlite'), 'CREATE TABLE other (x);');
@@ -110,12 +112,14 @@ const normalize = (value: unknown, home: string): unknown => JSON.parse(JSON.str
 describe('history SQLite reads: OCaml against Python', () => {
   test('the OpenCode conversations and codex titles list and detail the same', () => {
     const now = Date.now();
-    build(roots.py, now);
-    build(roots.ml, now);
+    for (const home of Object.values(roots)) {
+      build(home, now);
+      fs.writeFileSync(path.join(home, '.codex', 'state_0.sqlite'), 'not a database');
+    }
     const py = python(roots.py, 'history.refresh()\nitems, gone, full = history.listing()\nprint(json.dumps({"items": items, "details": [history.detail(i["agent"], i["id"]) for i in items]}))');
     const ml = probe(roots.ml, ['scan']);
     assert.ok(py.items.filter((i: any) => i.agent === 'opencode').length >= 3, JSON.stringify(py.items.map((i: any) => i.id)));
-    assert.ok(py.items.some((i: any) => i.title === 'A codex title from its thread' || /codex/.test(i.title)));
+    assert.equal(py.items.find((i: any) => i.id === CODEX_SID)?.title, 'A codex title from its thread');
     assert.deepEqual(normalize(ml, roots.ml), normalize(py, roots.py));
   });
 
@@ -177,7 +181,11 @@ for db in json.loads(sys.stdin.read()):
         out.append(None)
 print(json.dumps(out))`, JSON.stringify(dbs));
     const ml = probe(roots.py, ['titles'], dbs);
+    const titles = new Map<string, string>(py[0]);
+    assert.equal(titles.get('integer-title'), '42');
+    assert.equal(titles.has('empty-title'), false);
     assert.equal(py[1], null);
+    assert.equal(py[2], null);
     assert.deepEqual(ml, py);
   });
 
