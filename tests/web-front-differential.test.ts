@@ -117,8 +117,8 @@ test('server.py behind mesh-web answers as server.py on its port', {timeout: 300
         s.on('error', reject);
       });
       assert.equal(parseResponse(remote).status, 403);
-      // a request the front admits (GET /login is public): server.py must not see the fields either,
-      // or it would mark the cookie Secure for an https origin it was never shown
+      // a request the front admits (GET /login is public, answered by mesh-web itself): the fields from
+      // another address must not count either, or the cookie would be Secure for an https origin never shown
       const login = `GET /login?token=${token} HTTP/1.1\r\n${HOST}X-Forwarded-Host: mesh.test\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n\r\n`;
       const cookieOf = (data: Buffer): string => parseResponse(data).headers.find(([n]) => n === 'set-cookie')?.[1] ?? '';
       assert.match(cookieOf((await exchange(behind.port, login, {quiet: 800})).data), /; Secure/i, 'from loopback the fields count');

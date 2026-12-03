@@ -1175,7 +1175,8 @@ with 1008 `logout` and forgets the configuration owner's elevations.
 `mesh-web`'s default composition (`Front_composition.mesh_web`) binds the four routes (`native_signin`). Behind it,
 the credentials have one writer each: `server.py` creates the master token at its first start (`mesh-web` starts after
 it and reads it), and `mesh-web` is the only process that raises the cookie generation while the pair runs
-(`mesh-logout-all` raises it itself only when no mesh answers). `server.py` binds none of the four routes; it reads the
+(`mesh-logout-all` raises it itself only when no mesh answers); either process may still create the file at 0 when
+it is absent or replace a damaged one with a clock-based value, which refuses every cookie. `server.py` binds none of the four routes; it reads the
 token and the generation file, again whenever the file changes, to check each forwarded dictation request, so a
 logout-all on `mesh-web` revokes a cookie on both sides at once. One deviation from `server.py`'s `api_logout_all`: the
 dictation worker's principal is not confirmed at the logout-all but at the next dictation request, which confirms it

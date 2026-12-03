@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The terminal sockets mesh-web serves itself end as server.py's did: with 1008 "logout" once a
-// logout-all (forwarded to server.py) succeeds, and with 1012 "restart" when the front stops.
+// logout-all succeeds, and with 1012 "restart" when the front stops. Twice: on mesh-web, which answers
+// the logout-all itself (Signin_routes), and on a front without the production composition
+// (MESH_FRONT_FORWARD_WEB), which forwards it to server.py and closes its sockets on a 2xx.
 // The scenarios of ws_term itself are in ws-terminal-differential.
 import assert from 'node:assert/strict';
 import {type ChildProcess} from 'node:child_process';
@@ -12,7 +14,7 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, scratchHome, stopServer} from './mesh-server-lib.ts';
-import {MESH_WEB, type HostOptions, exchange, fakePtyHost, parseResponse, sleep, startBackendPython, startFront, type Front} from './web-front-lib.ts';
+import {MESH_FORWARD_WEB, MESH_WEB, type HostOptions, exchange, fakePtyHost, parseResponse, sleep, startBackendPython, startFront, type Front} from './web-front-lib.ts';
 
 type Socket = {socket: net.Socket; closed: Promise<{code: number; reason: string} | null>; frames: () => number};
 
@@ -48,15 +50,17 @@ async function openTerminal(port: number, token: string, credential = `Authoriza
   return {socket, closed, frames: () => frames};
 }
 
-test('the front closes its terminal sockets on logout-all and on stop', {timeout: 120_000}, async () => {
+for (const [label, program, frontOwnsState] of [['mesh-web, native logout-all', MESH_WEB, true],
+  ['a forwarding front, logout-all on server.py', MESH_FORWARD_WEB, false]] as const)
+test(`the front closes its terminal sockets on logout-all and on stop: ${label}`, {timeout: 120_000}, async () => {
   const where = await scratchHome('front-terminal-');
   const hostOptions: HostOptions = {};
   const host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => [], hostOptions);
   let backend: ChildProcess | undefined;
   let front: Front | undefined;
   try {
-    backend = await startBackendPython(where);
-    front = await startFront(where.env, where.port);
+    backend = await startBackendPython(where, {frontOwnsState});
+    front = await startFront(where.env, where.port, '127.0.0.1', [], undefined, program);
     const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
 
     const first = await openTerminal(where.port, token);
@@ -65,8 +69,8 @@ test('the front closes its terminal sockets on logout-all and on stop', {timeout
     assert.equal(parseResponse(logout.data).status, 200);
     assert.deepEqual(await Promise.race([first.closed, sleep(5000).then(() => 'still open')]), {code: 1008, reason: 'logout'});
 
-    // a logout-all whose answer the front never saw (its client left): server.py raised the
-    // generation, and the front notices it on disk
+    // a generation raised by another process (a logout-all whose answer the front never saw, or
+    // mesh-logout-all with no mesh answering): the front notices it on disk
     const third = await openTerminal(where.port, token);
     const generationFile = path.join(where.confDir, 'cookie-generation');
     const before = Number(fs.readFileSync(generationFile, 'utf8').trim());
@@ -89,7 +93,7 @@ test('the front closes its terminal sockets on logout-all and on stop', {timeout
     hostOptions.beforeAttach = undefined;
     hostOptions.down = undefined;
 
-    // a logout-all that server.py refuses (foreign origin) closes nothing
+    // a refused logout-all (foreign origin) closes nothing
     const second = await openTerminal(where.port, token);
     const refused = await exchange(where.port, `POST /api/logout-all HTTP/1.1\r\nHost: 127.0.0.1:${where.port}\r\n`
       + `Origin: http://evil.test\r\nAuthorization: Bearer ${token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`, {quiet: 3000});

@@ -204,6 +204,7 @@ test('the production composition owns the store, its routes and the approved req
       assert.equal((await send('GET', '/login', 'bearer')).status, 200, 'the sign-in page');
       const out = await send('POST', '/api/logout', 'cookie-origin');
       assert.deepEqual([out.status, out.body], [200, '{"ok": true}'], 'the logout of this device');
+      assert.match(field(out, 'set-cookie') ?? '', /^mesh_auth=""; .*Max-Age=0/, 'the cookie cleared');
     }
     const accounts = await send('GET', '/api/session-actions/@self/accounts', 'cx1');
     assert.equal(accounts.status, 200, accounts.body);
