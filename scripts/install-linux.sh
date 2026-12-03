@@ -18,6 +18,8 @@ user_session_refusal() { refuse "$NO_USER_SESSION ($1 failed)"; }
 ((EUID != 0)) || refuse "$NO_USER_SESSION"
 # shellcheck source=scripts/install-linux-units.sh
 source "$HERE/scripts/install-linux-units.sh"
+# shellcheck source=scripts/install-linux-pair.sh
+source "$HERE/scripts/install-linux-pair.sh"
 
 # The port of an already installed web unit, or nothing. Rerunning the installer without MESH_PORT
 # keeps it instead of falling back to 7690. Read as systemd reads it: the unit, then its drop-ins
@@ -77,6 +79,8 @@ elif [[ -n $INSTALLED_PORT && $INSTALLED_PORT != "$PORT" ]] && ((UNINSTALL == 0)
   warn "the port changes from $INSTALLED_PORT to $PORT (MESH_PORT)"
 fi
 [[ ! $HERE =~ [[:cntrl:]] ]] || refuse "checkout path contains a control character"
+if [[ -n $MESH_RELEASE_TAG ]]; then INSTALL_COMMAND_HINT=$CURRENT/install.sh; else INSTALL_COMMAND_HINT=$HERE/install.sh; fi
+[[ $PAIR_ACTION != status ]] || pair_status
 
 # systemd rejects an executable path with a quote, a backslash or a glob character.
 # shellcheck disable=SC1003 # the backslash pattern is meant literally
@@ -90,6 +94,13 @@ if ((UNINSTALL)); then
   step "Stopping session-mesh"
   systemctl --user disable --now "$UNIT" 2>/dev/null || true
   rm -f "$UNIT_DIR/$UNIT"
+  if pair_present; then
+    # mesh-web first: on SIGTERM it cancels the running session actions within 10 s.
+    systemctl --user stop "$FRONT_UNIT" 2>/dev/null || true
+    systemctl --user stop "$BACKEND_UNIT" 2>/dev/null || true
+    systemctl --user disable "$FRONT_UNIT" "$BACKEND_UNIT" 2>/dev/null || true
+  fi
+  rm -f "$UNIT_DIR/$FRONT_UNIT" "$UNIT_DIR/$BACKEND_UNIT"
   echo "The PTY host (and so the mesh sessions) keeps running. To stop everything: systemctl --user disable --now $PTY_UNIT"
   [[ ! -d $RELEASES ]] || echo "The installed releases stay in $RELEASES. A PTY unit that runs $CURRENT/bin/mesh-ptyhost needs them to start again: remove them only after stopping it (systemctl --user disable --now $PTY_UNIT, which ends every mesh session)."
   systemctl --user daemon-reload 2>/dev/null || user_session_refusal "systemctl --user daemon-reload"
@@ -204,8 +215,11 @@ decide_pty() {
     refuse "PTY configuration is masked, incomplete or ambiguous"
   fi
 }
+# Before observe_both_units: observe_unit overwrites the observation decide_pty reads.
+check_pair_units
 observe_both_units
 check_overriding_dropins
+check_pair_dropins
 check_bundle_install
 decide_pty
 [[ -z $MESH_RELEASE_TAG ]] || release_web_decision
@@ -272,6 +286,7 @@ ACCOUNT=${USER:-$(id -un)} || refuse "cannot determine the user name"
 [[ -n $ACCOUNT && ! $ACCOUNT =~ [[:cntrl:]] ]] || refuse "cannot determine the user name"
 
 choose_opam_switch
+((PAIR_TARGET == 0)) || find_front
 
 # One left-to-right pass: a substituted value is never scanned again for @TOKEN@.
 render_line() {
@@ -283,6 +298,7 @@ render_line() {
       PYTHON) out+=$prefix$(systemd_quote "$PYTHON"); line=${rest#*@} ;;
       PTYHOST) out+=$prefix$(systemd_quote "$PTY_BINARY"); line=${rest#*@} ;;
       PORT) out+=$prefix$(systemd_quote "$PORT"); line=${rest#*@} ;;
+      FRONT) out+=$prefix$(systemd_quote "$FRONT"); line=${rest#*@} ;;
       *) out+=$prefix@; line=$rest ;;
     esac
   done
@@ -316,6 +332,7 @@ WEB_UNIT_BEFORE=$(cat "$UNIT_DIR/$UNIT" 2>/dev/null || true)
 # units are rendered from templates so the code can live anywhere
 rm -f "$UNIT_DIR/$UNIT"
 render_unit "$HERE/systemd/$UNIT.in" > "$UNIT_DIR/$UNIT"
+pair_write_units
 if ((REWRITE_PTY)); then PTY_UNIT_BEFORE=$(cat "$UNIT_DIR/$PTY_UNIT" 2>/dev/null || true); fi
 if ((CREATE_PTY || REWRITE_PTY)); then
   render_unit "$HERE/systemd/$PTY_UNIT.in" > "$UNIT_DIR/$PTY_UNIT"
@@ -323,15 +340,18 @@ fi
 board_warning
 if [[ -n $MESH_RELEASE_TAG ]]; then release_activate "$MESH_RELEASE_TAG"; else source_remove_current; fi
 systemctl --user daemon-reload
-systemctl --user enable "$PTY_UNIT" "$UNIT" >/dev/null
+pair_enable_units
 # ptyhost is only started, never restarted: restarting it would end the mesh sessions.
 if ((START_PTY)); then systemctl --user start "$PTY_UNIT"; fi
 if ! restart_web; then
+  pair_switch_failed
   if can_go_back; then roll_back_web "${MESH_RELEASE_TAG:-${RUN_ROOT:-$HERE}}"; fi
   systemctl --user status "$UNIT" --no-pager
   exit 1
 fi
 echo "running on 127.0.0.1:$PORT"
+pair_remove_units
+pair_report "$INSTALL_COMMAND_HINT"
 if ! loginctl show-user "$ACCOUNT" -p Linger 2>/dev/null | grep -q yes; then
   warn "the service stops when you log out; to keep it running: sudo loginctl enable-linger $ACCOUNT"
 fi
@@ -359,10 +379,12 @@ fi
 
 step "Ready"
 if [[ -n $MESH_RELEASE_TAG ]]; then INSTALL_COMMAND=$CURRENT/install.sh; else INSTALL_COMMAND=$HERE/install.sh; fi
+LOGS_COMMAND="journalctl --user -u session-mesh -f"
+((PAIR_TARGET == 0)) || LOGS_COMMAND="journalctl --user -u session-mesh-front -u session-mesh-backend -f"
 cat <<EOF
   URL      : $URL
   token    : cat ~/.config/session-mesh/token
-  logs     : journalctl --user -u session-mesh -f
+  logs     : $LOGS_COMMAND
   uninstall: $INSTALL_COMMAND --uninstall
 EOF
 if [[ -n $MESH_RELEASE_TAG ]]; then

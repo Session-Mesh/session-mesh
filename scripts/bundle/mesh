@@ -19,7 +19,19 @@ case $command in
     if [[ -f $MESH_BUNDLE_ROOT/install.sh ]]; then exec bash "$MESH_BUNDLE_ROOT/install.sh" "$@"; fi
     exec bash "$MESH_BUNDLE_ROOT/app/install.sh" "$@"
     ;;
+  pair)
+    # The pair mode of the installed services (install.sh --pair): enable, disable or status.
+    (($# == 1)) || { echo 'usage: ./mesh pair enable|disable|status' >&2; exit 2; }
+    if [[ -f $MESH_BUNDLE_ROOT/install.sh ]]; then exec bash "$MESH_BUNDLE_ROOT/install.sh" --pair "$1"; fi
+    exec bash "$MESH_BUNDLE_ROOT/app/install.sh" --pair "$1"
+    ;;
   web) exec "$MESH_PYTHON" "$MESH_BUNDLE_ROOT/app/server.py" "$@" ;;
+  # mesh-web, the front server, on this bundle's interface files; server.py runs behind it with
+  # MESH_FRONT=1 and MESH_FRONT_OWNS_STATE=1 (./mesh pair enable installs both as services).
+  front)
+    [[ -x $MESH_BIN_DIR/mesh-web ]] || { echo 'mesh: this bundle has no mesh-web' >&2; exit 2; }
+    exec "$MESH_BIN_DIR/mesh-web" "$MESH_BUNDLE_ROOT/app/static" "$@"
+    ;;
   run)
     # Foreground, uninstalled mode. Only the two children created here are stopped.
     "$MESH_BIN_DIR/mesh-ptyhost" & native_pid=$!
@@ -41,5 +53,6 @@ case $command in
     "$MESH_PROJECT_OBSERVATION_RUNTIME" --version
     (cd "$MESH_BUNDLE_ROOT/app" && "$MESH_PYTHON" -c 'import agentmcp; assert agentmcp.board_available(), "Bundled MCP missing"; print("Mesh MCP:", agentmcp.BOARD_MCP)')
     ;;
-  *) update_notice; printf '%s\n' 'Session Mesh' './mesh run       Run locally in the foreground' './mesh install   Install user services (systemd or launchd)' './mesh doctor    Check bundled runtime and MCP'; exit 2 ;;
+  *) update_notice; printf '%s\n' 'Session Mesh' './mesh run       Run locally in the foreground' './mesh install   Install user services (systemd or launchd)' \
+    './mesh pair enable|disable|status   mesh-web in front of server.py, or server.py alone' './mesh doctor    Check bundled runtime and MCP'; exit 2 ;;
 esac

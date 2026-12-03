@@ -38,6 +38,10 @@
 #   --tailscale    also publish on the tailnet (asks before any sudo)
 #   --uninstall    stop the web service and remove only its own tailnet publication
 #   --at-boot      macOS: boot-time launchd daemons instead of agents (asks before sudo)
+#   --pair enable|disable|status
+#                  pair mode: mesh-web on the web port in front of server.py (enable), or back to
+#                  server.py alone, the default (disable); status shows the mode and changes
+#                  nothing. Every other run keeps the mode it finds (docs/operations.md, "Pair mode")
 # MESH_PYTHON=/absolute/python selects the interpreter of a source install or of a release installed
 # from its native programs (for example a venv); default: python3 on PATH. Installs from a bundle
 # always run the bundle's own Python.
@@ -81,6 +85,7 @@ usage: $0 [--tailscale] [--at-boot] [--restart-pty] [--assets-dir DIR] [--switch
        $0 --rollback [--restart-pty]                                    (release install)
        $0 [--tailscale] [--at-boot] [--switch-from-bundle]                 (bundle install: ./mesh install)
        $0 [--tailscale] [--at-boot] [--ptyhost ABSOLUTE_PATH | --from-source] [--switch-from-bundle]   (source install)
+       $0 --pair enable|disable|status                                      (any install)
        $0 --uninstall
 USAGE
   exit 2
@@ -89,7 +94,7 @@ USAGE
 # The options of both platforms and every kind of install. Combinations are checked here; what
 # one kind of install refuses is checked by release_bootstrap and source_bootstrap.
 PTY_BINARY='' PTY_ARGUMENT='' PTY_EXPLICIT=0 UNINSTALL=0 TAILSCALE=0 AT_BOOT=0
-UPGRADE=0 ROLLBACK=0 RESTART_PTY=0 UPGRADE_TO='' UPGRADE_FROM='' ASSETS_DIR='' SWITCH_FROM_BUNDLE=0
+UPGRADE=0 ROLLBACK=0 RESTART_PTY=0 UPGRADE_TO='' UPGRADE_FROM='' ASSETS_DIR='' SWITCH_FROM_BUNDLE=0 PAIR_ACTION=''
 absolute_argument() { [[ $1 == /* && ! $1 =~ [[:cntrl:]] ]] || usage; }
 release_tag_argument() { [[ $1 =~ $RELEASE_TAG_PATTERN ]] || usage; }
 parse_arguments() {
@@ -108,6 +113,9 @@ parse_arguments() {
       --from) (($# >= 2)) && [[ -z $UPGRADE_FROM ]] || usage; release_tag_argument "$2"; UPGRADE_FROM=$2; shift 2 ;;
       --assets-dir) (($# >= 2)) && [[ -z $ASSETS_DIR ]] || usage; absolute_argument "$2"; ASSETS_DIR=$2; shift 2 ;;
       --switch-from-bundle) ((SWITCH_FROM_BUNDLE == 0)) || usage; SWITCH_FROM_BUNDLE=1; shift ;;
+      --pair) (($# >= 2)) && [[ -z $PAIR_ACTION ]] || usage
+        case $2 in enable|disable|status) PAIR_ACTION=$2 ;; *) usage ;; esac
+        shift 2 ;;
       *) usage ;;
     esac
   done
@@ -122,6 +130,11 @@ check_combination() {
   # Offline, an upgrade needs the tag: the latest release can only be asked from GitHub.
   if [[ -n $ASSETS_DIR ]] && ((UPGRADE)) && [[ -z $UPGRADE_TO$UPGRADE_FROM ]]; then usage; fi
   if ((ROLLBACK)) && [[ -n $ASSETS_DIR ]]; then usage; fi
+  # A mode switch runs alone: an install, upgrade or rollback keeps the mode it finds.
+  if [[ -n $PAIR_ACTION ]]; then
+    ((UNINSTALL + TAILSCALE + AT_BOOT + PTY_EXPLICIT + UPGRADE + ROLLBACK + RESTART_PTY + SWITCH_FROM_BUNDLE == 0)) \
+      && [[ -z $ASSETS_DIR$UPGRADE_TO$UPGRADE_FROM ]] || usage
+  fi
   return 0
 }
 

@@ -77,6 +77,29 @@ remove_serve_publication() {
 # --noproxy: a proxy set in the environment (http_proxy) must not answer for the loopback service.
 health() { curl --noproxy '*' -fs -o /dev/null "http://127.0.0.1:$PORT/login"; }
 
+# 0 once no process holds the lock of the session-request store in configuration directory $1
+# (the services' default, ~/.config/session-mesh: the units and jobs do not set MESH_CONF_DIR).
+# server.py and mesh-web take a non-blocking flock on it while they own the store; the probe takes
+# and drops the same flock with the web server's Python. A lock file that does not exist is free,
+# and the probe never creates it. Waits up to 15 s (a stopping mesh-web may take 10 s).
+store_lock_free() {
+  local lock=$1/session-requests.sqlite3.lock python=${PYTHON:-}
+  if [[ -z $python ]]; then
+    if [[ -x $CURRENT/bin/mesh-python ]]; then python=$CURRENT/bin/mesh-python; else python=$(command -v python3 || true); fi
+  fi
+  for _ in $(seq 30); do
+    [[ -e $lock || -L $lock ]] || return 0
+    if [[ -n $python ]] && "$python" -c 'import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)' "$lock" 2>/dev/null; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  warn "$lock, the lock of the session-request store, is still held by another process (or cannot be checked): no web server was started on the store. Find the process with: fuser -v '$lock' (Linux) or lsof '$lock' (macOS), stop it, then rerun"
+  return 1
+}
+
 # The only sudo: asked on the terminal first; without a terminal or a yes, refuse and name it.
 grant_operator() {
   local command="sudo tailscale set --operator=$ACCOUNT" answer=''
