@@ -20,7 +20,9 @@ function fixture(request: (url: string, init: RequestInit) => Promise<unknown>) 
   let panels = 0, opened = 0, disposed = 0, timeout: (() => void) | undefined;
   const context = vm.createContext({AbortController, t: (key: string) => key,
     fetch: request, document: {body: {}, querySelectorAll: (selector: string) => selector.includes('retry') ? retries : entries},
-    $: (selector: string) => ({addEventListener: (_event: string, handler: () => void) => { handlers[selector] = handler; }}),
+    // The startup report also updates/closes the migration advice dialog.
+    $: (selector: string) => ({close() {},
+      addEventListener: (_event: string, handler: () => void) => { handlers[selector] = handler; }}),
     whenTranslated: () => undefined,
     setTimeout: (callback: () => void) => { timeout = callback; return 1; }, clearTimeout: () => { timeout = undefined; },
     MeshPaneActions: {
