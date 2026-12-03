@@ -126,8 +126,9 @@ esac
       side.where.env.MESH_MESH_PLATFORM_CMD = platform;
       fs.mkdirSync(side.where.confDir, {recursive: true, mode: 0o700});
       fs.writeFileSync(path.join(side.where.confDir, 'accounts.json'), '{}', {mode: 0o600});
-      // a credential the login shell exports: an alias launch must unset it
-      fs.writeFileSync(path.join(side.where.home, '.profile'), 'export ANTHROPIC_API_KEY=ambient-key\n');
+      // The login shell needs the fake agents on PATH and exports a credential that an alias launch must unset.
+      fs.writeFileSync(path.join(side.where.home, '.profile'),
+        'export PATH="$HOME/.local/bin:$PATH"\nexport ANTHROPIC_API_KEY=ambient-key\n');
       await side.startHost();
     }
     await python.startServer();
