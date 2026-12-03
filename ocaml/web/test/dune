@@ -13,6 +13,12 @@
  (libraries mesh_web_front mesh_server_auth alcotest unix))
 
 (test
+ (name claude_poster_sweep_test)
+ (modules claude_poster_sweep_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_claude_wake test_scratch alcotest unix))
+
+(test
  (name native_routes_test)
  (modules native_routes_test)
  (flags
