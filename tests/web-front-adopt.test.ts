@@ -13,9 +13,12 @@
 // move. Needs MESH_PTYHOST_CMD (the native PTY host).
 import assert from 'node:assert/strict';
 import {execFileSync, spawn, type ChildProcess} from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
+import {installFakeClaude, MANAGED} from './claude-wake-lib.ts';
 import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {exchange, parseResponse, sleep} from './web-front-lib.ts';
@@ -94,6 +97,31 @@ class Outside {
   kill(): void { try { process.kill(-this.child.pid!, 'SIGKILL'); } catch { /* gone */ } }
 }
 
+/** Record the adopted Codex argv and hold the original conversation's rollout open for discovery. */
+function installAdoptableCodex(bin: string): void {
+  const real = path.join(bin, 'real');
+  fs.mkdirSync(real);
+  const runner = path.join(real, 'codex');
+  // The Linux discovery requires the process name as well as argv[0] to be codex.
+  fs.symlinkSync('/bin/bash', runner);
+  const script = path.join(bin, 'adoptable-codex.sh');
+  fs.writeFileSync(script, [
+    'if [ "$1" = --version ]; then echo "codex-cli 0.135.0"; exit 0; fi',
+    'day="$HOME/.codex/sessions/2026/11/20"',
+    'mkdir -p "$day"',
+    'rollout="$day/rollout-2026-11-20T10-00-00-$2.jsonl"',
+    'printf \'{"type":"session_meta","payload":{"id":"%s","cwd":"%s"}}\\n\' "$2" "$PWD" >> "$rollout"',
+    'exec 3<"$rollout"',
+    'if [ -n "$MESH_SESSION" ]; then',
+    '  printf \'%s\\0\' "$@" > adopted-argv.tmp',
+    '  mv adopted-argv.tmp adopted-argv',
+    'fi',
+    'while :; do sleep 0.2; done',
+    '',
+  ].join('\n'));
+  fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/bash\nexec -a codex '${runner}' '${script}' "$@"\n`, {mode: 0o755});
+}
+
 test('the front adopts terminals outside the mesh as server.py does (POST /api/adopt), on real PTY hosts', {timeout: 900_000}, async () => {
   assert.ok(fs.existsSync(HISTORY), `mesh-history is required: ${HISTORY}`);
   const python = new Side('python', await scratchHome('front-adopt-py-', {MESH_MESH_HISTORY_CMD: HISTORY}));
@@ -147,6 +175,7 @@ test('the front adopts terminals outside the mesh as server.py does (POST /api/a
     for (const side of sides) {
       const bin = path.join(side.where.home, '.local', 'bin');
       fs.mkdirSync(bin, {recursive: true});
+      fs.writeFileSync(path.join(side.where.home, '.profile'), 'export PATH="$HOME/.local/bin:$PATH"\n', {mode: 0o600});
       fakeAgent(bin, 'claude', '2.1.100 (Claude Code)');
       fakeAgent(bin, 'pi', '0.70.0');
       fakeAgent(bin, 'copilot', 'GitHub Copilot CLI 1.0.0');
@@ -402,5 +431,118 @@ esac
       await side.stopHost().catch(() => undefined);
       removeScratch(side.where.scratch);
     }
+  }
+});
+
+test('native adoption rebuilds the MCP bridge and gives capable Claude a wake socket', {
+  timeout: 90_000, skip: MANAGED.length > 0 && 'managed Claude settings affect socket delivery',
+}, async () => {
+  const {bin, PATH, MESH_BIN_DIR} = installFakeClaude();
+  const terminals: Outside[] = [];
+  let front: Side | undefined;
+  try {
+    installAdoptableCodex(bin);
+    const where = await scratchHome('adopt-oc-', {PATH, MESH_BIN_DIR, MESH_MESH_HISTORY_CMD: HISTORY,
+      CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined});
+    const side = new Side('front', where);
+    front = side;
+    const localBin = path.join(where.home, '.local', 'bin');
+    fs.mkdirSync(localBin, {recursive: true});
+    for (const agent of ['claude', 'codex']) fs.symlinkSync(path.join(bin, agent), path.join(localBin, agent));
+    fs.writeFileSync(path.join(where.home, '.profile'), 'export PATH="$HOME/.local/bin:$PATH"\n', {mode: 0o600});
+    const outsideHome = path.join(where.scratch, 'outsider');
+    fs.mkdirSync(path.join(outsideHome, '.codex'), {recursive: true});
+    const claudeSessions = path.join(where.home, '.claude', 'sessions');
+    fs.mkdirSync(claudeSessions, {recursive: true});
+    side.token = crypto.randomBytes(32).toString('hex');
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(where.confDir, 'token'), `${side.token}\n`, {mode: 0o600});
+    fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    const settings = path.join(where.scratch, 'launch-settings.json');
+    fs.writeFileSync(settings, JSON.stringify({v: 1, workspace_roots: [where.home], enabled_agents: ['claude', 'codex']}));
+    where.env.MESH_LAUNCH_SETTINGS = settings;
+    await side.startHost();
+    await side.startServer();
+
+    const stale = '/old-install/mesh-board-mcp';
+    const board = path.join(bin, 'mesh-board-mcp');
+    for (const agent of ['claude', 'codex'] as const) {
+      const cwd = path.join(where.home, `adopt-${agent}`);
+      fs.mkdirSync(cwd);
+      const sid = crypto.randomUUID();
+      const oldSocket = path.join(cwd, 'outside-wake.sock');
+      const oldBridge = agent === 'claude'
+        ? `--mcp-config '${JSON.stringify({mcpServers: {'mesh-board': {command: stale}}})}' --messaging-socket-path '${oldSocket}'`
+        : `-c 'mcp_servers.mesh-board.command=${JSON.stringify(stale)}'`;
+      const resume = agent === 'claude' ? `--resume ${sid}` : `resume ${sid}`;
+      const terminal = new Outside(`'${path.join(bin, agent)}' ${resume} --model x ${oldBridge}`, cwd, outsideHome);
+      terminals.push(terminal);
+      const pid = await terminal.started();
+      if (agent === 'claude') {
+        await waitFor('the external Claude binds its original socket', 5_000, () => fs.existsSync(oldSocket));
+        fs.writeFileSync(path.join(claudeSessions, `${pid}.json`), JSON.stringify({pid, sessionId: sid}));
+      }
+      await waitFor(`${agent} is listed outside the mesh with its conversation`, 10_000, async () => {
+        const listing = await side.send(http('GET', '/api/sessions', side.token));
+        const {external} = JSON.parse(listing.body) as {external: {pid: number; agent?: {type: string; session_id?: string}}[]};
+        const row = external.find(item => item.pid === pid);
+        return row?.agent?.type === agent && row.agent.session_id === sid;
+      });
+      const response = await side.send(http('POST', '/api/adopt', side.token, JSON.stringify({pid, mode: 'resume'})));
+      assert.equal(response.status, 200, response.body);
+      const {id} = JSON.parse(response.body) as {id: string};
+      assert.ok(id);
+      const argvFile = path.join(cwd, agent === 'claude' ? 'argv.json' : 'adopted-argv');
+      const tokenFile = path.join(cwd, 'token');
+      await waitFor(`${agent} writes the adopted launch`, 10_000, () => fs.existsSync(argvFile)
+        && (agent === 'codex' || (fs.existsSync(tokenFile) && fs.statSync(tokenFile).size > 0)));
+      const content = fs.readFileSync(argvFile, 'utf8');
+      const words = agent === 'claude' ? JSON.parse(content) as string[] : content.split('\0').slice(0, -1);
+      const resumeFlag = agent === 'claude' ? '--resume' : 'resume';
+      assert.ok(words.includes(resumeFlag));
+      assert.equal(words[words.indexOf(resumeFlag) + 1], sid);
+      const model = words.findIndex(word => word === '--model' || word === '-m');
+      assert.ok(model >= 0, 'adoption keeps the requested model');
+      assert.equal(words[model + 1], 'x');
+      assert.ok(words.every(word => !word.includes(stale)), 'adoption removes the stale bridge');
+
+      if (agent === 'codex') {
+        const commands = words.filter(word => word.startsWith('mcp_servers.mesh-board.command='));
+        assert.deepEqual(commands, [`mcp_servers.mesh-board.command=${JSON.stringify(board)}`]);
+        assert.ok(words.some(word => word.startsWith('mcp_servers.mesh-board.env_vars=') && word.includes('MESH_SESSION_TOKEN')));
+        assert.ok(!words.includes('--messaging-socket-path'));
+        continue;
+      }
+
+      const servers = words.flatMap((word, i) => word === '--mcp-config'
+        ? [JSON.parse(words[i + 1]!) as {mcpServers: {'mesh-board'?: {command: string}}}]
+        : []).flatMap(config => config.mcpServers['mesh-board'] ?? []);
+      assert.deepEqual(servers.map(server => server.command), [board]);
+      const sessions = await hostRequest(side.socket, {op: 'list'}) as {name: string; meta: {nonce?: string}}[];
+      const nonce = sessions.find(item => item.name === id)?.meta.nonce;
+      assert.match(nonce ?? '', /^[0-9a-f]{32}$/);
+      const hash = crypto.createHash('sha256').update('session-mesh/claude-wake\0' + nonce).digest('hex').slice(0, 20);
+      const socket = path.join(path.dirname(side.socket), 'claude-wake', `${hash}.sock`);
+      const flag = '--messaging-socket-path';
+      assert.equal(words.filter(word => word === flag || word.startsWith(`${flag}=`)).length, 1);
+      assert.equal(words[words.indexOf(flag) + 1], socket);
+      await waitFor('the adopted Claude binds its wake socket', 5_000, () => fs.existsSync(socket));
+      assert.ok(fs.lstatSync(socket).isSocket());
+      await new Promise<void>((resolve, reject) => {
+        const client = net.createConnection(socket, () => client.end('fixture wake\n', resolve));
+        client.once('error', reject);
+      });
+      const received = path.join(cwd, 'socket.log');
+      await waitFor('the adopted Claude receives the line on its wake socket', 5_000,
+        () => fs.existsSync(received) && fs.readFileSync(received, 'utf8') === 'fixture wake\n');
+    }
+  } finally {
+    for (const terminal of terminals) terminal.kill();
+    if (front) {
+      await front.stopServer().catch(() => undefined);
+      await front.stopHost().catch(() => undefined);
+      removeScratch(front.where.scratch);
+    }
+    removeScratch(bin);
   }
 });
