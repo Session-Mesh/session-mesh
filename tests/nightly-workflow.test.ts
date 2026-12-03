@@ -29,7 +29,7 @@ describe('the nightly workflow as committed', () => {
   });
 
   test('runs on a schedule and on a manual run, never on a pull request, a fork or a push', () => {
-    assert.match(text, /^on:\n {2}schedule:\n {4}# [^\n]*\n {4}- cron: "17 2 \* \* \*"\n {2}workflow_dispatch:\n {4}inputs:\n {6}force:\n {8}description: "[^"\n]+"\n {8}type: boolean\n {8}default: false\n\npermissions:/m);
+    assert.match(text, /^on:\n {2}schedule:\n {4}# [^\n]*\n {4}- cron: "17 4 \* \* \*"\n {2}workflow_dispatch:\n {4}inputs:\n {6}force:\n {8}description: "[^"\n]+"\n {8}type: boolean\n {8}default: false\n\npermissions:/m);
     assert.doesNotMatch(text.replace(/^\s*#.*$/gm, ''), /pull_request|\bworkflow_run\b|\bpush\s*:|\bfork/);
   });
 
@@ -90,9 +90,9 @@ describe('the nightly workflow as committed', () => {
     ['a pull_request trigger', '  workflow_dispatch:\n', '  pull_request:\n  workflow_dispatch:\n', /triggers are pull_request, schedule, workflow_dispatch|pull request, fork/],
     ['a pull_request_target trigger', '  workflow_dispatch:\n', '  pull_request_target:\n  workflow_dispatch:\n', /privileged trigger|pull request, fork/],
     ['a push trigger', '  workflow_dispatch:\n', '  push:\n  workflow_dispatch:\n', /triggers are push, schedule, workflow_dispatch/],
-    ['a cron on the hour', '"17 2 * * *"', '"0 2 * * *"', /not on the hour/],
-    ['a second cron', '    - cron: "17 2 * * *"\n', '    - cron: "17 2 * * *"\n    - cron: "47 14 * * *"\n', /exactly one cron entry/],
-    ['an hourly cron', '"17 2 * * *"', '"17 * * * *"', /fixed hour/],
+    ['a cron on the hour', '"17 4 * * *"', '"0 2 * * *"', /not on the hour/],
+    ['a second cron', '    - cron: "17 4 * * *"\n', '    - cron: "17 4 * * *"\n    - cron: "47 14 * * *"\n', /exactly one cron entry/],
+    ['an hourly cron', '"17 4 * * *"', '"17 * * * *"', /fixed hour/],
     ['a second input', '    inputs:\n      force:\n', '    inputs:\n      tag:\n        type: string\n      force:\n', /exactly one input, force/],
     ['a force input that defaults to true', '        default: false\n', '        default: true\n', /exactly one input, force/],
     ['a force input of type string', '        type: boolean\n', '        type: string\n', /exactly one input, force/],
