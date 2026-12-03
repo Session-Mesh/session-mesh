@@ -344,6 +344,22 @@ let test_install () =
     "link before .."
     [ t ^ "/opt/switches/bin/mesh-board-mcp" ]
     (commands switched);
+  let explicit_bridge directory =
+    let env = function
+      | "MESH_BIN_DIR" -> Some directory
+      | "MESH_OPAM_SWITCH" -> Some (t ^ "/alias/..")
+      | _ -> None
+    in
+    Launch_install.mesh_executable ~env ~source_dir:"/nonexistent" "mesh-board-mcp"
+    |> Result.map_error Launch_install.error_message
+  in
+  let missing_bundle = t ^ "/missing-bundle" in
+  Alcotest.(check (result string string))
+    "explicit missing bundle keeps its bridge path"
+    (Ok (missing_bundle ^ "/mesh-board-mcp")) (explicit_bridge missing_bundle);
+  Alcotest.(check (result string string))
+    "relative bundle directory is refused"
+    (Error "MESH_BIN_DIR must be an absolute directory") (explicit_bridge "./bin");
   let bin = t ^ "/bin" in
   let later = load (function "MESH_BIN_DIR" -> Some bin | _ -> None) in
   Alcotest.(check words) "nothing installed yet" [] (commands later);
