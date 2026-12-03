@@ -95,6 +95,12 @@
  (optional)
  (libraries mesh_web_front))
 
+(test
+ (name claude_poster_doubt_test)
+ (modules claude_poster_doubt_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front test_scratch alcotest unix yojson))
+
 ; Test server: mesh-web with the push routes native (native probe
 ; MESH_FRONT_PUSH_WEB).
 
