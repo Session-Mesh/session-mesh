@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {describe, test} from 'node:test';
 import {
-  COPY_ON_SELECT_KEY, COPY_ON_SELECT_MULTI_CLICK_MS, type CopyOnSelectState, copyOnSelectDelay, copyOnSelectEnabled,
+  COPY_NOTICE_INTERVAL_MS, COPY_ON_SELECT_KEY, type CopyOnSelectState, copyNoticeDue, copyOnSelectEnabled,
   forcesSelection, shouldCopyOnSelect,
 } from '../static/terminal-links.ts';
 
@@ -54,10 +54,12 @@ describe('forced selection, by the platform', () => {
   });
 });
 
-describe('copy on select timing', () => {
-  test('only a double click waits, so a triple click writes the clipboard once', () => {
-    assert.equal(copyOnSelectDelay(1), 0);
-    assert.equal(copyOnSelectDelay(2), COPY_ON_SELECT_MULTI_CLICK_MS);
-    assert.equal(copyOnSelectDelay(3), 0);
+describe('the "copy blocked" notice', () => {
+  test('is due the first time and again once the interval has passed, not in between', () => {
+    assert.equal(copyNoticeDue(null, 5), true);
+    assert.equal(copyNoticeDue(1000, 1000 + COPY_NOTICE_INTERVAL_MS - 1), false);
+    assert.equal(copyNoticeDue(1000, 1000 + COPY_NOTICE_INTERVAL_MS), true);
   });
+
+  test('a clock that went backwards does not silence it', () => assert.equal(copyNoticeDue(9000, 100), true));
 });
