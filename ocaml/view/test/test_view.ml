@@ -527,6 +527,20 @@ let test_ancestor_bound fx =
   refused (V.Not_found_at (Filename.concat base "past-limit.md"))
     (V.resolve_relative t "past-limit.md" ~bases:[ base ])
 
+let test_relative_base_order fx =
+  let target = "briefs/plan.md" in
+  let repo = Filename.concat fx.home "repo" in
+  let current = Filename.concat fx.home "current" in
+  let repo_doc = Filename.concat repo target in
+  let current_doc = Filename.concat current target in
+  mkdir_p (Filename.concat repo ".git");
+  write repo_doc "# Repository plan\n";
+  write current_doc "# Current directory plan\n";
+  let t = configure fx in
+  let find bases = P.to_string (ok (V.resolve_relative t target ~bases)) in
+  Alcotest.(check string) "current directory first" current_doc (find [ current; repo ]);
+  Alcotest.(check string) "repository first" repo_doc (find [ repo; current ])
+
 (* ------------------------------------------------------------- pure parts *)
 
 let test_bridge_is_linear () =
@@ -756,7 +770,8 @@ let () =
         ] );
       ("arguments", [ fs "bases" test_bases; fs "duplicate fields" test_duplicate_fields; fs "duplicate target" test_duplicate_target;
                       fs "a non-UTF-8 filename returns 404" test_unreadable_file_name;
-                      fs "deep base stops after 32 ancestors" test_ancestor_bound ]);
+                      fs "deep base stops after 32 ancestors" test_ancestor_bound;
+                      fs "relative lookup follows base order" test_relative_base_order ]);
       ( "review follow-ups",
         [
           fs "a descriptor closed on an exception" test_descriptor_closed_on_exception;
