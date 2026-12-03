@@ -926,8 +926,9 @@ let decision_replays_one_approved_launch () =
         (module struct
           include Double (H)
 
-          let stored_options _ = !saved_options
-          let options_revision () = !revision
+          let launch_options () =
+            let snapshot = !saved_options in
+            (!revision, fun _ -> snapshot)
 
           let new_session (start : G7b_launch.start) =
             commands := start.command :: !commands;
