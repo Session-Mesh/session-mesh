@@ -110,7 +110,7 @@ mac_pair_restart() {
   boot_out "$FRONT_LABEL"
   boot_out "$BACKEND_LABEL"
   boot_out "$WEB_LABEL"
-  store_lock_free "$PW_HOME/.config/session-mesh" || return 1
+  store_lock_free "${MESH_CONF_DIR:-$PW_HOME/.config/session-mesh}" || return 1
   if ((PAIR_TARGET)); then
     boot_in "$BACKEND_PLIST"
     boot_in "$FRONT_PLIST"

@@ -114,7 +114,7 @@ pair_present() { [[ -e $UNIT_DIR/$BACKEND_UNIT || -e $UNIT_DIR/$FRONT_UNIT ]]; }
 pair_stop() {
   systemctl --user stop "$FRONT_UNIT" || true
   systemctl --user stop "$BACKEND_UNIT" || true
-  store_lock_free "$HOME/.config/session-mesh"
+  store_lock_free "${MESH_CONF_DIR:-$HOME/.config/session-mesh}"
 }
 
 # Starts the web server of PAIR_TARGET's mode (restart_web): the other mode stopped first, the
