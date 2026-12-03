@@ -276,10 +276,10 @@ For each request, `mesh-web`:
    its own backend connection, the request is written again from what was parsed, and the
    response streams in bounded pieces.
 
-With its default composition (`Front_composition.mesh_web`, below), `mesh-web` forwards ten routes only: `GET` and
-`POST /login`, `POST /api/logout`, `POST /api/logout-all` (the sign-in group, which only the test servers bind, see
-"Sign-in routes on the front") and the six `/api/transcribe*` routes. `server.py` behind it (`MESH_FRONT_OWNS_STATE=1`) binds
-those ten alone (`FRONT_FORWARDED_ROUTES`, `_ForwardedOnly`); every other route is `mesh-web`'s, and a request for it
+With its default composition (`Front_composition.mesh_web`, below), `mesh-web` forwards six routes only: the six
+`/api/transcribe*` routes. It answers the sign-in group itself (`GET` and `POST /login`, `POST /api/logout`,
+`POST /api/logout-all`, see "Sign-in routes on the front"). `server.py` behind it (`MESH_FRONT_OWNS_STATE=1`) binds
+those six alone (`FRONT_FORWARDED_ROUTES`, `_ForwardedOnly`); every other route is `mesh-web`'s, and a request for it
 on `server.py`'s socket is a 404. `tests/web-front-cutover-pair.test.ts` checks both against `python-routes.txt`. Where
 a section below says a route stays forwarded, it describes a front without that composition: the group test servers,
 or `front_forward_web.exe`.
@@ -879,7 +879,8 @@ These routes, the store and the start are wired by one function, the production 
 `POST /api/event`, the configuration writes, the agent mail wakes, the push routes and notifier,
 `POST /api/organize` and the five History routes; `server.py` behind it, `MESH_FRONT=1` with `MESH_FRONT_OWNS_STATE=1`, then
 opens no request store and runs none of the approved requests, the idle watcher, the snapshot loop, the agent wakes,
-the push notifier or the History index, and binds only the ten routes `mesh-web` forwards (`FRONT_FORWARDED_ROUTES`,
+the push notifier or the History index, raises no cookie generation, and binds only the six dictation routes `mesh-web`
+forwards (`FRONT_FORWARDED_ROUTES`,
 see "mesh-web (front server)"); a `server.py` on its own, or without `MESH_FRONT_OWNS_STATE`, still owns all of them). In this order, each step a `let` of its own (`dune runtest web/lifecycle` pins it): the store opened (its
 owner lock, then the restart barrier; a refused lock ends the process with one line and status 1), first of the whole
 process, right after the environment is read and before any address is bound, the banner printed, the listing
@@ -1169,13 +1170,21 @@ generation file: a logout-all replaces the file, and the admission's cache reads
 refused token waits one second, as `asyncio.sleep(1)`; there is no lockout. The form of `POST /login` is read as
 `request.post()` reads a URL-encoded body; a multipart form is not read (its form has no token), a compressed body is
 not decompressed, and a charset outside UTF-8, ASCII and Latin-1 is a 500. The logout-all closes the front's terminal sockets
-with 1008 `logout` and forgets the configuration owner's elevations. `mesh-web` does not bind them yet: `server.py`
-still answers its own settings elevations and dictation, whose `api_logout_all` clears the elevations and confirms
-the dictation principal at once (both follow the generation anyway: an elevation is bound to the cookie, and a
-dictation transfer confirms the principal first). Without them, `/api/logout-all` stays forwarded and the front
-closes its sockets on a 2xx. The test server `web/test/front_signin_web.exe` binds the four routes;
-`tests/web-front-signin-differential.test.ts` compares them with `server.py`, refused tokens, cookie attributes and
-the revocation sequence included.
+with 1008 `logout` and forgets the configuration owner's elevations.
+
+`mesh-web`'s default composition (`Front_composition.mesh_web`) binds the four routes (`native_signin`). Behind it,
+the credentials have one writer each: `server.py` creates the master token at its first start (`mesh-web` starts after
+it and reads it), and `mesh-web` is the only process that raises the cookie generation while the pair runs
+(`mesh-logout-all` raises it itself only when no mesh answers). `server.py` binds none of the four routes; it reads the
+token and the generation file, again whenever the file changes, to check each forwarded dictation request, so a
+logout-all on `mesh-web` revokes a cookie on both sides at once. One deviation from `server.py`'s `api_logout_all`: the
+dictation worker's principal is not confirmed at the logout-all but at the next dictation request, which confirms it
+before any transfer (`_sync_dictation_principal`); a request with a revoked cookie is refused by both processes
+before that. A front without the composition forwards the four routes, and `/api/logout-all` closes the front's sockets
+on a 2xx. The test server `web/test/front_signin_web.exe` binds the four routes alone;
+`tests/web-front-signin-differential.test.ts` compares them with `server.py` on it and on the production composition
+(`front_production_web.exe`), refused tokens, cookie attributes and the revocation sequence included, and
+`tests/web-front-cutover-pair.test.ts` signs in and out of all devices on the deployed pair.
 
 ## Libraries: webpush, session_state and discover (G7a)
 

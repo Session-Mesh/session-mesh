@@ -515,8 +515,9 @@ let run ?(extra_native : extra_native option)
               | None -> []
               | Some build -> build ~sw ~env ~config ~install_dir ~history:h ~accounts)
       in
-      (* the sign-in group (Signin_routes): the test server only; its
-         logout-all closes the terminal sockets created below *)
+      (* the sign-in group (Signin_routes): mesh-web's composition and the
+         test servers that ask for it; its logout-all closes the terminal
+         sockets created below *)
       let revoke_signed_in = ref ignore in
       let signin =
         if not native_signin then []

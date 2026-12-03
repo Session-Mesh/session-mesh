@@ -7,9 +7,9 @@
 //
 // - mesh-web is the only owner of the session-request store: it holds the database and its lock file open, server.py
 //   neither (/proc), and a server.py started on its own (no front) on the same directory refuses to start.
-// - server.py behind it binds only the routes mesh-web forwards (FORWARDED: the sign-in, the two logouts and the six
-//   dictation routes): on its own socket each of them answers an OPTIONS with 405 (bound; nothing runs), every other
-//   route of its table is a 404.
+// - server.py behind it binds only the routes mesh-web forwards (FORWARDED: the six dictation routes): on its own socket
+//   each of them answers an OPTIONS with 405 (bound; nothing runs), every other route of its table, the sign-in and
+//   the two logouts included, is a 404.
 // - server.py behind it writes none of the state mesh-web owns: with mesh-web paused (it keeps its lock and its port),
 //   a server.py started again behind it runs over three of its snapshot rounds, and each file is left in a state its
 //   owner would rewrite: the recovery snapshot and pending.json (snapshot loop, idle watcher), a pending message with
@@ -23,6 +23,10 @@
 //   either, and of every route server.py declares (ocaml/server_auth/test/python-routes.txt) only FORWARDED answers
 //   502; a restart still runs; a server.py started again behind the running mesh-web (a store it does not own)
 //   starts, and the forwarded route answers again.
+// - The sign-in group is mesh-web's: a browser signs in on mesh-web, and the cookie it gets is accepted by mesh-web and
+//   by server.py behind it (a forwarded dictation route); a logout-all on mesh-web raises the generation once, and the
+//   old cookie is then refused by both, on mesh-web's port and on server.py's own socket, while a new sign-in works on
+//   both.
 // - Behind a front that does not say it owns the state (MESH_FRONT_FORWARD_WEB, no MESH_FRONT_OWNS_STATE), server.py
 //   owns the store and runs the session actions, as on its own. MESH_FRONT_OWNS_STATE=1 alone is refused.
 import assert from 'node:assert/strict';
@@ -34,6 +38,7 @@ import test from 'node:test';
 import {REPO, removeScratch, runServer, scratchHome, stopServer} from './mesh-server-lib.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {actions, http, production, REQUEST, type Production} from './web-front-production-lib.ts';
+import {HOST, type Normal} from './web-front-sides-lib.ts';
 import {backendSocket, parseResponse, sleep, startBackendPython} from './web-front-lib.ts';
 
 /** The targets of the open file descriptors of process ``pid``. */
@@ -58,10 +63,8 @@ function direct(socketPath: string, raw: Buffer): Promise<{status: number; body:
 
 /** The routes mesh-web forwards to server.py behind it (server.py's FRONT_FORWARDED_ROUTES). */
 const FORWARDED = [
-  'GET /login', 'POST /login',
   'GET /api/transcribe/config', 'POST /api/transcribe', 'GET /api/transcribe/request/{request_id}',
   'GET /api/transcribe/{job_id}', 'POST /api/transcribe/{job_id}/cancel', 'POST /api/transcribe/{job_id}/settle',
-  'POST /api/logout', 'POST /api/logout-all',
 ];
 
 /** Every route server.py declares: method, path pattern and admission class (ocaml/server_auth/test/python-routes.txt). */
@@ -253,9 +256,13 @@ test('mesh-web owns the session-request store and its routes, server.py behind i
     assert.equal((run as {status: number}).status, 200, (run as {body: string}).body);
     await waitFor('a restart run with server.py stopped', 60000, () => row(offline.id).state === 'completed');
     await settled('cx2', 2);
-    // of every route server.py declares, only those it still binds behind the front are forwarded (502 now)
+    // of every route server.py declares, only those it still binds behind the front are forwarded (502 now); the
+    // logout-all, mesh-web's own, is sent without a credential (401): with one it would revoke the cookie used here
+    assert.equal(await statusOf(where.port, Buffer.from(`POST /api/logout-all HTTP/1.1\r\nHost: ${HOST}\r\n`
+      + 'Content-Length: 0\r\nConnection: close\r\n\r\n', 'latin1')), 401, 'the logout-all is answered by mesh-web');
     const unreachable: string[] = [];
     for (const [method, pattern, admission] of declaredRoutes()) {
+      if (`${method} ${pattern}` === 'POST /api/logout-all') continue;
       const target = method === 'STATIC' ? '/static/i18n/en.json' : pattern.replace(/\{[^}]+\}/g, 'none-such');
       const auth = admission === 'session_token_only' ? 'cx1' : 'cookie-origin';
       const verb = method === 'STATIC' ? 'GET' : method;
@@ -268,6 +275,50 @@ test('mesh-web owns the session-request store and its routes, server.py behind i
     assert.deepEqual(openFiles(backend.pid!).filter(f => f.includes('session-requests')), [],
       'server.py started behind a running mesh-web opens nothing of the store');
     assert.equal((await send('GET', forwarded, 'bearer')).status, before.status, 'the forwarded route answers again');
+
+    // the sign-in group on the pair: mesh-web signs in and out, server.py behind it follows the same cookie generation
+    const raw = (method: string, target: string, extra: string, body = ''): Buffer =>
+      Buffer.from(`${method} ${target} HTTP/1.1\r\nHost: ${HOST}\r\n${extra}Content-Length: ${Buffer.byteLength(body)}\r\n`
+        + `Connection: close\r\n\r\n${body}`, 'latin1');
+    const onFront = (request: Buffer): Promise<Normal> => side.send(request);
+    const field = (answer: Normal, name: string): string | undefined => answer.headers.find(([n]) => n === name)?.[1];
+    const signIn = async (): Promise<string> => {
+      const answer = await onFront(raw('POST', '/login', 'Content-Type: application/x-www-form-urlencoded\r\n',
+        `token=${encodeURIComponent(side.token)}`));
+      assert.equal(answer.status, 302, `the sign-in on mesh-web: ${answer.status} ${answer.body}`);
+      assert.equal(field(answer, 'location'), '/');
+      const cookie = /^mesh_auth=([0-9a-f]{64}); HttpOnly; Max-Age=2592000; Path=\/; SameSite=Strict$/
+        .exec(field(answer, 'set-cookie') ?? '');
+      assert.ok(cookie, `the cookie mesh-web sets: ${field(answer, 'set-cookie')}`);
+      return cookie[1]!;
+    };
+    const byCookie = (cookie: string): string => `Cookie: mesh_auth=${cookie}\r\nOrigin: http://${HOST}\r\n`;
+    /** The cookie's status on mesh-web (a native route), through it on server.py (a forwarded route) and on server.py's
+     * own socket. */
+    const accepted = async (cookie: string): Promise<number[]> => [
+      (await onFront(raw('GET', '/api/sessions', byCookie(cookie)))).status,
+      (await onFront(raw('GET', forwarded, byCookie(cookie)))).status,
+      (await direct(socketPath, raw('GET', forwarded, byCookie(cookie)))).status,
+    ];
+    const refused = await onFront(raw('POST', '/login', 'Content-Type: application/x-www-form-urlencoded\r\n', 'token=nope'));
+    assert.deepEqual([refused.status, field(refused, 'location'), field(refused, 'set-cookie')], [302, '/login?bad=1', undefined],
+      'a wrong token is refused by mesh-web');
+    const first = await signIn();
+    assert.deepEqual(await accepted(first), [200, 200, 200], 'the cookie of a sign-in on mesh-web counts on both sides');
+    const generation = path.join(where.confDir, 'cookie-generation');
+    const was = Number(fs.readFileSync(generation, 'utf8'));
+    const all = await onFront(raw('POST', '/api/logout-all', byCookie(first)));
+    assert.equal(all.status, 200, all.body);
+    assert.deepEqual(JSON.parse(all.body), {ok: true, generation: was + 1}, 'one raise of the generation');
+    assert.equal(fs.readFileSync(generation, 'utf8'), `${was + 1}\n`);
+    assert.deepEqual(await accepted(first), [401, 401, 401], 'the old cookie is refused by mesh-web and by server.py');
+    const second = await signIn();
+    assert.notEqual(second, first);
+    assert.deepEqual(await accepted(second), [200, 200, 200], 'a new sign-in counts on both sides');
+    const out = await onFront(raw('POST', '/api/logout', byCookie(second)));
+    assert.equal(out.status, 200, out.body);
+    assert.match(field(out, 'set-cookie') ?? '', /^mesh_auth=""; .*Max-Age=0/, 'this device signed out');
+    assert.equal(fs.readFileSync(generation, 'utf8'), `${was + 1}\n`, 'a logout of one device raises nothing');
   } catch (error) {
     throw new Error(`${(error as Error).message}\n--- mesh-web output ---\n${side.output()}`, {cause: error});
   } finally {

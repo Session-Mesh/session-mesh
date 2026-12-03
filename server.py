@@ -221,13 +221,13 @@ FRONT = os.environ.get("MESH_FRONT") == "1"
 # Without it, a server behind a front owns that state as on its own: a front that forwards those routes (a test
 # double, an older mesh-web) still finds their owner here.
 FRONT_OWNS_STATE = os.environ.get("MESH_FRONT_OWNS_STATE") == "1"
-# The routes such a front still forwards: the dictation worker is a child of this process, and the sign-in and the
-# logouts issue and revoke the credentials this process checks. Behind it, make_app binds these alone (_ForwardedOnly).
+# The routes such a front still forwards: the dictation worker is a child of this process. Behind it, make_app binds
+# these alone (_ForwardedOnly). The front answers the sign-in and the logouts: it is the one that raises the cookie
+# generation; this process checks the forwarded requests against the token and that file, read again when it changes.
 FRONT_FORWARDED_ROUTES = frozenset({
-    ("GET", "/login"), ("POST", "/login"),
     ("GET", "/api/transcribe/config"), ("POST", "/api/transcribe"), ("GET", "/api/transcribe/request/{request_id}"),
     ("GET", "/api/transcribe/{job_id}"), ("POST", "/api/transcribe/{job_id}/cancel"),
-    ("POST", "/api/transcribe/{job_id}/settle"), ("POST", "/api/logout"), ("POST", "/api/logout-all"),
+    ("POST", "/api/transcribe/{job_id}/settle"),
 })
 
 

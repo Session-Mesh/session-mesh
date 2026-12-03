@@ -127,7 +127,8 @@ val run :
     [native_signin] (default [false]): also answer [GET]/[POST /login],
     [POST /api/logout] and [POST /api/logout-all] ({!Signin_routes}); its
     logout-all closes the front's terminal sockets and forgets the
-    configuration owner's elevations.
+    configuration owner's elevations. [mesh-web]'s composition passes [true]
+    ({!Front_composition.run}).
 
     [native_store_owner]: applied to the configuration first, right after
     the environment is read and before any address is bound, any banner is
