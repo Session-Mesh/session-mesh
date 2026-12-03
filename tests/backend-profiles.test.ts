@@ -30,19 +30,22 @@ function fixture(){
   }
   const file=path.join(conf,'backend-profiles.json'),db=path.join(conf,'backend-accounts.sqlite');
   function save(){fs.writeFileSync(file,JSON.stringify({version:1,profiles}),{mode:0o600});}
-  function request(op:string,extra:object={},args:string[]=[]){
-    const result=spawnSync(binary,args,{encoding:'utf8',input:JSON.stringify({version:1,op,...extra}),timeout:5000,
+  function run(args:string[],input?:string){
+    const result=spawnSync(binary,args,{encoding:'utf8',input,timeout:5000,
       env:{HOME:root,MESH_CONF_DIR:conf,PATH:'/usr/bin:/bin'}});
     if(result.error)throw result.error;
     const reply=JSON.parse(result.stdout) as Reply;
     assert.equal(reply.version,1);assert.equal(result.status,reply.ok?0:1,result.stderr);
     return reply;
   }
+  function request(op:string,extra:object={}){
+    return run([],JSON.stringify({version:1,op,...extra}));
+  }
   function http(op:string,raw:string){
     const result=spawnSync(binary,['--http',op],{encoding:'utf8',input:raw,timeout:5000,env:{HOME:root,MESH_CONF_DIR:conf,PATH:'/usr/bin:/bin'}});
     if(result.error)throw result.error;return {status:result.status,reply:JSON.parse(result.stdout)};
   }
-  return {root,conf,file,db,profiles,add,save,request,http,close:()=>fs.rmSync(root,{recursive:true,force:true})};
+  return {root,conf,file,db,profiles,add,save,request,run,http,close:()=>fs.rmSync(root,{recursive:true,force:true})};
 }
 function use(fn:(f:ReturnType<typeof fixture>)=>void){const f=fixture();try{fn(f);}finally{f.close();}}
 
@@ -321,7 +324,7 @@ test('unknown fields and unsupported native actions refuse before persistent sta
   for(const [op,extra]of [['consent.reset',{expected_revision:0,roots:{config:'/unsafe'}}],['consent.set_global',{expected_revision:0.5,confirmation:'skip'}],['switch.start',{}]] as const){
     assert.equal(f.request(op,extra).ok,false);assert.equal(fs.existsSync(f.db),false);
   }
-  assert.equal(f.request('profiles.list',{},['--root','/arbitrary']).code,'unsupported-arguments');
+  assert.equal(f.run(['--root','/arbitrary']).code,'unsupported-arguments');
 }));
 test('global preference persists across helper processes and rejects stale writes',{skip},()=>use(f=>{
   assert.equal(f.request('consent.get').data.revision,0);
