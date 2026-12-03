@@ -511,6 +511,22 @@ let test_bases fx =
           ~bases:(Some (`List (List.init 6 (fun i -> s (Printf.sprintf "%s/b%d" fx.home i))))))));
   Alcotest.(check (list string)) "not a list" [] (ok (V.clean_bases t ~base:None ~bases:(Some (s proj))))
 
+let test_ancestor_bound fx =
+  Alcotest.(check int) "ancestor limit" 32 V.max_ancestors;
+  let depth = 40 in
+  let base_at depth = List.fold_left Filename.concat fx.home (List.init depth (fun _ -> "d")) in
+  let base = base_at depth in
+  let at_limit = Filename.concat (base_at (depth - V.max_ancestors)) "at-limit.md" in
+  let beyond = Filename.concat (base_at (depth - V.max_ancestors - 1)) "past-limit.md" in
+  mkdir_p base;
+  write at_limit "# At the limit\n";
+  write beyond "# Beyond the limit\n";
+  let t = configure fx in
+  Alcotest.(check string) "document at the last ancestor" at_limit
+    (P.to_string (ok (V.resolve_relative t "at-limit.md" ~bases:[ base ])));
+  refused (V.Not_found_at (Filename.concat base "past-limit.md"))
+    (V.resolve_relative t "past-limit.md" ~bases:[ base ])
+
 (* ------------------------------------------------------------- pure parts *)
 
 let test_bridge_is_linear () =
@@ -739,7 +755,8 @@ let () =
           fs "a dangling link" test_dangling_store_link; fs "an unrecorded marker" test_unrecorded_marker_refuses;
         ] );
       ("arguments", [ fs "bases" test_bases; fs "duplicate fields" test_duplicate_fields; fs "duplicate target" test_duplicate_target;
-                      fs "a non-UTF-8 filename returns 404" test_unreadable_file_name ]);
+                      fs "a non-UTF-8 filename returns 404" test_unreadable_file_name;
+                      fs "deep base stops after 32 ancestors" test_ancestor_bound ]);
       ( "review follow-ups",
         [
           fs "a descriptor closed on an exception" test_descriptor_closed_on_exception;
