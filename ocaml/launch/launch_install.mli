@@ -56,6 +56,11 @@ val load :
 val event_helper : t -> string
 (** [resumeargs.MESH_EVENT]: [runtime_bin()/mesh-event], absolute. *)
 
+val claude_tui : t -> string
+(** [resumeargs._claude_tui()]: the [tui] value a Mesh-built Claude command
+    sets when its settings name none, from [MESH_CLAUDE_TUI]: ["default"] when
+    that is exactly [default], else ["fullscreen"]. *)
+
 val board : t -> string
 (** [agentmcp.BOARD_MCP]: the board bridge's path, installed or not. *)
 

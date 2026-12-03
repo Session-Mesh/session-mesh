@@ -101,13 +101,29 @@ def settings_of(argv):
 
 
 def assert_mesh_hooks(settings):
-    assert settings["tui"] == "default"
+    assert settings["tui"] == "fullscreen"
     assert set(settings["hooks"]) == {"UserPromptSubmit", "PreToolUse", "PermissionRequest",
                                        "PostToolUse", "Stop", "StopFailure"}
     for event, entries in settings["hooks"].items():
         assert entries == [{"hooks": [{"type": "command",
                                         "command": f"{resumeargs.MESH_EVENT} claude",
                                         "timeout": 5}]}], event
+
+
+def test_claude_runs_fullscreen_unless_the_deployment_or_the_user_says_otherwise(monkeypatch):
+    monkeypatch.delenv("MESH_CLAUDE_TUI", raising=False)
+    assert settings_of(["claude", *claude_args()])["tui"] == "fullscreen"
+    for value in ("", "Default", "fullscreen", "anything"):
+        monkeypatch.setenv("MESH_CLAUDE_TUI", value)
+        assert settings_of(["claude", *claude_args()])["tui"] == "fullscreen", value
+    monkeypatch.setenv("MESH_CLAUDE_TUI", "default")
+    assert settings_of(["claude", *claude_args()])["tui"] == "default"
+    assert settings_of(resume_argv("claude", ["claude", "--model", "opus"], SID))["tui"] == "default"
+    # a tui key in the user's own --settings is never replaced, whichever the deployment default is
+    for env, own in (("default", "fullscreen"), ("fullscreen", "default")):
+        monkeypatch.setenv("MESH_CLAUDE_TUI", env)
+        supplied = json.dumps({"tui": own})
+        assert settings_of(resume_argv("claude", ["claude", "--settings", supplied], SID))["tui"] == own
 
 
 def test_a_mesh_built_claude_command_has_absolute_per_invocation_hooks():

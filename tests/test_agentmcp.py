@@ -139,7 +139,7 @@ def test_only_mesh_built_claude_commands_carry_the_event_hook_configuration():
     resumed = server._resume_argv({"type": "claude", "session_id": "S", "argv": ["claude", "--model", "x"]})
     for argv in (fresh, resumed):
         settings = json.loads(argv[argv.index("--settings") + 1])
-        assert settings["tui"] == "default"
+        assert settings["tui"] == "fullscreen"
         assert settings["hooks"]["Stop"][0]["hooks"][0]["command"] == f"{resumeargs.MESH_EVENT} claude"
 
     # A non-Mesh argv is never modified merely by importing the command
