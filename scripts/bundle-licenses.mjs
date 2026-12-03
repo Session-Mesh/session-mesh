@@ -254,7 +254,7 @@ export function sqliteComponent(bundle, sourceRoot) {
   return {component: 'SQLite (in mesh-history and mesh-web)', version: `${digits[1]}.${Number(digits[2])}.${Number(digits[3])}`,
     licence: 'public domain',
     files: [copyInto(bundle, path.join(sourceRoot, 'scripts/bundle/notices/sqlite.LICENSE'), path.join(bundle, 'licenses/sqlite/LICENSE'))],
-    note: 'the pinned amalgamation (scripts/bundle/sqlite.sha256), statically linked into bin/mesh-history and bin/mesh-web'};
+    note: 'the pinned amalgamation (scripts/bundle/sqlite.sha256), statically linked into bin/mesh-history and libexec/mesh-web'};
 }
 
 // The GMP compiled into mesh-web (scripts/build-gmp.sh, for zarith): the release of
@@ -269,7 +269,7 @@ export function gmpComponent(bundle, sourceRoot) {
   if (!version) throw new Error('bundle: scripts/bundle/gmp.sha256 names no GMP release');
   return {component: 'GMP (in mesh-web)', version, licence: 'LGPL-3.0-or-later OR GPL-2.0-or-later',
     files: GMP_TEXTS.map((name) => copyInto(bundle, path.join(sourceRoot, 'scripts/bundle/notices/gmp', name), path.join(bundle, 'licenses/gmp', name))),
-    note: 'the pinned release (scripts/bundle/gmp.sha256), statically linked into bin/mesh-web through zarith; licenses/SOURCE names its source'};
+    note: 'the pinned release (scripts/bundle/gmp.sha256), statically linked into libexec/mesh-web through zarith; licenses/SOURCE names its source'};
 }
 
 export function otherComponents(bundle, sourceRoot) {
@@ -328,10 +328,10 @@ export function sourceStatement(options) {
 ${local ? `\n${local.trim()}\n` : ''}
 app/ holds the files of that revision except tests/, .github/ and ocaml/. The native programs
 libexec/mesh-ptyhost, bin/mesh-board-mcp, bin/mesh-read, bin/mesh-platform, bin/mesh-history,
-bin/mesh-logout-all, bin/mesh-open, bin/mesh-profile, bin/work-read, bin/work-mcp, bin/work-write and bin/mesh-web are built from ocaml/
-at that revision, with the opam packages listed in THIRD-PARTY.md. bin/mesh-history and bin/mesh-web contain the
+bin/mesh-logout-all, bin/mesh-open, bin/mesh-profile, bin/work-read, bin/work-mcp, bin/work-write and libexec/mesh-web are built from ocaml/
+at that revision, with the opam packages listed in THIRD-PARTY.md. bin/mesh-history and libexec/mesh-web contain the
 SQLite amalgamation whose URL and SHA-256 are in scripts/bundle/sqlite.sha256 of the repository
-(built by scripts/build-sqlite.sh), and bin/mesh-web contains, statically linked, the unmodified GMP release
+(built by scripts/build-sqlite.sh), and libexec/mesh-web contains, statically linked, the unmodified GMP release
 whose URL and SHA-256 are in scripts/bundle/gmp.sha256 (built by scripts/build-gmp.sh): building
 from these sources relinks it with any other GMP. The corresponding source is the repository at that revision:
 

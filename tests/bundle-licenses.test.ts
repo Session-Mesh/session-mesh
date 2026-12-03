@@ -190,9 +190,9 @@ describe('the GMP of mesh-web', () => {
 
   test('the source statement names mesh-web, its SQLite and the GMP pin', () => {
     const text = sourceStatement({sourceUrl: 'https://example.invalid/session-mesh', revision: 'f00d'});
-    assert.match(text, /bin\/mesh-web/);
+    assert.match(text, /libexec\/mesh-web are built from ocaml\//);
     assert.match(text, /scripts\/bundle\/gmp\.sha256/);
-    assert.match(text, /bin\/mesh-history and bin\/mesh-web contain the\nSQLite amalgamation/);
+    assert.match(text, /bin\/mesh-history and libexec\/mesh-web contain the\nSQLite amalgamation/);
   });
 });
 
