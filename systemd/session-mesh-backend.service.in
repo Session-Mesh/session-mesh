@@ -8,7 +8,7 @@ After=network.target session-mesh-pty.service session-mesh.service
 Conflicts=session-mesh.service
 # Stopped and restarted with mesh-web. Restarted with the PTY host too: its RuntimeDirectory= is
 # removed on stop, and with it this server's socket web-<port>.sock.
-PartOf=session-mesh-front.service session-mesh-pty.service
+PartOf=session-mesh-web.service session-mesh-pty.service
 
 [Service]
 ExecStart=:"@PYTHON@" "@ROOT@/server.py"

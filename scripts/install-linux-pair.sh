@@ -7,7 +7,7 @@
 #
 # Two modes, never both running:
 #   standalone  session-mesh.service runs server.py on the web port (the default).
-#   pair        session-mesh-front.service runs mesh-web on the web port, and
+#   pair        session-mesh-web.service runs mesh-web on the web port, and
 #               session-mesh-backend.service runs server.py behind it (MESH_FRONT=1,
 #               MESH_FRONT_OWNS_STATE=1) on its socket <runtime dir>/session-mesh/web-<port>.sock.
 #               mesh-web is then the only owner of the session-request store.
@@ -22,7 +22,7 @@
 # started again.
 
 BACKEND_UNIT=session-mesh-backend.service
-FRONT_UNIT=session-mesh-front.service
+FRONT_UNIT=session-mesh-web.service
 
 # PAIR_NOW: 1 when the pair is installed. PAIR_TARGET: the mode this run leaves the account in.
 PAIR_NOW=0

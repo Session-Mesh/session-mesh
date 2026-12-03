@@ -11,9 +11,9 @@ ExecStart=:"@FRONT@" "@ROOT@/static"
 Environment="MESH_PORT=@PORT@"
 @ENV_OPAM_SWITCH@
 Restart=on-failure
-# Status 1: mesh-web refused to start on the session-request store (its lock held by another
-# process, the store refused or unreadable). Restarting would be refused the same way.
-RestartPreventExitStatus=1
+# Status 75 (EX_TEMPFAIL): another process holds the session-request store's lock, and a restart
+# would be refused the same way. Every other failure (status 1 or 2) is restarted.
+RestartPreventExitStatus=75
 # On SIGTERM mesh-web cancels the running session actions and waits for them up to 10 s.
 TimeoutStopSec=30
 

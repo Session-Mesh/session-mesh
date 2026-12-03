@@ -16,7 +16,7 @@
 # launchd has no ordering between jobs and no equivalent of systemd's Conflicts= or
 # RestartPreventExitStatus=: the installer unloads the jobs of the mode it leaves itself
 # (mesh-web first, with ExitTimeOut above its 10 s bounded stop), checks that the store's lock is
-# free, then loads the backend before mesh-web. A mesh-web refused on the store's lock exits 1 and
+# free, then loads the backend before mesh-web. A mesh-web refused on the store's lock exits 75 and
 # KeepAlive retries it after ThrottleInterval (30 s), not in a tight loop. Pair mode is available
 # for launchd agents only: --at-boot daemons stay standalone.
 
