@@ -78,6 +78,12 @@ async function script({send, home, note}: Ctx, mode: Mode): Promise<void> {
   await send('dead session token', 'GET', '/api/history', {auth: 'dead-session'});
   await send('detail, no credential', 'GET', `/api/history/claude/${SID}`, {auth: 'none'});
   await send('delete, no credential', 'DELETE', `/api/history/claude/${SID}`, {auth: 'none'});
+  const anonymousSearch = await send('search, no credential', 'GET', '/api/history/search?q=needle', {auth: 'none'});
+  assert.ok([302, 401].includes(anonymousSearch.status), anonymousSearch.body);
+  const foreignDelete = await send('delete, different origin', 'DELETE', `/api/history/claude/${SID_OLD}`,
+    {auth: 'cookie', extra: 'Origin: https://unrelated.example\r\n'});
+  assert.equal(foreignDelete.status, 403, foreignDelete.body);
+  assert.ok(fs.existsSync(path.join(project, `${SID_OLD}.jsonl`)), 'the refused delete keeps the transcript');
   const first = await send('first listing', 'GET', '/api/history');
   assert.equal(first.status, 200, `first listing: ${first.body.slice(0, 2000)}`);
   const listing = JSON.parse(first.body) as {gen: number; names_gen: string; sessions: {agent: string; id: string}[]};
@@ -114,9 +120,19 @@ async function script({send, home, note}: Ctx, mode: Mode): Promise<void> {
   await send('detail, unknown id', 'GET', '/api/history/claude/ffffffff-0000-0000-0000-000000000000');
   await send('detail, codex sub-agent', 'GET', '/api/history/codex/019a0000-aaaa-bbbb-cccc-000000000001');
   // searches
-  for (const q of [null, '', 'ab', 'a%0Ab', 'a%0Dbc', '%20%20ab%20', 'needle', 'Needle', 'NEEDLE', '%C3%BCn%C3%AF', 'codex+prompt',
-    'hello%20there', 'v2%20prompt', 'answer', 'zzzz-nothing-here', '%20%20pi%20prompt%20%20', 'the%20opencode', 'sub%20agent', '-e%20x'])
-    await send(`search ${q}`, 'GET', q === null ? '/api/history/search' : `/api/history/search?q=${q}`);
+  // The short query matches the same transcript as the longer positive control.
+  const emptyQueries = [null, '', 'he', 'a%0Ab', 'a%0Dbc', '%20%20he%20'];
+  for (const q of [...emptyQueries, 'needle', 'Needle', 'NEEDLE', '%C3%BCn%C3%AF', 'codex+prompt',
+    'hello%20there', 'v2%20prompt', 'answer', 'zzzz-nothing-here', '%20%20pi%20prompt%20%20', 'the%20opencode', 'sub%20agent', '-e%20x']) {
+    const response = await send(`search ${q}`, 'GET', q === null ? '/api/history/search' : `/api/history/search?q=${q}`);
+    if (emptyQueries.includes(q)) {
+      assert.equal(response.status, 200, response.body);
+      assert.deepEqual(JSON.parse(response.body), [], `search ${JSON.stringify(q)}`);
+    } else if (q === 'hello%20there') {
+      assert.equal(response.status, 200, response.body);
+      assert.ok(JSON.parse(response.body).includes(`claude:${SID}`), response.body);
+    }
+  }
   await send('search, q repeated', 'GET', '/api/history/search?q=ab&q=needle');
   // a rescan: an append, a rewrite and a removal
   const later = new Date(T0.getTime() + 60_000);
