@@ -33,7 +33,7 @@ command -v zstd >/dev/null || { echo 'bundle: zstd is a build dependency (CPytho
 if [[ $(uname -s) == Linux ]]; then
   command -v patchelf >/dev/null || { echo 'bundle: patchelf is a Linux build dependency' >&2; exit 2; }
 fi
-for name in mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write; do
+for name in mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web; do
   [[ -f $NATIVE/$name && -x $NATIVE/$name ]] || { echo "bundle: missing executable $name" >&2; exit 2; }
 done
 case $(uname -s) in Linux) OS=linux ;; Darwin) OS=macos ;; *) echo 'bundle: unsupported OS' >&2; exit 2 ;; esac
@@ -94,9 +94,11 @@ for name in mesh-event mesh-attach mesh-rename; do
   [[ ! -f $ROOT/bin/$name ]] || cp -p "$BUNDLE/bin/mesh-helper" "$BUNDLE/bin/$name"
 done
 cp -p "$NATIVE/mesh-ptyhost" "$BUNDLE/libexec/mesh-ptyhost"
-# mesh-profile, mesh-logout-all, mesh-open, work-read, work-mcp and work-write are native: no wrapper, no Python. work-read and
-# work-write must be in bin/: the web server runs them from MESH_BIN_DIR for /api/work/v1 (docs/work-read.md).
-for name in mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write; do cp -p "$NATIVE/$name" "$BUNDLE/bin/$name"; done
+# mesh-profile, mesh-logout-all, mesh-open, work-read, work-mcp, work-write and mesh-web are native: no wrapper, no Python.
+# work-read and work-write must be in bin/: the web server runs them from MESH_BIN_DIR for /api/work/v1
+# (docs/work-read.md). mesh-web is the OCaml front server (ocaml/README.md); bundle.json does not list it
+# yet: install.sh checks exactly the eleven programs it records there.
+for name in mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web; do cp -p "$NATIVE/$name" "$BUNDLE/bin/$name"; done
 if [[ -z $NODE ]]; then
   NODE_OS=$OS
   [[ $OS != macos ]] || NODE_OS=darwin

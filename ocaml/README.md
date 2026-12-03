@@ -1015,6 +1015,12 @@ The same executable serves two more stores, one request per invocation on stdin:
   dedicated to that build: missing, empty, or one `build-sqlite.sh` made before (it carries a
   `.mesh-sqlite-prefix` marker). Any other non-empty directory (a home, `~/.local`) is refused and
   left untouched; the script only replaces the three files it installs.
+- `mesh-web`, which a release ships too (`bin/mesh-web` of a bundle, the assets
+  `mesh-web-<platform>`), links zarith through its HTTPS client (`cohttp-eio`, `tls`, `x509`), and
+  zarith links GMP. The release builds carry a static GMP the same way: `scripts/build-gmp.sh`
+  builds the pinned release (`scripts/bundle/gmp.sha256`) into `MESH_GMP_PREFIX`, with the same
+  directory rules (marker `.mesh-gmp-prefix`), and `scripts/bootstrap.sh` rebuilds zarith against
+  it, then refuses a switch whose zarith is still linked against another GMP.
 
 ## Libraries: project_reads and work_api
 

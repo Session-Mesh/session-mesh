@@ -25,7 +25,7 @@ describe('the publish job of release.yml', () => {
   test('the publish job accepts exactly the two sets of files, with or without the macOS bundle', () => {
     const index = lines.findIndex((line) => job(RELEASE_WRITE_JOB).includes(line) && line.raw.includes('expected=(install.sh'));
     const script = scriptOf(lines, index);
-    const PROGRAMS = ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write']
+    const PROGRAMS = ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write', 'mesh-web']
       .flatMap((program) => ['linux-x86_64', 'linux-aarch64', 'macos-arm64'].map((target) => `${program}-${target}`));
     const full = ['install.sh', 'SHA256SUMS', 'session-mesh-v1.0.0.tar.gz', 'mesh-linux-x86_64.tar.gz', 'mesh-linux-arm64.tar.gz',
       'mesh-macos-arm64.tar.gz', ...PROGRAMS];
@@ -50,10 +50,10 @@ describe('the publish job of release.yml', () => {
     assert.notEqual(check(full.filter((file) => file !== PROGRAMS[0])), 0, 'without a program');
     assert.notEqual(check([...full, 'mesh-macos-x86_64.tar.gz']), 0, 'with an extra file');
     assert.notEqual(check(full.filter((file) => file !== 'mesh-macos-arm64.tar.gz' && file !== PROGRAMS[0])), 0, 'without the macOS bundle and a program');
-    for (const target of ['linux-x86_64', 'linux-aarch64', 'macos-arm64']) {
-      assert.notEqual(check(full.filter((file) => file !== `mesh-profile-${target}`)), 0, `without mesh-profile for ${target}`);
-      assert.notEqual(check(full, `mesh-profile-${target}`), 0, `tampered mesh-profile for ${target}`);
-      assert.notEqual(check(full, '', `mesh-profile-${target}`), 0, `mesh-profile missing from SHA256SUMS for ${target}`);
+    for (const target of ['linux-x86_64', 'linux-aarch64', 'macos-arm64']) for (const program of ['mesh-profile', 'mesh-web']) {
+      assert.notEqual(check(full.filter((file) => file !== `${program}-${target}`)), 0, `without ${program} for ${target}`);
+      assert.notEqual(check(full, `${program}-${target}`), 0, `tampered ${program} for ${target}`);
+      assert.notEqual(check(full, '', `${program}-${target}`), 0, `${program} missing from SHA256SUMS for ${target}`);
     }
   });
 

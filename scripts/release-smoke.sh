@@ -4,7 +4,7 @@
 
 # Smoke check of a built release binary set before it is uploaded.
 #   release-smoke.sh <directory holding mesh-ptyhost, mesh-platform, mesh-read, mesh-board-mcp, mesh-history,
-#                     mesh-logout-all, mesh-open, mesh-profile, work-read, work-mcp, work-write>
+#                     mesh-logout-all, mesh-open, mesh-profile, work-read, work-mcp, work-write, mesh-web>
 # - mesh-ptyhost is started on a private runtime directory and answers a `list`
 #   request on its socket (one frame: kind C, 4-byte big-endian length, JSON);
 # - mesh-platform prints its platform facts;
@@ -13,6 +13,8 @@
 # - work-read answers a request on a private worklog data repository and refuses an unknown
 #   operation; work-mcp answers initialize and lists its work_* tools; work-write refuses an answer
 #   to an unknown question and refuses to run in an agent session.
+# - mesh-web runs and refuses to start without its static directory or with an invalid port, before
+#   any store, socket or port (scripts/smoke-web.sh); no server is started.
 # Needs `nc` with -U (OpenBSD netcat: the Ubuntu and macOS runners have it).
 set -euo pipefail
 
@@ -43,6 +45,7 @@ cleanup() {
 trap cleanup EXIT
 
 bash "$(dirname "$0")/smoke-profile.sh" "$bin/mesh-profile" "$runtime"
+bash "$(dirname "$0")/smoke-web.sh" "$bin/mesh-web" "$runtime"
 
 unset MESH_RUNTIME_DIR
 XDG_RUNTIME_DIR="$runtime" "$bin/mesh-ptyhost" 2>"$runtime/stderr" &
