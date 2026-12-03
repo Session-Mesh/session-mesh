@@ -713,6 +713,113 @@ the method is rebase (if it holds a merge commit instead, `cla` refuses the entr
 that `pull_request_target` workflows do not start on `merge_group`; and the `merge_commit_sha` of
 a pull request merged by the queue. Also the committer identity of the commits the queue rebases (expected: GitHub <noreply@github.com>; if it differs, `cla` refuses every entry: it fails closed), and the behaviour of a required job skipped because a job it needs failed (the documentation is read, no run reproduced it). A first queued merge of a harmless pull request is the test.
 
+### Extra queue runners
+
+For maintainers. The merge queue waits for every required check, and on a busy day the jobs of a
+queued commit wait for GitHub-hosted capacity far longer than they run (up to 47 minutes queued for
+jobs of 4 to 17 minutes, on 3 December 2026). Two self-hosted runners, labelled `self-hosted` and
+`mesh-queue`, can add capacity for the queue. They never replace the hosted runners: when they are
+switched off, or when the event is not one they accept, every job runs on `ubuntu-24.04` exactly as
+before. Routed today: `scope`, `native`, `python` and the Python half of `browser_parts` (see
+"Which jobs" below).
+
+**When a job runs there.** A routed job's `runs-on` is one expression (`queueRunsOn` and
+`QUEUE_RUNNERS_GUARD` in `tests/public-ci-workflow-checks.ts`):
+
+```yaml
+runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue"]') || 'ubuntu-24.04' }}
+```
+
+- `merge_group` (the queue's commit) with the repository variable `MESH_QUEUE_RUNNERS` set to `true`
+  (GitHub compares strings without case, so `TRUE` counts too);
+- `workflow_dispatch` (a manual run, which only people with write access can start) of a branch
+  other than `main` and `release/**`, with that variable, or with the run's boolean input
+  `queue_runners` even when the variable is unset. The input measures the runners without switching
+  them on for the queue: `gh workflow run public-ci.yml --ref <branch> -f queue_runners=true`;
+- never a manual run of `main`, of a `release/**` branch or of a tag: their cache scopes are the
+  ones releases and hosted jobs restore from, and a job on a persistent runner could write entries
+  there whatever the workflow's own save steps say;
+- never `pull_request`, `push` or any other event, whatever the variable says.
+
+A matrix job may route part of its matrix with one term in front of the guard
+(`matrix.kind == 'python' && ...`). The checker refuses a `runs-on` that names a self-hosted runner
+or the `mesh-queue` label in any other way: another event, another variable, the input without the
+dispatch event, a dispatch of `main`, a release branch or a tag, another label or fallback, a term
+that widens the guard. Its public profile accepts the expression, and that profile also checks other
+workflow files (`historical-migrations.yml`); a separate test refuses `mesh-queue`,
+`MESH_QUEUE_RUNNERS` and `queue_runners` in every workflow file but `public-ci.yml`.
+`tests/public-ci-workflow.test.ts` evaluates the expression for each event, ref and switch
+position, and pins the list of routed jobs (`QUEUE_ROUTED_JOBS`).
+
+**Switching them on and off.** `gh variable set MESH_QUEUE_RUNNERS --body true` makes `main`'s
+workflow route the queue's jobs to them; `gh variable delete MESH_QUEUE_RUNNERS` stops that from the
+next run. The variable is not the runners' off switch: registered runners accept any job of this
+repository that asks for their labels, whatever the variable says (see below). The real off switch
+is to stop the runners or remove their registration; keep them offline when they are not wanted.
+Delete the variable before taking a runner down: a routed job waits for an online runner with its
+labels, and the queue entry with it, until GitHub gives up on the job.
+
+**What runs there, and why fork code needs a maintainer first.** The queue's commit holds pull
+requests a maintainer has queued, rebased on `main`; a manual run holds a branch of the repository,
+started by someone with write access. A pull request's own runs (`pull_request`) are never routed by
+`main`'s workflow, and a fork's runs wait for a maintainer's approval in any case. The guard and its
+test prevent a mistaken routing in `main`'s workflow; they do not stop a pull request that edits a
+workflow from naming the runners in its own copy: GitHub runs a pull request's own copy of the
+workflow on its `pull_request` event, and the runners accept any job of this repository that asks
+for their labels. For a fork, that job waits for a maintainer's approval of the run (the repository
+requires it for every outside contributor): do not approve a run of a fork pull request that changes
+`.github/` before reading that change. That a pull request touching `.github/workflows/` is read by
+a maintainer other than its author before it is queued or merged is a maintainer discipline, not a
+rule GitHub enforces ([CONTRIBUTING.md](../CONTRIBUTING.md#merge-queue)).
+
+**What a job there can do, and what stays trusted.** The routed jobs have the read-only token of
+every job and no secret; the runner is a container (Ubuntu 24.04 userland, 4 CPUs and 6 GB of
+memory) with no Docker socket and no host folder but its work folder. The rest is residual risk:
+
+- the runners are persistent: the container is not recreated between jobs, so a job can leave
+  changes behind for the jobs after it (in the tool cache, in the downloaded actions, in the
+  runner's own files, its registration included);
+- jobs have passwordless `sudo` inside the container;
+- the container reaches the same network as its host;
+- the runner reports the results of required checks, so a runner altered by an earlier job could
+  report a false success for a later queue entry;
+- a job holds the run's cache token: it can write entries in the cache scope of its run's ref,
+  whatever the workflow's save steps say. That is why a manual run of `main`, of a release branch or
+  of a tag is never routed. A routed job can still write entries in the scope of a feature branch
+  (read by later runs of that branch) or of the queue's temporary branch.
+
+Releases never run there ([SECURITY.md](../SECURITY.md#what-is-trusted)).
+
+**Which jobs.** A job is routed when it runs green there and takes at most about twice its hosted
+time. To measure a candidate, push a branch commit that puts the expression on it, then start a
+manual run of that branch with `queue_runners` ticked (the input does nothing for a job without the
+expression). Measured on 3 December 2026, one run with every candidate routed, on a runner image with
+`zstd`, the tool cache at `/opt/hostedtoolcache` and an init process; hosted times are from two green
+merge-queue runs of the same day:
+
+| Job | Extra queue runners | Hosted | Routed |
+| --- | --- | --- | --- |
+| `scope` | green, 5 s (an earlier run; it does nothing outside `pull_request`) | seconds | yes |
+| `native` | green, 1 min 12 s (cache hit) | 3 min 6 s to 3 min 27 s | yes |
+| `python` | green, 10 min 1 s | 6 min 18 s to 9 min 30 s | yes |
+| `browser_parts`, Python half | 4 shards green, 5 min 20 s to 6 min 45 s | 4 min 5 s to 5 min 1 s | yes |
+| `browser_parts`, Node half | shards 1 to 3 green, 8 min 13 s to 11 min 7 s; shard 0 red (two browser timeouts), green on a rerun in 9 min 13 s | 5 min 45 s to 11 min 20 s | no |
+| `ocaml` | red after 9 min 27 s (later run, image with the build libraries): `test_claude.exe`, case `hostile 3` ("created later"), and `ptyhost_harness_cleanup_test`, mode `adapter_term` ("unexpected fixture client exit status"); causes not diagnosed | 9 min 6 s to 10 min 13 s | no |
+| `frontend_parts` | not portable: the bash 3.2 check needs Docker, the bubblewrap step loads an AppArmor profile | 10 min 11 s to 17 min 16 s | no |
+
+The Node half is portable but stays on hosted runners: the two runners serve one job each, so every
+routed job adds to the wall-clock time of a queue entry. The routed jobs take about 35 runner-minutes
+per entry, about 18 minutes on two runners, against queue waits of up to 47 minutes on hosted runners;
+the Node half would add about 39 runner-minutes. Its one failure, two timeouts that passed on a rerun,
+also points at the smaller machine under load. The test refuses `docker`, AppArmor and `systemctl` in
+a routed job.
+
+**Caches.** A routed job restores the caches the hosted runners saved (they need `zstd` on the
+runner: without it every restore misses). Since no manual run of `main` is routed, the save steps
+that only run on `main` (opam state, native programs) never run on the extra runners; the routed
+jobs' other caches (Playwright, pip, npm) are saved by `actions/cache` in the scope of the run's own
+ref, the queue's temporary branch or the dispatched feature branch.
+
 ## Nightly pre-releases
 
 `nightly.yml` publishes a pre-release of the tip of `main` once a night (02:17 UTC, plus a manual

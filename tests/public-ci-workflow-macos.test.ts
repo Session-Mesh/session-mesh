@@ -44,6 +44,9 @@ function triggerLines(workflow: string): string[] {
   const block = blockOf(lines, onIndex);
   const queue = block.find((line) => line.key === 'merge_group');
   const dropped = new Set<Line>(queue ? [queue, ...blockOf(lines, lines.indexOf(queue))] : []);
+  // The queue_runners input of public-ci.yml selects the extra queue runners, which the macOS job never uses.
+  const dispatch = block.find((line) => line.key === 'workflow_dispatch');
+  if (dispatch) for (const line of blockOf(lines, lines.indexOf(dispatch))) dropped.add(line);
   return block.filter((line) => !dropped.has(line) && line.text.trim() !== '').map((line) => line.text.trim());
 }
 

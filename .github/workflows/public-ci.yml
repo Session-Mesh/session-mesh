@@ -2,8 +2,13 @@
 # into parallel jobs on GitHub-hosted runners, plus the leak check with the
 # public rules only, and the CLA check of every commit of a pull request (the job also runs
 # elsewhere, to fail there: see the cla job). No
-# secret, no self-hosted runner, read-only token, every third-party action
-# pinned by full commit SHA (tag in the trailing comment).
+# secret, read-only token, every third-party action pinned by full commit SHA (tag in the trailing
+# comment). Every job runs on GitHub-hosted runners, except that a job may be routed to the
+# extra queue runners (self-hosted, label `mesh-queue`) through one guarded `runs-on`
+# expression: on `merge_group` while the repository variable MESH_QUEUE_RUNNERS is 'true', and
+# on `workflow_dispatch` of a branch (not a tag) other than main and release/** with that variable
+# or the input queue_runners; every other case stays on ubuntu-24.04. Routed: scope, native,
+# python and the Python half of browser_parts (docs/development.md, "Extra queue runners").
 # Fork pull requests run with the same unprivileged token as everyone else
 # (`pull_request`, never `pull_request_target`). tests/public-ci-workflow.test.ts
 # and tests/public-ci-workflow-cla.test.ts enforce these rules.
@@ -28,6 +33,11 @@ on:
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
+    inputs:
+      queue_runners:
+        description: Run the routed jobs on the extra queue runners (a branch other than main and release/** only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,7 +63,8 @@ env:
 jobs:
   scope:
     name: Classify changed files
-    runs-on: ubuntu-24.04
+    # May run on the extra queue runners (docs/development.md, "Extra queue runners").
+    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
@@ -274,7 +285,8 @@ jobs:
     # A skipped required check counts as passing for the ruleset, and `native` is not itself required:
     # the job runs even when `native` failed or was skipped, and its first step turns that into a red check.
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    runs-on: ubuntu-24.04
+    # May run on the extra queue runners (docs/development.md, "Extra queue runners").
+    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       # Required check: a failed or skipped `native` job must make this job red, never skipped.
@@ -340,7 +352,9 @@ jobs:
     # A skipped required check counts as passing for the ruleset, and `native` is not itself required:
     # the job runs even when `native` failed or was skipped, and its first step turns that into a red check.
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    runs-on: ubuntu-24.04
+    # The Python half may run on the extra queue runners (docs/development.md, "Extra queue runners");
+    # the Node half stays on the hosted runner.
+    runs-on: ${{ matrix.kind == 'python' && ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     # Run the Python and Node halves concurrently. Four shards per half keep
     # the longest observed Node suite from delaying the Python phase as well.
@@ -672,7 +686,8 @@ jobs:
     name: native PTY host (linux-x86_64)
     needs: scope
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    runs-on: ubuntu-24.04
+    # May run on the extra queue runners (docs/development.md, "Extra queue runners").
+    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
       OCAML_COMPILER: ocaml-base-compiler.5.3.0

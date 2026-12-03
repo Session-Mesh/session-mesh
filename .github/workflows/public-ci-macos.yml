@@ -1,10 +1,11 @@
 # Public CI of session-mesh on macOS: the informational macOS job, in a workflow of its own so
 # that the public-ci run ends when its own jobs end (a failed public-ci job can be re-run at once,
 # without waiting for the macOS runner). Same rules as public-ci.yml: no secret, no self-hosted
-# runner, read-only token, every third-party action pinned by full commit SHA (tag in the trailing
-# comment), `pull_request` and never `pull_request_target`. The same triggers as public-ci.yml,
-# except `merge_group`: an informational job holds no queue entry. tests/public-ci-workflow.test.ts
-# and tests/public-ci-workflow-macos.test.ts enforce these rules.
+# runner (not even the extra queue runners of public-ci.yml), read-only token, every third-party
+# action pinned by full commit SHA (tag in the trailing comment), `pull_request` and never
+# `pull_request_target`. The same triggers as public-ci.yml, except `merge_group`: an
+# informational job holds no queue entry. tests/public-ci-workflow.test.ts and
+# tests/public-ci-workflow-macos.test.ts enforce these rules.
 # Ten minutes per job is a target, not a limit: timeout-minutes is a safety net that ends a
 # hung job (45 minutes), never a cap that cancels a slow runner's run.
 name: public-ci-macos
