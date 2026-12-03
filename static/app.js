@@ -878,6 +878,7 @@ class Pane {
     t.textarea.addEventListener("focus", () => { setActive(this); this.retakeSize(); });
     this.wireFocusReports();
     this.wireCopyOnSelect();
+    this.wireOsc52();
     if (touch) t.textarea.setAttribute("inputmode", "none");   // phones type in the input line
     this.el.addEventListener("pointerdown", () => setActive(this), true);
 
@@ -1999,6 +2000,27 @@ class Pane {
       mouseTracking: this.term.modes.mouseTrackingMode !== "none",
     })) return;
     this.writeClipboardInGesture(this.clipboardText(text));
+  }
+  // OSC 52 (the program asks the page to set the clipboard: Claude Code's fullscreen renderer copies
+  // its own selection this way). xterm.js ignores it unless handled. What a remote program may do is
+  // deliberately narrow: only WRITE the clipboard ("c" or empty target; never the primary or cut
+  // buffers), at most OSC52_MAX_BYTES decoded, only into the pane that has the focus, only while
+  // copy on select is on, never while replaying old output, and never READ: a query ("?") gets no
+  // answer, so the clipboard contents never go to the program. Every case returns true (handled), so
+  // no part of the sequence reaches the screen. The browser still decides whether the write is
+  // allowed (it wants a recent user gesture); a refusal shows the notice with a hint.
+  wireOsc52() {
+    this.term.parser.registerOscHandler(52, (data) => { this.onOsc52(data); return true; });
+  }
+  onOsc52(data) {
+    const decoded = MeshTerminalLinks.decodeOsc52(data);
+    if (decoded.kind !== "write") return;
+    const { copyOnSelectEnabled, COPY_ON_SELECT_KEY } = MeshTerminalLinks;
+    if (this.actionDisposed || this.conn?.replaying || this.conn?.draining) return;
+    if (!copyOnSelectEnabled(store.get(COPY_ON_SELECT_KEY, true))) return;
+    if (document.visibilityState !== "visible" || !document.hasFocus()
+      || document.activeElement !== this.term.textarea) return;
+    this.writeClipboardInGesture(decoded.text, "clipboard.copyDeniedOsc52");
   }
   // Write the clipboard from inside a user gesture, without awaiting anything first. When the
   // asynchronous API refuses (or is missing), the legacy synchronous copy from a hidden textarea is

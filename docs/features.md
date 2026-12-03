@@ -629,8 +629,14 @@ new terminal output, the host omits the hint and the browser uses the pane's own
   it on); the Configuration dialog has no control for it yet. Nothing is copied for an empty selection,
   from a hidden pane or page, or while a program tracks the mouse, unless you force the selection
   with `Shift`+drag (`Option`+drag on macOS). Browsers only let a page write the clipboard from a
-  user gesture in a secure context (HTTPS or localhost); when the browser refuses, the page says
-  so once and keeps working. `Ctrl+C`, `Ctrl+Shift+C`, right-click and the phone "Copy" button
+  user gesture in a secure context (HTTPS or localhost): the copy is made in the release itself,
+  with the legacy copy command as a fallback, and when both are refused the page says so (at most
+  once every few seconds) and keeps working. A program that sets the clipboard itself with the
+  OSC 52 escape sequence, as Claude Code's fullscreen renderer does, is honoured under the same
+  preference, for a write only: the pane must have the focus, the text is at most 256 KiB, only the
+  clipboard target counts, and a request to read the clipboard is ignored and never answered. The
+  browser may refuse such a write when no recent gesture allows it; the page then suggests holding
+  `Shift` to select with the mesh. `Ctrl+C`, `Ctrl+Shift+C`, right-click and the phone "Copy" button
   still copy as before, and clear the selection afterwards.
 - **Copy as shell command for every copy.** A per-browser preference, off by default, kept in the
   client store under the key `copyAsShell` (only `true` turns it on; the Configuration dialog has
