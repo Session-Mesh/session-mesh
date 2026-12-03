@@ -221,6 +221,8 @@ FRONT = os.environ.get("MESH_FRONT") == "1"
 # Without it, a server behind a front owns that state as on its own: a front that forwards those routes (a test
 # double, an older mesh-web) still finds their owner here.
 FRONT_OWNS_STATE = os.environ.get("MESH_FRONT_OWNS_STATE") == "1"
+# The exit status of a start refused because another process owns the session-request store (as mesh-web's).
+STORE_OWNED_STATUS = 75
 # The routes such a front still forwards: the dictation worker is a child of this process. Behind it, make_app binds
 # these alone (_ForwardedOnly). The front answers the sign-in and the logouts: it is the one that raises the cookie
 # generation; this process checks the forwarded requests against the token and that file, read again when it changes.
@@ -9633,7 +9635,12 @@ def make_app(*, session_request_path=None, own_state=None):
             app["session_requests"] = sessionrequests.Requests(
                 SESSION_REQUESTS_FILE if session_request_path is None else session_request_path,
                 retain_terminal=_native_fence_exists)
-        except ValueError as exc:   # a symlinked or shared database, or another owner (sessionrequests.StoreOwned):
+        except sessionrequests.StoreOwned as exc:
+            # another owner holds the store's lock: status 75 (EX_TEMPFAIL), apart from every other start
+            # failure, so a service manager does not restart into the same refusal (RestartPreventExitStatus=75)
+            print(f"session-mesh: refusing to start: {exc}", file=sys.stderr, flush=True)
+            raise SystemExit(STORE_OWNED_STATUS) from None
+        except ValueError as exc:   # a symlinked or shared database:
             # one line and a non-zero exit, not a restart loop of tracebacks nor a server without its store
             raise SystemExit(f"session-mesh: refusing to start: {exc}") from None
         app["session_action_tasks"] = {}

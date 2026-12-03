@@ -248,14 +248,16 @@ def test_a_refused_opener_never_sets_a_damaged_store_aside(tmp_path):
     assert not list(tmp_path.glob("session-requests.sqlite3.corrupt-*"))
 
 
-def test_server_refuses_to_start_on_a_store_another_owner_holds(tmp_path):
+def test_server_refuses_to_start_on_a_store_another_owner_holds(tmp_path, capsys):
     import server
     path = tmp_path / "session-requests.sqlite3"
     holder = sessionrequests.Requests(path)
     try:
         with pytest.raises(SystemExit) as stopped:
             server.make_app(session_request_path=path)
-        assert "refusing to start: another process owns the session-request store" in str(stopped.value)
+        # status 75, apart from every other start failure: the units do not restart into it
+        assert stopped.value.code == 75
+        assert "refusing to start: another process owns the session-request store" in capsys.readouterr().err
     finally:
         holder.close()
 

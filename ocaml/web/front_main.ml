@@ -254,7 +254,7 @@ let run ?(extra_native : extra_native option)
       exit 2
   | Ok config ->
       (* the owner of the session-request store first: its lock (a refusal is
-         one line and exit status 1, before any port, banner or file) and its
+         one line and exit status 75, before any port, banner or file) and its
          restart barrier *)
       let store_owner = Option.map (fun first -> first config) native_store_owner in
       let host = Front_env.Listen_host.to_string config.host in
