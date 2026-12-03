@@ -9,7 +9,8 @@
 // - The eight /api/session-actions routes are mesh-web's: none is forwarded (no 502); an approved restart runs once;
 //   GET /api/sessions lists the pending requests from the same store.
 // - They do not depend on server.py: with server.py stopped, a forwarded route answers 502 while the eight routes
-//   answer as before and a restart still runs; a server.py started again behind the running mesh-web (a store it does
+//   answer as before, the listing, event, organisation, configuration, push, mail and History routes are not forwarded
+//   either, and a restart still runs; a server.py started again behind the running mesh-web (a store it does
 //   not own) starts, and the forwarded route answers again.
 import assert from 'node:assert/strict';
 import {type ChildProcess} from 'node:child_process';
@@ -82,6 +83,17 @@ test('mesh-web owns the session-request store and its routes, server.py behind i
     await stopServer(python);
     assert.equal((await send('GET', forwarded, 'bearer')).status, 502, 'with server.py stopped, the forwarded route is a 502');
     assert.deepEqual(await eight(asked.id), withBackend, 'the eight routes answer the same with server.py stopped');
+    // the other state mesh-web owns with the store: none of these is forwarded either
+    for (const [method, target, auth, body] of [
+      ['GET', '/api/sessions', 'cookie-origin', undefined], ['POST', '/api/event', 'cx1', '{}'],
+      ['POST', '/api/organize', 'bearer', '{}'], ['POST', '/api/config/launch-options', 'cookie-origin', '{}'],
+      ['GET', '/api/push/key', 'cookie-origin', undefined], ['GET', '/api/agent-mail/@self/inbox', 'cx1', undefined],
+      ['GET', '/api/history', 'cookie-origin', undefined],
+      ['POST', '/api/history/resume', 'cookie-origin', JSON.stringify({agent: 'codex', id: '00000000-0000-4000-8000-000000000000'})],
+    ] as const) {
+      const answer = await send(method, target, auth, body);
+      assert.notEqual(answer.status, 502, `${method} ${target} is mesh-web's: ${answer.body}`);
+    }
     const offline = await askAndClaim('cx2', {action: 'restart'});
     const run = await approve(offline.id, offline.claim);
     assert.ok(!(run instanceof Error), String(run));
