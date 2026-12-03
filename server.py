@@ -216,6 +216,19 @@ TRUST_PROXY = os.environ.get("MESH_TRUST_PROXY") == "1"
 # Unix socket that only this user can open (front_socket). Transitional: removed with the last
 # route group the front takes over.
 FRONT = os.environ.get("MESH_FRONT") == "1"
+# MESH_FRONT_OWNS_STATE=1, with MESH_FRONT=1: the front says it owns the session-request store and the state the
+# listing serves (mesh-web with its default composition). This process then opens and starts none of it (make_app).
+# Without it, a server behind a front owns that state as on its own: a front that forwards those routes (a test
+# double, an older mesh-web) still finds their owner here.
+FRONT_OWNS_STATE = os.environ.get("MESH_FRONT_OWNS_STATE") == "1"
+# The routes such a front still forwards: the dictation worker is a child of this process, and the sign-in and the
+# logouts issue and revoke the credentials this process checks. Behind it, make_app binds these alone (_ForwardedOnly).
+FRONT_FORWARDED_ROUTES = frozenset({
+    ("GET", "/login"), ("POST", "/login"),
+    ("GET", "/api/transcribe/config"), ("POST", "/api/transcribe"), ("GET", "/api/transcribe/request/{request_id}"),
+    ("GET", "/api/transcribe/{job_id}"), ("POST", "/api/transcribe/{job_id}/cancel"),
+    ("POST", "/api/transcribe/{job_id}/settle"), ("POST", "/api/logout"), ("POST", "/api/logout-all"),
+})
 
 
 def _from_loopback(request):
@@ -9574,15 +9587,32 @@ async def manifest(request):
                                                                       "Cache-Control": "no-cache"})
 
 
+class _ForwardedOnly:
+    """make_app's router behind a front that owns the state: it binds only FRONT_FORWARDED_ROUTES. Every other route
+    is the front's own, and a duplicate here could only be reached past it, on state this process does not own."""
+
+    def __init__(self, router):
+        self._router = router
+
+    def __getattr__(self, name):
+        add, method = getattr(self._router, name), name.removeprefix("add_").upper()
+
+        def bind(path, *args, **kwargs):
+            return add(path, *args, **kwargs) if (method, path) in FRONT_FORWARDED_ROUTES else None
+        return bind
+
+
 def make_app(*, session_request_path=None, own_state=None):
-    # Behind the front (MESH_FRONT=1), mesh-web is the only owner of the session-request store and the
+    # Behind a front that owns the state (MESH_FRONT=1 and MESH_FRONT_OWNS_STATE=1), mesh-web is the only owner of the session-request store and the
     # approved requests' execution, the idle watcher (pending.json), the snapshot loop (the listing,
-    # the restart snapshot, the identity registry), the agent wakes and the push notifier: this
-    # process opens and starts none of them, and leaves the eight /api/session-actions routes
-    # unbound. On its own (no front) it owns all of them, as before. own_state overrides that choice.
-    own = (not FRONT) if own_state is None else own_state
+    # the restart snapshot, the identity registry), the agent wakes, the push notifier and the History index: this
+    # process opens and starts none of them, and binds only the routes the front forwards (FRONT_FORWARDED_ROUTES).
+    # On its own, or behind a front that does not say it owns them (MESH_FRONT_OWNS_STATE), it owns
+    # all of them, as before. own_state overrides that choice.
+    own = (not (FRONT and FRONT_OWNS_STATE)) if own_state is None else own_state
     # 1 MB for every body (login form, JSON); uploads stream their own (_read_upload)
     app = web.Application(middlewares=[auth_mw], client_max_size=BODY_MAX)
+    routes = app.router if own else _ForwardedOnly(app.router)
     app["refresh_view_protection"] = refresh_document_account_protection
     app[projectartifacts.READER] = projectartifacts.Reader(lambda body: host(body))
     app[projectissues.KEY] = projectissues.Reader(lambda body: host(body))
@@ -9654,162 +9684,163 @@ def make_app(*, session_request_path=None, own_state=None):
         wake_notify)
     if own:
         app.on_startup.append(start_agent_wakes)
-    app.on_startup.append(_start_listing_account_refresh)
-    if own:
         app.on_cleanup.append(stop_agent_wakes)
+    if own:   # accounts-protected.json: behind the front, mesh-web serves /view and the listing and keeps that file
+        app.on_startup.append(_start_listing_account_refresh)
+    if own:
         app.on_startup.append(start_watcher)
     app.on_shutdown.append(close_sockets)
     if own:
         app.on_cleanup.append(stop_watcher)
-    app.on_startup.append(start_history)
-    app.on_cleanup.append(stop_history)
+    if own:   # the History index (history.json, history.sqlite): behind the front, its History owner keeps it
+        app.on_startup.append(start_history)
+        app.on_cleanup.append(stop_history)
     if own:
         app.on_startup.append(start_snapshot)
         app.on_cleanup.append(stop_snapshot)
-    app.on_cleanup.append(_stop_listing_account_refresh)
     if own:
+        app.on_cleanup.append(_stop_listing_account_refresh)
         app.on_cleanup.append(close_session_requests)   # after the snapshot loop, whose extras read it
     app.on_startup.append(start_vibe_hooks_sweeper)
     app.on_cleanup.append(stop_vibe_hooks_sweeper)
     if own:
         app.on_startup.append(start_push)
         app.on_cleanup.append(stop_push)
-    app.router.add_get("/login", login_page)
-    app.router.add_post("/login", login_post)
-    app.router.add_post("/api/logout", api_logout)
-    app.router.add_post("/api/logout-all", api_logout_all)
+    routes.add_get("/login", login_page)
+    routes.add_post("/login", login_post)
+    routes.add_post("/api/logout", api_logout)
+    routes.add_post("/api/logout-all", api_logout_all)
     app.on_startup.append(start_dictation)
     app.on_cleanup.append(stop_dictation)
-    app.router.add_get("/api/transcribe/config", api_dictation)
-    app.router.add_post("/api/transcribe", api_dictation)
-    app.router.add_get("/api/transcribe/request/{request_id}", api_dictation)
-    app.router.add_get("/api/transcribe/{job_id}", api_dictation)
-    app.router.add_post("/api/transcribe/{job_id}/cancel", api_dictation)
-    app.router.add_post("/api/transcribe/{job_id}/settle", api_dictation)
-    app.router.add_get("/", index)
-    app.router.add_get("/sw.js", service_worker)
-    app.router.add_get("/manifest.webmanifest", manifest)
-    app.router.add_get("/api/sessions", api_sessions)
-    app.router.add_get("/api/agent-mail/@self/pi-wakes", api_pi_wake_stream, allow_head=False)
-    app.router.add_post("/api/agent-mail/@self/pi-wake-ack", api_pi_wake_ack)
-    app.router.add_get("/api/portfolio/diff/{selector}", api_portfolio_diff)
-    app.router.add_post("/api/event", api_event)
-    app.router.add_get("/api/dirs", api_dirs)
-    app.router.add_post("/api/dirs/recent", api_dirs_recent)
-    app.router.add_post("/api/projects/v1", api_projects)
-    app.router.add_post("/api/work/v1", api_work)
-    app.router.add_post("/api/projects/artifacts/v1", api_project_artifacts)
-    app.router.add_post("/api/projects/issues/v1", api_project_issues)
-    app.router.add_post("/api/new", api_new)
-    app.router.add_post("/api/adopt", api_adopt)
-    app.router.add_post("/api/kill/{name}", api_kill)
+    routes.add_get("/api/transcribe/config", api_dictation)
+    routes.add_post("/api/transcribe", api_dictation)
+    routes.add_get("/api/transcribe/request/{request_id}", api_dictation)
+    routes.add_get("/api/transcribe/{job_id}", api_dictation)
+    routes.add_post("/api/transcribe/{job_id}/cancel", api_dictation)
+    routes.add_post("/api/transcribe/{job_id}/settle", api_dictation)
+    routes.add_get("/", index)
+    routes.add_get("/sw.js", service_worker)
+    routes.add_get("/manifest.webmanifest", manifest)
+    routes.add_get("/api/sessions", api_sessions)
+    routes.add_get("/api/agent-mail/@self/pi-wakes", api_pi_wake_stream, allow_head=False)
+    routes.add_post("/api/agent-mail/@self/pi-wake-ack", api_pi_wake_ack)
+    routes.add_get("/api/portfolio/diff/{selector}", api_portfolio_diff)
+    routes.add_post("/api/event", api_event)
+    routes.add_get("/api/dirs", api_dirs)
+    routes.add_post("/api/dirs/recent", api_dirs_recent)
+    routes.add_post("/api/projects/v1", api_projects)
+    routes.add_post("/api/work/v1", api_work)
+    routes.add_post("/api/projects/artifacts/v1", api_project_artifacts)
+    routes.add_post("/api/projects/issues/v1", api_project_issues)
+    routes.add_post("/api/new", api_new)
+    routes.add_post("/api/adopt", api_adopt)
+    routes.add_post("/api/kill/{name}", api_kill)
     # ``@self`` cannot be a session name (NAME_RE excludes ``@``), so the
     # MeshSession-only capability cannot shadow a browser board named "self".
-    app.router.add_get("/api/board/@self", api_board_self_get)
-    app.router.add_put("/api/board/@self", api_board_self_put)
-    app.router.add_get("/api/board/@self/revisions", api_board_self_revisions)
-    app.router.add_get("/api/board/@self/revision", api_board_self_revision)
-    app.router.add_get("/api/board/@self/revision/diff", api_board_self_revision_diff)
-    app.router.add_get("/api/board/@self/latest-change", api_board_self_latest_change)
-    app.router.add_post("/api/board/@self/open", opens.api_board_open)
-    app.router.add_post("/api/board/@self/refresh", opens.api_board_refresh)
-    app.router.add_post("/api/board/@self/revision/restore", api_board_self_restore)
+    routes.add_get("/api/board/@self", api_board_self_get)
+    routes.add_put("/api/board/@self", api_board_self_put)
+    routes.add_get("/api/board/@self/revisions", api_board_self_revisions)
+    routes.add_get("/api/board/@self/revision", api_board_self_revision)
+    routes.add_get("/api/board/@self/revision/diff", api_board_self_revision_diff)
+    routes.add_get("/api/board/@self/latest-change", api_board_self_latest_change)
+    routes.add_post("/api/board/@self/open", opens.api_board_open)
+    routes.add_post("/api/board/@self/refresh", opens.api_board_refresh)
+    routes.add_post("/api/board/@self/revision/restore", api_board_self_restore)
     # The mailbox is reachable only through the sending agent's own
     # MeshSession capability.  It never writes to a peer terminal.
-    app.router.add_get("/api/agent-mail/@self/peers", api_agent_mail_peers)
-    app.router.add_get("/api/flow/events", api_flow_events)
-    app.router.add_get("/api/agent-mail/@self/inbox", api_agent_mail_inbox)
-    app.router.add_post("/api/agent-mail/@self/read", api_agent_mail_read)
-    app.router.add_post("/api/agent-mail/@self/send", api_agent_mail_send)
-    app.router.add_post("/api/agent-mail/@self/reply", api_agent_mail_reply)
-    app.router.add_post("/api/agent-mail/@self/ack", api_agent_mail_ack)
-    app.router.add_get("/api/update/notes", api_update_notes)
-    app.router.add_get("/api/update/image", api_update_image)
-    app.router.add_get("/api/agent-mail/consent", api_agent_mail_consent)
-    app.router.add_get("/api/agent-mail/overview", api_agent_mail_overview)
-    app.router.add_get("/api/agent-mail/messages", api_agent_mail_messages)
-    app.router.add_get("/api/config", api_config)
-    app.router.add_post("/api/config/elevate", api_config_elevate)
-    app.router.add_post("/api/config/elevate/revoke", api_config_elevate_revoke)
-    app.router.add_post("/api/config/launch", api_config_launch)
-    app.router.add_post("/api/config/launch-options", api_config_launch_options)
-    app.router.add_post("/api/agent-mail/consent/{request_id}/decision",
+    routes.add_get("/api/agent-mail/@self/peers", api_agent_mail_peers)
+    routes.add_get("/api/flow/events", api_flow_events)
+    routes.add_get("/api/agent-mail/@self/inbox", api_agent_mail_inbox)
+    routes.add_post("/api/agent-mail/@self/read", api_agent_mail_read)
+    routes.add_post("/api/agent-mail/@self/send", api_agent_mail_send)
+    routes.add_post("/api/agent-mail/@self/reply", api_agent_mail_reply)
+    routes.add_post("/api/agent-mail/@self/ack", api_agent_mail_ack)
+    routes.add_get("/api/update/notes", api_update_notes)
+    routes.add_get("/api/update/image", api_update_image)
+    routes.add_get("/api/agent-mail/consent", api_agent_mail_consent)
+    routes.add_get("/api/agent-mail/overview", api_agent_mail_overview)
+    routes.add_get("/api/agent-mail/messages", api_agent_mail_messages)
+    routes.add_get("/api/config", api_config)
+    routes.add_post("/api/config/elevate", api_config_elevate)
+    routes.add_post("/api/config/elevate/revoke", api_config_elevate_revoke)
+    routes.add_post("/api/config/launch", api_config_launch)
+    routes.add_post("/api/config/launch-options", api_config_launch_options)
+    routes.add_post("/api/agent-mail/consent/{request_id}/decision",
                         api_agent_mail_consent_decision)
-    app.router.add_post("/api/agent-mail/consent/revoke", api_agent_mail_consent_revoke)
+    routes.add_post("/api/agent-mail/consent/revoke", api_agent_mail_consent_revoke)
     # account profiles and confirmation preferences: no route for profiles.resolve, nor for any switch
-    app.router.add_get("/api/accounts/profiles", api_accounts)
-    app.router.add_post("/api/accounts/profiles/create", api_accounts)
-    app.router.add_post("/api/accounts/profiles/provision", api_accounts)
-    app.router.add_get("/api/accounts/profiles/provision-inspect", api_accounts)
-    app.router.add_post("/api/accounts/profiles/provision-acknowledge", api_accounts)
-    app.router.add_get("/api/accounts/profiles/provision-receipts", api_accounts)
-    app.router.add_post("/api/accounts/profiles/provision-forget-receipt", api_accounts)
-    app.router.add_get("/api/accounts/consent", api_accounts)
-    app.router.add_post("/api/accounts/consent/set-global", api_accounts)
-    app.router.add_post("/api/accounts/consent/set-pair", api_accounts)
-    app.router.add_post("/api/accounts/consent/remove-pair", api_accounts)
-    app.router.add_post("/api/accounts/consent/reset", api_accounts)
-    if own:   # on the store: behind the front, mesh-web answers them
-        app.router.add_get("/api/session-actions/@self/request", api_session_action_request)
-        app.router.add_post("/api/session-actions/@self/request", api_session_action_request)
-        app.router.add_post("/api/session-actions/operator/switch", api_operator_account_switch)
-        app.router.add_get("/api/session-actions/operator/switch/{request_id}", api_operator_account_switch_status)
-        app.router.add_get("/api/session-actions/@self/accounts", api_session_accounts)
-        app.router.add_post("/api/session-actions/{request_id}/recover-fence", api_session_action_recover_fence)
-        app.router.add_post("/api/session-actions/{request_id}/claim", api_session_action_claim)
-        app.router.add_post("/api/session-actions/{request_id}/decision", api_session_action_decision)
-    app.router.add_get("/api/demo-scene/@self", api_demo_scene_self_get)
-    app.router.add_get("/api/demo-scene/@self/revisions", api_demo_scene_self_revisions)
-    app.router.add_put("/api/demo-scene/@self", api_demo_scene_self_put)
-    app.router.add_post("/api/demo-scene/@self/open", api_demo_scene_self_open)
-    app.router.add_post("/api/demo-scene/@self/open-named", api_demo_scene_self_open_named)
-    app.router.add_get("/api/demo-scene/@self/catalog", api_demo_scene_self_catalog)
-    app.router.add_post("/api/demo-scene/@self/catalog", api_demo_scene_self_create)
-    app.router.add_get("/api/demo-scene/@self/selected", api_demo_scene_self_selected_get)
-    app.router.add_put("/api/demo-scene/@self/selected", api_demo_scene_self_selected_put)
-    app.router.add_get("/api/demo-scene/@self/selected/revisions", api_demo_scene_self_named_revisions)
-    app.router.add_post("/api/demo-scene/@self/selected/restore", api_demo_scene_self_named_restore)
-    app.router.add_get("/api/demo-scene/{name}/catalog", api_demo_scene_owner_catalog)
-    app.router.add_get("/api/demo-scene/{name}/selected", api_demo_scene_owner_selected)
-    app.router.add_get("/api/demo-scene/{name}/selected/revisions", api_demo_scene_owner_named_revisions)
-    app.router.add_post("/api/demo-scene/{name}/selected/restore", api_demo_scene_owner_named_restore)
-    app.router.add_get("/api/demo-scene/{name}", api_demo_scene_owner_get)
-    app.router.add_get("/demo-scene/{name}/{demo_id}/{version}", demo_scene_frame)
-    app.router.add_get("/demo-scene/{name}/{version}", demo_scene_frame)
-    app.router.add_get("/api/board/{name}/revisions", api_board_revisions)
-    app.router.add_get("/api/board/{name}/revision", api_board_revision)
-    app.router.add_get("/api/board/{name}/revision/diff", api_board_revision_diff)
-    app.router.add_post("/api/board/{name}/revision/restore", api_board_restore)
-    app.router.add_get("/api/board/{name}", api_board_get)
-    app.router.add_put("/api/board/{name}", api_board_put)
-    app.router.add_post("/api/organize", api_organize)
-    app.router.add_post("/api/restore", api_restore)
-    app.router.add_get("/api/restore/rebind", api_restore_rebind_offers)
-    app.router.add_post("/api/restore/rebind", api_restore_rebind)
-    app.router.add_post("/api/restore/discard", api_restore_discard)
-    app.router.add_post("/api/upload", api_upload)
-    app.router.add_post("/api/view", view.api_view)
-    app.router.add_post("/api/ls", browse.api_ls)
-    app.router.add_post("/api/open", opens.api_open)
-    app.router.add_post("/api/external-open", external.api_external_open)
-    app.router.add_post("/api/stat", opens.api_stat)
-    app.router.add_get("/api/docs", api_docs)
-    app.router.add_get("/view/{tail:.*}", view.view)
-    app.router.add_get("/viewlib/monaco/{tail:.+}", codeview.monaco_lib)
-    app.router.add_get("/viewlib/{name}", view.viewlib)
-    app.router.add_get("/api/push/key", api_push_key)
-    app.router.add_post("/api/push/subscribe", api_push_subscribe)
-    app.router.add_post("/api/push/unsubscribe", api_push_unsubscribe)
-    app.router.add_post("/api/push/detail", api_push_detail)
-    app.router.add_post("/api/push/act", api_push_act)
-    app.router.add_get("/api/history", api_history)
-    app.router.add_get("/api/history/search", api_history_search)
-    app.router.add_post("/api/history/resume", api_history_resume)
-    app.router.add_get("/api/history/{agent}/{sid}", api_history_detail)
-    app.router.add_delete("/api/history/{agent}/{sid}", api_history_delete)
-    app.router.add_get("/ws/{name}", ws_term)
-    app.router.add_get("/favicon.svg", lambda r: web.FileResponse(STATIC / "favicon.svg"))
-    app.router.add_static("/static", STATIC)
+    routes.add_get("/api/accounts/profiles", api_accounts)
+    routes.add_post("/api/accounts/profiles/create", api_accounts)
+    routes.add_post("/api/accounts/profiles/provision", api_accounts)
+    routes.add_get("/api/accounts/profiles/provision-inspect", api_accounts)
+    routes.add_post("/api/accounts/profiles/provision-acknowledge", api_accounts)
+    routes.add_get("/api/accounts/profiles/provision-receipts", api_accounts)
+    routes.add_post("/api/accounts/profiles/provision-forget-receipt", api_accounts)
+    routes.add_get("/api/accounts/consent", api_accounts)
+    routes.add_post("/api/accounts/consent/set-global", api_accounts)
+    routes.add_post("/api/accounts/consent/set-pair", api_accounts)
+    routes.add_post("/api/accounts/consent/remove-pair", api_accounts)
+    routes.add_post("/api/accounts/consent/reset", api_accounts)
+    routes.add_get("/api/session-actions/@self/request", api_session_action_request)
+    routes.add_post("/api/session-actions/@self/request", api_session_action_request)
+    routes.add_post("/api/session-actions/operator/switch", api_operator_account_switch)
+    routes.add_get("/api/session-actions/operator/switch/{request_id}", api_operator_account_switch_status)
+    routes.add_get("/api/session-actions/@self/accounts", api_session_accounts)
+    routes.add_post("/api/session-actions/{request_id}/recover-fence", api_session_action_recover_fence)
+    routes.add_post("/api/session-actions/{request_id}/claim", api_session_action_claim)
+    routes.add_post("/api/session-actions/{request_id}/decision", api_session_action_decision)
+    routes.add_get("/api/demo-scene/@self", api_demo_scene_self_get)
+    routes.add_get("/api/demo-scene/@self/revisions", api_demo_scene_self_revisions)
+    routes.add_put("/api/demo-scene/@self", api_demo_scene_self_put)
+    routes.add_post("/api/demo-scene/@self/open", api_demo_scene_self_open)
+    routes.add_post("/api/demo-scene/@self/open-named", api_demo_scene_self_open_named)
+    routes.add_get("/api/demo-scene/@self/catalog", api_demo_scene_self_catalog)
+    routes.add_post("/api/demo-scene/@self/catalog", api_demo_scene_self_create)
+    routes.add_get("/api/demo-scene/@self/selected", api_demo_scene_self_selected_get)
+    routes.add_put("/api/demo-scene/@self/selected", api_demo_scene_self_selected_put)
+    routes.add_get("/api/demo-scene/@self/selected/revisions", api_demo_scene_self_named_revisions)
+    routes.add_post("/api/demo-scene/@self/selected/restore", api_demo_scene_self_named_restore)
+    routes.add_get("/api/demo-scene/{name}/catalog", api_demo_scene_owner_catalog)
+    routes.add_get("/api/demo-scene/{name}/selected", api_demo_scene_owner_selected)
+    routes.add_get("/api/demo-scene/{name}/selected/revisions", api_demo_scene_owner_named_revisions)
+    routes.add_post("/api/demo-scene/{name}/selected/restore", api_demo_scene_owner_named_restore)
+    routes.add_get("/api/demo-scene/{name}", api_demo_scene_owner_get)
+    routes.add_get("/demo-scene/{name}/{demo_id}/{version}", demo_scene_frame)
+    routes.add_get("/demo-scene/{name}/{version}", demo_scene_frame)
+    routes.add_get("/api/board/{name}/revisions", api_board_revisions)
+    routes.add_get("/api/board/{name}/revision", api_board_revision)
+    routes.add_get("/api/board/{name}/revision/diff", api_board_revision_diff)
+    routes.add_post("/api/board/{name}/revision/restore", api_board_restore)
+    routes.add_get("/api/board/{name}", api_board_get)
+    routes.add_put("/api/board/{name}", api_board_put)
+    routes.add_post("/api/organize", api_organize)
+    routes.add_post("/api/restore", api_restore)
+    routes.add_get("/api/restore/rebind", api_restore_rebind_offers)
+    routes.add_post("/api/restore/rebind", api_restore_rebind)
+    routes.add_post("/api/restore/discard", api_restore_discard)
+    routes.add_post("/api/upload", api_upload)
+    routes.add_post("/api/view", view.api_view)
+    routes.add_post("/api/ls", browse.api_ls)
+    routes.add_post("/api/open", opens.api_open)
+    routes.add_post("/api/external-open", external.api_external_open)
+    routes.add_post("/api/stat", opens.api_stat)
+    routes.add_get("/api/docs", api_docs)
+    routes.add_get("/view/{tail:.*}", view.view)
+    routes.add_get("/viewlib/monaco/{tail:.+}", codeview.monaco_lib)
+    routes.add_get("/viewlib/{name}", view.viewlib)
+    routes.add_get("/api/push/key", api_push_key)
+    routes.add_post("/api/push/subscribe", api_push_subscribe)
+    routes.add_post("/api/push/unsubscribe", api_push_unsubscribe)
+    routes.add_post("/api/push/detail", api_push_detail)
+    routes.add_post("/api/push/act", api_push_act)
+    routes.add_get("/api/history", api_history)
+    routes.add_get("/api/history/search", api_history_search)
+    routes.add_post("/api/history/resume", api_history_resume)
+    routes.add_get("/api/history/{agent}/{sid}", api_history_detail)
+    routes.add_delete("/api/history/{agent}/{sid}", api_history_delete)
+    routes.add_get("/ws/{name}", ws_term)
+    routes.add_get("/favicon.svg", lambda r: web.FileResponse(STATIC / "favicon.svg"))
+    routes.add_static("/static", STATIC)
     return app
 
 
@@ -9855,6 +9886,8 @@ def front_socket():
 
 
 if __name__ == "__main__":
+    if FRONT_OWNS_STATE and not FRONT:
+        raise SystemExit("session-mesh: refusing to start: MESH_FRONT_OWNS_STATE=1 needs MESH_FRONT=1")
     listener = front_socket() if FRONT else None
     if FRONT:
         print(f"session-mesh behind the front on {listener.getsockname()}  (token in {TOKEN_FILE})", flush=True)

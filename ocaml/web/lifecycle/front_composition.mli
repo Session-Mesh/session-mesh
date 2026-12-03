@@ -135,11 +135,15 @@ type options = {
 
 val mesh_web : options
 (** [mesh-web]'s default: [own_session_actions = true]. [server.py] behind
-    the front ([MESH_FRONT=1]) no longer opens the request store, nor runs
+    the front ([MESH_FRONT=1] with [MESH_FRONT_OWNS_STATE=1], which says
+    so) no longer opens the request store, nor runs
     the approved requests, the idle watcher ([pending.json]), the snapshot
-    loop, the agent wakes or the push notifier: [mesh-web] is their only
-    owner. A [server.py] started on its own (no front) still owns all of
-    them; the two are never run on one configuration directory (the store's
+    loop, the agent wakes, the push notifier or the History index:
+    [mesh-web] is their only owner. It binds only the routes [mesh-web]
+    forwards: the sign-in, the two logouts and the six dictation routes
+    ([FRONT_FORWARDED_ROUTES]). A [server.py]
+    started on its own, or behind a front without [MESH_FRONT_OWNS_STATE],
+    still owns all of them; the two are never run on one configuration directory (the store's
     lock refuses the second opener). *)
 
 val run : options -> unit
