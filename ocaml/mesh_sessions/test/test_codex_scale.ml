@@ -55,6 +55,8 @@ let identified event = U.member "session_id" (U.member "agent" (U.member "row" e
 let test_program_round () =
   Support.with_directory (fun home ->
       let platform = Fake_codex.platform ~btime (fixture home) in
+      let scans = Atomic.make 0 in
+      let platform = { platform with scan = (fun () -> Atomic.incr scans; platform.scan ()) } in
       let adapter = Mesh_agent.adapter (Mesh_agent_codex.with_config (Fake_codex.config ~btime ~now)) (Mesh_agent_roots.of_home home) in
       let registry = Mesh_agent.Registry.create [ adapter ] in
       let config = Mesh_sessions_round.config ~deadline:30. ~setup_deadline:30. () in
@@ -62,7 +64,9 @@ let test_program_round () =
           let engine = Mesh_sessions_round.create ~clock:(Eio.Stdenv.clock env) config platform registry in
           let parsed = request () in
           let cold, cold_seconds = timed (fun () -> round engine parsed) in
+          Alcotest.(check int) "cold: one process table scan" 1 (Atomic.get scans);
           let warm, warm_seconds = timed (fun () -> round engine parsed) in
+          Alcotest.(check int) "warm: one more process table scan" 2 (Atomic.get scans);
           Printf.printf "300 Codex sessions: cold round %.3f s, warm round %.3f s\n%!" cold_seconds warm_seconds;
           Alcotest.(check int) "every row" sessions (List.length cold);
           Alcotest.(check bool) "all ready and identified" true
