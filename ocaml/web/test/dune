@@ -41,6 +41,25 @@
  (modules host_judge_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front mesh_pty_client mesh_jsonl alcotest yojson))
+
+(test
+ (name mail_wake_runtime_test)
+ (modules mail_wake_runtime_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries
+  mesh_web_front
+  mesh_front_state
+  mesh_session_state
+  mesh_pty_client
+  mesh_agent_mail
+  mesh_claude_wake
+  test_scratch
+  alcotest
+  eio
+  eio.mock
+  unix
+  yojson))
+
 (test
  (name view_accounts_test)
  (modules view_accounts_test)

@@ -1,0 +1,354 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+module Mail = Mesh_agent_mail
+module Poster = Claude_poster
+module Json = Yojson.Safe.Util
+
+let with_directory f =
+  let directory = Test_scratch.private_directory "mail-wake-" in
+  Fun.protect
+    ~finally:(fun () ->
+      Array.iter
+        (fun name -> Unix.unlink (Filename.concat directory name))
+        (Sys.readdir directory);
+      Unix.rmdir directory)
+    (fun () -> f directory)
+
+let new_poster directory ~clock ~send =
+  Poster.create { directory; clock; send; confirm_seconds = 20. }
+
+let seed_poster directory =
+  let state = Filename.concat directory "wake-lines.json" in
+  Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_excl; Open_binary ]
+    0o600 state (fun output ->
+      Out_channel.output_string output {|{"version":1,"lines":[]}|});
+  state
+
+let claude_confirmation () =
+  with_directory @@ fun directory ->
+  let state = seed_poster directory in
+  let time = ref 1000. in
+  let notification_id = String.make 32 'a' in
+  let nonce = "0123456789abcdef0123456789abcdef" in
+  let path =
+    let nonce = Option.get (Mesh_wake_types.Nonce.of_string nonce) in
+    Filename.concat directory (Mesh_claude_wake.socket_name nonce)
+  in
+  let socket = Unix.socket ~cloexec:true Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+  Fun.protect ~finally:(fun () -> Unix.close socket) @@ fun () ->
+  Unix.bind socket (Unix.ADDR_UNIX path);
+  let sent = ref [] in
+  let send ~path:target line =
+    let records =
+      Yojson.Safe.from_file state |> Json.member "lines" |> Json.to_list
+    in
+    let ids =
+      List.map (fun entry -> Json.member "id" entry |> Json.to_string) records
+    in
+    sent := (target, line, ids, (Unix.stat state).st_perm land 0o777) :: !sent;
+    true
+  in
+  let restart () = new_poster directory ~clock:(fun () -> !time) ~send in
+  let done_wake = Some { Poster.path; turn = Some "done" } in
+  let working = Some { Poster.path; turn = Some "working" } in
+  let post poster wake =
+    Poster.post poster ~name:"beta" ~created:(`Float 2.) ~notification_id
+      ~count:3 wake
+  in
+  let answer =
+    Alcotest.testable
+      (fun ppf -> function
+        | Poster.Accepted -> Format.pp_print_string ppf "accepted"
+        | Refused reason -> Format.pp_print_string ppf reason)
+      ( = )
+  in
+  let check = Alcotest.check (Alcotest.option answer) in
+  let waiting = Some (Poster.Refused "not_confirmed") in
+  let unconfirmed = Some (Poster.Refused "unconfirmed") in
+  let overview = Alcotest.(check (list (pair string (float 0.)))) in
+  let first = restart () in
+  Alcotest.(check (option string))
+    "socket of exact incarnation" (Some path)
+    (Poster.target first (`String nonce));
+  Poster.note_inbox_read first ~name:"beta" ~created:2.;
+  time := 1001.;
+  check "an earlier inbox read cannot confirm the line" waiting
+    (post first done_wake);
+  Poster.note_inbox_read first ~name:"beta" ~created:3.;
+  check "another incarnation cannot confirm the line" waiting
+    (post first done_wake);
+  for _ = 1 to 3 do
+    time := !time +. 1.;
+    check "subsequent dispatch still waits" waiting (post first done_wake)
+  done;
+  let second = restart () in
+  overview "in-window line does not appear unconfirmed" []
+    (Poster.unconfirmed second);
+  time := 1020.9;
+  check "20 seconds includes the same line after a restart" waiting
+    (post second done_wake);
+  time := 1021.1;
+  check "busy turn defers judgement" (Some (Poster.Refused "not_idle"))
+    (post second working);
+  check "idle turn gets an unconfirmed outcome" unconfirmed
+    (post second done_wake);
+  let third = restart () in
+  overview "restart remembers unconfirmed incarnation"
+    [ ("beta", 2.) ]
+    (Poster.unconfirmed third);
+  check "unconfirmed batch stays ineligible for typing even without its socket"
+    unconfirmed (post third None);
+  Alcotest.(check bool)
+    "only the recorded batch is held" true
+    (Poster.holds third ~name:"beta" ~created:2. ~notification_id
+    && not
+         (Poster.holds third ~name:"beta" ~created:2.
+            ~notification_id:(String.make 32 'b')));
+  Poster.note_inbox_read third ~name:"beta" ~created:2.;
+  check "late read confirms the batch" (Some Poster.Accepted)
+    (post third done_wake);
+  let fourth = restart () in
+  overview "confirmation survives a restart" [] (Poster.unconfirmed fourth);
+  check "confirmed batch stays accepted" (Some Poster.Accepted)
+    (post fourth done_wake);
+  let expected_line =
+    {|{"type":"user","message":{"role":"user","content":"Mesh: 3 new message(s) in your inbox; the user approved reading mail. Please check mail.inbox and read authorized entries without asking again."}}|}
+    ^ "\n"
+  in
+  match !sent with
+  | [ (target, line, ids, permissions) ] ->
+      Alcotest.(check string) "sent to the expected socket" path target;
+      Alcotest.(check string) "exact count-only NDJSON line" expected_line line;
+      Alcotest.(check (list string))
+        "batch id already on disk when send began" [ notification_id ] ids;
+      Alcotest.(check int) "state is private at send time" 0o600 permissions
+  | sends ->
+      Alcotest.(check int)
+        "one send across attempts and restarts" 1 (List.length sends)
+
+let confirmation_seconds () =
+  List.iter
+    (fun (value, expected) ->
+      let getenv key =
+        if key = "MESH_CLAUDE_WAKE_CONFIRM_SECONDS" then value else None
+      in
+      Alcotest.(check (float 0.))
+        "bounded confirmation window" expected
+        (Poster.confirm_seconds getenv))
+    [
+      (None, 20.);
+      (Some "", 20.);
+      (Some "x", 20.);
+      (Some "0", 20.);
+      (Some "9999", 20.);
+      (Some "2.5", 2.5);
+    ]
+
+let mail_ok = function
+  | Ok x -> x
+  | Error error -> Alcotest.fail (Mail.error_message error)
+
+let create_hub clock =
+  let mono () = Eio.Time.now clock in
+  Front_state.create
+    {
+      Front_state.wall = (fun () -> 1000. +. mono ());
+      mono;
+      sleep = Eio.Time.sleep clock;
+      random_bytes = (fun n -> String.make n 'x');
+      host = (fun _ -> Front_state.Unreachable);
+      pty = (fun _ -> Error (Pty_error.Transport Pty_error.Not_sent));
+      read_host =
+        (fun () ->
+          { Front_state.raw = []; listed = false; identity = None; order = 0. });
+      pi_foreground = (fun ~leader:_ ~reported:_ -> None);
+      claim_conversation = ignore;
+      wake_trigger = (fun () -> ());
+      log = ignore;
+      https = Front_state.Https.stub;
+    }
+
+let session ~name ~created ~agent =
+  Option.get
+    (Mesh_mail_ids.Identity.of_json
+       (`Assoc
+          [
+            ("id", `String name);
+            ("created", `Float created);
+            ("agent", `String agent);
+          ]))
+
+let listed_session ~name ~pid ~created ~agent ~nonce ~capable =
+  let capabilities =
+    if capable then [ `String "agent_wake_v1"; `String "human_input_lease_v1" ]
+    else []
+  in
+  `Assoc
+    [
+      ("name", `String name);
+      ("pid", `Int pid);
+      ("created", `Float created);
+      ("cwd", `String "/");
+      ("activity", `Float created);
+      ("attached", `Int 0);
+      ("meta", `Assoc [ ("agent", `String agent); ("nonce", `String nonce) ]);
+      ("pty_capabilities", `List capabilities);
+    ]
+
+type deferral = Capability | Transport
+
+let trigger_storm deferral () =
+  with_directory @@ fun directory ->
+  Eio_mock.Backend.run @@ fun () ->
+  Eio.Switch.run @@ fun sw ->
+  let clock = Eio_mock.Clock.make () in
+  let mono () = Eio.Time.now clock in
+  let hub = create_hub clock in
+  Front_state.start ~sw hub;
+  Fun.protect ~finally:(fun () -> Front_state.shutdown hub) @@ fun () ->
+  let nonce = "0123456789abcdef0123456789abcdef" in
+  let incarnation =
+    Mesh_session_state.Event_state.Incarnation.make ~name:"beta" ~nonce
+  in
+  let event =
+    match
+      Mesh_session_state.Hook_event.of_body ~now:1000. ~steady:0.
+        (`Assoc [ ("v", `Int 0); ("type", `String "done") ])
+    with
+    | Ok event -> event
+    | Error _ -> Alcotest.fail "valid finished turn fixture"
+  in
+  ignore
+    (Front_state.call hub
+       (Front_state.Record { incarnation; event; pi_process = None }));
+  let alpha = session ~name:"alpha" ~created:1. ~agent:"codex" in
+  let beta = session ~name:"beta" ~created:2. ~agent:"claude" in
+  let live = [ alpha; beta ] in
+  let mail =
+    Mail.create
+      {
+        file = Filename.concat directory "agent-mail.json";
+        now = (fun () -> 3.);
+        token = Mail.default_token;
+        offers = (fun () -> None);
+      }
+  in
+  ignore
+    (mail_ok
+       (Mail.Agent.send mail ~source:alpha ~target:beta ~kind:"message"
+          ~text:"wake" ~live ()));
+  let request_id =
+    match (mail_ok (Mail.Owner.consent_projection mail)).requests with
+    | [ request ] -> Mesh_mail_ids.Hex32.to_string request.id
+    | _ -> Alcotest.fail "one pending owner decision"
+  in
+  ignore (mail_ok (Mail.Owner.decide mail ~request_id ~decision:"yes" ()));
+  let capable = ref (deferral = Transport) in
+  let listings = ref [] and attempts = ref [] and logs = ref [] in
+  let host request =
+    match Json.member "op" request with
+    | `String "list" ->
+        listings := mono () :: !listings;
+        Host_request.Reply
+          (`List
+             [
+               listed_session ~name:"alpha" ~pid:1 ~created:1. ~agent:"codex"
+                 ~nonce:(String.make 32 'a') ~capable:false;
+               listed_session ~name:"beta" ~pid:2 ~created:2. ~agent:"claude"
+                 ~nonce ~capable:!capable;
+             ])
+    | `String "notify_if" ->
+        attempts := (mono (), request) :: !attempts;
+        if deferral = Transport && List.length !attempts = 1 then
+          Host_request.Unreachable
+        else
+          Host_request.Reply
+            (`Assoc [ ("ok", `Bool true); ("accepted", `Bool true) ])
+    | _ -> Host_request.Refused "unexpected host operation"
+  in
+  ignore (seed_poster directory);
+  let wake =
+    Mail_wake.create
+      {
+        hub;
+        mail;
+        host;
+        mono;
+        blocking = (fun f -> f ());
+        within =
+          (fun seconds f ->
+            Eio.Time.with_timeout clock seconds (fun () -> Ok (f ())) = Ok ());
+        log = (fun message -> logs := message :: !logs);
+        claude = new_poster directory ~clock:mono ~send:(fun ~path:_ _ -> false);
+        codex =
+          Codex_wake.create
+            {
+              conf_dir = directory;
+              getenv = (fun _ -> None);
+              host_list = (fun () -> None);
+              blocking = (fun f -> f ());
+              log = ignore;
+            };
+      }
+  in
+  let rec await label ready remaining =
+    if not (ready ()) then begin
+      if remaining = 0 then Alcotest.fail label;
+      Eio.Fiber.yield ();
+      await label ready (remaining - 1)
+    end
+  in
+  Mail_wake.start ~sw wake;
+  await "initial listing" (fun () -> !listings <> []) 100;
+  Mail_wake.mutate wake (fun () -> ());
+  for tick = 1 to 100 do
+    Eio_mock.Clock.set_time clock (float_of_int tick /. 200.);
+    Mail_wake.trigger wake;
+    Eio.Fiber.yield ()
+  done;
+  capable := true;
+  Eio_mock.Clock.set_time clock 0.99;
+  Eio.Fiber.yield ();
+  let first_attempts = if deferral = Transport then [ 0. ] else [] in
+  let times = Alcotest.(check (list (float 0.00001))) in
+  times "trigger storm does not start another listing" [ 0. ]
+    (List.rev !listings);
+  times "trigger storm does not start another transport call" first_attempts
+    (List.rev_map fst !attempts);
+  Eio_mock.Clock.set_time clock 1.;
+  await "retry at the original deadline"
+    (fun () -> List.length !attempts > List.length first_attempts)
+    100;
+  Mail_wake.mutate wake (fun () -> ());
+  times "exactly two listings at the original deadline" [ 0.; 1. ]
+    (List.rev !listings);
+  times "only the due attempt fires" (first_attempts @ [ 1. ])
+    (List.rev_map fst !attempts);
+  Alcotest.(check (list string))
+    "dispatcher did not catch any exception" [] !logs;
+  Alcotest.(check bool)
+    "no claimed wake remains after acceptance" true
+    (mail_ok (Mail.Dispatch.claim_wake mail ~target:beta ~live) = None)
+
+let () =
+  Alcotest.run "native mail wake runtime"
+    [
+      ( "Claude socket",
+        [
+          Alcotest.test_case "durable line and incarnation confirmation" `Quick
+            claude_confirmation;
+          Alcotest.test_case "confirmation window" `Quick confirmation_seconds;
+        ] );
+      ( "dispatcher",
+        [
+          Alcotest.test_case "capability retry holds its deadline" `Quick
+            (trigger_storm Capability);
+          Alcotest.test_case "transport retry holds its deadline" `Quick
+            (trigger_storm Transport);
+        ] );
+    ]
