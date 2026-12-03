@@ -422,6 +422,22 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
     fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
     mesh = await startFront(front.env, front.port);
+
+    const refusalFixtures = path.join(front.home, 'view-refusals');
+    write(path.join(refusalFixtures, 'present.txt'), 'fixture\n');
+    const invalidCapability = `/view/v2.f.${Math.floor(Date.now() / 1000) + 3600}.${'a'.repeat(32)}`;
+    const [firstRefusal, ...otherRefusals] = await Promise.all(['present.txt', 'absent.txt', 'missing/child.txt']
+      .map(async name => {
+        const target = invalidCapability + encode(path.join(refusalFixtures, name));
+        const request = requestOf({name, method: 'GET', path: target, auth: 'none'}, token);
+        const {status, body} = parseResponse((await exchange(front.port, request)).data);
+        return {status, body};
+      }));
+    assert.equal(firstRefusal?.status, 403, 'the invalid capability is refused');
+    for (const refusal of otherRefusals) {
+      assert.deepEqual(refusal, firstRefusal, 'the refusal has the same status and body for each fixture');
+    }
+
     execFileSync('mkfifo', [path.join(docs, 'traps', 'fifo')]);
 
     const control = parseResponse((await exchange(front.port,
