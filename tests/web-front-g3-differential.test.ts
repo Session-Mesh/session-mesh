@@ -453,14 +453,23 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
       catch { failures.push(`${pipelined ? 'pipelined' : 'in turn'}:\n  python ${JSON.stringify(expected).slice(0, 1500)}\n  front  ${JSON.stringify(actual).slice(0, 1500)}`); }
     }
 
+    const mint = async (where: Scratch, target: string): Promise<{url: string; keeps_scroll: boolean}> => {
+      const request: Vector = {name: `mint ${target}`, method: 'POST', path: '/api/view',
+        auth: 'bearer', contentType: 'application/json', body: JSON.stringify({target: path.join(docs, target)})};
+      const minted = parseResponse((await exchange(where.port, requestOf(request, token))).data);
+      assert.equal(minted.status, 200, request.name);
+      return JSON.parse(minted.body.toString('utf8'));
+    };
+
     // a link minted by one server opens the same document on the other
     let crossed = 0;
-    for (const target of ['readme.md', 'page.html', 'sub/note.md', 'scoped.html', 'code.py']) {
+    const targets: [name: string, keepsScroll?: boolean][] = [
+      ['readme.md', true], ['page.html', false], ['sub/note.md'], ['scoped.html'], ['code.py', true],
+    ];
+    for (const [target, keepsScroll] of targets) {
       for (const [minter, other] of [[direct, front], [front, direct]] as const) {
-        const minted = parseResponse((await exchange(minter.port, requestOf({name: 'mint', method: 'POST', path: '/api/view',
-          auth: 'bearer', contentType: 'application/json', body: JSON.stringify({target: path.join(docs, target)})}, token))).data);
-        assert.equal(minted.status, 200, `minted ${target}`);
-        const url = JSON.parse(minted.body.toString('utf8')).url as string;
+        const {url, keeps_scroll} = await mint(minter, target);
+        if (minter === front && keepsScroll !== undefined) assert.equal(keeps_scroll, keepsScroll, target);
         const v: Vector = {name: `cross ${target}`, method: 'GET', path: url, auth: 'none'};
         const a = await observe(minter, token, v);
         const b = await observe(other, token, v);
@@ -468,6 +477,19 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
         catch { failures.push(`cross-mint ${target}:\n  minter ${JSON.stringify(a).slice(0, 600)}\n  other  ${JSON.stringify(b).slice(0, 600)}`); }
       }
     }
+
+    write(path.join(docs, 'doc.pdf'), '%PDF-1.4\n');
+    assert.equal((await mint(front, 'doc.pdf')).keeps_scroll, false, 'doc.pdf');
+    write(path.join(docs, 'x.TS'), 'const answer: number = 42;\n');
+    const {url} = await mint(front, 'x.TS');
+    const editor = parseResponse((await exchange(front.port,
+      requestOf({name: 'TypeScript editor', method: 'GET', path: url, auth: 'none'}, token))).data);
+    assert.equal(editor.status, 200);
+    assert.match(editor.headers.find(([name]) => name === 'content-type')?.[1] ?? '', /^text\/html(?:;|$)/);
+    const markup = editor.body.toString('utf8');
+    assert.match(markup, /\blanguage: "typescript"/);
+    assert.match(markup, /\/viewlib\/monaco\/vs\/loader\.js\?v=0\.52\.2"/);
+    assert.match(markup, /\burlArgs: "v=0\.52\.2"/);
 
     // stricter admission, before any route: a NUL or a raw byte outside visible ASCII in the path is a 400
     const readme = path.join(docs, 'readme.md');
