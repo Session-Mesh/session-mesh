@@ -29,6 +29,9 @@ let host_transport ~clock (module P : Pty_client.TRANSPORT) : (module G7b_host.T
       | Error (Pty_error.Closed | Pty_error.Timed_out) -> Error G7b_host.Unreachable
   end)
 
+(* The two locks are App_locks' process-wide mutexes, not the instance's own: mesh-web builds one instance for
+   POST /api/organize and GET /api/restore/rebind (Lifecycle_routes.extra_native) and another for the lifecycle
+   routes, and both serialise on the same organisation and restore locks, as server.py's app-wide locks do. *)
 let create ~clock ~pty ~conf_dir =
   let module T = (val host_transport ~clock pty) in
   {

@@ -123,9 +123,11 @@ let launch_deps (o : Front_main.owners) ~env ~config lifecycle =
   let conf_dir = config.Front_env.conf_dir in
   let master = ok (Front_auth.read_token (Filename.concat conf_dir "token")) in
   let hooks =
-    match Launch_json.decode (In_channel.with_open_bin (Filename.concat o.install_dir "agent-hooks.json") In_channel.input_all) with
+    let file = Filename.concat o.install_dir "agent-hooks.json" in
+    match Launch_json.decode (In_channel.with_open_bin file In_channel.input_all) with
     | Ok v -> v
     | Error _ -> startup_failure "agent-hooks.json cannot be read"
+    | exception Sys_error message -> startup_failure ("agent-hooks.json cannot be read: " ^ message)
   in
   let install =
     match Launch_install.load ~env:getenv ~source_dir:o.install_dir ~hooks with
