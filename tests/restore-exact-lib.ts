@@ -8,6 +8,7 @@ import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {retryBindCollision} from './helpers/bind-retry.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {appendFixturePath} from './fixture-login-path.ts';
 import {REPO, type Mesh, startMesh} from './mesh-server-lib.ts';
@@ -57,10 +58,7 @@ export class Lab {
     this.offers = offers;
   }
 
-  // `marker`: alpha's offer already carries this restore nonce; `twin`: a third offer shares alpha's conversation;
-  // `pi`: one more offer, a Pi agent with its transcript; `identities`: the registry's entries; `claudeLines`: shell
-  // lines the fake `claude` runs after logging its argv; `intercept`: the host is reached through a proxy that may delay, answer or react to a request.
-  static async start(options: LabOptions = {}): Promise<Lab> {
+  private static async startFixture(options: LabOptions) {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'rcas-bin-'));
     const argvLog = path.join(bin, 'argv.log');
     fs.writeFileSync(path.join(bin, 'claude'), [
@@ -127,7 +125,19 @@ export class Lab {
         JSON.stringify({version: 1, host: null, live: [], lost}));
       options.prepare?.(where.home, where.confDir);
       appendFixturePath(where.home, PATH);
+    }).catch((error: unknown) => {
+      // The fake executables live outside the scratch that startMesh removes on a bind failure.
+      fs.rmSync(bin, {recursive: true, force: true});
+      throw error;
     });
+    return {mesh, bin, PATH, argvLog, offers, piOffer};
+  }
+
+  // `marker`: alpha's offer already carries this restore nonce; `twin`: a third offer shares alpha's conversation;
+  // `pi`: one more offer, a Pi agent with its transcript; `identities`: the registry's entries; `claudeLines`: shell
+  // lines the fake `claude` runs after logging its argv; `intercept`: the host is reached through a proxy that may delay, answer or react to a request.
+  static async start(options: LabOptions = {}): Promise<Lab> {
+    const {mesh, bin, PATH, argvLog, offers, piOffer} = await retryBindCollision(() => Lab.startFixture(options));
     const runtime = path.join(mesh.home, 'run');
     const [hostCommand, ...hostArgs] = nativePtyhost();   // MESH_PTYHOST_CMD: the host under test
     const hostRuntime = options.intercept ? path.join(runtime, 'real') : runtime;
