@@ -61,11 +61,18 @@ val on_listing_restore : Front_main.on_listing
     and identity registry, and the process's mailbox. Opt-in: only the test
     server with every group binds it. *)
 
-val restore_routes : Front_main.owners -> lifecycle:Front_lifecycle.t -> launch:Launch_owner.t -> Route_handler.native list
+val restore_routes :
+  ?holds:Conversation_holds.t ->
+  Front_main.owners ->
+  lifecycle:Front_lifecycle.t ->
+  launch:Launch_owner.t ->
+  Route_handler.native list
 (** {!on_listing_restore}'s routes on a lifecycle and a launch owner the
     caller built: the production composition ({!Front_composition}), which
-    gives the same launch owner to the adopt owner and the session actions
-    ({!Session_action_routes.with_launch}). *)
+    gives the same launch owner to the adopt owner, the session actions
+    ({!Session_action_routes.with_launch}) and the History resume, and the
+    same [holds] (the recently started and resuming conversations) to the
+    History resume ({!History_owner}). *)
 
 (** {1 For the restore owner} *)
 

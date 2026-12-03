@@ -11,6 +11,17 @@ module Portfolio = Mesh_project_reads.Portfolio
 let lexists path =
   match Unix.lstat path with _ -> true | exception Unix.Unix_error _ -> false
 
+type wired = {
+  hub : Front_state.t;
+  routes : Route_handler.native list;
+  describe : prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list;
+  files : Listing_files.t;
+  sessions : unit -> Front_state.listing;
+  sessions_held : unit -> Front_state.listing;
+  provide_session_requests : (unit -> Yojson.Safe.t option) -> unit;
+  provide_history_newest : Listing_routes.newest_for -> unit;
+}
+
 let start ~idle ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir
     ~getenv =
   let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
@@ -65,6 +76,10 @@ let start ~idle ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~inst
   let session_requests =
     ref (Listing_producer.empty_providers ~native_profile_mode).session_requests
   in
+  (* history.newest_for: none until the owner of the History index provides it *)
+  let history_newest =
+    ref (Listing_producer.empty_providers ~native_profile_mode).history_newest
+  in
   let listing =
       {
         Listing_producer.hub;
@@ -89,6 +104,9 @@ let start ~idle ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~inst
           {
             (Listing_producer.empty_providers ~native_profile_mode) with
             session_requests = (fun () -> !session_requests ());
+            history_newest =
+              (fun ~kind ~cwd ~since ~exclude ->
+                !history_newest ~kind ~cwd ~since ~exclude);
             (* the open queue the hub owns: the commands and documents the
                agent routes and /api/open queue *)
             opens =
@@ -110,7 +128,7 @@ let start ~idle ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~inst
           };
       }
   in
-  let producer = Listing_producer.make listing in
+  let producer, held_round = Listing_producer.make_with_held listing in
   Front_state.start ~sw ~producer hub;
   let version = Listing_client_version.create ~static:static_dir in
   let routes =
@@ -128,10 +146,15 @@ let start ~idle ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~inst
     let module P = (val producer) in
     P.round (Listing_host.read host)
   in
-  let provide_session_requests read = session_requests := read in
-  ( hub,
-    routes,
-    Listing_producer.describe_with_hooks listing,
-    files,
-    sessions,
-    provide_session_requests )
+  (* sessions() without organisation_lock, by a caller that holds it (live_where): the read made under the lock *)
+  let sessions_held () = held_round (Listing_host.read host) in
+  {
+    hub;
+    routes;
+    describe = Listing_producer.describe_with_hooks listing;
+    files;
+    sessions;
+    sessions_held;
+    provide_session_requests = (fun read -> session_requests := read);
+    provide_history_newest = (fun newest -> history_newest := newest);
+  }

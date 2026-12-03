@@ -27,15 +27,14 @@
     the checks are {!G7b_restore}'s and {!Restore_launch}'s, never two agents on
     one conversation, a bound offer resumed only from its exact root.
 
-    {b Deviation.} [resuming_conversations] (the History resume's [HIST_RESUMING])
-    is a closure, [[]] by default: the History resume owner is not bound here,
-    and its table and {!G7b_restore.State}'s recent conversations are two
-    tables until they are one owner. *)
+    The conversations held in the process ([app["recent_conversations"]] and
+    the History resume's [HIST_RESUMING]) are one {!Conversation_holds.t},
+    shared with the History resume ({!History_owner}) when one is given. *)
 
 type t
 
 val create :
-  ?resuming_conversations:(unit -> string list) ->
+  ?holds:Conversation_holds.t ->
   lifecycle:Front_lifecycle.t ->
   listing:Lifecycle_ends.listing ->
   launch:Launch_owner.t ->
@@ -46,7 +45,9 @@ val create :
   unit ->
   t
 (** One per server: it holds the in-process state of the restores
-    ([app["recent_conversations"]], [HELD_OFFERS]). Nothing read or written. *)
+    ([app["recent_conversations"]], [HELD_OFFERS]). [holds]: the process's
+    recently started and resuming conversations, the History resume's too;
+    without it, a set of its own and no resume. Nothing read or written. *)
 
 val restore : t -> body:string -> G7b_body.reply G7b_error.r
 (** [api_restore]: the page path ([{names}]) or the guarded one

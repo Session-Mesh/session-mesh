@@ -236,6 +236,10 @@ let call t req =
   if t.stopped then raise Shut_down;
   in_thread "history-read" (fun () -> locked t (fun () -> answer t req))
 
+let call_here t req =
+  if t.stopped then raise Shut_down;
+  locked t (fun () -> answer t req)
+
 (* ---------------------------------------------------------------- searches *)
 
 let search_store t q =

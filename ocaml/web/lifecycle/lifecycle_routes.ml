@@ -203,10 +203,10 @@ let restore_discard owner (_ : Auth.owner Auth.request) (ctx : Route_handler.con
 let restore_rebind owner (proof : Auth.browser_owner Auth.request) (ctx : Route_handler.context) =
   with_body ctx (fun body -> Restore_owner.rebind owner proof ~body)
 
-let restore_routes (o : Front_main.owners) ~lifecycle ~launch =
+let restore_routes ?holds (o : Front_main.owners) ~lifecycle ~launch =
   let listing = { Lifecycle_ends.hub = o.hub; describe = o.describe } in
   let owner =
-    Restore_owner.create ~lifecycle ~listing ~launch ~files:o.files ~sessions:o.sessions ~mail:o.mail
+    Restore_owner.create ?holds ~lifecycle ~listing ~launch ~files:o.files ~sessions:o.sessions ~mail:o.mail
       ~view:o.view_accounts ()
   in
   Route_handler.

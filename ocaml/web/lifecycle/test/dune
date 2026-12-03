@@ -89,3 +89,9 @@
  (modules test_front_stop)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_lifecycle mesh_web_front alcotest eio eio_main eio.unix unix))
+
+(test
+ (name test_history_owner)
+ (modules test_history_owner)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_lifecycle mesh_front_state alcotest yojson))

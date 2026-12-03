@@ -332,7 +332,8 @@ writes (`PUT` and `revision/restore`, owner and session), `POST /api/demo-scene/
 `POST /api/open` and `POST /api/stat`, which publish to the signal registry and open queue the hub owns
 and the listing serves. Stay forwarded otherwise (`server.py` owns them while it answers
 `/api/sessions`), and the History routes, whose index, cache and database `server.py`
-keeps for its session listing too.
+keeps for its session listing too (the production composition binds them with the listing:
+see "Front state, cluster 5").
 
 `web/g6_routes.ml` answers `GET /api/docs` (`recent_docs`).
 
@@ -602,12 +603,33 @@ the database through a `mirror` record and the database reads the index through 
   `mesh-history`; the file is created with mode 0600.
 - `web/history_routes.ml`: `GET /api/history`, `GET /api/history/search`, `GET` and
   `DELETE /api/history/{agent}/{sid}` on the owner, with the conversation-name registry called in
-  process (`Conversation_protocol.execute`). `mesh-web` does not bind them: `server.py` runs unmodified
-  behind the front, scans at startup, writes the same cache and feeds its own database, and its listing
-  reads its own index, which only its History routes refresh. They move with the listing, at the flip.
-  `POST /api/history/resume` stays forwarded; `History_routes.RESUME` is the interface its owner
-  implements. The test server `web/test/front_history_web.exe` binds the four routes, and
-  `tests/web-front-history-differential.test.ts` compares them with `server.py` byte for byte.
+  process (`Conversation_protocol.execute`). `web/history_resume.ml` answers `POST /api/history/resume`
+  on a launch interface (`History_resume.LAUNCH`). The default `mesh-web` binds none of the five:
+  `server.py` runs unmodified behind it, scans at startup, writes the same cache and feeds its own
+  database, and its listing reads its own index, which only its History routes refresh. The test server
+  `web/test/front_history_web.exe` binds the four reads and the delete, and
+  `tests/web-front-history-differential.test.ts` compares them with `server.py` byte for byte;
+  `web/test/front_history_resume_web.exe` binds the resume on a launch that refuses, and
+  `tests/web-front-history-resume-differential.test.ts` compares every refusal up to the launch.
+- `web/lifecycle/history_owner.ml`: the five History routes on the owners of the production composition
+  (`Front_composition`, so `mesh-web` with its caller's opt-in and `front_all_web.exe`), with the
+  listing: one History owner per process, whose index gives the listing producer `history.newest_for`
+  (`_apply_history_identity`, through `Front_main.owners.provide_history_newest`). `live_where` is a
+  round of the native listing producer (`Front_main.owners.sessions_held`: `sessions()` with no lock
+  argument, its records made on its own host read), so a conversation that only a hook reported, or
+  that the index guessed, is live: a `DELETE` runs it under the organisation lock, a resume under the
+  restore and organisation locks it holds (`App_locks`). The resume launches on the composition's launch
+  owner (`Launch_owner.new_session`: the launch settings, account contexts and identity claim read at
+  each launch), with the resume line of `resumeargs.resume_argv(agent, [], sid)` and `agentmcp.inject`
+  (`Launch_resume`, `Launch_inject`), a Pi transcript found by `Restore_launch.pi_session_path`, and
+  `_with_last_label` on the organisation (`Front_lifecycle.organize_apply`). The recently started
+  conversations (`app["recent_conversations"]`) and `HIST_RESUMING` are one `Conversation_holds.t`,
+  shared with the restore owner. `tests/web-front-history-native.test.ts` compares them with `server.py`,
+  each with its own real PTY host and fake agents: the refusals, real Claude and Codex launches (the
+  words and what the host records), a second click during and after the grace period, a Gemini
+  conversation only its hook reported (`DELETE` 409, a resume that answers the running session), the
+  launch settings and agent options written through the configuration routes and read by the next
+  resume, and the shared set both ways with `POST /api/restore` after the PTY host restarted.
 - `idle_watch/` (`mesh_idle_watch`): the idle watcher (`PENDING`, `DONE`, `RESUMING`, `pending.json`,
   `idle_watcher`, `_watch_one`, the state of `api_adopt`'s modes), one owner fibre with typed requests;
   nothing starts it (the front's adopt owner uses `G7b_adopt`, see "Lifecycle routes on the front").
@@ -750,8 +772,9 @@ are `launch_effects/restore_launch.ml`'s; the board is read and carried through 
 organisation lock already held. Only the test server with every native group binds it
 (`Lifecycle_routes.restore_routes`, on the launch owner it shares with the session actions), compared with `server.py` by `tests/web-front-restore.test.ts`: sessions
 started with fake agent programs and arranged, the PTY host killed and started again, then the page and the exact
-restores, the snapshot, boards and organisation they leave and the relaunched agent's session token. The History
-resume's `HIST_RESUMING` is not owned here: `resuming_conversations` is `[]` until that owner is bound beside it.
+restores, the snapshot, boards and organisation they leave and the relaunched agent's session token. In the
+production composition the recently started conversations and the History resume's `HIST_RESUMING` are one
+`Conversation_holds.t` that the restore owner and the History resume share (`Restore_owner.create ~holds`).
 
 `POST /api/adopt` runs on the adopt owner (`web/lifecycle/adopt_owner.ml`): `G7b_adopt.Make` on the same launch
 owner, with one `G7b_adopt.state` per server (`PENDING`, `RESUMING`, `DONE`) that the request handler and the idle
@@ -930,7 +953,9 @@ cutover.
 
 `Front_main.run` takes every optional native group (`native_listing`, `native_config`, `native_history`, `native_wake`,
 `native_push` with `push_listing`, `native_events`, and `extra_native` for the lifecycle and session-action routes);
-`mesh-web` passes none. The groups compose: on the listing hub the wake owner's trigger is the hub's `wake_trigger`, and
+`mesh-web` passes none. `native_history` binds the four History reads and the delete on a liveness its caller gives
+(the History test servers); the production composition binds the five History routes itself, on the listing
+(`History_owner`), so `front_all_web.exe` does not pass `native_history`. The groups compose: on the listing hub the wake owner's trigger is the hub's `wake_trigger`, and
 each route is bound by exactly one group (`POST /api/event` by the listing routes when `native_listing` is set, by
 `State_routes.event_routes` otherwise).
 

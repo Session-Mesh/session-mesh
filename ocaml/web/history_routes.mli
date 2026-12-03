@@ -12,16 +12,18 @@
     [DELETE /api/history/{agent}/{sid}] ([api_history_delete]). Each makes
     [server.py]'s checks in its order and writes aiohttp's bodies.
 
-    [mesh-web] does not bind them (see {!Front_main.run}): [server.py], which
-    runs unmodified behind the front, starts its own scan at startup, writes
-    the same [history.json] and feeds its own [mesh-history] database, and its
-    session listing reads its own index ([newest_for]). A second index in the
-    front would be a second writer of the cache and of the database, and
-    [server.py]'s index, which only its History routes refresh, would go stale
-    for the listing. They are bound with the listing, at the flip.
+    The default [mesh-web] does not bind them (see {!Front_main.run}):
+    [server.py], which runs unmodified behind the front, starts its own scan
+    at startup, writes the same [history.json] and feeds its own
+    [mesh-history] database, and its session listing reads its own index
+    ([newest_for]). A second index in the front would be a second writer of
+    the cache and of the database, and [server.py]'s index, which only its
+    History routes refresh, would go stale for the listing. They are bound
+    with the listing, by the production composition ([History_owner] in
+    [web/lifecycle]).
 
     [POST /api/history/resume] is {!History_resume}'s: it starts a session
-    (the launch path of [/api/new]), under [server.py]'s restore and
+    (the launch path of [/api/new]), under the process's restore and
     organisation locks.
 
     [GET /api/history] and the detail first give the History owner the config
@@ -33,8 +35,9 @@ type live = { host : string option }
 
 type live_where = Mesh_history_state.Agent.t -> Front_history.Sid.t -> live option
 (** [live_where(sid, agent)] under the organisation lock: the session
-    listing's. The front has no native listing yet: whoever binds the routes
-    supplies it. *)
+    listing's, which whoever binds the routes supplies (a round of the native
+    listing producer, taken under that lock, in the production
+    composition). *)
 
 type backends = {
   history : Front_history.t;

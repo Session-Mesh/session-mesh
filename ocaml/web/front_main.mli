@@ -35,9 +35,17 @@ type owners = {
       (** [sessions()]: one round of the producer the hub runs, on a fresh host
           read; it takes the organisation lock (never call it under it) and may
           raise *)
+  sessions_held : unit -> Front_state.listing;
+      (** [sessions()] for a caller that already holds the organisation lock
+          ([live_where]): a round of the same producer whose records are made
+          on its own read, without taking the lock; it may raise *)
   provide_session_requests : (unit -> Yojson.Safe.t option) -> unit;
       (** gives the listing producer its [sessionRequests] read (the owner of
           the request store calls it once; until then the listing has none) *)
+  provide_history_newest : Listing_routes.newest_for -> unit;
+      (** gives the listing producer [history.newest_for] for
+          [_apply_history_identity] (the owner of the History index calls it
+          once; until then the listing guesses no conversation) *)
   mail : Mesh_agent_mail.t;  (** the process's mailbox *)
   config_hub : Front_config.t;  (** launch settings, options, the write lock *)
   view_accounts : View_accounts.t;  (** the alias cache ([declared_accounts]) *)

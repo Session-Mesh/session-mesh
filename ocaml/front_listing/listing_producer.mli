@@ -73,6 +73,15 @@ type config = {
 
 val make : config -> (module Front_state.PRODUCER)
 
+val make_with_held :
+  config -> (module Front_state.PRODUCER) * (Front_state.host_read -> Front_state.listing)
+(** {!make}, and a round for a caller that already holds the organisation lock
+    ([sessions()] without [organisation_lock], which [live_where] runs under
+    that lock): the same [_RECORDED], the organisation pruned and the snapshot
+    recorded on the read given (Python's [_record_listing(data, read, order)]),
+    the lock never taken again. Calling it without holding the lock races the
+    lifecycle routes' writes. *)
+
 val describe_with_hooks : config -> prune:bool -> json list -> json list
 (** [_describe_with_hooks(listed, prune)]: the mesh rows of [list_sessions(listed,
     False)] (the organisation read without a prune) with the hook state

@@ -151,6 +151,10 @@ type _ request =
 val call : t -> 'a request -> 'a
 (** Runs the request in a system thread under the guard. *)
 
+val call_here : t -> 'a request -> 'a
+(** {!call} in the calling thread, for a caller already on a system thread
+    (the session listing's [_apply_history_identity]). *)
+
 (** {1 Searches} *)
 
 val search_store : t -> string -> string list

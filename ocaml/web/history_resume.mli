@@ -27,9 +27,9 @@
     delayed release of the claim runs on the server's switch. *)
 
 (** What the launch owner ({!Front_lifecycle}) gives this route: the launch
-    effects of [_resume_history]. Not implemented here: the lifecycle owner's
-    [new_session] ({!G7b_session.Make}[.new_session]) satisfies the first
-    member, and the others are its launch helpers. *)
+    effects of [_resume_history]. Not implemented here: [History_owner] (in
+    [web/lifecycle]) implements it on the launch owner ([Launch_owner]) of
+    the production composition. *)
 module type LAUNCH = sig
   val new_session : G7b_launch.start -> string G7b_error.r
   (** [new_session(...)]: the mesh session name. *)

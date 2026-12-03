@@ -28,6 +28,12 @@
       [POST /api/restore/discard], [POST /api/restore],
       [POST /api/restore/rebind] and [POST /api/new]
       ({!Lifecycle_routes.restore_routes});
+    + the History owner (its index, [history.json], the [mesh-history]
+      database, its scan started) and the five History routes:
+      [GET /api/history], [GET /api/history/search], [GET] and
+      [DELETE /api/history/{agent}/{sid}] and [POST /api/history/resume]
+      on the same launch owner, with the restore's set of recently started
+      conversations ({!History_owner.routes});
     + [POST /api/adopt], which starts the idle watcher
       ({!Adopt_routes.owner_routes});
     + the eight [/api/session-actions/*] routes on the store and the same
@@ -52,7 +58,7 @@
     refuses a second opener ({!Session_request_db}). *)
 
 type 'route composed = {
-  routes : 'route list;  (** restore, adopt, then session-action routes *)
+  routes : 'route list;  (** restore, History, adopt, then session-action routes *)
   start : unit -> (unit, string) result;
       (** schedules the approved requests, once (a second call does
           nothing); on [Error] or an exception, the store is closed first *)
@@ -66,6 +72,7 @@ type ('ctx, 'store, 'launch, 'adopt, 'actions, 'route) steps = {
   launch_owner : 'ctx -> 'launch;
   adopt_owner : 'ctx -> 'launch -> 'adopt;
   restore_routes : 'ctx -> 'launch -> 'route list;
+  history_routes : 'ctx -> 'launch -> 'route list;
   adopt_routes : 'ctx -> 'adopt -> 'route list;
   session_actions : 'ctx -> 'store -> 'launch -> 'actions * 'route list;
   provide_requests : 'ctx -> 'actions -> unit;
@@ -89,6 +96,7 @@ type ('ctx, 'store, 'launch, 'adopt, 'built, 'actions, 'listed, 'route) deps = {
   launch : 'ctx -> 'launch;  (** {!Lifecycle_routes.launch_owner} *)
   adopt : 'ctx -> 'launch -> 'adopt;  (** {!Adopt_owner.create}: loads [pending.json] *)
   restore : 'ctx -> 'launch -> 'route list;  (** {!Lifecycle_routes.restore_routes} *)
+  history : 'ctx -> 'launch -> 'route list;  (** {!History_owner.routes} *)
   adopt_bound : 'ctx -> 'adopt -> 'route list;  (** {!Adopt_routes.owner_routes} *)
   session_actions_on : 'ctx -> 'store -> 'launch -> 'built;  (** {!Session_action_routes.with_launch} *)
   routes_of : 'built -> 'route list;
@@ -119,8 +127,9 @@ val store_owner : Front_env.t -> Front_main.store_owner
 type options = {
   own_session_actions : bool;
       (** own the request store, its eight routes and the lifecycle launch,
-          restore, rebind and adopt routes ({!store_owner}), on the native
-          listing and configuration owners they need *)
+          restore, rebind and adopt routes and the five History routes
+          ({!store_owner}), on the native listing and configuration owners
+          they need *)
 }
 (** What [mesh-web] answers itself rather than forwarding to [server.py]. *)
 
