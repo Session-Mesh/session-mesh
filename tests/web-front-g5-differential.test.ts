@@ -15,7 +15,7 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {exchange, fakePtyHost, parseResponse, startFront, type Front} from './web-front-lib.ts';
+import {exchange, fakePtyHost, parseResponse, startFront, type Front, MESH_FORWARD_WEB} from './web-front-lib.ts';
 
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
@@ -231,7 +231,7 @@ test('mesh-web answers the G5 account routes as server.py does', {timeout: 300_0
     const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
     fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startFront(front.env, front.port);
+    mesh = await startFront(front.env, front.port, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
 
     const control = parseResponse((await exchange(front.port,
       `GET /api/config HTTP/1.1\r\nHost: ${HOST}\r\nCookie: mesh_auth=${crypto.createHmac('sha256', token).update('session-mesh').digest('hex')}\r\nConnection: close\r\n\r\n`)).data);

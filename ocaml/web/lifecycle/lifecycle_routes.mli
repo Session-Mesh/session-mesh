@@ -7,10 +7,9 @@
 
 (** The lifecycle routes answered by the front on {!Front_lifecycle}.
 
-    [mesh-web] does not bind them: [server.py], behind it, keeps writing the
-    same files ([mesh.json], the recovery snapshot, the identity registry)
-    under its own in-process locks, so the group moves when [server.py] stops
-    serving it. The test server [front_lifecycle_web.exe] binds them, and
+    [mesh-web] binds them ({!Front_composition.run}): [server.py], behind
+    it, no longer writes those files from a listing round of its own. The
+    test server [front_lifecycle_web.exe] binds them, and
     [tests/web-front-lifecycle-differential.test.ts] compares it with
     [server.py] byte for byte. The kill and the discard ({!listing_routes})
     need the state hub and the native listing producer: only the test server

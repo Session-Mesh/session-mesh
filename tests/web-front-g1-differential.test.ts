@@ -15,7 +15,7 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {exchange, parseResponse, startFront, type Front, type Parsed} from './web-front-lib.ts';
+import {exchange, parseResponse, startFront, type Front, type Parsed, MESH_FORWARD_WEB} from './web-front-lib.ts';
 
 type Body = {text?: string; size?: number; repeat?: string; latin1?: boolean};
 type Vector = {name: string; method: string; path: string; auth: string; contentType?: string; origin?: string;
@@ -210,7 +210,7 @@ test('mesh-web answers the G1 routes as server.py does', {timeout: 300_000}, asy
     fs.mkdirSync(front.confDir, {recursive: true, mode: 0o700});
     fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startFront(front.env, front.port);
+    mesh = await startFront(front.env, front.port, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
 
     // nothing listens behind this front: a forwarded request is a 502
     const control = parseResponse((await exchange(front.port,

@@ -134,13 +134,19 @@ type options = {
 (** What [mesh-web] answers itself rather than forwarding to [server.py]. *)
 
 val mesh_web : options
-(** [mesh-web]'s default: [own_session_actions = false]. [server.py] opens
-    the request store at every start, so a [mesh-web] that owns it cannot run
-    beside [server.py] on one configuration directory: it stays off until
-    [server.py] no longer opens the store. *)
+(** [mesh-web]'s default: [own_session_actions = true]. [server.py] behind
+    the front ([MESH_FRONT=1]) no longer opens the request store, nor runs
+    the approved requests, the idle watcher ([pending.json]), the snapshot
+    loop, the agent wakes or the push notifier: [mesh-web] is their only
+    owner. A [server.py] started on its own (no front) still owns all of
+    them; the two are never run on one configuration directory (the store's
+    lock refuses the second opener). *)
 
 val run : options -> unit
-(** [mesh-web]'s body. With {!mesh_web}, exactly [Front_main.run
-    ~native_events:false ()]. With [own_session_actions], also
-    [~native_listing], [~native_config] and
-    [~native_store_owner:store_owner]. *)
+(** [mesh-web]'s body. With [own_session_actions] ({!mesh_web}):
+    [Front_main.run] with [~extra_native:Lifecycle_routes.extra_native]
+    ([POST /api/organize], [GET /api/restore/rebind]), [~native_listing],
+    [~native_config], [~native_wake], [~native_push] (its notifier on the
+    native listing) and [~native_store_owner:store_owner]. Without it,
+    exactly [Front_main.run ~native_events:false ()]: all of those routes
+    forwarded, to a [server.py] that owns their state. *)

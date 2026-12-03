@@ -9,10 +9,8 @@
     bounded contextual diff of a directory named by a selector that the native
     listing minted ({!Mesh_project_reads.Portfolio.Store.attach}).
 
-    {b Not bound by [mesh-web].} The selectors come from the listing's round:
-    the route moves with {!Front_listing_wiring}, in the step where the front
-    becomes the only owner of the listing. Until then only the test server of
-    [web/test] binds it.
+    Bound with {!Front_listing_wiring}: [mesh-web] is the only owner of the
+    listing (its selectors come from the listing's round).
 
     {b pre} the store is the one the listing producer attaches selectors with.
     {b post} in [server.py]'s order: a request with a query (one non-empty

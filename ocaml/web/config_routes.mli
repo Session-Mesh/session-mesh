@@ -40,11 +40,9 @@
     relies there on its background refresh (at start, and at each listing
     round); the front also has one ({!Front_config.protection}).
 
-    {b Not bound by [mesh-web].} While [server.py] runs behind the front, it
-    keeps its own launch settings, agent options and elevation window, and every
-    launch reads its copy: a write answered here would not reach it. The routes
-    are bound by the test server [web/test/front_config_web.exe] only (native
-    probe [MESH_FRONT_CONFIG_WEB]), until they move with every launch route.
+    Bound by [mesh-web] ([native_config]), with every launch route: [server.py]
+    behind it launches nothing. The test server [web/test/front_config_web.exe]
+    (native probe [MESH_FRONT_CONFIG_WEB]) binds them alone.
 
     {b Differences.} The [mesh_elev] cookie is read only when unambiguous (one
     [Cookie] header of visible ASCII without quote or backslash, one [mesh_elev]

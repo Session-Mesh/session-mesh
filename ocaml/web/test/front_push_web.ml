@@ -8,8 +8,8 @@
 (* Test server only, never installed: mesh-web with the push routes answered
    on a push owner (Push_owner, Push_routes) with the HTTPS client
    (Push_https), for tests/web-front-push-differential.test.ts and
-   tests/web-front-push-watcher-differential.test.ts. mesh-web itself keeps
-   them forwarded while server.py's notifier writes push.json.
+   tests/web-front-push-watcher-differential.test.ts. mesh-web binds them with
+   the notifier on its native listing.
 
    The notifier (Push_watcher) needs a listing, which the front cannot produce
    yet: this test double reads it from the file MESH_TEST_PUSH_LISTING names

@@ -149,8 +149,8 @@ let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail
   (wake, Mail_routes.routes { Mail_routes.wake; host; flow_record })
 
 (* The push notifier's state (Push_owner, Push_routes), with the HTTPS client
-   (Push_https) and, given a listing, the notifier (Push_watcher): the test
-   server only, while server.py's notifier writes push.json. *)
+   (Push_https) and, given a listing, the notifier (Push_watcher): mesh-web
+   gives it the native listing's round; server.py behind it runs no notifier. *)
 let push_routes ~sw ~net ~clock ?push_listing (config : Front_env.t) =
   let https = Push_https.create ~net ~clock ~log:print_endline in
   let owner =
@@ -529,6 +529,19 @@ let run ?(extra_native : extra_native option)
           with
           | Ok s -> Signin_routes.routes s
           | Error message -> fail message
+      in
+      let push_listing =
+        match (push_listing, !sessions) with
+        | Some _, _ | None, None -> push_listing
+        | None, Some (w : Front_listing_wiring.wired) ->
+            (* server.py's push_watcher reads sessions(): one round of the native producer, as
+               {"mesh": rows, ...the other fields}; None when it fails *)
+            Some
+              (fun () ->
+                match w.sessions () with
+                | (l : Front_state.listing) -> Some (`Assoc (("mesh", `List l.rows) :: l.top))
+                | exception (Eio.Cancel.Cancelled _ as e) -> raise e
+                | exception _ -> None)
       in
       let native =
         signin @ state @ extra @ history_routes

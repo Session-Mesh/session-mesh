@@ -13,9 +13,8 @@
     refuses any byte of body ([_require_empty_body]) and binds the command to
     the token's incarnation, never to the body.
 
-    Bound by [web/test/front_wake_web.exe] only: pages read the queue from
-    [GET /api/sessions], which stays [server.py]'s until the listing producer
-    runs on the hub. *)
+    Bound by [mesh-web] with the native listing and wakes (pages read the
+    queue from its [GET /api/sessions]), and by [web/test/front_wake_web.exe]. *)
 
 val routes : Front_state.t -> Route_handler.native list
 

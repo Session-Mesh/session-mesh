@@ -7,8 +7,8 @@
 
 (* Test server only, never installed: mesh-web with the hub's event route and
    the agent mail wakes (Mail_wake, Mail_routes) native, for
-   tests/web-front-wake-differential.test.ts. mesh-web itself keeps these
-   routes forwarded while server.py's dispatcher owns the mailbox's wakes. *)
+   tests/web-front-wake-differential.test.ts. mesh-web binds them too, with
+   the native listing. *)
 
 (* Test the status on the actual native routes when a mailbox operation
    throws after the request passes the route's checks. No dispatcher is

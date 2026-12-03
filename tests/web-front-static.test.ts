@@ -4,14 +4,15 @@
 // /static served by mesh-web itself against server.py's add_static and FileResponse: every file
 // under static/, then conditional requests, ranges and odd names on a few of them. Status, fields
 // (Content-Security-Policy included) and body must be the same. mesh-web runs with no server.py
-// behind it, so nothing here can be the backend's answer.
+// behind it, so nothing here can be the backend's answer. It is MESH_FRONT_FORWARD_WEB (mesh-web without the store's
+// owner): it shares the configuration directory of the server.py it is compared with, which owns that store.
 import assert from 'node:assert/strict';
 import {type ChildProcess} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {REPO, freePort, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {MESH_WEB, exchange, parseResponse, startFront, type Front} from './web-front-lib.ts';
+import {MESH_FORWARD_WEB, exchange, parseResponse, startFront, type Front} from './web-front-lib.ts';
 
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 
@@ -44,7 +45,7 @@ test('mesh-web serves /static as server.py does', {timeout: 600_000}, async t =>
     const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
     // the same config dir (token, cookie generation) and static files; its own port, no backend
     frontWhere.port = await freePort();
-    front = await startFront({...direct.env, MESH_PORT: String(frontWhere.port)}, frontWhere.port);
+    front = await startFront({...direct.env, MESH_PORT: String(frontWhere.port)}, frontWhere.port, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
 
     const bearer = `Authorization: Bearer ${token}\r\n`;
     const get = (target: string, extra = '', method = 'GET', version = '1.1'): string =>
@@ -133,7 +134,7 @@ test('mesh-web serves /static as server.py does', {timeout: 600_000}, async t =>
     fs.writeFileSync(path.join(own, 'inside.txt.gz'), 'inside the root');
     fs.symlinkSync(outside, path.join(own, 'export'));
     await front.stop();
-    front = await startFront({...direct.env, MESH_PORT: String(frontWhere.port)}, frontWhere.port, '127.0.0.1', [], own);
+    front = await startFront({...direct.env, MESH_PORT: String(frontWhere.port)}, frontWhere.port, '127.0.0.1', [], own, MESH_FORWARD_WEB);
     const gzip = bearer + 'Accept-Encoding: gzip\r\n';
     const escaped = parseResponse((await exchange(frontWhere.port, get('/static/export/report.txt', gzip))).data, false);
     assert.equal(escaped.status, 404);

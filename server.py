@@ -9574,7 +9574,13 @@ async def manifest(request):
                                                                       "Cache-Control": "no-cache"})
 
 
-def make_app(*, session_request_path=None):
+def make_app(*, session_request_path=None, own_state=None):
+    # Behind the front (MESH_FRONT=1), mesh-web is the only owner of the session-request store and the
+    # approved requests' execution, the idle watcher (pending.json), the snapshot loop (the listing,
+    # the restart snapshot, the identity registry), the agent wakes and the push notifier: this
+    # process opens and starts none of them, and leaves the eight /api/session-actions routes
+    # unbound. On its own (no front) it owns all of them, as before. own_state overrides that choice.
+    own = (not FRONT) if own_state is None else own_state
     # 1 MB for every body (login form, JSON); uploads stream their own (_read_upload)
     app = web.Application(middlewares=[auth_mw], client_max_size=BODY_MAX)
     app["refresh_view_protection"] = refresh_document_account_protection
@@ -9592,17 +9598,18 @@ def make_app(*, session_request_path=None):
     global _LIVE_EVENT_STATE
     app["event_state"] = _LIVE_EVENT_STATE = EventState()
     app["sessions_state"] = SessionsState()
-    try:
-        app["session_requests"] = sessionrequests.Requests(
-            SESSION_REQUESTS_FILE if session_request_path is None else session_request_path,
-            retain_terminal=_native_fence_exists)
-    except ValueError as exc:   # a symlinked or shared database, or another owner (sessionrequests.StoreOwned):
-        # one line and a non-zero exit, not a restart loop of tracebacks nor a server without its store
-        raise SystemExit(f"session-mesh: refusing to start: {exc}") from None
-    app["session_action_tasks"] = {}
-    app["session_action_recovery_lock"] = asyncio.Lock()
-    app.on_startup.append(start_session_actions)
-    app.on_cleanup.append(stop_session_actions)
+    if own:
+        try:
+            app["session_requests"] = sessionrequests.Requests(
+                SESSION_REQUESTS_FILE if session_request_path is None else session_request_path,
+                retain_terminal=_native_fence_exists)
+        except ValueError as exc:   # a symlinked or shared database, or another owner (sessionrequests.StoreOwned):
+            # one line and a non-zero exit, not a restart loop of tracebacks nor a server without its store
+            raise SystemExit(f"session-mesh: refusing to start: {exc}") from None
+        app["session_action_tasks"] = {}
+        app["session_action_recovery_lock"] = asyncio.Lock()
+        app.on_startup.append(start_session_actions)
+        app.on_cleanup.append(stop_session_actions)
     async def close_session_requests(_app):
         _app["session_requests"].close()
     app["pi_wakes"] = piwake.Connections(lambda: app["agent_wakes"].trigger())
@@ -9645,22 +9652,28 @@ def make_app(*, session_request_path=None):
     app["agent_wakes"] = agentwake.Dispatcher(
         lambda: _agent_wake_live(app["pi_wakes"], app["event_state"], app["claude_wakes"], app["codex_wakes"]),
         wake_notify)
-    app.on_startup.append(start_agent_wakes)
+    if own:
+        app.on_startup.append(start_agent_wakes)
     app.on_startup.append(_start_listing_account_refresh)
-    app.on_cleanup.append(stop_agent_wakes)
-    app.on_startup.append(start_watcher)
+    if own:
+        app.on_cleanup.append(stop_agent_wakes)
+        app.on_startup.append(start_watcher)
     app.on_shutdown.append(close_sockets)
-    app.on_cleanup.append(stop_watcher)
+    if own:
+        app.on_cleanup.append(stop_watcher)
     app.on_startup.append(start_history)
     app.on_cleanup.append(stop_history)
-    app.on_startup.append(start_snapshot)
-    app.on_cleanup.append(stop_snapshot)
+    if own:
+        app.on_startup.append(start_snapshot)
+        app.on_cleanup.append(stop_snapshot)
     app.on_cleanup.append(_stop_listing_account_refresh)
-    app.on_cleanup.append(close_session_requests)   # after the snapshot loop, whose extras read it
+    if own:
+        app.on_cleanup.append(close_session_requests)   # after the snapshot loop, whose extras read it
     app.on_startup.append(start_vibe_hooks_sweeper)
     app.on_cleanup.append(stop_vibe_hooks_sweeper)
-    app.on_startup.append(start_push)
-    app.on_cleanup.append(stop_push)
+    if own:
+        app.on_startup.append(start_push)
+        app.on_cleanup.append(stop_push)
     app.router.add_get("/login", login_page)
     app.router.add_post("/login", login_post)
     app.router.add_post("/api/logout", api_logout)
@@ -9736,14 +9749,15 @@ def make_app(*, session_request_path=None):
     app.router.add_post("/api/accounts/consent/set-pair", api_accounts)
     app.router.add_post("/api/accounts/consent/remove-pair", api_accounts)
     app.router.add_post("/api/accounts/consent/reset", api_accounts)
-    app.router.add_get("/api/session-actions/@self/request", api_session_action_request)
-    app.router.add_post("/api/session-actions/@self/request", api_session_action_request)
-    app.router.add_post("/api/session-actions/operator/switch", api_operator_account_switch)
-    app.router.add_get("/api/session-actions/operator/switch/{request_id}", api_operator_account_switch_status)
-    app.router.add_get("/api/session-actions/@self/accounts", api_session_accounts)
-    app.router.add_post("/api/session-actions/{request_id}/recover-fence", api_session_action_recover_fence)
-    app.router.add_post("/api/session-actions/{request_id}/claim", api_session_action_claim)
-    app.router.add_post("/api/session-actions/{request_id}/decision", api_session_action_decision)
+    if own:   # on the store: behind the front, mesh-web answers them
+        app.router.add_get("/api/session-actions/@self/request", api_session_action_request)
+        app.router.add_post("/api/session-actions/@self/request", api_session_action_request)
+        app.router.add_post("/api/session-actions/operator/switch", api_operator_account_switch)
+        app.router.add_get("/api/session-actions/operator/switch/{request_id}", api_operator_account_switch_status)
+        app.router.add_get("/api/session-actions/@self/accounts", api_session_accounts)
+        app.router.add_post("/api/session-actions/{request_id}/recover-fence", api_session_action_recover_fence)
+        app.router.add_post("/api/session-actions/{request_id}/claim", api_session_action_claim)
+        app.router.add_post("/api/session-actions/{request_id}/decision", api_session_action_decision)
     app.router.add_get("/api/demo-scene/@self", api_demo_scene_self_get)
     app.router.add_get("/api/demo-scene/@self/revisions", api_demo_scene_self_revisions)
     app.router.add_put("/api/demo-scene/@self", api_demo_scene_self_put)

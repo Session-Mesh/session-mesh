@@ -12,7 +12,7 @@
 // - SIGTERM during an execution: the server cancels it and exits within a bound (server.py's stop_session_actions);
 //   nothing is launched after the signal, and the next start reports the request execution_unknown, never run again.
 // - A store whose approved requests cannot be read fails the start: one line, exit status 1, nothing scheduled.
-// - With the opt-in off (mesh-web, MESH_WEB_CMD), no store is opened: no request database, no lock file.
+// - mesh-web itself (MESH_WEB_CMD) runs the same composition by default: it opens the store and its owner lock.
 import assert from 'node:assert/strict';
 import {type ChildProcess, spawn, spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -265,7 +265,7 @@ test('the store first, the start last, and a bounded stop, in the production com
   }
 });
 
-test('with the opt-in off, mesh-web opens no session-request store', async () => {
+test('mesh-web owns the session-request store by default', async () => {
   const where = await scratchHome('front-ordering-off-');
   try {
     fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
@@ -281,8 +281,9 @@ test('with the opt-in off, mesh-web opens no session-request store', async () =>
     const run = await exit;
     assert.ok(listening, `mesh-web listens on MESH_PORT:\n${run.output}`);
     assert.match(run.output, new RegExp(`^mesh-web on http://127\\.0\\.0\\.1:${where.port},`, 'm'));
-    assert.deepEqual(fs.readdirSync(where.confDir).filter(name => name.startsWith('session-requests')), [],
-      'no request database and no lock file');
+    const store = fs.readdirSync(where.confDir);
+    assert.ok(store.includes('session-requests.sqlite3') && store.includes('session-requests.sqlite3.lock'),
+      `the request database and its owner lock: ${store.join(' ')}`);
   } finally {
     removeScratch(where.scratch);
   }

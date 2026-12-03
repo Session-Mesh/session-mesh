@@ -91,11 +91,11 @@ export type Production = {
 };
 
 /** The PTY host, its two agents with their conversations named in the registry, and the server started. */
-export async function production(prefix: string): Promise<Production> {
+export async function production(prefix: string, {probe = PROBE, beforeServer}: {probe?: string; beforeServer?: (where: Scratch) => Promise<void>} = {}): Promise<Production> {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}bin-`));
   const {PATH, log} = installFakeCodex(bin);
   const where = await scratchHome(prefix, {PATH, CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined});
-  const side = new Side('front', where, PROBE);
+  const side = new Side('front', where, probe);
   const database = path.join(where.confDir, 'session-requests.sqlite3');
   const sids = new Map<string, string>();
   const launches = (session: string): string[][] => launchesIn(log).filter(l => l[2] === session);
@@ -155,6 +155,7 @@ export async function production(prefix: string): Promise<Production> {
         env: {MESH_SESSION: name}, meta: {agent: 'codex', known_agent: 'codex', nonce}}) as Record<string, unknown>;
       assert.equal(reply.ok, true, JSON.stringify(reply));
     }
+    if (beforeServer) await beforeServer(where);
     await restartServer();
     const rollouts = path.join(where.home, '.codex', 'sessions', '2026', '11', '20');
     for (const {name} of SESSIONS) {

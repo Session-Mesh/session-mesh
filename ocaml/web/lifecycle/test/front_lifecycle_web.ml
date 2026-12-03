@@ -7,8 +7,8 @@
 
 (* Test server only, never installed: mesh-web with the lifecycle routes
    answered on Front_lifecycle (Lifecycle_routes.routes), for
-   tests/web-front-lifecycle-differential.test.ts. mesh-web itself keeps them
-   forwarded while server.py writes the same files behind it. The bound
+   tests/web-front-lifecycle-differential.test.ts. mesh-web binds them in its
+   production composition. The bound
    session-action routes (Session_action_routes.routes) too, for
    tests/web-front-session-actions-differential.test.ts. *)
 

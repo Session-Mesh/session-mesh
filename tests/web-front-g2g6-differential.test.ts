@@ -19,7 +19,7 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {freePort, REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {exchange, parseResponse, startFront, type Front, type Parsed} from './web-front-lib.ts';
+import {exchange, parseResponse, startFront, type Front, type Parsed, MESH_FORWARD_WEB} from './web-front-lib.ts';
 
 const HISTORY = process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe');
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
@@ -532,7 +532,7 @@ test('mesh-web answers the G2 and G6 routes as server.py does', {timeout: 600_00
     const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
     fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startFront(front.env, front.port);
+    mesh = await startFront(front.env, front.port, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
 
     // nothing listens behind this front: a forwarded request is a 502
     const control = parseResponse((await exchange(front.port,
@@ -641,7 +641,7 @@ test('mesh-web answers the G2 and G6 routes as server.py does', {timeout: 600_00
 
     // ---- the same files, written in turn by server.py and by a front
     const sharedPort = await freePort();
-    shared = await startFront({...direct.env, MESH_PORT: String(sharedPort)}, sharedPort);
+    shared = await startFront({...direct.env, MESH_PORT: String(sharedPort)}, sharedPort, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
     const sharedSide: Side = {where: {...direct, port: sharedPort}, host: hosts[0]!, id: sides[0].id};
     const both = async (v: Vector): Promise<[unknown, unknown]> =>
       [(await send(sides[0], v, token)).shown, (await send(sharedSide, v, token)).shown];

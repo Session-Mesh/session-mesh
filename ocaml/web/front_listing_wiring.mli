@@ -11,11 +11,10 @@
     ({!Portfolio_diff_route}) on the store the producer mints its selectors
     with.
 
-    {b Not bound by [mesh-web].} The producer writes the recovery snapshot, the
-    identity registry, the organisation, the witnessed-stop ledger and the
-    conversation names, which [server.py]'s own round writes while it runs
-    behind the front: only the test server of [web/test] starts it, with no
-    [server.py] behind it. The open queue, the wake lines, the session requests
+    Bound by [mesh-web] ({!Front_composition}): the producer writes the
+    recovery snapshot, the identity registry, the organisation, the
+    witnessed-stop ledger and the conversation names; [server.py] behind the
+    front ([MESH_FRONT=1]) runs no snapshot loop of its own. The open queue, the wake lines, the session requests
     and the mail consent are other owners': the producer gets empty values for
     them ({!Listing_producer.empty_providers}), but for the open queue (the
     hub's), the pending session requests, which the owner of the request

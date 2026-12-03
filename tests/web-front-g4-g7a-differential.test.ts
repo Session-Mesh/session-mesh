@@ -14,7 +14,7 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {freePort, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {exchange, parseResponse, startFront, type Front, type Parsed} from './web-front-lib.ts';
+import {exchange, parseResponse, startFront, type Front, type Parsed, MESH_FORWARD_WEB} from './web-front-lib.ts';
 
 type Body = {text?: string; size?: number; repeat?: string};
 type Vector = {name: string; method: string; path: string; auth: string; contentType?: string; origin?: string;
@@ -213,7 +213,7 @@ test('mesh-web answers the G4 and G7a routes as server.py does, on the same file
     const generation = path.join(where.confDir, 'cookie-generation');
     if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
     const frontPort = await freePort();
-    mesh = await startFront({...where.env, MESH_PORT: String(frontPort)}, frontPort);
+    mesh = await startFront({...where.env, MESH_PORT: String(frontPort)}, frontPort, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
     const bearer = `Authorization: Bearer ${token}\r\n`;
     const cookie = `Cookie: mesh_auth=${crypto.createHmac('sha256', token).update('session-mesh').digest('hex')}\r\n`;
     const agent = (name: 'agent1' | 'agent2'): string => credentials(name, token);

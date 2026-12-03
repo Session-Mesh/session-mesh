@@ -149,8 +149,8 @@ let slots () =
   composed.close ();
   Alcotest.(check string) "close releases the store" "release s" (List.hd !log)
 
-let off_by_default () =
-  Alcotest.(check bool) "mesh-web does not own the store by default" false C.mesh_web.own_session_actions
+let on_by_default () =
+  Alcotest.(check bool) "mesh-web owns the store by default" true C.mesh_web.own_session_actions
 
 let () =
   Alcotest.run "front_composition"
@@ -159,7 +159,7 @@ let () =
         [
           Alcotest.test_case "sequential steps, the start apart" `Quick order;
           Alcotest.test_case "a refused store" `Quick refused_store;
-          Alcotest.test_case "off by default" `Quick off_by_default;
+          Alcotest.test_case "on by default" `Quick on_by_default;
           Alcotest.test_case "compose's slots" `Quick slots;
         ] );
       ( "failure",
