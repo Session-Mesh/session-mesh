@@ -444,6 +444,38 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
     const all = vectors(docs, token);
     await compare(direct, front, token, all, failures);
 
+    const markdown = path.join(front.home, 'nonce.md');
+    write(markdown, '# Note\n');
+    const markdownLink = parseResponse((await exchange(front.port, requestOf({name: 'mint Markdown nonce fixture',
+      method: 'POST', path: '/api/view', auth: 'bearer', contentType: 'application/json',
+      body: JSON.stringify({target: markdown})}, token))).data);
+    assert.equal(markdownLink.status, 200);
+    const {url: markdownUrl} = JSON.parse(markdownLink.body.toString('utf8')) as {url: string};
+    assert.match(markdownUrl, /^\/view\//);
+    const markdownRequest = requestOf({name: 'native Markdown nonce fixture', method: 'GET', path: markdownUrl, auth: 'none'}, token);
+    const readNonce = async (): Promise<string> => {
+      const {status, headers, body} = parseResponse((await exchange(front.port, markdownRequest)).data);
+      assert.equal(status, 200);
+      const policies = headers.filter(([name]) => name === 'content-security-policy');
+      assert.equal(policies.length, 1, 'one enforced content security policy');
+      const scriptSources = policies[0]![1].split(';').map(part => part.trim())
+        .filter(part => /^script-src(?:\s|$)/i.test(part));
+      assert.equal(scriptSources.length, 1, 'one script-src directive');
+      const nonce = /^script-src 'nonce-([A-Za-z0-9_-]{16,})'$/.exec(scriptSources[0]!)?.[1];
+      assert.ok(nonce, 'script-src permits only a nonce');
+
+      const scripts = Array.from(body.toString('utf8').matchAll(/<script\b[^>]*>/gi), ([tag]) => tag);
+      const executable = scripts.filter(tag => !/\stype\s*=\s*(["'])application\/json\1(?=\s|>)/i.test(tag));
+      assert.ok(executable.length >= 5, 'the Markdown page has its library and renderer scripts');
+      for (const tag of executable) {
+        const tagNonces = Array.from(tag.matchAll(/\snonce\s*=\s*(?:"([^"]*)"|'([^']*)')(?=\s|>)/gi),
+          ([, doubleQuoted, singleQuoted]) => doubleQuoted ?? singleQuoted);
+        assert.deepEqual(tagNonces, [nonce], 'each executable Markdown script carries the response nonce');
+      }
+      return nonce;
+    };
+    assert.notEqual(await readNonce(), await readNonce(), 'each Markdown response has a fresh nonce');
+
     // several requests on one connection: in turn and pipelined, whatever framing each response has
     const byName = (name: string): Vector => all.find(v => v.name === name)!;
     const sequence = ['view page: html in a frame', 'view page: a range', 'view page: HEAD json', 'view page: if-none-match',
