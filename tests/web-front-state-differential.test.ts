@@ -35,6 +35,7 @@ const LISTING = [
   item('burst1', 1_700_000_006, {nonce: nonce('9'), agent: 'claude'}),
   item('burst2', 1_700_000_007, {nonce: nonce('8'), agent: 'claude'}),
   item('mix1', 1_700_000_008, {nonce: nonce('7'), agent: 'opencode'}),
+  item('shell2', 1_700_000_009, {nonce: nonce('6'), agent: 'shell'}),
 ];
 const NONCES: Record<string, string> = Object.fromEntries(LISTING.map(i => [i.name, (i.meta as {nonce: string}).nonce]));
 
@@ -245,7 +246,8 @@ test('the hub answers POST /api/event as server.py does', {timeout: 600_000}, as
       () => ({name: 'agent2 foreign source', auth: 'agent2', body: ev({type: 'working', detail: {source: 'claude'}})}),
       () => ({name: 'agent2 own source', auth: 'agent2', body: ev({type: 'working', detail: {source: 'codex'}})}),
       () => ({name: 'agent2 foreign conversation', auth: 'agent2', body: ev({type: 'done', detail: {source: 'codex', session: 'not-a-uuid'}})}),
-      () => ({name: 'shell1 pi source', auth: 'shell1', body: ev({type: 'working', detail: {source: 'pi', pid: 1}})}),
+      // The envelope cases can spend all 30 tokens for shell1 before the bucket refills.
+      () => ({name: 'fresh shell, pi source', auth: 'shell2', body: ev({type: 'working', detail: {source: 'pi', pid: 1}})}),
       () => ({name: 'pi1 pi source, no process', auth: 'pi1', body: ev({type: 'working', detail: {source: 'pi', pid: 999999}})}),
       () => ({name: 'pi1 pi source, pid text', auth: 'pi1', body: ev({type: 'working', detail: {source: 'pi', pid: '5'}})}),
       () => ({name: 'pi1 no source', auth: 'pi1', body: ev({type: 'working', id: 'p1'})}),
