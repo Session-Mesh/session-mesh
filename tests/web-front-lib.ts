@@ -139,11 +139,13 @@ export function runtimeDir(scratch: string): string {
 
 const PYTHON = process.env.MESH_PYTHON || 'python3';
 
-/** server.py with MESH_FRONT=1, once its Unix socket accepts. */
-export async function startBackendPython(where: Scratch): Promise<ChildProcess> {
+/** server.py with MESH_FRONT=1, once its Unix socket accepts. [frontOwnsState] (by default): also
+ * MESH_FRONT_OWNS_STATE=1, as behind mesh-web, which owns the session-request store and the listing's state; false
+ * behind a front that forwards them (MESH_FRONT_FORWARD_WEB): server.py then owns them itself. */
+export async function startBackendPython(where: Scratch, {frontOwnsState = true}: {frontOwnsState?: boolean} = {}): Promise<ChildProcess> {
   const socketPath = backendSocket(where.env.XDG_RUNTIME_DIR!, where.port);
   let output = '';
-  const child = spawn(PYTHON, ['server.py'], {cwd: REPO, env: {...where.env, MESH_FRONT: '1'}, stdio: ['ignore', 'pipe', 'pipe']});
+  const child = spawn(PYTHON, ['server.py'], {cwd: REPO, env: {...where.env, MESH_FRONT: '1', ...(frontOwnsState ? {MESH_FRONT_OWNS_STATE: '1'} : {})}, stdio: ['ignore', 'pipe', 'pipe']});
   child.stdout!.on('data', chunk => { output += chunk; });
   child.stderr!.on('data', chunk => { output += chunk; });
   const connects = (): Promise<boolean> => new Promise(resolve => {

@@ -8,7 +8,8 @@
 (** The lifecycle routes answered by the front on {!Front_lifecycle}.
 
     [mesh-web] binds them ({!Front_composition.run}): [server.py], behind
-    it, no longer writes those files from a listing round of its own. The
+    it with [MESH_FRONT_OWNS_STATE=1], runs no listing round that writes
+    them and binds none of these routes. The
     test server [front_lifecycle_web.exe] binds them, and
     [tests/web-front-lifecycle-differential.test.ts] compares it with
     [server.py] byte for byte. The kill and the discard ({!listing_routes})

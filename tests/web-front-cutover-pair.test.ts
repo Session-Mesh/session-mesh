@@ -1,25 +1,40 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The deployed pair: mesh-web itself (MESH_WEB_CMD) on the real port, server.py behind it (MESH_FRONT=1, on its Unix
-// socket), one configuration directory, a real native PTY host with fake Codex agents (tests/web-front-production-lib.ts).
+// The deployed pair: mesh-web itself (MESH_WEB_CMD) on the real port, server.py behind it (MESH_FRONT=1 and
+// MESH_FRONT_OWNS_STATE=1, on its Unix socket), one configuration directory, a real native PTY host with fake Codex
+// agents (tests/web-front-production-lib.ts).
 //
 // - mesh-web is the only owner of the session-request store: it holds the database and its lock file open, server.py
 //   neither (/proc), and a server.py started on its own (no front) on the same directory refuses to start.
+// - server.py behind it binds only the routes mesh-web forwards (FORWARDED: the sign-in, the two logouts and the six
+//   dictation routes): on its own socket each of them answers an OPTIONS with 405 (bound; nothing runs), every other
+//   route of its table is a 404.
+// - server.py behind it writes none of the state mesh-web owns: with mesh-web paused (it keeps its lock and its port),
+//   a server.py started again behind it runs over three of its snapshot rounds, and each file is left in a state its
+//   owner would rewrite: the recovery snapshot and pending.json (snapshot loop, idle watcher), a pending message with
+//   a remembered Claude wake line of a gone incarnation (agent wakes), a push subscription (push notifier, through
+//   its listing), a protected-folder history with a duplicate (accounts refresh). They, the identity registry and
+//   the mailbox stay as they were, and no History index (history.json, history.sqlite) is written.
 // - The eight /api/session-actions routes are mesh-web's: none is forwarded (no 502); an approved restart runs once;
 //   GET /api/sessions lists the pending requests from the same store.
 // - They do not depend on server.py: with server.py stopped, a forwarded route answers 502 while the eight routes
 //   answer as before, the listing, event, organisation, configuration, push, mail and History routes are not forwarded
-//   either, and a restart still runs; a server.py started again behind the running mesh-web (a store it does
-//   not own) starts, and the forwarded route answers again.
+//   either, and of every route server.py declares (ocaml/server_auth/test/python-routes.txt) only FORWARDED answers
+//   502; a restart still runs; a server.py started again behind the running mesh-web (a store it does not own)
+//   starts, and the forwarded route answers again.
+// - Behind a front that does not say it owns the state (MESH_FRONT_FORWARD_WEB, no MESH_FRONT_OWNS_STATE), server.py
+//   owns the store and runs the session actions, as on its own. MESH_FRONT_OWNS_STATE=1 alone is refused.
 import assert from 'node:assert/strict';
-import {type ChildProcess} from 'node:child_process';
+import {type ChildProcess, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
 import test from 'node:test';
-import {runServer, stopServer} from './mesh-server-lib.ts';
-import {waitFor} from './ptyhost-wire-lib.ts';
-import {actions, production, REQUEST} from './web-front-production-lib.ts';
-import {startBackendPython} from './web-front-lib.ts';
+import {REPO, removeScratch, runServer, scratchHome, stopServer} from './mesh-server-lib.ts';
+import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
+import {actions, http, production, REQUEST, type Production} from './web-front-production-lib.ts';
+import {backendSocket, parseResponse, sleep, startBackendPython} from './web-front-lib.ts';
 
 /** The targets of the open file descriptors of process ``pid``. */
 function openFiles(pid: number): string[] {
@@ -27,13 +42,88 @@ function openFiles(pid: number): string[] {
   return fs.readdirSync(fds).map(fd => { try { return fs.readlinkSync(`${fds}/${fd}`); } catch { return ''; } });
 }
 
+/** One request on server.py's own socket (behind the front): its status and body. */
+function direct(socketPath: string, raw: Buffer): Promise<{status: number; body: string}> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const socket = net.connect(socketPath, () => socket.write(raw));
+    socket.on('data', chunk => chunks.push(chunk));
+    socket.on('error', reject);
+    socket.on('end', () => {
+      const parsed = parseResponse(Buffer.concat(chunks));
+      resolve({status: parsed.status, body: parsed.body.toString('utf8')});
+    });
+  });
+}
+
+/** The routes mesh-web forwards to server.py behind it (server.py's FRONT_FORWARDED_ROUTES). */
+const FORWARDED = [
+  'GET /login', 'POST /login',
+  'GET /api/transcribe/config', 'POST /api/transcribe', 'GET /api/transcribe/request/{request_id}',
+  'GET /api/transcribe/{job_id}', 'POST /api/transcribe/{job_id}/cancel', 'POST /api/transcribe/{job_id}/settle',
+  'POST /api/logout', 'POST /api/logout-all',
+];
+
+/** Every route server.py declares: method, path pattern and admission class (ocaml/server_auth/test/python-routes.txt). */
+function declaredRoutes(): [string, string, string][] {
+  return fs.readFileSync(path.join(REPO, 'ocaml/server_auth/test/python-routes.txt'), 'utf8').split('\n')
+    .filter(line => line.trim() !== '').map(line => line.split(' ').slice(0, 3) as [string, string, string]);
+}
+
+/** The status of one request to mesh-web's port, 0 when no status line came within 5 s (a stream mesh-web holds). */
+function statusOf(port: number, raw: Buffer): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let head = '';
+    const socket = net.connect(port, '127.0.0.1', () => socket.write(raw));
+    const timer = setTimeout(() => { socket.destroy(); resolve(0); }, 5000);
+    socket.on('data', chunk => {
+      head += chunk.toString('latin1');
+      const line = /^HTTP\/1\.1 (\d{3})/.exec(head);
+      if (line) { clearTimeout(timer); socket.destroy(); resolve(Number(line[1])); }
+    });
+    socket.on('error', error => { clearTimeout(timer); reject(error); });
+    socket.on('end', () => { clearTimeout(timer); resolve(0); });
+  });
+}
+
+/** A message from cx1 to cx2 queued in the mailbox through agentmail.send, with the PTY host's list as the live set;
+ * returns the remembered Claude wake lines file (wake-lines.json in the private socket directory). */
+async function seedMail(hostSocket: string, env: NodeJS.ProcessEnv): Promise<string> {
+  const listed = await hostRequest(hostSocket, {op: 'list'}) as {name: string; created: number; meta: Record<string, string>}[];
+  const live = listed.map(item => ({id: item.name, created: item.created, agent: item.meta.known_agent || item.meta.agent}));
+  const result = spawnSync(process.env.MESH_PYTHON || 'python3', ['-c',
+    'import json, sys, agentmail, claudewake, ptyhost, wakestate\nlive = json.loads(sys.argv[1])\n'
+    + 'by = {i["id"]: i for i in live}\nagentmail.send(by["cx1"], by["cx2"], "message", "pair test", live)\n'
+    + 'print(claudewake.wake_directory(ptyhost.SOCK.parent / claudewake.DIRECTORY_NAME) / wakestate.STATE_FILE)',
+  JSON.stringify(live)], {cwd: REPO, env, encoding: 'utf8', timeout: 30_000});
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  return result.stdout.trim();
+}
+
+/** Each file's modification time and content ('absent' when there is none). */
+function states(files: string[]): string[] {
+  return files.map(file => {
+    try { return `${fs.statSync(file, {bigint: true}).mtimeNs} ${fs.readFileSync(file, 'utf8')}`; } catch { return 'absent'; }
+  });
+}
+
+/** The fixture with server.py started behind the front first; a failure of the front's start stops server.py too. */
+async function pair(prefix: string, probe: string, frontOwnsState: boolean): Promise<Production & {backend: ChildProcess}> {
+  let backend: ChildProcess | null = null;
+  try {
+    const fixture = await production(prefix, {probe, beforeServer: async at => { backend = await startBackendPython(at, {frontOwnsState}); }});
+    return {...fixture, backend: backend!};
+  } catch (error) {
+    if (backend) await stopServer(backend).catch(() => undefined);
+    throw error;
+  }
+}
+
 test('mesh-web owns the session-request store and its routes, server.py behind it opens none of it', {
   timeout: 600_000, skip: process.platform === 'linux' ? false : 'reads /proc'}, async () => {
-  let backend: ChildProcess | null = null;
-  const {where, side, database, settled, row, askAndClaim, approve, send, cleanup} = await production('front-pair-', {
-    probe: 'MESH_WEB_CMD',
-    beforeServer: async at => { backend = await startBackendPython(at); },
-  });
+  const fixture = await pair('front-pair-', 'MESH_WEB_CMD', true);
+  const {where, side, database, settled, row, askAndClaim, approve, send, cleanup} = fixture;
+  let backend: ChildProcess | null = fixture.backend;
   /** The status of each of the eight routes on a restart request already completed (the read-only and refused
    * calls: each may be sent again with the same answer). */
   const eight = async (id: string): Promise<number[]> => [
@@ -48,8 +138,7 @@ test('mesh-web owns the session-request store and its routes, server.py behind i
     (await send('POST', actions(id, 'recover-fence'), 'cookie-origin', '{}')).status,
   ];
   try {
-    assert.ok(backend, 'server.py started behind the front');
-    const python = backend as ChildProcess;
+    let python = backend;
     // one owner of the store
     const front = openFiles(side.child!.pid!);
     assert.ok(front.includes(database), `mesh-web holds the store open: ${front.join(' ')}`);
@@ -60,6 +149,70 @@ test('mesh-web owns the session-request store and its routes, server.py behind i
     if (alone.result.listened) await stopServer(alone.child);
     assert.equal(alone.result.listened, false, 'a server.py on its own does not start beside mesh-web');
     assert.match(alone.output(), /session-mesh: refusing to start: .*session-request store/, alone.output());
+
+    // server.py binds only the routes mesh-web forwards: on its own socket, each of them answers an OPTIONS with 405
+    // (bound, not for this method; nothing runs, a logout included), every other route of server.py's table is a 404
+    const socketPath = backendSocket(where.env.XDG_RUNTIME_DIR!, where.port);
+    const bound: string[] = [];
+    for (const [method, pattern, admission] of declaredRoutes()) {
+      const target = method === 'STATIC' ? '/static/i18n/en.json' : pattern.replace(/\{[^}]+\}/g, 'none-such');
+      const auth = admission === 'session_token_only' ? 'cx1' : 'cookie-origin';
+      const route = `${method} ${pattern}`;
+      if (FORWARDED.includes(route)) {
+        const answer = await direct(socketPath, http('OPTIONS', target, side.token, auth));
+        assert.equal(answer.status, 405, `server.py behind the front binds ${route}: ${answer.body}`);
+        continue;
+      }
+      const verb = method === 'STATIC' ? 'GET' : method;
+      const answer = await direct(socketPath, http(verb, target, side.token, auth, ['GET', 'DELETE'].includes(verb) ? undefined : 'x'));
+      if (answer.status !== 404) bound.push(`${route} ${answer.status}`);
+    }
+    assert.deepEqual(bound, [], 'server.py behind the front binds no route mesh-web serves');
+    const dictation = await direct(socketPath, http('GET', '/api/transcribe/config', side.token, 'bearer'));
+    assert.equal(dictation.status, 200, dictation.body);
+    assert.equal((JSON.parse(dictation.body) as {enabled: boolean}).enabled, false, 'server.py behind the front answers its dictation');
+
+    // server.py writes nothing mesh-web owns: mesh-web paused, two files left as their owner would rewrite them
+    const conf = (name: string): string => path.join(where.confDir, name);
+    const snapshotFile = conf('sessions-snapshot.json');
+    const historyIndex = ['history.json', 'history.sqlite'].map(name => path.join(where.home, '.cache', 'session-mesh', name));
+    const recorded = (): {live: unknown[]} | null => {
+      try { return JSON.parse(fs.readFileSync(snapshotFile, 'utf8')) as {live: unknown[]}; } catch { return null; }
+    };
+    await waitFor('mesh-web recording the live sessions', 60000, () => (recorded()?.live.length ?? 0) > 0);
+    side.child!.kill('SIGSTOP');
+    try {
+      const snapshot = recorded()!;
+      fs.writeFileSync(snapshotFile, JSON.stringify({...snapshot, live: []}));
+      fs.writeFileSync(conf('pending.json'), JSON.stringify({999999: {since: 0, agent_pid: 999999}}));
+      // work for the other writers mesh-web owns: a pending message and a remembered wake line of a gone incarnation
+      // (the agent wakes forget it), a push subscription (the push notifier), a protected-folder history holding a
+      // duplicate (the accounts refresh rewrites it); each file is put back before mesh-web resumes
+      const wakeLines = await seedMail(side.socket, where.env);
+      const seeded = [...['agent-mail.json', 'push.json', 'accounts-protected.json'].map(conf), wakeLines];
+      const kept = seeded.map(file => fs.existsSync(file) ? fs.readFileSync(file) : null);
+      const wakeDir = path.dirname(wakeLines), madeWakeDir = !fs.existsSync(wakeDir);
+      fs.mkdirSync(wakeDir, {recursive: true, mode: 0o700});
+      fs.writeFileSync(wakeLines, JSON.stringify({version: 1, lines: [{name: 'gone', created: 1, id: 'pair', at: 1, state: 'confirmed'}]}));
+      fs.writeFileSync(conf('push.json'), JSON.stringify([{endpoint: 'https://fcm.googleapis.com/fcm/send/pair-test',
+        keys: {p256dh: 'B'.repeat(87), auth: 'A'.repeat(22)}}]));
+      fs.writeFileSync(conf('accounts-protected.json'), JSON.stringify(['/pair/login', '/pair/login']));
+      const watched = [...['sessions-snapshot.json', 'pending.json', 'session-identities.json'].map(conf), ...seeded];
+      const before = states(watched);
+      // a server.py started again behind the paused front, with mesh-web's History index set aside: it indexes nothing
+      await stopServer(python);
+      for (const file of historyIndex) if (fs.existsSync(file)) fs.renameSync(file, `${file}.aside`);
+      try {
+        python = backend = await startBackendPython(where);
+        await sleep(32_000);   // three of server.py's snapshot rounds (SNAPSHOT_EVERY), six of its idle watcher's
+        assert.deepEqual(states(watched), before, 'server.py behind the front wrote none of the files mesh-web owns');
+        assert.deepEqual(states(historyIndex), ['absent', 'absent'], 'server.py behind the front writes no History index');
+      } finally {
+        for (const file of historyIndex) if (fs.existsSync(`${file}.aside`)) fs.renameSync(`${file}.aside`, file);
+        seeded.forEach((file, i) => { if (kept[i] === null) fs.rmSync(file, {force: true}); else fs.writeFileSync(file, kept[i]!); });
+        if (madeWakeDir) fs.rmSync(wakeDir, {recursive: true, force: true});
+      }
+    } finally { side.child!.kill('SIGCONT'); }
 
     // the eight routes, natively: a restart asked, claimed, listed, approved and run once
     const asked = await askAndClaim('cx1', {action: 'restart'});
@@ -97,16 +250,62 @@ test('mesh-web owns the session-request store and its routes, server.py behind i
     const offline = await askAndClaim('cx2', {action: 'restart'});
     const run = await approve(offline.id, offline.claim);
     assert.ok(!(run instanceof Error), String(run));
+    assert.equal((run as {status: number}).status, 200, (run as {body: string}).body);
     await waitFor('a restart run with server.py stopped', 60000, () => row(offline.id).state === 'completed');
     await settled('cx2', 2);
+    // of every route server.py declares, only those it still binds behind the front are forwarded (502 now)
+    const unreachable: string[] = [];
+    for (const [method, pattern, admission] of declaredRoutes()) {
+      const target = method === 'STATIC' ? '/static/i18n/en.json' : pattern.replace(/\{[^}]+\}/g, 'none-such');
+      const auth = admission === 'session_token_only' ? 'cx1' : 'cookie-origin';
+      const verb = method === 'STATIC' ? 'GET' : method;
+      // an invalid body: a native route refuses it before any effect
+      const status = await statusOf(where.port, http(verb, target, side.token, auth, ['GET', 'DELETE'].includes(verb) ? undefined : 'x'));
+      if (status === 502) unreachable.push(`${method} ${pattern}`);
+    }
+    assert.deepEqual(unreachable.sort(), [...FORWARDED].sort(), 'mesh-web forwards these routes alone');
     backend = await startBackendPython(where);
-    assert.deepEqual(openFiles((backend as ChildProcess).pid!).filter(f => f.includes('session-requests')), [],
+    assert.deepEqual(openFiles(backend.pid!).filter(f => f.includes('session-requests')), [],
       'server.py started behind a running mesh-web opens nothing of the store');
     assert.equal((await send('GET', forwarded, 'bearer')).status, before.status, 'the forwarded route answers again');
   } catch (error) {
     throw new Error(`${(error as Error).message}\n--- mesh-web output ---\n${side.output()}`, {cause: error});
   } finally {
-    if (backend) await stopServer(backend as ChildProcess).catch(() => undefined);
+    if (backend) await stopServer(backend).catch(() => undefined);
     await cleanup();
+  }
+});
+
+test('behind a front that does not own the state, server.py owns the store and runs the session actions', {
+  timeout: 600_000, skip: process.platform === 'linux' ? false : 'reads /proc'}, async () => {
+  const fixture = await pair('front-forward-', 'MESH_FRONT_FORWARD_WEB', false);
+  const {side, database, settled, row, askAndClaim, approve, cleanup, backend} = fixture;
+  try {
+    assert.ok(openFiles(backend.pid!).includes(database), 'server.py holds the store open');
+    assert.deepEqual(openFiles(side.child!.pid!).filter(f => f.includes('session-requests')), [],
+      'the forwarding front opens nothing of the store');
+    const asked = await askAndClaim('cx1', {action: 'restart'});
+    const decided = await approve(asked.id, asked.claim);
+    assert.ok(!(decided instanceof Error), String(decided));
+    assert.equal((decided as {status: number}).status, 200, (decided as {body: string}).body);
+    await waitFor('the restart completed', 60000, () => row(asked.id).state === 'completed');
+    await settled('cx1', 2);
+  } catch (error) {
+    throw new Error(`${(error as Error).message}\n--- front output ---\n${side.output()}`, {cause: error});
+  } finally {
+    await stopServer(backend).catch(() => undefined);
+    await cleanup();
+  }
+});
+
+test('MESH_FRONT_OWNS_STATE=1 without MESH_FRONT=1 is refused', async () => {
+  const where = await scratchHome('front-owns-alone-');   // its own port and configuration directory
+  try {
+    const result = spawnSync(process.env.MESH_PYTHON || 'python3', ['server.py'], {cwd: REPO, encoding: 'utf8',
+      timeout: 60_000, env: {...where.env, MESH_FRONT_OWNS_STATE: '1', MESH_FRONT: '0'}});
+    assert.notEqual(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stderr, /^session-mesh: refusing to start: MESH_FRONT_OWNS_STATE=1 needs MESH_FRONT=1$/m);
+  } finally {
+    removeScratch(where.scratch);
   }
 });

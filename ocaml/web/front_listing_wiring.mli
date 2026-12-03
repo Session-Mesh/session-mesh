@@ -14,7 +14,8 @@
     Bound by [mesh-web] ({!Front_composition}): the producer writes the
     recovery snapshot, the identity registry, the organisation, the
     witnessed-stop ledger and the conversation names; [server.py] behind the
-    front ([MESH_FRONT=1]) runs no snapshot loop of its own. The open queue, the wake lines, the session requests
+    front ([MESH_FRONT=1], [MESH_FRONT_OWNS_STATE=1]) runs no snapshot loop
+    and writes none of them. The open queue, the wake lines, the session requests
     and the mail consent are other owners': the producer gets empty values for
     them ({!Listing_producer.empty_providers}), but for the open queue (the
     hub's), the pending session requests, which the owner of the request
