@@ -28,6 +28,7 @@ const NONCE = 'ab'.repeat(16);
 const CREATED = 1_700_000_000.5;
 const OTHER = 1_700_000_001;
 const BROADCAST_DOC = 'notes/open-broadcast.md';
+const VIEW_LINK_TTL_SECONDS = 12 * 60 * 60;
 const LISTING = (flip: number): unknown[] => [
   {name: 'agent1', created: CREATED, meta: {nonce: NONCE}},
   {name: 'b1', created: OTHER},
@@ -229,29 +230,40 @@ function seedDocs(home: string): void {
   }
 }
 
-function normalise(response: Parsed, side: Side): {status: number; headers: [string, string][]; body: string} {
+type Normal = {status: number; headers: [string, string][]; body: string};
+type Reply = {shown: Normal; parsed: Parsed} | {shown: string; parsed?: undefined};
+
+function normalise(response: Parsed, side: Side, sentAt: number, receivedAt: number): Normal {
   let body = response.body.toString('latin1').replaceAll(side.where.scratch, '<scratch>');
   if (side.id) body = body.replaceAll(side.id, '<ID>');
-  body = body.replace(/\/view\/v2\.d\.(\d+)\.[0-9a-f]{32}/g, '/view/v2.d.$1.<MAC>');
+  body = body.replace(/\/view\/v2\.d\.(\d+)\.[0-9a-f]{32}/g, (_capability, expiry: string) => {
+    const expiresAt = Number(expiry);
+    assert.ok(expiresAt >= sentAt + VIEW_LINK_TTL_SECONDS && expiresAt <= receivedAt + VIEW_LINK_TTL_SECONDS,
+      'the document capability expires 12 hours after it is issued');
+    return '/view/v2.d.<exp>.<MAC>';
+  });
   const headers = response.headers.filter(([name]) => !VOLATILE.has(name))
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return {status: response.status, headers, body};
 }
 
-async function send(side: Side, v: Vector, token: string): Promise<{shown: unknown; parsed?: Parsed}> {
+async function send(side: Side, v: Vector, token: string): Promise<Reply> {
   let ver = 0;
   if (v.ver) {
     const got = await exchange(side.where.port, requestOf({name: 'ver', method: 'GET', path: '/api/board/agent1', auth: 'owner'},
       token, side, 0), {quiet: 2000});
     ver = JSON.parse(parseResponse(got.data).body.toString('utf8')).version;
   }
+  const sentAt = Math.floor(Date.now() / 1000);
   const {data} = await exchange(side.where.port, requestOf(v, token, side, ver), {quiet: 2000});
+  const receivedAt = Math.floor(Date.now() / 1000);
+  let parsed: Parsed;
   try {
-    const parsed = parseResponse(data);
-    return {shown: normalise(parsed, side), parsed};
+    parsed = parseResponse(data);
   } catch (error) {
     return {shown: `unparsed (${(error as Error).message}): ${JSON.stringify(data.toString('latin1').slice(0, 200))}`};
   }
+  return {shown: normalise(parsed, side, sentAt, receivedAt), parsed};
 }
 
 async function startFront(side: Side): Promise<void> {
@@ -301,9 +313,10 @@ test('mesh-web answers the board writes and the opens as server.py does', {timeo
       const actual = await send(sides[1], v, token);
       if (v.name === 'create a demo') {
         for (const [side, r] of [[sides[0], expected], [sides[1], actual]] as const) {
-          assert.equal(r.parsed?.status, 200, `${v.name}: created`);
-          side.id = JSON.parse(r.parsed!.body.toString('utf8')).id;
-          r.shown = normalise(r.parsed!, side);
+          assert.ok(r.parsed, `${v.name}: response parsed`);
+          assert.equal(r.parsed.status, 200, `${v.name}: created`);
+          side.id = JSON.parse(r.parsed.body.toString('utf8')).id;
+          if (side.id) r.shown.body = r.shown.body.replaceAll(side.id, '<ID>');
         }
       }
       if (v.known) {
