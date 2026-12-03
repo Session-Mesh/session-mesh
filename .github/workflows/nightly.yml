@@ -46,8 +46,8 @@ name: nightly
 
 on:
   schedule:
-    # 02:17 UTC, off the hour.
-    - cron: "17 2 * * *"
+    # 04:17 UTC, off the hour: after the evening and night merges have landed.
+    - cron: "17 4 * * *"
   workflow_dispatch:
     inputs:
       force:

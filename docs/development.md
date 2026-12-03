@@ -822,7 +822,7 @@ ref, the queue's temporary branch or the dispatched feature branch.
 
 ## Nightly pre-releases
 
-`nightly.yml` publishes a pre-release of the tip of `main` once a night (02:17 UTC, plus a manual
+`nightly.yml` publishes a pre-release of the tip of `main` once a night (04:17 UTC, plus a manual
 run on `main`), so that users can try the next version. It runs on `schedule` and
 `workflow_dispatch` only, never on a pull request or a fork, and uses no action and no secret: the
 `gh` CLI of the runner and the run's own token.
