@@ -52,7 +52,9 @@ function python(home: string, code: string, input = '', cache?: string): any {
   return JSON.parse(out.trim().split('\n').pop()!);
 }
 
-function probe(home: string, args: string[], input: unknown = null, cache?: string): any {
+// scan, newest and delete use arguments and files only. Sending a JSON value to
+// their stdin can race with the probe exiting and make spawnSync report EPIPE.
+function probe(home: string, args: string[], input?: unknown, cache?: string): any {
   const out = execFileSync(PROBE, args, {env: confined(home, cache), encoding: 'utf8', input: JSON.stringify(input), timeout: 120000, maxBuffer: 1 << 28});
   return JSON.parse(out.trim().split('\n').pop()!);
 }
@@ -227,7 +229,7 @@ describe('history: OCaml against Python', () => {
     const pyCache = path.join(roots.py, 'cache');
     const mlCache = path.join(roots.ml, 'cache');
     python(roots.py, 'history.refresh()\nprint(1)', '', pyCache);
-    probe(roots.ml, ['scan'], null, mlCache);
+    probe(roots.ml, ['scan'], undefined, mlCache);
     assert.ok(fs.existsSync(path.join(pyCache, 'history.json')) && fs.existsSync(path.join(mlCache, 'history.json')));
     assert.equal(fs.statSync(path.join(mlCache, 'history.json')).mode & 0o777, 0o600);
     const code = 'history.refresh()\nitems, gone, full = history.listing()\nprint(json.dumps(items))';
@@ -235,7 +237,7 @@ describe('history: OCaml against Python', () => {
     // OCaml starts from the cache Python wrote, Python from the one OCaml wrote: same sessions
     fs.cpSync(pyCache, path.join(roots.ml, 'cache-from-python'), {recursive: true});
     fs.cpSync(mlCache, path.join(roots.py, 'cache-from-ocaml'), {recursive: true});
-    const fromPython = normalize(probe(roots.ml, ['scan'], null, path.join(roots.ml, 'cache-from-python')).items, roots.ml);
+    const fromPython = normalize(probe(roots.ml, ['scan'], undefined, path.join(roots.ml, 'cache-from-python')).items, roots.ml);
     const fromOcaml = normalize(python(roots.py, code, '', path.join(roots.py, 'cache-from-ocaml')), roots.py);
     assert.deepEqual(fromPython, expected);
     assert.deepEqual(fromOcaml, expected);
@@ -325,12 +327,12 @@ print(json.dumps({"result": r, "items": items}))`;
     fs.appendFileSync(file, jl([{type: 'assistant', timestamp: '2026-10-01T10:03:00Z', message: {id: 'f2', content: 'more', usage: {input_tokens: 5, output_tokens: 1}}}]));
     fs.utimesSync(file, later, later);
     const expected = normalize(python(home, code, '', pyCache), home);
-    const got = normalize(probe(home, ['scan'], null, mlCache).items, home);
+    const got = normalize(probe(home, ['scan'], undefined, mlCache).items, home);
     assert.deepEqual(got, expected);
     assert.equal(expected[0].tin, 12);
     // a cache directory under parents that do not exist yet is created, private
     const nested = path.join(home, 'x', 'y', 'z', 'cache');
-    probe(home, ['scan'], null, nested);
+    probe(home, ['scan'], undefined, nested);
     assert.ok(fs.existsSync(path.join(nested, 'history.json')));
     assert.equal(fs.statSync(nested).mode & 0o777, 0o700);
     assert.equal(fs.statSync(path.join(nested, 'history.json')).mode & 0o777, 0o600);
