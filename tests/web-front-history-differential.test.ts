@@ -69,6 +69,11 @@ function credentials(auth: Auth, token: string): string {
 type Send = (name: string, method: string, target: string, options?: {auth?: Auth; extra?: string}) => Promise<Normal>;
 type Ctx = {send: Send; home: string; note: (name: string, value: unknown) => void};
 
+function registryAgents(reply: Normal, id: string): string[] {
+  const {mesh_names} = JSON.parse(reply.body) as {mesh_names: {agent: string; sid: string | null}[]};
+  return mesh_names.filter(row => row.sid === id).map(row => row.agent).sort();
+}
+
 /** The script both servers run, in this order; the requests that carry a generation use the one this server gave. */
 async function script({send, home, note}: Ctx, mode: Mode): Promise<void> {
   const at = (...p: string[]): string => path.join(home, ...p);
@@ -83,6 +88,7 @@ async function script({send, home, note}: Ctx, mode: Mode): Promise<void> {
   const listing = JSON.parse(first.body) as {gen: number; names_gen: string; sessions: {agent: string; id: string}[]};
   assert.ok(listing.sessions.length >= 9, `the corpus lists every agent: ${first.body.slice(0, 300)}`);
   assert.ok(first.body.includes('"mesh_names": [{'), 'the registry names conversations');
+  assert.deepEqual(registryAgents(first, SID_OLD), ['claude', 'codex'], 'the registry shares an id across agents');
   const gen = String(first.body.match(/"gen": (\d+)/)![1]);
   if (mode.slowRg) {
     // a newer search kills the literal search of the one running: 409 for the first
@@ -138,7 +144,10 @@ async function script({send, home, note}: Ctx, mode: Mode): Promise<void> {
   put(at('outside', 'kept'), 'x');
   fs.mkdirSync(at('.claude', 'session-env'), {recursive: true});
   fs.symlinkSync(at('outside'), at('.claude', 'session-env', SID_OLD));
-  await send('delete an old claude conversation', 'DELETE', `/api/history/claude/${SID_OLD}`);
+  const removed = await send('delete an old claude conversation', 'DELETE', `/api/history/claude/${SID_OLD}`);
+  assert.equal(removed.status, 200);
+  const after = await send('registry after deleting the Claude conversation', 'GET', '/api/history');
+  assert.deepEqual(registryAgents(after, SID_OLD), ['codex'], 'the Codex binding survives Claude deletion');
   note('after delete', {
     transcript: fs.existsSync(path.join(project, `${SID_OLD}.jsonl`)),
     sidecar: fs.existsSync(path.join(project, SID_OLD)),
@@ -167,7 +176,7 @@ async function script({send, home, note}: Ctx, mode: Mode): Promise<void> {
 
 type Mode = {name: string; db: boolean; path: 'rg' | 'grep' | 'slow-rg'; slowRg?: boolean; crossCache?: boolean};
 
-/** The registry both servers start from: two conversations with labels, their sessions closed. */
+/** The registry both servers start from: closed sessions and a conversation id shared across agents. */
 function seedRegistry(confDir: string, scratch: string): string {
   const seed = path.join(scratch, 'registry-seed');
   fs.mkdirSync(seed, {recursive: true, mode: 0o700});
@@ -181,12 +190,14 @@ function seedRegistry(confDir: string, scratch: string): string {
   frame({op: 'observe', clock_now: t, sessions: [
     {name: 'work', created: 1.5, label: 'Pi label', agent: {type: 'pi', session_id: PI_SID, identity_source: 'unique_pi_transcript'}},
     {name: 'cx', created: 2, label: 'Codex ünï', agent: {type: 'codex', session_id: CODEX_SID, identity_source: 'open_rollout'}},
+    {name: 'old-claude', created: 3, label: 'Old Claude', agent: {type: 'claude', session_id: SID_OLD, identity_source: 'pid_metadata'}},
+    {name: 'old-codex', created: 4, label: 'Old Codex', agent: {type: 'codex', session_id: SID_OLD, identity_source: 'open_rollout'}},
   ]});
   frame({op: 'rename', now: t + 0.5, name: 'cx', created: 2, old: 'Codex ünï', new: 'Codex renamed'});
   frame({op: 'observe', clock_now: t + 1, sessions: []});
   void confDir;
   const seeded = JSON.parse(fs.readFileSync(path.join(seed, 'conversation-names.json'), 'utf8')) as {sid: string | null}[];
-  assert.deepEqual(seeded.map(e => e.sid).sort(), [CODEX_SID, PI_SID].sort(), 'the registry binds two conversations');
+  assert.deepEqual(seeded.map(e => e.sid).sort(), [CODEX_SID, PI_SID, SID_OLD, SID_OLD].sort(), 'the registry binds the fixture sessions');
   return path.join(seed, 'conversation-names.json');
 }
 
