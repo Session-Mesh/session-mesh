@@ -9,15 +9,10 @@
     ({!Front_state}): [GET /api/sessions] ([api_sessions], [Owner]) and
     [POST /api/event] ([api_event], [Agent]).
 
-    {b Not bound by [mesh-web] yet.} While [server.py] runs behind the front,
-    its listing applies its own [EventState] before it writes the recovery
-    snapshot, and its round writes that snapshot and the organisation: an
-    event answered here would be missing from [server.py]'s listing, and a
-    second round would be a second writer of those files. The two routes
-    move together with the listing producer, the board and demo open
-    requests and [GET /api/portfolio/diff/{selector}] (the listing mints its
-    selectors), in the step where the front becomes the only owner. Until
-    then only the test server of [web/test] binds them.
+    Bound by [mesh-web] with the listing producer ({!Front_listing_wiring}),
+    the board and demo open requests and [GET /api/portfolio/diff/{selector}]:
+    [server.py] behind it runs no listing round and keeps no [EventState] of
+    its own that a page reads.
 
     [api_event]'s checks run in [server.py]'s order: the token bucket (429,
     before the body is read), the body (413 over 8192 bytes, 400), the

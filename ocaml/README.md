@@ -242,7 +242,7 @@ it needs a session identity); it calls the library function `Work_questions.answ
 agent it starts with `mesh-board` (`agentmcp.py`). See [docs/work-mcp.md](../docs/work-mcp.md); tests: `dune runtest work_mcp`.
 By hand: `WL_HOME=/tmp/demo MESH_SESSION=demo ./_build/default/work_mcp/bin/work_mcp_main.exe`.
 
-## mesh-web (front server, opt-in)
+## mesh-web (front server)
 
 `web/` holds `mesh-web`, the OCaml front server. It is not started by any install or unit yet. Run
 it as `mesh-web STATIC_DIR` with the same `MESH_PORT`, `MESH_HOST`, `MESH_CONF_DIR` and runtime
@@ -267,8 +267,8 @@ For each request, `mesh-web`:
      go through `Json_api` (the body read once under the route's own bound, aiohttp's error
      bodies). Group G1 (`G1_routes`): `POST /api/work/v1` (`work_api`), `POST /api/projects/v1`,
      `POST /api/projects/artifacts/v1` and `POST /api/projects/issues/v1` (`project_reads`, with
-     the PTY host request of `Host_request`). `GET /api/portfolio/diff/{selector}` stays
-     forwarded: its selectors are signed with a key only `server.py` holds. The work programs are
+     the PTY host request of `Host_request`). `GET /api/portfolio/diff/{selector}` is
+     answered with the native listing, whose producer signs its selectors. The work programs are
      looked up as `server.py` looks them up, from the directory that holds `STATIC_DIR`.
 4. Forwards everything else to `server.py` over the socket (`Reverse_proxy`). Each request uses
    its own backend connection, the request is written again from what was parsed, and the
@@ -861,9 +861,12 @@ the checks before the stop, `_prepared_launch` on the launch owner's effects, th
 (`Listing_files.hold_across_stop`: written durably, kept by every listing record until the start is settled).
 These routes, the store and the start are wired by one function, the production composition
 (`web/lifecycle/front_composition.ml`, `Front_composition.store_owner`, given to `Front_main.run
-~native_store_owner`), which `front_all_web.exe` calls and `mesh-web` calls only when its caller opts in
-(`Front_composition.run` with `own_session_actions`; `mesh_web_main.ml` passes `Front_composition.mesh_web`, where it
-is off). In this order, each step a `let` of its own (`dune runtest web/lifecycle` pins it): the store opened (its
+~native_store_owner`), which `front_all_web.exe` and `mesh-web` call (`Front_composition.run` with
+`own_session_actions`, `Front_composition.mesh_web`'s default: with it `mesh-web` also answers the native listing,
+`POST /api/event`, the configuration writes, the agent mail wakes, the push routes and notifier, and
+`POST /api/organize`; `server.py` behind it, `MESH_FRONT=1`, then opens no request store and runs none of the
+approved requests, the idle watcher, the snapshot loop, the agent wakes or the push notifier, and leaves the eight
+session-action routes unbound; a `server.py` on its own still owns all of them). In this order, each step a `let` of its own (`dune runtest web/lifecycle` pins it): the store opened (its
 owner lock, then the restart barrier; a refused lock ends the process with one line and status 1), first of the whole
 process, right after the environment is read and before any address is bound, the banner printed, the listing
 producer or the configuration owner started; then, on the listing's owners, the launch owner, the adopt owner
@@ -881,7 +884,10 @@ nothing written). A SIGTERM received during the start is kept: the server stops 
 refused, a request approved but not begun before a kill runs once at the next start, and a kill during an execution
 never leaves two agents on a conversation. `tests/web-front-production-ordering.test.ts` checks the order: a second
 owner on the same port while a request executes (one line, nothing bound or written), a start failing after the
-composition, SIGTERM during an execution, an unreadable store, and `mesh-web` with the opt-in off (no store opened). The same server gives the listing
+composition, SIGTERM during an execution, an unreadable store, and `mesh-web` itself opening the store by default. `tests/web-front-cutover-pair.test.ts`
+runs the deployed pair (`mesh-web` and `server.py` with `MESH_FRONT=1` on one configuration directory): only
+`mesh-web` holds the store, the eight routes answer natively and without `server.py`, and a `server.py` on its own
+is refused. The same server gives the listing
 producer the owner's approval queue, the `sessionRequests` field of `GET /api/sessions` (`_read_extras`): the
 pending and claimed requests of the store (`Session_request_db.pending`) through `_with_account_labels` and
 `_with_launch_options` (`Session_action_effects.listed_requests`: the public fields, the labels of a switch's

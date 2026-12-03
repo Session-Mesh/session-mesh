@@ -13,7 +13,7 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {freePort, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {exchange, parseResponse, startFront, type Front, type Parsed} from './web-front-lib.ts';
+import {exchange, parseResponse, startFront, type Front, type Parsed, MESH_FORWARD_WEB} from './web-front-lib.ts';
 
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const NONCE = '1a'.repeat(16);
@@ -88,7 +88,7 @@ test('the session-token check answers a refused or odd PTY host list as server.p
     const generation = path.join(where.confDir, 'cookie-generation');
     if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
     const frontPort = await freePort();
-    mesh = await startFront({...where.env, MESH_PORT: String(frontPort)}, frontPort);
+    mesh = await startFront({...where.env, MESH_PORT: String(frontPort)}, frontPort, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
 
     const failures: string[] = [];
     let compared = 0;

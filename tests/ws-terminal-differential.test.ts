@@ -445,8 +445,10 @@ test('ws_term and its OCaml port agree on every scenario', {timeout: 600_000}, a
 });
 
 // The front server: the same scenarios through mesh-web's own /ws/<name> (its admission, then the
-// websocket libraries), with no server.py behind it: the terminal socket never reaches the backend.
-const MESH_WEB = nativeProbe('MESH_WEB_CMD');
+// websocket libraries), with no server.py behind it: the terminal socket never reaches the backend. It shares the
+// configuration directory of the server.py it is compared with, which owns the session-request store: the front is
+// MESH_FRONT_FORWARD_WEB, mesh-web without the store's owner.
+const MESH_WEB = nativeProbe('MESH_FRONT_FORWARD_WEB');
 
 test('ws_term and mesh-web agree on every scenario', {timeout: 600_000}, async () => {
   await differential('ws-front-differential-', async where => {

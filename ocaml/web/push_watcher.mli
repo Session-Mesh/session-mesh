@@ -22,8 +22,8 @@
     that fails while sending keeps it too.
 
     {b Listing.} Given by the caller ([sessions()]'s answer, [{"mesh": [...],
-    "external": [...]}]), [None] when it cannot be read. [mesh-web] has no
-    listing producer yet and runs no notifier; the test server
+    "external": [...]}]), [None] when it cannot be read. [mesh-web] gives it a
+    round of its native listing producer ([Front_main]); the test server
     [web/test/front_push_web.exe] gives a test double (a file its test
     writes). *)
 

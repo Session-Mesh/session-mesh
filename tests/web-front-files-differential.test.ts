@@ -16,7 +16,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
-import {exchange, parseResponse, sleep, startFront, type Front} from './web-front-lib.ts';
+import {exchange, parseResponse, sleep, startFront, type Front, MESH_FORWARD_WEB} from './web-front-lib.ts';
 
 const PROBE = nativeProbe('MESH_FRONT_FILES_PROBE');
 const PYTHON = process.env.MESH_PYTHON || 'python3';
@@ -332,7 +332,7 @@ test('mesh-web answers POST /api/upload and /api/external-open as server.py does
     const token = fs.readFileSync(path.join(direct.scratch.confDir, 'token'), 'utf8').trim();
     fs.writeFileSync(path.join(front.scratch.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.scratch.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startFront(front.scratch.env, front.scratch.port);
+    mesh = await startFront(front.scratch.env, front.scratch.port, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
 
     const control = parseResponse((await exchange(front.scratch.port,
       `GET /api/config HTTP/1.1\r\nHost: ${HOST}\r\n${credentials('cookie', token)}Connection: close\r\n\r\n`)).data);

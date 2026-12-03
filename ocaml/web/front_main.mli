@@ -137,4 +137,6 @@ val run :
     [native_listing]), its {!owned.start} run last and its {!owned.stop} on
     SIGTERM.
 
-    [mesh-web] passes none of them; only the test servers of [web/test] do. *)
+    [mesh-web] passes the set {!Front_composition.run} names (its History
+    routes are the composition's, not [native_history]); the test servers of
+    [web/test] pass their own. *)

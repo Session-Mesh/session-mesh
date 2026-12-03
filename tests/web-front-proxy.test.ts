@@ -4,7 +4,8 @@
 // mesh-web's reverse proxy against a scripted backend on its Unix socket: what the backend
 // receives byte for byte (hop-by-hop and forwarded fields, framing, one request per connection),
 // what the client receives (streaming, truncation, 502, upgrade), and requests built to desync
-// a proxy from its backend. The comparison with the real server.py is web-front-differential.
+// a proxy from its backend. The comparison with the real server.py is web-front-differential. The front is
+// MESH_FRONT_FORWARD_WEB (mesh-web without the store's owner): its scripted backend answers /api/sessions.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -12,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {freePort, removeScratch} from './mesh-server-lib.ts';
-import {MESH_WEB, accepts, backendSocket, exchange, parseResponse, runtimeDir, sleep, startFront, type Front} from './web-front-lib.ts';
+import {MESH_FORWARD_WEB, accepts, backendSocket, exchange, parseResponse, runtimeDir, sleep, startFront, type Front} from './web-front-lib.ts';
 
 type Backend = {
   // the raw bytes of each backend connection, in order of arrival
@@ -66,7 +67,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
   let front: Front | undefined;
   let backend: Backend | undefined;
   try {
-    front = await startFront(env, port);
+    front = await startFront(env, port, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
 
     await t.test('no backend: 502 on a connection that stays usable', async () => {
       const request = auth('GET /api/sessions HTTP/1.1\r\nHost: h\r\n\r\n');
@@ -441,7 +442,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       const prlimit = ['/usr/bin/prlimit', '/bin/prlimit'].find(p => fs.existsSync(p));
       if (!prlimit) { t.skip('no prlimit'); return; }
       const smallPort = await freePort();
-      const small = await startFront({...env, MESH_PORT: String(smallPort)}, smallPort, '127.0.0.1', [prlimit, '--nofile=256:256', '--']);
+      const small = await startFront({...env, MESH_PORT: String(smallPort)}, smallPort, '127.0.0.1', [prlimit, '--nofile=256:256', '--'], undefined, MESH_FORWARD_WEB);
       const sockets: net.Socket[] = [];
       try {
         // the owner's connection, kept alive (no backend on this port: 502, keep-alive)

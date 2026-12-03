@@ -12,6 +12,7 @@ import {REPO, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 
 export const MESH_WEB = nativeProbe('MESH_WEB_CMD');
+export const MESH_FORWARD_WEB = nativeProbe('MESH_FRONT_FORWARD_WEB');
 
 export const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -29,12 +30,14 @@ export function accepts(port: number, host = '127.0.0.1'): Promise<boolean> {
 
 export type Front = {child: ChildProcess; output: () => string; stop: () => Promise<void>};
 
-/** mesh-web with `env` (MESH_PORT and the runtime directory set by the caller), once it accepts on `port`. */
+/** mesh-web with `env` (MESH_PORT and the runtime directory set by the caller), once it accepts on `port`. [program]: mesh-web
+ * itself by default; MESH_FORWARD_WEB, the same front without the store's owner, forwards the listing and the lifecycle
+ * routes (the tests of the forwarding, whose backend is a double or a server.py on its own). */
 export async function startFront(env: NodeJS.ProcessEnv, port: number, host = '127.0.0.1', wrap: string[] = [],
-  staticDir = path.join(REPO, 'static')): Promise<Front> {
+  staticDir = path.join(REPO, 'static'), program = MESH_WEB): Promise<Front> {
   let output = '';
   // [wrap]: a command that runs mesh-web (prlimit, to give it a small descriptor limit)
-  const [command, ...args] = [...wrap, MESH_WEB, staticDir];
+  const [command, ...args] = [...wrap, program, staticDir];
   const child = spawn(command!, args, {env, stdio: ['ignore', 'pipe', 'pipe']});
   child.stdout!.on('data', chunk => { output += chunk; });
   child.stderr!.on('data', chunk => { output += chunk; });

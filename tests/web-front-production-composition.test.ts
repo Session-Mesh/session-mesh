@@ -7,7 +7,7 @@
 //
 // - The fourteen routes of the composition answer natively, each with its exact answer: the eight
 //   /api/session-actions/* routes, POST /api/kill/{name}, /api/restore/discard, /api/new, /api/restore,
-//   /api/restore/rebind and /api/adopt. A route left to server.py would answer 502 here, as POST /api/organize does.
+//   /api/restore/rebind and /api/adopt. A route left to server.py would answer 502 here, as GET /api/transcribe/config does.
 // - A second process on the same configuration directory is refused with one line and exit status 1: the owner's
 //   execution in flight stays `executing`, no file of the configuration directory changes, and the owner keeps
 //   answering.
@@ -182,7 +182,7 @@ test('the production composition owns the store, its routes and the approved req
     fs.renameSync(`${registry}.new`, registry);
 
     // every route of the composition answers natively; a route left to server.py answers 502 with no server.py
-    const forwarded = await send('POST', '/api/organize', 'bearer', '{}');
+    const forwarded = await send('GET', '/api/transcribe/config', 'bearer');
     assert.equal(forwarded.status, 502, `a forwarded route: ${forwarded.status} ${forwarded.body}`);
     const accounts = await send('GET', '/api/session-actions/@self/accounts', 'cx1');
     assert.equal(accounts.status, 200, accounts.body);

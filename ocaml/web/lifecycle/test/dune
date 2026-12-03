@@ -33,6 +33,15 @@
  (optional)
  (libraries mesh_web_lifecycle))
 
+; Test server: mesh-web without the store's owner, every state route forwarded
+; (native probe MESH_FRONT_FORWARD_WEB).
+
+(executable
+ (name front_forward_web)
+ (modules front_forward_web)
+ (optional)
+ (libraries mesh_web_lifecycle))
+
 (test
  (name test_front_composition)
  (modules test_front_composition)
