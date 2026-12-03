@@ -707,6 +707,92 @@ let start_unreadable () =
       | Ok () -> Alcotest.fail "a start on an unreadable store succeeded")
 
 
+let startup_recovers_approved_work () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  let conf_dir = Lifecycle_stores.conf_dir dir in
+  let with_store f =
+    match
+      Db.open_store ~clock:(fun () -> 10.)
+        ~retain_terminal:(Front_session_actions.retain_terminal conf_dir)
+        (Db.file conf_dir)
+    with
+    | Error (Db.Refused msg | Db.Unusable msg | Db.Held msg) -> Alcotest.fail msg
+    | Ok store -> Fun.protect ~finally:(fun () -> Db.close store) (fun () -> f store)
+  in
+  let approved, interrupted =
+    with_store (fun store ->
+        let is_codex = String.equal "codex" in
+        let approve name =
+          let body =
+            `Assoc [ ("action", `String "create"); ("preset", `String "codex"); ("name", `String name) ]
+          in
+          let row =
+            match Db.create store ~source:(source name 1. "codex") body ~enabled_agent:is_codex ~resumable:is_codex () with
+            | Ok row -> row
+            | Error msg -> Alcotest.fail msg
+          in
+          let id = match G7b_py.item row "id" with `String id -> id | _ -> Alcotest.fail "created request ID" in
+          let claim = Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab 'a') ~claim_nonce:None)) in
+          ignore
+            (Db.decide store id ~approve:true ~claim_nonce:claim.claim_nonce
+               ~approved_options:(Some [ "--before" ]) ~options_revision:(`String "before"));
+          id
+        in
+        let approved = approve "approved" in
+        let interrupted = approve "interrupted" in
+        Alcotest.(check bool) "execution began before shutdown" true
+          (Option.is_some (Db.begin_execution store interrupted));
+        (approved, interrupted))
+  in
+  let launches = ref [] in
+  let raw name = `Assoc [ ("name", `String name); ("created", `Float 1.); ("cwd", `String "/home/u") ] in
+  let module Startup_host = G7b_host.Make (struct
+    let request ?timeout:_ _ = Ok (`List [ raw "approved"; raw "interrupted" ])
+  end) in
+  let pending host =
+    let module H = (val host : G7b_host.HOST) in
+    (module struct
+      include Double (H)
+
+      let stored_options _ = Ok [ "--after" ]
+
+      let new_session (start : G7b_launch.start) =
+        launches := (start.base, start.command, Option.is_some start.nonce) :: !launches;
+        Ok start.base
+    end : Front_session_actions.PENDING)
+  in
+  with_store @@ fun store ->
+  let status id = Option.get (Db.status store id) in
+  let unknown = status interrupted in
+  Alcotest.check json "the approved request survives reopening" (`String "approved")
+    (G7b_py.item (status approved) "state");
+  Alcotest.check json "the interrupted execution survives reopening as unknown"
+    (`String "execution_unknown") (G7b_py.item unknown "state");
+  Eio_main.run @@ fun env ->
+  let start () =
+    Eio.Switch.run @@ fun sw ->
+    let actions =
+      Front_session_actions.create_on_host ~sw ~sleep:(Eio.Time.sleep (Eio.Stdenv.clock env))
+        ~host:(module Startup_host) ~conf_dir ~store ~pending
+    in
+    match Front_session_actions.start actions with
+    | Ok () -> ()
+    | Error message -> Alcotest.fail message
+  in
+  start ();
+  let completed = status approved in
+  Alcotest.check json "the approved request completes at startup"
+    (`String "completed") (G7b_py.item completed "state");
+  Alcotest.check json "completion stores the launcher response"
+    (`Assoc [ ("id", `String "approved") ]) (G7b_py.item completed "result");
+  start ();
+  Alcotest.check json "a second startup preserves the completed request" completed (status approved);
+  Alcotest.check json "startup preserves the uncertain request" unknown (status interrupted);
+  Alcotest.(check (list (triple string (option string) bool)))
+    "one launch with the persisted options and a creation nonce"
+    [ ("approved", Some "codex --before", true) ] !launches
+
 (* ---- the owner's fence recovery, on a scripted host ---- *)
 
 module Auth = Mesh_server_auth.Auth
@@ -1105,4 +1191,5 @@ let () =
           Alcotest.test_case "one reading of the launch options" `Quick one_options_reading;
           Alcotest.test_case "replays one approved launch" `Quick decision_replays_one_approved_launch;
         ] );
+      ("startup", [ Alcotest.test_case "recovers approved work" `Quick startup_recovers_approved_work ]);
     ]
