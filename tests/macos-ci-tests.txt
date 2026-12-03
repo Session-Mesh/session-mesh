@@ -143,6 +143,7 @@ tests/pi-wake-retry.test.ts
 tests/portfolio-optional-observer.test.ts
 tests/project-activity.test.ts
 tests/project-artifact-client.test.ts
+tests/project-artifact-native-http.test.ts
 tests/project-artifact-selection.test.ts
 tests/project-attention-view.test.ts
 tests/project-catalog.test.ts
