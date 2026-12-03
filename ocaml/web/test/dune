@@ -122,6 +122,23 @@
  (optional)
  (libraries mesh_web_front))
 
+(test
+ (name mail_wake_ack_test)
+ (modules mail_wake_ack_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries
+  mesh_web_front
+  mesh_front_state
+  mesh_session_state
+  mesh_pty_client
+  mesh_agent_mail
+  test_scratch
+  alcotest
+  eio
+  eio_main
+  unix
+  yojson))
+
 ; Test server: mesh-web with the hub's native listing producer, GET
 ; /api/sessions and POST /api/event native (native probe
 ; MESH_FRONT_LISTING_WEB).
