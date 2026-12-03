@@ -287,15 +287,18 @@ describe('smoke-history.sh and the bundle check of mesh-history', () => {
     assert.equal(probe('{"ok":true}').status, 1);
   });
 
-  // webReadelf, when given, is what readelf prints for bin/mesh-web (readelf for mesh-history); webServes
+  // webReadelf, when given, is what readelf prints for libexec/mesh-web (readelf for mesh-history); webServes
   // makes mesh-web exit 0 where it must refuse to start.
   function bundle(reply: string, readelf: string, readelfExit = 0, {webReadelf = readelf, webServes = false} = {}): {status: number | null; output: string} {
     const dir = fresh('bundle');
     const tree = path.join(dir, 'tree', 'mesh-linux-x86_64');
     tool(tree, 'mesh', '#!/bin/sh\necho DOCTOR-REACHED >&2\nexit 1\n');
     tool(path.join(tree, 'bin'), 'mesh-history', history(reply));
-    // mesh-web answers scripts/smoke-web.sh as the real one does.
-    tool(path.join(tree, 'bin'), 'mesh-web', `#!/bin/sh
+    // libexec/mesh-web answers scripts/smoke-web.sh as the real one does, behind the repository's
+    // wrapper bin/mesh-web, which sources env.sh.
+    fs.copyFileSync(path.join(REPO, 'scripts/bundle/env.sh'), path.join(tree, 'env.sh'));
+    tool(path.join(tree, 'bin'), 'mesh-web', fs.readFileSync(path.join(REPO, 'scripts/bundle/mesh-web'), 'utf8'));
+    tool(path.join(tree, 'libexec'), 'mesh-web', `#!/bin/sh
 if [ "$#" -ne 1 ]; then echo 'usage: mesh-web STATIC_DIR' >&2; exit 2; fi
 ${webServes ? 'exit 0\n' : ''}echo 'mesh-web: MESH_PORT must be a port number between 1 and 65535 (got "0")' >&2
 exit 2
@@ -308,7 +311,7 @@ printf '%s\\n' '{"version":1,"ok":true,"data":{"configured":false,"registry_revi
     const archive = path.join(dir, 'mesh.tar.gz');
     assert.equal(spawnSync('tar', ['-czf', archive, '-C', path.join(dir, 'tree'), 'mesh-linux-x86_64']).status, 0);
     const bin = path.join(dir, 'bin');
-    tool(bin, 'readelf', `#!/bin/sh\ncase "$2" in\n*/bin/mesh-web) cat <<'ELF'\n${webReadelf}\nELF\n;;\n*) cat <<'ELF'\n${readelf}\nELF\n;;\nesac\nexit ${readelfExit}\n`);
+    tool(bin, 'readelf', `#!/bin/sh\ncase "$2" in\n*/libexec/mesh-web) cat <<'ELF'\n${webReadelf}\nELF\n;;\n*) cat <<'ELF'\n${readelf}\nELF\n;;\nesac\nexit ${readelfExit}\n`);
     const result = spawnSync('bash', [path.join(REPO, 'scripts', 'smoke-bundle.sh'), archive],
       {env: {...process.env, PATH: `${bin}:${process.env.PATH}`}, encoding: 'utf8'});
     return {status: result.status, output: result.stdout + result.stderr};
@@ -327,7 +330,7 @@ printf '%s\\n' '{"version":1,"ok":true,"data":{"configured":false,"registry_revi
     for (const library of ['libgmp.so.10', 'libsqlite3.so.0']) {
       const run = bundle(GOOD, libc, 0, {webReadelf: `${libc}\n 0x0000000000000001 (NEEDED)             Shared library: [${library}]`});
       assert.equal(run.status, 1, run.output);
-      assert.match(run.output, new RegExp(`bin/mesh-web needs a ${library.split('.')[0]} shared library`));
+      assert.match(run.output, new RegExp(`libexec/mesh-web needs a ${library.split('.')[0]} shared library`));
       assert.doesNotMatch(run.output, /DOCTOR-REACHED/);
     }
   });

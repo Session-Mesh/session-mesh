@@ -24,12 +24,12 @@ import {linkSystemTools} from './helpers/system-tool.ts';
 
 export const SOURCE = process.env.MESH_INSTALL_SOURCE || path.resolve(import.meta.dirname, '..');
 // The native programs of a release, and of a bundle.
-export const PROGRAMS = ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write'];
+export const PROGRAMS = ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write', 'mesh-web'];
 // Where each native program sits in a bundle (scripts/build-bundle.sh).
 export const NATIVE: Record<string, string> = {'mesh-ptyhost': 'libexec/mesh-ptyhost', 'mesh-board-mcp': 'bin/mesh-board-mcp',
   'mesh-read': 'bin/mesh-read', 'mesh-platform': 'bin/mesh-platform', 'mesh-history': 'bin/mesh-history',
   'mesh-logout-all': 'bin/mesh-logout-all', 'mesh-open': 'bin/mesh-open', 'mesh-profile': 'bin/mesh-profile', 'work-read': 'bin/work-read', 'work-mcp': 'bin/work-mcp',
-  'work-write': 'bin/work-write'};
+  'work-write': 'bin/work-write', 'mesh-web': 'libexec/mesh-web'};
 export const PLATFORMS = ['linux-x86_64', 'linux-arm64', 'macos-arm64'];
 // The Python commands of the code (app/bin), which a bundle runs through its wrapper (bin/).
 export const HELPERS = ['mesh-event', 'mesh-attach', 'mesh-rename'];
@@ -165,7 +165,7 @@ export function bundleTree(dir: string, label: string, opts: ReleaseOptions = {}
   fs.writeFileSync(path.join(app, 'server.py'), `# server of ${label}\n`);
   fs.copyFileSync(path.join(SOURCE, 'scripts/bundle/mesh'), path.join(dir, 'mesh'));
   fs.copyFileSync(path.join(SOURCE, 'scripts/bundle/env.sh'), path.join(dir, 'env.sh'));
-  for (const name of ['mesh-python', 'mesh-ptyhost']) fs.copyFileSync(path.join(SOURCE, 'scripts/bundle', name), path.join(dir, 'bin', name));
+  for (const name of ['mesh-python', 'mesh-ptyhost', 'mesh-web']) fs.copyFileSync(path.join(SOURCE, 'scripts/bundle', name), path.join(dir, 'bin', name));
   for (const name of HELPERS) fs.copyFileSync(path.join(SOURCE, 'scripts/bundle/mesh-helper'), path.join(dir, 'bin', name));
   fs.writeFileSync(path.join(dir, 'runtime/python/bin/python3'),
     `#!/bin/bash\n[[ $* == "-c import aiohttp, cryptography" ]] && exit 0\nexec '${TEST_PYTHON}' "$@"\n`);

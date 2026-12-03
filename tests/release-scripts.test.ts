@@ -180,7 +180,7 @@ exit 2
     assert.match(fs.readFileSync(path.join(REPO, 'scripts/release-smoke.sh'), 'utf8'),
       /bash "\$\(dirname "\$0"\)\/smoke-web\.sh" "\$bin\/mesh-web" "\$runtime"/);
     assert.match(fs.readFileSync(path.join(REPO, 'scripts/smoke-bundle.sh'), 'utf8'),
-      /bash "\$\(dirname "\$0"\)\/smoke-web\.sh" "\$web" "\$scratch"/);
+      /bash "\$\(dirname "\$0"\)\/smoke-web\.sh" "\$bundle\/bin\/mesh-web" "\$scratch"/);
   });
 });
 
@@ -206,19 +206,21 @@ describe('build-bundle.sh: the Node archive', () => {
     }
     const copied = path.join(dir, 'copied-profile');
     const copiedWeb = path.join(dir, 'copied-web');
+    const copiedWrapper = path.join(dir, 'copied-web-wrapper');
     // Stop at the first dependency installation, after the real bundle's copy phase.
     fs.writeFileSync(path.join(fakes, 'npm'), `#!/bin/bash
 while (($#)); do [[ $1 == --prefix ]] && app=$2; shift; done
 MESH_BUNDLE_ROOT=\${app%/app/demo-compiler}
 source "$MESH_BUNDLE_ROOT/env.sh"
 cp -p "$MESH_BIN_DIR/mesh-profile" '${copied}' || exit 96
-cp -p "$MESH_BIN_DIR/mesh-web" '${copiedWeb}' || exit 95
+cp -p "$MESH_BUNDLE_ROOT/libexec/mesh-web" '${copiedWeb}' || exit 95
+cp -p "$MESH_BIN_DIR/mesh-web" '${copiedWrapper}' || exit 94
 exit 97
 `, {mode: 0o755});
     const args = inspectCopy ? ['--node', process.execPath, '--skip-compiler-test'] : [];
     const result = spawnSync('bash', [path.join(REPO, 'scripts', 'build-bundle.sh'), '--output', path.join(dir, 'out'), '--native-bin', native, ...args],
       {env: {...process.env, PATH: `${fakes}:/usr/bin:/bin`, TMPDIR: dir, MESH_BUNDLE_NODE_VERSION: nodeVersion}, encoding: 'utf8', timeout: 60000});
-    return {...result, dir, native, copied, copiedWeb, curl: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''};
+    return {...result, dir, native, copied, copiedWeb, copiedWrapper, curl: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''};
   }
 
   for (const profile of ['missing', 'not-executable'] as const) {
@@ -239,25 +241,30 @@ exit 97
     assert.ok(!fs.existsSync(path.join(result.dir, 'out')));
   });
 
-  test('the real copy phase places mesh-profile and mesh-web in bin/, found through bundled MESH_BIN_DIR', () => {
+  test('the real copy phase places mesh-profile in bin/, found through bundled MESH_BIN_DIR, and mesh-web in libexec/ behind its bin/ wrapper', () => {
     const result = build(version ?? '', 'present', true);
     assert.equal(result.status, 97, result.stderr);
     assert.deepEqual(fs.readFileSync(result.copied), fs.readFileSync(path.join(result.native, 'mesh-profile')));
     fs.accessSync(result.copied, fs.constants.X_OK);
     assert.deepEqual(fs.readFileSync(result.copiedWeb), fs.readFileSync(path.join(result.native, 'mesh-web')));
     fs.accessSync(result.copiedWeb, fs.constants.X_OK);
+    assert.deepEqual(fs.readFileSync(result.copiedWrapper), fs.readFileSync(path.join(REPO, 'scripts/bundle/mesh-web')));
+    fs.accessSync(result.copiedWrapper, fs.constants.X_OK);
     assert.equal(result.curl, '', 'no download or runtime dependency installation was attempted');
   });
 
   // install.sh accepts a bundle only when its bundle.json records exactly as many native programs as
-  // it counts (bundle_intact): the two lists change together, in one commit. mesh-web is in bin/ but
-  // not yet in bundle.json, until install.sh counts it.
+  // it counts (bundle_intact): the two lists change together, in one commit. Each recorded program is also
+  // one of the files install.sh requires (BUNDLE_FILES).
   test('bundle.json records as many native programs as install.sh checks', () => {
     const source = fs.readFileSync(path.join(REPO, 'scripts/build-bundle.sh'), 'utf8');
     const script = /<<'JS'\n([\s\S]*?)\nJS/.exec(source)?.[1] ?? '';
     const recorded = /for\(const path of \[([^\]]*)\]\)/.exec(script)?.[1]?.match(/'[^']+'/g) ?? [];
     const counted = /\(\(count == (\d+)\)\)/.exec(fs.readFileSync(path.join(REPO, 'install.sh'), 'utf8'))?.[1];
     assert.equal(recorded.length, Number(counted), `bundle.json: ${recorded.join(' ')}; install.sh counts ${counted}`);
+    const files = /\nBUNDLE_FILES=\(([^)]*)\)/.exec(fs.readFileSync(path.join(REPO, 'install.sh'), 'utf8'))?.[1]?.split(/\s+/) ?? [];
+    for (const file of recorded) assert.ok(files.includes(file.slice(1, -1)), `BUNDLE_FILES misses ${file}`);
+    assert.ok(files.includes('bin/mesh-web'), 'BUNDLE_FILES misses the mesh-web wrapper');
   });
 
   test('bundle.json records the profile helper hash along with every native program', () => {
@@ -266,7 +273,7 @@ exit 97
     assert.ok(script, 'the production bundle manifest writer');
     const root = fs.mkdtempSync(path.join(scratch, 'manifest-'));
     const native = ['libexec/mesh-ptyhost', 'bin/mesh-board-mcp', 'bin/mesh-read', 'bin/mesh-platform', 'bin/mesh-history',
-      'bin/mesh-logout-all', 'bin/mesh-open', 'bin/mesh-profile', 'bin/work-read', 'bin/work-mcp', 'bin/work-write'];
+      'bin/mesh-logout-all', 'bin/mesh-open', 'bin/mesh-profile', 'bin/work-read', 'bin/work-mcp', 'bin/work-write', 'libexec/mesh-web'];
     for (const file of [...native, 'runtime/python/bin/python3']) {
       fs.mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
       fs.writeFileSync(path.join(root, file), file.endsWith('python3') ? '#!/bin/sh\necho Python-fixture\n' : file, {mode: 0o755});
