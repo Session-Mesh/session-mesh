@@ -23,6 +23,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {installFakeCodex} from './fake-codex-lib.ts';
+import {appendFixturePath} from './fixture-login-path.ts';
 import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {HOST, Side, type Normal} from './web-front-sides-lib.ts';
@@ -93,6 +94,7 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
     const {PATH} = installFakeCodex(bin);
     const where = await scratchHome(`front-req-${label}-`, {MESH_MESH_PLATFORM_CMD: PLATFORM, PATH,
       CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined});
+    appendFixturePath(where.home, PATH);
     fixtures.push({side: new Side(label, where), bin, created: new Map(), ids: new Set(), sid: ''});
   }
   const [python, front] = fixtures.map(f => f.side) as [Side, Side];
@@ -232,7 +234,7 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
     }
     await post('switch (native), unknown account', 'cx1', {action: 'switch_account', account: 'nobody'});
     await post('switch (native), same account', 'cx1', {action: 'switch_account', account: 'default'});
-    await post('switch (native) to travel', 'cx1', {action: 'switch_account', account: 'travel'});
+    const nativeSwitch = await post('switch (native) to travel', 'cx1', {action: 'switch_account', account: 'travel'});
     await post('switch (native), claude without its agent', 'cl1', {action: 'switch_account', account: 'work'});
     await both('control cx1 (native)', 'GET', `${ROUTE}?view=control`, 'cx1');
 
@@ -272,13 +274,13 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
     const rows = (f: Fixture): Record<string, unknown>[] => {
       const db = new DatabaseSync(path.join(f.side.where.confDir, 'session-requests.sqlite3'), {readOnly: true});
       try {
-        return (db.prepare('SELECT action, preset, requested_name, model, state, account, from_account, switch_binding_json, ' +
+        return (db.prepare('SELECT id, action, preset, requested_name, model, state, account, from_account, switch_binding_json, ' +
           'source_json FROM session_requests ORDER BY created_at, rowid').all() as Record<string, unknown>[])
           .map(row => ({...row, source_json: 'checked'}));
       } finally { db.close(); }
     };
     const bindings: Record<string, unknown>[] = [];
-    for (const f of fixtures) {
+    for (const [index, f] of fixtures.entries()) {
       const switches = rows(f).filter(row => row.action === 'switch_account');
       assert.deepEqual(switches.map(row => [row.account, row.switch_binding_json === null]),
         [['work', true], ['travel', true], ['travel', false]], `${f.side.label}: the switches`);
@@ -295,13 +297,45 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
       assert.equal(binding.target.id, 'travel');
       assert.match(binding.source.context_revision, /^[0-9a-f]{64}$/);
       assert.match(binding.target.context_revision, /^[0-9a-f]{64}$/);
+      const {id} = switches[2]!;
+      assert.equal(typeof id, 'string', `${f.side.label}: the stored switch request id`);
+      const posted = JSON.parse(nativeSwitch[index]!.body).request;
+      assert.equal(Object.hasOwn(posted, 'switch_binding'), false, `${f.side.label}: the switch response keeps the binding internal`);
+      const read = await f.side.send(http('GET', `${ROUTE}?id=${id}`, f.side.token, 'cx1'));
+      assert.equal(read.status, 200, read.body);
+      assert.deepEqual(JSON.parse(mask(f, read).body).request, posted, `${f.side.label}: reading the switch returns the same public request`);
       bindings.push({...binding, conversation: '<conversation>', agent_pid: '<pid>', agent_start: '<start>',
         source: {...binding.source, context_revision: '<revision>'}, target: {...binding.target, context_revision: '<revision>'}});
     }
     assert.deepEqual(bindings[1], bindings[0], 'the native bindings');
     const plain = (f: Fixture) => rows(f).map(row => ({...row,
-      switch_binding_json: row.switch_binding_json === null ? null : '<binding>'}));
+      id: '<request>', switch_binding_json: row.switch_binding_json === null ? null : '<binding>'}));
     assert.deepEqual(plain(fixtures[1]!), plain(fixtures[0]!), 'the stored requests');
+
+    for (const f of fixtures) {
+      const side = f.side;
+      const session = SESSIONS.find(s => s.name === 'cl1')!;
+      const original = rows(f).find(row => row.action === 'create' && row.requested_name === 'made-by-agent');
+      assert.ok(original, `${side.label}: the original create request is stored`);
+      const target = `${ROUTE}?id=${original.id}`;
+      const read = () => side.send(http('GET', target, side.token, session.name));
+      assert.equal((await read()).status, 200, `${side.label}: the original incarnation can read its request`);
+      const created = f.created.get(session.name);
+      assert.ok(created !== undefined);
+      const stopped = await hostRequest(side.socket, {op: 'kill_if', name: session.name, created}) as Record<string, unknown>;
+      assert.equal(stopped.ok, true, JSON.stringify(stopped));
+      await waitFor(`${side.label}: the original incarnation stopped`, 10000, async () => !(await side.listed()).has(session.name));
+      // Reuse the synthetic nonce so the credential is valid for both incarnations.
+      const replaced = await hostRequest(side.socket, {op: 'new', name: session.name, cwd: side.where.home,
+        command: session.command, env: {MESH_SESSION: session.name}, meta: session.meta}) as Record<string, unknown>;
+      assert.equal(replaced.ok, true, JSON.stringify(replaced));
+      const actual = (await side.listed()).get(session.name);
+      assert.ok(actual !== undefined);
+      assert.notEqual(actual, created, `${side.label}: the name now refers to a different incarnation`);
+      assert.equal((await side.send(http('GET', `${ROUTE}?view=control`, side.token, session.name))).status, 200);
+      assert.ok(rows(f).some(row => row.id === original.id), `${side.label}: the original request is still in SQLite`);
+      assert.equal((await read()).status, 404, `${side.label}: the replacement cannot read the original request`);
+    }
   } finally {
     for (const f of fixtures) {
       if (process.env.REQ_DEBUG) console.log(`--- ${f.side.label} output
