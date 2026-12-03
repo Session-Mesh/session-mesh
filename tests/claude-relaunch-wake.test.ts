@@ -17,39 +17,13 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import {after, before, describe, test} from 'node:test';
-import {hostArgv, MANAGED} from './claude-wake-lib.ts';
+import {fakeRelaunchingClaude, hostArgv, installFakeClaude, MANAGED} from './claude-wake-lib.ts';
 import {approveMail} from './helpers/agent-mail-mesh.ts';
 import {REPO, type Mesh, startMesh} from './mesh-server-lib.ts';
 import {request, waitFor} from './ptyhost-wire-lib.ts';
 
-// `--version` answers; otherwise: the conversation id in ~/.claude/sessions/<pid>.json (a resume keeps it), a
-// transcript line, the socket (`bound <pid>` or `bind-failed <code>` in ./events.log), the token in ./token. A file
-// ./stubborn makes it ignore SIGHUP. It ends on SIGHUP or SIGKILL without closing the socket: its file stays.
 const PLATFORM = process.env.MESH_MESH_PLATFORM_CMD
   || path.join(REPO, 'ocaml/_build/default/platform/cli/mesh_platform_main.exe');
-const FAKE = [
-  "const fs = require('node:fs'), net = require('node:net'), path = require('node:path');",
-  "const readline = require('node:readline'), crypto = require('node:crypto');",
-  'const args = process.argv.slice(2);',
-  "if (args[0] === '--version') { process.stdout.write('2.1.325 (Claude Code)\\n'); process.exit(0); }",
-  "const resumed = args.indexOf('--resume'), sid = resumed >= 0 ? args[resumed + 1] : crypto.randomUUID();",
-  "const claude = path.join(process.env.HOME, '.claude');",
-  "fs.mkdirSync(path.join(claude, 'sessions'), {recursive: true}); fs.mkdirSync(path.join(claude, 'projects', 'p'), {recursive: true});",
-  "fs.appendFileSync(path.join(claude, 'projects', 'p', sid + '.jsonl'), JSON.stringify({type: 'user', sessionId: sid}) + '\\n');",
-  "fs.writeFileSync(path.join(claude, 'sessions', process.pid + '.json'), JSON.stringify({sessionId: sid, status: 'idle'}));",
-  "if (fs.existsSync('./stubborn')) process.on('SIGHUP', () => {});",
-  "const log = line => fs.appendFileSync('./events.log', line + '\\n');",
-  "fs.writeFileSync('./launch.json', JSON.stringify(args));",
-  "const at = args.indexOf('--messaging-socket-path');",
-  'if (at >= 0) {',
-  "  const server = net.createServer(c => readline.createInterface({input: c}).on('line', l => fs.appendFileSync('./socket.log', l + '\\n')));",
-  "  server.on('error', error => log('bind-failed ' + error.code));",
-  "  server.listen(args[at + 1], () => log('bound ' + process.pid + ' ' + args[at + 1]));",
-  "} else log('no-socket ' + process.pid);",
-  "fs.writeFileSync('./token.tmp', process.env.MESH_SESSION_TOKEN ?? ''); fs.renameSync('./token.tmp', './token');",
-  'setInterval(() => {}, 1 << 30);',
-  '',
-].join('\n');
 
 type Agent = {name: string; dir: string; token: string};
 
@@ -66,13 +40,10 @@ const as = (agent: Agent) => ({Authorization: `MeshSession ${agent.token}`, 'Con
 
 before(async () => {
   if (MANAGED.length > 0) return;
-  bin = fs.mkdtempSync(path.join(os.tmpdir(), 'crw-bin-'));
-  fs.writeFileSync(path.join(bin, 'mesh-board-mcp'), '#!/bin/sh\nexit 1\n', {mode: 0o755});
-  fs.writeFileSync(path.join(bin, 'fake-claude.js'), FAKE);
-  fs.writeFileSync(path.join(bin, 'claude'),
-    `#!/bin/bash\nexec -a claude '${process.execPath}' '${path.join(bin, 'fake-claude.js')}' "$@"\n`, {mode: 0o755});
-  const PATH = `${bin}:${process.env.PATH}`;
-  mesh = await startMesh('crw-', {PATH, MESH_BIN_DIR: bin, MESH_CLAUDE_WAKE_CONFIRM_SECONDS: '2', MESH_MESH_PLATFORM_CMD: PLATFORM});
+  const fixture = installFakeClaude(fakeRelaunchingClaude());
+  bin = fixture.bin;
+  const {PATH, MESH_BIN_DIR} = fixture;
+  mesh = await startMesh('crw-', {PATH, MESH_BIN_DIR, MESH_CLAUDE_WAKE_CONFIRM_SECONDS: '2', MESH_MESH_PLATFORM_CMD: PLATFORM});
   const hostSocket = path.join(mesh.home, 'run', 'session-mesh', 'ptyhost.sock');
   host = spawn(hostArgv()[0]!, hostArgv().slice(1), {cwd: REPO, stdio: 'ignore',
     env: {PATH, HOME: mesh.home, XDG_RUNTIME_DIR: path.join(mesh.home, 'run'), LANG: 'C',
