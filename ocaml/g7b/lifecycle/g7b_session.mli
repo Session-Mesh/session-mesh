@@ -43,6 +43,7 @@ module type ENV = sig
   val profile_launch_context :
     account:string option -> known_agent:string option -> revision:string option -> context option G7b_error.r
   val switch_profile_context : id:string -> known_agent:string option -> revision:string -> context G7b_error.r
+  val default_launch_context : string option -> context option
   val account_environment : string option -> string option -> json G7b_error.r
 
   val codex_hook_trust : string -> string G7b_error.r

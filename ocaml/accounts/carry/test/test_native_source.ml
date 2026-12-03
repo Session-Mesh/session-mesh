@@ -170,16 +170,20 @@ let test_expected_pair_revisions root =
   legacy_pair root;
   refused_with "profile-context-changed" (run (source_revision, target_revision))
 
-let test_bound_default root =
+let test_bound_default ?(implicit = false) root =
   let module R = Mesh_account_resolver in
-  let source = claude_account root "default-source" in
+  let source = claude_account root (if implicit then ".claude" else "default-source") in
   with_conversation source;
   native_pair root;
   let accounts = Result.get_ok (R.load ~uid ~file:(file root)) in
   let target = Result.get_ok (R.find accounts { R.backend = R.Claude; id = "other" }) in
   let target_revision = Option.get (R.context_revision target) in
-  let source_revision = Digestif.SHA256.(to_hex (digest_string ("mesh-default-v1\000claude\000" ^ source))) in
-  let getenv name = if name = "CLAUDE_CONFIG_DIR" then Some source else None in
+  let layout = if implicit then "implicit" else "explicit" in
+  let source_revision = Digestif.SHA256.(to_hex (digest_string ("mesh-default-v2\000claude\000" ^ source ^ "\000" ^ layout))) in
+  let getenv name =
+    if implicit && name = "HOME" then Some root
+    else if not implicit && name = "CLAUDE_CONFIG_DIR" then Some source else None
+  in
   let run source_revision = C.carry_accounts ~uid ~getenv ~file:(file root) ~kind:C.Claude
       ~expected_contexts:(source_revision, target_revision) ~conversation:sid
       ~from_account:"default" ~to_account:"other" () in
@@ -1154,7 +1158,8 @@ let () =
           [
             ("legacy-only binds loaded source", test_legacy_only_binds_the_loaded_source);
             ("bound pair revisions", test_expected_pair_revisions);
-            ("bound default revision", test_bound_default);
+            ("bound default revision", test_bound_default ~implicit:false);
+            ("bound implicit default revision", test_bound_default ~implicit:true);
             ("migrated actual Claude/Codex carry", test_migrated_actual_carry);
             ("malformed and symlink registry never fall back", test_malformed_never_falls_back);
             ("disabled accounts refuse", test_disabled_named_accounts);

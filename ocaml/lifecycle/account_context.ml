@@ -56,7 +56,7 @@ let unbound_message = function
 let profile_environment_keys k =
   match kind_of_string k with Some k -> Ok (root_variable k, overrides k) | None -> Error Agent_unavailable
 
-type context = { root : string; context_revision : string }
+type context = { root : string; context_revision : string; claude_home : string option }
 
 let env_get environ k = match List.assoc_opt k environ with Some v -> v | None -> ""
 let is_abs s = String.length s > 0 && s.[0] = '/'
@@ -76,10 +76,14 @@ let default_context k environ =
           (* Python encodes the root as UTF-8 and raises on undecodable bytes: refused here. *)
           if String.contains root '\000' || not (String.is_valid_utf_8 root) then Error Invalid_folder
           else
-            let digest =
-              Digestif.SHA256.(to_hex (digest_string ("mesh-default-v1\000" ^ kind_name kind ^ "\000" ^ root)))
+            let identity =
+              if kind = Claude then
+                "mesh-default-v2\000claude\000" ^ root ^ "\000" ^ (if value = "" then "implicit" else "explicit")
+              else "mesh-default-v1\000" ^ kind_name kind ^ "\000" ^ root
             in
-            Ok { root; context_revision = digest }
+            let digest = Digestif.SHA256.(to_hex (digest_string identity))
+            in
+            Ok { root; context_revision = digest; claude_home = (if kind = Claude && value = "" then Some home else None) }
 
 (* bytes.split(): runs of ASCII whitespace separate fields. *)
 let ascii_fields s =

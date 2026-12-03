@@ -39,12 +39,14 @@ val profile_environment_keys : string -> (string * string list, unbound) result
 (** The variable naming the account root, and the overrides that make the
     default ambiguous. *)
 
-type context = private { root : string; context_revision : string }
+type context = private { root : string; context_revision : string; claude_home : string option }
 
 val default_context : string -> (string * string) list -> (context, unbound) result
 (** From an environment: refused when an override is set (non-empty), when
     the root or the home is not absolute, or when the root holds NUL. The
-    revision is [sha256("mesh-default-v1\000<kind>\000<root>")] in hex. *)
+    Codex uses [sha256("mesh-default-v1\000codex\000<root>")]. Claude uses
+    [sha256("mesh-default-v2\000claude\000<root>\000<implicit|explicit>")]
+    and records [claude_home] only for the implicit layout. *)
 
 val start_time : string -> string option
 (** Field 22 of [/proc/<pid>/stat] (after the parenthesised command). *)

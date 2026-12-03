@@ -218,7 +218,8 @@ let default_switch_context ~environ ~agent ~expected_revision =
             in
             let unset =
               dedup
-                (G5_env.provider_overrides @ G5_env.account_overrides variable)
+                (G5_env.provider_overrides @ G5_env.account_overrides variable
+                 @ if c.claude_home = None then [] else [ variable ])
             in
             Ok
               (`Assoc
@@ -226,7 +227,7 @@ let default_switch_context ~environ ~agent ~expected_revision =
                    ("backend", `String agent);
                    ("id", `String "default");
                    ("label", `String default_label);
-                   ("env", `Assoc [ (variable, `String root) ]);
+                   ("env", `Assoc [ (match c.claude_home with Some home -> ("HOME", `String home) | None -> (variable, `String root)) ]);
                    ( "roots",
                      `Assoc
                        [

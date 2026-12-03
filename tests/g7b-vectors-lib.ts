@@ -149,6 +149,11 @@ def install():
         return out(stub("profile_launch_context"))
     server._profile_launch_context = profile_launch_context
 
+    async def default_launch_context(agent):
+        rec("default_launch_context", agent)
+        return out(stub("default_launch_context"))
+    server._default_launch_context = default_launch_context
+
     async def account_environment(account, agent):
         rec("account_environment", account, agent)
         return out(stub("account_environment")) or {}

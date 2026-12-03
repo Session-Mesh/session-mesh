@@ -44,6 +44,10 @@ module Env = struct
     record [ `String "account_environment"; str_opt account; str_opt agent ];
     Result.map (function `Null -> `Assoc [] | e -> e) (outcome (stub "account_environment"))
 
+  let default_launch_context agent =
+    record [ `String "default_launch_context"; str_opt agent ];
+    match outcome (stub "default_launch_context") with Ok (`Assoc _ as c) -> Some c | _ -> None
+
   let simple name suffix c =
     record [ `String name; `String c ];
     str_or (c ^ suffix) (outcome (stub name))

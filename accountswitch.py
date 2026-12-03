@@ -52,8 +52,13 @@ def default_context(kind, environ):
     root = value or os.path.join(home, directory)
     if "\x00" in root:
         raise UnboundDefault("Invalid default account folder")
-    digest = hashlib.sha256(f"mesh-default-v1\0{kind}\0{root}".encode()).hexdigest()
-    return {"root": root, "context_revision": digest}
+    # Claude's implicit global file is beside .claude, not inside it. A directory
+    # alone cannot identify its configuration. Old v1 snapshots are ambiguous.
+    identity = (f"mesh-default-v2\0claude\0{root}\0{'explicit' if value else 'implicit'}"
+                if kind == "claude" else f"mesh-default-v1\0{kind}\0{root}")
+    digest = hashlib.sha256(identity.encode()).hexdigest()
+    return {"root": root, "context_revision": digest,
+            **({"claude_home": home} if kind == "claude" and not value else {})}
 
 
 def process_default_context(kind, pid, proc_root=Path("/proc")):

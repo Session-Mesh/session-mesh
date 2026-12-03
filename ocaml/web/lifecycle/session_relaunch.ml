@@ -59,9 +59,9 @@ let restart_profile_context t ~source ~account ~known_agent ~switch =
   let revision = field "account_context_revision" (G7b_py.meta source) in
   let native = View_accounts.native_profile_mode t.view in
   if account <> None && known_agent = "pi" && not native then Error (conflict G5_env.pi_unavailable)
-  else if G7b_py.truthy revision && not native then Error (conflict "Account profile context changed; restart refused")
+  else if G7b_py.truthy revision && not native && account <> None then Error (conflict "Account profile context changed; restart refused")
   else if switch && native then Error (conflict "Native profile switching is not qualified")
-  else if native && account = None && G7b_py.truthy revision then
+  else if account = None && G7b_py.truthy revision then
     let* described = describe_with_hooks t ~prune:false [ source ] in
     guard @@ fun () ->
     let entry =

@@ -28,7 +28,8 @@ export function removeScratch(directory: string): void {
 }
 
 /** The variables that move an agent's data away from HOME: a developer's own values would point the server at their real conversations. */
-export const AGENT_DATA_ENV = ['XDG_DATA_HOME', 'OPENCODE_DB', 'COPILOT_HOME', 'VIBE_HOME', 'GEMINI_CLI_HOME', 'PI_CODING_AGENT_DIR'];
+export const AGENT_DATA_ENV = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'XDG_DATA_HOME', 'OPENCODE_DB', 'COPILOT_HOME',
+  'VIBE_HOME', 'GEMINI_CLI_HOME', 'PI_CODING_AGENT_DIR'];
 
 export type Mesh = {
   scratch: string;

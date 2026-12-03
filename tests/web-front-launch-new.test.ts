@@ -19,6 +19,7 @@ import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
 import {request as hostRequest} from './ptyhost-wire-lib.ts';
 import {HOST, http, Side, type Normal} from './web-front-sides-lib.ts';
+import {appendFixturePath} from './fixture-login-path.ts';
 
 const PYTHON = process.env.MESH_PYTHON || 'python3';
 
@@ -127,6 +128,7 @@ esac
       fs.writeFileSync(path.join(side.where.confDir, 'accounts.json'), '{}', {mode: 0o600});
       // a credential the login shell exports: an alias launch must unset it
       fs.writeFileSync(path.join(side.where.home, '.profile'), 'export ANTHROPIC_API_KEY=ambient-key\n');
+      appendFixturePath(side.where.home, `${bin}:/usr/bin:/bin`);
       await side.startHost();
     }
     await python.startServer();
