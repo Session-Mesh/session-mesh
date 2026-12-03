@@ -8,6 +8,9 @@
 // - The fourteen routes of the composition answer natively, each with its exact answer: the eight
 //   /api/session-actions/* routes, POST /api/kill/{name}, /api/restore/discard, /api/new, /api/restore,
 //   /api/restore/rebind and /api/adopt. A route left to server.py would answer 502 here, as GET /api/transcribe/config does.
+// - The sign-in group answers natively too: a wrong token waits and is sent back to /login?bad=1, the right one sets the
+//   cookie, which the composition then accepts, and POST /api/logout clears it (tests/web-front-signin-differential.test.ts
+//   compares the whole group with server.py on this composition).
 // - A second process on the same configuration directory is refused with one line and exit status 1: the owner's
 //   execution in flight stays `executing`, no file of the configuration directory changes, and the owner keeps
 //   answering.
@@ -184,6 +187,24 @@ test('the production composition owns the store, its routes and the approved req
     // every route of the composition answers natively; a route left to server.py answers 502 with no server.py
     const forwarded = await send('GET', '/api/transcribe/config', 'bearer');
     assert.equal(forwarded.status, 502, `a forwarded route: ${forwarded.status} ${forwarded.body}`);
+    // the sign-in group: mesh-web's, not forwarded
+    {
+      const form = (body: string): Buffer => Buffer.from(`POST /login HTTP/1.1\r\nHost: ${HOST}\r\n`
+        + `Content-Type: application/x-www-form-urlencoded\r\nContent-Length: ${Buffer.byteLength(body)}\r\n`
+        + 'Connection: close\r\n\r\n' + body, 'latin1');
+      const field = (answer: Normal, name: string): string | undefined => answer.headers.find(([n]) => n === name)?.[1];
+      const started = Date.now();
+      const wrong = await side.send(form('token=nope'));
+      assert.deepEqual([wrong.status, field(wrong, 'location'), field(wrong, 'set-cookie')], [302, '/login?bad=1', undefined]);
+      assert.ok(Date.now() - started >= 900, 'a refused token waits a second');
+      const signedIn = await side.send(form(`token=${side.token}`));
+      assert.equal(signedIn.status, 302, signedIn.body);
+      const cookie = crypto.createHmac('sha256', side.token).update('session-mesh').digest('hex');
+      assert.equal(field(signedIn, 'set-cookie'), `mesh_auth=${cookie}; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict`);
+      assert.equal((await send('GET', '/login', 'bearer')).status, 200, 'the sign-in page');
+      const out = await send('POST', '/api/logout', 'cookie-origin');
+      assert.deepEqual([out.status, out.body], [200, '{"ok": true}'], 'the logout of this device');
+    }
     const accounts = await send('GET', '/api/session-actions/@self/accounts', 'cx1');
     assert.equal(accounts.status, 200, accounts.body);
     const control = await send('GET', `${REQUEST}?view=control`, 'cx1');

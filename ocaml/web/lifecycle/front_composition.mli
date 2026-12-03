@@ -139,9 +139,14 @@ val mesh_web : options
     so) no longer opens the request store, nor runs
     the approved requests, the idle watcher ([pending.json]), the snapshot
     loop, the agent wakes, the push notifier or the History index:
-    [mesh-web] is their only owner. It binds only the routes [mesh-web]
-    forwards: the sign-in, the two logouts and the six dictation routes
-    ([FRONT_FORWARDED_ROUTES]). A [server.py]
+    [mesh-web] is their only owner. [mesh-web] also answers the sign-in
+    group ([GET]/[POST /login], [POST /api/logout], [POST /api/logout-all],
+    {!Signin_routes}): it is the only process that raises the cookie
+    generation while it runs, and its logout-all closes its terminal sockets
+    and forgets its configuration owner's elevations. [server.py] binds only
+    the six dictation routes [mesh-web] forwards ([FRONT_FORWARDED_ROUTES]),
+    and checks each of them again against the master token and the
+    generation file, which it no longer raises. A [server.py]
     started on its own, or behind a front without [MESH_FRONT_OWNS_STATE],
     still owns all of them; the two are never run on one configuration directory (the store's
     lock refuses the second opener). *)
@@ -151,6 +156,6 @@ val run : options -> unit
     [Front_main.run] with [~extra_native:Lifecycle_routes.extra_native]
     ([POST /api/organize], [GET /api/restore/rebind]), [~native_listing],
     [~native_config], [~native_wake], [~native_push] (its notifier on the
-    native listing) and [~native_store_owner:store_owner]. Without it,
+    native listing), [~native_signin] and [~native_store_owner:store_owner]. Without it,
     exactly [Front_main.run ~native_events:false ()]: all of those routes
     forwarded, to a [server.py] that owns their state. *)

@@ -2,11 +2,14 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The sign-in group answered by mesh-web itself (ocaml/web/signin_routes.ml) against server.py: GET and
-// POST /login, POST /api/logout and POST /api/logout-all, sent to server.py on its port and to the test
-// server front_signin_web, must get the same status, fields and body, byte for byte: the cookie and its
-// attributes, the redirects, the one-second wait after a refused token, aiohttp's form reading, the
-// revocation of every browser login. The test server runs WITHOUT server.py behind it: a request it
-// forwarded would be answered 502, so an equal answer proves the front answered it.
+// POST /login, POST /api/logout and POST /api/logout-all, sent to server.py on its port and to mesh-web, must get
+// the same status, fields and body, byte for byte: the cookie and its attributes, the redirects, the one-second wait
+// after a refused token, aiohttp's form reading, the revocation of every browser login. Twice: on the test server
+// front_signin_web (the group alone) and on mesh-web's production composition (front_production_web, which
+// Front_composition.mesh_web runs), so the refusals the other owners of that composition could change (a foreign or
+// missing Origin, a body over 1 MiB, a wrong content type, a wrong or empty token and its wait) are compared on the
+// server that is deployed. Each runs WITHOUT server.py behind it: a request it forwarded would be answered 502, so an
+// equal answer proves the front answered it.
 import assert from 'node:assert/strict';
 import {type ChildProcess, spawn} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -19,7 +22,11 @@ import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} f
 import {nativeProbe} from './native-probe.ts';
 import {accepts, exchange, fakePtyHost, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
 
-const SIGNIN_WEB = nativeProbe('MESH_FRONT_SIGNIN_WEB');
+/** The two fronts compared with server.py: the group alone, and mesh-web's production composition. */
+const FRONTS: [string, string][] = [
+  ['front_signin_web', 'MESH_FRONT_SIGNIN_WEB'],
+  ['the production composition', 'MESH_FRONT_PRODUCTION_WEB'],
+];
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
 
@@ -140,9 +147,9 @@ const LOGIN: Vector[] = [
 const SLOW = new Set(['GET /login?token=nope', 'GET /login?token=', 'GET /login?token', 'GET /login?token=nope&token=<token>',
   'POST /login, wrong token', 'POST /login, empty token', 'POST /login, empty body', 'POST /login, bare token']);
 
-async function startSigninWeb(env: NodeJS.ProcessEnv, port: number): Promise<{child: ChildProcess; stop: () => Promise<void>; output: () => string}> {
+async function startSigninWeb(probe: string, env: NodeJS.ProcessEnv, port: number): Promise<{child: ChildProcess; stop: () => Promise<void>; output: () => string}> {
   let output = '';
-  const child = spawn(SIGNIN_WEB, [path.join(REPO, 'static')], {env, stdio: ['ignore', 'pipe', 'pipe']});
+  const child = spawn(nativeProbe(probe), [path.join(REPO, 'static')], {env, stdio: ['ignore', 'pipe', 'pipe']});
   child.stdout!.on('data', chunk => { output += chunk; });
   child.stderr!.on('data', chunk => { output += chunk; });
   const stop = async (): Promise<void> => {
@@ -157,7 +164,7 @@ async function startSigninWeb(env: NodeJS.ProcessEnv, port: number): Promise<{ch
     await sleep(25);
   }
   await stop();
-  throw new Error(`front_signin_web did not listen:\n${output}`);
+  throw new Error(`${probe} did not listen:\n${output}`);
 }
 
 /** A terminal WebSocket through the front, once its 101 came; `closed` gives the close frame. */
@@ -188,7 +195,8 @@ async function openTerminal(port: number, credential: string): Promise<{closed: 
   return {closed};
 }
 
-test('mesh-web answers the sign-in group as server.py does', {timeout: 300_000}, async t => {
+for (const [label, probe] of FRONTS)
+test(`mesh-web answers the sign-in group as server.py does: ${label}`, {timeout: 300_000}, async t => {
   const direct = await scratchHome('front-signin-direct-');
   const front = await scratchHome('front-signin-native-');
   let python: ChildProcess | undefined;
@@ -205,7 +213,7 @@ test('mesh-web answers the sign-in group as server.py does', {timeout: 300_000},
     fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
     assert.equal(fs.readFileSync(path.join(direct.confDir, 'cookie-generation'), 'utf8'), '0\n');
-    mesh = await startSigninWeb(front.env, front.port);
+    mesh = await startSigninWeb(probe, front.env, front.port);
 
     const send = async (where: Scratch, request: string | Buffer, isHead = false): Promise<{response: Parsed; ms: number}> => {
       const started = Date.now();
@@ -353,6 +361,30 @@ test('mesh-web answers the sign-in group as server.py does', {timeout: 300_000},
       }
     });
 
+    await t.test('logout-all forgets the settings elevations and their failed attempts, as on server.py', async t => {
+      // the production composition only: its configuration owner holds the elevations (front_signin_web has none)
+      if (probe !== 'MESH_FRONT_PRODUCTION_WEB') { t.skip('no configuration owner on this front'); return; }
+      const owner = (generation: number): string => `Origin: http://${HOST}\r\nCookie: mesh_auth=${cookieOf(token, generation)}\r\n`
+        + 'Content-Type: application/json\r\n';
+      const elevate = (generation: number, candidate: string): Buffer =>
+        post('/api/config/elevate', JSON.stringify({token: candidate}), owner(generation));
+      const statuses = async (request: Buffer): Promise<number[]> =>
+        [(await send(direct, request)).response.status, (await send(front, request)).response.status];
+      const wrong = 'x'.repeat(40);
+      for (let attempt = 0; attempt < 5; attempt += 1)
+        assert.deepEqual(await statuses(elevate(3, wrong)), [403, 403], `wrong token ${attempt + 1}`);
+      assert.deepEqual(await statuses(elevate(3, wrong)), [429, 429], 'too many attempts on both sides');
+      assert.deepEqual(await statuses(elevate(3, token)), [429, 429], 'even with the right token');
+      const all = post('/api/logout-all', '', `Authorization: Bearer ${token}\r\n`);
+      const expected = normalise((await send(direct, all)).response);
+      assert.deepEqual(normalise((await send(front, all)).response), expected);
+      assert.equal(expected.body, '{"ok": true, "generation": 4}');
+      // the failed attempts are forgotten: a wrong token is a 403 again, the right one elevates
+      assert.deepEqual(await statuses(elevate(4, wrong)), [403, 403], 'the failed attempts were forgotten');
+      assert.deepEqual(await statuses(elevate(4, token)), [200, 200], 'the owner elevates again');
+      assert.deepEqual(await statuses(elevate(3, token)), [401, 401], 'with the revoked cookie, no elevation');
+    });
+
     await t.test('MESH_TRUST_PROXY=1: a forwarded host that is not Host counts, and the cookie is Secure', async () => {
       const trusted = {MESH_TRUST_PROXY: '1'};
       const proxied = await scratchHome('front-signin-proxy-direct-', trusted);
@@ -370,7 +402,7 @@ test('mesh-web answers the sign-in group as server.py does', {timeout: 300_000},
         const started = await runServer(proxied);
         proxiedPython = started.child;
         assert.equal(started.result.listened, true, started.result.output);
-        proxiedMesh = await startSigninWeb(proxiedFront.env, proxiedFront.port);
+        proxiedMesh = await startSigninWeb(probe, proxiedFront.env, proxiedFront.port);
         for (const request of [
           get(`/login?token=${token}`, 'X-Forwarded-Host: other.test\r\nX-Forwarded-Proto: https\r\n'),
           post('/login', `token=${token}`, 'X-Forwarded-Host: other.test\r\nX-Forwarded-Proto: https\r\n'

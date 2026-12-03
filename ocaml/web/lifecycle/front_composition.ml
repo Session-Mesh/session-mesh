@@ -162,6 +162,7 @@ let mesh_web = { own_session_actions = true }
 let run options =
   if not options.own_session_actions then Front_main.run ~native_events:false ()
   else
-    (* every owner of the state the listing serves: server.py, behind, keeps none of it (MESH_FRONT=1) *)
+    (* every owner of the state the listing serves, and the sign-in group: server.py, behind, keeps none of it
+       (MESH_FRONT=1) and checks the credentials mesh-web issues and revokes *)
     Front_main.run ~extra_native:Lifecycle_routes.extra_native ~native_store_owner:store_owner ~native_listing:true
-      ~native_config:true ~native_wake:true ~native_push:true ~native_events:false ()
+      ~native_config:true ~native_wake:true ~native_push:true ~native_signin:true ~native_events:false ()
