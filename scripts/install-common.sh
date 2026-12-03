@@ -104,6 +104,17 @@ find_front() {
   FRONT=$program
 }
 
+# --upgrade --to an older release, in pair mode: refused in the first stage, before the older
+# release's installer runs. An installer older than the pair mode does not know the pair's units:
+# it would start session-mesh.service and leave them enabled beside it.
+pair_check_downgrade() {
+  local from
+  ((PAIR_NOW)) && [[ -n $UPGRADE_TO ]] || return 0
+  from=$(link_tag "$CURRENT")
+  [[ -n $from ]] && version_older "$UPGRADE_TO" "$from" || return 0
+  refuse "this account runs in pair mode, and $UPGRADE_TO is older than the installed $from: go back to standalone first ($CURRENT/install.sh --pair disable), then rerun; nothing was changed"
+}
+
 # --rollback in pair mode: the release it goes back to must provide mesh-web.
 pair_check_release() {
   ((PAIR_TARGET)) || return 0

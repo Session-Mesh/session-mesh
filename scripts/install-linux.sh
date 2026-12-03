@@ -112,6 +112,7 @@ fi
 if ((ROLLBACK)); then linux_rollback; fi
 if ((UPGRADE)) && [[ -z $UPGRADE_FROM ]]; then
   require_own_units
+  pair_check_downgrade
   release_upgrade
 fi
 release_check_second_stage

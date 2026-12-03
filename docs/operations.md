@@ -578,7 +578,8 @@ but disabled. The pair's units declare `Conflicts=session-mesh.service`, ordered
 starting one mode by hand with `systemctl --user start` stops the other first. Each later run of the
 installer keeps the mode it finds: a rerun, `--upgrade` and `--rollback` rewrite and restart the
 pair's units in pair mode, and `session-mesh` in standalone mode. In pair mode, an upgrade or
-rollback to a release without `mesh-web` is refused before `current` moves; disable the pair first.
+rollback to a release without `mesh-web`, and `--upgrade --to` an older release (whose installer may
+not know the pair's units), are refused before `current` moves; disable the pair first.
 `--uninstall` removes the units of both modes.
 
 **Stopping `mesh-web`.** On SIGTERM, `mesh-web` cancels the session actions it is running and waits
