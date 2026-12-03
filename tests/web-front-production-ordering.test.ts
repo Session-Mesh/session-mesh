@@ -117,7 +117,7 @@ test('the store first, the start last, and a bounded stop, in the production com
       await sleep(300);
       assert.equal(treeDigest(where.confDir), quiet, 'the configuration directory is quiet');
       const second = await runAlone(PROBE, where.env);
-      assert.deepEqual([second.code, second.signal], [1, null], `the second owner exits 1 by itself:\n${second.output}`);
+      assert.deepEqual([second.code, second.signal], [75, null], `the second owner exits 75 by itself:\n${second.output}`);
       assert.match(second.output.trim(), REFUSED, 'one line, and nothing else (no banner, no listening error)');
       assert.equal(treeDigest(where.confDir), quiet, 'nothing written under the configuration directory');
     } finally { owner.kill('SIGCONT'); }

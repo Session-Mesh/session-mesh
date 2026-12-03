@@ -86,6 +86,8 @@ let routes ~trust_proxy t =
       Native (Route_registry.get_api_session_actions_operator_switch_request_id, operator_switch_status ~trust_proxy t);
     ]
 
+let store_owned_status = 75
+
 let open_store conf =
   match
     Session_request_db.open_store
@@ -93,7 +95,13 @@ let open_store conf =
       (Session_request_db.file conf)
   with
   | Ok store -> store
-  | Error (Session_request_db.Refused reason | Session_request_db.Held reason) ->
+  | Error (Session_request_db.Held reason) ->
+      (* another owner holds the store's lock: status 75 (EX_TEMPFAIL), apart from every other
+         start failure, so a service manager does not restart into the same refusal
+         (RestartPreventExitStatus=75 in the units) *)
+      prerr_endline ("session-mesh: refusing to start: " ^ reason);
+      exit store_owned_status
+  | Error (Session_request_db.Refused reason) ->
       prerr_endline ("session-mesh: refusing to start: " ^ reason);
       exit 1
   | Error (Session_request_db.Unusable reason) ->

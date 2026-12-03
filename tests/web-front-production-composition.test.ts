@@ -11,7 +11,7 @@
 // - The sign-in group answers natively too: a wrong token waits and is sent back to /login?bad=1, the right one sets the
 //   cookie, which the composition then accepts, and POST /api/logout clears it (tests/web-front-signin-differential.test.ts
 //   compares the whole group with server.py on this composition).
-// - A second process on the same configuration directory is refused with one line and exit status 1: the owner's
+// - A second process on the same configuration directory is refused with one line and exit status 75: the owner's
 //   execution in flight stays `executing`, no file of the configuration directory changes, and the owner keeps
 //   answering.
 // - A request approved but not begun when the server died (the row written as the store's decision writes it) runs
@@ -253,7 +253,7 @@ test('the production composition owns the store, its routes and the approved req
     const [code, signal] = await new Promise<[number | null, string | null]>(resolve =>
       second.on('close', (c, s) => resolve([c, s])));
     clearTimeout(timer);
-    assert.deepEqual([code, signal], [1, null], `the second owner exits 1 by itself:\n${output}`);
+    assert.deepEqual([code, signal], [75, null], `the second owner exits 75 by itself:\n${output}`);
     assert.match(output.trim(), new RegExp(REFUSED.source), 'one line, and nothing else (no banner)');
     // compared before this test reads the store itself (a reader updates SQLite's -shm index)
     assert.deepEqual(confFiles(), files, 'the refused process changed no file of the configuration directory');

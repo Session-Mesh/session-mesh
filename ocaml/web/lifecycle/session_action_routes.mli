@@ -51,10 +51,16 @@ val operator_switch : trust_proxy:bool -> Front_session_actions.t -> Front_sessi
 val routes : trust_proxy:bool -> Front_session_actions.t -> Route_handler.native list
 (** The bound routes: claim and the operator's switch status. *)
 
+val store_owned_status : int
+(** 75 (EX_TEMPFAIL): the exit status of a start refused because another process owns the store
+    (its lock is held), apart from every other start failure (status 1). [server.py] exits with the
+    same status ([STORE_OWNED_STATUS]). *)
+
 val open_store : Lifecycle_stores.conf_dir -> Session_request_db.t
 (** [Requests(SESSION_REQUESTS_FILE, retain_terminal=_native_fence_exists)];
     a custody refusal ends the process with
-    ["session-mesh: refusing to start: <reason>"] (exit status 1), as
+    ["session-mesh: refusing to start: <reason>"] (exit status 1, or
+    {!store_owned_status} when another process holds its lock), as
     server.py's [SystemExit]. *)
 
 val extra_native : Front_main.extra_native

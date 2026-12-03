@@ -95,7 +95,8 @@ test('server.py refuses a store mesh-web owns, and opens it once mesh-web is gon
     const second = await runServer(where);
     if (second.result.listened) second.child.kill('SIGKILL');
     assert.equal(second.result.listened, false, 'server.py started beside the front');
-    assert.notEqual(second.result.code, 0);
+    // status 75 (EX_TEMPFAIL), apart from every other start failure: RestartPreventExitStatus=75 in the units
+    assert.equal(second.result.code, 75);
     assert.match(second.result.output, REFUSED);
     assert.equal(state(database), 'executing', "the refused server.py left the front's execution alone");
     await kill(front);
@@ -126,7 +127,7 @@ test('mesh-web refuses a store server.py owns, and opens it once server.py is go
     const timer = setTimeout(() => refused.child.kill('SIGKILL'), 60_000);
     await refused.closed;
     clearTimeout(timer);
-    assert.notEqual(refused.child.exitCode, 0, `the front started beside server.py:\n${refused.output()}`);
+    assert.equal(refused.child.exitCode, 75, `the front started beside server.py, or refused with another status:\n${refused.output()}`);
     assert.equal(refused.child.signalCode, null, `the front did not stop by itself:\n${refused.output()}`);
     assert.match(refused.output(), REFUSED);
     assert.equal(state(database), 'executing', "the refused front left server.py's execution alone");

@@ -841,12 +841,12 @@ file in a private directory, `-wal` and `-shm` included), a damaged database set
 restart barrier on open (an execution in flight becomes `execution_unknown`). A database written by one server opens
 in the other, but never while the other has it open: both take the same non-blocking `flock` on
 `session-requests.sqlite3.lock` before touching the database and hold it until they close the store or exit (a crash
-leaves no stale lock), and a second opener (mesh-web or `server.py`) exits with `refusing to start: another process
+leaves no stale lock), and a second opener (mesh-web or `server.py`) exits with status 75 (EX_TEMPFAIL) and `refusing to start: another process
 owns the session-request store` before the barrier could cancel the owner's execution
 (`tests/session-request-store-owner.test.ts`). On NFS, Linux emulates `flock` with `fcntl` byte-range locks, so the
 two sides still exclude each other there. `server.py` opens the store at every start (`make_app`), so production
 mesh-web cannot bind any session-action route while `server.py` runs behind it on the same configuration directory:
-whichever starts second exits 1 and its service restarts in a loop. The eight routes of the table below therefore
+whichever starts second is refused (status 75, which the pair's units do not restart: `RestartPreventExitStatus=75`). The eight routes of the table below therefore
 move together, in the change that removes `server.py`'s opening of the store; there is no switch to share it. Its
 operations are checked call by call against the state machine `Session_requests` of
 `server_state/` (`dune runtest front_lifecycle`), itself checked against the Python. It uses the `sqlite3` binding
@@ -884,7 +884,7 @@ opens no request store and runs none of the approved requests, the idle watcher,
 the push notifier or the History index, raises no cookie generation, and binds only the six dictation routes `mesh-web`
 forwards (`FRONT_FORWARDED_ROUTES`,
 see "mesh-web (front server)"); a `server.py` on its own, or without `MESH_FRONT_OWNS_STATE`, still owns all of them). In this order, each step a `let` of its own (`dune runtest web/lifecycle` pins it): the store opened (its
-owner lock, then the restart barrier; a refused lock ends the process with one line and status 1), first of the whole
+owner lock, then the restart barrier; a refused lock ends the process with one line and status 75, EX_TEMPFAIL, as `server.py` does, apart from the other start failures, status 1), first of the whole
 process, right after the environment is read and before any address is bound, the banner printed, the listing
 producer or the configuration owner started; then, on the listing's owners, the launch owner, the adopt owner
 (`pending.json` loaded), on that one launch owner the kill, discard, restore, rebind and `POST /api/new` routes,
