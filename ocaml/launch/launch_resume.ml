@@ -272,7 +272,7 @@ let merged_settings install fs value =
               let settings = set "hooks" (J.Object hooks) settings in
               let settings =
                 if List.mem_assoc "tui" settings then settings
-                else settings @ [ ("tui", J.String "default") ]
+                else settings @ [ ("tui", J.String (Launch_install.claude_tui install)) ]
               in
               Some (J.encode ~ensure_ascii:false J.Compact (J.Object settings)))
       )

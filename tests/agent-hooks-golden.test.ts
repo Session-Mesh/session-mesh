@@ -4,7 +4,8 @@
 // The hook configurations Mesh generates are byte for byte those of the release before the agent hook
 // model (tests/fixtures/agent-hooks-model/generated-before.json, captured from the generators of that
 // revision), except for the project context hook, which is added only where the table wires it, only
-// when work-read is installed and only while MESH_PROJECT_HOOKS is not 0.
+// when work-read is installed and only while MESH_PROJECT_HOOKS is not 0, and for the Claude `tui` setting, which
+// the fixture records as "fullscreen" now that it is the default (it was "default"; MESH_CLAUDE_TUI restores it).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

@@ -18,6 +18,7 @@ type server = {
 
 type t = {
   event_helper : string;
+  claude_tui : string;
   claude_state_events : string list;
   claude_timeout : J.t;
   codex_timeout : string;
@@ -232,6 +233,10 @@ let load ~env ~source_dir ~hooks =
         Ok
           {
             event_helper = join runtime_bin "mesh-event";
+            claude_tui =
+              (match env "MESH_CLAUDE_TUI" with
+              | Some "default" -> "default"
+              | _ -> "fullscreen");
             claude_state_events = List.map snd (entries "claude" "state");
             claude_timeout = timeout "claude";
             codex_timeout =
@@ -279,6 +284,7 @@ let load ~env ~source_dir ~hooks =
       | Unresolved what -> Error (Switch_unresolved what))
 
 let event_helper t = t.event_helper
+let claude_tui t = t.claude_tui
 let board t = t.board
 let work t = t.work
 

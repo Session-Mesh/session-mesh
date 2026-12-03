@@ -164,10 +164,47 @@ let test_claude_settings () =
          "opus";
          "--settings";
          Printf.sprintf
-           {|{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"%s claude","timeout":5}]}]},"tui":"default"}|}
+           {|{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"%s claude","timeout":5}]}]},"tui":"fullscreen"}|}
            helper;
        ])
     (claude [ "--model"; "opus" ]);
+  (* MESH_CLAUDE_TUI=default keeps Claude's classic renderer; any other value
+     is the fullscreen default; a tui key of the user's own is never touched. *)
+  let with_tui value =
+    let env = function
+      | "MESH_BIN_DIR" -> Some (temp_dir ())
+      | "MESH_CLAUDE_TUI" -> value
+      | _ -> None
+    in
+    match Launch_install.load ~env ~source_dir:"/nonexistent" ~hooks with
+    | Ok i -> i
+    | Error _ -> assert false
+  in
+  let settings_of install args =
+    match Launch_resume.claude_args install fs args with
+    | Ok args -> (
+        match List.rev (Launch_resume.Arg.render args) with
+        | json :: _ -> json
+        | [] -> "")
+    | Error _ -> ""
+  in
+  let has json needle =
+    let n = String.length needle and l = String.length json in
+    let rec go i = i + n <= l && (String.sub json i n = needle || go (i + 1)) in
+    go 0
+  in
+  let tui_of install =
+    let json = settings_of install [] in
+    if has json {|"tui":"default"|} then "default"
+    else if has json {|"tui":"fullscreen"|} then "fullscreen"
+    else "none"
+  in
+  Alcotest.(check string) "unset" "fullscreen" (tui_of (with_tui None));
+  Alcotest.(check string) "default" "default" (tui_of (with_tui (Some "default")));
+  Alcotest.(check string) "other value" "fullscreen" (tui_of (with_tui (Some "Default")));
+  let own = settings_of install [ "--settings"; {|{"tui":"x"}|} ] in
+  Alcotest.(check bool) "own tui kept" true (has own {|"tui":"x"|});
+  Alcotest.(check bool) "no second tui" false (has own {|"tui":"fullscreen"|});
   Alcotest.(check (result words string))
     "two --settings: untouched"
     (Ok [ "--settings"; "{}"; "--settings"; "{}" ])

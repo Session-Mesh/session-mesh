@@ -164,6 +164,13 @@ def _without_event_hooks(entries, helpers):
     return kept
 
 
+def _claude_tui():
+    """The ``tui`` a Mesh-built Claude command sets when its settings name none:
+    ``MESH_CLAUDE_TUI=default`` keeps Claude's classic renderer, anything else
+    (including unset) is the fullscreen one."""
+    return "default" if os.environ.get("MESH_CLAUDE_TUI") == "default" else "fullscreen"
+
+
 def _merged_settings(value):
     """An inline settings JSON with Mesh hooks, or None when preservation wins."""
     settings = _settings_object(value) if value is not None else {}
@@ -188,7 +195,7 @@ def _merged_settings(value):
         if not isinstance(existing, list):
             return None
         hooks[event] = existing + additions
-    settings.setdefault("tui", "default")
+    settings.setdefault("tui", _claude_tui())
     return json.dumps(settings, separators=(",", ":"), ensure_ascii=False)
 
 

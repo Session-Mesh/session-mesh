@@ -183,6 +183,8 @@ const ENVS: Record<string, NodeJS.ProcessEnv> = {
   bare: {MESH_BIN_DIR: EMPTY_BIN},
   installed: {MESH_BIN_DIR: FULL_BIN, MESH_MCP_TRACE_JOURNAL: '/trace/journal'},
   switched_off: {MESH_BIN_DIR: FULL_BIN + '/', MESH_PROJECT_HOOKS: ' Off '},
+  classic_tui: {MESH_BIN_DIR: FULL_BIN, MESH_CLAUDE_TUI: 'default'},
+  other_tui: {MESH_BIN_DIR: FULL_BIN, MESH_CLAUDE_TUI: 'Default'},
 };
 
 // Installations without MESH_BIN_DIR: the helpers are looked up next to agentmcp.py, then in the opam switch
