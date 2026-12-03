@@ -65,11 +65,26 @@ module Env = struct
     record [ `String "drop_lost"; `List (List.map (fun n -> `String n) names); `Bool required ];
     unit_of (stub "drop_lost")
 
-  let offer_mismatch _ _ =
-    match outcome (stub "offer_mismatch") with
-    | Ok (`List l) -> Ok (List.filter_map (function `String s -> Some s | _ -> None) l)
-    | Ok _ -> Ok []
-    | Error e -> Error e
+  (* the harness's stub: rec("offer_mismatch", (entry.get("agent") or {}).get("session_id")), which raises on an
+     entry that is not a dict or an agent that is truthy and not a dict *)
+  let offer_mismatch entry _ =
+    let conversation =
+      match entry with
+      | `Assoc _ -> (
+          match field entry "agent" with
+          | `Assoc _ as a -> Some (field a "session_id")
+          | a when not (G7b_py.truthy a) -> Some `Null
+          | _ -> None)
+      | _ -> None
+    in
+    match conversation with
+    | None -> Error (G7b_error.Crash "AttributeError: get")
+    | Some conversation -> (
+        record [ `String "offer_mismatch"; conversation ];
+        match outcome (stub "offer_mismatch") with
+        | Ok (`List l) -> Ok (List.filter_map (function `String s -> Some s | _ -> None) l)
+        | Ok _ -> Ok []
+        | Error e -> Error e)
 
   let parse_expected raw =
     match field raw "name" with `String _ when G7b_py.is_dict raw -> Ok raw | _ -> Error "expected: an object"
