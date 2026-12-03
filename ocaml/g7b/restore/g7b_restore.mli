@@ -30,7 +30,16 @@ end
 module State : sig
   type t
 
-  val create : unit -> t
+  type recent = {
+    recent : unit -> string list;  (** [recent_conversations(app)] *)
+    remember : string list -> unit;  (** [remember_conversations(app, ...)] *)
+  }
+  (** [app["recent_conversations"]] kept by another owner of the process
+      (the History resume shares it). *)
+
+  val create : ?recent:recent -> unit -> t
+  (** [recent]: the set of recently started conversations this state reads
+      and writes; without it, a table of its own, kept 120 s. *)
 end
 
 type mail = Moved of bool | Mail_error

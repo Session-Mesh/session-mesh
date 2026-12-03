@@ -25,7 +25,7 @@ type t = {
   state : G7b_restore.State.t;
 }
 
-let create ?(resuming_conversations = fun () -> []) ~lifecycle ~listing ~launch ~files ~sessions ~mail ~view () =
+let create ?holds ~lifecycle ~listing ~launch ~files ~sessions ~mail ~view () =
   {
     lifecycle;
     listing;
@@ -34,8 +34,15 @@ let create ?(resuming_conversations = fun () -> []) ~lifecycle ~listing ~launch 
     sessions;
     mail;
     view;
-    resuming_conversations;
-    state = G7b_restore.State.create ();
+    resuming_conversations =
+      (match holds with Some h -> fun () -> Conversation_holds.resuming h | None -> fun () -> []);
+    state =
+      (match holds with
+      | Some h ->
+          G7b_restore.State.create
+            ~recent:{ G7b_restore.State.recent = (fun () -> Conversation_holds.recent h); remember = Conversation_holds.remember h }
+            ()
+      | None -> G7b_restore.State.create ());
   }
 
 let in_thread f = Eio_unix.run_in_systhread ~label:"restore" f

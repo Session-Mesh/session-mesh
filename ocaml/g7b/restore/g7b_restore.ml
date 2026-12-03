@@ -14,9 +14,15 @@ module Intent = struct
 end
 
 module State = struct
-  type t = { recent : (string, float) Hashtbl.t; mutable held : ((string * json) * float) list }
+  type recent = { recent : unit -> string list; remember : string list -> unit }
 
-  let create () = { recent = Hashtbl.create 8; held = [] }
+  type t = {
+    recent : (string, float) Hashtbl.t;
+    shared : recent option;
+    mutable held : ((string * json) * float) list;
+  }
+
+  let create ?recent () = { recent = Hashtbl.create 8; shared = recent; held = [] }
 end
 
 type mail = Moved of bool | Mail_error
@@ -126,12 +132,18 @@ module Make (E : ENV) = struct
   (* ---- the conversations and offers held in this process ---- *)
 
   let recent_conversations (st : State.t) =
+    match st.shared with
+    | Some shared -> shared.recent ()
+    | None ->
     let now = E.monotonic () in
     let stale = Hashtbl.fold (fun sid at acc -> if now -. at > recent_seconds then sid :: acc else acc) st.recent [] in
     List.iter (Hashtbl.remove st.recent) stale;
     Hashtbl.fold (fun sid _ acc -> sid :: acc) st.recent []
 
   let remember_conversations (st : State.t) sids =
+    match st.shared with
+    | Some shared -> shared.remember sids
+    | None ->
     let now = E.monotonic () in
     List.iter (fun sid -> Hashtbl.replace st.recent sid now) sids
 

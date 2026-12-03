@@ -6,12 +6,13 @@
 (******************************************************************************)
 
 (* Test server only, never installed: mesh-web with every optional native
-   group of Front_main.run at once (listing, configuration, History, wake,
-   push, sign-in, lifecycle and session actions). The routes on the listing are the
+   group of Front_main.run at once (listing, configuration, wake, push,
+   sign-in, lifecycle, History and session actions). The routes on the listing are the
    production composition's (Front_composition.store_owner, the one mesh-web
    runs when its caller opts in): the request store opened first of all, one
-   launch owner for POST /api/new, the restore, the rebind, the adopt and the
-   session actions' execution, the listing's pending session requests on the
+   launch owner for POST /api/new, the restore, the rebind, the adopt, the
+   History resume and the session actions' execution, the History routes on
+   the listing's liveness, the listing's pending session requests on the
    same store, then, just before serving, the approved requests the store
    holds scheduled. The dispatch refuses to start when a route is bound twice or a native handler
    has no route, so starting it checks that the groups share the closed route
@@ -19,6 +20,4 @@
 
 let () =
   Front_main.run ~extra_native:Lifecycle_routes.extra_native ~native_store_owner:Front_composition.store_owner
-    ~native_listing:true ~native_config:true
-    ~native_history:(fun _ _ -> None)
-    ~native_wake:true ~native_push:true ~native_signin:true ~native_events:true ()
+    ~native_listing:true ~native_config:true ~native_wake:true ~native_push:true ~native_signin:true ~native_events:true ()

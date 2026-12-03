@@ -61,6 +61,9 @@ val failure : Route_handler.context -> Mesh_agent_mail.error -> Json_api.reply
 
 val identity_json : json -> Mesh_mail_ids.Identity.t option
 
+val valid_item : json -> bool
+(** [_valid_ptyhost_list_item]: one item of the PTY host's list shape. *)
+
 (** {1 For the tests} *)
 
 val mail_live : json -> (json list, unit) result

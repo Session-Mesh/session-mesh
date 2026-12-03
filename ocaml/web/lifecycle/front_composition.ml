@@ -18,6 +18,7 @@ type ('ctx, 'store, 'launch, 'adopt, 'actions, 'route) steps = {
   launch_owner : 'ctx -> 'launch;
   adopt_owner : 'ctx -> 'launch -> 'adopt;
   restore_routes : 'ctx -> 'launch -> 'route list;
+  history_routes : 'ctx -> 'launch -> 'route list;
   adopt_routes : 'ctx -> 'adopt -> 'route list;
   session_actions : 'ctx -> 'store -> 'launch -> 'actions * 'route list;
   provide_requests : 'ctx -> 'actions -> unit;
@@ -48,6 +49,7 @@ let sequence s =
     let launch = s.launch_owner ctx in
     let adopt = s.adopt_owner ctx launch in
     let restore = s.restore_routes ctx launch in
+    let history = s.history_routes ctx launch in
     let adopt_routes = s.adopt_routes ctx adopt in
     let actions, action_routes = s.session_actions ctx store launch in
     s.provide_requests ctx actions;
@@ -63,7 +65,7 @@ let sequence s =
             e
       end
     in
-    { routes = restore @ adopt_routes @ action_routes; start; stop = (fun () -> s.stop actions); close }
+    { routes = restore @ history @ adopt_routes @ action_routes; start; stop = (fun () -> s.stop actions); close }
 
 type ('ctx, 'store, 'launch, 'adopt, 'built, 'actions, 'listed, 'route) deps = {
   store : unit -> 'store;
@@ -71,6 +73,7 @@ type ('ctx, 'store, 'launch, 'adopt, 'built, 'actions, 'listed, 'route) deps = {
   launch : 'ctx -> 'launch;
   adopt : 'ctx -> 'launch -> 'adopt;
   restore : 'ctx -> 'launch -> 'route list;
+  history : 'ctx -> 'launch -> 'route list;
   adopt_bound : 'ctx -> 'adopt -> 'route list;
   session_actions_on : 'ctx -> 'store -> 'launch -> 'built;
   routes_of : 'built -> 'route list;
@@ -88,6 +91,7 @@ let steps_of d =
     launch_owner = d.launch;
     adopt_owner = d.adopt;
     restore_routes = d.restore;
+    history_routes = d.history;
     adopt_routes = d.adopt_bound;
     session_actions =
       (fun ctx store launch ->
@@ -103,6 +107,7 @@ type ctx = {
   sw : Eio.Switch.t;
   env : Eio_unix.Stdenv.base;
   lifecycle : Front_lifecycle.t;
+  holds : Conversation_holds.t;
 }
 
 let production ~(config : Front_env.t) =
@@ -113,7 +118,10 @@ let production ~(config : Front_env.t) =
     adopt =
       (fun c launch ->
         Adopt_owner.create ~lifecycle:c.lifecycle ~launch ~sessions:c.owners.sessions ~idle:c.owners.idle ());
-    restore = (fun c launch -> Lifecycle_routes.restore_routes c.owners ~lifecycle:c.lifecycle ~launch);
+    restore = (fun c launch -> Lifecycle_routes.restore_routes ~holds:c.holds c.owners ~lifecycle:c.lifecycle ~launch);
+    history =
+      (fun c launch ->
+        History_owner.routes c.owners ~sw:c.sw ~env:c.env ~config ~lifecycle:c.lifecycle ~launch ~holds:c.holds);
     adopt_bound = (fun c adopt -> Adopt_routes.owner_routes ~sw:c.sw adopt);
     session_actions_on =
       (fun c store launch -> Session_action_routes.with_launch c.owners ~sw:c.sw ~env:c.env ~config ~launch ~store);
@@ -129,7 +137,9 @@ let store_owner (config : Front_env.t) : Front_main.store_owner =
   (* the store opened now, before anything else of the process: its owner lock, then the restart barrier *)
   let compose = sequence (steps_of (production ~config)) in
   fun owners ~sw ~env ~config ->
-    let c = compose { owners; sw; env; lifecycle = Lifecycle_routes.lifecycle_of ~env ~config } in
+    (* one set of recently started and resuming conversations: the restore's and the History resume's *)
+    let holds = Conversation_holds.create ~now:(fun () -> Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) /. 1e9) in
+    let c = compose { owners; sw; env; lifecycle = Lifecycle_routes.lifecycle_of ~env ~config; holds } in
     Eio.Switch.on_release sw c.close;
     {
       Front_main.routes = c.routes;

@@ -203,7 +203,9 @@ type owners = {
   describe : prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list;
   files : Listing_files.t;
   sessions : unit -> Front_state.listing;
+  sessions_held : unit -> Front_state.listing;
   provide_session_requests : (unit -> Yojson.Safe.t option) -> unit;
+  provide_history_newest : Listing_routes.newest_for -> unit;
   mail : Mesh_agent_mail.t;
   config_hub : Front_config.t;
   view_accounts : View_accounts.t;
@@ -301,15 +303,15 @@ let run ?(extra_native : extra_native option)
         if native_listing || native_events || native_wake then begin
           let h, base =
             if native_listing then begin
-              let h, routes, d, f, s, provide =
+              let w =
                 Front_listing_wiring.start ~idle ~wake_trigger ~sw ~env ~config
                   ~static_dir:(Static_policy.root_path static) ~install_dir
                   ~getenv:Sys.getenv_opt
               in
-              describe := Some d;
-              files := Some f;
-              sessions := Some (s, provide);
-              (h, routes)
+              describe := Some w.describe;
+              files := Some w.files;
+              sessions := Some w;
+              (w.hub, w.routes)
             end
             else begin
               let effects =
@@ -467,14 +469,16 @@ let run ?(extra_native : extra_native option)
       in
       let on_listing build =
         match (!hub, !describe, !files, !sessions) with
-        | Some hub, Some describe, Some files, Some (sessions, provide_session_requests) ->
+        | Some hub, Some describe, Some files, Some (w : Front_listing_wiring.wired) ->
             build
               {
                 hub;
                 describe;
                 files;
-                sessions;
-                provide_session_requests;
+                sessions = w.sessions;
+                sessions_held = w.sessions_held;
+                provide_session_requests = w.provide_session_requests;
+                provide_history_newest = w.provide_history_newest;
                 mail;
                 config_hub;
                 view_accounts = G3_routes.accounts g3;

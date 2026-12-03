@@ -27,6 +27,7 @@ let recorder ?fail ?(start = Ok ()) () =
       launch_owner = (fun ctx -> step ("launch_owner " ^ ctx); "launch");
       adopt_owner = (fun _ launch -> step ("adopt_owner " ^ launch); "adopt");
       restore_routes = (fun _ launch -> step ("restore_routes " ^ launch); [ "kill"; "discard"; "restore"; "rebind"; "new" ]);
+      history_routes = (fun _ launch -> step ("history_routes " ^ launch); [ "history"; "resume" ]);
       adopt_routes = (fun _ adopt -> step ("adopt_routes " ^ adopt); [ "adopt" ]);
       session_actions =
         (fun _ store launch -> step ("session_actions " ^ store ^ " " ^ launch); ("actions", [ "claim"; "decision" ]));
@@ -42,6 +43,7 @@ let composed_steps =
     "launch_owner owners";
     "adopt_owner launch";
     "restore_routes launch";
+    "history_routes launch";
     "adopt_routes adopt";
     "session_actions store launch";
     "provide_requests actions";
@@ -55,8 +57,8 @@ let order () =
   Alcotest.(check (list string)) "pending.json before any route, nothing scheduled yet" ("open_store" :: composed_steps)
     (log ());
   Alcotest.(check (list string))
-    "the routes: restore, adopt, session actions"
-    [ "kill"; "discard"; "restore"; "rebind"; "new"; "adopt"; "claim"; "decision" ]
+    "the routes: restore, History, adopt, session actions"
+    [ "kill"; "discard"; "restore"; "rebind"; "new"; "history"; "resume"; "adopt"; "claim"; "decision" ]
     composed.routes;
   Alcotest.(check bool) "the start succeeds" true (composed.start () = Ok ());
   Alcotest.(check bool) "a second start does nothing" true (composed.start () = Ok ());
@@ -111,6 +113,7 @@ let slots () =
       launch = (fun ctx -> note ("launch " ^ ctx); "l");
       adopt = (fun _ l -> note ("adopt " ^ l); "a");
       restore = (fun _ l -> note ("restore " ^ l); [ "restore" ]);
+      history = (fun _ l -> note ("history " ^ l); [ "history" ]);
       adopt_bound = (fun _ a -> note ("adopt_bound " ^ a); [ "adopt" ]);
       session_actions_on = (fun _ s l -> note ("session_actions_on " ^ s ^ " " ^ l); ("built", "listed", "actions"));
       routes_of = (fun (b, _, _) -> note ("routes_of " ^ b); [ "claim" ]);
@@ -131,13 +134,14 @@ let slots () =
       "launch owners";
       "adopt l";
       "restore l";
+      "history l";
       "adopt_bound a";
       "session_actions_on s l";
       "routes_of built";
       "provide listed";
     ]
     (List.rev !log);
-  Alcotest.(check (list string)) "the routes" [ "restore"; "adopt"; "claim" ] composed.routes;
+  Alcotest.(check (list string)) "the routes" [ "restore"; "history"; "adopt"; "claim" ] composed.routes;
   Alcotest.(check bool) "started" true (composed.start () = Ok ());
   Alcotest.(check string) "the start on the built actions" "start_actions actions" (List.hd !log);
   composed.stop ();
@@ -165,6 +169,7 @@ let () =
             "launch_owner owners";
             "adopt_owner launch";
             "restore_routes launch";
+            "history_routes launch";
             "adopt_routes adopt";
             "session_actions store launch";
             "provide_requests actions";

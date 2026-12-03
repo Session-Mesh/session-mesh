@@ -304,7 +304,10 @@ let record_listing config ~recorded mesh ~order ~read_at
 let signals_json references =
   `List (List.map Signal_bus.reference_to_yojson references)
 
-let round config ~recorded (read : Front_state.host_read) =
+(* [organisation_held]: the caller holds app["organisation_lock"] ([sessions()] with no lock, as [live_where]
+   calls it under the lock): the records are made on [read] itself, never on a second read, and the lock is not
+   taken again (it is not reentrant) *)
+let round ?(organisation_held = false) config ~recorded (read : Front_state.host_read) =
   let hub = config.hub in
   let raw = read.raw and listed = read.listed and order = read.order in
   let observed_at =
@@ -332,7 +335,10 @@ let round config ~recorded (read : Front_state.host_read) =
           ~now:(Some observed_at))
   in
   let mesh, folders, restorable, durable =
-    if listed then begin
+    if listed && organisation_held then
+      config.blocking.run (fun () ->
+          record_listing config ~recorded mesh ~order ~read_at:(Unix.gettimeofday ()) read)
+    else if listed then begin
       (* the host is read again, in this fiber; the files in a system thread;
          under app["organisation_lock"], which the lifecycle routes take *)
       App_locks.with_lock App_locks.organisation @@ fun () ->
@@ -443,10 +449,10 @@ let update_notice config =
       Some `Null
   | Front_state.Unreachable -> None
 
-let make config : (module Front_state.PRODUCER) =
+let make_with_held config =
   (* _RECORDED: the order of the host list whose description the snapshot last recorded *)
   let recorded = ref 0.0 in
-  (module struct
+  ( (module struct
     let membership raw = membership config raw
     let round read = round config ~recorded read
     let unconfirmed () = config.providers.unconfirmed ()
@@ -457,7 +463,10 @@ let make config : (module Front_state.PRODUCER) =
         session_requests = config.providers.session_requests ();
         agent_mail_consent = config.providers.agent_mail_consent ();
       }
-  end)
+  end : Front_state.PRODUCER),
+    fun read -> round ~organisation_held:true config ~recorded read )
+
+let make config = fst (make_with_held config)
 
 (* ------------------------------------------------ _describe_with_hooks *)
 
