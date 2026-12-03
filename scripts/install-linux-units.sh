@@ -205,9 +205,14 @@ pty_host_pid() {
   printf '%s' "${shown%%[!0-9]*}"
 }
 
-# Starts the web unit again and waits up to 6 s for it to answer.
+# Starts the web server again and waits up to 6 s for it to answer: session-mesh.service, or in
+# pair mode, or when leaving it, the pair (scripts/install-linux-pair.sh, pair_restart).
 restart_web() {
-  systemctl --user restart "$UNIT" || true
+  if ((PAIR_TARGET)) || pair_present; then
+    pair_restart || return 1
+  else
+    systemctl --user restart "$UNIT" || true
+  fi
   for _ in $(seq 20); do
     health && return 0
     sleep 0.3
@@ -230,6 +235,7 @@ roll_back_web() {
   undo_pty_start
   if [[ -n $WEB_UNIT_BEFORE ]]; then printf '%s\n' "$WEB_UNIT_BEFORE" > "$UNIT_DIR/$UNIT"; fi
   if [[ -n $PTY_UNIT_BEFORE ]]; then printf '%s\n' "$PTY_UNIT_BEFORE" > "$UNIT_DIR/$PTY_UNIT"; fi
+  pair_restore_units
   systemctl --user daemon-reload
   systemctl --user status "$UNIT" --no-pager || true
   if restart_web; then
@@ -272,6 +278,7 @@ linux_rollback() {
   local target
   require_own_units
   target=$(rollback_target) || exit 1
+  pair_check_release "$target"
   step "Rollback $(link_tag "$CURRENT") -> $target"
   WEB_UNIT_BEFORE=$(cat "$UNIT_DIR/$UNIT")
   release_activate "$target"
