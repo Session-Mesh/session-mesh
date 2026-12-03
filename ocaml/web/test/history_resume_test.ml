@@ -30,6 +30,11 @@ let claude_line cwd =
     cwd
   ^ "\n"
 
+let write_claude_transcript ~home ~work =
+  write
+    (Filename.concat home (".claude/projects/-x/" ^ sid ^ ".jsonl"))
+    (claude_line work)
+
 let codex_line sid cwd =
   Printf.sprintf
     {|{"type":"session_meta","timestamp":"2026-10-01T10:00:00Z","payload":{"id":%S,"cwd":%S,"source":"cli"}}|}
@@ -96,15 +101,13 @@ let valid_context ~backend root =
       ("context_revision", `String context_revision);
     ]
 
-let with_fixture ?(native = false) k =
+let with_fixture ?(native = false) ?(transcript = true) k =
   Eio_main.run @@ fun env ->
   Eio.Switch.run @@ fun sw ->
   let home = Filename.temp_dir "history-resume" "" in
   let work = Filename.concat home "work" in
   Sys.mkdir work 0o755;
-  write
-    (Filename.concat home (".claude/projects/-x/" ^ sid ^ ".jsonl"))
-    (claude_line work);
+  if transcript then write_claude_transcript ~home ~work;
   let e =
     {
       (Mesh_history_index.env_of_process ()) with
@@ -310,6 +313,22 @@ let failed_launch () =
     (409, "This conversation was just restored: nothing was started")
     (status (resume (body ())))
 
+let retry_after_index () =
+  with_fixture ~transcript:false @@ fun f resume _ ->
+  let request = body () in
+  Alcotest.check answer "the transcript is absent" (404, "Session not found")
+    (status (resume request));
+  Alcotest.(check int) "nothing started" 0 (List.length !(f.started));
+  write_claude_transcript ~home:f.home ~work:f.work;
+  let history = f.ctx.history in
+  (match Front_history.await_scan history (Front_history.scan history) ~timeout:30. with
+  | `Done -> ()
+  | `Timed_out -> Alcotest.fail "the new transcript was not indexed");
+  let result = resume request in
+  Alcotest.check answer "the same request succeeds" (200, "") (status result);
+  Alcotest.(check string) "the resumed session" "work-claude-1" (name_of result);
+  Alcotest.(check int) "one launch after indexing" 1 (List.length !(f.started))
+
 let concurrent_click () =
   with_fixture @@ fun f resume _ ->
   let gate, release = Eio.Promise.create () in
@@ -418,6 +437,7 @@ let () =
           Alcotest.test_case "start and guards" `Quick start_and_guards;
           Alcotest.test_case "a live conversation" `Quick live_conversation;
           Alcotest.test_case "a failed launch" `Quick failed_launch;
+          Alcotest.test_case "retry after indexing the transcript" `Quick retry_after_index;
           Alcotest.test_case "a concurrent click" `Quick concurrent_click;
           Alcotest.test_case "a cancelled launch" `Quick cancelled_launch;
           Alcotest.test_case "folder gone" `Quick folder_gone;
