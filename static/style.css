@@ -1528,3 +1528,7 @@ body.projecting #btn-new { background: #c5b1f4; border-color: #c5b1f4; color: #1
   .dictation-label[data-state="processing"]::before, #dictation-status[data-state="processing"]::before { animation: none; }
 }
 .hist-account { display: inline-flex; gap: .4em; align-items: center; margin: 0 .5em; }
+
+/* The migration advice must remain readable and scrollable on a phone. */
+#dlg-claude-config { width: min(680px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow: auto; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; }
+#dlg-claude-config li { margin-bottom: 10px; }

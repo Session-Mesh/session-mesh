@@ -5887,6 +5887,7 @@ function enableBackendAccountSettings() {
   returnFocus?.focus();
 }
 function observeBackendAccountConfig(config) {
+  observeClaudeConfigLayout(config);
   if (!localMeshEffectsAllowed() || backendAccountPanel) return;
   if (config?.capabilities?.account_settings === true) {
     enableBackendAccountSettings();
@@ -5896,6 +5897,20 @@ function observeBackendAccountConfig(config) {
     backendAccountCapabilityRead?.abort(); backendAccountCapabilityRead = null;
   }
 }
+function observeClaudeConfigLayout(config) {
+  if (!localMeshEffectsAllowed()) return;
+  const layout = config?.claude_config_layout;
+  const known = ["split", "legacy-only"].includes(layout?.state)
+    && ["legacy", "redirected"].includes(layout?.default_layout);
+  $("#claude-config-notice").hidden = !known;
+  if (!known) { $("#dlg-claude-config").close(); return; }
+  $("#claude-config-state").textContent = t(layout.state === "split" ? "claudeConfig.split" : "claudeConfig.legacyOnly");
+  $("#claude-config-default").textContent = t(layout.default_layout === "legacy" ? "claudeConfig.defaultLegacy" : "claudeConfig.defaultRedirected");
+}
+$("#claude-config-review").addEventListener("click", () => {
+  if (!localMeshEffectsAllowed() || $("#claude-config-notice").hidden) return;
+  $("#dlg-claude-config").showModal();
+});
 function clearBackendAccountCapability() {
   ++backendAccountGeneration;
   backendAccountCapabilityRead?.abort(); backendAccountCapabilityRead = null;
@@ -5923,6 +5938,7 @@ async function startBackendAccountSettings(refreshProvision = false) {
     const config = await response.json();
     if (abort.signal.aborted || generation !== backendAccountGeneration || !localMeshEffectsAllowed()) return;
     failed = false;
+    observeClaudeConfigLayout(config);
     if (backendAccountPanel) updateProvision(config?.capabilities?.account_settings === true
       ? config.capabilities.profile_provision : undefined);
     else if (config?.capabilities?.account_settings === true) enableBackendAccountSettings();
@@ -5936,6 +5952,8 @@ async function startBackendAccountSettings(refreshProvision = false) {
   }
 }
 function disposeBackendAccountSettings() {
+  $("#claude-config-notice").hidden = true;
+  $("#dlg-claude-config").close();
   ++backendAccountGeneration;
   backendAccountCapabilityRead?.abort(); backendAccountCapabilityRead = null;
   showBackendAccountEntries(false);

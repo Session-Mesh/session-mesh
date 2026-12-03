@@ -1969,6 +1969,36 @@ configuration folder (`~/.config/session-mesh`), one JSON array of arguments per
   refused while the file holds bytes this server did not write (the page says the revision is
   stale), so restart the web server after editing the file.
 
+## Claude global configuration migration
+
+Claude treats an unset `CLAUDE_CONFIG_DIR` differently from an explicit value of
+`~/.claude`: the former reads `~/.claude.json`, the latter
+`~/.claude/.claude.json`. These global files hold account metadata, user MCP
+configuration and project state; they are separate from `settings.json`.
+A bound restore, restart or switch to the default account can explicitly select
+`CLAUDE_CONFIG_DIR` even when an ordinary fresh default launch leaves it unset.
+
+At browser startup, Mesh warns when both conventional files exist as distinct
+regular files, or when only the legacy file exists in the conventional layout.
+This warns before the first bound restore creates a second configuration.
+**Review migration** opens a manual proposal:
+stop affected Claude processes, privately back up both files, compare them locally,
+and retain the intended account, MCP servers and project trust decisions. To
+standardize on the redirected layout, prepare `~/.claude/.claude.json` from the
+reviewed configuration and set `CLAUDE_CONFIG_DIR` to the absolute directory path
+in the Mesh service and all other Claude launchers. Copy the legacy file only when
+the destination is absent; never overwrite an existing destination blindly.
+Restart and verify the account and tools before archiving the unused original
+outside these two locations. Keep the backups for rollback.
+
+The report uses filesystem metadata only: it never reads or compares configuration
+contents, and the proposal performs no copy, merge or account change. Closing it
+is not consent and does not suppress later warnings. A successful configuration
+refresh or page reload updates the warning. Other named profile roots are excluded;
+two paths resolving to the same file are not reported as distinct configurations.
+Shell exports and custom launch wrappers can override the service environment and
+are not inspected. This notice does not change existing launch or binding semantics.
+
 ## Account aliases: separate Claude and Codex accounts
 
 An account alias lets a session run Claude or Codex under another login than your usual one, for

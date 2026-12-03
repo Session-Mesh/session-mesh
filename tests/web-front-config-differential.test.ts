@@ -186,6 +186,21 @@ function vectors(): Vector[] {
   };
   return [
     get('config, not elevated', C),
+    get('config, legacy Claude file only', C, {setup: s => {
+      fs.mkdirSync(home(s, '.claude'), {recursive: true});
+      fs.writeFileSync(home(s, '.claude.json'), 'PRIVATE-CLAUDE-LEGACY', {mode: 0o600});
+    }}),
+    get('config, split Claude global files', C, {setup: s => {
+      fs.writeFileSync(home(s, '.claude/.claude.json'), 'PRIVATE-CLAUDE-REDIRECTED', {mode: 0o600});
+    }}),
+    get('config, same Claude global file', C, {setup: s => {
+      fs.unlinkSync(home(s, '.claude/.claude.json'));
+      fs.symlinkSync('../.claude.json', home(s, '.claude/.claude.json'));
+    }}),
+    get('config, Claude layout cleaned up', C, {setup: s => {
+      fs.unlinkSync(home(s, '.claude/.claude.json'));
+      fs.unlinkSync(home(s, '.claude.json'));
+    }}),
     get('config, a query', `${C}?a=1`),
     get('config, an empty query', `${C}?`),
     get('config, bearer', C, {auth: 'bearer'}),
@@ -365,6 +380,11 @@ async function observe(side: Side, v: Vector): Promise<Observed> {
   let response: unknown;
   try {
     const parsed = parseResponse(data);
+    assert.ok(!parsed.body.includes('PRIVATE-CLAUDE-'), 'config contents never enter the response');
+    if (v.name === 'config, split Claude global files') {
+      assert.deepEqual(JSON.parse(parsed.body.toString()).claude_config_layout,
+        {state: 'split', default_layout: 'legacy'});
+    }
     const nonce = parsed.headers.find(([n, value]) => n === 'set-cookie' && value.startsWith('mesh_elev='));
     const value = nonce?.[1].slice('mesh_elev='.length).split(';')[0];
     // a deleted cookie (Max-Age=0) is no longer sent, as a browser drops it
@@ -382,7 +402,7 @@ async function observe(side: Side, v: Vector): Promise<Observed> {
 }
 
 async function prepare(prefix: string, configured: boolean, python: boolean): Promise<Side> {
-  const scratch = await scratchHome(prefix);
+  const scratch = await scratchHome(prefix, {CLAUDE_CONFIG_DIR: undefined});
   fs.mkdirSync(scratch.confDir, {recursive: true, mode: 0o700});
   for (const dir of ['dev/p1', 'work', 'other', 'acct/auth.json', 'acct/sub', 'late/.claude.json']) {
     fs.mkdirSync(path.join(scratch.home, dir), {recursive: true});

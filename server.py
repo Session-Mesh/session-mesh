@@ -8027,6 +8027,32 @@ def launch_projection():
             "agent_options_error": options_error, "agent_options_editable": options_error is None}
 
 
+def claude_config_layout():
+    """Metadata-only advice for the two conventional global config locations."""
+    home = os.environ.get("HOME", "")
+    if not os.path.isabs(home) or "\x00" in home:
+        return None
+    folder = Path(home) / ".claude"
+    configured = os.environ.get("CLAUDE_CONFIG_DIR", "")
+    try:
+        if configured and (not os.path.isabs(configured) or not os.path.samefile(configured, folder)):
+            return None
+        legacy = (Path(home) / ".claude.json").stat()
+        if not stat.S_ISREG(legacy.st_mode):
+            return None
+        try:
+            target = (folder / ".claude.json").stat()
+        except FileNotFoundError:
+            target = None
+        if target is not None and (not stat.S_ISREG(target.st_mode)
+                                  or (legacy.st_dev, legacy.st_ino) == (target.st_dev, target.st_ino)):
+            return None
+        return {"state": "split" if target else "legacy-only",
+                "default_layout": "redirected" if configured else "legacy"}
+    except (OSError, ValueError):
+        return None
+
+
 def config_report(origin, host_report):
     """The closed, secret-free configuration projection."""
     bin_dir = agentmcp.runtime_bin()
@@ -8054,6 +8080,7 @@ def config_report(origin, host_report):
         "agents": agents,
         "launch": launch_projection(),
         "runner_settings": runner_settings_projection(),
+        "claude_config_layout": claude_config_layout(),
         "network": {"port": PORT, "listen_host": HOST, "loopback_only": HOST in ("127.0.0.1", "::1", "localhost"),
                     "trust_proxy": TRUST_PROXY, "request_scheme": scheme, "request_host": public_host,
                     "tailscale": "inferred" if public_host.split(":")[0].endswith(".ts.net") else "not-seen"},
