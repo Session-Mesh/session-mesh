@@ -172,9 +172,9 @@ const normalise = (side: Side, response: Parsed): Normal => ({
   body: side.canon(response.body.toString('utf8')),
 });
 
-async function startWakeFront(env: NodeJS.ProcessEnv, port: number): Promise<{stop: () => Promise<void>; output: () => string}> {
+async function startWakeFront(env: NodeJS.ProcessEnv, port: number, executable = FRONT_WAKE_WEB) {
   let output = '';
-  const child: ChildProcess = spawn(FRONT_WAKE_WEB, [path.join(REPO, 'static')], {env, stdio: ['ignore', 'pipe', 'pipe']});
+  const child = spawn(executable, [path.join(REPO, 'static')], {env, stdio: ['pipe', 'pipe', 'pipe']});
   child.stdout!.on('data', chunk => { output += chunk; });
   child.stderr!.on('data', chunk => { output += chunk; });
   const stop = async (): Promise<void> => {
@@ -185,7 +185,7 @@ async function startWakeFront(env: NodeJS.ProcessEnv, port: number): Promise<{st
   };
   for (let attempt = 0; attempt < 200; attempt += 1) {
     if (child.exitCode !== null) break;
-    if (output.includes('mesh-web on') && await accepts(port)) return {stop, output: () => output};
+    if (output.includes('mesh-web on') && await accepts(port)) return {child, stop, output: () => output};
     await sleep(25);
   }
   await stop();
@@ -234,6 +234,40 @@ function chunks(side: Side, data: Buffer): {head: string; chunks: string[]; rest
   }
   return {head, chunks: out, rest: text.slice(i)};
 }
+
+test('a closing native Pi wake stream ends and rejects reconnection with HTTP 503', {timeout: 20_000}, async () => {
+  const where = await scratchHome('front-pi-closing-');
+  const token = 'w'.repeat(40);
+  let host: Host | undefined;
+  let front: Awaited<ReturnType<typeof startWakeFront>> | undefined;
+  let stream: ReturnType<typeof openStream> | undefined;
+  try {
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(where.confDir, 'token'), `${token}\n`, {mode: 0o600});
+    fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    host = await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'));
+    front = await startWakeFront(where.env, where.port, nativeProbe('MESH_FRONT_PI_CLOSING_WEB'));
+    const request = (route: string) => requestOf({name: route, auth: 'pi1', method: 'GET', path: route}, token, undefined);
+    const route = '/api/agent-mail/@self/pi-wakes';
+    const call = async (target: string) => parseResponse((await exchange(where.port, request(target))).data);
+    stream = openStream(where.port, request(route));
+    await waitFor('the native stream announces readiness', 3000, () => stream!.data().includes('{"ready":true}'));
+    assert.equal((await call(route)).status, 409);
+
+    front.child.stdin.end('close\n');
+    await waitFor('the native stream body closes', 3000, () => stream!.closed());
+    const first = parseResponse(stream.data());
+    assert.equal(first.status, 200);
+    assert.deepEqual(JSON.parse(first.body.toString('utf8')), {ready: true});
+    assert.equal((await call(route)).status, 503);
+    assert.equal((await call('/api/agent-mail/@self/peers')).status, 200, 'the authenticated listener stays live');
+  } finally {
+    stream?.socket.destroy();
+    await front?.stop();
+    host?.server.close();
+    removeScratch(where.scratch);
+  }
+});
 
 test('the wake owner answers the agent mail routes as server.py does', {timeout: 600_000}, async () => {
   const py = await scratchHome('front-wake-py-');

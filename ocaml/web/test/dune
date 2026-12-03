@@ -82,6 +82,12 @@
  (optional)
  (libraries mesh_web_front))
 
+(executable
+ (name front_pi_closing_web)
+ (modules front_pi_closing_web)
+ (optional)
+ (libraries mesh_web_front))
+
 ; Test server: mesh-web with the hub's event route native (native probe
 ; MESH_FRONT_STATE_WEB).
 
