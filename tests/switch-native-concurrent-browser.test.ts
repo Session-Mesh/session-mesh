@@ -16,7 +16,10 @@ import {REPO, settle, skip, TerminalMesh} from './terminal-browser-lib.ts';
 
 type Row = {id: string; pid: number; created: number; agent: {pid: number; session_id: string} | null};
 type Bound = {name: string; created: number; creation_receipt: string};
-declare const active: {conn?: {ws?: WebSocket}; inputAck?: {state: string}};
+declare const active: {
+  conn?: {created: number; ws?: WebSocket; v2AwaitingCapability?: boolean};
+  inputAck?: {state: string; version: number};
+};
 
 async function openPrimary(page: Page, phone: boolean): Promise<void> {
   if (phone) await page.locator('#btn-menu').click();
@@ -156,10 +159,19 @@ describe('fenced native switch with desktop and phone', {skip}, () => {
       const attempted = await phone.evaluate(() => (window as any).__inputFrames);
       assert.ok(attempted.length <= 1 && attempted.every((frame: string) => frame === 'phone-during-switch'),
         'the text is never replayed automatically');
-      // The pane may already be reattaching by itself (no socket yet): close only an open one.
-      await phone.evaluate(() => active?.conn?.ws?.close());
-      await phone.waitForFunction(created => (active as any)?.conn?.created === created &&
-        active?.conn?.ws?.readyState === WebSocket.OPEN, after.created, {timeout: 15000});
+      // Wait for this incarnation's ACK-v2 handshake before testing its reconnection.
+      await phone.waitForFunction(created => {
+        const connection = active?.conn;
+        const socket = connection?.ws;
+        if (connection?.created !== created || socket?.readyState !== WebSocket.OPEN ||
+            connection.v2AwaitingCapability !== false ||
+            active?.inputAck?.version !== 2 || active.inputAck.state !== 'ready') return false;
+        const state = window as Window & {__switchSocketBeforeReconnect?: WebSocket};
+        if (state.__switchSocketBeforeReconnect) return socket !== state.__switchSocketBeforeReconnect;
+        state.__switchSocketBeforeReconnect = socket;
+        socket.close();
+        return false;
+      }, after.created, {timeout: 15_000});
       assert.equal(await phone.locator('#line-text').inputValue(), '', 'the dropped text is not put into the new incarnation');
       assert.equal(await phone.locator('.pane.active .p-input-review').count(), 0, 'no retained-input panel');
       assert.deepEqual(await phone.evaluate(() => (window as any).__inputFrames), attempted, 'reconnection does not resend input');
