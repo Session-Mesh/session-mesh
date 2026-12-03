@@ -371,6 +371,8 @@ test(`mesh-web answers the sign-in group as server.py does: ${label}`, {timeout:
       const statuses = async (request: Buffer): Promise<number[]> =>
         [(await send(direct, request)).response.status, (await send(front, request)).response.status];
       const wrong = 'x'.repeat(40);
+      for (const where of [direct, front])
+        assert.equal(fs.readFileSync(path.join(where.confDir, 'cookie-generation'), 'utf8'), '3\n', 'left at 3 by the subtest above');
       for (let attempt = 0; attempt < 5; attempt += 1)
         assert.deepEqual(await statuses(elevate(3, wrong)), [403, 403], `wrong token ${attempt + 1}`);
       assert.deepEqual(await statuses(elevate(3, wrong)), [429, 429], 'too many attempts on both sides');

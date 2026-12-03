@@ -89,8 +89,10 @@ class Generation:
         return (st.st_ino, st.st_mtime_ns, st.st_size)
 
     def current(self):
+        # The key is taken before the read: a file replaced while it is read is read again on the next call,
+        # never filed under the new file's key with the old value.
         key = self._key()
         if key is None or key != self._seen:
             self._value = read(self.path)
-            self._seen = self._key()
+            self._seen = key
         return self._value
