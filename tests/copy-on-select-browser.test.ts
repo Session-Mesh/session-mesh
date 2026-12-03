@@ -14,7 +14,13 @@ import {type PaneView, TerminalMesh, skip} from './terminal-browser-lib.ts';
 declare global {
   // eslint-disable-next-line no-var
   var __clipboard: string[];
+  // eslint-disable-next-line no-var
+  var __seenAtRelease: string[] | null;
+  // eslint-disable-next-line no-var
+  var __legacy: string[];
 }
+declare const $: (selector: string) => HTMLElement;
+declare let copyNoticeAt: number | null;
 declare const active: PaneView & {
   term: {reset(): void; write(data: string, done: () => void): void; getSelection(): string; hasSelection(): boolean; cols: number; rows: number};
 };
@@ -127,15 +133,70 @@ describe('copy on select', {skip}, () => {
     assert.deepEqual(await written(page), ['alpha']);
   });
 
-  test('a triple click writes the clipboard once, with the line', async () => {
+  test('a double click copies its word at the release and a third click overwrites it with the line', async () => {
     const {page, box} = await open('triple');
     for (const clickCount of [1, 2, 3]) {
       await page.mouse.move(box.x + 1, box.y);
       await page.mouse.down({clickCount});
       await page.mouse.up({clickCount});
     }
-    await page.waitForFunction(() => window.__clipboard.length > 0);
+    await page.waitForFunction(() => window.__clipboard.length > 1);
     await settled(page);
-    assert.deepEqual(await written(page), ['alpha beta gamma']);
+    assert.deepEqual(await written(page), ['alpha', 'alpha beta gamma']);
+  });
+
+  test('the write happens inside the mouseup dispatch, not in a timer after it', async () => {
+    const {page, box} = await open('synchronous');
+    await page.evaluate(() => {
+      window.__seenAtRelease = null;
+      // a bubbling listener runs after the pane's capturing one, still inside the same dispatch
+      document.addEventListener('mouseup', () => { window.__seenAtRelease = window.__clipboard.slice(); }, {once: true});
+    });
+    await drag(page, box);
+    assert.deepEqual(await page.evaluate(() => window.__seenAtRelease), ['alpha']);
+  });
+
+  test('a refused asynchronous write falls back to a synchronous copy, then gives the keyboard back', async () => {
+    const {page, box} = await open('fallback');
+    await page.evaluate(() => {
+      window.__legacy = [];
+      Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
+        writeText: async () => { throw new DOMException('Clipboard write is not allowed.', 'NotAllowedError'); },
+        readText: async () => '',
+      }});
+      document.execCommand = (command: string) => {
+        const box = document.activeElement as HTMLTextAreaElement;
+        window.__legacy.push(`${command}:${box.value}`);
+        return true;
+      };
+    });
+    await drag(page, box);
+    await page.waitForFunction(() => window.__legacy.length > 0);
+    assert.deepEqual(await page.evaluate(() => window.__legacy), ['copy:alpha']);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('textarea[readonly]').length), 0, 'the helper is removed');
+    assert.equal(await page.evaluate(() => document.activeElement === active.term.textarea), true);
+    assert.equal(await page.evaluate(() => $('#flash').hidden), true, 'no notice: the copy worked');
+  });
+
+  test('when both ways fail the notice shows, and shows again on the next refusal after its interval', async () => {
+    const {page, box} = await open('notice');
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
+        writeText: async () => { throw new DOMException('Clipboard write is not allowed.', 'NotAllowedError'); },
+        readText: async () => '',
+      }});
+      document.execCommand = () => false;
+    });
+    const shown = () => page.evaluate(() => !$('#flash').hidden && $('#flash').textContent);
+    await drag(page, box);
+    await page.waitForFunction(() => !$('#flash').hidden);
+    assert.equal(await shown(), 'Copy blocked by the browser');
+    await page.evaluate(() => { $('#flash').hidden = true; });
+    await drag(page, box);   // within the interval: said once
+    await settled(page);
+    assert.equal(await shown(), false);
+    await page.evaluate(() => { copyNoticeAt -= 5000; });
+    await drag(page, box);
+    await page.waitForFunction(() => !$('#flash').hidden);
   });
 });

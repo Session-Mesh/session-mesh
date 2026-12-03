@@ -84,7 +84,7 @@ const shownMesh = () => hostSilence.shown(data.mesh);
 // while groups/tabs are assembled so a stale target is not erased midway.
 let restoringWorkspace = false;
 let ctrlArmed = false;
-let copyOnSelectDenied = false;   // the browser refused an automatic copy: said once (see copyOnSelect)
+let copyNoticeAt = null;   // when the "copy blocked" notice was last shown (see noteCopyBlocked)
 // An input that ends the program's line (Enter, ^C, ^D): the input lease is clean again after it.
 const completesInput = (str) => str === "\r" || str === "\x03" || str === "\x04";
 let lineDirect = null;   // phone direct writing: { pane, conn, session } (see "phone input line")
@@ -337,6 +337,13 @@ function flash(msg, ms = 1600) {
   el.hidden = false;
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => (el.hidden = true), ms);
+}
+// The browser refused an automatic copy. Said each time, but not more than once per few seconds.
+function noteCopyBlocked(hint) {
+  const now = Date.now();
+  if (!MeshTerminalLinks.copyNoticeDue(copyNoticeAt, now)) return;
+  copyNoticeAt = now;
+  flash(hint ? t(hint) : t("clipboard.copyDenied"), hint ? 4000 : 1600);
 }
 // a click on the message dismisses it (the long ones outlast the default)
 $("#flash").addEventListener("click", () => { clearTimeout(flashTimer); $("#flash").hidden = true; });
@@ -1950,25 +1957,25 @@ class Pane {
     return copiedText(this.term, text, copyAsShellEnabled(store.get(COPY_AS_SHELL_KEY, false)));
   }
   // Copy on select (per-device preference "copyOnSelect", on by default). Unlike copySelection() this
-  // keeps the selection, and a refusal by the browser shows one notice per page, not one per selection.
+  // keeps the selection, and every refusal by the browser shows the notice (at most one per few seconds).
   // One named handler per pane: a press arms it, the release (or a blur / hidden page / disposal,
   // as in wireFocusReports) disarms it, so a missed mouseup never stacks a second listener.
-  // A double click waits one multi-click window so a triple click writes the clipboard once.
+  // The write happens inside the mouseup handler itself: a browser accepts a clipboard write only from
+  // the gesture (Firefox refuses one from a timer). xterm selects a drag while the mouse moves and a
+  // word or line on the press, so the selection is already complete at the release. A double click
+  // therefore copies its word at once and a third click overwrites it with the line.
   wireCopyOnSelect() {
-    let forced = false, timer = 0;
-    const release = (e) => {
+    let forced = false;
+    const release = () => {
+      disarm();
+      this.copyOnSelect(forced);
+    };
+    const disarm = () => {
       window.removeEventListener("mouseup", release, true);
       window.removeEventListener("blur", abandon);
       document.removeEventListener("visibilitychange", abandon);
-      // after xterm has finished the selection of this release
-      timer = setTimeout(() => { timer = 0; this.copyOnSelect(forced); }, MeshTerminalLinks.copyOnSelectDelay(e.detail));
     };
-    const abandon = () => {
-      window.removeEventListener("mouseup", release, true);
-      window.removeEventListener("blur", abandon);
-      document.removeEventListener("visibilitychange", abandon);
-      clearTimeout(timer); timer = 0;
-    };
+    const abandon = disarm;
     this.abandonCopyOnSelect = abandon;
     this.termEl.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
@@ -1982,7 +1989,7 @@ class Pane {
       document.addEventListener("visibilitychange", abandon);
     }, true);
   }
-  async copyOnSelect(forced, touchText) {
+  copyOnSelect(forced, touchText) {
     if (this.actionDisposed) return;   // the pane was closed since the press: its terminal is gone
     const text = touchText ?? this.term.getSelection();
     const { copyOnSelectEnabled, shouldCopyOnSelect, COPY_ON_SELECT_KEY } = MeshTerminalLinks;
@@ -1991,9 +1998,28 @@ class Pane {
       visible: document.visibilityState === "visible" && this.termEl.getClientRects().length > 0,
       mouseTracking: this.term.modes.mouseTrackingMode !== "none",
     })) return;
-    try { await navigator.clipboard.writeText(this.clipboardText(text)); } catch {
-      if (!copyOnSelectDenied) { copyOnSelectDenied = true; flash(t("clipboard.copyDenied")); }
-    }
+    this.writeClipboardInGesture(this.clipboardText(text));
+  }
+  // Write the clipboard from inside a user gesture, without awaiting anything first. When the
+  // asynchronous API refuses (or is missing), the legacy synchronous copy from a hidden textarea is
+  // tried at once, in the rejection's microtask of the same event dispatch; then the notice.
+  writeClipboardInGesture(text, hint) {
+    const failed = () => { if (!this.legacyCopy(text)) noteCopyBlocked(hint); };
+    try { Promise.resolve(navigator.clipboard.writeText(text)).catch(failed); } catch { failed(); }
+  }
+  legacyCopy(text) {
+    const before = document.activeElement;
+    const box = document.createElement("textarea");
+    box.value = text;
+    box.setAttribute("readonly", "");
+    box.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none";
+    document.body.append(box);
+    let ok = false;
+    try { box.focus({ preventScroll: true }); box.select(); ok = document.execCommand("copy"); } catch { ok = false; }
+    box.remove();
+    // back to where the focus was (xterm's textarea, normally): the keyboard keeps going to the program
+    if (before instanceof HTMLElement && before !== document.body) before.focus({ preventScroll: true });
+    return ok;
   }
   async pasteClipboard() {
     const c = this.conn, terminal = c?.terminal, socket = c?.ws, view = this.actionView;

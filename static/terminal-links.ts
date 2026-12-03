@@ -366,12 +366,16 @@ export function forcesSelection(event: {shiftKey: boolean; altKey: boolean}, pla
   return platform === "mac" ? event.altKey : event.shiftKey;
 }
 
-/** How long a double click waits for a possible third click before its word is copied (ms). */
-export const COPY_ON_SELECT_MULTI_CLICK_MS = 350;
+// A release copies at once, whatever the click count: a browser accepts a clipboard write only from
+// the gesture itself (Firefox refuses one made from a timer after the release), so a double click
+// copies its word at the release and a third click overwrites it with the line.
 
-/** The wait before a release copies: none for a drag or a triple click, one window for a double click. */
-export function copyOnSelectDelay(clickCount: number): number {
-  return clickCount === 2 ? COPY_ON_SELECT_MULTI_CLICK_MS : 0;
+/** The least time between two "copy blocked" notices (ms): a refusal is said each time, but not in a burst. */
+export const COPY_NOTICE_INTERVAL_MS = 4000;
+
+/** Whether a "copy blocked" notice is due: none was shown yet, or the last one is old enough. */
+export function copyNoticeDue(lastShownAt: number | null, now: number): boolean {
+  return lastShownAt === null || now < lastShownAt || now - lastShownAt >= COPY_NOTICE_INTERVAL_MS;
 }
 
 /** Whether the selection that has just settled is written to the clipboard. */
