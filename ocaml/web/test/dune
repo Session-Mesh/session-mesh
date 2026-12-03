@@ -185,6 +185,12 @@
  (optional)
  (libraries mesh_web_front))
 
+(test
+ (name config_recent_folder_test)
+ (modules config_recent_folder_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front alcotest eio eio_main yojson unix))
+
 ; GET /api/config's release identity, on the layouts server.py was run on.
 
 (test
