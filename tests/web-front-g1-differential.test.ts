@@ -3,8 +3,11 @@
 
 // Group G1 answered by mesh-web itself (ocaml/web/g1_routes.ml) against server.py: the vectors of
 // web-front-g1-vectors.json, sent to server.py on its port and to mesh-web, must get the same status,
-// fields and body, byte for byte. mesh-web runs here WITHOUT server.py behind it: a request it
-// forwarded would be answered 502, so an equal answer proves the front answered it, refusals included.
+// fields and body, byte for byte. mesh-web is
+// the deployed pair's (MESH_WEB_CMD, the production composition), with server.py behind it (MESH_FRONT=1,
+// MESH_FRONT_OWNS_STATE=1) binding only the routes mesh-web forwards: a request mesh-web forwarded by mistake would
+// get a 404 there, so an equal answer to an admitted request proves the front answered it (an admission refusal
+// would read the same from either process).
 // Each side has the same work programs (a shell script that reports its input and environment) and
 // its own scripted PTY host for the project operations.
 import assert from 'node:assert/strict';
@@ -15,7 +18,8 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {exchange, parseResponse, startFront, type Front, type Parsed, MESH_FORWARD_WEB} from './web-front-lib.ts';
+import {exchange, parseResponse, type Front, type Parsed} from './web-front-lib.ts';
+import {assertBackendBehind, startRealPair} from './web-front-real-pair-lib.ts';
 
 type Body = {text?: string; size?: number; repeat?: string; latin1?: boolean};
 type Vector = {name: string; method: string; path: string; auth: string; contentType?: string; origin?: string;
@@ -210,12 +214,9 @@ test('mesh-web answers the G1 routes as server.py does', {timeout: 300_000}, asy
     fs.mkdirSync(front.confDir, {recursive: true, mode: 0o700});
     fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startFront(front.env, front.port, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
+    mesh = await startRealPair(front);
 
-    // nothing listens behind this front: a forwarded request is a 502
-    const control = parseResponse((await exchange(front.port,
-      `GET /api/portfolio/diff/x HTTP/1.1\r\nHost: ${HOST}\r\nAuthorization: Bearer ${token}\r\nConnection: close\r\n\r\n`)).data);
-    assert.equal(control.status, 502, 'the front has no backend');
+    await assertBackendBehind(front.port, token);
 
     const failures: string[] = [];
     let compared = 0;

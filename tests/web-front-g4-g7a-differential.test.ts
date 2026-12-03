@@ -6,6 +6,8 @@
 // (agent-mail.json) is the same file, put back to the same bytes before each request, so the two
 // answers must be equal byte for byte. mesh-web runs with no server.py behind it (its backend socket
 // is its own port's): a forwarded request is a 502. Then server.py writes mail the front reads.
+// That front is MESH_FRONT_FORWARD_WEB (mesh-web without the session-request store's owner), which can share the
+// directory; the second test runs the same vectors on the deployed pair, each on its own directory.
 import assert from 'node:assert/strict';
 import {type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -15,6 +17,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {freePort, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {exchange, parseResponse, startFront, type Front, type Parsed, MESH_FORWARD_WEB} from './web-front-lib.ts';
+import {assertBackendBehind, startRealPair, type Pair} from './web-front-real-pair-lib.ts';
 
 type Body = {text?: string; size?: number; repeat?: string};
 type Vector = {name: string; method: string; path: string; auth: string; contentType?: string; origin?: string;
@@ -325,5 +328,98 @@ test('mesh-web answers the G4 and G7a routes as server.py does, on the same file
     if (python) await stopServer(python);
     host?.server.close();
     removeScratch(where.scratch);
+  }
+});
+
+// The same vectors on the deployed pair: mesh-web itself (the production composition) with server.py behind it
+// (MESH_FRONT=1, MESH_FRONT_OWNS_STATE=1) on one configuration directory, server.py on its own on another, each with
+// its own scripted PTY host. The mailbox server.py wrote on its directory is copied to the pair's, and both are put
+// back to those bytes before each request.
+test('the G4 and G7a routes on the deployed pair, against server.py on its own directory', {timeout: 600_000}, async () => {
+  const oracle = await scratchHome('front-g4-g7a-oracle-');
+  const deployed = await scratchHome('front-g4-g7a-pair-');
+  let python: ChildProcess | undefined;
+  let mesh: Pair | undefined;
+  const hosts: Host[] = [];
+  try {
+    for (const where of [oracle, deployed]) {
+      const tools = programs(where.scratch);
+      Object.assign(where.env, {MESH_MESH_HISTORY_CMD: tools.history, MESH_MESH_PLATFORM_CMD: tools.platform});
+      hosts.push(await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock')));
+    }
+    const started = await runServer(oracle);
+    python = started.child;
+    assert.equal(started.result.listened, true, started.result.output);
+    const token = fs.readFileSync(path.join(oracle.confDir, 'token'), 'utf8').trim();
+    fs.mkdirSync(deployed.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(deployed.confDir, 'token'), token + '\n', {mode: 0o600});
+    fs.writeFileSync(path.join(deployed.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    const agent = (name: 'agent1' | 'agent2'): string => credentials(name, token);
+    const cookie = `Cookie: mesh_auth=${crypto.createHmac('sha256', token).update('session-mesh').digest('hex')}\r\n`;
+
+    // the mailbox every vector starts from, written by server.py on its own directory (as in the test above)
+    let r = await call(oracle.port, 'POST', '/api/agent-mail/@self/send', agent('agent1'),
+      {target: 'agent2', target_created: CREATED.agent2, kind: 'message', text: 'Hello <agent2> é'});
+    assert.equal(r.status, 200, r.body.toString());
+    const first = JSON.parse(r.body.toString()).receipt.id as string;
+    r = await call(oracle.port, 'POST', '/api/agent-mail/@self/read', agent('agent2'), {message_id: first});
+    assert.equal(r.status, 202, r.body.toString());
+    r = await call(oracle.port, 'POST', '/api/agent-mail/@self/send', agent('agent2'),
+      {target: 'agent1', target_created: CREATED.agent1, kind: 'task', text: 'Hi'});
+    assert.equal(r.status, 200, r.body.toString());
+    const second = JSON.parse(r.body.toString()).receipt.id as string;
+    r = await call(oracle.port, 'POST', '/api/agent-mail/@self/read', agent('agent1'), {message_id: second});
+    assert.equal(r.status, 202, r.body.toString());
+    const pending = JSON.parse(r.body.toString()).pending.id as string;
+    r = await call(oracle.port, 'POST', `/api/agent-mail/consent/${pending}/decision`, cookie, {decision: 'always'});
+    assert.equal(r.status, 200, r.body.toString());
+    const mailbox = (where: Scratch): string => path.join(where.confDir, 'agent-mail.json');
+    for (let previous = ''; ;) {
+      await new Promise(resolve => setTimeout(resolve, 400));
+      const now = fs.readFileSync(mailbox(oracle), 'utf8');
+      if (now === previous) break;
+      previous = now;
+    }
+    const fixture = fs.readFileSync(mailbox(oracle));
+    const restore = (where: Scratch): void => {
+      fs.writeFileSync(`${mailbox(where)}.fixture`, fixture, {mode: 0o600});
+      fs.renameSync(`${mailbox(where)}.fixture`, mailbox(where));
+      for (const name of fs.readdirSync(where.confDir))
+        if (name.includes('.corrupt-')) fs.rmSync(path.join(where.confDir, name));
+    };
+    restore(deployed);
+    mesh = await startRealPair(deployed);
+    await assertBackendBehind(deployed.port, token);
+
+    const failures: string[] = [];
+    for (const v of VECTORS) {
+      const request = requestOf(v, token);
+      const observe = async (where: Scratch, host: Host): Promise<unknown> => {
+        restore(where);
+        host.mode.value = v.host ?? 'normal';
+        fs.writeFileSync(path.join(where.confDir, 'flow-mode'), v.flow ?? 'ok');
+        const {data} = await exchange(where.port, request, {quiet: 3000});
+        let parsed: unknown;
+        try { parsed = normalise(parseResponse(data, v.method === 'HEAD'), where); }
+        catch (error) { parsed = `unparsed (${(error as Error).message}): ${JSON.stringify(data.toString('latin1').slice(0, 200))}`; }
+        return {response: parsed, mailbox: fs.existsSync(mailbox(where)) ? fs.readFileSync(mailbox(where), 'utf8') : null};
+      };
+      const expected = await observe(oracle, hosts[0]!);
+      const actual = await observe(deployed, hosts[1]!);
+      try { assert.deepEqual(actual, expected); }
+      catch {
+        const [a, b] = [actual, expected] as {response: unknown; mailbox: unknown}[];
+        failures.push(`${v.name}: ${a!.mailbox === b!.mailbox ? '' : '(the mailboxes differ) '}\n` +
+          `  python ${JSON.stringify(b!.response).slice(0, 700)}\n  pair   ${JSON.stringify(a!.response).slice(0, 700)}`);
+      }
+    }
+    for (const h of hosts) h.mode.value = 'normal';
+    assert.deepEqual(failures, [], failures.join('\n'));
+  } finally {
+    await mesh?.stop();
+    if (python) await stopServer(python);
+    for (const h of hosts) h.server.close();
+    removeScratch(oracle.scratch);
+    removeScratch(deployed.scratch);
   }
 });

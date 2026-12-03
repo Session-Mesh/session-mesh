@@ -3,14 +3,18 @@
 
 // Groups G2 (whiteboard reads, demo scenes) and G6 (/api/docs) answered by mesh-web itself
 // (ocaml/web/g2_routes.ml, g6_routes.ml) against server.py: every vector below, sent to server.py
-// on its port and to mesh-web, must get the same status, fields and body, byte for byte. mesh-web runs
-// WITHOUT server.py behind it: a forwarded request is answered 502, so an equal answer proves the front
-// answered it, refusals included. Each side has its own scripted PTY host, its own stores (seeded the
-// same way) and its own home with the same documents. The vectors run in order: the demo writes of one
+// on its port and to mesh-web, must get the same status, fields and body, byte for byte. mesh-web is
+// the deployed pair's (MESH_WEB_CMD, the production composition), with server.py behind it (MESH_FRONT=1,
+// MESH_FRONT_OWNS_STATE=1) binding only the routes mesh-web forwards: a request mesh-web forwarded by mistake would
+// get a 404 there, so an equal answer to an admitted request proves the front answered it (an admission refusal
+// would read the same from either process). Each side has its own scripted
+// PTY host, its own stores (seeded the same way) and its own home with the same documents. The vectors run in order: the demo writes of one
 // vector are what the next one reads, on each side.
 //
 // Then one more front shares server.py's configuration directory and PTY host, and the two write the
 // same demo and board files in turn: each reads what the other wrote, under the same locks.
+// That front is MESH_FRONT_FORWARD_WEB (mesh-web without the session-request store's owner): the store's lock
+// refuses a mesh-web beside the server.py that owns that directory's store.
 import assert from 'node:assert/strict';
 import {spawnSync, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -20,6 +24,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {freePort, REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {exchange, parseResponse, startFront, type Front, type Parsed, MESH_FORWARD_WEB} from './web-front-lib.ts';
+import {assertBackendBehind, startRealPair} from './web-front-real-pair-lib.ts';
 
 const HISTORY = process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe');
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
@@ -532,12 +537,9 @@ test('mesh-web answers the G2 and G6 routes as server.py does', {timeout: 600_00
     const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
     fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startFront(front.env, front.port, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
+    mesh = await startRealPair(front);
 
-    // nothing listens behind this front: a forwarded request is a 502
-    const control = parseResponse((await exchange(front.port,
-      `PUT /api/board/agent1 HTTP/1.1\r\nHost: ${HOST}\r\nAuthorization: Bearer ${token}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`)).data);
-    assert.equal(control.status, 502, 'the front has no backend');
+    await assertBackendBehind(front.port, token);
 
     if (process.env.G2_TRACE) {
       hosts[0]!.ops.length = 0;

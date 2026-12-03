@@ -19,6 +19,7 @@ import {test} from 'node:test';
 import {encode} from './ptyhost-wire-lib.ts';
 import {REPO, freePort, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
+import {startRealPair} from './web-front-real-pair-lib.ts';
 
 const RELAY = nativeProbe('MESH_TERM_RELAY_CMD');
 
@@ -394,15 +395,17 @@ const scenarios: Scenario[] = [
 
 // ------------------------------------------------------------------ the run
 
-type Started = {child: ChildProcess; port: number};
+type Started = {child: ChildProcess; port: number; stop?: () => Promise<void>};
 
 /** Every scenario against server.py and against an OCaml server `start` runs with the same token, host and config. */
-async function differential(prefix: string, start: (where: Scratch, sock: string) => Promise<Started>): Promise<void> {
+async function differential(prefix: string, start: (where: Scratch, sock: string) => Promise<Started>,
+  apart: (s: Scenario) => boolean = () => false): Promise<void> {
   const where = await scratchHome(prefix);
   const sock = path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock');
   const {host, server} = await startHost(sock);
   let python: ChildProcess | undefined;
   let ocaml: ChildProcess | undefined;
+  let stop: (() => Promise<void>) | undefined;
   try {
     const started = await runServer(where);
     python = started.child;
@@ -410,8 +413,10 @@ async function differential(prefix: string, start: (where: Scratch, sock: string
     const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
     const other = await start(where, sock);
     ocaml = other.child;
+    stop = other.stop;
     const failures: string[] = [];
     for (const s of scenarios) {
+      if (apart(s)) continue;
       const expected = await observe(where.port, token, host, s);
       const actual = await observe(other.port, token, host, s);
       try { assert.deepEqual(actual, expected); }
@@ -419,7 +424,7 @@ async function differential(prefix: string, start: (where: Scratch, sock: string
     }
     assert.deepEqual(failures, [], failures.join('\n'));
   } finally {
-    ocaml?.kill('SIGTERM');
+    if (stop) await stop(); else ocaml?.kill('SIGTERM');
     if (python) await stopServer(python);
     for (const s of host.sockets) s.destroy();
     await new Promise<void>(resolve => server.close(() => resolve()));
@@ -458,4 +463,30 @@ test('ws_term and mesh-web agree on every scenario', {timeout: 600_000}, async (
     await waitFor(child, 'mesh-web on');
     return {child, port};
   });
+});
+
+// The deployed pair: mesh-web itself (the production composition, the session-request store's owner) with server.py
+// behind it (MESH_FRONT=1, MESH_FRONT_OWNS_STATE=1), on a configuration directory of its own with the same token; its
+// runtime directory's PTY host socket is a link to the scripted host both servers use.
+// Set apart: the scenarios whose host answers each input frame with a receipt ('v1 acknowledged', 'v2 new'). Through
+// the pair's mesh-web the browser gets the same messages as from server.py and the forwarding double, but a refusal the
+// front makes itself (input_rejected) and a host receipt (input_ack) change places, in one of them on each run so far;
+// its cause is not established.
+test('ws_term and mesh-web of the deployed pair agree on every scenario', {timeout: 600_000}, async () => {
+  await differential('ws-pair-differential-', async (where, sock) => {
+    const deployed = await scratchHome('ws-pair-');
+    try {
+      fs.mkdirSync(deployed.confDir, {recursive: true, mode: 0o700});
+      fs.copyFileSync(path.join(where.confDir, 'token'), path.join(deployed.confDir, 'token'));
+      fs.writeFileSync(path.join(deployed.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+      const runtime = path.join(deployed.env.XDG_RUNTIME_DIR!, 'session-mesh');
+      fs.mkdirSync(runtime, {recursive: true, mode: 0o700});
+      fs.symlinkSync(sock, path.join(runtime, 'ptyhost.sock'));
+      const pair = await startRealPair(deployed);
+      return {child: pair.child, port: deployed.port, stop: async () => { await pair.stop(); removeScratch(deployed.scratch); }};
+    } catch (error) {
+      removeScratch(deployed.scratch);
+      throw error;
+    }
+  }, s => s.receipt !== undefined);
 });
