@@ -502,6 +502,10 @@ let test_bases fx =
   let s x = `String x in
   let deep = fx.home ^ String.concat "" (List.init 70 (fun _ -> "/d")) in
   let huge = fx.home ^ "/" ^ String.make 5000 'x' in
+  let link = Filename.concat fx.home "project-link" in
+  Unix.symlink proj link;
+  Alcotest.(check (list string)) "symlinked base keeps its written path" [ link ]
+    (ok (V.clean_bases t ~base:(Some (s link)) ~bases:(Some (`List []))));
   Alcotest.(check (list string)) "cleaned" [ proj ]
     (ok (V.clean_bases t ~base:(Some (s proj))
        ~bases:(Some (`List [ s deep; s huge; s "rel"; `Int 3; s "/etc"; s (proj ^ "/../proj") ]))));
