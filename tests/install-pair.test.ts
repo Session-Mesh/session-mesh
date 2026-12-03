@@ -201,6 +201,20 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.deepEqual(changes(rollback.calls), []);
   });
 
+  test('in pair mode, --upgrade --to an older release is refused before its installer runs', () => {
+    const {fx} = installedPair();
+    publish(fx, 'v1.1.0', {meshWeb: true});
+    setLatest(fx, 'v1.1.0');
+    assert.equal(run(fx, installed(fx), ['--upgrade']).status, 0);
+    enable(fx);
+    const downgrade = run(fx, installed(fx), ['--upgrade', '--to', 'v1.0.0']);
+    assert.equal(downgrade.status, 1, downgrade.output);
+    assert.match(downgrade.stderr, /pair mode, and v1\.0\.0 is older than the installed v1\.1\.0/);
+    assert.equal(current(fx), 'releases/v1.1.0');
+    assert.deepEqual(changes(downgrade.calls), []);
+    assert.ok(isRunning(fx, FRONT) && isRunning(fx, BACKEND) && !isRunning(fx, WEB));
+  });
+
   test('--rollback in pair mode restarts the pair, not server.py alone', () => {
     const {fx} = installedPair();
     publish(fx, 'v1.1.0', {meshWeb: true});

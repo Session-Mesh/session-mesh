@@ -125,6 +125,7 @@ mac_release_actions() {
   ((ROLLBACK == 0)) || mac_rollback
   if ((UPGRADE)) && [[ -z $UPGRADE_FROM ]]; then
     mac_require_own_jobs
+    pair_check_downgrade
     release_upgrade
   fi
   release_check_second_stage

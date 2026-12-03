@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
-import {FAKES, UID, WEB, defaultRuntime, fixture, install, loaded, plist, plistFile, writeExecutable} from './install-macos-lib.ts';
+import {FAKES, SOURCE, UID, WEB, defaultRuntime, fixture, install, loaded, plist, plistFile, readJob, writeExecutable} from './install-macos-lib.ts';
+import {CURL as RELEASE_CURL, current, downloaded, fixture as releaseFixture, installed as releaseInstaller, publish, run, setLatest}
+  from './install-release-lib.ts';
 
 const BACKEND = 'io.session-mesh.backend';
 const FRONT = 'io.session-mesh.front';
@@ -146,5 +148,34 @@ describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
     assert.equal(done.status, 1, done.output);
     assert.match(done.stderr, /pair mode is available for launchd agents only/);
     assert.deepEqual(jobs(done.calls), []);
+  });
+
+  test('a release install in pair mode: --upgrade and --rollback reload the pair from current/', () => {
+    const fx = releaseFixture({...FAKES, curl: RELEASE_CURL});
+    writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
+    fs.mkdirSync(path.join(fx.home, 'Library/Application Support'), {recursive: true, mode: 0o700});
+    publish(fx, 'v1.0.0', {meshWeb: true});
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
+    const enabled = run(fx, releaseInstaller(fx), ['--pair', 'enable']);
+    assert.equal(enabled.status, 0, enabled.output);
+    const agents = path.join(fx.home, 'Library/LaunchAgents');
+    const share = `${fx.share}/current`;
+    assert.deepEqual(readJob(path.join(agents, `${FRONT}.plist`)).ProgramArguments, [`${share}/bin/mesh-web`, `${share}/app/static`]);
+    assert.deepEqual(readJob(path.join(agents, `${BACKEND}.plist`)).ProgramArguments, [`${share}/bin/mesh-python`, `${share}/app/server.py`]);
+    assert.ok(!fs.existsSync(path.join(agents, `${WEB}.plist`)));
+    publish(fx, 'v1.1.0', {meshWeb: true});
+    setLatest(fx, 'v1.1.0');
+    const upgrade = run(fx, releaseInstaller(fx), ['--upgrade']);
+    assert.equal(upgrade.status, 0, upgrade.output);
+    assert.equal(current(fx), 'releases/v1.1.0');
+    assert.deepEqual(jobs(upgrade.calls), [`launchctl bootout ${GUI}/${FRONT}`, `launchctl bootout ${GUI}/${BACKEND}`,
+      `launchctl bootstrap ${GUI} ${BACKEND}`, `launchctl bootstrap ${GUI} ${FRONT}`]);
+    assert.ok(!fs.existsSync(path.join(agents, `${WEB}.plist`)));
+    const back = run(fx, releaseInstaller(fx), ['--rollback']);
+    assert.equal(back.status, 0, back.output);
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.deepEqual(jobs(back.calls).slice(-2), [`launchctl bootstrap ${GUI} ${BACKEND}`, `launchctl bootstrap ${GUI} ${FRONT}`]);
+    const loadedJob = (label: string) => fs.existsSync(path.join(fx.state, `${GUI}/${label}`.replaceAll('/', '_')));
+    assert.ok(loadedJob(FRONT) && loadedJob(BACKEND) && !loadedJob(WEB));
   });
 });
