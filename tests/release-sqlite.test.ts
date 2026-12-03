@@ -287,11 +287,19 @@ describe('smoke-history.sh and the bundle check of mesh-history', () => {
     assert.equal(probe('{"ok":true}').status, 1);
   });
 
-  function bundle(reply: string, readelf: string, readelfExit = 0): {status: number | null; output: string} {
+  // webReadelf, when given, is what readelf prints for bin/mesh-web (readelf for mesh-history); webServes
+  // makes mesh-web exit 0 where it must refuse to start.
+  function bundle(reply: string, readelf: string, readelfExit = 0, {webReadelf = readelf, webServes = false} = {}): {status: number | null; output: string} {
     const dir = fresh('bundle');
     const tree = path.join(dir, 'tree', 'mesh-linux-x86_64');
     tool(tree, 'mesh', '#!/bin/sh\necho DOCTOR-REACHED >&2\nexit 1\n');
     tool(path.join(tree, 'bin'), 'mesh-history', history(reply));
+    // mesh-web answers scripts/smoke-web.sh as the real one does.
+    tool(path.join(tree, 'bin'), 'mesh-web', `#!/bin/sh
+if [ "$#" -ne 1 ]; then echo 'usage: mesh-web STATIC_DIR' >&2; exit 2; fi
+${webServes ? 'exit 0\n' : ''}echo 'mesh-web: MESH_PORT must be a port number between 1 and 65535 (got "0")' >&2
+exit 2
+`);
     tool(path.join(tree, 'bin'), 'mesh-profile', `#!/bin/sh
 read -r request
 [ "$request" = '{"version":1,"op":"profiles.list"}' ] || exit 1
@@ -300,7 +308,7 @@ printf '%s\\n' '{"version":1,"ok":true,"data":{"configured":false,"registry_revi
     const archive = path.join(dir, 'mesh.tar.gz');
     assert.equal(spawnSync('tar', ['-czf', archive, '-C', path.join(dir, 'tree'), 'mesh-linux-x86_64']).status, 0);
     const bin = path.join(dir, 'bin');
-    tool(bin, 'readelf', `#!/bin/sh\ncat <<'ELF'\n${readelf}\nELF\nexit ${readelfExit}\n`);
+    tool(bin, 'readelf', `#!/bin/sh\ncase "$2" in\n*/bin/mesh-web) cat <<'ELF'\n${webReadelf}\nELF\n;;\n*) cat <<'ELF'\n${readelf}\nELF\n;;\nesac\nexit ${readelfExit}\n`);
     const result = spawnSync('bash', [path.join(REPO, 'scripts', 'smoke-bundle.sh'), archive],
       {env: {...process.env, PATH: `${bin}:${process.env.PATH}`}, encoding: 'utf8'});
     return {status: result.status, output: result.stdout + result.stderr};
@@ -311,6 +319,23 @@ printf '%s\\n' '{"version":1,"ok":true,"data":{"configured":false,"registry_revi
     const run = bundle(GOOD, ' 0x0000000000000001 (NEEDED)             Shared library: [libsqlite3.so.0]');
     assert.equal(run.status, 1, run.output);
     assert.match(run.output, /bin\/mesh-history needs a libsqlite3 shared library/);
+    assert.doesNotMatch(run.output, /DOCTOR-REACHED/);
+  });
+
+  test('refuses a bundle whose mesh-web needs a libgmp or a libsqlite3 shared library', {skip: !LINUX}, () => {
+    const libc = ' 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]';
+    for (const library of ['libgmp.so.10', 'libsqlite3.so.0']) {
+      const run = bundle(GOOD, libc, 0, {webReadelf: `${libc}\n 0x0000000000000001 (NEEDED)             Shared library: [${library}]`});
+      assert.equal(run.status, 1, run.output);
+      assert.match(run.output, new RegExp(`bin/mesh-web needs a ${library.split('.')[0]} shared library`));
+      assert.doesNotMatch(run.output, /DOCTOR-REACHED/);
+    }
+  });
+
+  test('fails the bundle when mesh-web does not refuse to start', {skip: !LINUX}, () => {
+    const run = bundle(GOOD, ' 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]', 0, {webServes: true});
+    assert.equal(run.status, 1, run.output);
+    assert.match(run.output, /smoke: mesh-web with MESH_PORT=0 gave exit 0/);
     assert.doesNotMatch(run.output, /DOCTOR-REACHED/);
   });
 

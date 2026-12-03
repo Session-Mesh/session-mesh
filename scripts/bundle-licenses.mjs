@@ -19,8 +19,12 @@ import {copyInto, filesUnder, licenceFiles, rel, run} from './bundle/licence-fil
 import {applyLicencePolicy} from './bundle/licence-policy.mjs';
 import {wheelComponents} from './bundle/wheel-licences.mjs';
 
-// OCaml packages whose source tree vendors C code with its own licence, shipped beside theirs.
-const VENDORED = {uring: ['vendor/liburing/LICENSE', 'vendor/liburing/COPYING', 'vendor/liburing/COPYING.GPL']};
+// OCaml packages whose source tree vendors C code with its own licence, shipped beside theirs. The
+// C files of mirage-crypto named here hold the only copy of their notice (Vincent Hanquez's
+// BSD-2-Clause, Thomas Pornin's MIT from BearSSL), which a binary distribution must reproduce: they
+// are shipped unmodified.
+export const VENDORED = {uring: ['vendor/liburing/LICENSE', 'vendor/liburing/COPYING', 'vendor/liburing/COPYING.GPL'],
+  'mirage-crypto': ['src/native/bitfn.h', 'src/native/ghash_ctmul.c']};
 // The native programs, as dune targets under ocaml/, and their names in the bundle.
 export const NATIVE_TARGETS = {
   'bin/mesh_ptyhost_main.exe': 'mesh-ptyhost', 'bin/mesh_board_mcp_main.exe': 'mesh-board-mcp',
@@ -28,7 +32,7 @@ export const NATIVE_TARGETS = {
   'bin/mesh_history_main.exe': 'mesh-history', 'bin/mesh_logout_all_main.exe': 'mesh-logout-all',
   'bin/mesh_open_main.exe': 'mesh-open', 'bin/mesh_profile_main.exe': 'mesh-profile',
   'work_read/bin/work_read_main.exe': 'work-read', 'work_mcp/bin/work_mcp_main.exe': 'work-mcp',
-  'work_write/bin/work_write_main.exe': 'work-write',
+  'work_write/bin/work_write_main.exe': 'work-write', 'web/mesh_web_main.exe': 'mesh-web',
 };
 
 // ---- OCaml: the opam packages linked into each native program, from dune's link rules.
@@ -241,16 +245,31 @@ function checkVendored(bundle, sourceRoot) {
   return 'tools/check-third-party.mjs';
 }
 
-// The SQLite compiled into mesh-history (scripts/build-sqlite.sh): the amalgamation of
+// The SQLite compiled into mesh-history and mesh-web (scripts/build-sqlite.sh): the amalgamation of
 // scripts/bundle/sqlite.sha256, whose file name carries the version as XXYYZZ00 (3540100 is 3.54.1).
 export function sqliteComponent(bundle, sourceRoot) {
   const pin = fs.readFileSync(path.join(sourceRoot, 'scripts/bundle/sqlite.sha256'), 'utf8');
   const digits = /sqlite-amalgamation-(\d)(\d\d)(\d\d)00\.zip/.exec(pin);
   if (!digits) throw new Error('bundle: scripts/bundle/sqlite.sha256 names no SQLite amalgamation');
-  return {component: 'SQLite (in mesh-history)', version: `${digits[1]}.${Number(digits[2])}.${Number(digits[3])}`,
+  return {component: 'SQLite (in mesh-history and mesh-web)', version: `${digits[1]}.${Number(digits[2])}.${Number(digits[3])}`,
     licence: 'public domain',
     files: [copyInto(bundle, path.join(sourceRoot, 'scripts/bundle/notices/sqlite.LICENSE'), path.join(bundle, 'licenses/sqlite/LICENSE'))],
-    note: 'the pinned amalgamation (scripts/bundle/sqlite.sha256), statically linked into bin/mesh-history'};
+    note: 'the pinned amalgamation (scripts/bundle/sqlite.sha256), statically linked into bin/mesh-history and bin/mesh-web'};
+}
+
+// The GMP compiled into mesh-web (scripts/build-gmp.sh, for zarith): the release of
+// scripts/bundle/gmp.sha256, its version from the archive name (gmp-6.3.0.tar.xz), with the licence
+// texts of that release, copied unmodified into scripts/bundle/notices/gmp/: README states the
+// choice between the two licences, COPYING.LESSERv3 is the LGPL, COPYINGv3 the GPL it builds on,
+// COPYINGv2 the GPL version 2.
+export const GMP_TEXTS = ['README', 'COPYING.LESSERv3', 'COPYINGv3', 'COPYINGv2'];
+export function gmpComponent(bundle, sourceRoot) {
+  const pin = fs.readFileSync(path.join(sourceRoot, 'scripts/bundle/gmp.sha256'), 'utf8');
+  const version = /\/gmp-(\d+\.\d+\.\d+)\.tar\.xz$/.exec(pin.trim())?.[1];
+  if (!version) throw new Error('bundle: scripts/bundle/gmp.sha256 names no GMP release');
+  return {component: 'GMP (in mesh-web)', version, licence: 'LGPL-3.0-or-later OR GPL-2.0-or-later',
+    files: GMP_TEXTS.map((name) => copyInto(bundle, path.join(sourceRoot, 'scripts/bundle/notices/gmp', name), path.join(bundle, 'licenses/gmp', name))),
+    note: 'the pinned release (scripts/bundle/gmp.sha256), statically linked into bin/mesh-web through zarith; licenses/SOURCE names its source'};
 }
 
 export function otherComponents(bundle, sourceRoot) {
@@ -263,7 +282,7 @@ export function otherComponents(bundle, sourceRoot) {
   }
   records.push({component: 'Web libraries vendored in static/vendor', version: 'per file', licence: 'per file, see THIRD_PARTY.md',
     files: ['app/static/vendor/THIRD_PARTY.md'], note: 'their licence texts are in app/LICENSES/', checked: checkVendored(bundle, sourceRoot)});
-  records.push(sqliteComponent(bundle, sourceRoot));
+  records.push(sqliteComponent(bundle, sourceRoot), gmpComponent(bundle, sourceRoot));
   const libs = path.join(bundle, 'licenses/lib');
   for (const name of fs.existsSync(libs) ? fs.readdirSync(libs).sort() : []) {
     const dir = path.join(libs, name);
@@ -309,10 +328,12 @@ export function sourceStatement(options) {
 ${local ? `\n${local.trim()}\n` : ''}
 app/ holds the files of that revision except tests/, .github/ and ocaml/. The native programs
 libexec/mesh-ptyhost, bin/mesh-board-mcp, bin/mesh-read, bin/mesh-platform, bin/mesh-history,
-bin/mesh-logout-all, bin/mesh-open, bin/mesh-profile, bin/work-read, bin/work-mcp and bin/work-write are built from ocaml/
-at that revision, with the opam packages listed in THIRD-PARTY.md, and bin/mesh-history contains the
+bin/mesh-logout-all, bin/mesh-open, bin/mesh-profile, bin/work-read, bin/work-mcp, bin/work-write and bin/mesh-web are built from ocaml/
+at that revision, with the opam packages listed in THIRD-PARTY.md. bin/mesh-history and bin/mesh-web contain the
 SQLite amalgamation whose URL and SHA-256 are in scripts/bundle/sqlite.sha256 of the repository
-(built by scripts/build-sqlite.sh). The corresponding source is the repository at that revision:
+(built by scripts/build-sqlite.sh), and bin/mesh-web contains, statically linked, the unmodified GMP release
+whose URL and SHA-256 are in scripts/bundle/gmp.sha256 (built by scripts/build-gmp.sh): building
+from these sources relinks it with any other GMP. The corresponding source is the repository at that revision:
 
   git clone ${options.sourceUrl}
   git -C ${path.basename(options.sourceUrl).replace(/\.git$/, '')} checkout ${options.revision}

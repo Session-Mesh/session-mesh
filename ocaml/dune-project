@@ -27,15 +27,10 @@
   (mcp-kit
    (> 0.2.0))
   cohttp
-  ; The front server (web/, mesh-web), the websocket libraries and the design
-  ; spike. Still :with-test: mesh-web, opt-in and started by nothing, is built
-  ; and installed only where cohttp-eio is (scripts/bootstrap.sh installs the
-  ; test dependencies, so a development switch has it). It becomes a runtime
-  ; dependency when an install starts mesh-web.
+  ; The front server (web/, mesh-web) and the websocket libraries: a runtime
+  ; dependency, since the release and nightly bundles ship mesh-web.
   (cohttp-eio
-   (and
-    :with-test
-    (>= 6.0)))
+   (>= 6.0))
   ; The push notifier's HTTPS client (web/push_https.ml): TLS on Eio, the
   ; system's trust anchors, the random generator TLS needs. Runtime
   ; dependencies: the client is production code of mesh-web's library.

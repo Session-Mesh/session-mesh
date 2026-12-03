@@ -41,6 +41,9 @@
 # or one this script made before): a directory with other content is refused and left alone.
 # Without MESH_SQLITE_PREFIX the system libsqlite3 (with FTS5) is used; 3.27 or newer is needed
 # for accent folding, older versions fall back to remove_diacritics 1.
+# MESH_GMP_PREFIX=<dir> (release builds) likewise makes mesh-web carry its own pinned GMP, static,
+# instead of linking the system's libgmp: scripts/build-gmp.sh builds it into <dir> and zarith (the
+# only package linking GMP) is installed against it, with the same rules for <dir>.
 #
 # One dependency is pinned, provisionally, to a public revision of its source
 # repository, read over HTTPS without authentication, until a release has the
@@ -276,9 +279,33 @@ if [ -n "${MESH_SQLITE_PREFIX:-}" ]; then
   export SQLITE3_DISABLE_LOADABLE_EXTENSIONS=1
   check_sqlite_binding
 fi
+# Release builds only: mesh-web carries its own pinned, static GMP (scripts/build-gmp.sh). zarith
+# takes GMP's flags from pkg-config when it is built and records them in its zarith.cmxa: one
+# already installed against another GMP would link that one (a shared libgmp). Unlike the sqlite3
+# binding, zarith is in every switch that predates mesh-web's release (tls, a runtime dependency,
+# needs it), so such a zarith is rebuilt against the prefix, with what depends on it; after the
+# dependency step, one that is still not linked against the prefix is refused.
+zarith_linked() {
+  local archive
+  archive="$(opam var --switch="$switch" lib)/zarith/zarith.cmxa"
+  [ ! -f "$archive" ] || grep -aqF -- "-L$gmp_prefix/lib" "$archive"
+}
+if [ -n "${MESH_GMP_PREFIX:-}" ]; then
+  bash "$worktree/scripts/build-gmp.sh" "$MESH_GMP_PREFIX"
+  gmp_prefix="$(cd "$MESH_GMP_PREFIX" && pwd -P)"
+  export PKG_CONFIG_PATH="$gmp_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+  if ! zarith_linked; then
+    echo "bootstrap: the zarith binding of '$switch' is not linked against $gmp_prefix; rebuilding it." >&2
+    opam reinstall --switch="$switch" zarith --yes
+  fi
+fi
 opam install --switch="$switch" "$worktree/ocaml" --deps-only --with-test --yes
 if [ -n "${MESH_SQLITE_PREFIX:-}" ]; then
   check_sqlite_binding
+fi
+if [ -n "${MESH_GMP_PREFIX:-}" ] && ! zarith_linked; then
+  echo "bootstrap: the zarith binding of '$switch' is not linked against $gmp_prefix; use a switch without it." >&2
+  exit 1
 fi
 if [ "$mode" = --deps-only ]; then
   echo "bootstrap: dependencies installed in '$switch'."

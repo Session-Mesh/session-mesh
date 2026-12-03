@@ -12,7 +12,7 @@ import path from 'node:path';
 import {afterEach, describe, test} from 'node:test';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {CPYTHON_CHANGES, NATIVE_TARGETS, indexProblems, ocamlComponents, otherComponents, sqliteComponent, pythonCatalogue, pythonComponents, recipeComponent, renderIndex, sourceStatement,
+import {CPYTHON_CHANGES, GMP_TEXTS, NATIVE_TARGETS, VENDORED, gmpComponent, indexProblems, ocamlComponents, otherComponents, sqliteComponent, pythonCatalogue, pythonComponents, recipeComponent, renderIndex, sourceStatement,
   writeNotices} from '../scripts/bundle-licenses.mjs';
 import {applyLicencePolicy, BUNDLE_LICENCES, labelProblems, REVIEWED_EXCEPTIONS} from '../scripts/bundle/licence-policy.mjs';
 import {wheelComponents} from '../scripts/bundle/wheel-licences.mjs';
@@ -118,17 +118,81 @@ describe('the OCaml packages of the native programs', () => {
     const {fakes, options} = opamFixture({ocaml: {doc: {LICENSE: 'LGPL'}}, bare: {source: {'README.md': 'no licence'}}});
     assert.throws(() => withPath(fakes, () => ocamlComponents(scratch(), options)), /no licence text for the OCaml package bare 1\.0/);
   });
+
+  test('mesh-web, the front server, is included in native dependency and licence discovery', () => {
+    assert.equal(NATIVE_TARGETS['web/mesh_web_main.exe'], 'mesh-web');
+    assert.equal(Object.keys(NATIVE_TARGETS).length, 12);
+  });
+
+  test('mirage-crypto ships the C files that hold the only copy of their notice, and stops the build without them', () => {
+    assert.deepEqual(VENDORED['mirage-crypto'], ['src/native/bitfn.h', 'src/native/ghash_ctmul.c']);
+    const notices = {'src/native/bitfn.h': 'Copyright (C) 2006-2009 Vincent Hanquez', 'src/native/ghash_ctmul.c': 'Copyright (c) 2016 Thomas Pornin'};
+    const {fakes, options} = opamFixture({ocaml: {doc: {LICENSE: 'LGPL'}}, 'mirage-crypto': {doc: {'LICENSE.md': 'ISC'}, source: notices}});
+    const bundle = scratch();
+    const records = withPath(fakes, () => ocamlComponents(bundle, options));
+    const record = records.find((r: {component: string}) => r.component === 'OCaml package mirage-crypto');
+    assert.deepEqual(record.files, ['licenses/ocaml/mirage-crypto/LICENSE.md', 'licenses/ocaml/mirage-crypto/src/native/bitfn.h',
+      'licenses/ocaml/mirage-crypto/src/native/ghash_ctmul.c']);
+    assert.deepEqual(indexProblems(bundle, records), []);
+    const without = opamFixture({ocaml: {doc: {LICENSE: 'LGPL'}}, 'mirage-crypto': {doc: {'LICENSE.md': 'ISC'}, source: {'src/native/bitfn.h': 'x'}}});
+    assert.throws(() => withPath(without.fakes, () => ocamlComponents(scratch(), without.options)), /mirage-crypto 1\.0 has no src\/native\/ghash_ctmul\.c/);
+  });
 });
 
-describe('the SQLite of mesh-history', () => {
+describe('the SQLite of mesh-history and mesh-web', () => {
   test('is a public-domain component with its version from the pin, its text copied into the bundle and the policy satisfied', () => {
     const bundle = scratch();
     const record = sqliteComponent(bundle, path.resolve(import.meta.dirname, '..'));
-    assert.deepEqual([record.component, record.version, record.licence], ['SQLite (in mesh-history)', '3.54.1', 'public domain']);
+    assert.deepEqual([record.component, record.version, record.licence], ['SQLite (in mesh-history and mesh-web)', '3.54.1', 'public domain']);
     assert.deepEqual(record.files, ['licenses/sqlite/LICENSE']);
     assert.deepEqual(indexProblems(bundle, [record]), []);
     const read = (file: string) => fs.readFileSync(path.join(bundle, file));
     assert.deepEqual(applyLicencePolicy([record], read).problems, []);
+  });
+});
+
+describe('the GMP of mesh-web', () => {
+  const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+  const read = (bundle: string) => (file: string) => fs.readFileSync(path.join(bundle, file));
+
+  test('is the pinned release with its four texts copied unmodified into the bundle, and the reviewed exception satisfied', () => {
+    const bundle = scratch();
+    const record = gmpComponent(bundle, REPO_ROOT);
+    assert.deepEqual([record.component, record.version, record.licence], ['GMP (in mesh-web)', '6.3.0', 'LGPL-3.0-or-later OR GPL-2.0-or-later']);
+    assert.deepEqual(record.files, GMP_TEXTS.map((name: string) => `licenses/gmp/${name}`));
+    for (const name of GMP_TEXTS) {
+      assert.deepEqual(fs.readFileSync(path.join(bundle, 'licenses/gmp', name)), fs.readFileSync(path.join(REPO_ROOT, 'scripts/bundle/notices/gmp', name)));
+    }
+    assert.match(fs.readFileSync(path.join(bundle, 'licenses/gmp/README'), 'utf8'), /GNU Lesser General Public License[\s\S]*either version 3[\s\S]*GNU General Public License[\s\S]*either version 2/);
+    assert.deepEqual(indexProblems(bundle, [record]), []);
+    const policy = applyLicencePolicy([record], read(bundle));
+    assert.deepEqual(policy.problems, []);
+    assert.match(policy.records[0].note, /licence reviewed: GMP 6\.3\.0/);
+  });
+
+  test('refuses another version, a changed text and another label', () => {
+    const bundle = scratch();
+    const record = gmpComponent(bundle, REPO_ROOT);
+    assert.match(applyLicencePolicy([{...record, version: '6.3.1'}], read(bundle)).problems.join('\n'), /version 6\.3\.1 is not the reviewed one/);
+    assert.match(applyLicencePolicy([{...record, licence: 'LGPL-3.0-or-later'}], read(bundle)).problems.join('\n'), /is not the reviewed/);
+    fs.appendFileSync(path.join(bundle, 'licenses/gmp/COPYINGv2'), 'changed');
+    assert.match(applyLicencePolicy([record], read(bundle)).problems.join('\n'), /licence text is not the reviewed one/);
+  });
+
+  test('takes its version from the pin, and refuses a pin that names no GMP release', () => {
+    const root = scratch();
+    write(path.join(root, 'scripts/bundle/gmp.sha256'), `${'a'.repeat(64)}  https://example.invalid/other-1.0.tar.xz\n`);
+    for (const name of GMP_TEXTS) write(path.join(root, 'scripts/bundle/notices/gmp', name), name);
+    assert.throws(() => gmpComponent(scratch(), root), /names no GMP release/);
+    write(path.join(root, 'scripts/bundle/gmp.sha256'), `${'a'.repeat(64)}  https://example.invalid/gmp-7.0.1.tar.xz\n`);
+    assert.equal(gmpComponent(scratch(), root).version, '7.0.1');
+  });
+
+  test('the source statement names mesh-web, its SQLite and the GMP pin', () => {
+    const text = sourceStatement({sourceUrl: 'https://example.invalid/session-mesh', revision: 'f00d'});
+    assert.match(text, /bin\/mesh-web/);
+    assert.match(text, /scripts\/bundle\/gmp\.sha256/);
+    assert.match(text, /bin\/mesh-history and bin\/mesh-web contain the\nSQLite amalgamation/);
   });
 });
 
@@ -283,12 +347,15 @@ describe('the pinned CPython licence metadata', () => {
 describe('the licence allow-list of a bundle', () => {
   for (const label of ['Python-2.0, CNRI-Python', 'BSD-3-clause', 'Apache 2.0', 'Apache License 2.0', 'ISC, MIT', 'MIT-0', 'PSF-2.0',
     '(MIT OR Apache-2.0) AND Unicode-3.0', 'Apache-2.0 OR GPL-2.0-only', 'LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception', 'LGPL-3.0-or-later WITH LGPL-3.0-linking-exception',
+    'LGPL-2.0-only WITH OCaml-LGPL-linking-exception',
     'Sleepycat', 'MIT, TCL, X11', 'bzip2-1.0.6', 'Zlib', 'BSD-2-Clause', 'AGPL-3.0-or-later',
     '(MIT OR (ISC AND Zlib)), BSD-2-Clause', '((MIT)), ((ISC OR Zlib))', 'Apache-2.0 OR MPL-2.0',
     'MIT OR Apache-2.0, Unicode-3.0', 'ISC, MIT OR Apache-2.0', 'Apache 2.0, BSD-3-Clause OR GPL-2.0-only', 'GPL-2.0-only OR MIT, ISC']) {
     test(`allows ${label}`, () => assert.deepEqual(labelProblems(label), []));
   }
   for (const label of ['see the text', 'not stated', 'OpenSSL', 'Apache-2.0, OpenSSL', 'GPL-3.0-only', 'EPL-2.0', 'LGPL-2.1-or-later', 'LGPL-3.0-or-later',
+    // GMP's own label is allowed only through its reviewed exception, never as a list entry.
+    'LGPL-3.0-or-later OR GPL-2.0-or-later', 'LGPL-2.0-only', 'GPL-2.0-or-later',
     'Apache-2.0 WITH LLVM-exception', 'GPL-2.0-only OR EPL-2.0', 'public domain',
     // A comma joins whole parts: AND must not bind the first part to the first alternative of the next.
     'GPL-2.0-only, MIT OR Apache-2.0', 'SSPL-1.0, MIT OR Apache-2.0', 'AGPL-1.0-only, ISC OR MIT', 'MIT OR Apache-2.0, GPL-3.0-only',

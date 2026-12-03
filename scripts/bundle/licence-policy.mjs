@@ -29,7 +29,11 @@ export const BUNDLE_LICENCES = Object.freeze({
   'Unicode-3.0': 'the Unicode data licence (unicode-ident); permissive, with its notice kept.',
   'LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception': 'the OCaml runtime and libraries; the linking exception lets ' +
     'the native programs be distributed under any terms, and the AGPL source offer covers them anyway.',
-  'LGPL-3.0-or-later WITH LGPL-3.0-linking-exception': 'Caqti and its SQLite driver (mesh-history); LGPL-3.0 is compatible ' +
+  'LGPL-2.0-only WITH OCaml-LGPL-linking-exception': 'zarith (linked into mesh-web through tls and x509); the ' +
+    'exception lets the executable that links it be distributed under any terms, and the Library GPL version 2 ' +
+    'itself allows the library to be conveyed under the GPL (section 3), compatible with the AGPL-3.0; the AGPL ' +
+    'source offer (licenses/SOURCE) covers it anyway.',
+  'LGPL-3.0-or-later WITH LGPL-3.0-linking-exception':'Caqti and its SQLite driver (mesh-history); LGPL-3.0 is compatible ' +
     'with the AGPL-3.0, and Caqti\'s own COPYING.LINKING exception waives the Minimal Corresponding Source and ' +
     'installation information of LGPL-3.0 section 4d and 4e for a program that links the library; the AGPL source ' +
     'offer (licenses/SOURCE) covers it anyway.',
@@ -56,9 +60,19 @@ export const REVIEWED_EXCEPTIONS = Object.freeze({
   'SQLite (in CPython)': {label: 'public domain', version: /^3\.47\.1$/,
     sha256: ['38bef3d28b24f145ea293bd3b6eb4b20396982abc8303128fb493986ea5bc719'],
     reason: 'SQLite 3.47.1 is in the public domain, as its text says.'},
-  'SQLite (in mesh-history)': {label: 'public domain', version: /^3\.54\.1$/,
+  'SQLite (in mesh-history and mesh-web)': {label: 'public domain', version: /^3\.54\.1$/,
     sha256: ['38bef3d28b24f145ea293bd3b6eb4b20396982abc8303128fb493986ea5bc719'],
-    reason: 'SQLite 3.54.1 is in the public domain, as its text says; mesh-history links the amalgamation of that version. The text is the public-domain statement published by sqlite.org (the amalgamation holds no licence file).'},
+    reason: 'SQLite 3.54.1 is in the public domain, as its text says; mesh-history and mesh-web link the amalgamation of that version. The text is the public-domain statement published by sqlite.org (the amalgamation holds no licence file).'},
+  // Neither licence is on the list, which would let any GPL-2.0-or-later or LGPL-3.0-or-later component
+  // in; this one was reviewed, with its texts pinned.
+  'GMP (in mesh-web)': {label: 'LGPL-3.0-or-later OR GPL-2.0-or-later', version: /^6\.3\.0$/,
+    sha256: ['5e9f9325fd702bc4bcda27d7a78fea88a2a09fa39b4b15ac7b9b205e0863dc7e', 'a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c',
+      'e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195', '8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643'],
+    reason: 'GMP 6.3.0 (README, COPYING.LESSERv3, COPYINGv3 and COPYINGv2 of its release, unmodified) is under the ' +
+      'LGPL-3.0-or-later or the GPL-2.0-or-later, at the recipient\'s choice; both are compatible with the AGPL-3.0 ' +
+      '(GPL-2.0-or-later as GPL-3.0, whose section 13 allows the combination). mesh-web links it statically; the ' +
+      'LGPL\'s relinking condition is met by the complete source of mesh-web and the pinned GMP archive, both named ' +
+      'in licenses/SOURCE.'},
   'Node.js': {label: 'MIT, and the licences of its dependencies listed in the text', version: /^v24\.11\.1$/,
     sha256: ['537308465103a306d0e3eecf42632b4ff1b48aaaec044e9fc10a78c81fd00b34'],
     reason: 'Node 24.11.1\'s LICENSE is the MIT licence followed by the licence of each library Node embeds ' +

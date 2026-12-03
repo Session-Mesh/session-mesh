@@ -113,6 +113,15 @@ describe('the informational macOS job', () => {
     assert.doesNotMatch(body, /chromium|playwright|requirements-browser|MESH_CHROMIUM/i);
   });
 
+  // The release checks of mesh-web on every pull request: the pinned static GMP (its prefix in the
+  // cached switch, its script and pin in the cache key) and the libSystem-only link check.
+  test('builds mesh-web with the pinned GMP and checks what it links, as release.yml does', () => {
+    const body = macosBody();
+    assert.ok(body.includes('MESH_GMP_PREFIX: ${{ github.workspace }}/_opam/mesh-gmp'), 'GMP prefix');
+    assert.ok(body.includes("'scripts/build-gmp.sh', 'scripts/bundle/gmp.sha256') }}"), 'cache key');
+    assert.match(body, /release-check-macos\.sh links [^\n]*(?:\\\n[^\n]*)*"\$bin\/mesh-web"/);
+  });
+
   test('selects the installed native conversation registry for server tests', () => {
     assert.ok(macosBody().includes('MESH_MESH_HISTORY_CMD=$bin/mesh-history'));
   });

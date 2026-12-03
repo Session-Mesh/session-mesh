@@ -18,6 +18,18 @@
       "rule": "secret",
       "substring": "generic-api-key:sha256:316a454fa711dfc93e0419dce10a980d5c7d800a9ebc069f29c0435fdaa65666",
       "reason": "Not a secret: gitleaks generic-api-key matches a minified export assignment (a 19-character JavaScript identifier from the keybinding resolver) in monaco-editor 0.52.2 vs/editor/editor.main.js, vendored unchanged. Reviewed 2026-11-14; recompute the digest when Monaco is updated."
+    },
+    {
+      "path": "scripts/bundle/notices/gmp/README",
+      "rule": "email",
+      "substring": "gmp-bugs@gmplib.org",
+      "reason": "The public bug-report address of the GMP project in the README of the GMP 6.3.0 release, a notice text that the bundles ship and that is kept unmodified."
+    },
+    {
+      "path": "tools/leak-guard/exceptions.json",
+      "rule": "email",
+      "substring": "gmp-bugs@gmplib.org",
+      "reason": "The exception above, which must name the exact address it excepts."
     }
   ]
 }

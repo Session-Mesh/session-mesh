@@ -133,6 +133,57 @@ exit ${status}
   });
 });
 
+// scripts/smoke-web.sh: mesh-web runs and refuses to start, without a server. The stand-in answers as
+// mesh-web does (usage without its static directory, the port refusal for MESH_PORT=0), after checking
+// that it sees only the private environment the probe gives it; `misbehave` changes one answer.
+describe('smoke-web.sh: the front server refuses to start', () => {
+  const USAGE = 'usage: mesh-web STATIC_DIR';
+  const PORT = 'mesh-web: MESH_PORT must be a port number between 1 and 65535 (got "0")';
+  function probe(misbehave: '' | 'serves' | 'other-message' | 'writes-config' = '') {
+    const dir = fs.mkdtempSync(path.join(scratch, 'web-smoke-'));
+    const web = path.join(dir, 'mesh-web');
+    fs.writeFileSync(web, `#!/bin/sh
+test "$HOME" = '${dir}/web/home' || exit 95
+test "$MESH_CONF_DIR" = '${dir}/web/home/config' || exit 95
+test "$MESH_PORT" = 0 || exit 95
+test -z "\${MESH_HOST:-}\${MESH_TOKEN:-}" || exit 95
+[ '${misbehave}' != writes-config ] || mkdir -p "$MESH_CONF_DIR"
+if [ "$#" -ne 1 ]; then echo '${USAGE}' >&2; exit 2; fi
+[ '${misbehave}' != serves ] || exit 0
+[ '${misbehave}' != other-message ] || { echo 'mesh-web: something else' >&2; exit 2; }
+echo '${PORT}' >&2
+exit 2
+`, {mode: 0o755});
+    return spawnSync('bash', [path.join(REPO, 'scripts/smoke-web.sh'), web, dir], {encoding: 'utf8',
+      env: {...process.env, MESH_PORT: '7690', MESH_HOST: '0.0.0.0', MESH_TOKEN: 'inherited', MESH_CONF_DIR: '/must-not-read'}});
+  }
+
+  test('accepts the usage refusal and the port refusal, in a private environment that never names the default port', () => {
+    const result = probe();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /mesh-web runs and refuses to start/);
+  });
+
+  for (const misbehave of ['serves', 'other-message', 'writes-config'] as const) {
+    test(`refuses a mesh-web that ${misbehave.replace('-', ' ')}`, () => {
+      const result = probe(misbehave);
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+    });
+  }
+
+  test('refuses a missing mesh-web', () => {
+    const dir = fs.mkdtempSync(path.join(scratch, 'web-missing-'));
+    assert.equal(spawnSync('bash', [path.join(REPO, 'scripts/smoke-web.sh'), path.join(dir, 'absent'), dir]).status, 1);
+  });
+
+  test('both native release and bundle qualification run it', () => {
+    assert.match(fs.readFileSync(path.join(REPO, 'scripts/release-smoke.sh'), 'utf8'),
+      /bash "\$\(dirname "\$0"\)\/smoke-web\.sh" "\$bin\/mesh-web" "\$runtime"/);
+    assert.match(fs.readFileSync(path.join(REPO, 'scripts/smoke-bundle.sh'), 'utf8'),
+      /bash "\$\(dirname "\$0"\)\/smoke-web\.sh" "\$web" "\$scratch"/);
+  });
+});
+
 // scripts/build-bundle.sh downloads Node, whose archive must match the SHA-256 pinned in the
 // repository (scripts/bundle/node.sha256), never a checksum list from the same server. Run up to
 // that check with stand-ins: uv and patchelf only need to exist, curl serves other bytes.
@@ -140,7 +191,7 @@ describe('build-bundle.sh: the Node archive', () => {
   const PINS = path.join(REPO, 'scripts', 'bundle', 'node.sha256');
   const version = /NODE_VERSION=\$\{MESH_BUNDLE_NODE_VERSION:-([0-9.]+)\}/.exec(fs.readFileSync(path.join(REPO, 'scripts', 'build-bundle.sh'), 'utf8'))?.[1];
 
-  function build(nodeVersion: string, profile: 'present' | 'missing' | 'not-executable' = 'present', inspectCopy = false) {
+  function build(nodeVersion: string, profile: 'present' | 'missing' | 'not-executable' = 'present', inspectCopy = false, omit: string[] = []) {
     const dir = fs.mkdtempSync(path.join(scratch, 'build-'));
     const fakes = path.join(dir, 'fakes');
     const native = path.join(dir, 'native');
@@ -149,23 +200,25 @@ describe('build-bundle.sh: the Node archive', () => {
     const log = path.join(dir, 'curl.log');
     fs.writeFileSync(path.join(fakes, 'curl'), `#!/bin/bash\necho "$*" >> '${log}'\nwhile (($#)); do [[ $1 == -o ]] && printf other > "$2"; shift; done\n`, {mode: 0o755});
     for (const name of ['uv', 'patchelf', 'zstd']) fs.writeFileSync(path.join(fakes, name), '#!/bin/sh\nexit 97\n', {mode: 0o755});
-    for (const name of ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write']) {
-      if (name === 'mesh-profile' && profile === 'missing') continue;
+    for (const name of ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write', 'mesh-web']) {
+      if ((name === 'mesh-profile' && profile === 'missing') || omit.includes(name)) continue;
       fs.writeFileSync(path.join(native, name), `fixture ${name}`, {mode: name === 'mesh-profile' && profile === 'not-executable' ? 0o644 : 0o755});
     }
     const copied = path.join(dir, 'copied-profile');
+    const copiedWeb = path.join(dir, 'copied-web');
     // Stop at the first dependency installation, after the real bundle's copy phase.
     fs.writeFileSync(path.join(fakes, 'npm'), `#!/bin/bash
 while (($#)); do [[ $1 == --prefix ]] && app=$2; shift; done
 MESH_BUNDLE_ROOT=\${app%/app/demo-compiler}
 source "$MESH_BUNDLE_ROOT/env.sh"
 cp -p "$MESH_BIN_DIR/mesh-profile" '${copied}' || exit 96
+cp -p "$MESH_BIN_DIR/mesh-web" '${copiedWeb}' || exit 95
 exit 97
 `, {mode: 0o755});
     const args = inspectCopy ? ['--node', process.execPath, '--skip-compiler-test'] : [];
     const result = spawnSync('bash', [path.join(REPO, 'scripts', 'build-bundle.sh'), '--output', path.join(dir, 'out'), '--native-bin', native, ...args],
       {env: {...process.env, PATH: `${fakes}:/usr/bin:/bin`, TMPDIR: dir, MESH_BUNDLE_NODE_VERSION: nodeVersion}, encoding: 'utf8', timeout: 60000});
-    return {...result, dir, native, copied, curl: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''};
+    return {...result, dir, native, copied, copiedWeb, curl: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''};
   }
 
   for (const profile of ['missing', 'not-executable'] as const) {
@@ -178,12 +231,33 @@ exit 97
     });
   }
 
-  test('the real copy phase places mesh-profile in bin/, found through bundled MESH_BIN_DIR', () => {
+  test('a missing mesh-web refuses the bundle before downloads or output', () => {
+    const result = build(version ?? '', 'present', false, ['mesh-web']);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /bundle: missing executable mesh-web/);
+    assert.equal(result.curl, '');
+    assert.ok(!fs.existsSync(path.join(result.dir, 'out')));
+  });
+
+  test('the real copy phase places mesh-profile and mesh-web in bin/, found through bundled MESH_BIN_DIR', () => {
     const result = build(version ?? '', 'present', true);
     assert.equal(result.status, 97, result.stderr);
     assert.deepEqual(fs.readFileSync(result.copied), fs.readFileSync(path.join(result.native, 'mesh-profile')));
     fs.accessSync(result.copied, fs.constants.X_OK);
+    assert.deepEqual(fs.readFileSync(result.copiedWeb), fs.readFileSync(path.join(result.native, 'mesh-web')));
+    fs.accessSync(result.copiedWeb, fs.constants.X_OK);
     assert.equal(result.curl, '', 'no download or runtime dependency installation was attempted');
+  });
+
+  // install.sh accepts a bundle only when its bundle.json records exactly as many native programs as
+  // it counts (bundle_intact): the two lists change together, in one commit. mesh-web is in bin/ but
+  // not yet in bundle.json, until install.sh counts it.
+  test('bundle.json records as many native programs as install.sh checks', () => {
+    const source = fs.readFileSync(path.join(REPO, 'scripts/build-bundle.sh'), 'utf8');
+    const script = /<<'JS'\n([\s\S]*?)\nJS/.exec(source)?.[1] ?? '';
+    const recorded = /for\(const path of \[([^\]]*)\]\)/.exec(script)?.[1]?.match(/'[^']+'/g) ?? [];
+    const counted = /\(\(count == (\d+)\)\)/.exec(fs.readFileSync(path.join(REPO, 'install.sh'), 'utf8'))?.[1];
+    assert.equal(recorded.length, Number(counted), `bundle.json: ${recorded.join(' ')}; install.sh counts ${counted}`);
   });
 
   test('bundle.json records the profile helper hash along with every native program', () => {

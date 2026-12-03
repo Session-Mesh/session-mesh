@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
+import {GMP_PIN, gmpStandIns} from './helpers/gmp-stand-ins.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const CHECK = path.join(REPO, 'scripts', 'release-check-macos.sh');
@@ -127,7 +128,7 @@ describe('release-check-macos.sh runtime-minos', () => {
   });
 });
 
-// opam, apk and strip are recorders; `opam exec ... dune build` creates the eleven programs. The
+// opam, apk and strip are recorders; `opam exec ... dune build` creates the twelve programs. The
 // switch reads only the default repository, which the script has set to the pin; the repository
 // listing has the layout of opam 2.6.
 const FAKE_OPAM = `#!/bin/sh
@@ -138,7 +139,7 @@ case "$*" in
   'repository list --all'*) printf '# Repository # Url # Switches(rank)\\ndefault      %s <default>\\n' "$PINNED_REPOSITORY" ;;
   *'ocamlc -version') echo 5.3.0 ;;
   *'dune build'*) mkdir -p _build/install/default/bin
-    for program in mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write; do : > "_build/install/default/bin/$program"; done ;;
+    for program in mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web; do : > "_build/install/default/bin/$program"; done ;;
 esac
 `;
 
@@ -150,7 +151,9 @@ function buildStatic(name: string, prepareRoot: (root: string) => void): string[
   // scripts/build-sqlite.sh downloads, checks, unpacks and compiles the pinned amalgamation: stand-ins for
   // curl, sha256sum, unzip, cc, ar and ranlib make it run without the network or a 9 MB compilation.
   writeExecutable(path.join(bin, 'curl'), '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do [ "$1" = -o ] && : > "$2"; shift; done\n');
-  writeExecutable(path.join(bin, 'sha256sum'), '#!/bin/sh\necho "$SQLITE_PIN  -"\n');
+  // scripts/build-gmp.sh likewise: the pin of the archive asked for, then stand-ins for xz, configure and make.
+  writeExecutable(path.join(bin, 'sha256sum'), '#!/bin/sh\ncase "$1" in *gmp-*) echo "$GMP_PIN  -" ;; *) echo "$SQLITE_PIN  -" ;; esac\n');
+  gmpStandIns(bin);
   writeExecutable(path.join(bin, 'unzip'), `#!/bin/sh
 while [ "$#" -gt 0 ]; do [ "$1" = -d ] && dest="$2"; shift; done
 mkdir -p "$dest/sqlite-amalgamation-3540100"
@@ -167,14 +170,14 @@ printf '#define SQLITE_VERSION  "3.54.1"\\n' > "$dest/sqlite-amalgamation-354010
   const tmp = path.join(scratch, name, 'tmp');
   fs.mkdirSync(tmp);
   const env = {...process.env, PATH: `${bin}:${process.env.PATH}`, OPAM_CALLS: calls, RELEASE_OPAM_ROOT: root, TMPDIR: tmp,
-    SQLITE_PIN: fs.readFileSync(path.join(REPO, 'scripts', 'bundle', 'sqlite.sha256'), 'utf8').split(' ')[0],
+    SQLITE_PIN: fs.readFileSync(path.join(REPO, 'scripts', 'bundle', 'sqlite.sha256'), 'utf8').split(' ')[0], GMP_PIN,
     PINNED_REPOSITORY: /^opam_repository="([^"]+)"$/m.exec(fs.readFileSync(path.join(REPO, 'scripts', 'release-pins.sh'), 'utf8'))?.[1] ?? ''};
   const result = spawnSync('bash', ['scripts/release-build-static.sh', REPO, path.join(scratch, name, 'out')],
     {cwd: REPO, env, encoding: 'utf8'});
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(fs.readdirSync(path.join(scratch, name, 'out')).sort(),
-    ['mesh-board-mcp', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-platform', 'mesh-profile', 'mesh-ptyhost', 'mesh-read', 'work-mcp', 'work-read', 'work-write'],
-    'the eleven programs are copied out');
+    ['mesh-board-mcp', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-platform', 'mesh-profile', 'mesh-ptyhost', 'mesh-read', 'mesh-web', 'work-mcp', 'work-read', 'work-write'],
+    'the twelve programs are copied out');
   assert.deepEqual(fs.readdirSync(tmp), [], 'the copy of the repository it builds in is removed');
   return fs.readFileSync(calls, 'utf8').split('\n').filter((line) => !line.includes('--switch=static'));
 }
@@ -227,6 +230,22 @@ describe('release-build-static.sh opam repository', () => {
     assert.match(pc, /^Libs: -L\$\{libdir\} -lsqlite3 -lm -lpthread$/m);
     assert.ok(fs.existsSync(path.join(prefix, 'lib', 'libsqlite3.a')));
     assert.ok(fs.existsSync(path.join(prefix, 'include', 'sqlite3.h')));
+  });
+
+  // mesh-web carries GMP the same way (zarith, for its HTTPS client): built static inside the opam root.
+  test('builds the pinned GMP inside the opam root, static, with its pkg-config file', () => {
+    buildStatic('gmp', () => {});
+    const prefix = path.join(scratch, 'gmp', 'opam', 'mesh-gmp');
+    const pc = fs.readFileSync(path.join(prefix, 'lib', 'pkgconfig', 'gmp.pc'), 'utf8');
+    assert.match(pc, /^Version: 6\.3\.0$/m);
+    assert.match(pc, /^Libs: -L\$\{libdir\} -lgmp$/m);
+    assert.ok(fs.existsSync(path.join(prefix, '.mesh-gmp-prefix')));
+    assert.deepEqual(fs.readdirSync(path.join(prefix, 'lib')).sort(), ['libgmp.a', 'pkgconfig']);
+  });
+
+  test('the GMP pin is one https URL of a GNU release archive with its SHA-256', () => {
+    const pin = fs.readFileSync(path.join(REPO, 'scripts', 'bundle', 'gmp.sha256'), 'utf8');
+    assert.match(pin, /^[0-9a-f]{64}  https:\/\/ftp\.gnu\.org\/gnu\/gmp\/gmp-\d+\.\d+\.\d+\.tar\.xz\n$/);
   });
 
   test('the SQLite pin is one https URL of an amalgamation with its SHA-256', () => {

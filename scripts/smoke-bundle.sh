@@ -17,23 +17,29 @@ bundle=$(dirname "$launcher")
 mkdir -p "$scratch/home" "$scratch/run" "$scratch/work"
 chmod 700 "$scratch/home" "$scratch/run"
 bash "$(dirname "$0")/smoke-profile.sh" "$bundle/bin/mesh-profile" "$scratch"
-# mesh-history carries its own pinned SQLite: on Linux it must not need a libsqlite3 shared library
-# (readelf -d, which must succeed; when binutils is missing, the first libsqlite3 name found by
-# searching the whole binary), and it must pass the History probe whatever the system's SQLite is.
+# mesh-history and mesh-web carry their own pinned SQLite, and mesh-web its own pinned GMP: on Linux
+# neither may need a libsqlite3 or libgmp shared library (readelf -d, which must succeed; when
+# binutils is missing, the first such name found by searching the whole binary). mesh-history must
+# then pass the History probe whatever the system's SQLite is, and mesh-web its own probe.
 history="$bundle/bin/mesh-history"
-[ -x "$history" ] || { echo "smoke-bundle: $history is missing" >&2; exit 1; }
-if [ "$(uname -s)" = Linux ]; then
+web="$bundle/bin/mesh-web"
+for program in "$history" "$web"; do
+  [ -x "$program" ] || { echo "smoke-bundle: $program is missing" >&2; exit 1; }
+  [ "$(uname -s)" = Linux ] || continue
   if command -v readelf >/dev/null 2>&1; then
-    dynamic="$(readelf -d "$history")" || { echo "smoke-bundle: readelf -d failed on $history" >&2; exit 1; }
+    dynamic="$(readelf -d "$program")" || { echo "smoke-bundle: readelf -d failed on $program" >&2; exit 1; }
     needed="$(grep -F '(NEEDED)' <<<"$dynamic" || true)"
   else
-    needed="$(grep -a -o 'libsqlite3[A-Za-z0-9._-]*' "$history" | head -n 1 || true)"
+    needed="$(grep -a -o -E 'lib(sqlite3|gmp)[A-Za-z0-9._-]*' "$program" | head -n 1 || true)"
   fi
-  if grep -q 'libsqlite3' <<<"$needed"; then
-    echo "smoke-bundle: bin/mesh-history needs a libsqlite3 shared library: $needed" >&2
-    exit 1
-  fi
-fi
+  for library in libsqlite3 libgmp; do
+    if grep -q "$library" <<<"$needed"; then
+      echo "smoke-bundle: bin/${program##*/} needs a $library shared library: $needed" >&2
+      exit 1
+    fi
+  done
+done
+bash "$(dirname "$0")/smoke-web.sh" "$web" "$scratch"
 mkdir -p "$scratch/history"
 bash "$(dirname "$0")/smoke-history.sh" "$history" "$scratch/history"
 cd "$scratch/work"

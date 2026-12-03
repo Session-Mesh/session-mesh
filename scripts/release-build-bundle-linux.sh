@@ -19,7 +19,7 @@
 # Pinned: the image (by digest, in the workflow), opam's and uv's static executables (SHA-256 in
 # scripts/bundle/linux-builder.sha256), the opam repository commit (scripts/release-pins.sh), the
 # Node archive and the Python dependencies (scripts/build-bundle.sh). Not pinned: the AlmaLinux
-# packages installed below (zstd, rsync, unzip and the OCaml dependencies' gmp-devel and libev-devel), from the package index of the day, as the Alpine packages
+# packages installed below (zstd, rsync, unzip, m4 for the GMP build and the OCaml dependencies' gmp-devel and libev-devel), from the package index of the day, as the Alpine packages
 # of scripts/release-build-static.sh. The demo compiler's own test needs bubblewrap, which a
 # container cannot run: the bundle is built with --skip-compiler-test, and the caller runs that test
 # on the extracted bundle.
@@ -55,7 +55,7 @@ fetch_pinned() {
   [ "$(sha256sum "$2" | cut -d' ' -f1)" = "$expected" ] || { echo "release-build-bundle-linux: $1 does not match its pinned SHA-256" >&2; exit 1; }
 }
 
-dnf install -y -q zstd rsync unzip gmp-devel libev-devel >/dev/null
+dnf install -y -q zstd rsync unzip m4 gmp-devel libev-devel >/dev/null
 tools="$(mktemp -d)"
 fetch_pinned "$opam_name" "$tools/opam"
 fetch_pinned "$uv_name.tar.gz" "$tools/uv.tar.gz"
@@ -82,6 +82,9 @@ export MESH_OPAM_SWITCH="$switch"
 # mesh-history carries the pinned SQLite (scripts/build-sqlite.sh) instead of AlmaLinux 8's 3.26,
 # built inside the opam root so that a cached root keeps the path its sqlite3 binding recorded.
 export MESH_SQLITE_PREFIX="$OPAMROOT/mesh-sqlite"
+# mesh-web carries the pinned GMP (scripts/build-gmp.sh) the same way, static: the bundle then ships
+# no libgmp shared library.
+export MESH_GMP_PREFIX="$OPAMROOT/mesh-gmp"
 
 # A copy owned by root (git refuses a repository owned by another user), with its .git: the bundle
 # takes the tracked files and the revision from it.
