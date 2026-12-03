@@ -123,7 +123,8 @@ pair_check_release() {
 }
 
 # 0 once no process holds the lock of the session-request store in configuration directory $1
-# (the services' default, ~/.config/session-mesh: the units and jobs do not set MESH_CONF_DIR).
+# (MESH_CONF_DIR when the installer's environment sets it, as a service manager environment that
+# sets it gives it to the services; else the default, ~/.config/session-mesh).
 # server.py and mesh-web take a non-blocking flock on it while they own the store; the probe takes
 # and drops the same flock with the web server's Python. A lock file that does not exist is free,
 # and the probe never creates it. Waits up to 15 s (a stopping mesh-web may take 10 s).

@@ -131,10 +131,8 @@ export function fixture(extraFakes: Record<string, string> = {}): Fixture {
 // manifestWrong: a native program whose bundle.json hash is not its own.
 // programs: the platforms whose native programs <program>-<platform> the release also publishes,
 // with its code archive session-mesh-<tag>.tar.gz (none by default).
-// meshWeb: the bundle also holds mesh-web, the front server of the pair mode: the repository's
-// wrapper bin/mesh-web and a stand-in libexec/mesh-web (not listed in bundle.json).
 export type ReleaseOptions = {program?: (program: string) => string | Buffer; tamper?: string; installerSums?: string; listedWrong?: string;
-  platforms?: string[]; manifestWrong?: string; programs?: string[]; meshWeb?: boolean};
+  platforms?: string[]; manifestWrong?: string; programs?: string[]};
 // The platforms of the native programs, as the release workflow names them.
 export const PROGRAM_PLATFORMS = ['linux-x86_64', 'linux-aarch64', 'macos-arm64'];
 
@@ -178,10 +176,6 @@ export function bundleTree(dir: string, label: string, opts: ReleaseOptions = {}
     native[NATIVE[program]] = opts.manifestWrong === program ? sha('other') : sha(data);
   }
   fs.writeFileSync(path.join(dir, 'bundle.json'), JSON.stringify({kind: 'mesh-binary-bundle', version: 1, native}, null, 2) + '\n');
-  if (opts.meshWeb) {
-    fs.copyFileSync(path.join(SOURCE, 'scripts/bundle/mesh-web'), path.join(dir, 'bin/mesh-web'));
-    fs.writeFileSync(path.join(dir, 'libexec/mesh-web'), `${label} mesh-web`);
-  }
   for (const sub of ['.', 'bin', 'libexec', 'runtime/python/bin']) {
     for (const entry of fs.readdirSync(path.join(dir, sub), {withFileTypes: true})) if (entry.isFile()) fs.chmodSync(path.join(dir, sub, entry.name), 0o755);
   }

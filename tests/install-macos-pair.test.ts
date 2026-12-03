@@ -154,7 +154,7 @@ describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
     const fx = releaseFixture({...FAKES, curl: RELEASE_CURL});
     writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
     fs.mkdirSync(path.join(fx.home, 'Library/Application Support'), {recursive: true, mode: 0o700});
-    publish(fx, 'v1.0.0', {meshWeb: true});
+    publish(fx, 'v1.0.0');
     assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
     const enabled = run(fx, releaseInstaller(fx), ['--pair', 'enable']);
     assert.equal(enabled.status, 0, enabled.output);
@@ -163,7 +163,7 @@ describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
     assert.deepEqual(readJob(path.join(agents, `${FRONT}.plist`)).ProgramArguments, [`${share}/bin/mesh-web`, `${share}/app/static`]);
     assert.deepEqual(readJob(path.join(agents, `${BACKEND}.plist`)).ProgramArguments, [`${share}/bin/mesh-python`, `${share}/app/server.py`]);
     assert.ok(!fs.existsSync(path.join(agents, `${WEB}.plist`)));
-    publish(fx, 'v1.1.0', {meshWeb: true});
+    publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
     const upgrade = run(fx, releaseInstaller(fx), ['--upgrade']);
     assert.equal(upgrade.status, 0, upgrade.output);

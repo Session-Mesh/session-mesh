@@ -557,7 +557,8 @@ No install or upgrade turns pair mode on: it is a step you take, and you can und
 
 `--pair enable` needs `mesh-web`: a bundle's `bin/mesh-web` (which runs `libexec/mesh-web`), a
 release's `bin/mesh-web`, or for a clone `mesh-web` in the opam switch or on `PATH`. Without it, the
-installer refuses and changes nothing. Releases do not ship `mesh-web` yet.
+installer refuses and changes nothing: a release from before `mesh-web` was bundled, or a clone
+without it.
 
 | Mode | Linux units | macOS agents |
 |---|---|---|
@@ -568,7 +569,8 @@ The two modes never run together: both would open the session-request store, and
 be refused on its lock. A switch therefore:
 
 1. stops the mode it leaves, `mesh-web` before `server.py`;
-2. waits up to 15 s until no process holds `~/.config/session-mesh/session-requests.sqlite3.lock`,
+2. waits up to 15 s until no process holds `session-requests.sqlite3.lock` in `MESH_CONF_DIR` when it
+   is set, else in `~/.config/session-mesh`,
    and starts nothing while it is held;
 3. starts the other mode, `server.py` before `mesh-web`, and checks that the port answers;
 4. if the port does not answer, starts the mode it left again and says so.
@@ -597,6 +599,8 @@ then rerun `--pair enable` or `--pair disable`. `mesh-web` does not `Requires=` 
 routes, while `server.py` is down; the routes it forwards (sign-in, logout and dictation) then answer
 502. The backend unit is `PartOf=` the PTY unit, because the PTY unit removes the runtime directory,
 and with it the backend's socket, when it stops; restarting the PTY host restarts the backend too.
+A PTY host stopped, then started, by hand leaves the backend stopped: run
+`systemctl --user restart session-mesh-web.service`, which restarts the backend with it.
 
 **macOS.** launchd has no ordering between jobs and no equivalent of `Conflicts=` or
 `RestartPreventExitStatus=`. The installer orders the switch itself and removes the web agent's
