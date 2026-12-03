@@ -44,7 +44,8 @@ a bounded excerpt, after a count per rule.
   the `MESH_LEAK_PRIVATE_RULES` environment variable. Without it the tool says so and applies the
   generic rules. No file in the tree may quote its content, tests included.
 
-`static/vendor/` is exempt from the e-mail and `*.ts.net` rules only, never from secrets.
+`static/vendor/` and `scripts/bundle/notices/` (third-party code and licence texts, kept unmodified) are
+exempt from the e-mail and `*.ts.net` rules only, never from secrets.
 
 The files of `email.registers` are exempt from the e-mail rule only, and only for the address cell
 of a signatory row; the rest of the file and every other rule still apply. The one entry is

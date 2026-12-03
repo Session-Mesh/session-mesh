@@ -206,7 +206,9 @@ describe('bootstrap.sh with MESH_SQLITE_PREFIX', () => {
     if (cmxaBefore !== null) fs.writeFileSync(path.join(lib, 'sqlite3', 'sqlite3.cmxa'), cmxaBefore.replaceAll('@PREFIX@', prefix));
     const calls = path.join(root, 'calls');
     fs.writeFileSync(calls, '');
-    const extra: NodeJS.ProcessEnv = {OPAM_CALLS: calls, MESH_OPAM_SWITCH: 'fake-switch', MESH_SQLITE_PREFIX: prefix, FAKE_LIB: lib};
+    const extra: NodeJS.ProcessEnv = {OPAM_CALLS: calls, MESH_OPAM_SWITCH: 'fake-switch', MESH_SQLITE_PREFIX: prefix, FAKE_LIB: lib,
+      // The GMP of mesh-web is release-gmp.test.ts's: not built here, whatever the caller's environment.
+      MESH_GMP_PREFIX: ''};
     if (cmxaAfterDeps !== null) extra.FAKE_CMXA = cmxaAfterDeps.replaceAll('@PREFIX@', prefix);
     const log = fresh('log');
     const env = {...process.env, PATH: `${bin}:${process.env.PATH}`, CURL_ARGS: path.join(log, 'curl'), CC_CALLS: path.join(log, 'cc'), ...extra};
@@ -247,7 +249,7 @@ describe('bootstrap.sh with MESH_SQLITE_PREFIX', () => {
     const calls = path.join(root, 'calls');
     fs.writeFileSync(calls, '');
     const log = fresh('log');
-    const env = {...process.env, PATH: `${bin}:${process.env.PATH}`, OPAM_CALLS: calls, MESH_OPAM_SWITCH: 'fake-switch', MESH_SQLITE_PREFIX: root,
+    const env = {...process.env, PATH: `${bin}:${process.env.PATH}`, OPAM_CALLS: calls, MESH_OPAM_SWITCH: 'fake-switch', MESH_SQLITE_PREFIX: root, MESH_GMP_PREFIX: '',
       FAKE_LIB: path.join(root, 'x'), CURL_ARGS: path.join(log, 'curl'), CC_CALLS: path.join(log, 'cc')};
     const result = spawnSync('bash', ['scripts/bootstrap.sh', '--deps-only'], {cwd: REPO, env, encoding: 'utf8'});
     assert.equal(result.status, 1, result.stdout + result.stderr);

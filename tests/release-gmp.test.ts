@@ -210,7 +210,9 @@ describe('bootstrap.sh with MESH_GMP_PREFIX', () => {
     if (cmxaBefore !== null) fs.writeFileSync(path.join(lib, 'zarith', 'zarith.cmxa'), cmxaBefore.replaceAll('@PREFIX@', prefix));
     const calls = path.join(root, 'calls');
     fs.writeFileSync(calls, '');
-    const extra: NodeJS.ProcessEnv = {OPAM_CALLS: calls, MESH_OPAM_SWITCH: 'fake-switch', MESH_GMP_PREFIX: prefix, FAKE_LIB: lib};
+    const extra: NodeJS.ProcessEnv = {OPAM_CALLS: calls, MESH_OPAM_SWITCH: 'fake-switch', MESH_GMP_PREFIX: prefix, FAKE_LIB: lib,
+      // The SQLite of mesh-history is release-sqlite.test.ts's: not built here, whatever the caller's environment.
+      MESH_SQLITE_PREFIX: ''};
     if (cmxaReinstalled !== null) extra.FAKE_CMXA = cmxaReinstalled.replaceAll('@PREFIX@', prefix);
     if (cmxaAfterDeps !== null) extra.FAKE_DEPS_CMXA = cmxaAfterDeps.replaceAll('@PREFIX@', prefix);
     const log = fresh('log');
