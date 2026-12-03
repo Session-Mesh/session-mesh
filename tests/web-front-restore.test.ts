@@ -13,11 +13,13 @@
 // received must be sessiontoken.issue(name, nonce) of its new incarnation. Needs MESH_PTYHOST_CMD (the native PTY host).
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import {appendFixturePath} from './fixture-login-path.ts';
 import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
-import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
+import {attach, request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {HISTORY, HOST, http, Side, type Normal} from './web-front-sides-lib.ts';
 
 const PYTHON = process.env.MESH_PYTHON || 'python3';
@@ -163,6 +165,7 @@ esac
         old1: {created: 1_700_000_000.5, document: {...EMPTY_BOARD, elements: [{id: 'kept'}]}},
         exactc: {created: 1_700_000_011, document: {...EMPTY_BOARD, elements: [{id: 'kept too'}]}},
       }}), {mode: 0o600});
+      appendFixturePath(side.where.home, `${bin}:${side.where.env.PATH}`);
       await side.startHost();
     }
     await python.startServer();
@@ -173,12 +176,13 @@ esac
 
     // the sessions the host restart will turn into offers, arranged as the page arranges them
     const proj = (side: Side) => path.join(side.where.home, 'work', 'proj');
+    const shellDir = (side: Side) => path.join(side.where.home, 'work');
     for (const side of sides) {
       const post = async (target: string, body: unknown) => {
         const answer = await side.send(http('POST', target, side.token, JSON.stringify(body)));
         assert.equal(answer.status, 200, `${side.label} ${target} ${JSON.stringify(body)}: ${answer.body}`);
       };
-      await post('/api/new', {cwd: proj(side), name: 'sh1'});
+      await post('/api/new', {cwd: shellDir(side), name: 'sh1'});
       await post('/api/new', {cwd: proj(side), preset: 'claude', name: 'c1'});
       await post('/api/new', {cwd: proj(side), preset: 'claude', name: 'c2'});
       await post('/api/new', {cwd: proj(side), preset: 'codex', name: 'x1'});
@@ -282,6 +286,11 @@ esac
     // restores: several names in the saved order (old2 is ranked before old1), a duplicate counted once
     await restore('old1 and old2', '{"names":["old1","old2","old1"]}');
     await restore('the agents and the shell', '{"names":["x1","c2","c1","sh1"]}');
+    for (const side of sides) {
+      const {mesh} = await sessionsOf(side) as {mesh: {name: string; cwd: string}[]};
+      assert.equal(mesh.find(row => row.name === 'c1')?.cwd, proj(side), `${side.label}: the restored agent cwd`);
+      assert.equal(mesh.find(row => row.name === 'sh1')?.cwd, shellDir(side), `${side.label}: the restored shell cwd`);
+    }
     await restore('c1 again', '{"names":["c1"]}');
     await restore('oldc, retention ended', '{"names":["oldc"]}');
     await restore('exact1, exact', side => JSON.stringify({names: ['exact1'], expected: expected(side, 'exact1', 1_700_000_005)}));
@@ -447,5 +456,52 @@ esac
       await side.stopHost().catch(() => undefined);
       removeScratch(side.where.scratch);
     }
+  }
+});
+
+test('a normal exit from the last PTY session leaves no restore offer', {timeout: 60_000}, async () => {
+  const front = new Side('front', await scratchHome('front-restore-exit-'));
+  const name = 'only';
+  const listing = async (): Promise<{mesh: {name: string}[]; restorable: unknown[]; ptyhost: boolean}> => {
+    const answer = await front.send(http('GET', '/api/sessions', front.token));
+    assert.equal(answer.status, 200, answer.body);
+    return JSON.parse(answer.body);
+  };
+  try {
+    fs.mkdirSync(front.where.confDir, {recursive: true, mode: 0o700});
+    front.token = randomBytes(32).toString('hex');
+    fs.writeFileSync(path.join(front.where.confDir, 'token'), `${front.token}\n`, {mode: 0o600});
+    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    const settings = path.join(front.where.scratch, 'launch-settings.json');
+    fs.writeFileSync(settings, JSON.stringify({v: 1, workspace_roots: [front.where.home], enabled_agents: ['claude']}));
+    front.where.env.MESH_LAUNCH_SETTINGS = settings;
+    await front.startHost();
+    await front.startServer();
+
+    const launched = await front.send(http('POST', '/api/new', front.token,
+      JSON.stringify({preset: 'shell', name, cwd: front.where.home})));
+    assert.equal(launched.status, 200, launched.body);
+    await waitFor('the only PTY session is listed and recorded live', 10000, async () =>
+      (await listing()).mesh.some(row => row.name === name) && front.snapshot().live.some(row => row.name === name));
+    assert.deepEqual((await listing()).mesh.map(row => row.name), [name]);
+
+    const terminal = await attach(front.socket, name);
+    try {
+      terminal.send('D', Buffer.from('exit\r'));
+      const exited = await terminal.next('X');
+      assert.deepEqual(JSON.parse(exited.payload.toString('utf8')), {code: 0});
+    } finally {
+      terminal.close();
+    }
+    await waitFor('the ended session disappears from the native listing and snapshot', 10000, async () =>
+      (await listing()).mesh.length === 0 && front.snapshot().live.length === 0);
+    const after = await listing();
+    assert.equal(after.ptyhost, true);
+    assert.deepEqual(after.restorable, []);
+    assert.deepEqual(front.snapshot().lost, []);
+  } finally {
+    await front.stopServer().catch(() => undefined);
+    await front.stopHost().catch(() => undefined);
+    removeScratch(front.where.scratch);
   }
 });
