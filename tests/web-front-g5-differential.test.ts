@@ -3,9 +3,11 @@
 
 // Group G5's account routes answered by mesh-web itself (ocaml/web/g5_accounts_front.ml) against server.py:
 // every request goes to server.py on its port and to mesh-web, and must get the same status, fields and body,
-// byte for byte, and the profile helper must be run with the same arguments, environment and input. mesh-web
-// runs here WITHOUT server.py behind it: a request it forwarded would be answered 502, so an equal answer
-// proves the front answered it, refusals included. Each side has the same fake helper (its answer chosen by a
+// byte for byte, and the profile helper must be run with the same arguments, environment and input. mesh-web is
+// the deployed pair's (MESH_WEB_CMD, the production composition), with server.py behind it (MESH_FRONT=1,
+// MESH_FRONT_OWNS_STATE=1) binding only the routes mesh-web forwards: a request mesh-web forwarded by mistake would
+// get a 404 there, so an equal answer to an admitted request proves the front answered it (an admission refusal
+// would read the same from either process). Each side has the same fake helper (its answer chosen by a
 // mode file) and its own fake PTY host listing the same sessions.
 import assert from 'node:assert/strict';
 import {type ChildProcess} from 'node:child_process';
@@ -15,7 +17,8 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {exchange, fakePtyHost, parseResponse, startFront, type Front, MESH_FORWARD_WEB} from './web-front-lib.ts';
+import {exchange, fakePtyHost, parseResponse, startFront, type Front} from './web-front-lib.ts';
+import {assertBackendBehind, startRealPair} from './web-front-real-pair-lib.ts';
 
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
@@ -231,11 +234,9 @@ test('mesh-web answers the G5 account routes as server.py does', {timeout: 300_0
     const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
     fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startFront(front.env, front.port, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
+    mesh = await startRealPair(front);
 
-    const control = parseResponse((await exchange(front.port,
-      `GET /api/config HTTP/1.1\r\nHost: ${HOST}\r\nCookie: mesh_auth=${crypto.createHmac('sha256', token).update('session-mesh').digest('hex')}\r\nConnection: close\r\n\r\n`)).data);
-    assert.equal(control.status, 502, 'the front has no backend');
+    await assertBackendBehind(front.port, token);
 
     const failures: string[] = [];
     const all = vectors();

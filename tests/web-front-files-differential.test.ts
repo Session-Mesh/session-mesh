@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // POST /api/upload and POST /api/external-open answered by mesh-web itself (ocaml/web/files_routes.ml) against
-// server.py: each request goes to server.py and to mesh-web, which runs WITHOUT server.py behind it (a request it
-// forwarded would be answered 502), and must get the same status, headers and body, byte for byte, with the same
+// server.py: each request goes to server.py and to mesh-web, the deployed pair's (the production composition, with
+// server.py behind it binding only the forwarded routes), and must get the same status, headers and body, byte for byte, with the same
 // files left in the uploads directory and the same argv given to the desktop opener. The two scratch directories
 // have names of the same length, written <scratch> in what is compared. Then the Unicode tables the routes use
 // (Python 3.12's \w, and the characters whose NFKC form urlsplit refuses in a network location) are compared with
@@ -16,7 +16,8 @@ import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
-import {exchange, parseResponse, sleep, startFront, type Front, MESH_FORWARD_WEB} from './web-front-lib.ts';
+import {exchange, parseResponse, sleep, startFront, type Front} from './web-front-lib.ts';
+import {assertBackendBehind, startRealPair} from './web-front-real-pair-lib.ts';
 
 const PROBE = nativeProbe('MESH_FRONT_FILES_PROBE');
 const PYTHON = process.env.MESH_PYTHON || 'python3';
@@ -332,11 +333,9 @@ test('mesh-web answers POST /api/upload and /api/external-open as server.py does
     const token = fs.readFileSync(path.join(direct.scratch.confDir, 'token'), 'utf8').trim();
     fs.writeFileSync(path.join(front.scratch.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.scratch.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startFront(front.scratch.env, front.scratch.port, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
+    mesh = await startRealPair(front.scratch);
 
-    const control = parseResponse((await exchange(front.scratch.port,
-      `GET /api/config HTTP/1.1\r\nHost: ${HOST}\r\n${credentials('cookie', token)}Connection: close\r\n\r\n`)).data);
-    assert.equal(control.status, 502, 'the front has no backend');
+    await assertBackendBehind(front.scratch.port, token);
 
     const failures: string[] = [];
     const statuses = new Map<number, number>();

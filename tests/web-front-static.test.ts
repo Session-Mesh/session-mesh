@@ -3,16 +3,17 @@
 
 // /static served by mesh-web itself against server.py's add_static and FileResponse: every file
 // under static/, then conditional requests, ranges and odd names on a few of them. Status, fields
-// (Content-Security-Policy included) and body must be the same. mesh-web runs with no server.py
-// behind it, so nothing here can be the backend's answer. It is MESH_FRONT_FORWARD_WEB (mesh-web without the store's
-// owner): it shares the configuration directory of the server.py it is compared with, which owns that store.
+// (Content-Security-Policy included) and body must be the same. mesh-web is the deployed pair's (the production
+// composition, server.py behind it with MESH_FRONT_OWNS_STATE=1, which binds no /static route), on a configuration
+// directory of its own: server.py on its own, the oracle, owns the session-request store of its directory.
 import assert from 'node:assert/strict';
 import {type ChildProcess} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import {REPO, freePort, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {MESH_FORWARD_WEB, exchange, parseResponse, startFront, type Front} from './web-front-lib.ts';
+import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {exchange, parseResponse} from './web-front-lib.ts';
+import {assertBackendBehind, startRealPair, type Pair} from './web-front-real-pair-lib.ts';
 
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 
@@ -36,16 +37,19 @@ function files(dir: string, prefix = ''): string[] {
 test('mesh-web serves /static as server.py does', {timeout: 600_000}, async t => {
   const direct = await scratchHome('front-static-direct-');
   let python: ChildProcess | undefined;
-  let front: Front | undefined;
-  const frontWhere = {...direct};
+  let front: Pair | undefined;
+  const frontWhere = await scratchHome('front-static-pair-');
   try {
     const started = await runServer(direct);
     python = started.child;
     assert.equal(started.result.listened, true, started.result.output);
     const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
-    // the same config dir (token, cookie generation) and static files; its own port, no backend
-    frontWhere.port = await freePort();
-    front = await startFront({...direct.env, MESH_PORT: String(frontWhere.port)}, frontWhere.port, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
+    // the same token and static files, a configuration directory of its own
+    fs.mkdirSync(frontWhere.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(frontWhere.confDir, 'token'), token + '\n', {mode: 0o600});
+    fs.writeFileSync(path.join(frontWhere.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    front = await startRealPair(frontWhere);
+    await assertBackendBehind(frontWhere.port, token);
 
     const bearer = `Authorization: Bearer ${token}\r\n`;
     const get = (target: string, extra = '', method = 'GET', version = '1.1'): string =>
@@ -133,8 +137,10 @@ test('mesh-web serves /static as server.py does', {timeout: 600_000}, async t =>
     fs.writeFileSync(path.join(outside, 'report.txt.gz'), 'outside the root');
     fs.writeFileSync(path.join(own, 'inside.txt.gz'), 'inside the root');
     fs.symlinkSync(outside, path.join(own, 'export'));
+    // the installation beside the static root: mesh-web's launch routes read its agent hook table at start
+    fs.copyFileSync(path.join(REPO, 'agent-hooks.json'), path.join(direct.scratch, 'agent-hooks.json'));
     await front.stop();
-    front = await startFront({...direct.env, MESH_PORT: String(frontWhere.port)}, frontWhere.port, '127.0.0.1', [], own, MESH_FORWARD_WEB);
+    front = await startRealPair(frontWhere, own);
     const gzip = bearer + 'Accept-Encoding: gzip\r\n';
     const escaped = parseResponse((await exchange(frontWhere.port, get('/static/export/report.txt', gzip))).data, false);
     assert.equal(escaped.status, 404);
@@ -147,5 +153,6 @@ test('mesh-web serves /static as server.py does', {timeout: 600_000}, async t =>
     await front?.stop();
     if (python) await stopServer(python);
     removeScratch(direct.scratch);
+    removeScratch(frontWhere.scratch);
   }
 });
