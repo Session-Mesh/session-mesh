@@ -496,6 +496,24 @@ let test_unrecorded_marker_refuses fx =
 
 (* ------------------------------------------------------------- client arguments *)
 
+let test_git_root_bound fx =
+  let workspace = Filename.concat fx.home "workspace" in
+  let repo = Filename.concat workspace "repo" in
+  let subdir = Filename.concat repo "sub/src" in
+  let inside = Filename.concat repo "briefs/plan.md" in
+  mkdir_p subdir;
+  mkdir_p (Filename.concat repo ".git");
+  write inside "# Repository plan\n";
+  write (Filename.concat workspace "outside.md") "# Outside the repository\n";
+  let t = configure fx in
+  Alcotest.(check string) "lookup from a subdirectory reaches the Git root" inside
+    (P.to_string (ok (V.resolve_relative t "briefs/plan.md" ~bases:[ subdir ])));
+  List.iter
+    (fun base ->
+      refused (V.Not_found_at (Filename.concat base "outside.md"))
+        (V.resolve_relative t "outside.md" ~bases:[ base ]))
+    [ repo; subdir ]
+
 let test_bases fx =
   let t = setup fx in
   let proj = Filename.concat fx.home "proj" in
@@ -765,7 +783,11 @@ let () =
           fs "a name-only entry unreadable by its permissions" test_name_only_entry_unreadable_by_permissions;
           fs "a walked entry the system forbids" test_walked_entry_forbidden;
         ] );
-      ("roots", [ fs "private temporary directory" test_private_tmpdir; fs "symbolic link loops" test_loops ]);
+      ( "roots",
+        [
+          fs "private temporary directory" test_private_tmpdir; fs "symbolic link loops" test_loops;
+          fs "relative lookup stops at a Git root" test_git_root_bound;
+        ] );
       ( "session-opened",
         [
           fs "survives a restart" test_scope_survives_restart; fs "a full table" test_full_table;
