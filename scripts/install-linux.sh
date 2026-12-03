@@ -380,7 +380,7 @@ fi
 step "Ready"
 if [[ -n $MESH_RELEASE_TAG ]]; then INSTALL_COMMAND=$CURRENT/install.sh; else INSTALL_COMMAND=$HERE/install.sh; fi
 LOGS_COMMAND="journalctl --user -u session-mesh -f"
-((PAIR_TARGET == 0)) || LOGS_COMMAND="journalctl --user -u session-mesh-front -u session-mesh-backend -f"
+((PAIR_TARGET == 0)) || LOGS_COMMAND="journalctl --user -u session-mesh-web -u session-mesh-backend -f"
 cat <<EOF
   URL      : $URL
   token    : cat ~/.config/session-mesh/token

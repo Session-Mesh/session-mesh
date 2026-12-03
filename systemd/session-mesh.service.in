@@ -8,6 +8,8 @@ ExecStart=:"@PYTHON@" "@ROOT@/server.py"
 Environment="MESH_PORT=@PORT@"
 @ENV_OPAM_SWITCH@
 Restart=on-failure
+# Status 75: another process (mesh-web) holds the session-request store's lock; not restarted.
+RestartPreventExitStatus=75
 
 [Install]
 WantedBy=default.target

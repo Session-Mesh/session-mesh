@@ -14,7 +14,7 @@ import {CURL, current, downloaded, fixture, installed, publish, run, running, se
 
 const WEB = 'session-mesh.service';
 const BACKEND = 'session-mesh-backend.service';
-const FRONT = 'session-mesh-front.service';
+const FRONT = 'session-mesh-web.service';
 const PTY = 'session-mesh-pty.service';
 // FAKE_FRONT_DOWN=1: the web port does not answer while the front unit runs.
 const FRONT_DOWN_CURL = `[[ -n \${FAKE_FRONT_DOWN:-} && $* == *127.0.0.1* && -f $FAKE_STATE/${FRONT} ]] && exit 7\n${CURL}`;
@@ -70,7 +70,9 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.deepEqual(directive(front, 'ExecStart'), [`:"${share}/bin/mesh-web" "${share}/app/static"`]);
     assert.deepEqual(directive(front, 'Environment'), ['"MESH_PORT=7690"']);
     assert.deepEqual(directive(front, 'Conflicts'), [WEB]);
-    assert.deepEqual(directive(front, 'RestartPreventExitStatus'), ['1']);
+    assert.deepEqual(directive(front, 'RestartPreventExitStatus'), ['75']);
+    assert.deepEqual(directive(unit(fx, WEB), 'RestartPreventExitStatus'), ['75']);
+    assert.deepEqual(directive(backend, 'RestartPreventExitStatus'), [], 'server.py behind mesh-web opens no store');
     assert.ok(Number(directive(front, 'TimeoutStopSec')[0]) > 10, 'mesh-web stops within 10 s: its unit must wait longer');
     // mesh-web starts after the backend and wants it, but does not require it: it starts and
     // refuses cleanly when server.py is down.
@@ -93,7 +95,7 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.ok(systemctl(done.calls).includes(`systemctl --user enable ${PTY} ${BACKEND} ${FRONT}`));
     assert.ok(isRunning(fx, BACKEND) && isRunning(fx, FRONT) && !isRunning(fx, WEB) && isRunning(fx, PTY));
     assert.match(done.stdout, /pair mode: mesh-web/);
-    assert.match(done.stdout, /journalctl --user -u session-mesh-front -u session-mesh-backend -f/);
+    assert.match(done.stdout, /journalctl --user -u session-mesh-web -u session-mesh-backend -f/);
     const units = {backend: unit(fx, BACKEND), front: unit(fx, FRONT), web: unit(fx, WEB)};
     const again = enable(fx);
     assert.deepEqual({backend: unit(fx, BACKEND), front: unit(fx, FRONT), web: unit(fx, WEB)}, units);
@@ -240,7 +242,7 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     fs.mkdirSync(path.join(fx.units, `${FRONT}.d`));
     const done = run(fx, installed(fx));
     assert.equal(done.status, 1, done.output);
-    assert.match(done.stderr, /session-mesh-front\.service is not the unit this installer writes/);
+    assert.match(done.stderr, /session-mesh-web\.service is not the unit this installer writes/);
     assert.deepEqual(changes(done.calls), []);
   });
 

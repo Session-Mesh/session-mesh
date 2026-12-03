@@ -562,7 +562,7 @@ installer refuses and changes nothing. Releases do not ship `mesh-web` yet.
 | Mode | Linux units | macOS agents |
 |---|---|---|
 | standalone | `session-mesh` (`server.py` on the port) | `io.session-mesh.web` |
-| pair | `session-mesh-front` (`mesh-web` on the port) and `session-mesh-backend` (`server.py` with `MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1`) | `io.session-mesh.front` and `io.session-mesh.backend` |
+| pair | `session-mesh-web` (`mesh-web` on the port) and `session-mesh-backend` (`server.py` with `MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1`) | `io.session-mesh.front` and `io.session-mesh.backend` |
 
 The two modes never run together: both would open the session-request store, and the second would
 be refused on its lock. A switch therefore:
@@ -587,11 +587,12 @@ approved action that had not started yet runs then. The front unit allows 30 s t
 (`TimeoutStopSec=30`; `ExitTimeOut` 30 on macOS). Before a planned switch, let running actions
 finish: requests keep being polled and executed while `mesh-web` runs.
 
-**Restarts.** `mesh-web` exits with status 1 when it is refused on the session-request store: its
-lock is held by another process, or the store is refused or unreadable. On Linux,
-`RestartPreventExitStatus=1` keeps systemd from restarting it in a loop; read
-`journalctl --user -u session-mesh-front`, fix the cause, then `--pair enable` again or
-`--pair disable`. `mesh-web` does not `Requires=` the backend: it starts, and answers its own
+**Restarts.** `mesh-web` and `server.py` exit with status 75 (`EX_TEMPFAIL`) when another process
+holds the session-request store's lock, and with status 1 or 2 on any other failure. On Linux,
+`RestartPreventExitStatus=75` on `session-mesh-web` and on `session-mesh` keeps systemd from
+restarting into the same refusal, while every other failure is still restarted. After such a
+refusal, read `journalctl --user -u session-mesh-web` (or `-u session-mesh`), stop the other owner,
+then rerun `--pair enable` or `--pair disable`. `mesh-web` does not `Requires=` the backend: it starts, and answers its own
 routes, while `server.py` is down; the routes it forwards (sign-in, logout and dictation) then answer
 502. The backend unit is `PartOf=` the PTY unit, because the PTY unit removes the runtime directory,
 and with it the backend's socket, when it stops; restarting the PTY host restarts the backend too.
