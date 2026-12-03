@@ -337,6 +337,9 @@ function cases(): Case[] {
   identity('bound default elsewhere', entry(agent('claude', S.claudeAlt), {default_context_revision: R}));
   identity('bound default unbound', entry(agent('claude', S.gone), {default_context_revision: R}), null,
     {env: {CLAUDE_CONFIG_DIR: 'relative'}});
+  identity('bound default codex transcript only in ambient home',
+    entry(agent('codex', S.codex), {default_context_revision: revision('codex', ACCOUNT_CODEX)}), null,
+    {env: {CODEX_HOME: ACCOUNT_CODEX}});
   identity('pi not checked', entry(agent('pi', S.gone)));
   identity('account not a str: no default folder', entry(agent('claude', S.gone)), null, {});
   for (const account of [1, ['work'], true]) {
@@ -494,6 +497,10 @@ for (const bin of ['bin-full', 'bin-none']) {
     assert.equal(by('verified: default, bound present').ok, null);
     assert.equal(by('verified: default, bound transcript elsewhere').status, 409);
     assert.deepEqual((by('identity: gone').ok as unknown[])[1], 'not found');
+    const [boundCodex, unavailable] = by('identity: bound default codex transcript only in ambient home').ok as
+      [{agent: {session_id: string | null}}, string];
+    assert.equal(boundCodex.agent.session_id, null);
+    assert.equal(unavailable, 'not found');
     const injected = by('inject: claude, old board only').ok as string[];
     if (bin === 'bin-full') {
       assert.deepEqual(injected.slice(0, 2), ['claude', '--mcp-config']);
