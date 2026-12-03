@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const INSTALL_SCRIPTS = ['install-checkout.sh', 'install-common.sh', 'install-release.sh', 'install-linux.sh', 'install-linux-units.sh', 'install-linux-pair.sh',
-  'install-macos.sh', 'install-macos-launchd.sh', 'install-macos-release.sh'];
+  'install-macos.sh', 'install-macos-launchd.sh', 'install-macos-release.sh', 'install-macos-pair.sh'];
 
 export function copyInstallerScripts(source: string, checkout: string, skip: string[] = []): void {
   fs.mkdirSync(path.join(checkout, 'scripts'), {recursive: true});

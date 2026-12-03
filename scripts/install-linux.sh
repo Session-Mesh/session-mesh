@@ -286,7 +286,7 @@ ACCOUNT=${USER:-$(id -un)} || refuse "cannot determine the user name"
 [[ -n $ACCOUNT && ! $ACCOUNT =~ [[:cntrl:]] ]] || refuse "cannot determine the user name"
 
 choose_opam_switch
-((PAIR_TARGET == 0)) || find_front
+if ((PAIR_TARGET)); then find_front; systemd_safe_path "$FRONT" || unsupported_path mesh-web; fi
 
 # One left-to-right pass: a substituted value is never scanned again for @TOKEN@.
 render_line() {

@@ -74,40 +74,6 @@ check_pair_dropins() {
   refuse "${found%%$'\n'*}, a drop-in of $UNIT, sets the command or the environment of the web server: the pair's units ($BACKEND_UNIT, $FRONT_UNIT) would not get it. Move it aside, run systemctl --user daemon-reload, then rerun; nothing was changed"
 }
 
-# FRONT: the mesh-web the front unit runs, checked before any change. A bundle's (and a bundle
-# release's) is its bin/mesh-web wrapper, which runs libexec/mesh-web with the bundle's
-# environment; a release of native programs holds it in bin/; a source install takes the opam
-# switch's, else mesh-web on PATH.
-FRONT=''
-find_front() {
-  local program='' switch_bin
-  if [[ -n $RUN_ROOT ]]; then
-    if [[ -x $BUNDLE_DIR/bin/mesh-web && -x $BUNDLE_DIR/libexec/mesh-web ]]; then program=$RUN_ROOT/bin/mesh-web; fi
-  elif [[ -n $MESH_RELEASE_TAG ]]; then
-    [[ ! -x $RELEASES/$MESH_RELEASE_TAG/bin/mesh-web ]] || program=$CURRENT/bin/mesh-web
-  else
-    if [[ -n $OPAM_SWITCH ]] && command -v opam >/dev/null; then
-      switch_bin=$(opam var --switch="$OPAM_SWITCH" bin 2>/dev/null || true)
-      [[ -z $switch_bin || ! -x $switch_bin/mesh-web ]] || program=$switch_bin/mesh-web
-    fi
-    [[ -n $program ]] || program=$(command -v mesh-web || true)
-    if [[ -n $program ]]; then
-      program=$(readlink -f -- "$program") && [[ -f $program && -x $program ]] || program=''
-    fi
-  fi
-  [[ -n $program ]] || refuse "pair mode needs mesh-web, which ${RUN_ROOT:-${MESH_RELEASE_TAG:-this checkout}} does not provide (a bundle's bin/mesh-web and libexec/mesh-web, a release's bin/mesh-web, or for a source install mesh-web in the opam switch, built by bash scripts/bootstrap.sh --install-only, or on PATH); nothing was changed"
-  [[ $program == /* && ! $program =~ [[:cntrl:]] ]] || refuse "mesh-web must be an absolute literal path"
-  systemd_safe_path "$program" || unsupported_path mesh-web
-  FRONT=$program
-}
-
-# --rollback in pair mode: the release it goes back to must provide mesh-web.
-pair_check_release() {
-  ((PAIR_TARGET)) || return 0
-  [[ -x $RELEASES/$1/bin/mesh-web ]] \
-    || refuse "this account runs in pair mode and release $1 has no mesh-web: go back to standalone first ($CURRENT/install.sh --pair disable), then rerun; nothing was changed"
-}
-
 # The pair's unit files, rendered (pair mode) after their content before, for roll_back_web.
 BACKEND_UNIT_BEFORE='' FRONT_UNIT_BEFORE=''
 pair_write_units() {

@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+// install.sh --pair on macOS (scripts/install-macos-pair.sh): mesh-web in front of server.py as
+// two launchd agents, and back to server.py alone. The fakes standing in for macOS (launchctl,
+// plutil, ...) are described in tests/install-macos-lib.ts; nothing reaches a real launchd.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {describe, test} from 'node:test';
+import {FAKES, UID, WEB, defaultRuntime, fixture, install, loaded, plist, plistFile, writeExecutable} from './install-macos-lib.ts';
+
+const BACKEND = 'io.session-mesh.backend';
+const FRONT = 'io.session-mesh.front';
+const GUI = `gui/${UID}`;
+// FAKE_FRONT_DOWN=1: the web port does not answer while the front job is loaded.
+const CURL = `if [[ -n \${FAKE_FRONT_DOWN:-} && $* == *127.0.0.1* ]]; then
+  for job in "$FAKE_STATE"/*_${FRONT}; do [[ -e $job ]] && exit 7; done
+fi
+${FAKES.curl}`;
+
+type Fx = ReturnType<typeof fixture>;
+// The launchctl calls that load or unload a job, in order.
+const jobs = (calls: string) => calls.split('\n').filter((line) => /^launchctl (bootstrap|bootout) /.test(line))
+  .map((line) => line.replace(/ '?\/.*\/([^/]+)\.plist'?$/, ' $1'));
+
+function installed(opts: {meshWeb?: boolean} = {}): Fx {
+  const fx = fixture({fakes: {...FAKES, curl: CURL}});
+  if (opts.meshWeb ?? true) writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
+  const first = install(fx);
+  assert.equal(first.status, 0, first.output);
+  return fx;
+}
+function pair(fx: Fx, action: string, env: Record<string, string> = {}) {
+  return install(fx, ['--pair', action], env);
+}
+const present = (fx: Fx, label: string) => fs.existsSync(plistFile(fx, label));
+
+describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
+  test('a first install stays standalone, and --pair status says so without changing anything', () => {
+    const fx = installed();
+    assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
+    const status = pair(fx, 'status');
+    assert.equal(status.status, 0, status.output);
+    assert.match(status.stdout, /runs in standalone mode/);
+    assert.match(status.stdout, new RegExp(`${FRONT}: not installed`));
+    assert.deepEqual(jobs(status.calls), []);
+  });
+
+  test('--pair enable replaces the web job with the backend and mesh-web, loaded in that order', () => {
+    const fx = installed();
+    const done = pair(fx, 'enable');
+    assert.equal(done.status, 0, done.output);
+    const backend = plist(fx, BACKEND);
+    assert.deepEqual(backend.ProgramArguments, [path.join(fx.fakes, 'python3'), path.join(fx.checkout, 'server.py')]);
+    assert.equal(backend.EnvironmentVariables.MESH_FRONT, '1');
+    assert.equal(backend.EnvironmentVariables.MESH_FRONT_OWNS_STATE, '1');
+    assert.equal(backend.EnvironmentVariables.MESH_PORT, '7690');
+    const front = plist(fx, FRONT);
+    assert.deepEqual(front.ProgramArguments, [path.join(fx.switchBin, 'mesh-web'), path.join(fx.checkout, 'static')]);
+    assert.equal(front.EnvironmentVariables.MESH_PORT, '7690');
+    assert.equal(front.EnvironmentVariables.MESH_FRONT, undefined);
+    assert.ok((front.ExitTimeOut as number) > 10, 'mesh-web stops within 10 s: launchd must wait longer');
+    for (const job of [front, backend]) {
+      assert.equal(job.EnvironmentVariables.MESH_RUNTIME_DIR, defaultRuntime(fx));
+      assert.deepEqual(job.KeepAlive, {SuccessfulExit: false});
+      assert.equal(job.ThrottleInterval, 30);
+    }
+    assert.ok(!present(fx, WEB), 'the web job would be loaded beside the pair at the next login');
+    assert.deepEqual(jobs(done.calls), [`launchctl bootout ${GUI}/${WEB}`, `launchctl bootstrap ${GUI} ${BACKEND}`,
+      `launchctl bootstrap ${GUI} ${FRONT}`]);
+    assert.ok(loaded(fx, GUI, BACKEND) && loaded(fx, GUI, FRONT) && !loaded(fx, GUI, WEB));
+    assert.match(done.stdout, /pair mode: mesh-web/);
+    const status = pair(fx, 'status');
+    assert.match(status.stdout, /runs in pair mode/);
+    assert.match(status.stdout, new RegExp(`${WEB}: not installed`));
+  });
+
+  test('--pair enable is idempotent and a rerun keeps the pair', () => {
+    const fx = installed();
+    assert.equal(pair(fx, 'enable').status, 0);
+    const files = [BACKEND, FRONT].map((label) => fs.readFileSync(plistFile(fx, label), 'utf8'));
+    const again = pair(fx, 'enable');
+    assert.equal(again.status, 0, again.output);
+    assert.deepEqual(jobs(again.calls), [`launchctl bootout ${GUI}/${FRONT}`, `launchctl bootout ${GUI}/${BACKEND}`,
+      `launchctl bootstrap ${GUI} ${BACKEND}`, `launchctl bootstrap ${GUI} ${FRONT}`]);
+    assert.deepEqual([BACKEND, FRONT].map((label) => fs.readFileSync(plistFile(fx, label), 'utf8')), files);
+    const rerun = install(fx);
+    assert.equal(rerun.status, 0, rerun.output);
+    assert.ok(present(fx, FRONT) && !present(fx, WEB) && loaded(fx, GUI, FRONT) && !loaded(fx, GUI, WEB));
+  });
+
+  test('--pair disable unloads mesh-web before the backend and loads the web job again; it is idempotent', () => {
+    const fx = installed();
+    assert.equal(pair(fx, 'enable').status, 0);
+    const done = pair(fx, 'disable');
+    assert.equal(done.status, 0, done.output);
+    assert.deepEqual(jobs(done.calls), [`launchctl bootout ${GUI}/${FRONT}`, `launchctl bootout ${GUI}/${BACKEND}`,
+      `launchctl bootstrap ${GUI} ${WEB}`]);
+    assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
+    assert.ok(loaded(fx, GUI, WEB) && !loaded(fx, GUI, FRONT) && !loaded(fx, GUI, BACKEND));
+    assert.equal(plist(fx, WEB).EnvironmentVariables.MESH_FRONT, undefined);
+    const again = pair(fx, 'disable');
+    assert.equal(again.status, 0, again.output);
+    assert.deepEqual(jobs(again.calls), [`launchctl bootout ${GUI}/${WEB}`, `launchctl bootstrap ${GUI} ${WEB}`]);
+  });
+
+  test('a pair that does not answer goes back to the web job', () => {
+    const fx = installed();
+    const done = pair(fx, 'enable', {FAKE_FRONT_DOWN: '1'});
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /pair mode \(mesh-web in front of server\.py\) was not kept/);
+    assert.deepEqual(jobs(done.calls).slice(-3), [`launchctl bootout ${GUI}/${FRONT}`, `launchctl bootout ${GUI}/${BACKEND}`,
+      `launchctl bootstrap ${GUI} ${WEB}`]);
+    assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
+    assert.ok(loaded(fx, GUI, WEB) && !loaded(fx, GUI, FRONT));
+  });
+
+  test('--pair enable without mesh-web is refused before any change', () => {
+    const fx = installed({meshWeb: false});
+    const before = fs.readFileSync(plistFile(fx, WEB), 'utf8');
+    const done = pair(fx, 'enable', {PATH: fx.fakes});
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /pair mode needs mesh-web.*nothing was changed/);
+    assert.deepEqual(jobs(done.calls), []);
+    assert.equal(fs.readFileSync(plistFile(fx, WEB), 'utf8'), before);
+    assert.ok(!present(fx, FRONT) && loaded(fx, GUI, WEB));
+  });
+
+  test('--uninstall in pair mode unloads mesh-web, then the backend, and removes their agents', () => {
+    const fx = installed();
+    assert.equal(pair(fx, 'enable').status, 0);
+    const done = install(fx, ['--uninstall']);
+    assert.equal(done.status, 0, done.output);
+    assert.deepEqual(jobs(done.calls), [`launchctl bootout ${GUI}/${FRONT}`, `launchctl bootout ${GUI}/${BACKEND}`]);
+    assert.ok(!present(fx, WEB) && !present(fx, FRONT) && !present(fx, BACKEND));
+    assert.ok(!loaded(fx, GUI, FRONT) && !loaded(fx, GUI, BACKEND));
+  });
+
+  test('pair mode is refused for boot-time daemons', () => {
+    const fx = installed();
+    for (const file of fs.readdirSync(path.join(fx.home, 'Library/LaunchAgents'))) {
+      fs.renameSync(path.join(fx.home, 'Library/LaunchAgents', file), path.join(fx.daemons, file));
+    }
+    const done = pair(fx, 'enable');
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /pair mode is available for launchd agents only/);
+    assert.deepEqual(jobs(done.calls), []);
+  });
+});
