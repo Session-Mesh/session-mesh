@@ -17,6 +17,7 @@
 # with `browser`) are not listed: no Chromium runs in this job.
 # The dictation additions use only portable in-process Node APIs; no macOS run is claimed.
 # The owner signal tests use Node APIs and their own private native fixture; no macOS run is claimed.
+# The pair-mode installer tests use the fakes of the other installer tests; no macOS run is claimed.
 #
 # Node tests
 tests/agentcap-history.test.ts
@@ -103,8 +104,10 @@ tests/install-bundle.test.ts
 tests/install-local.test.ts
 tests/install-logout-all-link.test.ts
 tests/install-macos-daemons.test.ts
+tests/install-macos-pair.test.ts
 tests/install-macos-runtime.test.ts
 tests/install-macos.test.ts
+tests/install-pair.test.ts
 tests/install-release-floors.test.ts
 tests/install-release-programs.test.ts
 tests/install-release.test.ts

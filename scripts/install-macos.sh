@@ -28,6 +28,8 @@
 source "$HERE/scripts/install-macos-launchd.sh"
 # shellcheck source=scripts/install-macos-release.sh
 source "$HERE/scripts/install-macos-release.sh"
+# shellcheck source=scripts/install-macos-pair.sh
+source "$HERE/scripts/install-macos-pair.sh"
 
 PTY_LABEL=io.session-mesh.pty
 WEB_LABEL=io.session-mesh.web
@@ -92,6 +94,7 @@ mac_choose_form() {
     ((agents == 0)) || refuse "session-mesh is installed as launchd agents; moving to boot-time daemons ends every mesh session, so the installer does not do it: $0 --uninstall; launchctl bootout user/$EUID/$PTY_LABEL (or gui/$EUID/$PTY_LABEL); rm '$AGENT_DIR/$PTY_LABEL.plist'; then $0 --at-boot"
     FORM=daemon
   elif ((daemons && UNINSTALL == 0)); then
+    [[ -z $PAIR_ACTION ]] || refuse "pair mode is available for launchd agents only, not for the boot-time daemons installed in $DAEMON_DIR; nothing was changed"
     refuse "session-mesh is installed as boot-time daemons ($DAEMON_DIR): rerun with --at-boot (it asks before using sudo), or use --uninstall"
   fi
   if [[ $FORM == daemon ]]; then JOB_DIR=$DAEMON_DIR; else JOB_DIR=$AGENT_DIR; fi
@@ -129,18 +132,18 @@ mac_choose_domain() {
 # cannot be read is refused rather than replaced by 7690.
 mac_choose_port() {
   local installed='' code=0
-  if ((UNINSTALL == 0)) && present "$WEB_PLIST" && [[ ! -f $WEB_PLIST || -L $WEB_PLIST ]]; then
-    refuse "$WEB_PLIST is not a regular file (a symbolic link is refused); nothing was changed"
+  if ((UNINSTALL == 0)) && present "$SERVER_PLIST" && [[ ! -f $SERVER_PLIST || -L $SERVER_PLIST ]]; then
+    refuse "$SERVER_PLIST is not a regular file (a symbolic link is refused); nothing was changed"
   fi
-  if [[ -f $WEB_PLIST && ! -L $WEB_PLIST ]]; then
-    installed=$(plist_env "$WEB_PLIST" MESH_PORT) || code=$?
+  if [[ -f $SERVER_PLIST && ! -L $SERVER_PLIST ]]; then
+    installed=$(plist_env "$SERVER_PLIST" MESH_PORT) || code=$?
     if ((code == 2)); then installed=unreadable
     elif ((code == 0)); then installed=${installed:-unreadable}
     fi
   fi
   PORT=${MESH_PORT:-${installed:-7690}}
   if ! port_number "$PORT"; then
-    [[ -n ${MESH_PORT:-} ]] || refuse "$WEB_PLIST sets MESH_PORT to $PORT, which the installer cannot read as a port number; set MESH_PORT to the port to use"
+    [[ -n ${MESH_PORT:-} ]] || refuse "$SERVER_PLIST sets MESH_PORT to $PORT, which the installer cannot read as a port number; set MESH_PORT to the port to use"
     refuse "MESH_PORT must be a port number"
   fi
   if [[ -z ${MESH_PORT:-} && -n $installed ]]; then
@@ -164,6 +167,7 @@ mac_uninstall() {
     boot_out "$WEB_LABEL"
   fi
   rm -f -- "$agent_web"
+  mac_pair_uninstall
   pty_domain=$(job_domain "$PTY_LABEL")
   if present "$DAEMON_DIR/$PTY_LABEL.plist"; then
     echo "The PTY host (and so the mesh sessions) keeps running. To stop everything: sudo launchctl bootout system/$PTY_LABEL; sudo rm '$DAEMON_DIR/$PTY_LABEL.plist'"
@@ -432,6 +436,7 @@ mac_observe() {
   mac_agent_path
   mac_pty_env_update
   ((MAC_SWITCH_PTY == 0)) || mac_switch_pty
+  mac_pair_checks
   if ((TAILSCALE)); then
     step "Tailscale publication check (before any change)"
     command -v tailscale >/dev/null || refuse "--tailscale requested but tailscale is not installed; nothing was changed"
@@ -442,15 +447,19 @@ mac_observe() {
 }
 
 mac_ready() {
-  local restart="launchctl kickstart -k $DOMAIN/$WEB_LABEL"
+  local restart="launchctl kickstart -k $DOMAIN/$WEB_LABEL" logs="tail -f '$LOG_DIR/web.log'" which="the web server only"
   [[ $FORM == agent ]] || restart="sudo $restart"
+  if ((PAIR_TARGET)); then
+    restart="launchctl kickstart -k $DOMAIN/$FRONT_LABEL" which="mesh-web only"
+    logs="tail -f '$LOG_DIR/front.log' '$LOG_DIR/backend.log'"
+  fi
   step "Ready"
   cat <<READY
   URL      : $1
   token    : cat '$PW_HOME/.config/session-mesh/token'
   runtime  : $RUNTIME_DIR
-  logs     : tail -f '$LOG_DIR/web.log'   (PTY host: pty.log)
-  restart  : $restart   (the web server only)
+  logs     : $logs   (PTY host: pty.log)
+  restart  : $restart   ($which)
   uninstall: $INSTALL_COMMAND --uninstall
 READY
   if [[ -n $MESH_RELEASE_TAG ]]; then
@@ -464,10 +473,12 @@ mac_main() {
   mac_account
   [[ ! $HERE =~ [[:cntrl:]] ]] || refuse "checkout path contains a control character"
   mac_choose_form
+  mac_pair_init
   mac_choose_domain
   mac_choose_port
   mac_tailscale_cli
   ((UNINSTALL == 0)) || mac_uninstall
+  [[ $PAIR_ACTION != status ]] || mac_pair_status
   mac_release_actions
   mac_observe
   if [[ $FORM == daemon ]]; then step "launchd boot-time daemons (system domain, as $ACCOUNT)"; else step "launchd agents ($DOMAIN)"; fi
@@ -478,7 +489,9 @@ mac_main() {
   mac_save_web_plist
   mac_install_plists
   mac_activate
-  mac_start_jobs || mac_start_failed
+  mac_start_jobs || { mac_pair_switch_failed; mac_start_failed; }
+  mac_pair_remove
+  mac_pair_report
   mac_after_start
   mac_link_commands
   url="http://127.0.0.1:$PORT"

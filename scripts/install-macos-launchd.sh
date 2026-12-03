@@ -135,6 +135,8 @@ render_plist() {
   printf '  <key>RunAtLoad</key><true/>\n'
   printf '  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\n'
   printf '  <key>ThrottleInterval</key><integer>%d</integer>\n' "$THROTTLE_SECONDS"
+  # EXIT_TIMEOUT, set by the caller for one job: seconds between SIGTERM and SIGKILL when it stops.
+  [[ -z ${EXIT_TIMEOUT:-} ]] || printf '  <key>ExitTimeOut</key><integer>%d</integer>\n' "$EXIT_TIMEOUT"
   printf '  <key>StandardOutPath</key>%s\n  <key>StandardErrorPath</key>%s\n' "$(xml_string "$log")" "$(xml_string "$log")"
   printf '%s\n' '</dict>' '</plist>'
 }
@@ -174,6 +176,7 @@ mac_stage_plists() {
   stage_plist "$WEB_LABEL" "$LOG_DIR/web.log" "$PYTHON" "$APP_ROOT/server.py" -- "${JOB_ENV[@]}" \
     "MESH_PORT=$PORT" ${OPAM_SWITCH:+"MESH_OPAM_SWITCH=$OPAM_SWITCH"}
   WEB_STAGED=$STAGED
+  mac_pair_stage
 }
 
 # The commands of this run that sudo will execute, one per line, in the order they run.
@@ -211,7 +214,7 @@ mac_install_plists() {
   if [[ $FORM == agent ]]; then
     mkdir -p "$AGENT_DIR" || refuse "cannot create $AGENT_DIR"
     [[ -z $PTY_STAGED ]] || mv -f -- "$PTY_STAGED" "$PTY_PLIST"
-    mv -f -- "$WEB_STAGED" "$WEB_PLIST"
+    mac_pair_install
   else
     if [[ -n $PTY_STAGED ]]; then
       privileged "$SUDO_INSTALL" -m 644 -o root -g wheel "$PTY_STAGED" "$PTY_PLIST" || refuse "sudo install of $PTY_PLIST failed"
@@ -235,10 +238,14 @@ mac_start_pty() {
 }
 
 # The web server is replaced: unloaded (stopped) and loaded again with its plist, then given up
-# to 6 s to answer.
+# to 6 s to answer. In pair mode, or when leaving it, the pair's jobs (mac_pair_restart).
 mac_restart_web() {
-  boot_out "$WEB_LABEL"
-  boot_in "$WEB_PLIST"
+  if ((PAIR_TARGET)) || mac_pair_present; then
+    mac_pair_restart || return 1
+  else
+    boot_out "$WEB_LABEL"
+    boot_in "$WEB_PLIST"
+  fi
   for _ in $(seq 20); do
     health && return 0
     sleep 0.3
@@ -266,7 +273,9 @@ mac_lifetime_note() {
   elif [[ $SESSION_TYPE == Aqua ]]; then
     warn "the agents belong to your graphical login (gui/$EUID): logging out stops them, and with them every mesh session; launchd starts them again at the next graphical login"
   else
-    warn "no graphical login: the agents are loaded in the background domain user/$EUID. They run until the Mac restarts, and are not loaded again after a restart until you rerun ./install.sh or run: launchctl bootstrap user/$EUID '$PTY_PLIST' && launchctl bootstrap user/$EUID '$WEB_PLIST'"
+    local web="launchctl bootstrap user/$EUID '$WEB_PLIST'"
+    ((PAIR_TARGET == 0)) || web="launchctl bootstrap user/$EUID '$BACKEND_PLIST' && launchctl bootstrap user/$EUID '$FRONT_PLIST'"
+    warn "no graphical login: the agents are loaded in the background domain user/$EUID. They run until the Mac restarts, and are not loaded again after a restart until you rerun ./install.sh or run: launchctl bootstrap user/$EUID '$PTY_PLIST' && $web"
     warn "to start them at boot with nobody logged in, install them once as boot-time daemons (needs sudo, asked first): ./install.sh --uninstall; launchctl bootout user/$EUID/$PTY_LABEL (this ends every mesh session); rm '$PTY_PLIST'; ./install.sh --at-boot"
   fi
 }
