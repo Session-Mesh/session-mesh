@@ -131,6 +131,12 @@
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front test_scratch alcotest unix yojson))
 
+(test
+ (name claude_poster_target_test)
+ (modules claude_poster_target_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_claude_wake test_scratch alcotest unix))
+
 ; Test server: mesh-web with the hub's event route native (native probe
 ; MESH_FRONT_STATE_WEB).
 
