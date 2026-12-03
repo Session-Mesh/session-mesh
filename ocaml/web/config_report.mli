@@ -35,6 +35,11 @@ val release_identity : install_dir:string -> Yojson.Safe.t
     [<install_dir>/../bundle.json], or ["development"] for a source checkout
     ([<install_dir>/.git] exists). *)
 
+val claude_config_layout : getenv:(string -> string option) -> Yojson.Safe.t
+(** Metadata-only advice for distinct conventional Claude global config files,
+    or a conventional layout with only the legacy file. Never reads
+    file contents; other profile roots and uncertain metadata return [null]. *)
+
 val report :
   t ->
   origin:Request_view.scheme * string ->

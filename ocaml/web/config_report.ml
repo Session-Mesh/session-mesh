@@ -198,6 +198,34 @@ let subscriptions t =
   | exception Sys_error _ -> 0
   | text -> List.length (Mesh_webpush.Webpush.Subs.of_text text)
 
+let claude_config_layout ~getenv =
+  let value key = Option.value (getenv key) ~default:"" in
+  let home = value "HOME" in
+  if home = "" || Filename.is_relative home || String.contains home '\000' then `Null
+  else
+    let folder = Filename.concat home ".claude" in
+    let configured = value "CLAUDE_CONFIG_DIR" in
+    let same a b = a.Unix.st_dev = b.Unix.st_dev && a.st_ino = b.st_ino in
+    try
+      if configured <> ""
+         && (Filename.is_relative configured
+             || not (same (Unix.stat configured) (Unix.stat folder))) then `Null
+      else
+        let legacy = Unix.stat (Filename.concat home ".claude.json") in
+        if legacy.st_kind <> Unix.S_REG then `Null
+        else
+          let target =
+            try Some (Unix.stat (Filename.concat folder ".claude.json"))
+            with Unix.Unix_error (Unix.ENOENT, _, _) -> None
+          in
+          match target with
+          | Some target when target.st_kind <> Unix.S_REG || same legacy target -> `Null
+          | _ ->
+              `Assoc
+                [ ("state", `String (if target = None then "legacy-only" else "split"));
+                  ("default_layout", `String (if configured = "" then "legacy" else "redirected")) ]
+    with Unix.Unix_error _ | Invalid_argument _ -> `Null
+
 let report t ~origin:(scheme, public_host) ~host ~launch_settings ~launch
     ~runner_settings =
   let mesh_open =
@@ -262,6 +290,7 @@ let report t ~origin:(scheme, public_host) ~host ~launch_settings ~launch
       ("agents", `List (agents t launch_settings));
       ("launch", launch);
       ("runner_settings", runner_settings);
+      ("claude_config_layout", claude_config_layout ~getenv:t.getenv);
       ( "network",
         `Assoc
           [

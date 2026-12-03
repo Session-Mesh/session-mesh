@@ -18,6 +18,8 @@
 # The dictation additions use only portable in-process Node APIs; no macOS run is claimed.
 # The owner signal tests use Node APIs and their own private native fixture; no macOS run is claimed.
 #
+# The Claude layout test uses portable filesystem/HTTP APIs; no macOS run is claimed.
+#
 # Node tests
 tests/agentcap-history.test.ts
 tests/agent-guide-copy.test.ts
@@ -43,6 +45,7 @@ tests/check-copyright.test.ts
 tests/cla-check-maintainers.test.ts
 tests/cla-check-merge.test.ts
 tests/cla-check.test.ts
+tests/claude-config-layout.test.ts
 tests/codex-queue-wake-state.test.ts
 tests/compile-demo-tsx-mounts.test.ts
 tests/cookiegen-cache.test.ts

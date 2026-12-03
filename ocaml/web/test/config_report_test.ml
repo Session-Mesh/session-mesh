@@ -76,6 +76,59 @@ let release () =
     (Yojson.Safe.to_string
        (Config_report.release_identity ~install_dir:(Filename.concat dir "app")))
 
+let claude_layout () =
+  let home = Filename.temp_dir "claude-layout-" "" in
+  Fun.protect ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote home)))
+  @@ fun () ->
+  let folder = Filename.concat home ".claude" in
+  let legacy = Filename.concat home ".claude.json" in
+  let target = Filename.concat folder ".claude.json" in
+  Unix.mkdir folder 0o700;
+  let check name configured expected =
+    let getenv = function "HOME" -> Some home | "CLAUDE_CONFIG_DIR" -> configured | _ -> None in
+    Alcotest.(check string) name expected
+      (Yojson.Safe.to_string (Config_report.claude_config_layout ~getenv))
+  in
+  check "fresh installation" None "null";
+  write legacy "not JSON: never read";
+  check "warn before the first bound restore" None
+    {|{"state":"legacy-only","default_layout":"legacy"}|};
+  check "empty selector is implicit" (Some "")
+    {|{"state":"legacy-only","default_layout":"legacy"}|};
+  check "explicit redirect missing target" (Some folder)
+    {|{"state":"legacy-only","default_layout":"redirected"}|};
+  write target "different, also not JSON";
+  Unix.chmod legacy 0o000;
+  Unix.chmod target 0o000;
+  check "distinct unreadable files, no content access" None
+    {|{"state":"split","default_layout":"legacy"}|};
+  check "distinct files, explicit redirect" (Some folder)
+    {|{"state":"split","default_layout":"redirected"}|};
+  let alias = Filename.concat home "same-folder" in
+  Unix.symlink folder alias;
+  check "directory alias" (Some alias)
+    {|{"state":"split","default_layout":"redirected"}|};
+  let other = Filename.concat home "other" in
+  Unix.mkdir other 0o700;
+  check "unrelated explicit profile" (Some other) "null";
+  check "relative selector" (Some ".claude") "null";
+  check "invalid selector" (Some "/bad\000path") "null";
+  Unix.unlink target;
+  Unix.symlink legacy target;
+  check "same file through symlink" None "null";
+  Unix.unlink target;
+  Unix.link legacy target;
+  check "same file through hardlink" None "null";
+  Unix.unlink target;
+  Unix.mkfifo target 0o600;
+  check "FIFO is never opened" None "null";
+  Unix.unlink target;
+  Unix.symlink target target;
+  check "link loop is uncertain" None "null";
+  Alcotest.(check string) "relative home" "null"
+    (Yojson.Safe.to_string (Config_report.claude_config_layout ~getenv:(fun _ -> Some "relative")))
+
 let () =
   Alcotest.run "config_report"
-    [ ("release", [ Alcotest.test_case "release identity" `Quick release ]) ]
+    [ ("release", [ Alcotest.test_case "release identity" `Quick release ]);
+      ("claude", [ Alcotest.test_case "global config layout" `Quick claude_layout ]) ]
