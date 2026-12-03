@@ -285,6 +285,7 @@
   "capture.title.webcam": "Webcam photo",
   "clipboard.copied": "Copied",
   "clipboard.copyDenied": "Copy blocked by the browser",
+  "clipboard.copyDeniedOsc52": "Copy requested by the program was blocked by the browser. Hold Shift to select with the mesh.",
   "clipboard.pasteDenied": "Paste blocked: use Ctrl+V",
   "common.back": "Back",
   "common.cancel": "Cancel",

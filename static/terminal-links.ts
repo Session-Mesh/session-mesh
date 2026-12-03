@@ -378,6 +378,52 @@ export function copyNoticeDue(lastShownAt: number | null, now: number): boolean 
   return lastShownAt === null || now < lastShownAt || now - lastShownAt >= COPY_NOTICE_INTERVAL_MS;
 }
 
+// Browser globals this project's tsconfig (lib ES2022, no DOM) does not declare.
+declare function atob(data: string): string;
+declare class TextDecoder {
+  constructor(label: string, options: {fatal: boolean});
+  decode(input: Uint8Array): string;
+}
+
+/** The most an OSC 52 write may carry once decoded (bytes). */
+export const OSC52_MAX_BYTES = 256 * 1024;
+
+export type Osc52 =
+  | {kind: "write"; text: string}
+  | {kind: "ignore"; reason: "malformed" | "target" | "query" | "empty" | "invalid-base64" | "oversize" | "invalid-utf8"};
+
+/**
+ * Decode the data of an OSC 52 sequence (`Pc;Pd`, what follows "52;"). Only a WRITE to the clipboard
+ * target ("c", or an empty selection that means the same) is accepted: a query ("?"), the primary
+ * and cut-buffer targets, a clear (empty data), invalid base64 or UTF-8 and a payload over
+ * OSC52_MAX_BYTES are all ignored, never partly honoured. Pure: it neither reads nor writes any clipboard.
+ */
+export function decodeOsc52(data: string): Osc52 {
+  const cut = data.indexOf(";");
+  if (cut < 0) return {kind: "ignore", reason: "malformed"};
+  const target = data.slice(0, cut), payload = data.slice(cut + 1);
+  if (target !== "" && target !== "c") return {kind: "ignore", reason: "target"};
+  if (payload === "?") return {kind: "ignore", reason: "query"};
+  if (payload === "") return {kind: "ignore", reason: "empty"};
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) return {kind: "ignore", reason: "invalid-base64"};
+  const body = payload.replace(/=+$/, "");
+  if (body.length % 4 === 1 || (payload.length !== body.length && payload.length % 4 !== 0)) {
+    return {kind: "ignore", reason: "invalid-base64"};
+  }
+  if (Math.floor(body.length * 3 / 4) > OSC52_MAX_BYTES) return {kind: "ignore", reason: "oversize"};
+  let bytes: Uint8Array;
+  try {
+    bytes = Uint8Array.from(atob(body), (c: string) => c.charCodeAt(0));
+  } catch {
+    return {kind: "ignore", reason: "invalid-base64"};
+  }
+  try {
+    return {kind: "write", text: new TextDecoder("utf-8", {fatal: true}).decode(bytes)};
+  } catch {
+    return {kind: "ignore", reason: "invalid-utf8"};
+  }
+}
+
 /** Whether the selection that has just settled is written to the clipboard. */
 export function shouldCopyOnSelect(state: CopyOnSelectState): boolean {
   if (!state.enabled || !state.visible || state.selection.trim() === "") return false;

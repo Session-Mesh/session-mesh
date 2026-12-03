@@ -39,7 +39,7 @@ declare global {
 }
 
 export type Viewport = {width: number; height: number};
-export type PageOptions = {phone?: boolean; routes?: (page: Page) => Promise<void>};
+export type PageOptions = {phone?: boolean; routes?: (page: Page) => Promise<void>; permissions?: string[]};
 
 export class TerminalMesh {
   /** Extra environment for the PTY host and the server (a test's own PATH entries, MESH_BIN_DIR…). */
@@ -154,7 +154,8 @@ export class TerminalMesh {
   /** A signed-in page with `name` open in its pane, its replay and automatic redraw settled.
    * `init` runs in the page before app.js; `watch` gets the page before it loads. `options.phone`
    * emulates a touch phone (hover: none and a sidebar behind the Sessions button);
-   * `options.routes` runs on the page before it loads. */
+   * `options.routes` runs on the page before it loads; `options.permissions` are granted to its context
+   * (such as `clipboard-read`). */
   async openPage(name: string, viewport: Viewport, init?: () => void, watch?: (page: Page) => void,
     options: PageOptions = {}): Promise<Page> {
     const page = await this.signIn(viewport, init, watch, options);
@@ -173,6 +174,7 @@ export class TerminalMesh {
     assert.ok(this.browser, 'start() first');
     const phone = options.phone === true;
     const context = await this.browser.newContext({locale: BROWSER_LOCALE, viewport, hasTouch: phone, isMobile: phone});
+    if (options.permissions) await context.grantPermissions(options.permissions);
     if (init) await context.addInitScript(init);
     const page = await context.newPage();
     watch?.(page);
