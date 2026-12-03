@@ -5,6 +5,12 @@
  (libraries mesh_web_front mesh_server_auth alcotest eio))
 
 (test
+ (name claude_poster_state_test)
+ (modules claude_poster_state_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front test_scratch alcotest unix yojson))
+
+(test
  (name g8_routes_test)
  (modules g8_routes_test)
  (flags
