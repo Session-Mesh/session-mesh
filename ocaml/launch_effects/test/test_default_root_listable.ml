@@ -1,3 +1,10 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
 (* Restore_launch.default_root_listable: true only when the default account's
    folder can be entered and the data folder and every folder of the
    transcript pattern can be listed. *)
