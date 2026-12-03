@@ -109,6 +109,12 @@
  (optional)
  (libraries mesh_web_front))
 
+(test
+ (name claude_poster_directory_test)
+ (modules claude_poster_directory_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front test_scratch alcotest unix))
+
 ; Test server: mesh-web with the History routes and POST /api/history/resume
 ; native, the launch a stub (native probe MESH_FRONT_HISTORY_RESUME_WEB).
 
