@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import {installFakeClaude, MANAGED} from './claude-wake-lib.ts';
 import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
 import {request as hostRequest} from './ptyhost-wire-lib.ts';
@@ -279,5 +280,60 @@ esac
       await side.stopHost().catch(() => undefined);
       removeScratch(side.where.scratch);
     }
+  }
+});
+
+test('native Claude launches get the wake socket of their own incarnation', {
+  timeout: 60_000, skip: MANAGED.length > 0 && 'managed Claude settings affect socket delivery',
+}, async () => {
+  const {bin, PATH, MESH_BIN_DIR} = installFakeClaude();
+  let front: Side | undefined;
+  try {
+    const where = await scratchHome('cw-', {PATH, MESH_BIN_DIR});
+    const side = new Side('front', where);
+    front = side;
+    const localBin = path.join(where.home, '.local', 'bin');
+    fs.mkdirSync(localBin, {recursive: true});
+    fs.symlinkSync(path.join(bin, 'claude'), path.join(localBin, 'claude'));
+    fs.writeFileSync(path.join(where.home, '.profile'), 'export PATH="$HOME/.local/bin:$PATH"\n', {mode: 0o600});
+    side.token = crypto.randomBytes(32).toString('hex');
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(where.confDir, 'token'), `${side.token}\n`, {mode: 0o600});
+    fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    const settings = path.join(where.scratch, 'launch-settings.json');
+    fs.writeFileSync(settings, JSON.stringify({v: 1, workspace_roots: [where.home], enabled_agents: ['claude']}));
+    where.env.MESH_LAUNCH_SETTINGS = settings;
+    await side.startHost();
+    await side.startServer();
+
+    const sockets: string[] = [];
+    for (const name of ['wake-one', 'wake-two']) {
+      const cwd = path.join(where.home, name);
+      fs.mkdirSync(cwd);
+      const response = await side.send(http('POST', '/api/new', side.token, JSON.stringify({cwd, name, preset: 'claude'})));
+      assert.equal(response.status, 200, response.body);
+      await waitFor(`${name} recorded its launch`, 10_000, () => fs.existsSync(path.join(cwd, 'token')));
+      const listing = await hostRequest(side.socket, {op: 'list'}) as Listed[];
+      const nonce = listing.find(item => item.name === name)?.meta.nonce;
+      assert.ok(typeof nonce === 'string' && /^[0-9a-f]{32}$/.test(nonce), `${name} has a native incarnation nonce`);
+      const nameHash = crypto.createHash('sha256').update('session-mesh/claude-wake\0' + nonce).digest('hex').slice(0, 20);
+      const socket = path.join(path.dirname(side.socket), 'claude-wake', `${nameHash}.sock`);
+      const argv = JSON.parse(fs.readFileSync(path.join(cwd, 'argv.json'), 'utf8')) as string[];
+      const flag = '--messaging-socket-path';
+      assert.equal(argv.filter(word => word === flag || word.startsWith(`${flag}=`)).length, 1);
+      assert.deepEqual(argv.slice(-2), [flag, socket], `${name} uses the socket for its own nonce`);
+      assert.ok(argv.every(word => !word.includes('crossSessionInbound')), 'the launch leaves Claude policy to its settings');
+      await waitFor(`${name} bound its socket`, 5_000, () => fs.existsSync(socket));
+      assert.ok(fs.lstatSync(socket).isSocket());
+      sockets.push(socket);
+    }
+    assert.equal(new Set(sockets).size, 2, 'Claude sessions have distinct sockets');
+  } finally {
+    if (front) {
+      await front.stopServer().catch(() => undefined);
+      await front.stopHost().catch(() => undefined);
+      removeScratch(front.where.scratch);
+    }
+    removeScratch(bin);
   }
 });
