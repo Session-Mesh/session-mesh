@@ -20,9 +20,10 @@ bash "$(dirname "$0")/smoke-profile.sh" "$bundle/bin/mesh-profile" "$scratch"
 # mesh-history and mesh-web carry their own pinned SQLite, and mesh-web its own pinned GMP: on Linux
 # neither may need a libsqlite3 or libgmp shared library (readelf -d, which must succeed; when
 # binutils is missing, the first such name found by searching the whole binary). mesh-history must
-# then pass the History probe whatever the system's SQLite is, and mesh-web its own probe.
+# then pass the History probe whatever the system's SQLite is, and mesh-web its own probe, through
+# its wrapper bin/mesh-web.
 history="$bundle/bin/mesh-history"
-web="$bundle/bin/mesh-web"
+web="$bundle/libexec/mesh-web"
 for program in "$history" "$web"; do
   [ -x "$program" ] || { echo "smoke-bundle: $program is missing" >&2; exit 1; }
   [ "$(uname -s)" = Linux ] || continue
@@ -34,12 +35,12 @@ for program in "$history" "$web"; do
   fi
   for library in libsqlite3 libgmp; do
     if grep -q "$library" <<<"$needed"; then
-      echo "smoke-bundle: bin/${program##*/} needs a $library shared library: $needed" >&2
+      echo "smoke-bundle: ${program#"$bundle/"} needs a $library shared library: $needed" >&2
       exit 1
     fi
   done
 done
-bash "$(dirname "$0")/smoke-web.sh" "$web" "$scratch"
+bash "$(dirname "$0")/smoke-web.sh" "$bundle/bin/mesh-web" "$scratch"
 mkdir -p "$scratch/history"
 bash "$(dirname "$0")/smoke-history.sh" "$history" "$scratch/history"
 cd "$scratch/work"

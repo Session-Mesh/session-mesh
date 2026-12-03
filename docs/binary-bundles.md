@@ -19,12 +19,12 @@ One archive `mesh-<os>-<arch>.tar.gz` holds one directory `mesh-<os>-<arch>/`:
 | `mesh` | the launcher: `./mesh run`, `./mesh install`, `./mesh doctor` |
 | `env.sh` | sourced by every entry point: sets `MESH_BIN_DIR` to `bin/` and names the bundled Python and Node by absolute path; it puts only `bin/` on `PATH`, so mesh sessions keep the user's own `python3` and `node` |
 | `app/` | the code of the built commit (no tests, no OCaml sources), with `install.sh` |
-| `bin/` | wrappers (`mesh-python`, `mesh-ptyhost`, `mesh-attach`, ...) and the native `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-mcp`, `work-read` and `work-write` (the web server runs the last two for `/api/work/v1`), and `mesh-web`, the OCaml front server ([ocaml/README.md](../ocaml/README.md)) |
-| `libexec/` | the native PTY host `mesh-ptyhost`, which `bin/mesh-ptyhost` executes; with the optional Roster CLIs, `mesh-roster-roadmap` and `mesh-roster-pipeline`, which run them with the bundled Node |
+| `bin/` | wrappers (`mesh-python`, `mesh-ptyhost`, `mesh-attach`, ...) and the native `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-mcp`, `work-read` and `work-write` (the web server runs the last two for `/api/work/v1`), and `mesh-web`, which runs `libexec/mesh-web` with the bundle's environment |
+| `libexec/` | the native PTY host `mesh-ptyhost`, which `bin/mesh-ptyhost` executes, and the OCaml front server `mesh-web` ([ocaml/README.md](../ocaml/README.md)), which `bin/mesh-web` executes; with the optional Roster CLIs, `mesh-roster-roadmap` and `mesh-roster-pipeline`, which run them with the bundled Node |
 | `runtime/` | CPython with the locked dependencies, and Node |
 | `lib/` | the shared libraries of the native programs that the system does not provide |
 | `licenses/` | `THIRD-PARTY.md`, the index of every embedded component with its version, licence and licence text; `SOURCE`, the repository and revision of the corresponding source, and the upstream archives (with their SHA-256) of the bundled CPython runtime and of the libraries its build links; the project's licence and notice; and the texts not kept elsewhere in the bundle: `python/` (CPython and the libraries it links), `ocaml/` (the opam packages linked into the native programs), `sqlite/` (the SQLite compiled into `mesh-history` and `mesh-web`), `gmp/` (the GMP compiled into `mesh-web`), `go/` (the Go runtime in esbuild), `crates/` (the Rust crates of the `cryptography` wheel that are not under Apache-2.0), `lib/<library>/` (each library copied into `lib/`) |
-| `bundle.json` | the source revision, the runtime versions and the SHA-256 of eleven native programs: every one but `mesh-web`, which `install.sh` does not check yet |
+| `bundle.json` | the source revision, the runtime versions and the SHA-256 of the twelve native programs |
 
 The installer checks a bundle against its `bundle.json` before it uses it: a bundle whose native
 programs do not match is refused.

@@ -256,7 +256,7 @@ trusting](#prebuilt-binaries).
 
 **Offline.** `--assets-dir /absolute/dir` takes the files of a release from a directory instead of
 GitHub: the bundle of your platform (`mesh-linux-x86_64.tar.gz`, `mesh-linux-arm64.tar.gz` or
-`mesh-macos-arm64.tar.gz`), or, for a release without one, the eleven native programs of your
+`mesh-macos-arm64.tar.gz`), or, for a release without one, the twelve native programs of your
 platform and `session-mesh-<tag>.tar.gz`; and, for an upgrade, `SHA256SUMS` and `install.sh`. An upgrade from a directory needs `--to`, since the latest release can only be asked
 from GitHub.
 
@@ -2443,7 +2443,7 @@ picks the bundle of this machine (`uname -s`, `uname -m`), builds its URL
 downloads it into a staging directory `~/.local/share/session-mesh/releases/.stage-<tag>.*`, checks
 its hash, then (with `gh` logged in) its attestation, against the release workflow and
 `refs/tags/<tag>`. Only then does it extract the archive, check that it holds one bundle
-`mesh-<platform>/` whose eleven native programs have the hashes recorded in its `bundle.json`, and
+`mesh-<platform>/` whose twelve native programs have the hashes recorded in its `bundle.json`, and
 rename that directory to `releases/<tag>`.
 
 - Without `gh`, or with `gh` not logged in, the attestation is not checked: the installer says
@@ -2479,7 +2479,7 @@ Each wrapper sources the bundle's `env.sh`, which sets `MESH_BIN_DIR` to the bun
 
 **A release without a bundle for this platform.** The installer prefers the bundle. When the release
 has none for this machine but publishes its native programs, it installs those instead: the code
-archive `session-mesh-<tag>.tar.gz` and the eleven programs `<program>-<platform>`
+archive `session-mesh-<tag>.tar.gz` and the twelve programs `<program>-<platform>`
 (`linux-x86_64`, `linux-aarch64` or `macos-arm64`), each checked against the stamp (and its
 attestation) before anything is unpacked, then laid out as `releases/<tag>/app` (the code) and
 `releases/<tag>/bin` (the programs). The web unit then runs this machine's Python
