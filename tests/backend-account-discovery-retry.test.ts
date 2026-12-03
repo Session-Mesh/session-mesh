@@ -21,6 +21,8 @@ function fixture() {
   const calls: string[] = [];
   let request: () => Promise<unknown> = async () => { throw Error('offline'); };
   const sandbox = {AbortController, setTimeout, clearTimeout, document,
+    // Migration advice shares the startup report; its browser behavior has a separate fixture.
+    $: () => ({close() {}, addEventListener() {}}),
     localMeshEffectsAllowed: () => true,
     requestLocal: () => { calls.push('GET /api/config'); return request(); },
     MeshPaneActions: {createBackendAccountApi: () => ({}), createBackendAccountPanel: () => {
