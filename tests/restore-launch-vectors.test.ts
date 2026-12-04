@@ -21,6 +21,9 @@
 // is refused by the port (`refused`), where Python keeps going; a bound Pi profile without a history root is refused
 // (Python looks in the ambient Pi folder, or raises KeyError); a conversation id is matched literally, never as a glob;
 // an alias that is not a str is refused before the accounts helper.
+//
+// server.py's answers are recorded in tests/fixtures/golden/restore-launch.json (tests/helpers/golden.ts, the
+// scratch directory and the checkout as placeholders): without server.py, the probe is checked against them.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -28,6 +31,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
+import {Golden, pathsUnder} from './helpers/golden.ts';
 import {nativeProbe} from './native-probe.ts';
 
 const REPO = fs.realpathSync(path.resolve(import.meta.dirname, '..'));
@@ -35,6 +39,18 @@ const PROBE = nativeProbe('MESH_RESTORE_LAUNCH_PROBE');
 const PYTHON = process.env.MESH_PYTHON || 'python3';
 const W = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-rl-')));
 after(() => fs.rmSync(W, {recursive: true, force: true}));
+// The default-context revisions are digests of a folder under W (one in an answer, or an agent folder of HOME):
+// recorded as the folder, computed again on reading.
+const GOLDEN = new Golden('restore-launch', {'<scratch>': W, '<repo>': REPO}, [{
+  name: 'revision',
+  candidates: text => [...pathsUnder(text, W), path.join(HOME, '.claude'), path.join(HOME, '.codex')].flatMap(root =>
+    [`claude|implicit|${root}`, `claude|explicit|${root}`, ...['codex', 'pi', 'copilot', 'gemini', 'opencode', 'vibe', 'agy'].map(kind => `${kind}|implicit|${root}`)]),
+  compute: argument => {
+    const [kind, mode, root] = argument.split('|');
+    return crypto.createHash('sha256').update(kind === 'claude'
+      ? `mesh-default-v2\0claude\0${root}\0${mode}` : `mesh-default-v1\0${kind}\0${root}`).digest('hex');
+  },
+}]);
 
 const DRIVER = `
 import asyncio, json, os, sys
@@ -439,16 +455,19 @@ function run(program: string, args: string[], env: Record<string, string>, input
   });
 }
 
-async function both(all: Case[], bin: string) {
+async function both(key: string, all: Case[], bin: string) {
   const env: Record<string, string> = {
     HOME, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', MESH_BIN_DIR: P(bin), MESH_CONF_DIR: P('conf'),
   };
   const input = JSON.stringify(all);
-  const py = await run(PYTHON, ['-I', '-c', DRIVER], env, input);
-  assert.equal(py.status, 0, `python failed: ${py.stderr}`);
+  const python = await GOLDEN.valueAsync(key, async () => {
+    const py = await run(PYTHON, ['-I', '-c', DRIVER], env, input);
+    assert.equal(py.status, 0, `python failed: ${py.stderr}`);
+    return JSON.parse(py.stdout) as Record<string, unknown>[];
+  });
   const ml = await run(PROBE, [REPO], env, input);
   assert.equal(ml.status, 0, `probe failed: ${ml.stderr}`);
-  return {python: JSON.parse(py.stdout) as Record<string, unknown>[], ocaml: JSON.parse(ml.stdout) as Record<string, unknown>[]};
+  return {python, ocaml: JSON.parse(ml.stdout) as Record<string, unknown>[]};
 }
 
 let ready = false;
@@ -460,10 +479,10 @@ function prepare() {
 }
 
 for (const bin of ['bin-full', 'bin-none']) {
-  test(`restore launch (${bin}): server.py and the OCaml port agree on every case`, async () => {
+  test(`restore launch (${bin}): server.py (or its recorded answers) and the OCaml port agree on every case`, async () => {
     prepare();
     const all = cases();
-    const {python, ocaml} = await both(all, bin);
+    const {python, ocaml} = await both(`every case, ${bin}`, all, bin);
     assert.equal(python.length, all.length);
     assert.equal(ocaml.length, all.length);
     const differ: string[] = [];
@@ -515,7 +534,7 @@ for (const bin of ['bin-full', 'bin-none']) {
 
 test('restore launch: the listed deviations, where the port refuses or reads literally', async () => {
   prepare();
-  const {python, ocaml} = await both(DEVIATIONS, 'bin-full');
+  const {python, ocaml} = await both('deviations', DEVIATIONS, 'bin-full');
   DEVIATIONS.forEach((c, i) => {
     assert.notDeepEqual(python[i], ocaml[i], `${c.name}: no longer a deviation`);
     assert.deepEqual(ocaml[i], c.ocaml, c.name);
