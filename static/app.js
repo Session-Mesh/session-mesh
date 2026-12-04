@@ -5980,6 +5980,7 @@ function observeClaudeConfigLayout(config) {
   if (!localMeshEffectsAllowed()) return;
   const layout = MeshClaudeConfigNotice.parseLayout(config?.claude_config_layout);
   claudeConfigLayout = layout;
+  if (!layout) MeshClaudeConfigNotice.clearDismissal(store);
   $("#claude-config-notice").hidden = !layout || MeshClaudeConfigNotice.isDismissed(store, layout);
   if (!layout) { $("#dlg-claude-config").close(); return; }
   $("#claude-config-state").textContent = t(layout.state === "split" ? "claudeConfig.split" : "claudeConfig.legacyOnly");
@@ -5994,6 +5995,8 @@ $("#claude-config-dismiss").addEventListener("click", () => {
   if (!localMeshEffectsAllowed() || !claudeConfigLayout) return;
   MeshClaudeConfigNotice.dismiss(store, claudeConfigLayout);
   $("#claude-config-notice").hidden = true;
+  $("#claude-config-dismiss").blur();   // the focused button is gone: hand focus to the pane or the bar
+  focusPaneActionFallback();
 });
 function clearBackendAccountCapability() {
   ++backendAccountGeneration;
