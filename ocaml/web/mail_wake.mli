@@ -37,7 +37,7 @@
     {b Claude and Codex.} A Claude session with Mesh's messaging socket is
     woken by one line on it ({!Claude_poster}): once a line was written for a
     batch, nothing is typed for it. A Codex session whose conversation is known
-    exactly is woken by [codex queue] when [MESH_CODEX_QUEUE_WAKE=1]
+    exactly is woken by [codex queue] unless [MESH_CODEX_QUEUE_WAKE=0]
     ({!Codex_wake}); otherwise it is [wake_unsupported]. A terminal's clean
     human-input lease release calls {!trigger} ({!Front_terminal.create}'s
     [wake]). *)

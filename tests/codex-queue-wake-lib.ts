@@ -70,7 +70,7 @@ export function fakeCodex(control: string): string {
 
 export type Agent = {name: string; dir: string; token: string; created: number; uuid: string};
 export type Call = {argv: string[]; env: Record<string, string>; cwd: string; pid: number};
-export type RigOptions = {wake?: boolean; env?: NodeJS.ProcessEnv; prepare?: (where: Scratch) => void};
+export type RigOptions = {wake?: boolean | 'unset'; env?: NodeJS.ProcessEnv; prepare?: (where: Scratch) => void};
 
 /** A server (own home and port), its PTY host and a fake codex on the PATH of both. */
 export class Rig {
@@ -104,7 +104,7 @@ export class Rig {
     return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(line => line.includes('mail.inbox')).length : 0;
   };
 
-  /** Start the server and the host. `wake` sets MESH_CODEX_QUEUE_WAKE=1; `prepare` runs before the server reads anything. */
+  /** Start the server and the host. `wake` sets MESH_CODEX_QUEUE_WAKE=1 (true, the default), 0 (false) or leaves it unset ('unset'); `prepare` runs before the server reads anything. */
   async start(prefix: string, options: RigOptions = {}): Promise<void> {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'cqw-bin-'));
     this.control = fs.mkdtempSync(path.join(os.tmpdir(), 'cqw-ctl-'));
@@ -121,7 +121,7 @@ export class Rig {
       `exec -a codex '${process.execPath}' '${path.join(bin, 'fake-codex.js')}' "$@"`, ''].join('\n'), {mode: 0o755});
     this.path = `${bin}:${process.env.PATH}`;
     this.where = await scratchHome(prefix, {PATH: this.path, MESH_BIN_DIR: bin, MESH_CODEX_QUEUE_TIMEOUT_SECONDS: '2',
-      MESH_RUNTIME_DIR: this.runtime, ...(options.wake === false ? {} : {MESH_CODEX_QUEUE_WAKE: '1'}), ...CANARIES, ...options.env});
+      MESH_RUNTIME_DIR: this.runtime, MESH_CODEX_QUEUE_WAKE: options.wake === false ? '0' : '1', ...(options.wake === 'unset' ? {MESH_CODEX_QUEUE_WAKE: undefined} : {}), ...CANARIES, ...options.env});
     options.prepare?.(this.where);
     await this.listen();
     const hostSocket = path.join(this.runtime, 'session-mesh', 'ptyhost.sock');

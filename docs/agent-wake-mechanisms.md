@@ -200,7 +200,7 @@ does a new turn start, is it visible, does the loop limit apply, does it also ha
 | Agent | Native channel | State in Mesh | Evidence |
 |---|---|---|---|
 | Claude Code 2.1.325 | `--messaging-socket-path <path>`: an NDJSON socket that wakes an idle session; absent from `--help`, so Mesh cannot probe it without launching a session (see [SECURITY.md](../SECURITY.md)). `claude --bg`, `attach`, `logs`, `stop` manage background sessions | used when Claude's own settings let the line through without approval; typed notice as the fallback | `claude --help` observed |
-| Codex 0.169.0 | `codex queue --thread <UUID or exact name> --message <text> [--resume] [--remote <ADDR>]`; `app-server`, `remote-control`, `--remote` | used, off by default (`MESH_CODEX_QUEUE_WAKE=1`): `codex queue --thread <conversation id>` with a fixed line, only for an exact conversation, no typed byte (`agentwake.CodexQueue`; `docs/operations.md`); delivery to a Codex already open in a terminal is not verified; not analysed further here | `codex queue --help` observed |
+| Codex 0.169.0 | `codex queue --thread <UUID or exact name> --message <text> [--resume] [--remote <ADDR>]`; `app-server`, `remote-control`, `--remote` | used, on by default (`MESH_CODEX_QUEUE_WAKE=0` turns it off): `codex queue --thread <conversation id>` with a fixed line, only for an exact conversation, no typed byte (`agentwake.CodexQueue`; `docs/operations.md`); delivery to a Codex already open in a terminal is not verified; not analysed further here | `codex queue --help` observed |
 | Pi 1.5.2 | extensions loaded with `-e`; `--mode rpc` | used: `pi_mesh_wake.mjs` and the `pi-wakes` stream | `pi --help` observed; repository read |
 
 ## What every candidate was held to
@@ -214,7 +214,7 @@ notice, it carries no message text, and the owner's approval is still asked when
 
 Most profitable first, counting new coverage, then safety gained over typing, then cost.
 
-1. **Copilot extension.** One of the supported agents with no wake today (with `agy`; Codex has none either unless the owner enabled `MESH_CODEX_QUEUE_WAKE=1`), and the client exposes its own idle
+1. **Copilot extension.** One of the supported agents with no wake today (with `agy`; Codex is woken by `codex queue` unless the owner set `MESH_CODEX_QUEUE_WAKE=0`), and the client exposes its own idle
    event. Trial first: does the plugin load an extension at all.
 2. **`agy` `Stop` continue.** The hook exists; a few lines of server and hook logic give a wake at turn end
    without typing.

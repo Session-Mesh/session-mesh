@@ -4459,9 +4459,9 @@ AGENT_MAIL_PRESETS = frozenset(("claude", "codex", "pi", "opencode", "gemini", "
 # end of each turn through the Mesh hooks (``Stop`` -> ``done``). Codex has no
 # reliable idle signal in Mesh: its ``notify`` program is not installed (it
 # could replace the user's own) and also fires for Codex's title helper turn.
-# Codex is never typed into: only when the owner turned it on (MESH_CODEX_QUEUE_WAKE=1,
-# off by default) is it woken by ``codex queue`` for an exact conversation (agentwake.CodexQueue);
-# otherwise its message stays in the inbox.
+# Codex is never typed into: unless the owner turned it off (MESH_CODEX_QUEUE_WAKE=0) it is woken
+# by ``codex queue`` for an exact conversation (agentwake.CodexQueue); otherwise its message stays
+# in the inbox.
 # Pi is woken by its own extension.
 # Where Mesh puts the messaging socket of each Claude session it launches
 # (claudewake): next to the PTY host's socket, in a private directory, or in a

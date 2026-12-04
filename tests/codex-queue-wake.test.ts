@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // A Codex session whose conversation is known exactly is woken with `codex queue --thread <uuid>`,
-// never by typing, and only when the owner turned the wake on (MESH_CODEX_QUEUE_WAKE=1).
+// never by typing, and on unless the owner turned the wake off (MESH_CODEX_QUEUE_WAKE=0).
 // The rig (a real server, the native PTY host, a fake codex) is in codex-queue-wake-lib.ts.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -250,8 +250,30 @@ describe('server: the conversation is checked again just before the exec, and mu
   });
 });
 
-describe('server: the Codex wake is off unless MESH_CODEX_QUEUE_WAKE=1', () => {
-  test('an exact conversation is not woken by default: nothing run, nothing typed, the message waits', async () => {
+describe('server: the Codex wake is on unless MESH_CODEX_QUEUE_WAKE is exactly 0', () => {
+  test('default (variable unset): an exact conversation is woken by codex queue, nothing typed', async () => {
+    const rig = new Rig();
+    rigs.push(rig);
+    await rig.start('cqw-def-', {wake: 'unset'});
+    const {sender, target} = await pair(rig, ['sender', 'target']);
+    await rig.send(sender, target, 'hello');
+    await waitFor('codex queue run', 15000, () => rig.forTarget(target).length === 1);
+    assert.equal(rig.typed(target), 0);
+  });
+
+  for (const value of ['', 'true', 'yes', 'off', ' 0']) {
+    test(`MESH_CODEX_QUEUE_WAKE=${JSON.stringify(value)} leaves it on (only "0" turns it off)`, async () => {
+      const rig = new Rig();
+      rigs.push(rig);
+      await rig.start('cqw-on2-', {wake: false, env: {MESH_CODEX_QUEUE_WAKE: value}});
+      const {sender, target} = await pair(rig, ['sender', 'target']);
+      await rig.send(sender, target, 'hello');
+      await waitFor('codex queue run', 15000, () => rig.forTarget(target).length === 1);
+      assert.equal(rig.typed(target), 0);
+    });
+  }
+
+  test('MESH_CODEX_QUEUE_WAKE=0 turns it off: nothing run, nothing typed, the message waits', async () => {
     const rig = new Rig();
     rigs.push(rig);
     await rig.start('cqw-off-', {wake: false});
@@ -263,24 +285,9 @@ describe('server: the Codex wake is off unless MESH_CODEX_QUEUE_WAKE=1', () => {
     assert.equal(await rig.flagged(target), false);
     assert.equal(await rig.lookAtInbox(target), 1);
     assert.equal(fs.existsSync(path.join(rig.confDir, 'codex-queue-wakes.json')), false, 'no state is even created');
+    assert.deepEqual(fs.readdirSync(rig.confDir).filter(name => name.startsWith('codex-queue-wakes')), [],
+      'no state file, no set-aside file');
   });
-
-  for (const value of ['true', '0', '', 'yes']) {
-    test(`MESH_CODEX_QUEUE_WAKE=${JSON.stringify(value)} leaves it off: nothing run, no state file`, async () => {
-      const rig = new Rig();
-      rigs.push(rig);
-      await rig.start('cqw-off2-', {wake: false, env: {MESH_CODEX_QUEUE_WAKE: value}});
-      const {sender, target} = await pair(rig, ['sender', 'target']);
-      await rig.send(sender, target, 'hello');
-      await pause(3000);
-      assert.equal(rig.calls().length, 0);
-      assert.equal(rig.typed(target), 0);
-      assert.equal(await rig.flagged(target), false);
-      assert.equal(await rig.lookAtInbox(target), 1);
-      assert.deepEqual(fs.readdirSync(rig.confDir).filter(name => name.startsWith('codex-queue-wakes')), [],
-        'no state file, no set-aside file');
-    });
-  }
 
   test('off, the state file of an earlier enabled trial is left alone (no repair, no mark)', async () => {
     const rig = new Rig();

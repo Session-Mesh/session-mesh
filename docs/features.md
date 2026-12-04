@@ -938,8 +938,8 @@ OpenCode and the hooks of Gemini and Vibe report the end of each turn, so the no
 they are idle at their prompt. Antigravity and Copilot CLI get no typed notice, because the mesh has no reliable signal that
 they are idle (an `Enter` typed during an approval prompt would answer it): their messages wait in the
 inbox until they check `mail.inbox`. Codex is never typed into either, but it can be woken without
-a keystroke, once the owner has turned that on (`MESH_CODEX_QUEUE_WAKE=1`, off by default until it has been
-tried on a real session; see `docs/operations.md`): when the mesh knows the exact conversation a Codex session is in (the rollout file the
+a keystroke, unless the owner has turned that off (`MESH_CODEX_QUEUE_WAKE=0`; on by default although it has not
+been tried on a real session; see `docs/operations.md`): when the mesh knows the exact conversation a Codex session is in (the rollout file the
 process holds open, never a guess and never a name), it runs `codex queue --thread <conversation id>
 --message <fixed line>` once per notification, with the `codex` that sessions find on their PATH and a
 minimal environment. The line has no message text and no digit. If `codex queue` fails, times out,

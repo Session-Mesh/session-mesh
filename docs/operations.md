@@ -2337,20 +2337,21 @@ the session before starting the agent: the hook then writes its error on standar
 
 ## Waking Codex with codex queue
 
-This wake is **off by default**. Delivery through `codex queue` to a Codex already open in a terminal
-has not been tried on a real session (`docs/agent-integration.md`, criterion 8), so until the owner has done that trial a Codex session is never woken
-and its messages wait in the inbox. To turn it on, export `MESH_CODEX_QUEUE_WAKE=1` in the environment of
-the web server (for example `systemctl --user edit session-mesh` with `Environment=MESH_CODEX_QUEUE_WAKE=1`)
-and restart it; any other value leaves it off. The setting is read once at start-up.
+This wake is **on by default**, by the owner's decision. Delivery through `codex queue` to a Codex
+already open in a terminal has not been tried on a real session (`docs/agent-integration.md`,
+criterion 8). To turn it off, export `MESH_CODEX_QUEUE_WAKE=0` in the environment of the web server
+(for example `systemctl --user edit session-mesh` with `Environment=MESH_CODEX_QUEUE_WAKE=0`) and
+restart it; only the exact value `0` turns it off, and unset, empty or any other value leaves it on.
+The setting is read once at start-up. With it off, a Codex session is never woken and its messages
+wait in the inbox.
 
-Trial before turning it on, on a disposable Codex session (a scratch folder and a throw-away
-`CODEX_HOME`, never a conversation that matters): start the web server with the setting, open a Codex
-session, send it one message from another session, and check that the notice reaches the already
-open terminal while Codex is idle, that it does not disturb a turn in progress and an open permission
-dialog, and that reading the inbox clears any unconfirmed mark. Turn the setting off again if any of
-these fails.
+Trial on a disposable Codex session (a scratch folder and a throw-away `CODEX_HOME`, never a
+conversation that matters): open a Codex session, send it one message from another session, and
+check that the notice reaches the already open terminal while Codex is idle, that it does not
+disturb a turn in progress and an open permission dialog, and that reading the inbox clears any
+unconfirmed mark. Turn the wake off if any of these fails.
 
-With the setting on, the mesh wakes a Codex session by running `codex queue --thread <conversation id> --message <fixed
+Unless it is turned off, the mesh wakes a Codex session by running `codex queue --thread <conversation id> --message <fixed
 line>` (no `--resume`) for the exact conversation the session holds open. It uses the `codex` first on
 the PATH that sessions get (`~/.local/bin` included) as an absolute path, with a short environment
 (no `MESH_*` name, no secret) and at most 15 seconds and 64 KiB of output. Each attempt is recorded
@@ -2358,8 +2359,8 @@ in `codex-queue-wakes.json` in the configuration folder (0600) before the proces
 repeated: a session whose attempt failed shows the unconfirmed mark until its inbox is read. A session
 that was alive when the state file was found damaged (the file is kept next to it as
 `codex-queue-wakes.json.damaged-<time>`) stays unconfirmed until it ends, whatever is read, and so does a
-wake withheld because 1024 attempts are in doubt (until a later wake succeeds). To stop waking Codex, unset
-`MESH_CODEX_QUEUE_WAKE` (or remove `codex` from the PATH sessions see); with it unset, the state file is
+wake withheld because 1024 attempts are in doubt (until a later wake succeeds). To stop waking Codex, set
+`MESH_CODEX_QUEUE_WAKE=0` (or remove `codex` from the PATH sessions see); with it set to `0`, the state file is
 neither read nor written.
 `MESH_CODEX_QUEUE_TIMEOUT_SECONDS` (1 to 60) shortens the limit for tests, and `MESH_CODEX_QUEUE_MAX_TRACKED` (1 to 1024) the number of attempts kept.
 

@@ -226,7 +226,7 @@ a terminal.
     mesh types a one-line notice at its prompt and submits it. That input turn comes from the mesh,
     not from the owner.
   - Pi gets a notice from its extension.
-  - Codex gets one through `codex queue`, only when the owner turned that on and the mesh knows its
+  - Codex gets one through `codex queue`, unless the owner turned that off and when the mesh knows its
     conversation exactly; otherwise it gets none and must check its inbox.
   - Antigravity and GitHub Copilot CLI are never woken: check `mail.inbox` yourself.
 

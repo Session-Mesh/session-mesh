@@ -7,7 +7,7 @@ details and the limits.
 | Agent | Command | `mesh-board` MCP server | History, title and full-text search, pins | Resume from History | Delete from History | Woken when agent mail arrives |
 |---|---|---|---|---|---|---|
 | Claude Code | `claude` | yes | yes | button | yes | without typing, on its messaging socket (Claude Code 2.1.325 or later, when its `crossSessionInbound` setting lets the line through); otherwise a typed notice while idle |
-| Codex | `codex` | yes | yes | button | yes | with `codex queue`, only when `MESH_CODEX_QUEUE_WAKE=1` (off by default); never typed into |
+| Codex | `codex` | yes | yes | button | yes | with `codex queue`, unless `MESH_CODEX_QUEUE_WAKE=0` (on by default); never typed into |
 | Pi | `pi` | yes (Pi 1.3 or later) | yes | button | yes | by its extension |
 | OpenCode | `opencode` | yes | yes | button | no | typed notice while idle |
 | Gemini CLI | `gemini` | yes | yes | button; command on the card for a chat of your own `~/.gemini` | yes | typed notice while idle |

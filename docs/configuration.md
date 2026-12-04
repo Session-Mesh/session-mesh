@@ -41,7 +41,7 @@ see [macOS](operations.md#macos).
 | `MESH_UPDATE_NOTICE` | `all` | Read by the PTY host, as the default of the `update-notice` file (`notice=` line). Which newer releases the update notice announces: `all`, `minor`, `major`, `security` or `none` (no request). A security release is announced at every level but `none`; an unknown value counts as `all`. |
 | `MESH_UPDATE_DEBUG` | unset | Read by the PTY host. `1` logs why an update check failed. |
 | `MESH_PROJECT_HOOKS` | on | `0` (or `off`, `false`, `no`) stops adding the read-only project context hook to the sessions started or restored afterwards: at session start, Claude and Vibe receive the ids of the session's tracked tasks and the counts of its questions, Codex the ids of its folder's tasks once you have trusted the hook in Codex ([The project context hook](agent-hooks.md#the-project-context-hook)). |
-| `MESH_CODEX_QUEUE_WAKE` | off | `1` lets the mesh wake a Codex session with `codex queue` when agent mail arrives ([Waking Codex with codex queue](operations.md#waking-codex-with-codex-queue)). |
+| `MESH_CODEX_QUEUE_WAKE` | on | `0` (exactly; any other value, an empty one included, leaves it on) stops the mesh waking a Codex session with `codex queue` when agent mail arrives ([Waking Codex with codex queue](operations.md#waking-codex-with-codex-queue)). |
 
 Extra arguments for an agent are not an environment variable: they live in
 `~/.config/session-mesh/agent-launch-options.json`, written from "New session" or from
