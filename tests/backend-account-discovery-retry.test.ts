@@ -12,6 +12,8 @@ function fixture() {
   const begin = source.indexOf('let backendAccountPanel = null;');
   const end = source.indexOf('whenTranslated(() => { void startBackendAccountSettings(); });', begin);
   assert(begin >= 0 && end > begin);
+  // The real notice module, as index.html loads it before app.js (observeClaudeConfigLayout calls it).
+  const noticeModule = fs.readFileSync(path.resolve(import.meta.dirname, '../static/claude-config-notice.js'), 'utf8');
   const entries = [{hidden: true, focused: false, focus() { this.focused = true; }},
     {hidden: true, focused: false, focus() { this.focused = true; }}];
   const retry = [{hidden: true}, {hidden: true}];
@@ -23,11 +25,11 @@ function fixture() {
   const sandbox = {AbortController, setTimeout, clearTimeout, document,
     // Migration advice shares the startup report; its browser behavior has a separate fixture.
     $: () => ({close() {}, addEventListener() {}}),
-    localMeshEffectsAllowed: () => true,
+    localMeshEffectsAllowed: () => true, store: {get: (_key: string, fallback: unknown) => fallback, set() {}},
     requestLocal: () => { calls.push('GET /api/config'); return request(); },
     MeshPaneActions: {createBackendAccountApi: () => ({}), createBackendAccountPanel: () => {
       calls.push('create panel'); return {dispose: () => calls.push('dispose panel')}; }}, t: (s: string) => s};
-  const api = vm.runInNewContext(source.slice(begin, end) + `\n({startBackendAccountSettings, observeBackendAccountConfig, disposeBackendAccountSettings})`, sandbox) as {
+  const api = vm.runInNewContext(noticeModule + ';\n' + source.slice(begin, end) + `\n({startBackendAccountSettings, observeBackendAccountConfig, disposeBackendAccountSettings})`, sandbox) as {
     startBackendAccountSettings(): Promise<void>; observeBackendAccountConfig(config: unknown): void; disposeBackendAccountSettings(): void;
   };
   return {api, document, entries, retry, calls, respond: (next: typeof request) => {request = next;}};
