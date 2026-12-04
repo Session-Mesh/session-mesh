@@ -70,6 +70,9 @@ test('only Linux and macOS server bind collisions match', () => {
   assert.equal(isBindCollision(collision(48)), true);
   assert.equal(isBindCollision(collision(13)), false);
   assert.equal(isBindCollision('address already in use'), false);
+  // mesh-web, under MESH_HARNESS_BACKEND=native
+  assert.equal(isBindCollision('Fatal error: exception Eio.Io Unix_error (Address already in use, "bind", "")'), true);
+  assert.equal(isBindCollision('Fatal error: exception Eio.Io Unix_error (Permission denied, "bind", "")'), false);
 });
 
 test('a collision retries with a fresh scratch and cleans both attempts', async () => {
