@@ -294,7 +294,7 @@ release programs and the pinned SQLite of `mesh-history`, it runs:
   and it is not skipped, so the job stays red until it is fixed;
 - the release link and deployment-target checks (`scripts/release-check-macos.sh`) on the built programs;
 - the Node tests and the pytest files listed in `tests/macos-ci-tests.txt` (the allow-list below).
-  The installer tests (`tests/install-*.test.ts`, `tests/test_install_backend.py`, ...) are not in
+  The installer tests (`tests/install-*.test.ts`, ...) are not in
   the allow-list: they assume Linux coreutils paths and GNU tools (the file's comments list them).
 
 **The allow-list.** Part of the test suite assumes Linux (`/proc`, Linux process and socket

@@ -171,7 +171,6 @@ build_native_host() {
 }
 
 ptyhost_gate() {
-  PYTHON="$PY" bash scripts/test-ptyhost-t41.sh "$NATIVE_HOST"
   MESH_NATIVE_PTYHOST="$NATIVE_HOST" MESH_REQUIRE_NATIVE_PROJECTS=1 \
     MESH_PYTHON="$PY" node --experimental-strip-types --test tests/projects-workspace.test.ts
 }

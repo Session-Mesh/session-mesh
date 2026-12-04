@@ -518,7 +518,7 @@ https://cdn.jsdelivr.net/npm/dompurify@3.4.16/dist/purify.min.js and checked
 byte-identical to the file in the npm tarball (tarball integrity
 `sha512-sqo+pNp3qRhCIpbgRi1y8Tgk27Bo2Ry7w0dC1NBeNTdZChWjz9Xb/KOoZbRP/R6pQZ80Qw8YhXw13hWWBbMRnQ==`).
 File sha256 `2c90a9b46d6463f26038a29b686e82bc91de01fdac9d5229e7cfe3b360134ea2`
-(checked by `tests/test_view_markdown.py`).
+(checked by `tests/vendor-checksums.test.ts`).
 
     Copyright (c) Cure53 and other contributors.
     Dual-licensed under the Apache License, Version 2.0 and the Mozilla Public
