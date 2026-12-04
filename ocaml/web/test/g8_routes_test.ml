@@ -22,6 +22,7 @@ let client_files =
     "terminal-links.js";
     "shortcuts.js";
     "update-notice.js";
+    "claude-config-notice.js";
     "sessions-progress.js";
     "projects.js";
     "project-catalog.js";
@@ -57,9 +58,9 @@ let version t = (Client_version.current t :> string)
 let hash () =
   let dir = fixture () in
   let t = Client_version.create (root dir) in
-  Alcotest.(check string) "server.py's hash" "18920b76b07e" (version t);
+  Alcotest.(check string) "server.py's hash" "6688b7569e0f" (version t);
   Alcotest.(check string)
-    "the same while nothing changes" "18920b76b07e" (version t);
+    "the same while nothing changes" "6688b7569e0f" (version t);
   write dir "i18n/en.json" {|{"a":1}|};
   write dir "i18n/fr.json" {|{"a":2}|};
   (* pathlib's glob lists a name that starts with a dot *)
@@ -71,7 +72,7 @@ let hash () =
     (List.filteri
        (fun i _ -> i >= List.length client_files)
        (Client_version.client_files t));
-  Alcotest.(check string) "with the catalogs" "dd12020fa84d" (version t)
+  Alcotest.(check string) "with the catalogs" "7b744d5e6972" (version t)
 
 let changes () =
   let dir = fixture () in

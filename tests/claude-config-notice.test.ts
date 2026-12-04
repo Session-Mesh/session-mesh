@@ -5,7 +5,7 @@
 // page accepts, and the browser-local dismissal bound to the (state, default layout) pair.
 import assert from 'node:assert/strict';
 import {describe, test} from 'node:test';
-import {DISMISSED_KEY, dismiss, isDismissed, layoutKey, parseLayout, type PreferenceStore} from '../static/claude-config-notice.ts';
+import {DISMISSED_KEY, clearDismissal, dismiss, isDismissed, layoutKey, parseLayout, type PreferenceStore} from '../static/claude-config-notice.ts';
 
 // Same contract as the page's store: values go through JSON.
 function memory(): PreferenceStore & {raw: Map<string, string>} {
@@ -57,5 +57,13 @@ describe('Claude configuration notice', () => {
     assert.equal(isDismissed(store, split), false);
     store.set(DISMISSED_KEY, true);
     assert.equal(isDismissed(store, split), false);
+  });
+
+  test('clearing the dismissal shows the same pair again', () => {
+    const store = memory();
+    dismiss(store, split);
+    clearDismissal(store);
+    assert.equal(isDismissed(store, split), false);
+    assert.equal(isDismissed(store, legacyOnly), false);
   });
 });

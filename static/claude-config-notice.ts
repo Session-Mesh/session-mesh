@@ -28,3 +28,8 @@ export function isDismissed(store: PreferenceStore, layout: ClaudeConfigLayout):
 export function dismiss(store: PreferenceStore, layout: ClaudeConfigLayout): void {
   store.set(DISMISSED_KEY, layoutKey(layout));
 }
+
+// The server no longer reports a layout: forget the dismissal so the same state shown later is not hidden.
+export function clearDismissal(store: PreferenceStore): void {
+  store.set(DISMISSED_KEY, null);
+}

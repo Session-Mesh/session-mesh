@@ -2,7 +2,7 @@
   "claudeConfig.warning": "Review the global configuration used by your Claude launchers.",
   "claudeConfig.review": "Review migration",
   "claudeConfig.dismiss": "Dismiss",
-  "claudeConfig.dismissAria": "Hide this notice until the configuration layout changes",
+  "claudeConfig.dismissAria": "Dismiss this notice until the configuration layout changes",
   "claudeConfig.title": "Claude configuration migration",
   "claudeConfig.explanation": "Without CLAUDE_CONFIG_DIR, Claude reads ~/.claude.json. With CLAUDE_CONFIG_DIR=~/.claude, it reads ~/.claude/.claude.json. Mesh now preserves this choice at creation and bound restore. Older launches may already have used different files; review them before choosing a common configuration.",
   "claudeConfig.stop": "Stop the affected Claude sessions before migrating, including Claude running outside Mesh.",
