@@ -15,10 +15,11 @@ import {type Mesh, runServer, scratchHome, startMesh, stopServer} from './mesh-s
 
 const MIN_TOKEN_CHARS = 32;
 
-async function startWithTokenFile(content: string): Promise<{listened: boolean; code: number | null; output: string; emptyLogin: number | null}> {
+async function startWithTokenFile(content: string): Promise<{listened: boolean; code: number | null; output: string; emptyLogin: number | null; tokenFile: string}> {
   const where = await scratchHome('token-file-');
   fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
-  fs.writeFileSync(path.join(where.confDir, 'token'), content, {mode: 0o600});
+  const tokenFile = path.join(where.confDir, 'token');
+  fs.writeFileSync(tokenFile, content, {mode: 0o600});
   const {child, result} = await runServer(where);
   let emptyLogin: number | null = null;
   if (result.listened) {
@@ -27,18 +28,24 @@ async function startWithTokenFile(content: string): Promise<{listened: boolean; 
     await stopServer(child);
   }
   fs.rmSync(where.scratch, {recursive: true, force: true});
-  return {...result, emptyLogin};
+  return {...result, emptyLogin, tokenFile};
 }
 
 describe('a damaged token file stops the server', () => {
-  for (const [label, content] of [['empty', ''], ['only a newline', '\n'], ['only spaces', '   \n'],
-    ['short', 'abc\n'], ['one character under the minimum', `${'a'.repeat(MIN_TOKEN_CHARS - 1)}\n`]] as const) {
+  for (const [label, content, problem] of [['empty', '', /\bempty\b/], ['only a newline', '\n', /\bempty\b/], ['only spaces', '   \n', /\bempty\b/],
+    ['short', 'abc\n', /\btoo short\b/],
+    ['one character under the minimum', `${'a'.repeat(MIN_TOKEN_CHARS - 1)}\n`, /\btoo short\b/]] as const) {
     test(`${label} token file`, async () => {
       const run = await startWithTokenFile(content);
       assert.equal(run.listened, false, `the server listens; /login?token= (empty) answers ${run.emptyLogin}`);
+      // The server exited by itself (a killed process has no exit code), with a failure status.
+      assert.equal(typeof run.code, 'number', run.output);
       assert.notEqual(run.code, 0);
-      assert.match(run.output, /session-mesh: refusing to start: the token in .*\/token is /);
-      assert.doesNotMatch(run.output, /Traceback/);
+      // The message names the file and what is wrong with it; the rest of the wording is the server's own.
+      const message = run.output.split('\n').find(line => line.includes(run.tokenFile));
+      assert.ok(message, `no message names ${run.tokenFile}: ${run.output}`);
+      assert.match(message, problem);
+      assert.doesNotMatch(run.output, /Traceback|Fatal error: exception/);
     });
   }
 

@@ -152,7 +152,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       const socket = active.conn!.ws as WebSocket & {closedByTest?: boolean};
       const handler = socket.onmessage!;
       socket.onmessage = event => {
-        if (typeof event.data === 'string' && event.data.includes('"t": "input_ack"')) return;
+        if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
         handler.call(socket, event);
       };
       active.send('echo UNCERTAIN-ONCE\r');
@@ -284,7 +284,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       (window as typeof window & {__rejectedInput?: unknown}).__rejectedInput = active.inputAck;
       const original = socket.onmessage!;
       socket.onmessage = event => {
-        if (typeof event.data === 'string' && event.data.includes('"t": "input_ack"')) return;
+        if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
         original.call(socket, event);
       };
       active.send('RETAIN-REJECTED');
@@ -324,7 +324,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
         oldLease?: {reconnect(): void; release(): void}};
       const socket = pane.conn!.ws, original = socket.onmessage!;
       socket.onmessage = event => {
-        if (typeof event.data === 'string' && event.data.includes('"t": "input_ack"')) return;
+        if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
         original.call(socket, event);
       };
       pane.send('OLD-UNCERTAIN');
@@ -468,7 +468,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.evaluate(() => {
       const socket = active.conn!.ws, original = socket.onmessage!;
       socket.onmessage = event => {
-        if (typeof event.data === 'string' && event.data.includes('"t": "input_ack"')) {
+        if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') {
           const ack = JSON.parse(event.data);
           if (ack.input_ack === true) {
             socket.onmessage = original;
@@ -506,7 +506,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       const socket = active.conn!.ws;
       const original = socket.onmessage!;
       socket.onmessage = event => {
-        if (typeof event.data === 'string' && event.data.includes('"t": "input_ack"')) return;
+        if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
         original.call(socket, event);
       };
       active.send('OLD-UNACKED');
@@ -538,7 +538,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.evaluate(() => {
       const socket = active.conn!.ws, original = socket.onmessage!;
       socket.onmessage = event => {
-        if (typeof event.data === 'string' && event.data.includes('"t": "input_ack"')) return;
+        if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
         original.call(socket, event);
       };
       active.send('RETAIN-ME');
@@ -595,7 +595,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.evaluate(() => {
       const socket = active.conn!.ws, original = socket.onmessage!;
       socket.onmessage = event => {
-        if (typeof event.data === 'string' && event.data.includes('"t": "input_ack"')) return;
+        if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
         original.call(socket, event);
       };
       const w = window as typeof window & {__droppedInput?: unknown; __droppedLease?: unknown};
@@ -764,7 +764,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       await page.evaluate(() => {
         const socket = active.conn!.ws, original = socket.onmessage!;
         socket.onmessage = event => {
-          if (typeof event.data === 'string' && event.data.includes('"t": "input_ack"')) return;
+          if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
           original.call(socket, event);
         };
         (window as typeof window & {__lostInput?: unknown}).__lostInput = active.inputAck;
