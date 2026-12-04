@@ -541,13 +541,27 @@ owner of the session-request store and of the state the session list serves
 ([ocaml/README.md](../ocaml/README.md#mesh-web-front-server)). In *standalone mode*, `server.py`
 alone is the web server.
 
-A first install (no web unit or web job yet) runs pair mode, unless it is given `--pair disable`
-(`install.sh --pair disable`, which may be combined with the other options of an install). It
-installs standalone mode instead, with a warning that names the reason, when pair mode cannot run
-there: no `mesh-web`, a drop-in of `session-mesh.service` that sets the web server's command or
+Every run of the installer without `--pair` that installs (a first install, a rerun, and
+`--upgrade`, whose second stage is the new release's installer) runs pair mode. A standalone
+install is migrated: the pair's units take the port, the configuration directory and the data of
+`session-mesh.service` (on macOS, of `io.session-mesh.web`), so the master token and the
+cookie generation stay as they are and browsers that are signed in stay signed in. The installer
+says `moved from standalone mode to pair mode` when it does so. It installs or keeps standalone
+mode instead, with a warning that names the reason, when pair mode cannot run there: no
+`mesh-web`, a drop-in of `session-mesh.service` that sets the web server's command or
 environment, boot-time daemons on macOS (`--at-boot`), a socket path over macOS's 103-byte limit,
-or a pair that does not answer. An install that already exists keeps its mode: a rerun, an upgrade
-and a rollback never switch it.
+or a pair that does not answer (the standalone server is then started again). `--rollback` and
+`--uninstall` keep the mode they find.
+
+`--pair disable` runs `server.py` alone for that run only. It may be combined with the options
+of an install, and with `--upgrade` (`install.sh --upgrade --pair disable` upgrades and keeps
+`server.py` alone), not with `--rollback` or `--restart-pty`. The next run without `--pair`, an
+upgrade included, moves the install to pair mode again. Standalone mode, and with it
+`--pair disable`, goes away with `server.py`.
+
+`mesh-web` creates the master token (`token`, 0600, in a 0700 configuration directory) and
+`cookie-generation` when they do not exist, as `server.py` does, so neither needs to have been
+created by `server.py` first.
 
 ```sh
 ~/.local/share/session-mesh/current/install.sh --pair enable    # release install
@@ -578,9 +592,9 @@ be refused on its lock. A switch therefore:
 
 `--pair disable` also removes the pair's units. In pair mode, `session-mesh.service` stays installed
 but disabled. The pair's units declare `Conflicts=session-mesh.service`, ordered after it, so
-starting one mode by hand with `systemctl --user start` stops the other first. Each later run of the
-installer keeps the mode it finds: a rerun, `--upgrade` and `--rollback` rewrite and restart the
-pair's units in pair mode, and `session-mesh` in standalone mode. In pair mode, an upgrade or
+starting one mode by hand with `systemctl --user start` stops the other first. A rerun and
+`--upgrade` rewrite and restart the pair's units (moving a standalone install to them, as above);
+`--rollback` rewrites and restarts the units of the mode it finds. In pair mode, an upgrade or
 rollback to a release without `mesh-web`, and `--upgrade --to` an older release (whose installer may
 not know the pair's units), are refused before `current` moves; disable the pair first.
 `--uninstall` removes the units of both modes.
