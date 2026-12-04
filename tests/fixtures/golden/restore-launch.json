@@ -1,0 +1,3034 @@
+{
+ "every case, bin-full": [
+  {
+   "ok": [
+    "claude",
+    "--resume",
+    "0a1b2c3d-1111-4222-8333-444455556666",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "{\"other\":1,\"mcpServers\":{\"mine\":{\"command\":\"mine\"}}}",
+    "--model",
+    "x",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "file.json",
+    "-p",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "--model",
+    "x",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "a",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config={\"mcpServers\":{\"x\":{\"command\":\"y\"}}}",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "{\"mcpServers\":{\"u-board\":{\"command\":\"/a/u-board-mcp\",\"args\":[],\"env\":{}}}}",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "/tmp/mcp.json",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "{\"mcpServers\":{\"é\":{\"command\":\"ü\"}}}",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "resume",
+    "019a0000-1111-7000-8000-000000000001",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "resume",
+    "019a0000-1111-7000-8000-000000000001",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mesh-board.enabled=false",
+    "-c",
+    "mcp_servers.mesh-board.disabled_tools=[\"a\"]",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "--config",
+    "mcp_servers.mesh-board={enabled=false,tools={t={approval_mode=\"prompt\"}}}",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mesh-board={tools={t={approval_mode=\"prompt\"}}}",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-cmcp_servers.mesh-work={enabled=false}",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c=mcp_servers={mine={command=\"m\"},mesh-board={enabled=false}}",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mine.command=\"m\"",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"mine\"}]}]",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "hooks={}",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "resume",
+    "-c",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.x.tools.\"a=b\".approval_mode=\"prompt\"",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mesh-board={enabled=false}",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "pi",
+    "--session",
+    "/x.jsonl",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "ok": [
+    "pi",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "crash": "ValueError"
+  },
+  {
+   "ok": [
+    "opencode",
+    "x"
+   ]
+  },
+  {
+   "ok": [
+    "gemini",
+    "x"
+   ]
+  },
+  {
+   "ok": [
+    "agy",
+    "x"
+   ]
+  },
+  {
+   "ok": [
+    "vibe",
+    "x"
+   ]
+  },
+  {
+   "ok": [
+    "copilot",
+    "x"
+   ]
+  },
+  {
+   "status": 400,
+   "text": "Session ID not found"
+  },
+  {
+   "status": 400,
+   "text": "Session ID not found"
+  },
+  {
+   "status": 400,
+   "text": "Session ID not found"
+  },
+  {
+   "ok": [
+    "claude",
+    "--resume",
+    "0a1b2c3d-1111-4222-8333-444455556666",
+    "--settings",
+    "{\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/mesh-event claude\",\"timeout\":5}]}],\"PreToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/mesh-event claude\",\"timeout\":5}]}],\"PermissionRequest\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/mesh-event claude\",\"timeout\":5}]}],\"PostToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/mesh-event claude\",\"timeout\":5}]}],\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/mesh-event claude\",\"timeout\":5}]}],\"StopFailure\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/mesh-event claude\",\"timeout\":5}]}],\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/work-read context --format claude\",\"timeout\":5}]}]},\"tui\":\"default\"}",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--resume",
+    "0a1b2c3d-1111-4222-8333-444455556666",
+    "--model",
+    "opus",
+    "--settings",
+    "{\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/mesh-event claude\",\"timeout\":5}]}],\"PreToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/mesh-event claude\",\"timeout\":5}]}],\"PermissionRequest\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/mesh-event claude\",\"timeout\":5}]}],\"PostToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/mesh-event claude\",\"timeout\":5}]}],\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/mesh-event claude\",\"timeout\":5}]}],\"StopFailure\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/mesh-event claude\",\"timeout\":5}]}],\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-full/work-read context --format claude\",\"timeout\":5}]}]},\"tui\":\"default\"}",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "status": 409,
+   "text": "the session was started with codex exec, which is not interactive: resume refused"
+  },
+  {
+   "ok": [
+    "codex",
+    "resume",
+    "019a0000-1111-7000-8000-000000000001",
+    "--model",
+    "m",
+    "--no-alt-screen",
+    "-c",
+    "tui.raw_output_mode=false",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "resume",
+    "019a0000-1111-7000-8000-000000000001",
+    "--sandbox",
+    "read-only",
+    "--no-alt-screen",
+    "-c",
+    "tui.raw_output_mode=false",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "opencode",
+    "--session",
+    "ses_abcdefgh",
+    "--model",
+    "x"
+   ]
+  },
+  {
+   "ok": [
+    "gemini",
+    "--resume",
+    "0a1b2c3d-1111-4222-8333-444455556666"
+   ]
+  },
+  {
+   "status": 400,
+   "text": "unknown Mesh agent: 'nope'"
+  },
+  {
+   "ok": [
+    "pi",
+    "--session",
+    "<scratch>/home/.pi/agent/sessions/--w--/one.jsonl",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation missing or ambiguous; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation missing or ambiguous; resume refused"
+  },
+  {
+   "ok": [
+    "pi",
+    "--session",
+    "<scratch>/home/.pi/agent/sessions/--w--/float.jsonl",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "ok": [
+    "pi",
+    "--session",
+    "<scratch>/pi-alt/sessions/x/alt.jsonl",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "ok": [
+    "pi",
+    "--session",
+    "<scratch>/pi-history/h.jsonl",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation missing or ambiguous; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation missing or ambiguous; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation missing or ambiguous; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation missing or ambiguous; resume refused"
+  },
+  {
+   "crash": "AttributeError"
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": "<scratch>/home/.pi/agent/sessions/--w--/one.jsonl"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": "<scratch>/pi-history/h.jsonl"
+  },
+  {
+   "ok": "<scratch>/pi-history/h.jsonl"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": "<scratch>/home/../pi-alt/sessions/x/alt.jsonl"
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": "0a1b2c3d-1111-4222-8333-444455556666",
+      "argv": [
+       "claude"
+      ]
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     }
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": null,
+      "argv": [
+       "claude"
+      ],
+      "identity_source": "hooks"
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     }
+    },
+    "not found"
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": null,
+      "argv": [
+       "claude"
+      ]
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     }
+    },
+    "contested"
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": null,
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     }
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "codex",
+      "session_id": null,
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "account": "work"
+    },
+    "not found"
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "codex",
+      "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "account": "work",
+     "account_context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": "0a1b2c3d-1111-4222-8333-444455556666",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "default_context_revision": "<revision(claude|implicit|<scratch>/home/.claude)>"
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": null,
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "default_context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "not found"
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "default_context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "pi",
+      "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     }
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": null,
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     }
+    },
+    "not found"
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "account": 1
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "account": [
+      "work"
+     ]
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "account": true
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {},
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "account": "work"
+    },
+    null
+   ]
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Default account context unavailable; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "config": "<scratch>/accounts/work/claude"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "config": "<scratch>/accounts/work/claude"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {},
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": null,
+   "calls": [
+    [
+     "work",
+     "codex",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "history": "<scratch>/pi-history"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "pi",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "history": "<scratch>/pi-history"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "pi",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "config": "<scratch>/accounts/work/claude"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "gemini",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Bound account conversation unavailable; restore refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Default account context unavailable; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "config": "<scratch>/accounts/work/claude"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Bound account conversation unavailable; restore refused",
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Bound account conversation unavailable; restore refused",
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Bound account conversation unavailable; restore refused",
+   "calls": [
+    [
+     "work",
+     "codex",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "history": "<scratch>/pi-history"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "pi",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Bound account conversation unavailable; restore refused",
+   "calls": [
+    [
+     "work",
+     "pi",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "config": "<scratch>/accounts/work/claude"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "gemini",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  }
+ ],
+ "every case, bin-none": [
+  {
+   "ok": [
+    "claude",
+    "--resume",
+    "0a1b2c3d-1111-4222-8333-444455556666"
+   ]
+  },
+  {
+   "ok": [
+    "claude"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "{\"other\":1,\"mcpServers\":{\"mine\":{\"command\":\"mine\"}}}",
+    "--model",
+    "x"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "file.json",
+    "-p"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "--model",
+    "x"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "a"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config={\"mcpServers\":{\"x\":{\"command\":\"y\"}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "{\"mcpServers\":{\"u-board\":{\"command\":\"/a/u-board-mcp\",\"args\":[],\"env\":{}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "/tmp/mcp.json"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "{\"mcpServers\":{\"é\":{\"command\":\"ü\"}}}"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "resume",
+    "019a0000-1111-7000-8000-000000000001"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "resume",
+    "019a0000-1111-7000-8000-000000000001"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mesh-board.enabled=false",
+    "-c",
+    "mcp_servers.mesh-board.disabled_tools=[\"a\"]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "--config",
+    "mcp_servers.mesh-board={enabled=false,tools={t={approval_mode=\"prompt\"}}}"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mesh-board={tools={t={approval_mode=\"prompt\"}}}"
+   ]
+  },
+  {
+   "ok": [
+    "codex"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-cmcp_servers.mesh-work={enabled=false}"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c=mcp_servers={mine={command=\"m\"},mesh-board={enabled=false}}"
+   ]
+  },
+  {
+   "ok": [
+    "codex"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mine.command=\"m\""
+   ]
+  },
+  {
+   "ok": [
+    "codex"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"mine\"}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "hooks={}"
+   ]
+  },
+  {
+   "ok": [
+    "codex"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "resume",
+    "-c"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.x.tools.\"a=b\".approval_mode=\"prompt\""
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mesh-board={enabled=false}"
+   ]
+  },
+  {
+   "ok": [
+    "pi",
+    "--session",
+    "/x.jsonl",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "ok": [
+    "pi",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "crash": "ValueError"
+  },
+  {
+   "ok": [
+    "opencode",
+    "x"
+   ]
+  },
+  {
+   "ok": [
+    "gemini",
+    "x"
+   ]
+  },
+  {
+   "ok": [
+    "agy",
+    "x"
+   ]
+  },
+  {
+   "ok": [
+    "vibe",
+    "x"
+   ]
+  },
+  {
+   "ok": [
+    "copilot",
+    "x"
+   ]
+  },
+  {
+   "status": 400,
+   "text": "Session ID not found"
+  },
+  {
+   "status": 400,
+   "text": "Session ID not found"
+  },
+  {
+   "status": 400,
+   "text": "Session ID not found"
+  },
+  {
+   "ok": [
+    "claude",
+    "--resume",
+    "0a1b2c3d-1111-4222-8333-444455556666",
+    "--settings",
+    "{\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-none/mesh-event claude\",\"timeout\":5}]}],\"PreToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-none/mesh-event claude\",\"timeout\":5}]}],\"PermissionRequest\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-none/mesh-event claude\",\"timeout\":5}]}],\"PostToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-none/mesh-event claude\",\"timeout\":5}]}],\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-none/mesh-event claude\",\"timeout\":5}]}],\"StopFailure\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-none/mesh-event claude\",\"timeout\":5}]}]},\"tui\":\"default\"}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--resume",
+    "0a1b2c3d-1111-4222-8333-444455556666",
+    "--model",
+    "opus",
+    "--settings",
+    "{\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-none/mesh-event claude\",\"timeout\":5}]}],\"PreToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-none/mesh-event claude\",\"timeout\":5}]}],\"PermissionRequest\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-none/mesh-event claude\",\"timeout\":5}]}],\"PostToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-none/mesh-event claude\",\"timeout\":5}]}],\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-none/mesh-event claude\",\"timeout\":5}]}],\"StopFailure\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"<scratch>/bin-none/mesh-event claude\",\"timeout\":5}]}]},\"tui\":\"default\"}"
+   ]
+  },
+  {
+   "status": 409,
+   "text": "the session was started with codex exec, which is not interactive: resume refused"
+  },
+  {
+   "ok": [
+    "codex",
+    "resume",
+    "019a0000-1111-7000-8000-000000000001",
+    "--model",
+    "m",
+    "--no-alt-screen",
+    "-c",
+    "tui.raw_output_mode=false"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "resume",
+    "019a0000-1111-7000-8000-000000000001",
+    "--sandbox",
+    "read-only",
+    "--no-alt-screen",
+    "-c",
+    "tui.raw_output_mode=false"
+   ]
+  },
+  {
+   "ok": [
+    "opencode",
+    "--session",
+    "ses_abcdefgh",
+    "--model",
+    "x"
+   ]
+  },
+  {
+   "ok": [
+    "gemini",
+    "--resume",
+    "0a1b2c3d-1111-4222-8333-444455556666"
+   ]
+  },
+  {
+   "status": 400,
+   "text": "unknown Mesh agent: 'nope'"
+  },
+  {
+   "ok": [
+    "pi",
+    "--session",
+    "<scratch>/home/.pi/agent/sessions/--w--/one.jsonl",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation missing or ambiguous; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation missing or ambiguous; resume refused"
+  },
+  {
+   "ok": [
+    "pi",
+    "--session",
+    "<scratch>/home/.pi/agent/sessions/--w--/float.jsonl",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "ok": [
+    "pi",
+    "--session",
+    "<scratch>/pi-alt/sessions/x/alt.jsonl",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "ok": [
+    "pi",
+    "--session",
+    "<scratch>/pi-history/h.jsonl",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation missing or ambiguous; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation missing or ambiguous; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation missing or ambiguous; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation missing or ambiguous; resume refused"
+  },
+  {
+   "crash": "AttributeError"
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": "<scratch>/home/.pi/agent/sessions/--w--/one.jsonl"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": "<scratch>/pi-history/h.jsonl"
+  },
+  {
+   "ok": "<scratch>/pi-history/h.jsonl"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": "<scratch>/home/../pi-alt/sessions/x/alt.jsonl"
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": "0a1b2c3d-1111-4222-8333-444455556666",
+      "argv": [
+       "claude"
+      ]
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     }
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": null,
+      "argv": [
+       "claude"
+      ],
+      "identity_source": "hooks"
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     }
+    },
+    "not found"
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": null,
+      "argv": [
+       "claude"
+      ]
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     }
+    },
+    "contested"
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": null,
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     }
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "codex",
+      "session_id": null,
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "account": "work"
+    },
+    "not found"
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "codex",
+      "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "account": "work",
+     "account_context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": "0a1b2c3d-1111-4222-8333-444455556666",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "default_context_revision": "<revision(claude|implicit|<scratch>/home/.claude)>"
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": null,
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "default_context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "not found"
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "default_context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "pi",
+      "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     }
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": null,
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     }
+    },
+    "not found"
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "account": 1
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "account": [
+      "work"
+     ]
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "claude",
+      "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "account": true
+    },
+    null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {},
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "account": "work"
+    },
+    null
+   ]
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Default account context unavailable; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "config": "<scratch>/accounts/work/claude"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "config": "<scratch>/accounts/work/claude"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {},
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": null,
+   "calls": [
+    [
+     "work",
+     "codex",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "history": "<scratch>/pi-history"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "pi",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "history": "<scratch>/pi-history"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "pi",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "config": "<scratch>/accounts/work/claude"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "gemini",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Bound account conversation unavailable; restore refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Default account context unavailable; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "config": "<scratch>/accounts/work/claude"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Bound account conversation unavailable; restore refused",
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Bound account conversation unavailable; restore refused",
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": [
+    [
+     "work",
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Bound account conversation unavailable; restore refused",
+   "calls": [
+    [
+     "work",
+     "codex",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "history": "<scratch>/pi-history"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "pi",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Bound account conversation unavailable; restore refused",
+   "calls": [
+    [
+     "work",
+     "pi",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "work",
+    "label": "Work",
+    "env": {},
+    "unset": [],
+    "roots": {
+     "config": "<scratch>/accounts/work/claude"
+    },
+    "registry_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "calls": [
+    [
+     "work",
+     "gemini",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context unknown; resume refused",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; resume refused",
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  },
+  {
+   "ok": null,
+   "calls": []
+  }
+ ],
+ "deviations": [
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "claude",
+    "--mcp-config",
+    "{\"mcpServers\":{\"mesh-board\":{\"command\":\"<scratch>/bin-full/mesh-board-mcp\",\"args\":[]},\"mesh-work\":{\"command\":\"<scratch>/bin-full/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"claude\"}}}}"
+   ]
+  },
+  {
+   "ok": [
+    "codex",
+    "-c",
+    "mcp_servers.mesh-board.command=\"<scratch>/bin-full/mesh-board-mcp\"",
+    "-c",
+    "mcp_servers.mesh-board.args=[]",
+    "-c",
+    "mcp_servers.mesh-board.env_vars=[\"MESH_SESSION_TOKEN\",\"MESH_PORT\",\"MESH_RUNNER_DEMO_CAP\"]",
+    "-c",
+    "mcp_servers.mesh-work.command=\"<scratch>/bin-full/work-mcp\"",
+    "-c",
+    "mcp_servers.mesh-work.args=[]",
+    "-c",
+    "mcp_servers.mesh-work.env_vars=[\"MESH_SESSION\",\"WL_HOME\"]",
+    "-c",
+    "mcp_servers.mesh-work.env={WL_AGENT=\"codex\"}",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"<scratch>/bin-full/work-read context --format codex\",timeout=5}]}]"
+   ]
+  },
+  {
+   "ok": [
+    "pi",
+    "--session",
+    "<scratch>/home/.pi/agent/sessions/--w--/one.jsonl",
+    "-e",
+    "builtin:mcp"
+   ]
+  },
+  {
+   "crash": "KeyError"
+  },
+  {
+   "ok": true
+  },
+  {
+   "status": 409,
+   "text": "Bound account conversation unavailable; restore refused",
+   "calls": [
+    [
+     1,
+     "claude",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  }
+ ]
+}
