@@ -195,11 +195,112 @@ let permission_error_does_not_crash () =
     Alcotest.check ints "next round" 1 (purge conf)
 
 let foreign_owner_root_is_refused () =
-  (* the owner check is [st_uid = getuid]: a root of another user cannot be
-     made here without privileges, so only the accepted case is run *)
+  (* a second user is not available: the decision is a pure function of the
+     [lstat] result and the uid, tested with a uid that is not the owner's *)
   with_conf @@ fun conf ->
   ignore (launch conf "vibe-aaaaaaaaaaaa");
-  Alcotest.check ints "own root swept" 1 (purge conf)
+  Alcotest.check ints "own root swept" 1 (purge conf);
+  let s = Unix.LargeFile.lstat conf in
+  let uid = Unix.getuid () in
+  Alcotest.(check bool)
+    "own directory" true
+    (Vibe_sweeper.classify_root ~uid s = Vibe_sweeper.Sweep);
+  Alcotest.(check bool)
+    "directory of another user" true
+    (match Vibe_sweeper.classify_root ~uid:(uid + 1) s with
+    | Vibe_sweeper.Refuse _ -> true
+    | _ -> false);
+  write (conf / "plain") "x";
+  Alcotest.(check bool)
+    "a regular file is ignored" true
+    (Vibe_sweeper.classify_root ~uid (Unix.LargeFile.lstat (conf / "plain"))
+    = Vibe_sweeper.Ignore);
+  Unix.symlink conf (conf / "lnk");
+  Alcotest.(check bool)
+    "a link is refused" true
+    (match
+       Vibe_sweeper.classify_root ~uid (Unix.LargeFile.lstat (conf / "lnk"))
+     with
+    | Vibe_sweeper.Refuse _ -> true
+    | _ -> false)
+
+let make_writable_checks_identity () =
+  with_conf @@ fun conf ->
+  let a = conf / "a" and b = conf / "b" in
+  Unix.mkdir a 0o500;
+  Unix.mkdir b 0o500;
+  let seen_b = Unix.LargeFile.lstat b in
+  (* same device, another inode: refused, and a is left as it was *)
+  (match Vibe_sweeper.make_writable a seen_b with
+  | () -> Alcotest.fail "a directory with another inode was accepted"
+  | exception Unix.Unix_error (Unix.ENOTDIR, _, _) -> ());
+  Alcotest.check ints "mode of a untouched" 0o500 (mode a);
+  (* a swapped-in different directory at the same path: refused *)
+  let seen_a = Unix.LargeFile.lstat a in
+  Unix.rmdir a;
+  Unix.mkdir a 0o500;
+  (match Vibe_sweeper.make_writable a seen_a with
+  | () when (Unix.LargeFile.lstat a).st_ino = seen_a.st_ino ->
+      (* the filesystem reused the inode: the swap cannot be told apart *)
+      ()
+  | () -> Alcotest.fail "a swapped directory was accepted"
+  | exception Unix.Unix_error (Unix.ENOTDIR, _, _) -> ());
+  (* the same directory: accepted *)
+  Vibe_sweeper.make_writable b seen_b;
+  Alcotest.check ints "mode of b" 0o700 (mode b)
+
+let non_directory_root_is_silent () =
+  with_conf @@ fun conf ->
+  write (root conf) "file";
+  let logged = ref [] in
+  Alcotest.check ints "a file" 0 (purge ~log:(fun l -> logged := l :: !logged) conf);
+  Alcotest.check strings "nothing logged" [] !logged
+
+let contains s sub =
+  let n = String.length sub in
+  let rec go i =
+    i + n <= String.length s && (String.sub s i n = sub || go (i + 1))
+  in
+  go 0
+
+let log_once_and_escaped () =
+  with_conf @@ fun conf ->
+  Unix.mkdir (root conf) 0o700;
+  Unix.mkdir (root conf / "bad\nforged line") 0o700;
+  let lines = ref [] in
+  let log = Vibe_sweeper.once (fun l -> lines := l :: !lines) in
+  let remove _ = failwith "boom\nwith newline" in
+  for _ = 1 to 3 do
+    ignore (purge ~log ~remove conf)
+  done;
+  Alcotest.check ints "three rounds, one line" 1 (List.length !lines);
+  Alcotest.(check bool)
+    "no raw newline" false
+    (String.contains (List.hd !lines) '\n');
+  Alcotest.(check bool)
+    "name escaped" true
+    (contains (List.hd !lines) "bad\\nforged line");
+  (* a distinct reason is a distinct line *)
+  log "another";
+  Alcotest.check ints "distinct line logged" 2 (List.length !lines)
+
+let failing_logger_is_harmless () =
+  with_conf @@ fun conf ->
+  ignore (launch conf "vibe-aaaaaaaaaaaa");
+  let log _ = raise (Sys_error "Broken pipe") in
+  let remove _ = failwith "boom" in
+  Alcotest.check ints "round completes" 0 (purge ~log ~remove conf);
+  Vibe_sweeper.once log "x";
+  let sleeps = ref 0 in
+  let d =
+    {
+      Vibe_sweeper.list = (fun () -> failwith "deep");
+      purge = (fun ~keep:_ -> 0);
+      sleep = (fun _ -> incr sleeps; if !sleeps >= 2 then raise Exit);
+      log;
+    }
+  in
+  match Vibe_sweeper.run d with _ -> () | exception Exit -> ()
 
 let deep_tree () =
   with_conf @@ fun conf ->
@@ -212,6 +313,10 @@ let deep_tree () =
       Unix.mkdir next 0o700;
       dig next (n - 1))
   in
+  (* depth 1400 stays far from any stack limit of the OCaml 5 runtime (fibre and
+     thread stacks grow), so this proves the tree is removed whole, not that
+     the walk is iterative; the walk is iterative by construction. Past about
+     2000 levels the path exceeds PATH_MAX (ENAMETOOLONG), as in Python. *)
   dig d 1400;
   Alcotest.check ints "removed" 1 (purge conf);
   Alcotest.check strings "gone" [] (names conf)
@@ -332,6 +437,14 @@ let () =
             permission_error_does_not_crash;
           Alcotest.test_case "own root is swept" `Quick
             foreign_owner_root_is_refused;
+          Alcotest.test_case "make_writable checks the identity" `Quick
+            make_writable_checks_identity;
+          Alcotest.test_case "a non-directory root is silent" `Quick
+            non_directory_root_is_silent;
+          Alcotest.test_case "a line is logged once, escaped" `Quick
+            log_once_and_escaped;
+          Alcotest.test_case "a failing logger is harmless" `Quick
+            failing_logger_is_harmless;
           Alcotest.test_case "a deep tree, no recursion" `Quick deep_tree;
           Alcotest.test_case "remove_tree cases" `Quick remove_tree_cases;
         ] );

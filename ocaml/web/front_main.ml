@@ -618,6 +618,7 @@ let run ?(extra_native : extra_native option)
       if native_vibe_sweeper then
         Eio.Fiber.fork_daemon ~sw (fun () ->
             let pty = Term_session.unix_pty ~net config.pty_socket in
+            let purge_log = Vibe_sweeper.once print_endline in
             Vibe_sweeper.run
               {
                 Vibe_sweeper.list =
@@ -634,7 +635,7 @@ let run ?(extra_native : extra_native option)
                   (fun ~keep ->
                     Eio_unix.run_in_systhread ~label:"vibe-hooks-sweep"
                       (fun () ->
-                        Vibe_sweeper.purge ~log:print_endline
+                        Vibe_sweeper.purge ~log:purge_log
                           ~conf_dir:config.conf_dir ~keep
                           ~grace:Vibe_sweeper.grace ~now:(Wall_clock.now ()) ()));
                 sleep = Eio.Time.sleep clock;

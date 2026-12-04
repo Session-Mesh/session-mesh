@@ -28,10 +28,14 @@
     hooks root only: the root must be a directory (not a link) of the current
     user; a link is unlinked and never entered, at any depth; each directory
     is made writable through a descriptor that is checked to be that very
-    directory (a path swapped for a link between the check and the call is
-    refused); the walk is iterative. A writer of the same user that swaps an
-    entry between the check and the call can only make that entry fail, left
-    for the next round. *)
+    directory (a path swapped for a link between the [lstat] and the [chmod] is
+    refused); the walk is iterative. Only that [chmod] is pinned: [readdir],
+    [lstat] and [unlink] resolve the full path again at each call, so a writer
+    of the same user racing the walk can redirect it (as with
+    [agentmcp.remove_vibe_hooks_dir]). That gains no privilege, since agents
+    already run with the user's rights (SECURITY.md). Only a descriptor-relative
+    walk ([openat], [fdopendir], [unlinkat]) would close the window (possible
+    follow-up). *)
 
 val dirname : string
 (** [agentmcp.VIBE_HOOKS_DIRNAME]: ["mesh-vibe-hooks"]. *)
@@ -56,11 +60,33 @@ val purge :
   now:float ->
   unit ->
   int
-(** [agentmcp.purge_vibe_hooks]: the number of entries removed. A missing root
-    (or one that is not a directory) removes nothing; a root that is a link or
-    belongs to another user is refused (logged, nothing removed). An entry that
-    cannot be removed is logged and does not stop the others. [remove] is
-    {!remove_tree} (replaceable for the tests). Blocking: run it in a thread. *)
+(** [agentmcp.purge_vibe_hooks]: the number of entries removed. A missing root,
+    or one that is neither a directory nor a link (a regular file, say), removes
+    nothing and logs nothing, as Python; a root that is a link or belongs to
+    another user is refused (logged, nothing removed). An entry that cannot be
+    removed is logged and does not stop the others. Names and error texts are
+    escaped in the lines. [purge] logs at every call: wrap [log] with {!once}
+    to log each distinct line a single time. [remove] is {!remove_tree}
+    (replaceable for the tests). Blocking: run it in a thread. *)
+
+val once : (string -> unit) -> string -> unit
+(** [once log] is a logger that passes a given line to [log] the first time
+    only (a bounded in-memory set, emptied when it reaches 1024 lines), so a
+    permanent refusal or an undeletable entry is not repeated every {!every}
+    seconds. An exception of [log] is swallowed, except the cancellation of
+    the fiber. *)
+
+type root = Sweep | Ignore | Refuse of string
+
+val classify_root : uid:int -> Unix.LargeFile.stats -> root
+(** The decision on the hooks root from its [lstat] result: a directory of
+    [uid] is swept; one of another user, or a link, is refused (the reason);
+    anything else is ignored. Pure, for the tests. *)
+
+val make_writable : string -> Unix.LargeFile.stats -> unit
+(** [make_writable path seen]: [chmod 0700] through a descriptor opened on
+    [path], refused with [ENOTDIR] unless it is a directory with the device and
+    inode of [seen] (the [lstat] taken earlier). Exposed for the tests. *)
 
 val keep_of_listing : Yojson.Safe.t -> string list option
 (** The [vibe_hooks] ids claimed by the items of a host [list] reply. [None]
