@@ -199,11 +199,22 @@ let default_symlink () =
   Unix.unlink link; Unix.symlink second link;
   Alcotest.(check bool) "retargeting changes the bound identity" true (before <> identity "default" link)
 
+let process_discovery () =
+  let module Fs = Mesh_agent_discover_fs in
+  let pid = Unix.getpid () in
+  Alcotest.(check bool) "own command line is available" true (Fs.proc_cmdline pid <> []);
+  (match Fs.proc_cwd pid with
+   | Some cwd -> Alcotest.(check string) "own directory" (Unix.realpath (Sys.getcwd ())) (Unix.realpath cwd)
+   | None -> Alcotest.fail "own directory unavailable");
+  let started = Fs.start_value (Fs.proc_start pid) in
+  Alcotest.(check bool) "start is epoch seconds" true (started > Unix.gettimeofday () -. 60. && started <= Unix.gettimeofday ())
+
 let () =
   Alcotest.run "session_action_effects"
     [ ("pieces", [ Alcotest.test_case "the Pi overlay" `Quick overlay; Alcotest.test_case "bound relaunch" `Quick bound;
           Alcotest.test_case "an unreadable /proc" `Quick unreadable_proc;
           Alcotest.test_case "Darwin confirms the selected layout" `Quick darwin_context;
           Alcotest.test_case "default directory symlinks" `Quick default_symlink;
+          Alcotest.test_case "portable process discovery" `Quick process_discovery;
           Alcotest.test_case "the carry helper's snapshot" `Quick helper;
           Alcotest.test_case "the legacy switch's marker" `Quick legacy ]) ]

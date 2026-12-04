@@ -353,6 +353,10 @@ let fd_dir pid = Printf.sprintf "/proc/%d/fd" pid
 
 (* _open_rollouts *)
 let open_rollouts pid =
+  if Mesh_platform.platform = Mesh_platform.Macos then
+    Result.to_option (Result.map (fun paths -> List.filter is_rollout (List.map snd paths))
+                        (Mesh_platform.open_file_paths pid))
+  else
   match Unix.opendir (fd_dir pid) with
   | exception Unix.Unix_error _ -> None
   | handle ->
@@ -370,6 +374,9 @@ let open_rollouts pid =
       Some (List.rev !out)
 
 let fds_gone pid =
+  if Mesh_platform.platform = Mesh_platform.Macos then
+    (match Mesh_platform.process pid with Error Mesh_platform.Not_found -> true | Ok _ | Error _ -> false)
+  else
   match Unix.opendir (fd_dir pid) with
   | handle ->
       Unix.closedir handle;
@@ -378,6 +385,9 @@ let fds_gone pid =
   | exception Unix.Unix_error _ -> false
 
 let same_user pid =
+  if Mesh_platform.platform = Mesh_platform.Macos then
+    (match Mesh_platform.process_owner pid with Ok uid -> uid = Unix.getuid () | Error _ -> true)
+  else
   match Unix.stat (Printf.sprintf "/proc/%d" pid) with
   | s -> s.Unix.st_uid = Unix.getuid ()
   | exception Unix.Unix_error _ -> true
