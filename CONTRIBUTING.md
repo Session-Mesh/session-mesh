@@ -108,8 +108,8 @@ file is acceptable when it is needed; write its test in OCaml or TypeScript when
 
 ### Which PTY host the tests run
 
-The tests that start the native PTY host (pytest, the Node tests, `scripts/preprod.sh`,
-`scripts/test-ptyhost-t41.sh`) read one variable: `MESH_PTYHOST_CMD`, **the absolute path of the
+The tests that start the native PTY host (the Node tests and `scripts/preprod.sh`) read one
+variable: `MESH_PTYHOST_CMD`, **the absolute path of the
 `mesh-ptyhost` executable, and nothing else**. No arguments, no quotes, no shell: the value is used
 as one path, so a directory name with spaces works. When it is unset they run `mesh-ptyhost` from
 `PATH`; when neither exists they fail with a message naming the variable, they do not skip. To run
@@ -120,12 +120,6 @@ export MESH_PTYHOST_CMD="$PWD/ocaml/_build/default/bin/mesh_ptyhost_main.exe"
 ```
 
 CI writes the plain path of the host its `native` job built.
-
-The lifecycle replay test of the native host (`test_generated_itf_replay_is_explicit_and_fail_closed`
-in `tests/test_ptyhost_t42.py`) also needs the OCaml executable
-`ocaml/_build/default/mesh_wire/test/ptyhost_lifecycle_itf.exe`, which `scripts/bootstrap.sh` builds.
-Without it the test is skipped, unless `MESH_REQUIRE_ITF_ADAPTER=1` is set, in which case it fails.
-`scripts/test-ptyhost-t41.sh` sets it, so the `ocaml` job of the public CI cannot skip the test.
 
 ### Commits and identity
 

@@ -106,18 +106,7 @@ limit is reached, the write fails rather than delete an old revision.
 
 ## Deleting stored demos
 
-The demos of sessions that have ended stay stored until you delete them, from the checkout:
-
-```sh
-python3 scripts/demo-scene-maintain.py list
-python3 scripts/demo-scene-maintain.py delete --name NAME --created TIMESTAMP \
-  --expected-current VERSION --confirm-delete
-```
-
-`list` shows only the session identities and revision numbers. `delete` removes exactly one
-session's demos; for named demos it also needs `--expected-catalog` with the value `list` printed.
-It refuses a session it sees running, an unreachable PTY host or a revision that changed since
-`list`. It cannot see a session that starts during the command: stop the session first and do not
-resume it meanwhile. The deletion cannot be undone. The command is not available through the API
-or the MCP server, but it is not a barrier against an agent that runs a shell as your user and can
-read the store directly.
+The demos of sessions that have ended stay stored until you delete them. The maintenance command
+that listed and deleted them (`scripts/demo-scene-maintain.py`) ran on the Python module removed
+with `server.py`; its native replacement is not written yet. Until then, the store is
+`demo-scenes.json` in the configuration directory, described above.
