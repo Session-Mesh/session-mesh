@@ -364,3 +364,9 @@
   eio_main
   unix
   yojson))
+
+(test
+ (name master_token_file_test)
+ (modules master_token_file_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_server_auth alcotest unix))
