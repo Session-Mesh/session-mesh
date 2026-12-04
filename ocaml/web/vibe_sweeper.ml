@@ -30,6 +30,18 @@ let make_writable path (seen : Unix.LargeFile.stats) =
       then raise (Unix.Unix_error (Unix.ENOTDIR, "chmod", path));
       Unix.fchmod fd 0o700)
 
+type root = Sweep | Ignore | Refuse of string
+
+(* What to do with the hooks root, from its [lstat] result: a missing or
+   non-directory root is ignored, as Python does; a link or a directory of
+   another user is refused. *)
+let classify_root ~uid (s : Unix.LargeFile.stats) =
+  match s.st_kind with
+  | Unix.S_DIR ->
+      if s.st_uid = uid then Sweep else Refuse "belongs to another user"
+  | Unix.S_LNK -> Refuse "is a link"
+  | Unix.S_REG | S_CHR | S_BLK | S_FIFO | S_SOCK -> Ignore
+
 let is_dir (s : Unix.LargeFile.stats) = s.st_kind = Unix.S_DIR
 
 let remove_tree path =
@@ -57,48 +69,73 @@ let remove_tree path =
       List.iter Unix.rmdir (walk [] [ (path, top) ])
   | Some _ -> Unix.unlink path
 
-let describe = function
-  | Unix.Unix_error (e, f, a) ->
-      Printf.sprintf "%s (%s %s)" (Unix.error_message e) f a
-  | Sys_error m -> m
-  | e -> Printexc.to_string e
+(* names and errors reach the journal escaped: a newline in an entry name
+   cannot forge a line *)
+let describe e =
+  String.escaped
+    (match e with
+    | Unix.Unix_error (e, f, a) ->
+        Printf.sprintf "%s (%s %s)" (Unix.error_message e) f a
+    | Sys_error m -> m
+    | e -> Printexc.to_string e)
+
+(* a failing logger (a closed stdout) never ends a round or the daemon;
+   cancellation still propagates *)
+let safe log line =
+  try log line with
+  | Eio.Cancel.Cancelled _ as e -> raise e
+  | _ -> ()
+
+let once_cap = 1024
+
+let once log =
+  let seen = Hashtbl.create 16 in
+  fun line ->
+    if not (Hashtbl.mem seen line) then (
+      if Hashtbl.length seen >= once_cap then Hashtbl.reset seen;
+      Hashtbl.replace seen line ();
+      safe log line)
 
 let purge ?(log = ignore) ?(remove = remove_tree) ~conf_dir ~keep ~grace ~now ()
     =
   let root = Filename.concat conf_dir dirname in
+  let log = safe log in
   match lstat root with
   | None -> 0
   | exception Unix.Unix_error _ -> 0
-  | Some s when is_dir s && s.st_uid = Unix.getuid () -> (
-      match Sys.readdir root with
-      | exception Sys_error _ -> 0
-      | names ->
-          Array.fold_left
-            (fun removed name ->
-              let path = Filename.concat root name in
-              try
-                match lstat path with
-                | None -> removed
-                | Some s when List.mem name keep || now -. s.st_mtime < grace ->
-                    removed
-                | Some _ ->
-                    remove path;
-                    removed + 1
-              with
-              | (Out_of_memory | Stack_overflow) as e -> raise e
-              | e ->
-                  (* one entry that cannot be removed must not stop the others *)
-                  log
-                    (Printf.sprintf "vibe hooks sweep: %s: %s" name (describe e));
-                  removed)
-            0 names)
-  | Some _ ->
-      log
-        (Printf.sprintf
-           "vibe hooks sweep: %s is not a directory of this user; nothing \
-            removed"
-           root);
-      0
+  | Some s -> (
+      match classify_root ~uid:(Unix.getuid ()) s with
+      | Ignore -> 0
+      | Refuse reason ->
+          log
+            (Printf.sprintf "vibe hooks sweep: %S %s; nothing removed" root
+               reason);
+          0
+      | Sweep -> (
+          match Sys.readdir root with
+          | exception Sys_error _ -> 0
+          | names ->
+              Array.fold_left
+                (fun removed name ->
+                  let path = Filename.concat root name in
+                  try
+                    match lstat path with
+                    | None -> removed
+                    | Some s when List.mem name keep || now -. s.st_mtime < grace
+                      ->
+                        removed
+                    | Some _ ->
+                        remove path;
+                        removed + 1
+                  with
+                  | (Out_of_memory | Stack_overflow) as e -> raise e
+                  | e ->
+                      (* one entry that cannot be removed must not stop the others *)
+                      log
+                        (Printf.sprintf "vibe hooks sweep: entry %S: %s" name
+                           (describe e));
+                      removed)
+                0 names))
 
 let keep_of_listing = function
   | `List items -> (
@@ -151,7 +188,7 @@ let run d =
   while true do
     (try ignore (sweep d) with
     | Eio.Cancel.Cancelled _ as e -> raise e
-    | e -> d.log (Printf.sprintf "vibe hooks sweep: %s" (describe e)));
+    | e -> safe d.log (Printf.sprintf "vibe hooks sweep: %s" (describe e)));
     d.sleep every
   done;
   assert false
