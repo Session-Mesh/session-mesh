@@ -48,6 +48,7 @@ case $1 in
     esac
     label=$(sed -n 's|.*<key>Label</key><string>\\([^<]*\\)</string>.*|\\1|p' "$3")
     [[ -n $label && ! -f $(state "$2/$label") ]] || exit 5
+    [[ \${FAKE_BOOTSTRAP_FAIL:-} != "$label" ]] || exit 5
     echo running > "$(state "$2/$label")" ;;
   bootout) [[ $2 != system/* ]] || root || exit 1; [[ -f $(state "$2") ]] || exit 3; rm -f "$(state "$2")" ;;
   kickstart) [[ $2 != system/* ]] || root || exit 1; [[ -f $(state "$2") ]] || exit 3; echo running > "$(state "$2")" ;;

@@ -118,6 +118,14 @@ describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
     assert.ok(loaded(fx, GUI, WEB) && !loaded(fx, GUI, FRONT));
   });
 
+  test('a front job that fails to bootstrap goes back to the web job', () => {
+    const fx = installed();
+    const done = pair(fx, 'enable', {FAKE_BOOTSTRAP_FAIL: FRONT});
+    assert.equal(done.status, 1, done.output);
+    assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
+    assert.ok(loaded(fx, GUI, WEB) && !loaded(fx, GUI, BACKEND) && !loaded(fx, GUI, FRONT));
+  });
+
   test('--pair enable without mesh-web is refused before any change', () => {
     const fx = installed({meshWeb: false});
     const before = fs.readFileSync(plistFile(fx, WEB), 'utf8');

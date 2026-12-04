@@ -142,6 +142,7 @@ pair_switch_failed() {
   pair_enable_units
   if ! restart_web; then
     systemctl --user status "$UNIT" "$BACKEND_UNIT" "$FRONT_UNIT" --no-pager || true
+    pair_remove_units
     refuse "$wanted did not answer on 127.0.0.1:$PORT, and neither does $before after going back (logs: journalctl --user -u $UNIT -u $BACKEND_UNIT -u $FRONT_UNIT)"
   fi
   pair_remove_units
