@@ -139,7 +139,8 @@ val mesh_web : options
     so) no longer opens the request store, nor runs
     the approved requests, the idle watcher ([pending.json]), the snapshot
     loop, the agent wakes, the push notifier or the History index:
-    [mesh-web] is their only owner. [mesh-web] also answers the sign-in
+    [mesh-web] is their only owner. It also runs the sweeper of the Vibe hooks directories ({!Vibe_sweeper}), which
+    [server.py] keeps running until it is removed. [mesh-web] also answers the sign-in
     group ([GET]/[POST /login], [POST /api/logout], [POST /api/logout-all],
     {!Signin_routes}): it is the only process that raises the cookie
     generation while it runs, and its logout-all closes its terminal sockets

@@ -238,6 +238,7 @@ let run ?(extra_native : extra_native option)
     ?native_history ?native_history_resume ?(native_wake = false) ?(native_push = false)
     ?push_listing
     ?(native_config = false) ?(native_signin = false) ?(native_dictation = false)
+    ?(native_vibe_sweeper = false)
     ~native_events () =
   let static =
     match Sys.argv with
@@ -613,6 +614,32 @@ let run ?(extra_native : extra_native option)
       revoke_signed_in := after_logout_all;
       Eio.Fiber.fork_daemon ~sw (fun () ->
           Front_terminal.watch_generation terminals);
+      (* server.py's start_vibe_hooks_sweeper: the Vibe hooks directories no session of the PTY host claims *)
+      if native_vibe_sweeper then
+        Eio.Fiber.fork_daemon ~sw (fun () ->
+            let pty = Term_session.unix_pty ~net config.pty_socket in
+            Vibe_sweeper.run
+              {
+                Vibe_sweeper.list =
+                  (fun () ->
+                    match
+                      Host_request.request pty ~clock
+                        (`Assoc [ ("op", `String "list") ])
+                    with
+                    | Host_request.Reply listing -> Some listing
+                    | Host_request.Refused _ | Host_request.Refused_not_text
+                    | Host_request.Unreachable ->
+                        None);
+                purge =
+                  (fun ~keep ->
+                    Eio_unix.run_in_systhread ~label:"vibe-hooks-sweep"
+                      (fun () ->
+                        Vibe_sweeper.purge ~log:print_endline
+                          ~conf_dir:config.conf_dir ~keep
+                          ~grace:Vibe_sweeper.grace ~now:(Wall_clock.now ()) ()));
+                sleep = Eio.Time.sleep clock;
+                log = print_endline;
+              });
       let forward ?on_status connection request body pass =
         Reverse_proxy.forward ?on_status ~net ~clock ~backend:config.backend
           ~pass connection request body

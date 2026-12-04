@@ -102,6 +102,7 @@ val run :
   ?native_config:bool ->
   ?native_signin:bool ->
   ?native_dictation:bool ->
+  ?native_vibe_sweeper:bool ->
   native_events:bool ->
   unit ->
   unit
@@ -126,6 +127,9 @@ val run :
     [MESH_PUSH] is not ["0"]. [native_dictation] (default [false]): start the
     Node worker and bind the six dictation routes to it in a frontend running
     without a Python worker.
+
+    [native_vibe_sweeper] (default [false]): run {!Vibe_sweeper} on the PTY
+    host's list, every minute, from the start.
 
     [native_signin] (default [false]): also answer [GET]/[POST /login],
     [POST /api/logout] and [POST /api/logout-all] ({!Signin_routes}); its
