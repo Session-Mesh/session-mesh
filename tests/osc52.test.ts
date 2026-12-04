@@ -29,6 +29,11 @@ describe('OSC 52 decoder', () => {
     assert.deepEqual(decodeOsc52(`c;${b64('ab').replace(/=+$/, '')}`), {kind: 'write', text: 'ab'});
   });
 
+  test('a payload starting with U+FEFF keeps it', () => {
+    const text = '\uFEFFbom first';
+    assert.deepEqual(decodeOsc52(`c;${b64(text)}`), {kind: 'write', text});
+  });
+
   test('empty data (a clear) is ignored: the clipboard is never emptied', () => assert.equal(ignored('c;'), 'empty'));
 
   test('a query is ignored, never answered', () => {

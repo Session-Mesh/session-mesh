@@ -204,4 +204,19 @@ describe('OSC 52 clipboard writes', {skip}, () => {
     await page.waitForFunction(() => !$('#flash').hidden);
     assert.match(await page.evaluate(() => $('#flash').textContent ?? ''), /hold Shift to select with the mesh/i);
   });
+
+  test('the legacy copy does not send a focus-out and focus-in pair to a program that asked for focus reports', async () => {
+    const page = await open('focusreports');
+    await page.evaluate(recordFrames);
+    await emit(page, '\x1b[?1004h');
+    await focusPane(page);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => { window.__frames.length = 0; });
+    const copied = await page.evaluate(() => (active as unknown as {legacyCopy(text: string): boolean}).legacyCopy('x'));
+    await page.waitForFunction(() => document.activeElement === active.term.textarea);
+    await page.waitForTimeout(300);
+    const frames = await page.evaluate(() => window.__frames.join(''));
+    assert.ok(copied === true || copied === false);
+    assert.ok(!frames.includes('\x1b[O') && !frames.includes('\x1b[I'), JSON.stringify(frames));
+  });
 });

@@ -339,11 +339,11 @@ function flash(msg, ms = 1600) {
   flashTimer = setTimeout(() => (el.hidden = true), ms);
 }
 // The browser refused an automatic copy. Said each time, but not more than once per few seconds.
-function noteCopyBlocked(hint) {
+function noteCopyBlocked(hint, params) {
   const now = Date.now();
   if (!MeshTerminalLinks.copyNoticeDue(copyNoticeAt, now)) return;
   copyNoticeAt = now;
-  flash(hint ? t(hint) : t("clipboard.copyDenied"), hint ? 4000 : 1600);
+  flash(hint ? t(hint, params) : t("clipboard.copyDenied"), hint ? 4000 : 1600);
 }
 // a click on the message dismisses it (the long ones outlast the default)
 $("#flash").addEventListener("click", () => { clearTimeout(flashTimer); $("#flash").hidden = true; });
@@ -1888,6 +1888,7 @@ class Pane {
   // true when xterm's focus report `d` must not reach the program
   filterFocusReport(d) {
     if (d !== "\x1b[I" && d !== "\x1b[O") return false;
+    if (this.copying) return true;   // legacyCopy's own focus round trip
     const cause = this.focusCause, focusIn = d === "\x1b[I";
     // A tap gives the focus back to the input line, possibly before the press is released:
     // the pane keeps the focus, so a focus-in held for that release still stands.
@@ -2040,7 +2041,7 @@ class Pane {
   // the focus would send focus reports to the program; the legacy copy is its fallback.
   writeClipboard(text, { gesture, hint, onWritten } = {}) {
     const done = () => onWritten?.();
-    const blocked = () => noteCopyBlocked(hint);
+    const blocked = () => noteCopyBlocked(hint, { key: t(shortcutPlatform === "mac" ? "clipboard.keyOption" : "clipboard.keyShift") });
     const modern = (fallback) => {
       try { Promise.resolve(navigator.clipboard.writeText(text)).then(done, fallback); } catch { fallback(); }
     };
@@ -2058,10 +2059,15 @@ class Pane {
     box.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none";
     document.body.append(box);
     let ok = false;
-    try { box.focus({ preventScroll: true }); box.select(); ok = document.execCommand("copy"); } catch { ok = false; }
-    box.remove();
-    // back to where the focus was (xterm's textarea, normally): the keyboard keeps going to the program
-    if (before instanceof HTMLElement && before !== document.body) before.focus({ preventScroll: true });
+    // the focus moves to the temporary box and back: a program that asked for focus reports
+    // (DECSET 1004) must not see that pair
+    this.copying = true;
+    try {
+      try { box.focus({ preventScroll: true }); box.select(); ok = document.execCommand("copy"); } catch { ok = false; }
+      box.remove();
+      // back to where the focus was (xterm's textarea, normally): the keyboard keeps going to the program
+      if (before instanceof HTMLElement && before !== document.body) before.focus({ preventScroll: true });
+    } finally { this.copying = false; }
     return ok;
   }
   async pasteClipboard() {

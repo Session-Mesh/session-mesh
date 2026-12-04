@@ -134,8 +134,10 @@ def test_new_presets_and_every_resume_shape_add_the_bridge_without_changing_resu
         assert resumed == agentmcp.inject(kind, resumeargs.resume_argv(kind, [kind, "--model", "x"], "S"))
 
 
-def test_only_mesh_built_claude_commands_carry_the_event_hook_configuration():
-    fresh = shlex.split(server.PRESETS["claude"])
+def test_only_mesh_built_claude_commands_carry_the_event_hook_configuration(monkeypatch):
+    monkeypatch.delenv("MESH_CLAUDE_TUI", raising=False)
+    # PRESETS is fixed when the server is imported: build the fresh command now, with the variable cleared
+    fresh = launchplan.catalogue()["claude"]
     resumed = server._resume_argv({"type": "claude", "session_id": "S", "argv": ["claude", "--model", "x"]})
     for argv in (fresh, resumed):
         settings = json.loads(argv[argv.index("--settings") + 1])
