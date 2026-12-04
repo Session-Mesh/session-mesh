@@ -1259,6 +1259,13 @@
      "call": "post",
      "name": "beta",
      "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
      "notification_id": "#2",
      "thread": "0e6c0000-1111-4222-8333-444444444444"
     },
@@ -1328,6 +1335,12 @@
     },
     {
      "ok": null
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
     },
     {
      "ok": {
@@ -1423,6 +1436,100 @@
       },
       "doubt": []
      }
+    }
+   ]
+  },
+  {
+   "name": "unwritable-state-does-not-start-the-wake-window",
+   "ops": [
+    {
+     "call": "create"
+    },
+    {
+     "call": "set",
+     "verify": {
+      "beta": "0e6c0000-1111-4222-8333-444444444444"
+     }
+    },
+    {
+     "call": "mono",
+     "now": 1000
+    },
+    {
+     "call": "block_state"
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "unblock_state"
+    },
+    {
+     "call": "mono",
+     "now": 1001
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#2",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "damaged": false,
+      "pending": false
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "state_unwritable"
+     }
+    },
+    {
+     "ok": []
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": [
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ]
+     ]
     }
    ]
   }

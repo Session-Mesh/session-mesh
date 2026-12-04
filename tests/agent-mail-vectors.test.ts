@@ -226,6 +226,10 @@ def codex_scenario(sc):
         call = op["call"]
         if call == "write_file":
             state_path.write_text(op["text"]); out = None
+        elif call == "block_state":
+            state_path.mkdir(); out = None   # a directory where the file goes: every save fails
+        elif call == "unblock_state":
+            state_path.rmdir(); out = None
         elif call == "create":
             make(op); out = {"damaged": queue._damaged, "pending": queue._doubt_pending}
         elif call == "set":

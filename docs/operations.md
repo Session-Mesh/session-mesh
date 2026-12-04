@@ -2366,8 +2366,9 @@ neither read nor written.
 
 Known limits of this wake: one `codex queue` is run per notification (the notifications of one Codex
 turn are not grouped), and at most one per 5 seconds for the same conversation (a wake inside that window is
-refused as `throttled`, kept in memory only, and retried by the dispatcher a moment later); the conversation is checked again just before the attempt is recorded, not between
-that record and the exec; two servers sharing one configuration folder are not supported for this wake; and
+refused as `throttled` and retried by the dispatcher a moment later; the time of the last wake is
+kept in memory only, so a restart of the server forgets it); the conversation is checked again just
+before the attempt is recorded, not between that record and the exec; two servers sharing one configuration folder are not supported for this wake; and
 the `codex` found first on the PATH that sessions get is trusted, as is every directory of that PATH;
 and a wake withheld because every one of the 1024 kept attempts is in doubt is retried like a transport
 failure, so the retry backoff (up to 60 seconds) applies to the wakes of every agent until room exists
