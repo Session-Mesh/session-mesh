@@ -38,7 +38,9 @@ async def plain_shell_daemon(monkeypatch, tmp_path):
 async def test_attached_input_has_one_control_reply_then_data_and_exit(plain_shell_daemon):
     await plain_shell_daemon.new("typed")
     reader, writer = await plain_shell_daemon.attach("typed")
-    assert await asyncio.wait_for(ptyhost.read_frame(reader), 5) == (b"D", b"")
+    # Bash may have printed its prompt into the replay before attach completes.
+    kind, _ = await asyncio.wait_for(ptyhost.read_frame(reader), 5)
+    assert kind == b"D"
     for _ in range(128):
         writer.write(ptyhost.frame(b"D", b""))
     # The marker is absent from the echoed command, so this proves execution.
