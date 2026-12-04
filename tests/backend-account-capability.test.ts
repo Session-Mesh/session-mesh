@@ -12,6 +12,8 @@ import vm from 'node:vm';
 const app = readFileSync(new URL('../static/app.js', import.meta.url), 'utf8');
 const block = app.slice(app.indexOf('let backendAccountPanel = null;'), app.indexOf('// Local transport owns local account navigation.'));
 assert.ok(block.startsWith('let backendAccountPanel = null;') && block.includes('whenTranslated('));
+// The real notice module, as index.html loads it before app.js (observeClaudeConfigLayout calls it).
+const noticeModule = readFileSync(new URL('../static/claude-config-notice.js', import.meta.url), 'utf8');
 const lifecycle = app.slice(app.indexOf('let meshContext = null;'), app.indexOf('// The work view\'s bundle once loaded'));
 
 function fixture(request: (url: string, init: RequestInit) => Promise<unknown>) {
@@ -23,14 +25,14 @@ function fixture(request: (url: string, init: RequestInit) => Promise<unknown>) 
     // The startup report also updates/closes the migration advice dialog.
     $: (selector: string) => ({close() {},
       addEventListener: (_event: string, handler: () => void) => { handlers[selector] = handler; }}),
-    whenTranslated: () => undefined,
+    whenTranslated: () => undefined, store: {get: (_key: string, fallback: unknown) => fallback, set() {}},
     setTimeout: (callback: () => void) => { timeout = callback; return 1; }, clearTimeout: () => { timeout = undefined; },
     MeshPaneActions: {
       createBackendAccountApi: () => ({}),
       createBackendAccountPanel: () => { panels++; return {open() { opened++; }, dispose() { disposed++; }}; },
     },
   });
-  vm.runInContext(lifecycle + block, context);
+  vm.runInContext(noticeModule + ';' + lifecycle + block, context);
   return {entries, retries, panels: () => panels, opened: () => opened, disposed: () => disposed,
     run: (code: string) => vm.runInContext(code, context), click: () => handlers['#btn-accounts']!(), expire: () => timeout!()};
 }
