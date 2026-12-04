@@ -79,3 +79,11 @@
  (public_name mesh-attach)
  (modules mesh_attach_main)
  (libraries mesh_session_cli mesh_cli mesh_platform mesh_lifecycle unix))
+
+; Local operator maintenance of the stored demo archives. Not installed: a
+; checkout runs it with `dune exec ./bin/mesh_demo_maintain_main.exe` in ocaml/.
+
+(executable
+ (name mesh_demo_maintain_main)
+ (modules mesh_demo_maintain_main)
+ (libraries mesh_demo_store mesh_session_cli mesh_cli mesh_platform yojson unix))
