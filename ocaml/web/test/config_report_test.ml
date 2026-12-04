@@ -113,6 +113,14 @@ let claude_layout () =
   let other = Filename.concat home "other" in
   Unix.mkdir other 0o700;
   check "unrelated explicit profile" (Some other) "null";
+  let child = Filename.concat other "child" in
+  Unix.mkdir child 0o700;
+  Unix.mkdir (Filename.concat other ".claude") 0o700;
+  let linked_child = Filename.concat home "linked-child" in
+  Unix.symlink child linked_child;
+  check "parent after a symlink is not lexical" (Some (linked_child ^ "/../.claude")) "null";
+  check "real conventional parent still uses identity" (Some (other ^ "/../.claude"))
+    {|{"state":"split","default_layout":"redirected"}|};
   check "relative selector" (Some ".claude") "null";
   check "invalid selector" (Some "/bad\000path") "null";
   Unix.unlink target;

@@ -8096,7 +8096,8 @@ def claude_config_layout():
     configured = os.environ.get("CLAUDE_CONFIG_DIR", "")
     try:
         if configured and (not os.path.isabs(configured)
-                           or (os.path.normpath(configured) != os.path.normpath(folder)
+                           or ((".." in configured.split(os.sep) or ".." in str(folder).split(os.sep)
+                                or os.path.normpath(configured) != os.path.normpath(folder))
                                and not os.path.samefile(configured, folder))):
             return None
         legacy = (Path(home) / ".claude.json").stat()

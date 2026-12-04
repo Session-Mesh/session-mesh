@@ -42,3 +42,22 @@ for (const redirected of [false, true]) {
     } finally { await mesh.stop(); }
   });
 }
+
+test('Claude migration report resolves parents after directory symlinks', {timeout: 60_000}, async () => {
+  const mesh = await startMesh('claude-config-parent-', {}, scratch => {
+    const other = path.join(scratch.home, 'other');
+    fs.mkdirSync(path.join(other, 'child'), {recursive: true});
+    fs.mkdirSync(path.join(other, '.claude'));
+    fs.mkdirSync(path.join(scratch.home, '.claude'));
+    fs.writeFileSync(path.join(scratch.home, '.claude.json'), 'PRIVATE-CLAUDE-OLD');
+    const link = path.join(scratch.home, 'linked-child');
+    fs.symlinkSync(path.join(other, 'child'), link);
+    scratch.env.CLAUDE_CONFIG_DIR = `${link}/../.claude`;
+  });
+  try {
+    const cookie = `mesh_auth=${crypto.createHmac('sha256', mesh.token()).update('session-mesh').digest('hex')}`;
+    const response = await fetch(`${mesh.base}/api/config`, {headers: {Cookie: cookie}});
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).claude_config_layout, null, 'the selected directory is unrelated to the conventional files');
+  } finally { await mesh.stop(); }
+});
