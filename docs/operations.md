@@ -2001,7 +2001,9 @@ The notice helps reconcile files left by earlier launches or other Claude launch
 **Review migration** opens a manual proposal:
 stop affected Claude processes, privately back up both files, compare them locally,
 and retain the intended account, MCP servers and project trust decisions. To
-keep the legacy layout, leave `CLAUDE_CONFIG_DIR` unset in all launchers. To
+keep the legacy layout, leave `CLAUDE_CONFIG_DIR` unset in all launchers. This is
+a supported choice; the legacy-only notice will still appear on each refresh
+because the report cannot tell whether that choice has been reviewed. To
 standardize on the redirected layout, prepare `~/.claude/.claude.json` from the
 reviewed configuration and set `CLAUDE_CONFIG_DIR` to the absolute directory path
 in the Mesh service and all other Claude launchers. Copy the legacy file only when

@@ -88,7 +88,7 @@ let switch_root_identity context =
   let identity role =
     match field role (field "roots" context) with
     | `String path -> (
-        match Unix.lstat path with
+        match (if field "id" context = `String "default" then Unix.stat path else Unix.lstat path) with
         | s when s.Unix.st_kind = Unix.S_DIR -> Some (`List [ `Int s.st_dev; `Int s.st_ino ])
         | _ -> None
         | exception Unix.Unix_error _ -> None)

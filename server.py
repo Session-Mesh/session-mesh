@@ -1520,7 +1520,7 @@ def _assert_opencode_switch_route(context):
 
 def _switch_root_identity(context):
     def identity(role):
-        info = os.stat(context["roots"][role], follow_symlinks=False)
+        info = os.stat(context["roots"][role], follow_symlinks=context.get("id") == DEFAULT_ACCOUNT["id"])
         if not stat.S_ISDIR(info.st_mode):
             raise OSError("not a directory")
         return info.st_dev, info.st_ino
@@ -2220,6 +2220,7 @@ async def _replace_with_new_session(old_name, old_created, base, cwd, command, a
     account_env = context["env"] if context else await account_environment(target, known_agent)
     source_env = source_context["env"] if source_context else await account_environment(account, known_agent) if switch else account_env
     command, notice, vibe = await _prepared_launch(known_agent, command, cwd, context)
+    restart_identity = _switch_root_identity(context) if context else None
     standby_nonce = sessiontoken.new_nonce()
     _legacy_check_active()
     phase = _LEGACY_SWITCH_PHASE.get()
@@ -2295,7 +2296,9 @@ async def _replace_with_new_session(old_name, old_created, base, cwd, command, a
             raise AccountSwitchUndone(resumed, exc.code, str(exc)) from exc
     try:
         await _start_replacement(replacement, cwd, command, known_agent, account_env, context, standby_nonce,
-                                 pin_cwd=settings_guard is not None)
+                                 pin_cwd=settings_guard is not None, expected_identity=restart_identity)
+    except AccountContextChanged as error:
+        raise _not_started_again(name) from error
     except Exception as error:
         if switch:
             raise AccountSwitchTargetStartUnconfirmed(name) from error
@@ -2310,7 +2313,7 @@ def _relaunch_command(command, cwd, account_env, pin_cwd):
     return f"cd {shlex.quote(cwd)} && {command}" if pin_cwd else command
 
 
-async def _start_replacement(replacement, cwd, command, known_agent, account_env, context=None, standby_nonce=None, *, pin_cwd=False):
+async def _start_replacement(replacement, cwd, command, known_agent, account_env, context=None, standby_nonce=None, *, pin_cwd=False, expected_identity=None):
     """Start the agent in the prepared ``replacement`` session (its listing item), once its source is gone."""
     _legacy_check_active()
     if known_agent == "claude":
@@ -2322,6 +2325,18 @@ async def _start_replacement(replacement, cwd, command, known_agent, account_env
         command = f"cd {shlex.quote(cwd)} && {command}"
     if standby_nonce is not None:
         await _confirm_standby(replacement, standby_nonce)
+    if expected_identity is not None:
+        try:
+            if context["id"] == DEFAULT_ACCOUNT["id"]:
+                revision = accountswitch.default_context(known_agent, context["env"])["context_revision"]
+                if revision != context["context_revision"]:
+                    raise AccountContextChanged()
+            else:
+                await _switch_profile_context(context["id"], known_agent, context["context_revision"])
+            if _switch_root_identity(context) != expected_identity:
+                raise AccountContextChanged()
+        except (web.HTTPException, accountswitch.UnboundDefault) as error:
+            raise AccountContextChanged() from error
     _legacy_check_active()
     started = await host({"op": "start_if", "name": replacement["name"],
                           "created": replacement["created"], "command": command})

@@ -205,6 +205,48 @@ let string_list j = List.map str (G7b_py.list_items j)
 
 let default_unavailable = conflict "Default account context is unavailable; nothing was stopped"
 
+(* Darwin exposes only a yes/no confirmation, never the process environment. *)
+let confirm_darwin_context ~confirm ~kind ~context ~environ =
+  match Account_context.profile_environment_keys kind with
+  | Error _ -> Error default_unavailable
+  | Ok (variable, overrides) ->
+      let root = str (field "config" (field "roots" context)) in
+      let implicit = if kind = "claude" then
+          match field "HOME" (field "env" context) with `String h -> Some h | _ -> None
+        else None in
+      let fallback =
+        if field "id" context <> `String "default" then None
+        else if kind = "claude" then implicit
+        else match List.assoc_opt "HOME" environ with
+          | Some home -> (match Account_context.default_context kind [ ("HOME", home) ] with
+              | Ok c when c.root = root -> Some home | Ok _ | Error _ -> None)
+          | None -> None
+      in
+      let* matched = if implicit <> None then Ok false
+        else confirm ~key:variable ~expected:root ~unset:overrides in
+      let* matched = if matched then Ok true else match fallback with
+        | Some home -> confirm ~key:"HOME" ~expected:home ~unset:(variable :: overrides)
+        | None -> Ok false
+      in
+      if matched then Ok () else Error default_unavailable
+
+let darwin_switch_observation t host ~source ~observed ~kind ~context =
+  match source with
+  | None -> Error default_unavailable
+  | Some source ->
+      let* identity = process_binding host ~source observed in
+      let pid = field "agent_pid" identity and incarnation = field "agent_incarnation" identity in
+      let confirm ~key ~expected ~unset =
+        let request = `Assoc [ ("key", `String key); ("expected", `String expected);
+                              ("unset", `List (List.map (fun k -> `String k) (List.sort_uniq String.compare unset))) ] in
+        let* answer = run_accounts_program t ~request [ "confirm-environment"; str pid; str incarnation ] in
+        match answer with
+        | Ok (`Assoc [ ("matches", `Bool b) ]) -> Ok b
+        | Ok _ | Error _ -> Error default_unavailable
+      in
+      let* () = confirm_darwin_context ~confirm ~kind ~context ~environ:t.deps.Launch_owner.process_env in
+      Ok (merge context [ ("process_pid", pid); ("process_start", incarnation) ])
+
 (* accountswitch.process_default_context of the observed foreground agent, read in [proc_root] *)
 let observe_default ~proc_root ~kind observed =
   match observed with
@@ -212,7 +254,7 @@ let observe_default ~proc_root ~kind observed =
   | Some observed -> (
       try
         if field "type" observed <> `String kind || field "foreground" observed <> `Bool true then raise Unbound;
-        (* the macOS observation (_darwin_switch_observation) is not ported *)
+        (* Darwin uses [darwin_switch_observation], without procfs. *)
         if sys_platform = "darwin" then raise Unbound;
         match Ctx.process_default_context ~proc_root ~kind ~pid:(pid_of observed) with
         | Ok (c, b) -> Ok (Some (c, b))
@@ -220,8 +262,7 @@ let observe_default ~proc_root ~kind observed =
       with Unbound -> Error default_unavailable)
 
 (* [_switch_profile_context(account, agent, expected_revision, observed_agent, source)] *)
-let profile_switch_context t ~account ~kind ~(revision : json) ?observed ?(source : json option) () =
-  ignore source;
+let profile_switch_context t host ~account ~kind ~(revision : json) ?observed ?(source : json option) () =
   let account = match account with `String a -> a | other -> G7b_py.to_str other in
   let revision = match revision with `String r -> Some r | _ -> None in
   let environ = t.deps.Launch_owner.process_env in
@@ -282,6 +323,16 @@ let profile_switch_context t ~account ~kind ~(revision : json) ?observed ?(sourc
                     then raise Unbound;
                     Ok (merge context (binding_fields binding))
               with Unbound -> Error (conflict "Pi account context unavailable; nothing was stopped")))
+  | ("claude" | "codex") when sys_platform = "darwin" && Option.is_some observed ->
+      let observed = Option.get observed in
+      if field "type" observed <> `String kind || field "foreground" observed <> `Bool true then Error default_unavailable
+      else
+        let* context = if account = "default" then
+            Launch_effects.default_switch_context ~environ ~agent:kind ~expected_revision:revision
+          else let* context = profile_context t ~account ~agent:kind ~revision in
+            match context with Some c -> Ok c | None -> Error changed
+        in
+        darwin_switch_observation t host ~source ~observed ~kind ~context
   | _ -> (
       let unavailable = default_unavailable in
       match observe_default ~proc_root:"/proc" ~kind observed with
@@ -483,7 +534,7 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
     let accounts_program ?program ?timeout ?env ?request args = run_accounts_program t ?program ?timeout ?env ?request args
 
     let switch_profile_context ~account ~kind ~revision ?observed ?source () =
-      profile_switch_context t ~account ~kind ~revision ?observed ?source ()
+      profile_switch_context t (module H) ~account ~kind ~revision ?observed ?source ()
 
     (* the execution of an approved create, restart or settings change *)
     let stored_options = Launch_owner.stored_options d
