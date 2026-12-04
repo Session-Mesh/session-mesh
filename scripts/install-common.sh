@@ -83,13 +83,19 @@ health() { curl --noproxy '*' -fs -o /dev/null "http://127.0.0.1:$PORT/login"; }
 # environment; a release of native programs holds it in bin/; a source install takes the opam
 # switch's, else mesh-web on PATH.
 FRONT=''
-# PAIR_DEFAULT=1: this run installs the pair only because it is a first install without --pair. When
-# the pair cannot run there, pair_default_off installs standalone mode instead, with a warning.
-# PAIR_FELL_BACK=1 once such a pair did not answer and standalone mode runs instead.
-PAIR_DEFAULT=0 PAIR_FELL_BACK=0
+# PAIR_DEFAULT=1: this run installs the pair only because it runs without --pair: a first install,
+# or (PAIR_MIGRATE=1) a rerun or an upgrade of a standalone install, which moves to the pair with the
+# same port, configuration directory and data. When the pair cannot run there, pair_default_off
+# installs or keeps standalone mode instead, with a warning. PAIR_FELL_BACK=1 once such a pair did
+# not answer and standalone mode runs instead.
+PAIR_DEFAULT=0 PAIR_MIGRATE=0 PAIR_FELL_BACK=0
 pair_default_off() {
-  warn "$1: this first install runs standalone mode (server.py alone); once that is fixed, switch with: ${INSTALL_COMMAND_HINT:-./install.sh} --pair enable"
-  PAIR_TARGET=0 PAIR_DEFAULT=0
+  if ((PAIR_MIGRATE)); then
+    warn "$1: this install keeps standalone mode (server.py alone) instead of moving to pair mode; once that is fixed, switch with: ${INSTALL_COMMAND_HINT:-./install.sh} --pair enable"
+  else
+    warn "$1: this first install runs standalone mode (server.py alone); once that is fixed, switch with: ${INSTALL_COMMAND_HINT:-./install.sh} --pair enable"
+  fi
+  PAIR_TARGET=0 PAIR_DEFAULT=0 PAIR_MIGRATE=0
 }
 find_front() {
   local program='' switch_bin

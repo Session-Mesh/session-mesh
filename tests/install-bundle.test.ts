@@ -133,7 +133,7 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     const before = libexecInstall(fx);
     const files = snapshot(before.bundle);
     publish(fx, 'v1.0.0');
-    const result = run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle']);
+    const result = run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle', '--pair', 'disable']);
     assert.equal(result.status, 0, result.output);
     assert.match(result.output, new RegExp(`--switch-from-bundle: the services move from the bundle in ${escape(before.bundle)} to .*current.*never deletes it`));
     const share = escape(fx.share);
@@ -180,7 +180,7 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     const fx = fixture();
     const before = libexecInstall(fx);
     const bundle = extracted(fx, 'mesh-linux-x86_64');
-    const result = launch(fx, bundle, ['--switch-from-bundle'], {FAKE_BAD_ROOT: bundle});
+    const result = launch(fx, bundle, ['--switch-from-bundle', '--pair', 'disable'], {FAKE_BAD_ROOT: bundle});
     assert.equal(result.status, 1, result.output);
     assert.match(result.stderr, new RegExp(`${escape(bundle)} was not kept: its web server did not answer .* runs again`));
     assert.equal(unit(fx, WEB), before.web);
@@ -256,7 +256,7 @@ describe('macOS: jobs that run another extracted bundle', () => {
     assert.equal(refused.status, 1, refused.output);
     assert.match(refused.stderr, new RegExp(`jobs run the bundle in ${escape(first)}; they were left as they are.*--switch-from-bundle`));
     assert.deepEqual(job(fx, 'io.session-mesh.web').ProgramArguments[1], `${first}/app/server.py`);
-    const moved = run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle']);
+    const moved = run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle', '--pair', 'disable']);
     assert.equal(moved.status, 0, moved.output);
     assert.deepEqual(job(fx, 'io.session-mesh.web').ProgramArguments, [`${fx.share}/current/bin/mesh-python`, `${fx.share}/current/app/server.py`]);
     assert.equal(job(fx, 'io.session-mesh.pty').ProgramArguments[0], `${first}/bin/mesh-ptyhost`, 'the PTY job keeps its host');
