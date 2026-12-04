@@ -20,7 +20,7 @@ def _install(tmp_path, arguments=(), *, loaded=False, active=False, query_ok=Tru
     shutil.copy2(root / "install.sh", checkout / "install.sh")
     (checkout / "scripts").mkdir()
     for name in ("install-checkout.sh", "install-common.sh", "install-release.sh", "install-linux.sh",
-                 "install-linux-units.sh"):
+                 "install-linux-units.sh", "install-linux-pair.sh"):
         shutil.copy2(root / "scripts" / name, checkout / "scripts" / name)
     if missing_template:
         (checkout / "systemd/session-mesh-pty.service.in").unlink()
@@ -98,7 +98,7 @@ def _install(tmp_path, arguments=(), *, loaded=False, active=False, query_ok=Tru
         path = commands / name
         guard = ""
         if name == "rm":
-            guard = 'for arg in "$@"; do [[ $arg == -* || $arg == "$HOME/.config/systemd/user/session-mesh.service" || $arg == "$TMPDIR"/mesh-serve.* ]] || exit 97; done\n'
+            guard = 'for arg in "$@"; do [[ $arg == -* || $arg == "$HOME/.config/systemd/user/session-mesh.service" || $arg == "$HOME/.config/systemd/user/session-mesh-web.service" || $arg == "$HOME/.config/systemd/user/session-mesh-backend.service" || $arg == "$TMPDIR"/mesh-serve.* ]] || exit 97; done\n'
         elif name == "mkdir":
             guard = 'for arg in "$@"; do [[ $arg == -* || $arg == "$HOME"/* ]] || exit 97; done\n'
         elif name == "ln":

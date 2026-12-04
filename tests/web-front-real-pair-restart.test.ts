@@ -236,7 +236,7 @@ test('the pair refuses half of its flags, in either start order', {timeout: 600_
       assert.match(alone.output, STORE_REFUSED, `server.py on its own beside mesh-web:\n${alone.output}`);
     } finally { await front.stop(); }
 
-    // server.py first, owning the store: mesh-web is refused with one line, exit status 1
+    // server.py first, owning the store: mesh-web is refused with one line, exit status 75
     for (const [label, start] of [
       ['MESH_FRONT=1 alone', () => startBackendPython(where, {frontOwnsState: false})],
       ['on its own', async () => {
@@ -248,7 +248,7 @@ test('the pair refuses half of its flags, in either start order', {timeout: 600_
       const python = await start();
       try {
         const refused = await ended(meshWeb, [path.join(REPO, 'static')], where.env);
-        assert.deepEqual([refused.code, refused.signal], [1, null], `mesh-web after server.py ${label}:\n${refused.output}`);
+        assert.deepEqual([refused.code, refused.signal], [75, null], `mesh-web after server.py ${label}:\n${refused.output}`);
         assert.match(refused.output.trim(), REFUSED, `one line:\n${refused.output}`);
       } finally { await stopServer(python); }
     }
