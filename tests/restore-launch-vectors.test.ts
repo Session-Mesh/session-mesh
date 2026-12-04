@@ -133,7 +133,8 @@ const ACCOUNT_CODEX = P('accounts', 'work', 'codex');
 const EMPTY_ACCOUNT = P('accounts', 'empty');
 const PI_HISTORY = P('pi-history');
 const revision = (kind: string, root: string) =>
-  crypto.createHash('sha256').update(`mesh-default-v1\0${kind}\0${root}`).digest('hex');
+  crypto.createHash('sha256').update(kind === 'claude'
+    ? `mesh-default-v2\0claude\0${root}\0implicit` : `mesh-default-v1\0${kind}\0${root}`).digest('hex');
 const R = 'a'.repeat(64);
 
 function write(file: string, text = '{}\n') {

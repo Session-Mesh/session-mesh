@@ -196,6 +196,7 @@ end) : G7b_relaunch.ENV with type context = json = struct
     Result.map ignore (S.profile_launch_context ~account ~known_agent:(Some known_agent) ~revision:(Some revision))
 
   let account_environment account agent = S.account_environment account (Some agent)
+  let default_launch_context agent = Ok (S.default_launch_context agent)
   let switch_root_identity context = blocking "relaunch" (fun () -> switch_root_identity context)
 
   let switch_profile_context ~id ~known_agent ~revision ?observed ?source () =

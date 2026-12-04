@@ -15,6 +15,7 @@ import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import {REPO, type Mesh, startMesh} from './mesh-server-lib.ts';
 import {ptyhostArgv} from './ptyhost-command.ts';
+import {appendFixturePath} from './fixture-login-path.ts';
 
 const PLATFORM = process.env.MESH_MESH_PLATFORM_CMD
   || path.join(REPO, 'ocaml', '_build', 'default', 'platform', 'cli', 'mesh_platform_main.exe');
@@ -62,6 +63,7 @@ async function rig(prefix: string, extra: NodeJS.ProcessEnv, version = "0.135.0"
     CODEX_HOME: undefined, MESH_PROJECT_HOOKS: undefined, ...extra});
   // The default account's credentials, exported by the login shell every session starts.
   fs.writeFileSync(path.join(mesh.home, '.profile'), CODEX_CREDENTIALS.map(name => `export ${name}=profile-${name}\n`).join(''));
+  appendFixturePath(mesh.home, PATH);
   const [command, ...args] = ptyhostArgv();
   const host = spawn(command!, args, {cwd: REPO, stdio: 'ignore',
     env: {PATH, HOME: mesh.home, XDG_RUNTIME_DIR: path.join(mesh.home, 'run'), LANG: 'C', SHELL: '/bin/sh'}});
@@ -143,7 +145,7 @@ describe('Codex launches carry the project context hook', () => {
       '--no-alt-screen', '-c', 'tui.raw_output_mode=false', '-c',
     ]);
     assertNoSecret(launch);
-    assert.equal(launch.codexHome, 'unset', 'the default account keeps its own Codex home');
+    assert.equal(launch.codexHome, path.join(rigged!.mesh.home, '.codex'), 'the default Codex home is pinned');
   });
 
   test('the no-approvals preset carries the same hook', async () => {

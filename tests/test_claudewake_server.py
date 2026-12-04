@@ -364,4 +364,5 @@ async def test_a_launch_survives_unreadable_settings_with_the_typed_wake(capable
     await server.new_session("fresh", "/", server.PRESETS["claude"], "claude", "claude")
     assert time.monotonic() - started < 5
     new = next(message for message in sent if message["op"] == "new")
-    assert new["command"] == server.PRESETS["claude"]
+    assert new["command"].endswith(server.PRESETS["claude"])
+    assert "--messaging-socket-path" not in shlex.split(new["command"])
