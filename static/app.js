@@ -364,6 +364,9 @@ const panes = [];
 const workspaceGroups = [];
 let nextGroup = 1;
 let active = null;
+// Legacy copies in progress: their temporary focus move concerns every pane, since the focus may
+// have been on another pane (whose xterm would report the loss) when the write was rejected.
+let legacyCopies = 0;
 
 const REDRAW_GAP_MS = 100;   // between the shrunk size and the real one, so the program sees two changes
 // The automatic redraw after an attach waits for the replay to go quiet (no message for
@@ -1888,7 +1891,7 @@ class Pane {
   // true when xterm's focus report `d` must not reach the program
   filterFocusReport(d) {
     if (d !== "\x1b[I" && d !== "\x1b[O") return false;
-    if (this.copying) return true;   // legacyCopy's own focus round trip
+    if (legacyCopies > 0) return true;   // a legacy copy's temporary focus round trip, whichever pane has the focus
     const cause = this.focusCause, focusIn = d === "\x1b[I";
     // A tap gives the focus back to the input line, possibly before the press is released:
     // the pane keeps the focus, so a focus-in held for that release still stands.
@@ -2061,13 +2064,13 @@ class Pane {
     let ok = false;
     // the focus moves to the temporary box and back: a program that asked for focus reports
     // (DECSET 1004) must not see that pair
-    this.copying = true;
+    legacyCopies++;
     try {
       try { box.focus({ preventScroll: true }); box.select(); ok = document.execCommand("copy"); } catch { ok = false; }
       box.remove();
       // back to where the focus was (xterm's textarea, normally): the keyboard keeps going to the program
       if (before instanceof HTMLElement && before !== document.body) before.focus({ preventScroll: true });
-    } finally { this.copying = false; }
+    } finally { legacyCopies--; }
     return ok;
   }
   async pasteClipboard() {
