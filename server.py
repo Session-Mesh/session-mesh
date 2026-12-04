@@ -1317,13 +1317,15 @@ async def _profile_launch_context(account, agent, expected_revision=None):
         raise web.HTTPBadRequest(text=ACCOUNT_REFUSED) from exc
 
 
-async def _darwin_switch_observation(source, observed, agent, expected_root, *, default_home=None):
+async def _darwin_switch_observation(source, observed, agent, expected_root, *, default_home=None, configuration_only=False):
     """Confirm a known account directory without exporting the process environment."""
     if source is None:
         raise accountswitch.UnboundDefault("Session identity is unavailable")
     identity = await _foreground_process_identity(source, observed)
     pid, incarnation = identity["agent_pid"], identity["agent_incarnation"]
     variable, overrides = accountswitch.profile_environment_keys(agent)
+    if configuration_only:
+        overrides = ()
 
     async def matches(key, expected, unset):
         reply = await _accounts_program("confirm-environment", str(pid), incarnation,
@@ -1344,7 +1346,7 @@ async def _darwin_switch_observation(source, observed, agent, expected_root, *, 
     return {"process_pid": pid, "process_start": incarnation}
 
 
-async def _switch_profile_context(account, agent, expected_revision=None, observed_agent=None, source=None):
+async def _switch_profile_context(account, agent, expected_revision=None, observed_agent=None, source=None, *, configuration_only=False):
     """Resolve the exact native or observed default account for a pending switch.
 
     The default source must be the independently described foreground agent. The
@@ -1430,10 +1432,11 @@ async def _switch_profile_context(account, agent, expected_revision=None, observ
                 if agent == "claude":
                     fallback_home = selected.get("claude_home")
                 binding = await _darwin_switch_observation(source, observed_agent, agent, selected["root"],
-                                                          default_home=fallback_home)
+                                                          default_home=fallback_home, configuration_only=configuration_only)
                 selected.update(binding)
             else:
-                selected = await asyncio.to_thread(accountswitch.process_default_context, agent, observed_agent.get("pid"))
+                selected = await asyncio.to_thread(accountswitch.process_default_context, agent, observed_agent.get("pid"),
+                                                  **({"configuration_only": True} if configuration_only else {}))
         if account != DEFAULT_ACCOUNT["id"]:
             context = await _profile_launch_context(account, agent, expected_revision)
             if selected is not None:
@@ -1455,7 +1458,8 @@ async def _switch_profile_context(account, agent, expected_revision=None, observ
     return {"backend": agent, "id": account, "label": DEFAULT_ACCOUNT["label"],
             "env": {"HOME": implicit_home} if implicit_home is not None else {variable: root},
             "roots": {"config": root, role: os.path.join(root, child)},
-            "unset": list(dict.fromkeys((*_PROFILE_PROVIDER_OVERRIDES, *ACCOUNT_OVERRIDES.get(variable, ()),
+            "unset": list(dict.fromkeys((*(() if configuration_only else _PROFILE_PROVIDER_OVERRIDES),
+                                         *(() if configuration_only else ACCOUNT_OVERRIDES.get(variable, ())),
                                          *((variable,) if implicit_home is not None else ())))),
             "context_revision": revision,
             **({"process_pid": selected["process_pid"], "process_start": selected["process_start"]}
@@ -1918,7 +1922,8 @@ async def new_session(base, cwd, command=None, agent=None, known_agent=None, kee
     else:
         context = await _profile_launch_context(account, known_agent, account_revision) if account else None
     if default_context_revision is not None:
-        context = await _switch_profile_context(DEFAULT_ACCOUNT["id"], known_agent, default_context_revision)
+        context = await _switch_profile_context(DEFAULT_ACCOUNT["id"], known_agent, default_context_revision,
+                                                configuration_only=True)
     elif (context is None and not account and not account_env and command
           and not (conversation and conversation[2] == "launch:restore")):
         context = await _default_launch_context(known_agent)
@@ -2081,7 +2086,8 @@ async def _restart_profile_context(source, account, known_agent, switch):
         described = await asyncio.to_thread(_describe_with_hooks, [source], False)
         entry = next((item for item in described["mesh"] if item.get("id") == source.get("name")
                       and item.get("created") == source.get("created")), None)
-        return await _switch_profile_context("default", known_agent, revision, (entry or {}).get("agent") or {}, source)
+        return await _switch_profile_context("default", known_agent, revision, (entry or {}).get("agent") or {}, source,
+                                             configuration_only=not switch)
     if not account or not native:
         return None
     if not _accounts_digest(revision):
@@ -2221,6 +2227,7 @@ async def _replace_with_new_session(old_name, old_created, base, cwd, command, a
     source_env = source_context["env"] if source_context else await account_environment(account, known_agent) if switch else account_env
     command, notice, vibe = await _prepared_launch(known_agent, command, cwd, context)
     restart_identity = _switch_root_identity(context) if context else None
+    source_identity = (_switch_root_identity(source_context) if switch and source_context else restart_identity)
     standby_nonce = sessiontoken.new_nonce()
     _legacy_check_active()
     phase = _LEGACY_SWITCH_PHASE.get()
@@ -2287,6 +2294,8 @@ async def _replace_with_new_session(old_name, old_created, base, cwd, command, a
                     raise web.HTTPServiceUnavailable(text="Standby cleanup unconfirmed; inspect before another action")
                 if _native_profile_mode():
                     raise web.HTTPConflict(text="Account profile context changed; restart refused")
+                if source_identity is not None and _switch_root_identity(source_context) != source_identity:
+                    raise AccountContextChanged()
                 resumed = await new_session(base, cwd, command, agent, known_agent, keep=48, account=account,
                                             account_env=source_env, account_revision="legacy",
                                             default_context_revision=source_context["context_revision"] if source_context and not account else None)
@@ -2735,6 +2744,7 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
     incarnation = (source["name"], source["created"])
     if settings_guard:
         await settings_guard()
+    source_identity = None
     if native_switch:
         if "agent_relaunch_bound_v1" not in (source.get("pty_capabilities") or []):
             raise web.HTTPConflict(text="This PTY host cannot bind the agent identity; nothing was stopped")
@@ -2753,8 +2763,9 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
                 await _profile_launch_context(account, known_agent, source_context["context_revision"])
             else:
                 await _restart_profile_context(source, account, known_agent, switch)
+            source_identity = _switch_root_identity(source_context)
         if context:
-            restart_identity = _switch_root_identity(context)
+            restart_identity = _switch_root_identity(context) if switch else source_identity
     try:
         if settings_binding is not None and native_switch:
             raise web.HTTPConflict(text="Conflicting restart bindings; nothing was stopped")
@@ -2806,7 +2817,8 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
             if native_switch:
                 await undo_native_switch(exc)
             try:
-                await _start_in_place(*launch, account, source_env, context=source_context)
+                await _start_in_place(*launch, account, source_env, context=source_context,
+                                      expected_identity=source_identity)
             except Exception as error:
                 raise AccountSwitchRecoveryFailed(source["name"], exc) from error
             raise AccountSwitchUndone(source["name"], exc.code, str(exc)) from exc
@@ -8083,7 +8095,9 @@ def claude_config_layout():
     folder = Path(home) / ".claude"
     configured = os.environ.get("CLAUDE_CONFIG_DIR", "")
     try:
-        if configured and (not os.path.isabs(configured) or not os.path.samefile(configured, folder)):
+        if configured and (not os.path.isabs(configured)
+                           or (os.path.normpath(configured) != os.path.normpath(folder)
+                               and not os.path.samefile(configured, folder))):
             return None
         legacy = (Path(home) / ".claude.json").stat()
         if not stat.S_ISREG(legacy.st_mode):

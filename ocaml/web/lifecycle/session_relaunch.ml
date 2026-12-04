@@ -10,7 +10,7 @@ open G7b_error
 type json = Yojson.Safe.t
 
 type switch_context =
-  account:json -> kind:string -> revision:json -> ?observed:json -> ?source:json -> unit -> json G7b_error.r
+  account:json -> kind:string -> revision:json -> ?observed:json -> ?source:json -> ?configuration_only:bool -> unit -> json G7b_error.r
 
 type t = {
   deps : Launch_owner.deps;
@@ -72,7 +72,8 @@ let restart_profile_context t ~source ~account ~known_agent ~switch =
     in
     let observed = match entry with Some e when G7b_py.truthy (field "agent" e) -> field "agent" e | Some _ | None -> `Assoc [] in
     Result.map Option.some
-      (t.switch_context ~account:(`String G7b_launch.default_account) ~kind:known_agent ~revision ~observed ~source ())
+      (t.switch_context ~account:(`String G7b_launch.default_account) ~kind:known_agent ~revision ~observed ~source
+         ~configuration_only:(not switch) ())
   else if account = None || not native then Ok None
   else if not (G7b_switch.accounts_digest revision) then
     Error (conflict "Account profile context unknown; restart refused")

@@ -182,7 +182,7 @@ def test_darwin_default_switch_with_explicit_server_root(monkeypatch, agent, var
     monkeypatch.setattr(server, "sys", SimpleNamespace(platform="darwin"))
     monkeypatch.setattr(server, "os", SimpleNamespace(environ={"HOME": home, variable: root}, path=os.path))
 
-    async def observe(_source, _observed, kind, expected_root, *, default_home):
+    async def observe(_source, _observed, kind, expected_root, *, default_home, configuration_only=False):
         assert kind == agent and expected_root == root
         assert default_home == (home if matches_home and agent == "codex" else None)
         if default_home is None:

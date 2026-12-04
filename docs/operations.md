@@ -1992,8 +1992,11 @@ these restores are also refused. Verify the intended layout, then resume the
 conversation from History with the intended account. A snapshot without any
 recorded context retains its legacy launch behavior; Mesh no longer invents a
 revision for such a session from the current service environment. Defaults with
-provider overrides remain unbound. Named profiles continue to use their selected
-configuration and history roots.
+provider overrides in the service environment remain unbound. For bound defaults,
+creation, restore and ordinary restart preserve provider credentials exported by
+the login shell. The binding identifies the configuration layout, not the provider
+account; account switching still rejects an observed provider override. Named
+profiles continue to use their selected configuration and history roots.
 
 At browser startup, Mesh warns when both conventional files exist as distinct
 regular files, or when only the legacy file exists in the conventional layout.

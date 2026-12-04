@@ -26,7 +26,7 @@
 type json = Yojson.Safe.t
 
 type switch_context =
-  account:json -> kind:string -> revision:json -> ?observed:json -> ?source:json -> unit -> json G7b_error.r
+  account:json -> kind:string -> revision:json -> ?observed:json -> ?source:json -> ?configuration_only:bool -> unit -> json G7b_error.r
 (** [_switch_profile_context]. *)
 
 type t

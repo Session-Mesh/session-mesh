@@ -27,6 +27,7 @@ for (const backend of ['claude', 'codex']) {
           ? hash(`mesh-default-v2\0claude\0${root}\0${mode === 'implicit' ? 'implicit' : 'explicit'}`)
           : hash(`mesh-default-v1\0codex\0${root}`);
         const variable = backend === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME';
+        const provider = backend === 'claude' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY';
         const write = (file: string, text: string) => {
           fs.mkdirSync(path.dirname(file), {recursive: true, mode: 0o700});
           fs.writeFileSync(file, text, {mode: 0o600});
@@ -35,6 +36,7 @@ for (const backend of ['claude', 'codex']) {
         try {
           // A login-shell selector must not override the context selected by Mesh.
           write(path.join(home, '.profile'), `export ${variable}=${quote(path.join(home, 'shell-other'))}\n`
+            + `export ${provider}=fixture-provider\n`
             + `export PATH=${quote(path.join(home, '.local', 'bin') + ':/usr/bin:/bin')}\n`);
           env[variable] = mode === 'implicit' ? undefined : root;
           for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN',
@@ -55,6 +57,7 @@ if (args[0] === '--version') { console.log(backend === 'claude' ? '2.1.100 (Clau
 const root = env[backend === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'] || path.join(env.HOME, '.' + backend);
 const file = backend === 'claude' ? (env.CLAUDE_CONFIG_DIR ? path.join(root, '.claude.json') : path.join(env.HOME, '.claude.json')) : path.join(root, 'config.toml');
 fs.writeFileSync(path.join(env.HOME, 'seen-' + env.MESH_SESSION), fs.readFileSync(file));
+fs.writeFileSync(path.join(env.HOME, 'provider-' + env.MESH_SESSION), env[${JSON.stringify(provider)}] === 'fixture-provider' ? 'present' : 'missing');
 fs.writeFileSync(path.join(env.HOME, 'token-' + env.MESH_SESSION), env.MESH_SESSION_TOKEN);
 if (backend === 'claude') {
   const at = args.indexOf('--resume') >= 0 ? args.indexOf('--resume') : args.indexOf('--session-id');
@@ -106,6 +109,7 @@ setInterval(() => {}, 1 << 30);
             const record = path.join(home, `seen-${name}`);
             await waitFor(`${name} reads its configuration`, 15000,
               () => fs.existsSync(record) && fs.readFileSync(record, 'utf8') === expected);
+            assert.equal(fs.readFileSync(path.join(home, `provider-${name}`), 'utf8'), 'present');
           }
           const raw = await request(side.socket, {op: 'list'}) as any[];
           assert.deepEqual(raw.map(s => s.meta.account_context_revision), [revision, revision]);
@@ -121,12 +125,14 @@ setInterval(() => {}, 1 << 30);
           const claimed = await post(`/api/session-actions/${id}/claim`, {tab_nonce: 'd'.repeat(32)});
           assert.equal(claimed.status, 200, claimed.body);
           fs.unlinkSync(path.join(home, 'seen-saved'));
+          fs.unlinkSync(path.join(home, 'provider-saved'));
           const decided = await post(`/api/session-actions/${id}/decision`,
             {approve: true, claim_nonce: JSON.parse(claimed.body).claim_nonce});
           assert.equal(decided.status, 200, decided.body);
           assert.equal(JSON.parse(decided.body).request.state, 'completed', decided.body + side.output());
           await waitFor('restart reads the same configuration', 15000,
             () => fs.existsSync(path.join(home, 'seen-saved')) && fs.readFileSync(path.join(home, 'seen-saved'), 'utf8') === expected);
+          assert.equal(fs.readFileSync(path.join(home, 'provider-saved'), 'utf8'), 'present');
           assert.equal(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'), 'legacy-canary');
           assert.equal(fs.readFileSync(path.join(home, '.claude/.claude.json'), 'utf8'), 'redirected-canary');
         } finally {

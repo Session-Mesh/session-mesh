@@ -95,12 +95,14 @@ val overlay_matches : overlay:string -> conf_dir:string -> profile:string -> boo
 (** [pimcp.profile_overlay_matches]. *)
 
 val confirm_darwin_context :
+  configuration_only:bool ->
   confirm:(key:string -> expected:string -> unset:string list -> bool G7b_error.r) ->
   kind:string -> context:json -> environ:(string * string) list -> unit G7b_error.r
 (** Confirm the selected Claude/Codex layout without exporting environment values.
     The caller binds [confirm] to the foreground process incarnation. *)
 
 val observe_default :
+  ?configuration_only:bool ->
   proc_root:string ->
   kind:string ->
   json option ->

@@ -71,6 +71,10 @@ val validate_default_restore :
     refused (an override set, a relative folder, an agent other than claude and
     codex). *)
 
+val configuration_launch_context : json -> json
+(** Pin the selected store/layout while retaining shell provider credentials.
+    This is not a provider identity for account switching. *)
+
 val default_switch_context :
   environ:environ ->
   agent:string ->

@@ -187,6 +187,12 @@ let dedup names =
 
 let default_label = "Default account"
 
+let configuration_launch_context = function
+  | `Assoc fields ->
+      `Assoc (List.map (fun (k, v) -> (k, if k <> "unset" then v else
+        match v with `List keys -> `List (List.filter (( = ) (`String "CLAUDE_CONFIG_DIR")) keys) | _ -> `List [])) fields)
+  | other -> other
+
 let default_switch_context ~environ ~agent ~expected_revision =
   match agent with
   | "opencode" ->
