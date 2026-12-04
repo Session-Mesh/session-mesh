@@ -3034,6 +3034,15 @@ class Pane {
           }
           if (c.v2Refused) {
             this.setConn(t("conn.inputUnavailable"), true);
+            // The host refuses a resume while it still holds the actor's previous attachment,
+            // e.g. a socket dropped by a network change it has not seen close yet. A clean
+            // actor (nothing retained, no unfinished draft) has nothing to protect: open one
+            // fresh actor rather than leave the pane without output until a reload.
+            if (knownBinding && this.inputAck === socketInput && socketInput?.state === "halted" &&
+                !socketInput.pendingBytes && !socketLease?.dirty) {
+              this.autoReconnectInputs.add(socketInput);
+              this.scheduleAutomaticReconnect(socketInput);
+            }
             return;
           }
           const session = data.mesh.find((s) => s.id === name);

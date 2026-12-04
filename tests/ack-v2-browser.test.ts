@@ -391,6 +391,33 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.context().close();
   });
 
+  test('a clean actor whose resume is refused twice reattaches once as a new actor instead of stalling', async () => {
+    // The host refuses a resume while it still holds the previous attachment, for instance after a
+    // network change it has not noticed yet. Nothing is retained, so the pane must not stay
+    // without output until a reload.
+    const page = await open();
+    await page.locator('#list .item[data-id="v2-terminal"]').click();
+    await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
+    await page.evaluate(() => window.__v2Sockets.at(-1)!.announce());
+    await page.waitForFunction(() => active.inputAck?.binding?.generation === 17);
+    await page.evaluate(() => { window.__v2FailBeforeOpen = 2; window.__v2Sockets.at(-1)!.close(); });
+    await page.waitForFunction(() => window.__v2Sockets.length === 3);
+    assert.match(await page.evaluate(() => window.__v2Sockets[1].url), /input_ack_mode=resume/);
+    assert.match(await page.evaluate(() => window.__v2Sockets[2].url), /input_ack_mode=resume/);
+    await page.waitForFunction(() => window.__v2Sockets.length === 4 && active?.conn?.ws?.readyState === WebSocket.OPEN,
+      undefined, {timeout: 9000});
+    assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack_mode=new/);
+    await page.evaluate(() => window.__v2Sockets.at(-1)!.announce({t: 'input_capability', version: 2,
+      supported: true, created: Number(new URL(window.__v2Sockets.at(-1)!.url).searchParams.get('input_ack_created')),
+      slot: 5, generation: 18, actor_nonce: 'ffffffffffffffffffffffffffffffff'}));
+    await page.waitForFunction(() => active.inputAck?.binding?.generation === 18);
+    await page.waitForTimeout(1500);
+    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 4, 'exactly one fresh actor');
+    assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary')), []);
+    await page.unrouteAll({behavior: 'wait'});
+    await page.context().close();
+  });
+
   test('an obsolete dirty draft is logged and forgotten while the current terminal has no ACK', async () => {
     await mesh.newShell('no-ack-terminal');
     const page = await open();
