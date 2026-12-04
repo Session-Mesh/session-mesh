@@ -224,11 +224,10 @@ def _queue_limit():
 
 
 def queue_wake_enabled(environ=None):
-    """MESH_CODEX_QUEUE_WAKE=1 turns the Codex wake on; anything else leaves it off.
+    """On unless MESH_CODEX_QUEUE_WAKE is exactly "0" (the only opt-out); unset, empty or any other value leaves it on.
 
-    Off by default: delivery through `codex queue` to a Codex open in a terminal has not been tried on a
-    real session, which the integration rule requires before a wake is enabled."""
-    return (os.environ if environ is None else environ).get("MESH_CODEX_QUEUE_WAKE") == "1"
+    The wake types nothing: it is `codex queue --thread <exact conversation id>` with a fixed line."""
+    return (os.environ if environ is None else environ).get("MESH_CODEX_QUEUE_WAKE") != "0"
 
 
 def queue_environment(base):

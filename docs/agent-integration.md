@@ -109,8 +109,9 @@ A channel is acceptable only if it passes this list:
 8. **Trial on a throw-away session.** On the test instance, with a disposable home: does the
    message reach the already open terminal interface, while idle, while working and with a
    permission dialog open? A channel that has not passed this trial is shipped **off by default**,
-   behind an opt-in setting, and documented with the manual trial that turns it on (Codex:
-   `MESH_CODEX_QUEUE_WAKE`, `docs/operations.md`).
+   behind an opt-in setting, and documented with the manual trial that turns it on. The one
+   exception is the Codex wake (`MESH_CODEX_QUEUE_WAKE`, `docs/operations.md`): the owner decided
+   to ship it on, with an opt-out, before this trial was done on a real session.
 
 If a channel passes, use it and keep the typed notice only as a fallback. If none exists or none
 passes, record why in the pull request. The analysis of the supported agents, with the
@@ -136,8 +137,8 @@ OpenCode being the most recent, appears.
   each on its own path: Claude Code on its messaging socket (`claudewake`; it is in
   `AGENT_WAKE_PRESETS` too, where the typed notice is the fallback), Pi through its extension and
   the `pi-wakes` stream, and Codex through `codex queue` (`agentwake.CodexQueue`), only for an
-  exact conversation and only when the owner enabled it (`MESH_CODEX_QUEUE_WAKE=1`, off until the
-  criterion 8 trial has been done on a real session). An agent on none of these paths is never woken: its messages wait in the
+  exact conversation, and unless the owner turned it off (`MESH_CODEX_QUEUE_WAKE=0`; on by owner decision
+  although the criterion 8 trial has not been done on a real session). An agent on none of these paths is never woken: its messages wait in the
   inbox until it reads them (Copilot CLI and Antigravity today).
 - **The pane menu and the catalogues** under `static/` when the agent needs an action of its own.
 - **Documentation**: `docs/features.md`, `docs/agents.md` (the agent table) and the README agent list, a changelog fragment under `changelog.d/`, `SECURITY.md` when a

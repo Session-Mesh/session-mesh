@@ -15,7 +15,7 @@
     --message <fixed text>], in a session of its own from [/], killed as a
     group at the time or output limit).
 
-    Off unless [MESH_CODEX_QUEUE_WAKE=1] at startup: the state file is then
+    Off when [MESH_CODEX_QUEUE_WAKE=0] at startup (on otherwise): the state file is then
     neither read nor written and a Codex session stays [wake_unsupported].
 
     {b Runtime-only:} the process runs in a system thread ([blocking]), so the

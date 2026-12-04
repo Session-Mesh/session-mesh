@@ -945,7 +945,7 @@ Three more owners of `server.py`'s in-process state, for the step where the fron
   without a finished turn, `notify_if`, `cancel_submit`), and the Pi connections (`Mesh_pi_wake`) with the NDJSON
   stream written as aiohttp's chunked `StreamResponse`. `Mail_routes` answers the ten agent mail routes that write
   the mailbox or hold a stream. `Claude_poster` is the Claude socket wake (`claudewake.Poster` with
-  `wakestate.LineStore`'s `wake-lines.json`), `Codex_wake` the Codex `queue` wake (`MESH_CODEX_QUEUE_WAKE=1`; the
+  `wakestate.LineStore`'s `wake-lines.json`), `Codex_wake` the Codex `queue` wake (on unless `MESH_CODEX_QUEUE_WAKE=0`; the
   exact conversation from `/proc`, the process in a session of its own), and `Front_terminal` calls the trigger on a
   clean human-input lease release. `tests/web-front-wake-gaps-differential.test.ts` compares them with `server.py`.
 - `Push_owner`: `vapid.pem`, `push.json` under one lock, the answer tokens (`ACTIONS`). `Push_routes` answers the

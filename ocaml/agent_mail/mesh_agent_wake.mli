@@ -122,7 +122,7 @@ module Codex_queue : sig
   (** [MESH_CODEX_QUEUE_MAX_TRACKED], 1 to 1024, default 1024. *)
 
   val enabled : (string -> string option) -> bool
-  (** [MESH_CODEX_QUEUE_WAKE=1]. *)
+  (** On unless [MESH_CODEX_QUEUE_WAKE] is exactly ["0"]. *)
 
   val environment : (string * string) list -> (string * string) list
   (** The allow-list of variables [codex queue] gets. *)

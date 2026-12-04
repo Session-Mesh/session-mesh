@@ -262,7 +262,7 @@ module Codex_queue = struct
         | Some v when v >= 1 && v <= max_tracked -> v
         | _ -> max_tracked)
 
-  let enabled getenv = getenv "MESH_CODEX_QUEUE_WAKE" = Some "1"
+  let enabled getenv = getenv "MESH_CODEX_QUEUE_WAKE" <> Some "0"
   let environment base = List.filter (fun (k, _) -> List.mem k env_keys) base
 
   let is_thread s =
