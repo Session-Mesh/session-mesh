@@ -42,6 +42,13 @@
  (optional)
  (libraries mesh_web_lifecycle))
 
+; Portable Node lifecycle tests run after dune runtest on macOS, where the
+; Linux job's full native-probe artifact is not built.
+(alias
+ (name runtest)
+ (enabled_if %{lib-available:cohttp-eio})
+ (deps front_all_web.exe front_forward_web.exe))
+
 (test
  (name test_front_composition)
  (modules test_front_composition)
