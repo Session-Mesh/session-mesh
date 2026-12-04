@@ -58,7 +58,7 @@ let probe env ~withhold =
     Unix.realpath
       (Filename.concat
          (Filename.dirname Sys.executable_name)
-         "pty_capability_child.py")
+         "pty_capability_child.exe")
   in
   let cwd = temporary_directory () in
   Fun.protect ~finally:(fun () -> Unix.rmdir cwd) @@ fun () ->
@@ -73,12 +73,7 @@ let probe env ~withhold =
           ~cwd:Eio.Path.(Eio.Stdenv.fs env / cwd)
           ~login_tty:(Pty.tty terminal) ~fds:[]
           ~env:[| "PATH=/usr/bin:/bin"; "LC_ALL=C"; "HOME=" ^ cwd |]
-          [
-            "/usr/bin/python3";
-            "-I";
-            child;
-            (if withhold then "withhold" else "normal");
-          ])
+          [ child; (if withhold then "withhold" else "normal") ])
   in
   let pid = Eio.Process.pid process in
   Fun.protect
