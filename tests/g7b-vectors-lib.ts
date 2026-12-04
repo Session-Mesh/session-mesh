@@ -848,7 +848,10 @@ export function mutations(base: Case, r: Rng, count: number, critical: ReadonlyS
         const excluded = [...(name.endsWith('_context') ? ['{"ok":{}}', '{"ok":"other"}'] : []),
           ...(['switch_profile_context', 'managed_launch_context'].includes(name) ? ['{"ok":null}'] : []),
           ...(name === 'default_context' ? [] : ['{"raise":"unbound"}'])];
-        const leaves = STUB_LEAVES.filter((l) => !excluded.includes(JSON.stringify(l)));
+        // The pure default-context constructor only raises UnboundDefault; account-transfer failures
+        // cannot originate there (the native interface expresses exactly that error).
+        const leaves = STUB_LEAVES.filter((l) => !excluded.includes(JSON.stringify(l))
+          && (name !== 'default_context' || !('raise' in l) || l.raise === 'unbound'));
         q[r.int(q.length + 1)] = clone(r.pick(leaves));
         for (let k = 0; k < q.length; k++) if (q[k] === undefined) q[k] = {ok: null};
       }

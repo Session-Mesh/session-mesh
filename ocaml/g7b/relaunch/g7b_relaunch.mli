@@ -134,6 +134,7 @@ module type ENV = sig
   (** [_profile_launch_context] as a revalidation (its result unused). *)
 
   val account_environment : string option -> string -> json G7b_error.r
+  val default_launch_context : string option -> context option G7b_error.r
   val switch_root_identity : context -> json G7b_error.r
   val switch_profile_context :
     id:string -> known_agent:string -> revision:string -> ?observed:json -> ?source:json -> unit -> json G7b_error.r

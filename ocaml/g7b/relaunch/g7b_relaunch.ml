@@ -106,6 +106,7 @@ module type ENV = sig
 
   val profile_launch_context : account:string option -> known_agent:string -> revision:string -> unit G7b_error.r
   val account_environment : string option -> string -> json G7b_error.r
+  val default_launch_context : string option -> context option G7b_error.r
   val switch_root_identity : context -> json G7b_error.r
   val switch_profile_context :
     id:string -> known_agent:string -> revision:string -> ?observed:json -> ?source:json -> unit -> json G7b_error.r
@@ -1191,6 +1192,19 @@ module Make (E : ENV) = struct
     | Error Cancelled -> Error Cancelled
     | Error _ -> Error (Target_start_unconfirmed name)
 
+  let restart_launch_contexts ~source ~account ~known_agent ~switch =
+    let* source_context = E.restart_profile_context ~source ~account ~known_agent ~switch:(Option.is_some switch) in
+    match switch with
+    | None -> Ok (source_context, source_context)
+    | Some (s : legacy_switch) ->
+        let* default = if account = None || s.target = None then E.default_launch_context (Some known_agent) else Ok None in
+        let* () = match source_context, account, default with
+          | Some c, None, Some d when E.context_revision c = E.context_revision d -> Ok ()
+          | Some _, None, _ -> Error (conflict "Default account context changed; nothing was stopped")
+          | _ -> Ok ()
+        in
+        Ok (source_context, if s.target = None then default else None)
+
   let relaunch_legacy ?phase ?switch ?settings_guard ?settings_binding ~source ~cwd ~command ~agent
       ~known_agent ~account () =
     guard @@ fun () ->
@@ -1198,26 +1212,29 @@ module Make (E : ENV) = struct
     let name = str_field source "name" in
     let created = G7b_py.item source "created" in
     let target = match switch with Some (s : legacy_switch) -> s.target | None -> account in
-    let* context = E.restart_profile_context ~source ~account ~known_agent ~switch:(Option.is_some switch) in
+    let* source_context, context = restart_launch_contexts ~source ~account ~known_agent ~switch in
     let* account_env =
       match context with Some c -> Ok (E.context_env c) | None -> E.account_environment target known_agent
     in
     let* source_env =
-      match switch with Some _ -> E.account_environment account known_agent | None -> Ok account_env
+      match source_context, switch with
+      | Some c, _ -> Ok (E.context_env c)
+      | None, Some _ -> E.account_environment account known_agent
+      | None, None -> Ok account_env
     in
     let* command, notice, vibe = E.prepared_launch ~known_agent ~command ~cwd context in
     let* saved = E.arrangement_of name created in
     let incarnation = (name, created) in
     let* () = match settings_guard with Some g -> g () | None -> Ok () in
     let* restart_identity =
+      let* () = match source_context with
+        | Some c when account <> None -> E.profile_launch_context ~account ~known_agent ~revision:(E.context_revision c)
+        | Some _ -> Result.map ignore (E.restart_profile_context ~source ~account ~known_agent ~switch:(Option.is_some switch))
+        | None -> Ok ()
+      in
       match context with
       | None -> Ok None
       | Some c ->
-          let* () =
-            match account with
-            | None -> Result.map ignore (E.restart_profile_context ~source ~account ~known_agent ~switch:false)
-            | Some _ -> E.profile_launch_context ~account ~known_agent ~revision:(E.context_revision c)
-          in
           Result.map Option.some (E.switch_root_identity c)
     in
     let* stopped =
@@ -1242,7 +1259,7 @@ module Make (E : ENV) = struct
               E.log (Printf.sprintf "account switch of %s undone: %s" name message);
               if carry_copy_uncertain code then Error (recovery_failed ~name ~failure_code:code ~message ())
               else (
-                match launch ~context:None ~account ~account_env:source_env () with
+                match launch ~context:source_context ~account ~account_env:source_env () with
                 | Error Cancelled -> Error Cancelled
                 | Error _ -> Error (recovery_failed ~name ~failure_code:code ~message ())
                 | Ok () -> Error (switch_undone ~name ~code ~reason:message ()))
@@ -1352,17 +1369,15 @@ module Make (E : ENV) = struct
       ~known_agent ~account ~source () =
     guard @@ fun () ->
     let target = match switch with Some (s : legacy_switch) -> s.target | None -> account in
-    let* context = E.restart_profile_context ~source ~account ~known_agent ~switch:(Option.is_some switch) in
-    let* () =
-      match (context, account) with
-      | Some _, None -> Error (conflict "Bound default restart requires in-place relaunch support")
-      | (Some _ | None), _ -> Ok ()
-    in
+    let* source_context, context = restart_launch_contexts ~source ~account ~known_agent ~switch in
     let* account_env =
       match context with Some c -> Ok (E.context_env c) | None -> E.account_environment target known_agent
     in
     let* source_env =
-      match switch with Some _ -> E.account_environment account known_agent | None -> Ok account_env
+      match source_context, switch with
+      | Some c, _ -> Ok (E.context_env c)
+      | None, Some _ -> E.account_environment account known_agent
+      | None, None -> Ok account_env
     in
     let* command, notice, vibe = E.prepared_launch ~known_agent ~command ~cwd context in
     let standby_nonce = E.new_nonce () in
@@ -1379,7 +1394,8 @@ module Make (E : ENV) = struct
           nonce = Some standby_nonce;
           account = target;
           account_env = Some account_env;
-          account_revision = Option.map E.context_revision context;
+          account_revision = (if target <> None then Option.map E.context_revision context else None);
+          default_context_revision = (if target = None then Option.map E.context_revision context else None);
           standby_phase = phase;
         }
     in
@@ -1395,11 +1411,12 @@ module Make (E : ENV) = struct
     let replacement_created = G7b_py.item replacement "created" in
     let* saved = E.arrangement_of old_name old_created in
     let* () =
-      if Option.is_some context || Option.is_some settings_guard then
+      if Option.is_some source_context || Option.is_some settings_guard then
         let checks =
           let* () = match settings_guard with Some g -> g () | None -> Ok () in
-          match context with
-          | Some c -> E.profile_launch_context ~account ~known_agent ~revision:(E.context_revision c)
+          match source_context with
+          | Some c when account <> None -> E.profile_launch_context ~account ~known_agent ~revision:(E.context_revision c)
+          | Some _ -> Result.map ignore (E.restart_profile_context ~source ~account ~known_agent ~switch:(Option.is_some switch))
           | None -> Ok ()
         in
         match checks with
@@ -1474,6 +1491,7 @@ module Make (E : ENV) = struct
                         account;
                         account_env = Some source_env;
                         account_revision = Some "legacy";
+                        default_context_revision = (if account = None then Option.map E.context_revision source_context else None);
                       }
                   in
                   let* () = carry_arrangement (name, replacement_created) resumed saved None in

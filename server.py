@@ -2089,6 +2089,16 @@ async def _restart_profile_context(source, account, known_agent, switch):
     return await _profile_launch_context(account, known_agent, revision)
 
 
+async def _restart_launch_contexts(source, account, known_agent, switch):
+    source_context = await _restart_profile_context(source, account, known_agent, switch)
+    if not switch:
+        return source_context, source_context
+    default = await _default_launch_context(known_agent) if not account or not switch[0] else None
+    if source_context and not account and (not default or default["context_revision"] != source_context["context_revision"]):
+        raise web.HTTPConflict(text="Default account context changed; nothing was stopped")
+    return source_context, default if not switch[0] else None
+
+
 # How long _wait_source_gone waits: past the PTY host's SIGKILL of a session that ignores SIGHUP (kill_if: SIGHUP
 # again after 0.25, 0.5, 1, 2 and 4 s, then SIGKILL 4 s later, 11.75 s after the first), so that such a source,
 # an agent that is the session's program among them, ends before the replacement starts instead of leaving it dormant.
@@ -2206,30 +2216,32 @@ async def _replace_with_new_session(old_name, old_created, base, cwd, command, a
                                     source=None, *, settings_guard=None):
     """replace_session in a new session: the PTY host stops the whole source (kill_if)."""
     target = switch[0] if switch else account
-    context = await _restart_profile_context(source, account, known_agent, switch)
-    if context and account is None:
-        raise web.HTTPConflict(text="Bound default restart requires in-place relaunch support")
+    source_context, context = await _restart_launch_contexts(source, account, known_agent, switch)
     account_env = context["env"] if context else await account_environment(target, known_agent)
-    source_env = await account_environment(account, known_agent) if switch else account_env
+    source_env = source_context["env"] if source_context else await account_environment(account, known_agent) if switch else account_env
     command, notice, vibe = await _prepared_launch(known_agent, command, cwd, context)
     standby_nonce = sessiontoken.new_nonce()
     _legacy_check_active()
     phase = _LEGACY_SWITCH_PHASE.get()
     name = await new_session(base, cwd, None, agent, known_agent, keep=48, notice=notice, vibe=vibe,
                              nonce=standby_nonce, account=target, account_env=account_env,
-                             account_revision=context["context_revision"] if context else None,
+                             account_revision=context["context_revision"] if context and target else None,
+                             default_context_revision=context["context_revision"] if context and not target else None,
                              standby_phase=phase)
     listed = await host({"op": "list"})
     replacement = next((item for item in listed if item.get("name") == name), None)
     if replacement is None or (replacement.get("meta") or {}).get("nonce") != standby_nonce:
         raise web.HTTPServiceUnavailable(text="ptyhost did not confirm the prepared standby")
     saved = await _arrangement_of(old_name, old_created)
-    if context or settings_guard:
+    if source_context or settings_guard:
         try:
             if settings_guard:
                 await settings_guard()
-            if context:
-                await _profile_launch_context(account, known_agent, context["context_revision"])
+            if source_context:
+                if account:
+                    await _profile_launch_context(account, known_agent, source_context["context_revision"])
+                else:
+                    await _restart_profile_context(source, account, known_agent, switch)
         except web.HTTPException as refusal:
             await _confirm_standby(replacement, standby_nonce)
             standby = {"op": "kill_if", "name": name, "created": replacement["created"]}
@@ -2275,7 +2287,8 @@ async def _replace_with_new_session(old_name, old_created, base, cwd, command, a
                 if _native_profile_mode():
                     raise web.HTTPConflict(text="Account profile context changed; restart refused")
                 resumed = await new_session(base, cwd, command, agent, known_agent, keep=48, account=account,
-                                            account_env=source_env, account_revision="legacy")
+                                            account_env=source_env, account_revision="legacy",
+                                            default_context_revision=source_context["context_revision"] if source_context and not account else None)
                 await _carry_arrangement(standby, resumed, saved)
             except Exception as recovery_error:
                 raise AccountSwitchRecoveryFailed(old_name, exc) from recovery_error
@@ -2692,7 +2705,7 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
         raise web.HTTPBadRequest(text=GEMINI_IN_HOME)
     target = switch[0] if switch else account
     native_switch = bool(switch and len(switch) > 2)
-    source_context, context = switch[2:4] if native_switch else (None, await _restart_profile_context(source, account, known_agent, switch))
+    source_context, context = switch[2:4] if native_switch else await _restart_launch_contexts(source, account, known_agent, switch)
     account_env = context["env"] if context else await account_environment(target, known_agent)
     source_env = source_context["env"] if source_context else await account_environment(account, known_agent) if switch else account_env
     pi_switch = native_switch and known_agent == "pi"
@@ -2719,12 +2732,14 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
                 raise web.HTTPConflict(text="OpenCode conversation lineage could not be confirmed; nothing was stopped") from exc
         source_identity = _switch_root_identity(source_context)
         target_identity = _switch_root_identity(context)
-    elif context:
-        if account is None:
-            await _restart_profile_context(source, account, known_agent, None)
-        else:
-            await _profile_launch_context(account, known_agent, context["context_revision"])
-        restart_identity = _switch_root_identity(context)
+    elif source_context or context:
+        if source_context:
+            if account:
+                await _profile_launch_context(account, known_agent, source_context["context_revision"])
+            else:
+                await _restart_profile_context(source, account, known_agent, switch)
+        if context:
+            restart_identity = _switch_root_identity(context)
     try:
         if settings_binding is not None and native_switch:
             raise web.HTTPConflict(text="Conflicting restart bindings; nothing was stopped")
@@ -2773,7 +2788,7 @@ async def _relaunch_in_place(source, cwd, command, agent, known_agent, account=N
             print(f"account switch of {source['name']} undone: {exc}", flush=True)
             if _carry_copy_uncertain(exc.code):
                 raise AccountSwitchRecoveryFailed(source["name"], exc) from exc
-            if source_context:
+            if native_switch:
                 await undo_native_switch(exc)
             try:
                 await _start_in_place(*launch, account, source_env, context=source_context)

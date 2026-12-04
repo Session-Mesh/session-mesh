@@ -560,7 +560,7 @@ describe('account switch requests', {skip: SKIP}, () => {
     assert.deepEqual([decided.result?.retryable, decided.result?.operator_action], [false, false]);
     assert.equal(decided.result?.id, 'x-undone', 'resumed in the same session');
     const [home, argv] = await launchOf('x-undone');
-    assert.equal(home, 'unset', "resumed under its own (default) account, never the target's");
+    assert.equal(home, path.join(mesh.home, '.codex'), "resumed under its pinned default account, never the target's");
     assert.match(argv, new RegExp(`^resume ${session.sid}`));
     assert.equal(launches().findLast(fields => fields[2] === 'x-undone')?.[5], 'no', 'the old agent was gone before the resume');
     assert.equal(fs.readFileSync(target, 'utf8'), '{"type":"session_meta","payload":{"other":"copy"}}\n', 'the target copy is untouched');

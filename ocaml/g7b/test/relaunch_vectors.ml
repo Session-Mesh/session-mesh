@@ -16,6 +16,9 @@ module Env = struct
   let context_env c = field c "env"
   let context_revision c = match field c "context_revision" with `String s -> s | _ -> ""
   let context_id c = match field c "id" with `String s -> s | _ -> ""
+  let default_launch_context agent =
+    record [ `String "default_launch_context"; str_opt agent ];
+    Result.map (function `Null -> None | c -> Some c) (outcome (stub "default_launch_context"))
   let is_home_directory cwd = cwd = "/home/user"
   let native_profile_mode () = G7b_py.truthy (field !case "native")
 

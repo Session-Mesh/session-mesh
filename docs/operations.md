@@ -1982,6 +1982,9 @@ that choice for restoration. Implicit Claude launches keep `CLAUDE_CONFIG_DIR`
 unset; explicit launches retain its value. Claude's context identity distinguishes
 these modes even when their directory is the same. Codex launches retain the
 service's `CODEX_HOME`, including a custom directory.
+Restarts keep that choice even when an older PTY host requires a replacement
+session. Account switches use the target's configuration; a refused transfer
+that resumes the source keeps the source's configuration.
 
 A changed context refuses a bound restore before starting an agent. Older Claude
 revisions identify only a directory and cannot prove which global file was used;

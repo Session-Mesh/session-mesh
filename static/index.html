@@ -108,7 +108,7 @@
     <button id="update-bar" class="update-bar" hidden data-i18n="bar.update">New version: reload</button>
     <div id="update-notice" class="update-notice" role="status" hidden></div>
     <div id="claude-config-notice" class="update-notice" role="status" hidden>
-      <span data-i18n="claudeConfig.warning">Claude may use a different global configuration after a restore.</span>
+      <span data-i18n="claudeConfig.warning">Review the global configuration used by your Claude launchers.</span>
       <button id="claude-config-review" type="button" class="btn" data-i18n="claudeConfig.review">Review migration</button>
     </div>
     <div id="panes"></div>
@@ -245,7 +245,7 @@
 <dialog id="dlg-claude-config" aria-labelledby="claude-config-title">
   <h2 id="claude-config-title" tabindex="-1" autofocus data-i18n="claudeConfig.title">Claude configuration migration</h2>
   <p id="claude-config-state"></p>
-  <p data-i18n="claudeConfig.explanation">Without CLAUDE_CONFIG_DIR, Claude reads ~/.claude.json. With CLAUDE_CONFIG_DIR=~/.claude, it reads ~/.claude/.claude.json. Bound restores, restarts and switches to the default account can select the second file.</p>
+  <p data-i18n="claudeConfig.explanation">Without CLAUDE_CONFIG_DIR, Claude reads ~/.claude.json. With CLAUDE_CONFIG_DIR=~/.claude, it reads ~/.claude/.claude.json. Mesh now preserves this choice at creation and bound restore. Older launches may already have used different files; review them before choosing a common configuration.</p>
   <p id="claude-config-default"></p>
   <ol>
     <li data-i18n="claudeConfig.stop">Stop the affected Claude sessions before migrating, including Claude running outside Mesh.</li>

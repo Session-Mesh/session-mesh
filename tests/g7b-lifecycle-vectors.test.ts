@@ -11,6 +11,7 @@
 // (account contexts, launch preparation, the fence files, the organisation, the clock); the Python driver replaces
 // `ptyhost.request` and those functions before anything runs, so no real PTY host, file or process is touched, and
 // records the ordered trace of host requests and effects. The vector holds that trace and the outcome.
+import assert from 'node:assert/strict';
 import {describe, test} from 'node:test';
 import {type Case, check, clone, CTX, DEFAULT_CTX, FLOAT_ONE, listed, mutations, ok, python, reached, refused, rng, skip, source,
   UUID} from './g7b-vectors-lib.ts';
@@ -75,6 +76,19 @@ function relaunchCases(): Case[] {
   inPlace('inplace/switch-undone', {account: 'home', switch: {target: null}}, {...clone(prep),
     account_environment: [{ok: {}}, {ok: {CLAUDE_CONFIG_DIR: '/acc/home'}}],
     carry: [{raise: {accounts: 'not there', code: 'conversation_not_found'}}]}, [stopOk, ok()]);
+  const boundDefault = {...DEFAULT_CTX, env: {HOME: '/default'}, unset: ['CLAUDE_CONFIG_DIR']};
+  const defaultSwitch = {...clone(prep), restart_profile_context: [{ok: boundDefault}, {ok: boundDefault}],
+    default_launch_context: [{ok: boundDefault}], account_environment: [{ok: {CLAUDE_CONFIG_DIR: '/acc/work'}}]};
+  inPlace('inplace/default-to-named', {switch: {target: 'work'}},
+    {...clone(defaultSwitch), carry: [{ok: null}]}, [stopOk, ok()]);
+  inPlace('inplace/default-to-named-undone', {switch: {target: 'work'}},
+    {...clone(defaultSwitch), carry: [{raise: {accounts: 'not there', code: 'conversation_not_found'}}],
+      default_context: [{ok: boundDefault.context_revision}]}, [stopOk, ok()]);
+  inPlace('inplace/default-to-named-changed', {switch: {target: 'work'}},
+    {...clone(defaultSwitch), default_launch_context: [{ok: {...boundDefault, context_revision: 'c'.repeat(64)}}]}, []);
+  inPlace('inplace/named-to-default', {account: 'work', switch: {target: null}},
+    {...clone(prep), default_launch_context: [{ok: boundDefault}], carry: [{ok: null}],
+      switch_root_identity: [{ok: [3, 4]}, {ok: [3, 4]}], default_context: [{ok: boundDefault.context_revision}]}, [stopOk, ok()]);
   // replacement by a new session
   const standby = {name: 'w-claude-2', created: 150.25, pid: 5000, meta: {nonce: 'n-standby'}};
   const old = {name: 'w-claude', created: 100.5, pid: 4242};
@@ -84,6 +98,10 @@ function relaunchCases(): Case[] {
   const rprep = {...clone(prep), new_nonce: [{ok: 'n-standby'}], new_session: [{ok: 'w-claude-2'}]};
   const happy = [listed(old, standby), listed(old, standby), ok(), listed(old, standby), listed(standby), listed(standby), ok()];
   replace('replace/plain', {}, clone(rprep), clone(happy));
+  replace('replace/default-context', {}, {...clone(rprep),
+    restart_profile_context: [{ok: boundDefault}, {ok: boundDefault}]}, clone(happy));
+  replace('replace/default-to-named', {switch: {target: 'work'}}, {...clone(rprep), ...clone(defaultSwitch),
+    carry: [{ok: null}]}, clone(happy));
   replace('replace/wait', {}, clone(rprep), [listed(old, standby), listed(old, standby), ok(), listed(old, standby),
     listed(old, standby), listed(standby), listed(standby), ok()]);
   replace('replace/kill-refused', {}, clone(rprep), [listed(old, standby), listed(old, standby), refused(),
@@ -390,6 +408,25 @@ describe('g7b lifecycle vectors (Python server.py vs ocaml/g7b)', {skip}, () => 
   for (const [section, make] of Object.entries(SECTIONS)) {
     test(`${section}: the Python's traces and outcomes are the committed vectors`, () => {
       const [cases, expected] = reached(make(), python(section, make()));
+      if (section === 'relaunch') {
+        const outcome = (name: string) => expected[cases.findIndex(c => c.name === name)];
+        const started = (name: string) => outcome(name).trace.find((row: any[]) => row[0] === 'host' && row[1].op === 'start_if')[1];
+        for (const prefix of ['inplace', 'replace']) {
+          const target = started(`${prefix}/default-to-named`);
+          assert.match(target.command, /\/acc\/work/);
+          assert.doesNotMatch(target.command, /ctx:default/);
+          assert.equal(outcome(`${prefix}/default-to-named`).result.ok, prefix === 'inplace' ? 'w-claude' : 'w-claude-2');
+        }
+        assert.match(started('inplace/default-to-named-undone').command, /ctx:default/);
+        assert.equal(started('inplace/default-to-named-undone').meta.account, null);
+        assert.match(started('inplace/named-to-default').command, /ctx:default/);
+        assert.equal(outcome('inplace/default-to-named-changed').trace.some((row: any[]) => row[0] === 'host'), false);
+        const replacement = outcome('replace/default-context');
+        assert.equal(replacement.result.ok, 'w-claude-2');
+        assert.equal(replacement.trace.find((row: any[]) => row[0] === 'new_session')[1].default_context_revision,
+          DEFAULT_CTX.context_revision);
+        assert.match(started('replace/default-context').command, /ctx:default/);
+      }
       check(`${section}.json`, cases, expected);
     });
   }

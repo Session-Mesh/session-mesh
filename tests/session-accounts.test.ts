@@ -185,8 +185,8 @@ describe('account aliases', {skip: SKIP}, () => {
     const row = await listed('c-work');
     assert.equal(row?.account, 'work');
     assert.equal(row?.account_label, 'Atacama');
-    assert.deepEqual(await launched({preset: 'codex', name: 'x-default'}), ['codex', 'unset']);
-    assert.deepEqual(await launched({preset: 'codex', name: 'x-null', account: null}), ['codex', 'unset']);
+    assert.deepEqual(await launched({preset: 'codex', name: 'x-default'}), ['codex', path.join(mesh.home, '.codex')]);
+    assert.deepEqual(await launched({preset: 'codex', name: 'x-null', account: null}), ['codex', path.join(mesh.home, '.codex')]);
   });
 
   test("a credential the login shell exports for the default account never reaches an alias's agent", async () => {
