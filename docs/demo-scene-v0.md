@@ -107,9 +107,9 @@ limit is reached, the write fails rather than delete an old revision.
 ## Deleting stored demos
 
 The demos of sessions that have ended stay stored until you delete them. The command is a native
-program of the checkout, built with the other OCaml programs (`scripts/bootstrap.sh`) and run from
-`ocaml/` in the opam switch they were built in. It reads `MESH_CONF_DIR` and the PTY host socket
-like the other command-line programs:
+program, `mesh_demo_maintain_main`, that a checkout builds and runs with `dune exec` from `ocaml/` in
+the opam switch of the other OCaml programs. It is not part of the installed packages. It reads
+`MESH_CONF_DIR` and the PTY host socket like the other command-line programs:
 
 ```sh
 cd ocaml

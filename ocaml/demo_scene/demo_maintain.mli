@@ -5,7 +5,7 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(** [mesh-demo-maintain]: local operator maintenance of the stored demo
+(** [mesh_demo_maintain_main]: local operator maintenance of the stored demo
     archives (it replaces the former Python maintenance script).
 
     [list] prints the identity and revision metadata of every archive, never
