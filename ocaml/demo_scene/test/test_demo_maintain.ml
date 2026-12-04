@@ -5,7 +5,7 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(* mesh-demo-maintain (Demo_maintain) on real private store files in a
+(* mesh_demo_maintain_main (Demo_maintain) on real private store files in a
    temporary directory, with a fake PTY host. No Python: the store is seeded
    through the library, and the answers are checked as text. *)
 
@@ -105,7 +105,7 @@ let test_list_and_delete_legacy () =
   (match J.from_string listing with `List [ `Assoc a; _ ] -> Alcotest.(check int) "four fields" 4 (List.length a) | _ -> Alcotest.fail "shape");
   let sessions = Some [ ("alpha", 1.5) ] in
   let refusal label args err =
-    check_run label ~code:1 ~out:"" ~err:[ "mesh-demo-maintain: " ^ err ] (run ~sessions conf args);
+    check_run label ~code:1 ~out:"" ~err:[ "mesh_demo_maintain_main: " ^ err ] (run ~sessions conf args);
     check_run (label ^ ": store unchanged") ~code:0 ~out:listing (run conf [ "list" ])
   in
   refusal "active session" (delete_args ~n:"alpha" ~c:"1.5" ~current:1 ()) "Session still active";
@@ -116,7 +116,7 @@ let test_list_and_delete_legacy () =
   refusal "digest of the wrong shape" (delete_args ~catalog:"ABC" ~n:"beta" ~c:"2" ~current:1 ()) "Invalid demo identity";
   refusal "negative revision" (delete_args ~n:"beta" ~c:"2" ~current:(-1) ()) "Invalid demo identity";
   refusal "non finite creation time" (delete_args ~n:"beta" ~c:"nan" ~current:1 ()) "Invalid demo identity";
-  check_run "host unreachable" ~code:1 ~out:"" ~err:[ "mesh-demo-maintain: Session list unavailable" ]
+  check_run "host unreachable" ~code:1 ~out:"" ~err:[ "mesh_demo_maintain_main: Session list unavailable" ]
     (run ~sessions:None conf (delete_args ~n:"beta" ~c:"2" ~current:1 ()));
   check_run "still listed" ~code:0 ~out:listing (run conf [ "list" ]);
   check_run "delete an inactive archive" ~code:0
@@ -146,7 +146,7 @@ let test_catalog_then_legacy () =
       Alcotest.(check bool) "demo count printed" true (List.assoc_opt "demos" fields = Some (`Int 1))
   | _ -> Alcotest.fail "list shape");
   check_run "named demos need their digest" ~code:1 ~out:""
-    ~err:[ "mesh-demo-maintain: Catalog missing or changed" ]
+    ~err:[ "mesh_demo_maintain_main: Catalog missing or changed" ]
     (run conf (delete_args ~n:"gamma" ~c:"7" ~current:1 ()));
   check_run "the catalog goes first" ~code:0
     ~out:"Archive catalog deleted: exact incarnation and revision confirmed. Run list again to check the other archives of this incarnation.\n"
@@ -173,6 +173,12 @@ let test_usage () =
   usage "no name" [ "delete"; "--created"; "1"; "--expected-current"; "1"; "--confirm-delete" ];
   usage "a revision that is not an integer"
     [ "delete"; "--name"; "alpha"; "--created"; "1"; "--expected-current"; "one"; "--confirm-delete" ];
+  List.iter
+    (fun (label, c, cur) ->
+      usage label [ "delete"; "--name"; "alpha"; "--created"; c; "--expected-current"; cur; "--confirm-delete" ])
+    [ ("hexadecimal created", "0x10", "1"); ("octal created", "0o7", "1"); ("binary created", "0b1", "1");
+      ("underscore created", "1_0", "1"); ("hexadecimal revision", "1", "0x10"); ("octal revision", "1", "0o7");
+      ("binary revision", "1", "0b1"); ("underscore revision", "1", "1_0") ];
   usage "an option without its value" [ "delete"; "--name" ];
   check_run "the equals form" ~code:0
     (run ~sessions:(Some []) conf
@@ -181,7 +187,7 @@ let test_usage () =
 let () =
   Alcotest.run "demo-maintain"
     [
-      ( "mesh-demo-maintain",
+      ( "mesh_demo_maintain_main",
         [
           Alcotest.test_case "list on an empty store" `Quick test_list_empty;
           Alcotest.test_case "list, refusals and delete of a legacy archive" `Quick test_list_and_delete_legacy;
