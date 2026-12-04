@@ -116,6 +116,11 @@ export function queueRunsOn(matrixTerm = ''): string {
   return `\${{ ${matrixTerm}${QUEUE_RUNNERS_GUARD} && ${QUEUE_RUNNERS_LABELS} || '${RUNNER}' }}`;
 }
 
+// The classification job can use additional, lower-capacity runners. Keep the same event/ref guard.
+export function lightQueueRunsOn(): string {
+  return queueRunsOn().replace(QUEUE_RUNNERS_LABELS, `fromJSON('["self-hosted","mesh-queue-light"]')`);
+}
+
 export function isQueueRunsOn(value: string): boolean {
   const head = '${{ ', tail = `${QUEUE_RUNNERS_GUARD} && ${QUEUE_RUNNERS_LABELS} || '${RUNNER}' }}`;
   if (!value.startsWith(head) || !value.endsWith(tail)) return false;
@@ -128,11 +133,13 @@ export function isQueueRunsOn(value: string): boolean {
 function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RUNNER, queueRunners = false): string[] {
   const problems: string[] = [];
   const guarded = new Set<Line>();
+  const scopeLines = new Set(jobBlocks(lines).filter((job) => job.name === 'scope').flatMap((job) => job.block));
   lines.forEach((line, index) => {
     if (line.key !== 'runs-on') return;
     const value = line.value || blockOf(lines, index).map((item) => item.text.trim()).join(' ');
     const expected = runnerOf(line);
-    if (queueRunners && expected === RUNNER && isQueueRunsOn(value)) guarded.add(line);
+    if (queueRunners && expected === RUNNER &&
+        (isQueueRunsOn(value) || (scopeLines.has(line) && value === lightQueueRunsOn()))) guarded.add(line);
     else if (/self-hosted|mesh-queue/i.test(value)) problems.push(`line ${line.number}: self-hosted runner outside the guarded queue runner expression`);
     else if (value !== expected) problems.push(`line ${line.number}: runner ${value || '(empty)'} is not ${expected}`);
   });
