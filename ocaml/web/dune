@@ -19,6 +19,7 @@
   json_api
   host_request
   front_auth
+  master_token_file
   g1_routes
   g2_routes
   g6_routes
