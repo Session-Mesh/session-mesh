@@ -745,6 +745,18 @@ let test_smart_constructors () =
           ])
     = None)
 
+let test_codex_queue_enabled () =
+  let enabled v = Wake.Codex_queue.enabled (fun _ -> v) in
+  Alcotest.(check bool) "unset" true (enabled None);
+  Alcotest.(check bool) "0 turns it off" false (enabled (Some "0"));
+  List.iter
+    (fun v ->
+      Alcotest.(check bool)
+        (Printf.sprintf "%S leaves it on" v)
+        true
+        (enabled (Some v)))
+    [ "false"; "1"; ""; " 0" ]
+
 let () =
   Alcotest.run "agent_mail"
     (( "properties",
@@ -756,6 +768,7 @@ let () =
            test_consent_refuses_newer_mailbox );
          ("default token", `Quick, test_default_token);
          ("smart constructors", `Quick, test_smart_constructors);
+         ("codex queue enabled flag", `Quick, test_codex_queue_enabled);
        ] )
     :: List.map
          (fun f -> ("vectors " ^ f, scenarios (Filename.concat "vectors" f)))
