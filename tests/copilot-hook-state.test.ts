@@ -225,7 +225,7 @@ async def exercise():
         pass
     after_switch = sorted(k[0] for k in state._states)
     server._native_profile_mode = lambda: True
-    async def context(*args): return {}
+    async def context(*args, **kwargs): return {}
     server._switch_profile_context = context
     source = {**RAW[0], "meta": {**RAW[0]["meta"], "account_context_revision": "revision"}}
     await server._restart_profile_context(source, None, "codex", False)
