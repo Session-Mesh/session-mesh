@@ -416,6 +416,14 @@ let run_codex ops =
       | "write_file" ->
           write_file state_path (str (member "text" op));
           ok `Null
+      | "block_state" ->
+          (* a directory where the file goes: every save fails *)
+          Mesh_mail_fs.mkdir_p (Filename.dirname state_path);
+          Unix.mkdir state_path 0o700;
+          ok `Null
+      | "unblock_state" ->
+          Unix.rmdir state_path;
+          ok `Null
       | "create" ->
           make op;
           ok

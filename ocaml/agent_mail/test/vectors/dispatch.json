@@ -2854,6 +2854,170 @@
      }
     }
    ]
+  },
+  {
+   "name": "throttled-wake-is-a-readiness-refusal",
+   "ops": [
+    {
+     "call": "send",
+     "source": {
+      "id": "alpha",
+      "created": 1,
+      "agent": "codex"
+     },
+     "target": {
+      "id": "beta",
+      "created": 2,
+      "agent": "claude"
+     },
+     "kind": "message",
+     "text": "to beta",
+     "live": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      }
+     ],
+     "now": 1
+    },
+    {
+     "call": "decide",
+     "request_id": "#3",
+     "decision": "yes",
+     "now": 1.5
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": [
+      {
+       "ok": false,
+       "reason": "throttled"
+      }
+     ]
+    },
+    {
+     "call": "dispatch",
+     "targets": [
+      {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex",
+       "wake_capable": true
+      },
+      {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude",
+       "wake_capable": true
+      }
+     ],
+     "replies": []
+    },
+    {
+     "call": "plan",
+     "retry_seconds": 1,
+     "max_retry_seconds": 60,
+     "retry": 8,
+     "outcome": "readiness-deferred"
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "id": "00000000000000000000000000000002",
+      "conversation_id": "00000000000000000000000000000001",
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "kind": "message",
+      "created": 1,
+      "seq": 1
+     }
+    },
+    {
+     "ok": {
+      "id": "00000000000000000000000000000003",
+      "message_id": "00000000000000000000000000000002",
+      "source": {
+       "id": "alpha",
+       "created": 1,
+       "agent": "codex"
+      },
+      "target": {
+       "id": "beta",
+       "created": 2,
+       "agent": "claude"
+      },
+      "created": 1,
+      "state": "pending",
+      "decision": "yes"
+     }
+    },
+    {
+     "ok": {
+      "outcome": "readiness-deferred",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "outcome": "delivered",
+      "requests": [
+       {
+        "op": "notify_if",
+        "name": "beta",
+        "created": 2,
+        "agent": "claude",
+        "notification_id": "00000000000000000000000000000004",
+        "count": 1,
+        "through_seq": 1
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "wait": [
+       "trigger_up_to",
+       1
+      ],
+      "retry": 1,
+      "rerun": true
+     }
+    }
+   ]
   }
  ]
 }

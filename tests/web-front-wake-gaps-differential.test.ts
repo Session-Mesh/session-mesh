@@ -254,7 +254,8 @@ async function startWakeFront(env: NodeJS.ProcessEnv, port: number): Promise<{st
   throw new Error(`front_wake_web did not listen:\n${output}`);
 }
 
-/** Until nothing a step can change has changed for 2.5 s (longer than the confirmation window and a readiness retry). */
+/** Until nothing a step can change has changed for 2.5 s (longer than the confirmation window and a readiness retry).
+ * That 2.5 s is shorter than the 5 s per-conversation throttle of the Codex queue wake, so this wait does not exercise it. */
 async function quiet(side: Side): Promise<void> {
   let previous = '';
   let since = Date.now();

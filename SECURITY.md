@@ -294,17 +294,18 @@ install.
   checks `mail.inbox`. Its state, its conversation and its mailbox work as for the other agents.
 
   Codex has a wake that types nothing: `codex queue`. It is on by default and turns off only when
-  the web server starts with `MESH_CODEX_QUEUE_WAKE=0` (any other value leaves it on). For a Codex session whose
-  conversation the mesh knows exactly (the rollout file the process holds open, never a name), the
-  server then runs `codex queue --thread <conversation id> --message <fixed line>` once per
-  notification, with a short allow-list of environment variables and never a `MESH_*` name or a
-  secret, and at most once every 5 seconds for the same conversation. The line holds no message text. The trust this default extends: the server runs the first
-  `codex` found on the `PATH` that sessions get, so it trusts every directory of that `PATH`. A
-  program that can write an executable named `codex` into one of them gets it run by the server,
-  as your user, whenever a Codex session is woken. That is no new right for a program that already
-  runs as you, but it is a way to run code at a moment you did not choose, so set
-  `MESH_CODEX_QUEUE_WAKE=0` if your sessions' `PATH` holds directories you do not control. Delivery to a Codex open in a terminal has not
-  been verified on a real session.
+  the web server starts with `MESH_CODEX_QUEUE_WAKE=0` (any other value leaves it on). For a Codex
+  session whose conversation the mesh knows exactly (the rollout file the process holds open, never
+  a name), the server then runs `codex queue --thread <conversation id> --message <fixed line>` once
+  per notification, with a short allow-list of environment variables and never a `MESH_*` name or a
+  secret, and at most once every 5 seconds for the same conversation. The line holds no message
+  text. The trust this default extends: the server runs the first `codex` found on the `PATH` that
+  sessions get, so it trusts every directory of that `PATH`. A program that can write an executable
+  named `codex` into one of them gets it run by the server, as your user, whenever a Codex session
+  is woken. That is no new right for a program that already runs as you, but it is a way to run code
+  at a moment you did not choose, so set `MESH_CODEX_QUEUE_WAKE=0` if your sessions' `PATH` holds
+  directories you do not control. Delivery to a Codex open in a terminal has not been verified on a
+  real session.
 
   The text of the notice is typed at once and its `Enter` 250 ms later (Claude Code reads a burst
   ending with `Enter` as a paste, not as a submission). Two things withdraw that `Enter` during
