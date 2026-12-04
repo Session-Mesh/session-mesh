@@ -19,6 +19,7 @@
 # The owner signal tests use Node APIs and their own private native fixture; no macOS run is claimed.
 #
 # The Claude layout test uses portable filesystem/HTTP APIs; no macOS run is claimed.
+# The harness backend test uses Node APIs and mesh-web from this tree's build; no macOS run is claimed.
 #
 # Node tests
 tests/agentcap-history.test.ts
@@ -87,6 +88,7 @@ tests/flow-build.test.ts
 tests/flow-events.test.ts
 tests/flow-model.test.ts
 tests/gemini-resume.test.ts
+tests/harness-backend.test.ts
 tests/historical-migration-workflow.test.ts
 tests/historical-release-selection.test.ts
 tests/history-agents-db.test.ts

@@ -5,7 +5,7 @@
 // (its own HOME, config, cache and runtime directories, on a free loopback port) and exposes only what
 // a client can observe over HTTP: the master token file, the cookie, and requests, their statuses and bodies.
 // It never imports or inspects server internals, so the same checks can later be pointed at another
-// implementation of the same HTTP surface (SERVER_COMMAND below). The route table is read as text from
+// implementation of the same HTTP surface (serverCommand below). The route table is read as text from
 // tests/test_route_auth_table.py (its EXPECTED dictionary). Each failure starts with the kind of change seen (changeLabel() alone):
 //  - AUTH-BOUNDARY: a credential crossed a boundary its class closes, or was stopped where its class lets it
 //    through (401, the redirect to /login, or the bare 403 that carries no handler text).
@@ -24,13 +24,17 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {installFakeClaude, MANAGED} from './claude-wake-lib.ts';
+import {prepareStart, serverArgv} from './helpers/harness-backend.ts';
 import {ptyhostArgv} from './ptyhost-command.ts';
 
 export const REPO = path.resolve(import.meta.dirname, '..');
 export const ROUTE_TABLE_FILE = path.join(REPO, 'tests', 'test_route_auth_table.py');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
-// The command that starts the server under test; the tests only need it to listen on MESH_PORT.
-const SERVER_COMMAND = (process.env.MESH_HARNESS_SERVER_COMMAND || `${PYTHON} server.py`).trim().split(/\s+/);
+// The command that starts the server under test; the tests only need it to listen on MESH_PORT. By default
+// server.py, or mesh-web alone with MESH_HARNESS_BACKEND=native (tests/helpers/harness-backend.ts).
+const serverCommand = (): string[] => {
+  const command = process.env.MESH_HARNESS_SERVER_COMMAND?.trim();
+  return command ? command.split(/\s+/) : serverArgv();
+};
 /** The live agent session started when a PTY host is available. */
 const SESSION_NAME = 'alpha';
 
@@ -411,7 +415,8 @@ export async function startMesh(options: {session: boolean}): Promise<Mesh> {
       await startChild('the PTY host', ptyhostArgv(),
         {PATH: env.PATH, HOME: home, XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR, LANG: 'C'}, children, () => fs.existsSync(socket));
     }
-    await startChild('the server', SERVER_COMMAND, env, children, () => accepts(port)); // limit: another listener on this port would also pass; its answers are not told apart
+    prepareStart(env.MESH_CONF_DIR!);   // the native backend reads the master token file but does not write it
+    await startChild('the server', serverCommand(), env, children, () => accepts(port)); // limit: another listener on this port would also pass; its answers are not told apart
     const token = fs.readFileSync(path.join(env.MESH_CONF_DIR!, 'token'), 'utf8').trim();
     const mesh: Mesh = {base: `http://127.0.0.1:${port}`, home, token, cookie: `mesh_auth=${ownerCookie(token)}`,
       sessionToken: undefined, plainSessionToken: undefined, hostPresent: fake !== undefined, stop};

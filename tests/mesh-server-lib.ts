@@ -3,11 +3,13 @@
 
 // A throwaway server.py for Node tests: its own HOME, config dir and port, driven over HTTP
 // like a browser or a CLI would. Nothing here touches the caller's real home.
+// MESH_HARNESS_BACKEND=native starts mesh-web instead (tests/helpers/harness-backend.ts).
 import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {harnessBackend, prepareStart, serverArgv, serverName} from './helpers/harness-backend.ts';
 import {OWNER_CHECK, listensFrom} from './helpers/listener-owner.ts';
 
 export const REPO = path.resolve(import.meta.dirname, '..');
@@ -101,11 +103,25 @@ export async function scratchHome(prefix: string, extraEnv: NodeJS.ProcessEnv = 
 
 export type Exit = {code: number | null; output: string; listened: boolean};
 
-/** Run server.py until it listens or exits; the caller decides which one is expected. */
+/** The command runServer starts: server.py, or mesh-web alone with MESH_HARNESS_BACKEND=native
+ * (tests/helpers/harness-backend.ts), which then also writes the master token file mesh-web only reads.
+ * Another `source` or `args` names a Python program: the native backend refuses it rather than run Python. */
+function serverCommand(where: Scratch, source: string, args: string[]): string[] {
+  if (harnessBackend() === 'python') return [PYTHON, ...args];
+  if (source !== REPO || args.length !== 1 || args[0] !== 'server.py') {
+    throw new Error(`MESH_HARNESS_BACKEND=native: this test starts ${args.join(' ')} from ${source}, `
+      + 'a Python program; it needs the python backend');
+  }
+  prepareStart(where.confDir, 'native');
+  return serverArgv('native', source);
+}
+
+/** Run server.py (or mesh-web, see serverCommand) until it listens or exits; the caller decides which one is expected. */
 export async function runServer(where: Scratch, source = REPO, owns = listensFrom, args = ['server.py']): Promise<{child: ChildProcess; result: Exit; output: () => string}> {
   if (!OWNER_CHECK) throw new Error('Cannot verify server listener ownership: /proc or lsof required');
   let output = '';
-  const child = spawn(PYTHON, args, {cwd: source, env: where.env, stdio: ['ignore', 'pipe', 'pipe']});
+  const [program, ...argv] = serverCommand(where, source, args);
+  const child = spawn(program!, argv, {cwd: source, env: where.env, stdio: ['ignore', 'pipe', 'pipe']});
   child.stdout?.on('data', chunk => { output += chunk; });
   child.stderr?.on('data', chunk => { output += chunk; });
   let exited = false;
@@ -142,7 +158,7 @@ export async function startMesh(prefix: string, extraEnv: NodeJS.ProcessEnv = {}
   const {child, result, output} = await (dependencies?.runServer ?? runServer)(where, REPO, dependencies?.owns);
   if (!result.listened) {
     removeScratch(where.scratch);
-    throw new Error(`server.py did not listen:\n${result.output}`);
+    throw new Error(`${serverName()} did not listen:\n${result.output}`);
   }
   return {
     scratch: where.scratch, home: where.home, confDir: where.confDir, port: where.port,

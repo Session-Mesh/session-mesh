@@ -8,6 +8,7 @@ import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import {harnessBackend} from './helpers/harness-backend.ts';
 import {REPO, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 
@@ -143,6 +144,11 @@ const PYTHON = process.env.MESH_PYTHON || 'python3';
  * MESH_FRONT_OWNS_STATE=1, as behind mesh-web, which owns the session-request store and the listing's state; false
  * behind a front that forwards them (MESH_FRONT_FORWARD_WEB): server.py then owns them itself. */
 export async function startBackendPython(where: Scratch, {frontOwnsState = true}: {frontOwnsState?: boolean} = {}): Promise<ChildProcess> {
+  // The pair mesh-web + server.py has no native form: mesh-web alone is what the native backend runs.
+  if (harnessBackend() === 'native') {
+    throw new Error('MESH_HARNESS_BACKEND=native: this test starts server.py behind mesh-web (MESH_FRONT=1), '
+      + 'a Python backend; it needs the python backend');
+  }
   const socketPath = backendSocket(where.env.XDG_RUNTIME_DIR!, where.port);
   let output = '';
   const child = spawn(PYTHON, ['server.py'], {cwd: REPO, env: {...where.env, MESH_FRONT: '1', MESH_FRONT_OWNS_STATE: frontOwnsState ? '1' : undefined}, stdio: ['ignore', 'pipe', 'pipe']});
