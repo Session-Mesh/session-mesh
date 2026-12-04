@@ -178,7 +178,7 @@ function cases(): Case[] {
   out.push({name: 'executable: relative PATH entry', op: 'codex_exec', env: env([['PATH', 'bin-ok']])});
   out.push({name: 'executable: empty PATH entry is the working directory', op: 'codex_exec', env: env([['PATH', ':']])});
   out.push({name: 'executable: empty PATH', op: 'codex_exec', env: env([['PATH', '']])});
-  out.push({name: 'executable: no PATH (os.defpath)', op: 'codex_exec', env: env()});
+  // No case for an absent PATH (os.defpath, /bin:/usr/bin): its answer is that of a codex installed on the host.
 
   // _prepare_codex_hook_trust
   const trust = (name: string, command: string, dir = 'bin-ok') =>

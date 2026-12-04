@@ -70,9 +70,6 @@
    "ok": null
   },
   {
-   "ok": "/bin/codex"
-  },
-  {
    "ok": "codex resume abc",
    "ran": 0
   },
