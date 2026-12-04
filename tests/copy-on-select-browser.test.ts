@@ -17,7 +17,7 @@ declare global {
   // eslint-disable-next-line no-var
   var __seenAtRelease: string[] | null;
   // eslint-disable-next-line no-var
-  var __legacy: string[];
+  var __asyncWrites: number;
 }
 declare const $: (selector: string) => HTMLElement;
 declare let copyNoticeAt: number | null;
@@ -26,12 +26,19 @@ declare const active: PaneView & {
 };
 declare const store: {set(key: string, value: unknown): void};
 
+/** The clipboard is a list of what was written, by the synchronous copy (first) or the asynchronous API. */
 function recordClipboard(): void {
   window.__clipboard = [];
+  window.__asyncWrites = 0;
   Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
-    writeText: async (text: string) => { window.__clipboard.push(text); },
+    writeText: async (text: string) => { window.__asyncWrites += 1; window.__clipboard.push(text); },
     readText: async () => '',
   }});
+  document.execCommand = (command: string) => {
+    if (command !== 'copy') return false;
+    window.__clipboard.push((document.activeElement as HTMLTextAreaElement).value);
+    return true;
+  };
 }
 
 type Box = {x: number; y: number; cellWidth: number};
@@ -156,36 +163,34 @@ describe('copy on select', {skip}, () => {
     assert.deepEqual(await page.evaluate(() => window.__seenAtRelease), ['alpha']);
   });
 
-  test('a refused asynchronous write falls back to a synchronous copy, then gives the keyboard back', async () => {
-    const {page, box} = await open('fallback');
-    await page.evaluate(() => {
-      window.__legacy = [];
-      Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
-        writeText: async () => { throw new DOMException('Clipboard write is not allowed.', 'NotAllowedError'); },
-        readText: async () => '',
-      }});
-      document.execCommand = (command: string) => {
-        const box = document.activeElement as HTMLTextAreaElement;
-        window.__legacy.push(`${command}:${box.value}`);
-        return true;
-      };
-    });
+  test('the synchronous copy comes first inside the release, and the asynchronous API is not used when it works', async () => {
+    const {page, box} = await open('legacy-first');
     await drag(page, box);
-    await page.waitForFunction(() => window.__legacy.length > 0);
-    assert.deepEqual(await page.evaluate(() => window.__legacy), ['copy:alpha']);
+    assert.deepEqual(await written(page), ['alpha']);
+    assert.equal(await page.evaluate(() => window.__asyncWrites), 0);
     assert.equal(await page.evaluate(() => document.querySelectorAll('textarea[readonly]').length), 0, 'the helper is removed');
-    assert.equal(await page.evaluate(() => document.activeElement === active.term.textarea), true);
+    assert.equal(await page.evaluate(() => document.activeElement === active.term.textarea), true, 'the keyboard is given back');
     assert.equal(await page.evaluate(() => $('#flash').hidden), true, 'no notice: the copy worked');
+  });
+
+  test('when the synchronous copy returns false the asynchronous API is called, without a notice if it works', async () => {
+    const {page, box} = await open('async-after');
+    await page.evaluate(() => { document.execCommand = () => false; });
+    await drag(page, box);
+    await page.waitForFunction(() => window.__asyncWrites > 0);
+    assert.deepEqual(await written(page), ['alpha']);
+    assert.equal(await page.evaluate(() => $('#flash').hidden), true);
   });
 
   test('when both ways fail the notice shows, and shows again on the next refusal after its interval', async () => {
     const {page, box} = await open('notice');
     await page.evaluate(() => {
       Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
-        writeText: async () => { throw new DOMException('Clipboard write is not allowed.', 'NotAllowedError'); },
+        // a real refusal arrives later, in another task
+        writeText: () => new Promise((_, reject) => setTimeout(() => reject(new DOMException('Clipboard write is not allowed.', 'NotAllowedError')), 0)),
         readText: async () => '',
       }});
-      document.execCommand = () => false;
+      document.execCommand = () => { throw new Error('refused'); };
     });
     const shown = () => page.evaluate(() => !$('#flash').hidden && $('#flash').textContent);
     await drag(page, box);

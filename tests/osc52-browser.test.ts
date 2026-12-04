@@ -12,7 +12,9 @@ import type {Page} from 'playwright-core';
 import {type PaneView, TerminalMesh, skip} from './terminal-browser-lib.ts';
 
 declare const active: PaneView & {
-  term: {write(data: string, done: () => void): void; reset(): void; textarea: HTMLTextAreaElement; focus(): void; blur(): void};
+  conn: {replaying?: boolean; draining?: boolean} | null;
+  osc52NoticeAt?: number | null;
+  term: {write(data: string, done: () => void): void; onData(listener: (data: string) => void): void; reset(): void; textarea: HTMLTextAreaElement; focus(): void; blur(): void};
 };
 declare const store: {set(key: string, value: unknown): void};
 declare const $: (selector: string) => HTMLElement;
@@ -21,6 +23,18 @@ declare global {
   var __written: string[];
   // eslint-disable-next-line no-var
   var __reads: number;
+  // eslint-disable-next-line no-var
+  var __frames: string[];
+}
+
+/** Everything the page's sockets send, text or binary, as text, in window.__frames. */
+function recordFrames(): void {
+  window.__frames = [];
+  const send = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (data) {
+    window.__frames.push(typeof data === 'string' ? data : new TextDecoder().decode(data as ArrayBuffer));
+    return send.call(this, data);
+  };
 }
 
 const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
@@ -33,9 +47,9 @@ describe('OSC 52 clipboard writes', {skip}, () => {
   after(() => mesh.stop());
   afterEach(async () => { for (const page of pages.splice(0)) await page.context().close(); });
 
-  async function open(name: string): Promise<Page> {
+  async function open(name: string, init?: () => void): Promise<Page> {
     await mesh.newShell(name);
-    const page = await mesh.openPage(name, {width: 1280, height: 800}, undefined, undefined, {permissions: PERMISSIONS});
+    const page = await mesh.openPage(name, {width: 1280, height: 800}, init, undefined, {permissions: PERMISSIONS});
     pages.push(page);
     return page;
   }
@@ -86,17 +100,63 @@ describe('OSC 52 clipboard writes', {skip}, () => {
     assert.doesNotMatch(rows, /52;|YQ|\?/);
   });
 
-  test('a query is ignored: nothing is read and nothing is answered to the program', async () => {
-    const page = await open('query');
+  test('a query is ignored: nothing is read and no byte is sent back to the program', async () => {
+    const page = await open('query', recordFrames);
     await record(page);
     await focusPane(page);
-    await page.evaluate(() => { window.__sent = []; });
+    // what the terminal itself emits towards the program, besides the page's own socket frames
+    await page.evaluate(() => { window.__frames.length = 0; active.term.onData(data => window.__frames.push(data)); });
+    // a positive control: a terminal query that xterm does answer (device status report) is sent back,
+    // so a missing reply to the OSC 52 query means something
     await emit(page, '\x1b]52;c;?\x07\x1b]52;;?\x07');
+    await emit(page, '\x1b[5n');
+    await page.waitForFunction(() => window.__frames.some(frame => frame.includes('\x1b[0n')));
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => window.__reads), 0);
     assert.deepEqual(await written(page), []);
-    const answered = await page.evaluate(() => (window.__sent ?? []).filter(m => /52/.test(JSON.stringify(m))).length);
-    assert.equal(answered, 0);
+    const frames = await page.evaluate(() => window.__frames.slice());
+    assert.deepEqual(frames.filter(frame => !frame.includes('\x1b[0n')).filter(frame => /52|\x1b\]/.test(frame)), []);
+    const replies = frames.join('');
+    assert.equal(replies.indexOf('\x1b]'), -1, 'no OSC reply');
+  });
+
+  test('a write that arrives while the connection replays or drains writes nothing', async () => {
+    const page = await open('replay');
+    await record(page);
+    await focusPane(page);
+    for (const flag of ['replaying', 'draining'] as const) {
+      await page.evaluate((name) => { active.conn![name] = true; }, flag);
+      await emit(page, `\x1b]52;c;${b64('stale ' + flag)}\x07`);
+      await page.evaluate((name) => { active.conn![name] = false; }, flag);
+    }
+    await page.waitForTimeout(300);
+    assert.deepEqual(await written(page), [], 'replayed output never sets the clipboard');
+    await emit(page, `\x1b]52;c;${b64('live')}\x07`);
+    await page.waitForFunction(() => window.__written.length > 0);
+    assert.deepEqual(await written(page), ['live'], 'the same sequence live is honoured');
+  });
+
+  test('an honoured write shows a notice with its length; a second one within a second is dropped', async () => {
+    const page = await open('notice');
+    await record(page);
+    await focusPane(page);
+    await emit(page, `\x1b]52;c;${b64('héllo 🙂')}\x07`);
+    await page.waitForFunction(() => !$('#flash').hidden);
+    assert.equal(await page.evaluate(() => $('#flash').textContent), 'Clipboard set by the program (7 characters)');
+    await emit(page, `\x1b]52;c;${b64('second')}\x07`);
+    await page.waitForTimeout(200);
+    assert.deepEqual(await written(page), ['héllo 🙂'], 'dropped: less than a second after the first');
+    await page.waitForTimeout(1000);
+    await page.evaluate(() => { $('#flash').hidden = true; });
+    await emit(page, `\x1b]52;c;${b64('third')}\x07`);
+    await page.waitForFunction(() => window.__written.length > 1);
+    assert.deepEqual(await written(page), ['héllo 🙂', 'third']);
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => $('#flash').hidden), true, 'the notice is rate limited too');
+    await page.evaluate(() => { active.osc52NoticeAt = 0; });
+    await page.waitForTimeout(1100);
+    await emit(page, `\x1b]52;c;${b64('fourth')}\x07`);
+    await page.waitForFunction(() => !$('#flash').hidden);
   });
 
   test('wrong targets, invalid data and an oversize payload write nothing', async () => {
