@@ -146,7 +146,7 @@ describe('install.sh --upgrade', () => {
     const fx = installedV1();
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
-    const result = run(fx, installed(fx), ['--upgrade']);
+    const result = run(fx, installed(fx), ['--upgrade', '--pair', 'disable']);
     assert.equal(result.status, 0, result.output);
     assert.ok(result.calls.includes(`curl -fsSL --proto =https --tlsv1.2 --connect-timeout 20 --max-time 60 -H Accept: application/vnd.github+json -- ${LATEST}`));
     assert.match(result.stdout, /install\.sh of v1\.1\.0: SHA-256 matches its SHA256SUMS/);
@@ -268,6 +268,9 @@ describe('install.sh --upgrade', () => {
     assert.equal(unit(fx, 'session-mesh.service'), before);
     assert.equal(systemctl(result.calls).filter((line) => line === WEB_RESTART).length, 2);
     assert.ok(!systemctl(result.calls).includes(PTY_RESTART));
+    // the upgrade tried the pair first (a standalone install moves to it), then left no unit of it
+    assert.ok(systemctl(result.calls).includes('systemctl --user start session-mesh-web.service'));
+    assert.ok(!['session-mesh-web.service', 'session-mesh-backend.service'].some((name) => fs.existsSync(path.join(fx.units, name))));
   });
 });
 
@@ -276,7 +279,7 @@ describe('install.sh --rollback and the pruning', () => {
     const fx = installedV1();
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
-    assert.equal(run(fx, installed(fx), ['--upgrade']).status, 0);
+    assert.equal(run(fx, installed(fx), ['--upgrade', '--pair', 'disable']).status, 0);
     const result = run(fx, installed(fx), ['--rollback']);
     assert.equal(result.status, 0, result.output);
     assert.equal(current(fx), 'releases/v1.0.0');
@@ -290,7 +293,7 @@ describe('install.sh --rollback and the pruning', () => {
     const fx = installedV1();
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
-    assert.equal(run(fx, installed(fx), ['--upgrade']).status, 0);
+    assert.equal(run(fx, installed(fx), ['--upgrade', '--pair', 'disable']).status, 0);
     const result = run(fx, installed(fx), ['--rollback'], {FAKE_BAD_TAG: 'v1.0.0'});
     assert.equal(result.status, 1, result.output);
     assert.doesNotMatch(result.output, /unbound variable/);

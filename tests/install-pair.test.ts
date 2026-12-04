@@ -27,13 +27,29 @@ const directive = (text: string, key: string) => text.split('\n').filter((line) 
 
 // v1.0.0 installed from its downloaded install.sh in standalone mode (--pair disable), the PTY
 // host then running.
-function installedPair() {
+function installedPair(env: Record<string, string> = {}) {
   const fx = fixture({curl: FRONT_DOWN_CURL});
   publish(fx, 'v1.0.0');
-  const first = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']);
+  const first = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable'], env);
   assert.equal(first.status, 0, first.output);
   running(fx, PTY);
   return {fx, first};
+}
+
+// The token and cookie generation a standalone server.py left in the default configuration
+// directory (written here on the first call): their bytes and inode, to compare after a migration.
+function signedIn(fx: ReturnType<typeof fixture>, write = true) {
+  const conf = path.join(fx.home, '.config/session-mesh');
+  if (write) {
+    fs.mkdirSync(conf, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(conf, 'token'), 't'.repeat(32) + '\n', {mode: 0o600});
+    fs.writeFileSync(path.join(conf, 'cookie-generation'), '3\n', {mode: 0o600});
+  }
+  return ['token', 'cookie-generation'].map((name) => {
+    const file = path.join(conf, name);
+    const info = fs.statSync(file);
+    return {name, text: fs.readFileSync(file, 'utf8'), ino: info.ino, mode: info.mode & 0o777};
+  });
 }
 
 function enable(fx: ReturnType<typeof fixture>, env: Record<string, string> = {}) {
@@ -169,14 +185,84 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
       `systemctl --user stop ${BACKEND}`, `systemctl --user start ${BACKEND}`, `systemctl --user start ${FRONT}`]);
   });
 
-  test('an upgrade of a standalone install stays standalone', () => {
+  // A standalone install moves to the pair on its next run without --pair: the same port, the same
+  // configuration directory, and the token and cookie generation as they were (same file, same
+  // bytes), so browsers that are signed in stay signed in.
+  test('a rerun of a standalone install moves it to the pair, with its port, token and cookie generation', () => {
+    const {fx} = installedPair({MESH_PORT: '7711'});
+    const secrets = signedIn(fx);
+    const rerun = run(fx, installed(fx));
+    assert.equal(rerun.status, 0, rerun.output);
+    assert.match(rerun.stdout, /moved from standalone mode to pair mode/);
+    assert.ok(present(fx, FRONT) && present(fx, BACKEND) && present(fx, WEB));
+    assert.ok(isRunning(fx, FRONT) && isRunning(fx, BACKEND) && !isRunning(fx, WEB));
+    for (const name of [WEB, FRONT, BACKEND]) assert.deepEqual(directive(unit(fx, name), 'Environment').filter((e) => e.includes('MESH_PORT')), ['"MESH_PORT=7711"'], name);
+    assert.ok(systemctl(rerun.calls).includes(`systemctl --user disable ${WEB}`));
+    assert.deepEqual(changes(rerun.calls), [`systemctl --user stop ${WEB}`, `systemctl --user stop ${FRONT}`,
+      `systemctl --user stop ${BACKEND}`, `systemctl --user start ${BACKEND}`, `systemctl --user start ${FRONT}`]);
+    assert.deepEqual(signedIn(fx, false), secrets, 'the token and the cookie generation are untouched');
+    const again = run(fx, installed(fx));
+    assert.equal(again.status, 0, again.output);
+    assert.doesNotMatch(again.stdout, /moved from standalone mode/);
+  });
+
+  test('an upgrade of a standalone install moves it to the pair', () => {
     const {fx} = installedPair();
+    const secrets = signedIn(fx);
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
     const upgrade = run(fx, installed(fx), ['--upgrade']);
     assert.equal(upgrade.status, 0, upgrade.output);
+    assert.equal(current(fx), 'releases/v1.1.0');
+    assert.match(upgrade.stdout, /moved from standalone mode to pair mode/);
+    assert.ok(present(fx, FRONT) && present(fx, BACKEND) && isRunning(fx, FRONT) && isRunning(fx, BACKEND) && !isRunning(fx, WEB));
+    assert.deepEqual(signedIn(fx, false), secrets);
+  });
+
+  test('--upgrade --pair disable upgrades a standalone install and keeps it standalone', () => {
+    const {fx} = installedPair();
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    const upgrade = run(fx, installed(fx), ['--upgrade', '--pair', 'disable']);
+    assert.equal(upgrade.status, 0, upgrade.output);
+    assert.equal(current(fx), 'releases/v1.1.0');
     assert.ok(!present(fx, FRONT) && !present(fx, BACKEND) && isRunning(fx, WEB));
     assert.doesNotMatch(upgrade.calls, /session-mesh-(web|backend)\.service/);
+  });
+
+  test('a migration whose pair does not answer keeps standalone mode, with a warning, and succeeds', () => {
+    const {fx} = installedPair();
+    const secrets = signedIn(fx);
+    const rerun = run(fx, installed(fx), [], {FAKE_FRONT_DOWN: '1'});
+    assert.equal(rerun.status, 0, rerun.output);
+    assert.match(rerun.stdout, /this install keeps standalone mode \(server\.py alone\) instead of moving to pair mode; once that is fixed, switch with: .*--pair enable/);
+    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND) && isRunning(fx, WEB));
+    assert.deepEqual(signedIn(fx, false), secrets);
+  });
+
+  test('--upgrade --pair disable is refused in pair mode before anything is downloaded', () => {
+    const {fx} = installedPair();
+    enable(fx);
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    const refused = run(fx, installed(fx), ['--upgrade', '--pair', 'disable']);
+    assert.equal(refused.status, 1, refused.output);
+    assert.match(refused.stderr, /this account runs in pair mode: switch first \(.*--pair disable\), then upgrade; nothing was changed/);
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.deepEqual(changes(refused.calls), []);
+    assert.doesNotMatch(refused.calls, /curl .*https:/);
+  });
+
+  test('a --rollback of a standalone install stays standalone', () => {
+    const {fx} = installedPair();
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    assert.equal(run(fx, installed(fx), ['--upgrade', '--pair', 'disable']).status, 0);
+    const back = run(fx, installed(fx), ['--rollback']);
+    assert.equal(back.status, 0, back.output);
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND) && isRunning(fx, WEB));
+    assert.doesNotMatch(back.calls, /session-mesh-(web|backend)\.service/);
   });
 
   test('a pair that does not answer goes back to standalone server.py', () => {
@@ -294,7 +380,7 @@ time.sleep(2)`, lock], {stdio: ['ignore', 'pipe', 'inherit']});
 
   test('--pair is refused with other options', () => {
     const {fx} = installedPair();
-    for (const args of [['--pair'], ['--pair', 'on'], ['--pair', 'enable', '--upgrade'], ['--pair', 'enable', '--uninstall'],
+    for (const args of [['--pair'], ['--pair', 'on'], ['--pair', 'status', '--upgrade'], ['--pair', 'enable', '--upgrade'], ['--pair', 'enable', '--uninstall'],
       ['--pair', 'disable', '--rollback'], ['--pair', 'status', '--tailscale'], ['--pair', 'enable', '--restart-pty']]) {
       const done = run(fx, installed(fx), args);
       assert.equal(done.status, 2, `${args.join(' ')}: ${done.output}`);

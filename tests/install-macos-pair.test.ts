@@ -105,6 +105,44 @@ describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
     assert.match(status.stdout, new RegExp(`${WEB}: not installed`));
   });
 
+  // A standalone install moves to the pair on its next run without --pair, on the same port and
+  // configuration directory: the token and cookie generation stay the same file with the same bytes.
+  test('a rerun of a standalone install moves it to the pair, with its port, token and cookie generation', () => {
+    const fx = fixture({fakes: {...FAKES, curl: CURL}});
+    writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
+    assert.equal(install(fx, ['--pair', 'disable'], {MESH_PORT: '7712'}).status, 0);
+    const conf = path.join(fx.home, '.config/session-mesh');
+    fs.mkdirSync(conf, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(conf, 'token'), 't'.repeat(32) + '\n', {mode: 0o600});
+    fs.writeFileSync(path.join(conf, 'cookie-generation'), '2\n', {mode: 0o600});
+    const kept = () => ['token', 'cookie-generation'].map((name) => {
+      const file = path.join(conf, name);
+      return [fs.readFileSync(file, 'utf8'), fs.statSync(file).ino];
+    });
+    const before = kept();
+    const rerun = install(fx);
+    assert.equal(rerun.status, 0, rerun.output);
+    assert.match(rerun.stdout, /moved from standalone mode to pair mode/);
+    assert.ok(!present(fx, WEB) && present(fx, BACKEND) && present(fx, FRONT));
+    assert.ok(loaded(fx, GUI, BACKEND) && loaded(fx, GUI, FRONT) && !loaded(fx, GUI, WEB));
+    assert.deepEqual(jobs(rerun.calls), [`launchctl bootout ${GUI}/${WEB}`, `launchctl bootstrap ${GUI} ${BACKEND}`,
+      `launchctl bootstrap ${GUI} ${FRONT}`]);
+    for (const label of [BACKEND, FRONT]) {
+      assert.equal(plist(fx, label).EnvironmentVariables.MESH_PORT, '7712', label);
+      assert.equal(plist(fx, label).EnvironmentVariables.MESH_RUNTIME_DIR, defaultRuntime(fx), label);
+    }
+    assert.deepEqual(kept(), before);
+  });
+
+  test('a migration whose pair does not answer keeps the web job, with a warning, and succeeds', () => {
+    const fx = installed();
+    const rerun = install(fx, [], {FAKE_FRONT_DOWN: '1'});
+    assert.equal(rerun.status, 0, rerun.output);
+    assert.match(rerun.output, /did not answer.*this install keeps standalone mode/);
+    assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
+    assert.ok(loaded(fx, GUI, WEB) && !loaded(fx, GUI, FRONT));
+  });
+
   test('--pair enable is idempotent and a rerun keeps the pair', () => {
     const fx = installed();
     assert.equal(pair(fx, 'enable').status, 0);
@@ -183,6 +221,26 @@ describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
     assert.equal(done.status, 1, done.output);
     assert.match(done.stderr, /pair mode is available for launchd agents only/);
     assert.deepEqual(jobs(done.calls), []);
+  });
+
+  test('a release install in standalone mode moves to the pair on --upgrade, and stays standalone with --pair disable', () => {
+    for (const disable of [false, true]) {
+      const fx = releaseFixture({...FAKES, curl: RELEASE_CURL});
+      writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
+      fs.mkdirSync(path.join(fx.home, 'Library/Application Support'), {recursive: true, mode: 0o700});
+      publish(fx, 'v1.0.0');
+      assert.equal(run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']).status, 0);
+      const agents = path.join(fx.home, 'Library/LaunchAgents');
+      assert.ok(fs.existsSync(path.join(agents, `${WEB}.plist`)));
+      publish(fx, 'v1.1.0');
+      setLatest(fx, 'v1.1.0');
+      const upgrade = run(fx, releaseInstaller(fx), disable ? ['--upgrade', '--pair', 'disable'] : ['--upgrade']);
+      assert.equal(upgrade.status, 0, upgrade.output);
+      assert.equal(current(fx), 'releases/v1.1.0');
+      assert.equal(fs.existsSync(path.join(agents, `${WEB}.plist`)), disable);
+      assert.equal(fs.existsSync(path.join(agents, `${FRONT}.plist`)), !disable);
+      if (!disable) assert.match(upgrade.stdout, /moved from standalone mode to pair mode/);
+    }
   });
 
   test('a release install in pair mode: --upgrade and --rollback reload the pair from current/', () => {

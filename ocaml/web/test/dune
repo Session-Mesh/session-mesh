@@ -230,3 +230,9 @@
   (:standard -open Mesh_server_auth))
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front mesh_front_state mesh_pty_client mesh_server_auth mesh_agent_mail alcotest eio_main yojson))
+
+(test
+ (name master_token_file_test)
+ (modules master_token_file_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_server_auth alcotest unix))
