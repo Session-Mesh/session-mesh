@@ -4,9 +4,9 @@
 // The agent hook model (docs/agent-hooks.md) as types over its one data file, agent-hooks.json: the
 // generic events, the normalised event, the reactions a consumer may have, the consumers Mesh runs and
 // the event sources (one per agent). Pure: reading the file is the caller's business (loadModel takes
-// its text). The Python generators read the same file (agentmcp.hook_events); this module is what a
-// TypeScript or future protocol source (an ACP client) would build on. Today only the tests import it:
-// they check the generators against the table, and bin/mesh-event against the stateEnvelope oracle.
+// its text). The OCaml launch helpers read the same file; this module is what a TypeScript or future
+// protocol source (an ACP client) would build on. Today only the tests import it: they check the
+// native mesh-event (ocaml/bin) against the stateEnvelope oracle.
 
 export const EVENTS = ['session_start', 'prompt_submit', 'tool_before', 'tool_after', 'tool_failure',
   'permission_request', 'notification', 'turn_end', 'turn_end_failure', 'session_end'] as const;
@@ -116,7 +116,7 @@ export function installed(model: Model, agent: string, consumer: string): Source
 
 /** The session state each generic event, and each notice of a notification, gives. Part of the test
  *  oracle below, not of the table: in production, the per-agent decoding and this mapping live in
- *  bin/mesh-event. */
+ *  the native mesh-event (ocaml/session_cli). */
 const STATE_KINDS: Partial<Record<GenericEvent, StateKind>> = {
   session_start: 'done', prompt_submit: 'working', tool_before: 'working', tool_after: 'working',
   tool_failure: 'working', permission_request: 'waiting_permission', turn_end: 'done', turn_end_failure: 'error',
@@ -127,7 +127,7 @@ const NOTICE_STATE_KINDS: Record<Notice, StateKind> = {
 
 /** A test oracle, not a production path: the envelope POST /api/event would receive for one normalised
  *  event from a state consumer written against the model, or null when the event says nothing about the
- *  state. tests/agent-hooks-model.test.ts checks that bin/mesh-event, which does its own per-agent
+ *  state. tests/agent-hooks-model.test.ts checks that the native mesh-event, which does its own per-agent
  *  decoding, sends exactly this (without its size trimming) for each agent's native hooks. */
 export function stateEnvelope(event: NormalisedEvent): Record<string, unknown> | null {
   const kind = event.notice ? NOTICE_STATE_KINDS[event.notice] : STATE_KINDS[event.event];

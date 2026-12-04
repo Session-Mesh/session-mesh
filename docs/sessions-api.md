@@ -112,7 +112,7 @@ read. The count can therefore go back for one round (1, 0, 1 across three genera
 |---|---|---|
 | `MESH_SESSIONS_WAIT` | `2` | The most seconds a request without `since` waits (above). `0`: every request answers from the list as it is. A value that is not a decimal number of seconds (digits, an optional point and decimals: `1e1`, `inf` or ` 1.5 ` are not) is replaced by 2, with one line in the log. The wait is checked every 50 ms, so a value under 0.05 can wait up to 50 ms. |
 
-The test harnesses (`tests/conftest.py`, `tests/mesh-server-lib.ts`) also set
+The test harness (`tests/mesh-server-lib.ts`) also sets
 `MESH_TEST_SESSIONS_COMPLETE=1`, never set in production: a request without `since` then waits for the
 whole round it asked for (at most `MESH_SESSIONS_WAIT`), also before the first listing and while the host
 is silent, for tests that read a complete description right after a change.

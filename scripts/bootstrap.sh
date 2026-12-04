@@ -11,12 +11,6 @@
 # Both install the same dependencies, test dependencies included: opam 2.1
 # does not add the test dependencies of a package that is already installed,
 # so a switch prepared without them could not run the tests afterwards.
-# Some OCaml tests drive the native PTY host through the Python test harness
-# tests/ptyhost_proc.py, so the default mode needs a Python with pytest (the
-# interpreter named by PYTHON, otherwise python3) and stops before installing
-# anything when it has none. scripts/test-local.sh provides one; with
-# --install-only no Python is involved.
-#
 # The switch is MESH_OPAM_SWITCH (a name or the absolute directory of a local
 # switch) when set, otherwise the current opam switch. A missing switch is
 # created with OCaml 5.3 (OCAML_COMPILER, default ocaml-base-compiler.5.3.0)
@@ -112,14 +106,6 @@ if [ "$mode" = --print-bin ]; then
   fi
   opam var --switch="$switch" bin
   exit 0
-fi
-
-test_python="${PYTHON:-python3}"
-if [ -z "$mode" ] && ! "$test_python" -c 'import pytest' >/dev/null 2>&1; then
-  echo "bootstrap: the OCaml tests need pytest, which '$test_python' does not provide." >&2
-  echo "bootstrap: to build and install without running them: bash scripts/bootstrap.sh --install-only" >&2
-  echo "bootstrap: to run them: scripts/test-local.sh, which prepares a Python environment." >&2
-  exit 1
 fi
 
 # Packages are read from the opam repository at the fixed commit of scripts/release-pins.sh
@@ -327,7 +313,7 @@ fi
 (cd "$worktree/ocaml" && opam exec --switch="$switch" -- dune build -p session_mesh @install)
 if [ -z "$mode" ]; then
   # The native project tests run the real catalog validator, which lives outside the dune root.
-  PYTHON="$test_python" MESH_PROJECT_VALIDATOR_ENTRY="$worktree/tools/project-observation.mjs" \
+  MESH_PROJECT_VALIDATOR_ENTRY="$worktree/tools/project-observation.mjs" \
     MESH_PTYHOST_CMD="$worktree/ocaml/_build/default/bin/mesh_ptyhost_main.exe" \
     opam exec --switch="$switch" -- dune runtest --root "$worktree/ocaml"
 fi

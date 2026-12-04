@@ -28,6 +28,13 @@ describe('vendored file checksums', () => {
     }
   });
 
+  // DOMPurify sanitises the viewer's Markdown; its hash is stated in its section's text.
+  test('purify.min.js has the SHA-256 its section states', () => {
+    const stated = /File sha256 `([0-9a-f]{64})`\n\(checked by `tests\/vendor-checksums\.test\.ts`\)/.exec(manifest)?.[1];
+    assert.ok(stated, 'THIRD_PARTY.md states the SHA-256 of purify.min.js');
+    assert.equal(sha256('purify.min.js'), stated);
+  });
+
   test('every recorded SHA-256 matches its file', () => {
     for (const [file, digest] of recorded) {
       assert.ok(fs.existsSync(path.join(VENDOR, file)), `${file} is recorded but absent`);
