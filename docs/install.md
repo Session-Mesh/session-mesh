@@ -104,7 +104,8 @@ installer installs those instead and runs the web server with your Python
 ([Installing a release](operations.md#installing-a-release)).
 
 It writes systemd user units in `~/.config/systemd/user/`: `session-mesh-pty.service` (the PTY host
-that owns the sessions), and the web server, which a first install runs in pair mode:
+that owns the sessions), and the web server, which the installer runs in pair mode (a standalone
+install is moved to it on its next rerun or upgrade):
 `session-mesh-web.service` (`mesh-web` on the port) with `session-mesh-backend.service` (`server.py`
 behind it), `session-mesh.service` (`server.py` alone) staying installed but disabled
 ([pair mode](operations.md#pair-mode-mesh-web-in-front-of-serverpy)). All run from `current/`.
