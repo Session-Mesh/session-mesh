@@ -113,6 +113,7 @@ let readiness_reasons =
     "stale_incarnation";
     "not_confirmed";
     "not_idle";
+    "throttled";
   ]
 
 module Dispatcher = struct
@@ -227,6 +228,7 @@ module Codex_queue = struct
      Please check mail.inbox and read authorized entries without asking again."
 
   let max_tracked = 1024
+  let min_interval_seconds = 5.0
   let output_max = 64 * 1024
 
   let env_keys =
@@ -290,6 +292,7 @@ module Codex_queue = struct
       bool;
     which_codex : path:string -> string option;
     clock : unit -> float;
+    monotonic : unit -> float;
     log : string -> unit;
   }
 
@@ -311,6 +314,8 @@ module Codex_queue = struct
     mutable damaged : bool;
     mutable doubt_pending : bool;
     mutable withheld : (string * float) list;
+    mutable last_wake : (string * float) list;
+        (* conversation id -> monotonic time its last wake started; memory only *)
   }
 
   let num = function
@@ -536,6 +541,7 @@ module Codex_queue = struct
         damaged;
         doubt_pending;
         withheld = [];
+        last_wake = [];
       }
     in
     if t.damaged then repair t;
@@ -642,7 +648,13 @@ module Codex_queue = struct
                 match t.deps.which_codex ~path with
                 | None -> refused "codex_unavailable"
                 | Some binary ->
-                    if not (make_room t) then (
+                    let now = t.deps.monotonic () in
+                    t.last_wake <-
+                      List.filter
+                        (fun (_, at) -> now -. at < min_interval_seconds)
+                        t.last_wake;
+                    if List.mem_assoc th t.last_wake then refused "throttled"
+                    else if not (make_room t) then (
                       t.deps.log
                         (Printf.sprintf
                            "codex queue wake: %d attempts in doubt, wake of %s \
@@ -668,6 +680,7 @@ module Codex_queue = struct
                           t.entries <- List.remove_assoc notification t.entries;
                           refused "state_unwritable"
                       | () ->
+                          t.last_wake <- (th, now) :: t.last_wake;
                           let outcome =
                             t.deps.run ~binary ~thread:th
                               ~environment:

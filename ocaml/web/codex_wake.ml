@@ -340,6 +340,9 @@ let create deps =
                   deps.blocking (fun () -> run_queue ~timeout ~binary ~thread ~environment));
               which_codex = (fun ~path -> which ~path "codex");
               clock = Unix.gettimeofday;
+              monotonic =
+                (fun () ->
+                  Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) /. 1e9);
               log = deps.log;
             };
   }

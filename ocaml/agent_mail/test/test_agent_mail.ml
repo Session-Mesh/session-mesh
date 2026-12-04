@@ -361,6 +361,7 @@ let run_codex ops =
   let root = tmpdir () in
   let state_path = Filename.concat root "codex-queue.json" in
   let clock = ref 99.0 in
+  let mono_auto = ref 0.0 and mono_fixed = ref None in
   let verify_map = ref []
   and run_queue = ref []
   and exe = ref (Some "/usr/bin/codex") in
@@ -395,6 +396,14 @@ let run_codex ops =
           (fun () ->
             clock := !clock +. 1.0;
             !clock);
+        (* automatic: 10 s further at every read, so only a fixed time can throttle *)
+        monotonic =
+          (fun () ->
+            match !mono_fixed with
+            | Some v -> v
+            | None ->
+                mono_auto := !mono_auto +. 10.0;
+                !mono_auto);
         log = (fun _ -> incr logs);
       }
     in
@@ -424,6 +433,12 @@ let run_codex ops =
           | _ -> ());
           (if mem "exe" op then
              exe := match member "exe" op with `String s -> Some s | _ -> None);
+          ok `Null
+      | "mono" ->
+          (mono_fixed :=
+             match member "now" op with
+             | `Null -> None
+             | v -> Some (to_float v));
           ok `Null
       | "retain" ->
           Wake.Codex_queue.retain (get ())

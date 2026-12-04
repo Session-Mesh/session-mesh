@@ -113,6 +113,11 @@ end
 module Codex_queue : sig
   val queue_text : string
   val max_tracked : int
+
+  val min_interval_seconds : float
+  (** 5.0: a wake for a conversation is refused with [throttled] when the
+      previous one for the same conversation started less than this ago. *)
+
   val output_max : int
 
   val timeout_seconds : (string -> string option) -> float
@@ -144,6 +149,8 @@ module Codex_queue : sig
         (** True only for exit 0 within the time and output limits. *)
     which_codex : path:string -> string option;
     clock : unit -> float;
+    monotonic : unit -> float;
+        (** Monotonic seconds, for the per-conversation interval only. *)
     log : string -> unit;
   }
 

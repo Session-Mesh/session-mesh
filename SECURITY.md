@@ -298,7 +298,7 @@ install.
   conversation the mesh knows exactly (the rollout file the process holds open, never a name), the
   server then runs `codex queue --thread <conversation id> --message <fixed line>` once per
   notification, with a short allow-list of environment variables and never a `MESH_*` name or a
-  secret. The line holds no message text. The trust this default extends: the server runs the first
+  secret, and at most once every 5 seconds for the same conversation. The line holds no message text. The trust this default extends: the server runs the first
   `codex` found on the `PATH` that sessions get, so it trusts every directory of that `PATH`. A
   program that can write an executable named `codex` into one of them gets it run by the server,
   as your user, whenever a Codex session is woken. That is no new right for a program that already

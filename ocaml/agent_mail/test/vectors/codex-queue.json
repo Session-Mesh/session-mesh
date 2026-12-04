@@ -1226,6 +1226,205 @@
      }
     }
    ]
+  },
+  {
+   "name": "wake-throttled-per-conversation-for-five-seconds",
+   "ops": [
+    {
+     "call": "create"
+    },
+    {
+     "call": "set",
+     "verify": {
+      "beta": "0e6c0000-1111-4222-8333-444444444444",
+      "gamma": "0e6c0000-1111-4222-8333-555555555555"
+     }
+    },
+    {
+     "call": "mono",
+     "now": 1000
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "mono",
+     "now": 1004.5
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#2",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "post",
+     "name": "gamma",
+     "created": 2,
+     "notification_id": "#3",
+     "thread": "0e6c0000-1111-4222-8333-555555555555"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "mono",
+     "now": 1005
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#2",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "mono",
+     "now": 1006
+    },
+    {
+     "call": "post",
+     "name": "beta",
+     "created": 2,
+     "notification_id": "#4",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "unconfirmed"
+    },
+    {
+     "call": "state"
+    }
+   ],
+   "expect": [
+    {
+     "ok": {
+      "damaged": false,
+      "pending": false
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "throttled"
+     }
+    },
+    {
+     "ok": [
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ]
+     ]
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": [
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ],
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-555555555555"
+      ]
+     ]
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": [
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ],
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-555555555555"
+      ],
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ]
+     ]
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "throttled"
+     }
+    },
+    {
+     "ok": []
+    },
+    {
+     "ok": {
+      "version": 1,
+      "entries": {
+       "00000000000000000000000000000001": {
+        "name": "beta",
+        "created": 2,
+        "at": 100,
+        "state": "queued"
+       },
+       "00000000000000000000000000000003": {
+        "name": "gamma",
+        "created": 2,
+        "at": 101,
+        "state": "queued"
+       },
+       "00000000000000000000000000000002": {
+        "name": "beta",
+        "created": 2,
+        "at": 102,
+        "state": "queued"
+       }
+      },
+      "doubt": []
+     }
+    }
+   ]
   }
  ]
 }

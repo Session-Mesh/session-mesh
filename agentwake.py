@@ -24,7 +24,7 @@ _TRANSPORT_DEFERRED = "transport-deferred"
 _UNCONFIRMED = "unconfirmed"
 _READINESS_REASONS = frozenset((
     "human_dirty", "unsupported_foreground", "input_refused", "stale_incarnation", "not_confirmed",
-    "not_idle"))
+    "not_idle", "throttled"))
 
 
 class Dispatcher:
@@ -214,6 +214,11 @@ def _queue_seconds():
     return value if 1.0 <= value <= 60.0 else 15.0
 
 
+# A wake for one conversation is refused (`throttled`, a readiness reason: retried soon, never an error)
+# when the previous one for the same conversation started less than this many seconds ago.
+QUEUE_MIN_INTERVAL_SECONDS = 5.0
+
+
 def _queue_limit():
     """MESH_CODEX_QUEUE_MAX_TRACKED (1 to 1024, default 1024): the attempts kept; a reduced value is for tests."""
     try:
@@ -262,13 +267,16 @@ class CodexQueue:
     risking a second message.  Only exit 0 is accepted.  The thread is an exact
     conversation UUID checked by ``verify`` just before the start; a name is never used."""
 
-    def __init__(self, path, environment, verify, timeout=None, clock=time.time, enabled=False):
+    def __init__(self, path, environment, verify, timeout=None, clock=time.time, enabled=False,
+                 monotonic=time.monotonic):
         self.enabled = enabled
         self._path = Path(path)
         self._environment = environment
         self._verify = verify
         self._timeout = _queue_seconds() if timeout is None else timeout
         self._clock = clock
+        self._monotonic = monotonic     # for the per-conversation interval only (never written to disk)
+        self._last_wake = {}            # conversation id -> monotonic time its last wake started (memory only)
         self._limit = _queue_limit()
         self._withheld = set()      # incarnations whose wake was refused, shown as unconfirmed
         # Disabled: the file is neither read nor written, whatever an earlier trial left in it.
@@ -427,6 +435,10 @@ class CodexQueue:
         binary = self.executable()
         if binary is None:
             return {"ok": False, "reason": "codex_unavailable"}
+        now = self._monotonic()
+        self._last_wake = {key: at for key, at in self._last_wake.items() if now - at < QUEUE_MIN_INTERVAL_SECONDS}
+        if thread in self._last_wake:
+            return {"ok": False, "reason": "throttled"}   # nothing recorded or run: the dispatcher asks again soon
         if not self._make_room():
             # Every kept attempt is still in doubt: nothing is run (no record could be made), the wake
             # stays claimed and the owner sees it; a look at an inbox makes room.
@@ -441,6 +453,7 @@ class CodexQueue:
         except OSError:
             del self._entries[notification]
             return {"ok": False, "reason": "state_unwritable"}  # nothing run: a record that cannot be made durable sends nothing
+        self._last_wake[thread] = now
         outcome = await self._run(binary, thread)
         self._entries[notification]["state"] = "queued" if outcome else "unconfirmed"
         self._save_quietly()     # not written: "started" stays on disk, read as unconfirmed, never replayed
