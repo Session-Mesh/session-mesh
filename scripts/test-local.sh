@@ -182,7 +182,6 @@ if [ "$preflight_only" -eq 1 ]; then
   echo 'test-local: preflight OK'
   exit 0
 fi
-"$PY" scripts/check-test-environment.py requirements-dev.txt requirements-browser.txt
 prepare_scratch
 if [ "$target" != all ]; then
   if [ "$target" = test-node ] && [ "$#" -gt 0 ]; then
