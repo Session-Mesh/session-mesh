@@ -126,7 +126,8 @@ def test_claude_runs_fullscreen_unless_the_deployment_or_the_user_says_otherwise
         assert settings_of(resume_argv("claude", ["claude", "--settings", supplied], SID))["tui"] == own
 
 
-def test_a_mesh_built_claude_command_has_absolute_per_invocation_hooks():
+def test_a_mesh_built_claude_command_has_absolute_per_invocation_hooks(monkeypatch):
+    monkeypatch.delenv("MESH_CLAUDE_TUI", raising=False)
     argv = ["claude", *claude_args()]
     settings = settings_of(argv)
     assert_mesh_hooks(settings)
@@ -134,13 +135,15 @@ def test_a_mesh_built_claude_command_has_absolute_per_invocation_hooks():
     assert settings["hooks"]["Stop"][0]["hooks"][0]["command"].startswith("/")
 
 
-def test_a_resume_has_the_same_mesh_hooks():
+def test_a_resume_has_the_same_mesh_hooks(monkeypatch):
+    monkeypatch.delenv("MESH_CLAUDE_TUI", raising=False)
     argv = resume_argv("claude", ["claude", "--model", "opus"], SID)
     assert argv[:4] == ["claude", "--resume", SID, "--model"]
     assert_mesh_hooks(settings_of(argv))
 
 
-def test_inline_user_settings_are_preserved_and_their_hooks_precede_meshes():
+def test_inline_user_settings_are_preserved_and_their_hooks_precede_meshes(monkeypatch):
+    monkeypatch.delenv("MESH_CLAUDE_TUI", raising=False)
     user_hook = {"hooks": [{"type": "command", "command": "/usr/local/bin/user-hook"}]}
     supplied = json.dumps({"tui": "fullscreen", "model": "kept", "hooks": {"Stop": [user_hook]}})
     settings = settings_of(resume_argv("claude", ["claude", "--settings", supplied], SID))
@@ -152,7 +155,8 @@ def test_inline_user_settings_are_preserved_and_their_hooks_precede_meshes():
                                        "PostToolUse", "Stop", "StopFailure"}
 
 
-def test_a_user_settings_file_is_merged_inline(tmp_path):
+def test_a_user_settings_file_is_merged_inline(tmp_path, monkeypatch):
+    monkeypatch.delenv("MESH_CLAUDE_TUI", raising=False)
     path = tmp_path / "settings.json"
     path.write_text('{"answer":"kept","hooks":{"PreToolUse":[]}}')
     argv = resume_argv("claude", ["claude", "--settings", str(path)], SID)
@@ -189,7 +193,8 @@ def test_unmergeable_user_settings_are_not_changed_or_supplemented(options):
     assert argv == ["claude", "--resume", SID, *options]
 
 
-def test_equals_settings_form_is_merged_and_normalised_once():
+def test_equals_settings_form_is_merged_and_normalised_once(monkeypatch):
+    monkeypatch.delenv("MESH_CLAUDE_TUI", raising=False)
     argv = resume_argv("claude", ["claude", '--settings={"tui":"fullscreen"}'], SID)
     assert argv.count("--settings") == 1
     assert not any(item.startswith("--settings=") for item in argv)

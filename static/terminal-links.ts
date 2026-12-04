@@ -381,7 +381,7 @@ export function copyNoticeDue(lastShownAt: number | null, now: number): boolean 
 // Browser globals this project's tsconfig (lib ES2022, no DOM) does not declare.
 declare function atob(data: string): string;
 declare class TextDecoder {
-  constructor(label: string, options: {fatal: boolean});
+  constructor(label: string, options: {fatal: boolean; ignoreBOM: boolean});
   decode(input: Uint8Array): string;
 }
 
@@ -421,7 +421,7 @@ export function decodeOsc52(data: string): Osc52 {
     return {kind: "ignore", reason: "invalid-base64"};
   }
   try {
-    return {kind: "write", text: new TextDecoder("utf-8", {fatal: true}).decode(bytes)};
+    return {kind: "write", text: new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(bytes)};
   } catch {
     return {kind: "ignore", reason: "invalid-utf8"};
   }
