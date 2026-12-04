@@ -28,12 +28,14 @@ LOG = ROOT / "runs.log"
 (BIN / "codex").write_text("#!/bin/sh\\necho run >> " + str(LOG) + "\\nexit 0\\n"); (BIN / "codex").chmod(0o755)
 STATE = ROOT / "state.json"
 THREAD = "0cb916db-26aa-40f2-86b5-1ba81b225fd2"
-def queue(enabled=True, clock=None):
-    async def verify(name, created): return THREAD
+OTHER = "1d2e3f40-26aa-40f2-86b5-1ba81b225fd3"
+def queue(enabled=True, clock=None, monotonic=None):
+    async def verify(name, created): return OTHER if name == "other" else THREAD
     return agentwake.CodexQueue(STATE, lambda: {"PATH": str(BIN)}, verify, timeout=5, enabled=enabled,
-                                **({"clock": clock} if clock else {}))
+                                **({"clock": clock} if clock else {}), **({"monotonic": monotonic} if monotonic else {}))
 def post(q, name, created, n):
-    return asyncio.run(q.post({"name": name, "created": created, "notification_id": "%032x" % n}, {"thread": THREAD}))
+    thread = OTHER if name == "other" else THREAD
+    return asyncio.run(q.post({"name": name, "created": created, "notification_id": "%032x" % n}, {"thread": thread}))
 def runs(): return LOG.read_text().count("run") if LOG.exists() else 0
 def aside(): return sorted(p for p in ROOT.iterdir() if p.name.startswith("state.json.damaged-"))
 ${code}`], {encoding: 'utf8', env: {PATH: process.env.PATH, HOME: dir, TMPDIR: dir}});
@@ -226,4 +228,34 @@ print(json.dumps({"kept": sorted(p.read_text() for p in aside()), "names": [p.na
   assert.equal(new Set(result.names).size, 2);
   assert.equal(result.healthy, true);
   assert.equal(result.marker, true);
+});
+
+test('a second wake for the same conversation within 5 s is throttled, another conversation and a wake after 5 s are not', () => {
+  const result = scenario(`
+now = [1000.0]
+q = queue(monotonic=lambda: now[0])           # a stubbed monotonic clock: nothing sleeps
+first = post(q, "x", 1.0, 1)
+now[0] = 1004.9
+within = post(q, "x", 1.0, 2)                 # same conversation, 4.9 s later
+runs_within = runs()
+different = post(q, "other", 2.0, 3)          # another conversation is not throttled
+runs_different = runs()
+now[0] = 1005.0
+after = post(q, "x", 1.0, 2)                  # the refused notification is retried once 5 s have passed
+state = json.loads(STATE.read_text())["entries"]
+print(json.dumps({"first": first, "within": within, "runs_within": runs_within, "different": different,
+                  "runs_different": runs_different, "after": after, "final_runs": runs(),
+                  "recorded": sorted(state), "constant": agentwake.QUEUE_MIN_INTERVAL_SECONDS,
+                  "readiness": "throttled" in agentwake._READINESS_REASONS}))
+`);
+  assert.deepEqual(result.first, ACCEPTED);
+  assert.deepEqual(result.within, {ok: false, reason: 'throttled'});
+  assert.equal(result.runs_within, 1, 'a throttled wake runs nothing');
+  assert.deepEqual(result.different, ACCEPTED);
+  assert.equal(result.runs_different, 2);
+  assert.deepEqual(result.after, ACCEPTED);
+  assert.equal(result.final_runs, 3);
+  assert.equal(result.recorded.length, 3, 'only the wakes that ran were recorded; the throttled one left no entry');
+  assert.equal(result.constant, 5);
+  assert.equal(result.readiness, true, 'the dispatcher treats it as a readiness refusal: retried soon, no backoff, no error');
 });

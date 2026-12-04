@@ -2365,7 +2365,8 @@ neither read nor written.
 `MESH_CODEX_QUEUE_TIMEOUT_SECONDS` (1 to 60) shortens the limit for tests, and `MESH_CODEX_QUEUE_MAX_TRACKED` (1 to 1024) the number of attempts kept.
 
 Known limits of this wake: one `codex queue` is run per notification (the notifications of one Codex
-turn are not grouped); the conversation is checked again just before the attempt is recorded, not between
+turn are not grouped), and at most one per 5 seconds for the same conversation (a wake inside that window is
+refused as `throttled`, kept in memory only, and retried by the dispatcher a moment later); the conversation is checked again just before the attempt is recorded, not between
 that record and the exec; two servers sharing one configuration folder are not supported for this wake; and
 the `codex` found first on the PATH that sessions get is trusted, as is every directory of that PATH;
 and a wake withheld because every one of the 1024 kept attempts is in doubt is retried like a transport

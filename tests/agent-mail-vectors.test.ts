@@ -193,6 +193,13 @@ def codex_scenario(sc):
     state_path = root / "codex-queue.json"
     clock = itertools.count(100)
     ctl = {"verify": {}, "run": [], "exe": "/usr/bin/codex"}
+    # Monotonic time: 10 s further at every read unless a "mono" op fixes it, so only a fixed time can throttle.
+    mono = {"fixed": None, "auto": 0.0}
+    def monotonic():
+        if mono["fixed"] is not None:
+            return mono["fixed"]
+        mono["auto"] += 10.0
+        return mono["auto"]
     runs = []
     logs = []
     agentwake.print = lambda *a, **k: logs.append(" ".join(str(x) for x in a))
@@ -207,7 +214,8 @@ def codex_scenario(sc):
         async def verify(name, created):
             return ctl["verify"].get(name)
         queue = agentwake.CodexQueue(state_path, lambda: {"PATH": "/usr/bin", "HOME": "/h", "MESH_X": "no"}, verify,
-                                     clock=lambda: float(next(clock)), enabled=op.get("enabled", True))
+                                     clock=lambda: float(next(clock)), enabled=op.get("enabled", True),
+                                     monotonic=monotonic)
         queue.executable = lambda: ctl["exe"]
         async def run(binary, thread):
             runs.append([binary, thread])
@@ -222,6 +230,8 @@ def codex_scenario(sc):
             make(op); out = {"damaged": queue._damaged, "pending": queue._doubt_pending}
         elif call == "set":
             ctl.update({k: v for k, v in op.items() if k in ("verify", "run", "exe")}); out = None
+        elif call == "mono":
+            mono["fixed"] = op["now"]; out = None
         elif call == "retain":
             queue.retain([tuple(x) for x in op["live"]]); out = None
         elif call == "post":
