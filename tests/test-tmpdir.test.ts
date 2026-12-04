@@ -21,14 +21,20 @@ function invoke(value: string | null) {
     'scratch', path.join(ROOT, 'scripts/test-tmpdir.sh')], {env, encoding: 'utf8', timeout: 5000});
 }
 
-// Binds a real AF_UNIX socket at `target`; resolves with the bind error, if any.
-function bind(target: string): Promise<NodeJS.ErrnoException | null> {
+// Binds a real AF_UNIX socket at `target`; resolves with the bind error, if any, and whether a socket
+// file existed at exactly `target` while it was bound (a long path may be silently truncated by libuv
+// and bound somewhere else; closing the server removes whatever it created).
+function bindAt(target: string): Promise<{error: NodeJS.ErrnoException | null; atTarget: boolean}> {
   return new Promise(resolve => {
     const server = net.createServer();
-    server.once('error', error => resolve(error as NodeJS.ErrnoException));
-    server.listen(target, () => server.close(() => resolve(null)));
+    server.once('error', error => resolve({error: error as NodeJS.ErrnoException, atTarget: false}));
+    server.listen(target, () => {
+      const atTarget = fs.existsSync(target);
+      server.close(() => resolve({error: null, atTarget}));
+    });
   });
 }
+async function bind(target: string): Promise<NodeJS.ErrnoException | null> { return (await bindAt(target)).error; }
 
 let parent: string;
 beforeEach(() => { parent = fs.mkdtempSync(path.join('/tmp', 'dt-')); });
@@ -122,11 +128,14 @@ describe('pinned dune interop socket boundary', () => {
       const target = path.join(runtime, 'ptyhost.sock');
       assert.equal(Buffer.byteLength(target), parentBytes + 79);
       if (parentBytes === 28) assert.equal(await bind(target), null);
-      // Beyond 28 bytes the path exceeds the portable limit of 107 bytes (Linux's sun_path holds 108
-      // with its NUL; Python, OCaml and macOS refuse a path that fills it). Only the size is proven:
-      // newer libuv versions bind longer paths through a descriptor path, so a bind error is not a
-      // property of every Node this suite runs on.
-      else assert.ok(Buffer.byteLength(target) > 107, `${Buffer.byteLength(target)} bytes`);
+      // At exactly 108 bytes the path fills Linux's sun_path without its NUL: only the size is proven,
+      // because the platforms differ (Python, OCaml and macOS refuse it; macOS's sun_path holds 104 bytes,
+      // so its portable limit is lower still). Beyond 108 bytes libuv does not refuse: it truncates the path
+      // and binds at a different place, so the bind must either fail or not create the socket as named.
+      else if (Buffer.byteLength(target) > 108) {
+        const {error, atTarget} = await bindAt(target);
+        assert.ok(error !== null || !atTarget, `over-long AF_UNIX path bound as is (${Buffer.byteLength(target)} bytes)`);
+      }
     });
   }
 });

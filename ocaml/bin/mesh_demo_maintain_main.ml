@@ -5,14 +5,14 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(* mesh-demo-maintain: local operator maintenance of the stored demo archives.
+(* mesh_demo_maintain_main: local operator maintenance of the stored demo archives.
    See Demo_maintain. Built by dune and not installed: run it from the checkout
    with [dune exec ./bin/mesh_demo_maintain_main.exe -- list] in ocaml/. *)
 
 open Mesh_session_cli
 
 let die message =
-  prerr_endline ("mesh-demo-maintain: " ^ message);
+  prerr_endline ("mesh_demo_maintain_main: " ^ message);
   exit 1
 
 let sessions () =

@@ -9,9 +9,9 @@ open Board_ids
 module Store = Demo_store.Make (Demo_file_backend)
 
 let usage =
-  "usage: mesh-demo-maintain list\n\
-  \       mesh-demo-maintain delete --name NAME --created TIMESTAMP --expected-current VERSION\n\
-  \                         [--expected-catalog DIGEST] --confirm-delete"
+  "usage: mesh_demo_maintain_main list\n\
+  \       mesh_demo_maintain_main delete --name NAME --created TIMESTAMP --expected-current VERSION\n\
+  \                              [--expected-catalog DIGEST] --confirm-delete"
 
 type env = {
   conf_dir : string;
@@ -33,6 +33,15 @@ exception Usage of string
    [--expected-current] and [--confirm-delete] are required, [--expected-catalog]
    is optional, an option takes its value as the next argument or after [=], a
    repeated option keeps its last value, and anything else is a usage error. *)
+(* Numbers are written in decimal: [float_of_string_opt] and [int_of_string_opt] also read hexadecimal, octal, binary
+   and underscore-separated forms, which the script refused (underscores it accepted; refusing them is stricter). *)
+let decimal_only text =
+  let text = String.trim text in
+  let text = if text <> "" && (text.[0] = '+' || text.[0] = '-') then String.sub text 1 (String.length text - 1) else text in
+  let lower = String.lowercase_ascii text in
+  let prefixed p = String.length lower >= 2 && String.sub lower 0 2 = p in
+  (not (String.contains text '_')) && not (prefixed "0x" || prefixed "0o" || prefixed "0b" || prefixed "0u")
+
 let parse_delete args =
   let values = Hashtbl.create 8 and confirmed = ref false in
   let take key rest k =
@@ -63,12 +72,12 @@ let parse_delete args =
   let name = required "--name" and created = required "--created" and current = required "--expected-current" in
   if not !confirmed then raise (Usage "the following arguments are required: --confirm-delete");
   let created =
-    match float_of_string_opt (String.trim created) with
+    match if decimal_only created then float_of_string_opt (String.trim created) else None with
     | Some f -> f
     | None -> raise (Usage ("argument --created: invalid float value: " ^ created))
   in
   let expected_current =
-    match int_of_string_opt (String.trim current) with
+    match if decimal_only current then int_of_string_opt (String.trim current) else None with
     | Some i -> i
     | None -> raise (Usage ("argument --expected-current: invalid int value: " ^ current))
   in
@@ -88,7 +97,7 @@ let render_archives = function
       "[\n" ^ String.concat ",\n" (List.map row rows) ^ "\n]\n"
 
 let fail env message =
-  env.err ("mesh-demo-maintain: " ^ message);
+  env.err ("mesh_demo_maintain_main: " ^ message);
   1
 
 let backend env =
@@ -147,9 +156,9 @@ let run env args =
       | a -> delete env a
       | exception Usage message ->
           env.err usage;
-          env.err ("mesh-demo-maintain: error: " ^ message);
+          env.err ("mesh_demo_maintain_main: error: " ^ message);
           2)
   | _ ->
       env.err usage;
-      env.err "mesh-demo-maintain: error: expected list or delete";
+      env.err "mesh_demo_maintain_main: error: expected list or delete";
       2
