@@ -235,14 +235,21 @@ export class Batch0Mesh extends TerminalMesh {
 
   async hostKill(name: string): Promise<unknown> { return hostRequest(this.socketPath, {op: 'kill', name}); }
 
-  /** The MESH_SESSION_TOKEN the shell of session `name` really holds. */
+  /** The MESH_SESSION_TOKEN the shell of session `name` really holds. The host lists the child
+   * once its exec has closed the close-on-exec descriptors, which is before the kernel has set up
+   * the new environment: /proc can briefly show an empty one, so it is read again until the token
+   * appears (a few seconds at most). */
   async sessionToken(name: string): Promise<string> {
     const session = (await this.hostList()).find(entry => entry.name === name);
     assert.ok(session, `no session ${name}`);
-    const raw = fs.readFileSync(`/proc/${session.pid}/environ`, 'latin1').split('\0');
-    const entry = raw.find(item => item.startsWith('MESH_SESSION_TOKEN='));
-    assert.ok(entry, `session ${name} holds no token`);
-    return entry.slice('MESH_SESSION_TOKEN='.length);
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const raw = fs.readFileSync(`/proc/${session.pid}/environ`, 'latin1').split('\0');
+      const entry = raw.find(item => item.startsWith('MESH_SESSION_TOKEN='));
+      if (entry) return entry.slice('MESH_SESSION_TOKEN='.length);
+      assert.ok(Date.now() < deadline, `session ${name} holds no token`);
+      await new Promise(done => setTimeout(done, 50));
+    }
   }
 
   /** The /view URL of `target`, obtained only the way clients get one: POST /api/view. */

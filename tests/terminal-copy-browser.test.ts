@@ -25,13 +25,20 @@ declare const active: PaneView & {
 };
 declare const store: {set(key: string, value: unknown): void};
 
-/** The page's clipboard is a list of what was written to it: nothing reaches the machine's clipboard. */
+/** The page's clipboard is a list of what was written to it: nothing reaches the machine's clipboard.
+ * Both ways a pane writes it are recorded: the asynchronous API and the synchronous copy from a
+ * hidden textarea (document.execCommand('copy')), which copy on select tries first inside the release. */
 function recordClipboard(): void {
   window.__clipboard = [];
   Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
     writeText: async (text: string) => { window.__clipboard.push(text); },
     readText: async () => '',
   }});
+  document.execCommand = (command: string) => {
+    if (command !== 'copy') return false;
+    window.__clipboard.push((document.activeElement as HTMLTextAreaElement).value);
+    return true;
+  };
 }
 
 describe('copying a terminal selection', {skip}, () => {
