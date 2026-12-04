@@ -320,3 +320,11 @@
  (modules vibe_sweeper_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front alcotest eio yojson unix))
+
+; The native listing reports wake_unconfirmed from the provided wake read.
+
+(test
+ (name front_listing_wiring_test)
+ (modules front_listing_wiring_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_wire mesh_agent_mail alcotest eio eio_main yojson unix))

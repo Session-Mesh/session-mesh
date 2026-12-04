@@ -20,6 +20,7 @@ type wired = {
   sessions_held : unit -> Front_state.listing;
   provide_session_requests : (unit -> Yojson.Safe.t option) -> unit;
   provide_history_newest : Listing_routes.newest_for -> unit;
+  provide_unconfirmed : (unit -> (string * float) list) -> unit;
 }
 
 let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir
@@ -80,6 +81,9 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
   let history_newest =
     ref (Listing_producer.empty_providers ~native_profile_mode).history_newest
   in
+  (* claude_wakes.unconfirmed() | codex_wakes.unconfirmed(): none until the
+     owner of the wakes provides them (only a server that binds them does) *)
+  let unconfirmed = ref (fun () -> []) in
   let listing =
       {
         Listing_producer.hub;
@@ -142,6 +146,7 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
                            (List.map (fun (name, created) ->
                                 (name, number created)))
                            live))));
+            unconfirmed = (fun () -> !unconfirmed ());
             moved = (fun () -> Listing_idle.moved idle);
             pending = Listing_idle.pending idle;
           };
@@ -176,4 +181,5 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
     sessions_held;
     provide_session_requests = (fun read -> session_requests := read);
     provide_history_newest = (fun newest -> history_newest := newest);
+    provide_unconfirmed = (fun read -> unconfirmed := read);
   }
