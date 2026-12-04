@@ -101,7 +101,7 @@ test('mesh-web relays to its backend socket faithfully', {timeout: 300_000}, asy
       const head = b.connections[0]!.data.toString('latin1');
       assert.equal(head.split('\r\n')[0], 'GET /api/se%73sions?a=1&b=%20 HTTP/1.1');
       assert.deepEqual(headFields(head.slice(0, head.indexOf('\r\n\r\n'))), [
-        // a name listed in Connection still reaches server.py: it decides on the same fields as the front
+        // a name listed in Connection still reaches the backend: it decides on the same fields as the front
         ['Authorization', `Bearer ${TOKEN}`], ['Host', 'mesh.test'], ['X-One', '1'], ['X-Drop', 'secret'],
         ['X-Forwarded-Proto', 'https'], ['X-Forwarded-Host', 'mesh.test'],
         ['Cookie', 'a=1'], ['Cookie', 'b=2'], ['X-Two', '2'], ['Connection', 'close']]);

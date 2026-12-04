@@ -16,7 +16,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const PATCH = 'semver: patch';
 const change = (status: string, filePath: string): Change => ({status, path: filePath});
 const pull = (changes: Change[], body = '', labels = [PATCH], baseRef = 'main') => judgePull({baseRef, labels, body, changes});
-const CODE = change('M', 'server.py');
+const CODE = change('M', 'static/app.js');
 
 describe('a pull request to main', () => {
   const accepted: [string, ReturnType<typeof pull>][] = [
@@ -68,8 +68,8 @@ describe('a pull request to main', () => {
 
 describe('git --name-status output', () => {
   test('is parsed, rename scores dropped', () => {
-    assert.deepEqual(parseNameStatus('A\tchangelog.d/1-a.md\nM\tserver.py\nR100\tx\n\n'),
-      [change('A', 'changelog.d/1-a.md'), change('M', 'server.py'), change('R', 'x')]);
+    assert.deepEqual(parseNameStatus('A\tchangelog.d/1-a.md\nM\tstatic/app.js\nR100\tx\n\n'),
+      [change('A', 'changelog.d/1-a.md'), change('M', 'static/app.js'), change('R', 'x')]);
   });
   test('anything else is refused', () => assert.throws(() => parseNameStatus('A changelog.d/1-a.md\n'), /not a --name-status line/));
 });
@@ -92,7 +92,7 @@ describe('check-pr on the command line', () => {
   test('exit 0 with a fragment, 1 without, 2 on unreadable input', () => {
     write('', 'A\tchangelog.d/5-x.md\n');
     assert.equal(call().status, 0);
-    write(null, 'M\tserver.py\n');
+    write(null, 'M\tstatic/app.js\n');
     const refused = call();
     assert.equal(refused.status, 1);
     assert.match(refused.err, /^refused: no changelog fragment/);

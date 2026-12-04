@@ -71,11 +71,11 @@ for version in $content; do printf '0000000000000000      DF *UND*  000000000000
 describe('release-check-glibc.sh', () => {
   test('passes a bundle whose newest required glibc is the floor, and prints each file\'s', () => {
     const result = checkGlibc('ok', {'libexec/mesh-ptyhost': '2.2.5 2.28 2.17', 'runtime/python/bin/python3.12': '2.2.5',
-      'app/demo-compiler/esbuild': 'static', 'app/server.py': 'text'});
+      'app/demo-compiler/esbuild': 'static', 'app/README.md': 'text'});
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /^2\.28 +mesh-linux-x86_64\/libexec\/mesh-ptyhost$/m);
     assert.match(result.stdout, /^none +mesh-linux-x86_64\/app\/demo-compiler\/esbuild$/m);
-    assert.doesNotMatch(result.stdout, /server\.py/);
+    assert.doesNotMatch(result.stdout, /README\.md/);
     assert.match(result.stdout, /3 ELF files; the newest glibc symbol version required is GLIBC_2\.28; the floor is 2\.28$/m);
   });
 
@@ -87,7 +87,7 @@ describe('release-check-glibc.sh', () => {
     const unreadable = checkGlibc('unreadable', {'bin/mesh-read': 'unreadable'});
     assert.equal(unreadable.status, 1);
     assert.match(unreadable.stderr, /objdump cannot read mesh-linux-x86_64\/bin\/mesh-read/);
-    const none = checkGlibc('none', {'app/server.py': 'text'});
+    const none = checkGlibc('none', {'app/README.md': 'text'});
     assert.equal(none.status, 1);
     assert.match(none.stderr, /no ELF file in/);
   });
