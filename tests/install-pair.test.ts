@@ -240,6 +240,19 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.deepEqual(signedIn(fx, false), secrets);
   });
 
+  test('--upgrade --pair disable is refused in pair mode before anything is downloaded', () => {
+    const {fx} = installedPair();
+    enable(fx);
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    const refused = run(fx, installed(fx), ['--upgrade', '--pair', 'disable']);
+    assert.equal(refused.status, 1, refused.output);
+    assert.match(refused.stderr, /this account runs in pair mode: switch first \(.*--pair disable\), then upgrade; nothing was changed/);
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.deepEqual(changes(refused.calls), []);
+    assert.doesNotMatch(refused.calls, /curl .*https:/);
+  });
+
   test('a --rollback of a standalone install stays standalone', () => {
     const {fx} = installedPair();
     publish(fx, 'v1.1.0');
@@ -367,7 +380,7 @@ time.sleep(2)`, lock], {stdio: ['ignore', 'pipe', 'inherit']});
 
   test('--pair is refused with other options', () => {
     const {fx} = installedPair();
-    for (const args of [['--pair'], ['--pair', 'on'], ['--pair', 'status', '--upgrade'], ['--pair', 'enable', '--uninstall'],
+    for (const args of [['--pair'], ['--pair', 'on'], ['--pair', 'status', '--upgrade'], ['--pair', 'enable', '--upgrade'], ['--pair', 'enable', '--uninstall'],
       ['--pair', 'disable', '--rollback'], ['--pair', 'status', '--tailscale'], ['--pair', 'enable', '--restart-pty']]) {
       const done = run(fx, installed(fx), args);
       assert.equal(done.status, 2, `${args.join(' ')}: ${done.output}`);
