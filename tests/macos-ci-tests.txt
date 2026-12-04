@@ -23,6 +23,7 @@
 # The Node replacements of the Python tests of the agent hook fixtures, the local terminal handle, the
 # Quint checker and the wire vectors use portable in-process APIs; they passed twice in a row on a macOS
 # arm64 host.
+# The harness backend test uses Node APIs and mesh-web from this tree's build; no macOS run is claimed.
 #
 # Node tests
 tests/agentcap-history.test.ts
@@ -92,6 +93,7 @@ tests/flow-build.test.ts
 tests/flow-events.test.ts
 tests/flow-model.test.ts
 tests/gemini-resume.test.ts
+tests/harness-backend.test.ts
 tests/historical-migration-workflow.test.ts
 tests/historical-release-selection.test.ts
 tests/history-agents-db.test.ts
