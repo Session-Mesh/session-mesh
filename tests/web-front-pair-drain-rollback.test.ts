@@ -50,9 +50,8 @@ async function say(where: Scratch, method: string, target: string, auth: string,
   return normalise(parseResponse(data));
 }
 
-/** The exit status of a start refused on the store's lock: 75 (EX_TEMPFAIL) with the pair installers, which the units
- * do not restart on; 1 before them. Transitional: either is accepted until both are on main, then only 75. */
-const REFUSED_STATUS = [75, 1];
+/** The exit status of a start refused on the store's lock: 75 (EX_TEMPFAIL), which the pair's units do not restart on. */
+const REFUSED_STATUS = 75;
 const PAST = '019a0000-aaaa-bbbb-cccc-00000000d001';
 const P256DH ='B'.repeat(87), AUTH = 'A'.repeat(22);
 const ENDPOINT = (n: string): string => `https://fcm.googleapis.com/fcm/send/drain-rehearsal-${n}`;
@@ -122,7 +121,7 @@ test('the runbook\'s drain, switch to the pair, an execution cut short, and the 
       // step 1: the lock held; a mesh-web beside it is refused with one line (REFUSED_STATUS)
       assert.deepEqual(runbook(where, 'mesh_lock_free'), {status: 1, out: 'held'});
       const refused = await meshWebAlone(where);
-      assert.ok(REFUSED_STATUS.includes(refused.code!), `refused with status ${refused.code}: ${refused.output}`);
+      assert.equal(refused.code, REFUSED_STATUS, `refused with status ${refused.code}: ${refused.output}`);
       assert.match(refused.output.trim(), REFUSED);
       // steps 3 and 4: drained, stopped, the lock free
       assert.deepEqual(runbook(where, 'mesh_drain 30'), {status: 0, out: 'drain: nothing approved or executing'});
