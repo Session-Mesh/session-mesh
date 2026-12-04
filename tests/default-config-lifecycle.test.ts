@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
-import {removeScratch, scratchHome} from './mesh-server-lib.ts';
+import {scratchHome} from './mesh-server-lib.ts';
 import {request, waitFor} from './ptyhost-wire-lib.ts';
 import {HISTORY, Side, http} from './web-front-sides-lib.ts';
 
@@ -99,7 +99,8 @@ exec -a "$0" bash -c 'sleep 600; :' "$0" "$@"
         } finally {
           await side.stopServer();
           await side.stopHost();
-          removeScratch(side.where.scratch);
+          // Teardown can briefly report ENOTEMPTY on macOS; retry only this private fixture.
+          fs.rmSync(side.where.scratch, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
         }
       });
     }
