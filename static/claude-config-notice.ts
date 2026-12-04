@@ -33,3 +33,11 @@ export function dismiss(store: PreferenceStore, layout: ClaudeConfigLayout): voi
 export function clearDismissal(store: PreferenceStore): void {
   store.set(DISMISSED_KEY, null);
 }
+
+// What the page does with each report: whether the notice is hidden for the observed layout. A stored
+// dismissal that is not for this layout (or a report without one) is forgotten, so a dismissal never
+// survives a visit to another pair and the first pair shown again later is not hidden without a new one.
+export function observe(store: PreferenceStore, layout: ClaudeConfigLayout | null): boolean {
+  if (!layout || !isDismissed(store, layout)) clearDismissal(store);
+  return !layout || isDismissed(store, layout);
+}
