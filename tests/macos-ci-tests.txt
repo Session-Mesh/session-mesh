@@ -227,7 +227,6 @@ tests/test_board_open_queue.py
 tests/test_board.py
 tests/test_body_limits.py
 tests/test_browse.py
-tests/test_claudepolicy.py
 tests/test_claudewake_post.py
 tests/test_claudewake.py
 tests/test_claudewake_server.py
@@ -235,7 +234,6 @@ tests/test_client_version.py
 tests/test_codeview.py
 tests/test_codeview_subresources.py
 tests/test_demo_scene.py
-tests/test_discover_foreground.py
 tests/test_discover_said.py
 tests/test_external.py
 tests/test_history.py
@@ -256,7 +254,6 @@ tests/test_push_switch.py
 tests/test_pwa.py
 tests/test_quint_lifecycle_checker.py
 tests/test_respawn_snapshot.py
-tests/test_respawn_validation.py
 tests/test_resumeargs.py
 tests/test_resumeargs_socket.py
 tests/test_resumeargs_wrapped.py
@@ -267,14 +264,12 @@ tests/test_session_auth.py
 tests/test_session_open_scope.py
 tests/test_sessionrequests.py
 tests/test_session_token.py
-tests/test_signalbus.py
 tests/test_test_environment.py
 tests/test_upload.py
 tests/test_view_bases.py
 tests/test_view_candidate_uncertainty.py
 tests/test_view_capability.py
 tests/test_view_deny_identity.py
-tests/test_view_fifo.py
 tests/test_view_inode_cache_reuse.py
 tests/test_view_markdown.py
 tests/test_view_oracle.py
@@ -282,7 +277,6 @@ tests/test_view_policy.py
 tests/test_view.py
 tests/test_view_relative.py
 tests/test_view_review.py
-tests/test_watcher.py
 tests/test_wire_vectors.py
 
 # Not listed (failed or timed out on that host), by cause. Evidence: the first run of each file.
@@ -306,10 +300,8 @@ tests/test_wire_vectors.py
 # tests/test_ptyhost_client.py
 # tests/test_ptyhost_env.py
 # tests/test_ptyhost_errors.py
-# tests/test_ptyhost_m1.py
 # tests/test_ptyhost_nonblocking.py
 # tests/test_ptyhost.py
-# tests/test_ptyhost_replay.py
 # tests/test_ptyhost_t41.py
 # tests/test_ptyhost_t42.py
 # tests/test_ptyhost_t42_writer.py

@@ -4,7 +4,7 @@
 """Waking a Claude session on its own messaging socket instead of typing in its terminal.
 
 The through-the-server cases are in test_claudewake_server.py, the choice of
-when a session gets a socket in test_claudepolicy.py."""
+when a session gets a socket in ocaml/claude_wake/test/test_claude_policy.ml."""
 
 import asyncio
 import json
