@@ -56,9 +56,10 @@ const env = process.env, args = process.argv.slice(2), backend = ${JSON.stringif
 if (args[0] === '--version') { console.log(backend === 'claude' ? '2.1.100 (Claude Code)' : 'codex-cli 0.140.0'); process.exit(0); }
 const root = env[backend === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'] || path.join(env.HOME, '.' + backend);
 const file = backend === 'claude' ? (env.CLAUDE_CONFIG_DIR ? path.join(root, '.claude.json') : path.join(env.HOME, '.claude.json')) : path.join(root, 'config.toml');
-fs.writeFileSync(path.join(env.HOME, 'seen-' + env.MESH_SESSION), fs.readFileSync(file));
 fs.writeFileSync(path.join(env.HOME, 'provider-' + env.MESH_SESSION), env[${JSON.stringify(provider)}] === 'fixture-provider' ? 'present' : 'missing');
 fs.writeFileSync(path.join(env.HOME, 'token-' + env.MESH_SESSION), env.MESH_SESSION_TOKEN);
+// Publish the configuration marker only after the other observations are complete.
+fs.writeFileSync(path.join(env.HOME, 'seen-' + env.MESH_SESSION), fs.readFileSync(file));
 if (backend === 'claude') {
   const at = args.indexOf('--resume') >= 0 ? args.indexOf('--resume') : args.indexOf('--session-id');
   const sid = at >= 0 ? args[at + 1] : crypto.randomUUID();
