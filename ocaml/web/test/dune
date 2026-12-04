@@ -344,3 +344,9 @@
  (modules codex_wake_run_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front alcotest unix))
+
+(test
+ (name master_token_file_test)
+ (modules master_token_file_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_server_auth alcotest unix))
