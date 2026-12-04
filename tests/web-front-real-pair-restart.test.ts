@@ -160,6 +160,9 @@ test('SIGKILL of either process of the pair, and logout-all through it', {
     // of every route server.py declares, exactly those it bound behind the front are 502 now
     const unreachable: string[] = [];
     for (const [method, pattern, admission] of declaredRoutes()) {
+      // logout-all ignores its body, as server.py does, and revokes the cookie every probe below carries: mesh-web
+      // answers it natively (checked at the end of this test), it is not a forwarded route
+      if (pattern === '/api/logout-all') continue;
       const target = method === 'STATIC' ? '/static/i18n/en.json' : pattern.replace(/\{[^}]+\}/g, 'none-such');
       const auth = admission === 'session_token_only' ? 'cx1' : 'cookie-origin';
       const verb = method === 'STATIC' ? 'GET' : method;
