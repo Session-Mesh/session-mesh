@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// mesh-history end to end: the JSON-lines protocol server.py speaks, against the real binary.
+// mesh-history end to end: the JSON-lines protocol the server speaks to it, against the real binary.
 // MESH_HISTORY_CMD names the binary; without it the test looks for a dune build in ocaml/_build and
 // is skipped when there is none (MESH_REQUIRE_NATIVE_HISTORY=1 turns the skip into a failure).
 import assert from 'node:assert/strict';

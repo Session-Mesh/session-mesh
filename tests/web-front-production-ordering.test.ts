@@ -9,7 +9,7 @@
 //   written under the configuration directory, the executing request untouched.
 // - Scheduling the approved requests is the last step before serving: a start that fails after the composition (an
 //   unusable token) exits non-zero with the request still approved, and the next good start runs it once.
-// - SIGTERM during an execution: the server cancels it and exits within a bound (server.py's stop_session_actions);
+// - SIGTERM during an execution: the server cancels it and exits within a bound (as stop_session_actions did in the Python server);
 //   nothing is launched after the signal, and the next start reports the request execution_unknown, never run again.
 // - A store whose approved requests cannot be read fails the start: one line, exit status 1, nothing scheduled.
 // - mesh-web itself (MESH_WEB_CMD) runs the same composition by default: it opens the store and its owner lock.

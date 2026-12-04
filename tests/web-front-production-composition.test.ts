@@ -2,12 +2,12 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The production composition of the session-request store's owner (ocaml/web/lifecycle/front_composition.ml): mesh-web's
-// own body with the store's owner opted in (ocaml/web/lifecycle/test/front_production_web.exe), with no server.py
+// own body with the store's owner opted in (ocaml/web/lifecycle/test/front_production_web.exe), with no backend
 // behind it, on a real native PTY host running fake Codex agents (tests/fake-codex-lib.ts).
 //
 // - The fourteen routes of the composition answer natively, each with its exact answer: the eight
 //   /api/session-actions/* routes, POST /api/kill/{name}, /api/restore/discard, /api/new, /api/restore,
-//   /api/restore/rebind and /api/adopt. A route left to server.py would answer 502 here, as GET /api/transcribe/config does.
+//   /api/restore/rebind and /api/adopt. A route left to a backend would answer 502 here, as GET /api/transcribe/config does.
 // - The sign-in group answers natively too: a wrong token waits and is sent back to /login?bad=1, the right one sets the
 //   cookie, which the composition then accepts, and POST /api/logout clears it (tests/web-front-signin-differential.test.ts
 //   compares the whole group with server.py on this composition).
@@ -89,7 +89,7 @@ function agentsOf(sid: string): number[] {
   return found;
 }
 
-test('the production composition owns the store, its routes and the approved requests, with no server.py', {
+test('the production composition owns the store, its routes and the approved requests, with no backend', {
   timeout: 600_000, skip: process.platform === 'linux' ? false : 'reads /proc'}, async () => {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'front-production-bin-'));
   const {PATH, log} = installFakeCodex(bin);
@@ -184,7 +184,7 @@ test('the production composition owns the store, its routes and the approved req
     fs.writeFileSync(`${registry}.new`, JSON.stringify({version: 1, generation: 1, entries}), {mode: 0o600});
     fs.renameSync(`${registry}.new`, registry);
 
-    // every route of the composition answers natively; a route left to server.py answers 502 with no server.py
+    // every route of the composition answers natively; a route left to a backend answers 502 with none behind
     const forwarded = await send('GET', '/api/transcribe/config', 'bearer');
     assert.equal(forwarded.status, 502, `a forwarded route: ${forwarded.status} ${forwarded.body}`);
     // the sign-in group: mesh-web's, not forwarded
