@@ -33,7 +33,16 @@ mac_pair_init() {
   case $PAIR_ACTION in
     enable) PAIR_TARGET=1 ;;
     disable) PAIR_TARGET=0 ;;
-    *) PAIR_TARGET=$PAIR_NOW ;;
+    *) PAIR_TARGET=$PAIR_NOW
+       # A first install (no web job yet): the pair by default (PAIR_DEFAULT, see pair_default_off);
+       # boot-time daemons stay standalone.
+       if ((PAIR_NOW == 0 && UNINSTALL + UPGRADE + ROLLBACK == 0)) && [[ -z $PAIR_ACTION ]] && ! present "$WEB_PLIST"; then
+         if [[ $FORM == daemon ]]; then
+           warn "boot-time daemons (--at-boot) run standalone mode (server.py alone): pair mode is available for launchd agents only"
+         else
+           PAIR_TARGET=1 PAIR_DEFAULT=1
+         fi
+       fi ;;
   esac
   if ((PAIR_TARGET)) && [[ $FORM == daemon ]]; then
     refuse "pair mode is available for launchd agents only, not for boot-time daemons; nothing was changed"
@@ -71,8 +80,13 @@ mac_pair_checks() {
     ! present "$plist" || [[ -f $plist && ! -L $plist ]] || refuse "$plist is not a regular file (a symbolic link is refused); nothing was changed"
   done
   find_front
+  ((PAIR_TARGET)) || return 0
   socket=$RUNTIME_DIR/session-mesh/web-$PORT.sock
   bytes=$(LC_ALL=C; echo "${#socket}")
+  if ((bytes > 103 && PAIR_DEFAULT)); then
+    pair_default_off "the socket path of server.py behind mesh-web, $socket, is $bytes bytes, over macOS's 103-byte limit (set MESH_RUNTIME_DIR to a shorter private directory)"
+    return 0
+  fi
   ((bytes <= 103)) || refuse "the socket path of server.py behind mesh-web, $socket, is $bytes bytes, over macOS's 103-byte limit: set MESH_RUNTIME_DIR to a shorter private directory; nothing was changed"
 }
 
@@ -137,7 +151,8 @@ mac_pair_remove() {
 }
 
 # A switch whose new mode does not answer: the mode it left is loaded again, then the run is
-# refused. Nothing to do when this run does not switch.
+# refused; a first install that took the pair by default (PAIR_DEFAULT) goes on in standalone mode
+# instead (status 0). Nothing to do when this run does not switch.
 mac_pair_switch_failed() {
   local wanted before
   ((PAIR_TARGET != PAIR_NOW)) || return 0
@@ -154,6 +169,11 @@ mac_pair_switch_failed() {
     refuse "$wanted did not answer on 127.0.0.1:$PORT, and neither does $before after going back (logs: $LOG_DIR)"
   fi
   mac_pair_remove
+  if ((PAIR_DEFAULT)); then
+    pair_default_off "$wanted did not answer on 127.0.0.1:$PORT (logs: $LOG_DIR/front.log, backend.log)"
+    PAIR_FELL_BACK=1
+    return 0
+  fi
   refuse "$wanted was not kept: it did not answer on 127.0.0.1:$PORT, and $before runs again (logs: $LOG_DIR/front.log, backend.log)"
 }
 

@@ -39,9 +39,11 @@
 #   --uninstall    stop the web service and remove only its own tailnet publication
 #   --at-boot      macOS: boot-time launchd daemons instead of agents (asks before sudo)
 #   --pair enable|disable|status
-#                  pair mode: mesh-web on the web port in front of server.py (enable), or back to
-#                  server.py alone, the default (disable); status shows the mode and changes
-#                  nothing. Every other run keeps the mode it finds (docs/operations.md, "Pair mode")
+#                  pair mode: mesh-web on the web port in front of server.py (enable), or
+#                  server.py alone (disable); status shows the mode and changes nothing. A first
+#                  install runs the pair unless it is --pair disable (standalone when the pair
+#                  cannot run there, with a warning); every other run keeps the mode it finds
+#                  (docs/operations.md, "Pair mode")
 # MESH_PYTHON=/absolute/python selects the interpreter of a source install or of a release installed
 # from its native programs (for example a venv); default: python3 on PATH. Installs from a bundle
 # always run the bundle's own Python.
@@ -130,10 +132,14 @@ check_combination() {
   # Offline, an upgrade needs the tag: the latest release can only be asked from GitHub.
   if [[ -n $ASSETS_DIR ]] && ((UPGRADE)) && [[ -z $UPGRADE_TO$UPGRADE_FROM ]]; then usage; fi
   if ((ROLLBACK)) && [[ -n $ASSETS_DIR ]]; then usage; fi
-  # A mode switch runs alone: an install, upgrade or rollback keeps the mode it finds.
+  # An upgrade or rollback keeps the mode it finds. --pair enable|disable may name the mode of an
+  # install (`install.sh --tailscale --pair disable`: a first install in standalone mode); --pair
+  # status runs alone.
   if [[ -n $PAIR_ACTION ]]; then
-    ((UNINSTALL + TAILSCALE + AT_BOOT + PTY_EXPLICIT + UPGRADE + ROLLBACK + RESTART_PTY + SWITCH_FROM_BUNDLE == 0)) \
-      && [[ -z $ASSETS_DIR$UPGRADE_TO$UPGRADE_FROM ]] || usage
+    ((UNINSTALL + UPGRADE + ROLLBACK + RESTART_PTY == 0)) && [[ -z $UPGRADE_TO$UPGRADE_FROM ]] || usage
+    if [[ $PAIR_ACTION == status ]]; then
+      ((TAILSCALE + AT_BOOT + PTY_EXPLICIT + SWITCH_FROM_BUNDLE == 0)) && [[ -z $ASSETS_DIR ]] || usage
+    fi
   fi
   return 0
 }
@@ -266,11 +272,11 @@ check_stamp_in_sums() {
 # The bundle archive of a platform, as scripts/build-bundle.sh names it: one top directory
 # mesh-<os>-<arch>/ with the launcher, the code (app/), the wrappers and native programs (bin/,
 # libexec/), the Python and Node runtimes (runtime/) and bundle.json, which records the SHA-256 of
-# the twelve native programs.
+# the fifteen native programs.
 bundle_asset() { printf 'mesh-%s.tar.gz' "$1"; }
 BUNDLE_FILES=(mesh env.sh bundle.json app/install.sh app/server.py bin/mesh-python bin/mesh-ptyhost
   libexec/mesh-ptyhost bin/mesh-board-mcp bin/mesh-read bin/mesh-platform bin/mesh-history bin/mesh-logout-all bin/mesh-open bin/mesh-profile
-  bin/work-read bin/work-mcp bin/work-write bin/mesh-web libexec/mesh-web)
+  bin/work-read bin/work-mcp bin/work-write bin/mesh-web libexec/mesh-web bin/mesh-attach bin/mesh-event bin/mesh-rename)
 BUNDLE_NATIVE='^ *"((bin|libexec)/(mesh|work)-[a-z-]+)": "([0-9a-f]{64})",?$'
 
 # 0 when directory $1 holds a bundle whose native programs have the hashes of its bundle.json.
@@ -284,7 +290,7 @@ bundle_intact() {
     [[ $actual == "${BASH_REMATCH[4]}" ]] || return 1
     count=$((count + 1))
   done < "$dir/bundle.json"
-  ((count == 12))
+  ((count == 15))
 }
 
 # Bundle: builds the release in a staging directory: the archive is checked before it is unpacked,
@@ -321,13 +327,16 @@ check_installed_bundle() {
 }
 
 # Native programs (a release without a bundle for this platform): the code archive
-# session-mesh-<tag>.tar.gz and the twelve programs <program>-<os>-<arch>, each checked against the
+# session-mesh-<tag>.tar.gz and the fifteen programs <program>-<os>-<arch>, each checked against the
 # stamp before anything is unpacked, laid out as releases/<tag>/app (the code) and
 # releases/<tag>/bin (the programs); app/bin/mesh-board-mcp links to the release's own, where the
 # agents' board configuration looks for it, app/bin/work-mcp likewise for the agents' tracker, and
-# app/bin/mesh-platform, app/bin/work-read and app/bin/work-write where the web server looks for them. The
+# app/bin/mesh-platform, app/bin/work-read and app/bin/work-write where the web server looks for them, and
+# app/bin/mesh-attach, app/bin/mesh-event and app/bin/mesh-rename replace the code archive's Python
+# commands of the same names (agents run app/bin/mesh-event as their state hook). The
 # services then run this machine's Python.
-RELEASE_PROGRAMS=(mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web)
+RELEASE_PROGRAMS=(mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web
+  mesh-attach mesh-event mesh-rename)
 code_asset() { printf 'session-mesh-%s.tar.gz' "$MESH_RELEASE_TAG"; }
 stage_programs() {
   local tag=$MESH_RELEASE_TAG program release
@@ -350,6 +359,10 @@ stage_programs() {
     && ln -s ../../bin/work-read "$release/app/bin/work-read" \
     && ln -s ../../bin/work-mcp "$release/app/bin/work-mcp" \
     && ln -s ../../bin/work-write "$release/app/bin/work-write" \
+    && rm -f -- "$release/app/bin/mesh-attach" "$release/app/bin/mesh-event" "$release/app/bin/mesh-rename" \
+    && ln -s ../../bin/mesh-attach "$release/app/bin/mesh-attach" \
+    && ln -s ../../bin/mesh-event "$release/app/bin/mesh-event" \
+    && ln -s ../../bin/mesh-rename "$release/app/bin/mesh-rename" \
     && code_manifest "$release/app" > "$release/app.manifest" \
     && cp -- "$INSTALLER" "$release/install.sh" && chmod 0755 "$release/install.sh" && chmod -R go-w "$release"; } \
     || stage_abort "cannot unpack the code archive."
@@ -396,7 +409,7 @@ release_platforms() {
   esac
 }
 
-# 0 when this installer records the code archive and the twelve programs of platform $1.
+# 0 when this installer records the code archive and the fifteen programs of platform $1.
 release_has_programs() {
   local program
   [[ -n $1 && -n $(sums_hash "$MESH_RELEASE_SUMS" "$(code_asset)") ]] || return 1

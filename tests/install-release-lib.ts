@@ -24,15 +24,31 @@ import {linkSystemTools} from './helpers/system-tool.ts';
 
 export const SOURCE = process.env.MESH_INSTALL_SOURCE || path.resolve(import.meta.dirname, '..');
 // The native programs of a release, and of a bundle.
-export const PROGRAMS = ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write', 'mesh-web'];
+export const PROGRAMS = ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write', 'mesh-web',
+  'mesh-attach', 'mesh-event', 'mesh-rename'];
 // Where each native program sits in a bundle (scripts/build-bundle.sh).
 export const NATIVE: Record<string, string> = {'mesh-ptyhost': 'libexec/mesh-ptyhost', 'mesh-board-mcp': 'bin/mesh-board-mcp',
   'mesh-read': 'bin/mesh-read', 'mesh-platform': 'bin/mesh-platform', 'mesh-history': 'bin/mesh-history',
   'mesh-logout-all': 'bin/mesh-logout-all', 'mesh-open': 'bin/mesh-open', 'mesh-profile': 'bin/mesh-profile', 'work-read': 'bin/work-read', 'work-mcp': 'bin/work-mcp',
-  'work-write': 'bin/work-write', 'mesh-web': 'libexec/mesh-web'};
+  'work-write': 'bin/work-write', 'mesh-web': 'libexec/mesh-web', 'mesh-attach': 'bin/mesh-attach', 'mesh-event': 'bin/mesh-event',
+  'mesh-rename': 'bin/mesh-rename'};
 export const PLATFORMS = ['linux-x86_64', 'linux-arm64', 'macos-arm64'];
-// The Python commands of the code (app/bin), which a bundle runs through its wrapper (bin/).
+// The Python commands of the code (app/bin); a bundle and a release hold the native programs of
+// the same names in bin/.
 export const HELPERS = ['mesh-event', 'mesh-attach', 'mesh-rename'];
+// The wrapper older bundles held in bin/ for each Python command of app/bin.
+export const PYTHON_HELPER_WRAPPER = `#!/usr/bin/env bash
+set -euo pipefail
+entry=$0
+while [[ -L $entry ]]; do
+  parent=$(cd -P "$(dirname "$entry")" && pwd)
+  link=$(readlink "$entry")
+  case $link in /*) entry=$link ;; *) entry=$parent/$link ;; esac
+done
+MESH_BUNDLE_ROOT=$(cd "$(dirname "$entry")/.." && pwd)
+source "$MESH_BUNDLE_ROOT/env.sh"
+exec "$MESH_PYTHON" "$MESH_BUNDLE_ROOT/app/bin/$(basename "$0")" "$@"
+`;
 export const bundleAsset = (platform: string) => `mesh-${platform}.tar.gz`;
 // The interpreter the fake bundled Python runs (the test suite's own): MESH_PYTHON, else python3
 // from PATH, as an absolute path. A bare name would find the fake runtime/python/bin/python3
@@ -166,7 +182,6 @@ export function bundleTree(dir: string, label: string, opts: ReleaseOptions = {}
   fs.copyFileSync(path.join(SOURCE, 'scripts/bundle/mesh'), path.join(dir, 'mesh'));
   fs.copyFileSync(path.join(SOURCE, 'scripts/bundle/env.sh'), path.join(dir, 'env.sh'));
   for (const name of ['mesh-python', 'mesh-ptyhost', 'mesh-web']) fs.copyFileSync(path.join(SOURCE, 'scripts/bundle', name), path.join(dir, 'bin', name));
-  for (const name of HELPERS) fs.copyFileSync(path.join(SOURCE, 'scripts/bundle/mesh-helper'), path.join(dir, 'bin', name));
   fs.writeFileSync(path.join(dir, 'runtime/python/bin/python3'),
     `#!/bin/bash\n[[ $* == "-c import aiohttp, cryptography" ]] && exit 0\nexec '${TEST_PYTHON}' "$@"\n`);
   const native: Record<string, string> = {};
@@ -277,9 +292,10 @@ export function linkedHome(fx: Fixture): Fixture {
 }
 
 // v1.0.0 installed from its downloaded install.sh, the PTY host then running.
+// In standalone mode (--pair disable): the tests of the pair mode are in install-pair.test.ts.
 export function installedV1(fx = fixture(), opts: ReleaseOptions = {}) {
   publish(fx, 'v1.0.0', opts);
-  const first = run(fx, downloaded(fx, 'v1.0.0'));
+  const first = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']);
   assert.equal(first.status, 0, first.output);
   running(fx, 'session-mesh-pty.service');
   return fx;
@@ -291,7 +307,7 @@ export function installedV1(fx = fixture(), opts: ReleaseOptions = {}) {
 export function withPythonLogoutAll(fx: Fixture): string {
   const old = path.join(fx.share, 'releases/v1.0.0');
   fs.rmSync(path.join(old, 'bin/mesh-logout-all'));
-  fs.copyFileSync(path.join(SOURCE, 'scripts/bundle/mesh-helper'), path.join(old, 'bin/mesh-logout-all'));
+  fs.writeFileSync(path.join(old, 'bin/mesh-logout-all'), PYTHON_HELPER_WRAPPER, {mode: 0o755});
   const manifest = JSON.parse(fs.readFileSync(path.join(old, 'bundle.json'), 'utf8'));
   delete manifest.native['bin/mesh-logout-all'];
   fs.writeFileSync(path.join(old, 'bundle.json'), JSON.stringify(manifest, null, 2) + '\n');

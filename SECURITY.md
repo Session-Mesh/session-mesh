@@ -468,8 +468,7 @@ restart the web server ([procedure](docs/operations.md#logging-out-devices-and-r
 **Open in the viewer only documents you trust, especially with `--tailscale`.**
 
 The sandbox blocks the network APIs a script would normally use, but at least two channels stay
-open, as the comments in `view.py` and two expected-failure browser tests
-(`tests/browser/test_view_review_browser.py`) record:
+open, as the browser tests of the viewer (`tests/view-review-browser.test.ts`) record:
 
 - **Navigating its own frame.** A Content Security Policy cannot stop a page from replacing
   itself: a script can set `location` to a URL on another server, with any data in that URL.

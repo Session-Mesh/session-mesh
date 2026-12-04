@@ -285,7 +285,7 @@ linux_rollback() {
   restart_web || roll_back_web "$target"
   echo "running $target on 127.0.0.1:$PORT"
   local command
-  for command in mesh-open mesh-logout-all; do
+  for command in mesh-open mesh-attach mesh-rename mesh-logout-all; do
     relink_native_command "$command" "$HOME/.local/bin" \
       || warn "could not relink $HOME/.local/bin/$command to the release restored; check that link"
   done

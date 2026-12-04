@@ -181,7 +181,7 @@ describe('source installs', () => {
   test('--from-source after a release install removes current, keeps the releases and runs the clone', () => {
     const fx = fixture();
     publish(fx, 'v1.0.0');
-    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']).status, 0);
     running(fx, PTY);
     const source = checkout(fx);
     const refused = run(fx, source);
@@ -197,13 +197,16 @@ describe('source installs', () => {
     assert.match(unit(fx, PTY), new RegExp(`^ExecStart=:"${escape(fx.fakes)}/mesh-ptyhost"$`, 'm'));
     assert.ok(!changes(result.calls).some((line) => line.includes(PTY)), 'the running PTY host is not restarted');
     assert.match(result.output, /session-mesh-pty\.service now runs .*restarting it ends every mesh session/);
-    assert.equal(fs.readlinkSync(path.join(fx.home, '.local/bin/mesh-attach')), `${path.dirname(source)}/bin/mesh-attach`);
+    // mesh-attach is the native program of the opam switch, which this checkout lacks: the link to
+    // the release that is gone is removed, and the warning says how to build it.
+    assert.ok(!fs.existsSync(path.join(fx.home, '.local/bin/mesh-attach')));
+    assert.match(result.output, /mesh-attach is not installed: the native program mesh-attach is missing from the opam switch/);
   });
 
   test('--from-source whose web server does not answer gives the release its link and units back', () => {
     const fx = fixture();
     publish(fx, 'v1.0.0');
-    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']).status, 0);
     running(fx, PTY);
     const web = unit(fx, WEB);
     const pty = unit(fx, PTY);
@@ -257,7 +260,7 @@ describe('macOS release install (launchd agents)', () => {
   test('the jobs run from current/, and an upgrade reloads the web job only', () => {
     const fx = macFixture();
     publish(fx, 'v1.0.0');
-    const first = run(fx, downloaded(fx, 'v1.0.0'));
+    const first = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']);
     assert.equal(first.status, 0, first.output);
     assert.match(first.calls, /curl .*\/v1\.0\.0\/mesh-macos-arm64\.tar\.gz/);
     assert.equal(job(fx, 'io.session-mesh.pty').ProgramArguments[0], `${fx.share}/current/bin/mesh-ptyhost`);
@@ -283,7 +286,7 @@ describe('macOS release install (launchd agents)', () => {
   test('a first release whose web server does not answer restores the checkout\'s web job and reloads it', () => {
     const fx = macFixture();
     publish(fx, 'v1.0.0');
-    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']).status, 0);
     const plist = path.join(fx.home, 'Library/LaunchAgents/io.session-mesh.web.plist');
     const checkoutJob = fs.readFileSync(plist, 'utf8').replace(`${fx.share}/current/app/server.py`, '/old/checkout/server.py');
     fs.writeFileSync(plist, checkoutJob);
@@ -320,7 +323,7 @@ describe('macOS release install (launchd agents)', () => {
     test(`a first release that does not answer, ${label}, leaves the PTY job as it was`, () => {
       const fx = macFixture();
       publish(fx, 'v1.0.0');
-      assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
+      assert.equal(run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']).status, 0);
       const agents = path.join(fx.home, 'Library/LaunchAgents');
       const web = path.join(agents, 'io.session-mesh.web.plist');
       fs.writeFileSync(web, fs.readFileSync(web, 'utf8').replace(`${fx.share}/current/app/server.py`, '/old/checkout/server.py'));
