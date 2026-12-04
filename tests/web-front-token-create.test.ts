@@ -7,12 +7,12 @@
 // is kept (same file, same bytes) with loose modes tightened, and a token too short to be one is still refused.
 // The last test compares with server.py, the oracle while it exists.
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {REPO, removeScratch, runServer, type Scratch, scratchHome, stopServer} from './mesh-server-lib.ts';
 import {MESH_WEB, startFront} from './web-front-lib.ts';
-import {spawnSync} from 'node:child_process';
 
 const TOKEN = /^[A-Za-z0-9_-]{32}\n$/;
 

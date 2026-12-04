@@ -556,13 +556,17 @@ cookie generation stay as they are and browsers that are signed in stay signed i
 says `moved from standalone mode to pair mode` when it does so. It installs or keeps standalone
 mode instead, with a warning that names the reason, when pair mode cannot run there: no
 `mesh-web`, a drop-in of `session-mesh.service` that sets the web server's command or
-environment, boot-time daemons on macOS (`--at-boot`), a socket path over macOS's 103-byte limit,
-or a pair that does not answer (the standalone server is then started again). `--rollback` and
-`--uninstall` keep the mode they find.
+environment (on a source install; a release install refuses such a drop-in before any change, as
+it always did), boot-time daemons on macOS (`--at-boot`), a socket path over macOS's 103-byte
+limit, or a pair that does not answer (the standalone server is then started again; when it does
+not answer either, the installer goes back to the installation it replaced). `--rollback` and
+`--uninstall` keep the mode they find: after an upgrade that moved the install to the pair, a
+rollback to a release without `mesh-web` is refused until `--pair disable` has been run.
 
 `--pair disable` runs `server.py` alone for that run only. It may be combined with the options
-of an install, and with `--upgrade` (`install.sh --upgrade --pair disable` upgrades and keeps
-`server.py` alone), not with `--rollback` or `--restart-pty`. The next run without `--pair`, an
+of an install, and with `--upgrade` on a standalone install (`install.sh --upgrade --pair disable`
+upgrades and keeps `server.py` alone; in pair mode, switch with `--pair disable` first, then
+upgrade), not with `--rollback` or `--restart-pty`. The next run without `--pair`, an
 upgrade included, moves the install to pair mode again. Standalone mode, and with it
 `--pair disable`, goes away with `server.py`.
 
