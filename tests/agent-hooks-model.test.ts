@@ -6,8 +6,10 @@
 // the shipped Copilot plugin is the table's rendering, and the state consumer written against the
 // normalised event gives exactly the envelope bin/mesh-event sends today for each agent's native hooks.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
 import path from 'node:path';
 import {describe, test} from 'node:test';
 
@@ -147,6 +149,56 @@ print(json.dumps(out))`) as (Record<string, unknown> | null)[];
       const envelope = item.normalised === null ? null
         : stateEnvelope({schema: 1, at: 1, agent: item.agent, native: item.hook, ...item.normalised});
       assert.deepEqual(envelope, relayed[index]);
+    });
+  });
+});
+
+// The native mesh-event (ocaml/bin, what bundles and releases install) must send the same envelope.
+// MESH_EVENT_CMD names it; otherwise the one dune installs in ocaml/_build, when it is built.
+const NATIVE_EVENT = process.env.MESH_EVENT_CMD
+  || [path.join(REPO, 'ocaml/_build/install/default/bin/mesh-event'), path.join(REPO, 'ocaml/_build/default/bin/mesh_event_main.exe')]
+    .find((file) => fs.existsSync(file));
+
+describe('the native mesh-event sends the envelope of the normalised event', {skip: !NATIVE_EVENT && 'no native mesh-event built (MESH_EVENT_CMD)'}, () => {
+  CASES.forEach((item) => {
+    test(`${item.agent} ${item.hook} ${JSON.stringify(item.payload)}`, async () => {
+      const bodies: string[] = [];
+      const server = http.createServer((request, response) => {
+        let body = '';
+        request.on('data', (chunk) => { body += chunk; });
+        request.on('end', () => {
+          assert.equal(request.url, '/api/event');
+          assert.equal(request.headers.authorization, 'MeshSession fixture-token');
+          bodies.push(body);
+          response.end('{}');
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        const port = (server.address() as AddressInfo).port;
+        const payload: Record<string, unknown> = {...item.payload};
+        const args = [item.agent];
+        if (['claude', 'gemini', 'vibe'].includes(item.agent)) payload.hook_event_name = item.hook;
+        else args.push(item.hook);
+        const child = spawn(NATIVE_EVENT!, args, {env: {PATH: '/usr/bin:/bin', MESH_PORT: String(port),
+          MESH_SESSION_TOKEN: 'fixture-token', MESH_EVENT_DEBUG: '1'}, stdio: ['pipe', 'pipe', 'pipe']});
+        let stderr = '';
+        child.stderr.on('data', (chunk) => { stderr += chunk; });
+        child.stdout.resume();
+        child.stdin.end(JSON.stringify(payload));
+        const status = await new Promise<number | null>((resolve) => child.on('close', resolve));
+        assert.equal(status, 0, stderr);
+        const sent = bodies.map((body) => {
+          const event = JSON.parse(body) as Record<string, unknown>;
+          assert.equal(typeof event.at, 'number');
+          return {...event, at: 1};
+        });
+        const envelope = item.normalised === null ? null
+          : stateEnvelope({schema: 1, at: 1, agent: item.agent, native: item.hook, ...item.normalised});
+        assert.deepEqual(sent, envelope === null ? [] : [envelope]);
+      } finally {
+        server.close();
+      }
     });
   });
 });

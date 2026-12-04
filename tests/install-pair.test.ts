@@ -25,11 +25,12 @@ const present = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSync(
 const changes = (calls: string) => systemctl(calls).filter((line) => / (start|stop|restart) /.test(line));
 const directive = (text: string, key: string) => text.split('\n').filter((line) => line.startsWith(`${key}=`)).map((line) => line.slice(key.length + 1));
 
-// v1.0.0 installed from its downloaded install.sh, the PTY host then running.
+// v1.0.0 installed from its downloaded install.sh in standalone mode (--pair disable), the PTY
+// host then running.
 function installedPair() {
   const fx = fixture({curl: FRONT_DOWN_CURL});
   publish(fx, 'v1.0.0');
-  const first = run(fx, downloaded(fx, 'v1.0.0'));
+  const first = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']);
   assert.equal(first.status, 0, first.output);
   running(fx, PTY);
   return {fx, first};
@@ -42,7 +43,33 @@ function enable(fx: ReturnType<typeof fixture>, env: Record<string, string> = {}
 }
 
 describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
-  test('a first install stays standalone: no pair unit, session-mesh.service enabled and running', () => {
+  test('a first install runs the pair: both units enabled and started, session-mesh.service disabled', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0');
+    const first = run(fx, downloaded(fx, 'v1.0.0'));
+    assert.equal(first.status, 0, first.output);
+    assert.ok(present(fx, BACKEND) && present(fx, FRONT) && present(fx, WEB));
+    assert.ok(isRunning(fx, FRONT) && isRunning(fx, BACKEND) && !isRunning(fx, WEB));
+    assert.ok(systemctl(first.calls).includes(`systemctl --user enable ${PTY} ${BACKEND} ${FRONT}`));
+    assert.match(first.stdout, /pair mode: mesh-web/);
+    const status = run(fx, installed(fx), ['--pair', 'status']);
+    assert.equal(status.status, 0, status.output);
+    assert.match(status.stdout, /runs in pair mode/);
+    assert.deepEqual(changes(status.calls), []);
+  });
+
+  test('a first install whose pair does not answer runs standalone, with a warning, and succeeds', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0');
+    const first = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_FRONT_DOWN: '1'});
+    assert.equal(first.status, 0, first.output);
+    assert.match(first.output, /this first install runs standalone mode \(server\.py alone\).*--pair enable/);
+    assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
+    assert.ok(isRunning(fx, WEB) && !isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
+    assert.ok(systemctl(first.calls).includes(`systemctl --user enable ${PTY} ${WEB}`));
+  });
+
+  test('a first install with --pair disable stays standalone: no pair unit, session-mesh.service enabled and running', () => {
     const {fx, first} = installedPair();
     assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
     assert.ok(isRunning(fx, WEB));
@@ -268,7 +295,7 @@ time.sleep(2)`, lock], {stdio: ['ignore', 'pipe', 'inherit']});
   test('--pair is refused with other options', () => {
     const {fx} = installedPair();
     for (const args of [['--pair'], ['--pair', 'on'], ['--pair', 'enable', '--upgrade'], ['--pair', 'enable', '--uninstall'],
-      ['--pair', 'disable', '--rollback'], ['--pair', 'status', '--tailscale']]) {
+      ['--pair', 'disable', '--rollback'], ['--pair', 'status', '--tailscale'], ['--pair', 'enable', '--restart-pty']]) {
       const done = run(fx, installed(fx), args);
       assert.equal(done.status, 2, `${args.join(' ')}: ${done.output}`);
     }

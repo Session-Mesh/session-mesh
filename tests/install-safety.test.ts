@@ -274,7 +274,7 @@ describe('install.sh: the interpreter path is admitted like the native binary', 
     assert.ok(!fs.existsSync(unitDir(fx)));
   });
 
-  test('a command link pointing to a directory is replaced, not followed', () => {
+  test('a command link pointing to a directory is left as it is, not followed', () => {
     const fx = fixture();
     const elsewhere = path.join(fx.root, 'elsewhere');
     fs.mkdirSync(elsewhere);
@@ -283,7 +283,9 @@ describe('install.sh: the interpreter path is admitted like the native binary', 
     fs.symlinkSync(elsewhere, link);
     const run = install(fx, []);
     assert.equal(run.status, 0, run.output);
-    assert.equal(fs.readlinkSync(link), path.join(fx.checkout, 'bin/mesh-attach'));
+    // mesh-attach is a native program now: a link the installer did not make is the user's own.
+    assert.equal(fs.readlinkSync(link), elsewhere);
+    assert.match(run.output, /mesh-attach/);
     assert.deepEqual(fs.readdirSync(elsewhere), []);
   });
 });
