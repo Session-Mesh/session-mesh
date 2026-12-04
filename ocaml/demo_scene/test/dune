@@ -5,3 +5,8 @@
  (deps
   (universe)
   (glob_files ../../mesh_wire/test/demo-scene-v*-vectors.json)))
+
+(test
+ (name test_demo_maintain)
+ (modules test_demo_maintain)
+ (libraries mesh_demo_store mesh_board_store yojson unix alcotest))
