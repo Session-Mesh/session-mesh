@@ -9,7 +9,7 @@
 //   left "unconfirmed" (shown to the owner, nothing typed), and nothing while a turn runs; a lost state file puts
 //   the live incarnations in doubt after a restart;
 // - a Codex session whose conversation is known exactly (Codex in the foreground of a real terminal, holding its
-//   rollout open) is woken by `codex queue --thread <uuid>` when MESH_CODEX_QUEUE_WAKE=1: exit 0 delivers, a
+//   rollout open) is woken by `codex queue --thread <uuid>` with MESH_CODEX_QUEUE_WAKE unset (on by default): exit 0 delivers, a
 //   failure or a timeout leaves it unconfirmed until the inbox is read.
 //
 // Each server has its own configuration directory (the same master token), its own scripted PTY host, fake
@@ -311,7 +311,9 @@ test('the front wakes Claude sockets, Codex queues, lease releases and withdraws
         fs.writeFileSync(path.join(bin, 'codex'),
           `#!/bin/bash\nexec -a codex '${process.execPath}' '${path.join(bin, 'fake-codex.js')}' "$@"\n`, {mode: 0o755});
         Object.assign(where.env, {MESH_MESH_HISTORY_CMD: history(where.scratch), PATH: `${bin}:${process.env.PATH}`,
-          MESH_CLAUDE_WAKE_CONFIRM_SECONDS: '1', MESH_CODEX_QUEUE_WAKE: '1', MESH_CODEX_QUEUE_TIMEOUT_SECONDS: '2'});
+          MESH_CLAUDE_WAKE_CONFIRM_SECONDS: '1', MESH_CODEX_QUEUE_TIMEOUT_SECONDS: '2'});
+        // the flag is left unset: the Codex wake is on by default (only MESH_CODEX_QUEUE_WAKE=0 turns it off)
+        delete where.env.MESH_CODEX_QUEUE_WAKE;
         // Codex in the foreground of a terminal of its own, holding its rollout open
         const codex = spawn('script', ['-qfec', path.join(bin, 'codex'), '/dev/null'],
           {cwd: where.home, env: {...where.env}, stdio: ['pipe', 'ignore', 'ignore']});

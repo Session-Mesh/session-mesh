@@ -261,7 +261,7 @@ describe('server: the Codex wake is on unless MESH_CODEX_QUEUE_WAKE is exactly 0
     assert.equal(rig.typed(target), 0);
   });
 
-  for (const value of ['', 'true', 'yes', 'off', ' 0']) {
+  for (const value of ['', 'true', 'false', '1', 'yes', 'off', ' 0']) {
     test(`MESH_CODEX_QUEUE_WAKE=${JSON.stringify(value)} leaves it on (only "0" turns it off)`, async () => {
       const rig = new Rig();
       rigs.push(rig);
