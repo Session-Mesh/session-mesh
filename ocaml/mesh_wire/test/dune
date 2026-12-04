@@ -91,11 +91,19 @@
  (libraries mesh_wire alcotest qcheck-core yojson)
  (deps wire-vectors-v1.json))
 
+(executable
+ (name pty_capability_child)
+ (modules pty_capability_child)
+ (foreign_stubs
+  (language c)
+  (names pty_capability_stubs))
+ (libraries unix yojson))
+
 (test
  (name pty_capability)
  (modules pty_capability)
  (libraries eio_main eio.unix mtime alcotest unix yojson)
- (deps pty_capability_child.py))
+ (deps pty_capability_child.exe))
 
 ; The private harness starts the host that MESH_PTYHOST_CMD names, the built one in
 ; scripts/bootstrap.sh: depend on it, or the test can run while this build replaces it.
