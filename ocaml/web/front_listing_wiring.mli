@@ -19,8 +19,9 @@
     and the mail consent are other owners': the producer gets empty values for
     them ({!Listing_producer.empty_providers}), but for the open queue (the
     hub's), the pending session requests, which the owner of the request
-    store provides once it is built, and [history.newest_for], which the owner
-    of the History index provides ({!wired}); the idle
+    store provides once it is built, the unconfirmed wakes, which the owner of
+    the wakes provides ({!Mail_wake.unconfirmed}), and [history.newest_for],
+    which the owner of the History index provides ({!wired}); the idle
     watcher's [pending] and [moved] are read from [idle]. *)
 
 type wired = {
@@ -48,6 +49,11 @@ type wired = {
       (** the setter of the producer's [history.newest_for]
           ([_apply_history_identity]): until it is called, the producer guesses
           no conversation *)
+  provide_unconfirmed : (unit -> (string * float) list) -> unit;
+      (** the setter of the producer's [unconfirmed] read
+          ([claude_wakes.unconfirmed() | codex_wakes.unconfirmed()], the
+          [wake_unconfirmed] mark of a listed session): until it is called, no
+          session is marked *)
 }
 
 val start :

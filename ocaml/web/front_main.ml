@@ -334,6 +334,11 @@ let run ?(extra_native : extra_native option)
                   ~install_dir ~mail config h
               in
               wake := Some w;
+              (* the listing marks a session whose wake nobody followed *)
+              Option.iter
+                (fun (l : Front_listing_wiring.wired) ->
+                  l.provide_unconfirmed (fun () -> Mail_wake.unconfirmed w))
+                !sessions;
               routes
             end
             else []
