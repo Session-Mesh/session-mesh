@@ -54,6 +54,8 @@ function helperScripts() {
 // mercurial when apt knows them. A new pin must be checked against that file and this list updated.
 const SETUP_OCAML_SHA = 'ff66428f72b64472e749b22e0ad4dded4b2ddca6';
 const SETUP_OCAML_PACKAGES = 'run: bash .github/scripts/apt-install.sh bubblewrap libzstd-dev musl-tools rsync --if-available darcs g++-multilib gcc-multilib mercurial';
+// Minimal queue runners also need GPG for setup-ocaml's verified opam download.
+const SETUP_OCAML_WITH_GPG = SETUP_OCAML_PACKAGES.replace('apt-install.sh ', 'apt-install.sh gnupg ');
 
 describe('every package installation of the workflows goes through apt-install.sh', () => {
   for (const file of ALL_WORKFLOWS) {
@@ -95,7 +97,7 @@ describe('every package installation of the workflows goes through apt-install.s
         seen++;
         assert.ok(block[ocaml].text.includes(`ocaml/setup-ocaml@${SETUP_OCAML_SHA}`),
           `${file} job ${name}: a new setup-ocaml pin, check its system-packages.ts against SETUP_OCAML_PACKAGES`);
-        const packages = block.findIndex((line) => line.text.trim() === SETUP_OCAML_PACKAGES);
+        const packages = block.findIndex((line) => [SETUP_OCAML_PACKAGES, SETUP_OCAML_WITH_GPG].includes(line.text.trim()));
         assert.ok(packages >= 0 && packages < ocaml, `${file} job ${name}: setup-ocaml's packages must be installed first`);
         // The two steps run under the same condition (the native job skips both on a cache hit).
         const conditionOf = (index: number) => stepOf(block, index).find((line) => line.key === 'if')?.value ?? '';

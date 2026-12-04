@@ -16,7 +16,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {describe, test} from 'node:test';
 import {blockOf, jobBlocks, parseLines, stepOf, usesOf} from './public-ci-workflow-lib.ts';
-import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, queueRunsOn} from './public-ci-workflow-checks.ts';
+import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, queueRunsOn, lightQueueRunsOn} from './public-ci-workflow-checks.ts';
 import {gitleaksAvailable} from '../tools/leak-guard/gitleaks.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -225,11 +225,23 @@ function evaluateRunsOn(value: string, context: {event: string; ref?: string; va
 describe('the extra queue runners', () => {
   const head = 'on:\n  merge_group:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  a:\n';
   const job = (runsOn: string) => `${head}    runs-on: ${runsOn}\n    timeout-minutes: 5\n    steps:\n      - run: echo hi\n`;
+  const scopeJob = (runsOn: string) => job(runsOn).replace('\n  a:\n', '\n  scope:\n');
   const QUEUE = ['self-hosted', 'mesh-queue'];
+  const LIGHT_QUEUE = ['self-hosted', 'mesh-queue-light'];
 
   test('the guarded expression passes the public checks, with or without a matrix term', () => {
     assert.deepEqual(checkWorkflow(job(queueRunsOn())), []);
     assert.deepEqual(checkWorkflow(job(queueRunsOn("matrix.kind == 'node' && "))), []);
+  });
+
+  test('the light pool is allowed for scope alone, without a matrix prefix', () => {
+    assert.deepEqual(checkWorkflow(scopeJob(lightQueueRunsOn())), []);
+    for (const name of ['a', 'native', 'python', 'browser_parts', 'leaks', 'cla']) {
+      const text = scopeJob(lightQueueRunsOn()).replace('\n  scope:\n', `\n  ${name}:\n`);
+      assert.ok(checkWorkflow(text).some((problem) => /self-hosted runner outside the guarded/.test(problem)), name);
+    }
+    const matrix = lightQueueRunsOn().replace('${{ ', "${{ matrix.kind == 'python' && ");
+    assert.ok(checkWorkflow(scopeJob(matrix)).some((problem) => /self-hosted runner outside the guarded/.test(problem)));
   });
 
   test('picks the extra runners on the merge queue and manual runs only, and only when switched on', () => {
@@ -257,6 +269,8 @@ describe('the extra queue runners', () => {
     for (const [event, variable, input, queue] of cases) {
       const runner = evaluateRunsOn(queueRunsOn(), {event, variable, input});
       assert.deepEqual(runner, queue ? QUEUE : 'ubuntu-24.04', `${event}, variable ${variable}, input ${input}`);
+      assert.deepEqual(evaluateRunsOn(lightQueueRunsOn(), {event, variable, input}), queue ? LIGHT_QUEUE : 'ubuntu-24.04',
+        `light pool: ${event}, variable ${variable}, input ${input}`);
     }
     // A manual run of main, of a release branch or of a tag never runs there, whatever the variable and
     // the input say: those cache scopes are the ones releases and hosted jobs restore. Any other branch may.
@@ -267,6 +281,8 @@ describe('the extra queue runners', () => {
       assert.equal(dispatch(ref, 'true', true), 'ubuntu-24.04', ref);
       assert.equal(dispatch(ref, 'true', false), 'ubuntu-24.04', ref);
       assert.equal(dispatch(ref, undefined, true), 'ubuntu-24.04', ref);
+      assert.equal(evaluateRunsOn(lightQueueRunsOn(), {event: 'workflow_dispatch', ref, variable: 'true', input: true}),
+        'ubuntu-24.04', ref);
     }
     for (const ref of ['refs/heads/feature', 'refs/heads/main-next', 'refs/heads/releases']) {
       assert.deepEqual(dispatch(ref, undefined, true), QUEUE, ref);
@@ -309,12 +325,18 @@ describe('the extra queue runners', () => {
       const problems = checkWorkflow(job(runsOn));
       assert.ok(problems.some((problem) => pattern.test(problem)), `not reported:\n${problems.join('\n')}`);
     });
+    test(`the light pool refuses ${label}`, () => {
+      const problems = checkWorkflow(scopeJob(runsOn.replaceAll('mesh-queue', 'mesh-queue-light')));
+      assert.ok(problems.some((problem) => pattern.test(problem)), `not reported:\n${problems.join('\n')}`);
+    });
   }
 
   test('the guarded expression is refused by every other profile', () => {
     for (const profile of ['site', 'macos', 'description', 'policy', 'nightly'] as Profile[]) {
       const problems = checkWorkflow(job(guard), profile);
       assert.ok(problems.some((problem) => /self-hosted runner/.test(problem)), `${profile} accepted it:\n${problems.join('\n')}`);
+      assert.ok(checkWorkflow(scopeJob(lightQueueRunsOn()), profile).some((problem) => /self-hosted runner/.test(problem)),
+        `${profile} accepted the light pool`);
     }
   });
 
@@ -326,6 +348,14 @@ describe('the extra queue runners', () => {
   const text = fs.readFileSync(path.join(WORKFLOWS, PUBLIC_WORKFLOW), 'utf8');
   const jobs = jobBlocks(parseLines(text));
 
+  test('the native cold build installs GPG before setup-ocaml verifies the opam download', () => {
+    const native = jobs.find((job) => job.name === 'native')!.block;
+    const setup = native.findIndex((line) => /uses: ocaml\/setup-ocaml@/.test(line.raw));
+    assert.ok(setup > 0);
+    assert.ok(native.slice(0, setup).some((line) => /bash \.github\/scripts\/apt-install\.sh\b.*\bgnupg\b/.test(line.raw)),
+      'a minimal runner needs gpg even when the opam state is restored from cache');
+  });
+
   test('public-ci.yml routes exactly the pinned jobs, each through the guarded expression', () => {
     const routed = jobs.filter((item) => item.block.some((line) => line.key === 'runs-on' && line.value !== 'ubuntu-24.04'));
     assert.deepEqual(routed.map((item) => item.name).sort(), [...QUEUE_ROUTED_JOBS].sort());
@@ -336,7 +366,8 @@ describe('the extra queue runners', () => {
     // The routed jobs whole; the browser shards stay on the hosted runner.
     const runsOn = (name: string) => jobs.find((item) => item.name === name)!.block.find((line) => line.key === 'runs-on')!.value;
     assert.equal(runsOn('browser_parts'), 'ubuntu-24.04');
-    for (const name of ['scope', 'native']) assert.equal(runsOn(name), queueRunsOn(), name);
+    assert.equal(runsOn('scope'), lightQueueRunsOn());
+    assert.equal(runsOn('native'), queueRunsOn());
   });
 
   // The extra queue runners appear in public-ci.yml alone: the checker's public profile also covers
