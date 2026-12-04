@@ -24,16 +24,18 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {installFakeClaude, MANAGED} from './claude-wake-lib.ts';
-import {prepareStart, serverArgv} from './helpers/harness-backend.ts';
+import {harnessBackend, prepareStart, serverArgv} from './helpers/harness-backend.ts';
 import {ptyhostArgv} from './ptyhost-command.ts';
 
 export const REPO = path.resolve(import.meta.dirname, '..');
 export const ROUTE_TABLE_FILE = path.join(REPO, 'tests', 'test_route_auth_table.py');
 // The command that starts the server under test; the tests only need it to listen on MESH_PORT. By default
 // server.py, or mesh-web alone with MESH_HARNESS_BACKEND=native (tests/helpers/harness-backend.ts).
+// MESH_PYTHON may carry interpreter options here: the python command is split on blanks.
 const serverCommand = (): string[] => {
-  const command = process.env.MESH_HARNESS_SERVER_COMMAND?.trim();
-  return command ? command.split(/\s+/) : serverArgv();
+  const command = process.env.MESH_HARNESS_SERVER_COMMAND?.trim()
+    || (harnessBackend() === 'python' ? `${process.env.MESH_PYTHON || 'python3'} server.py` : '');
+  return command ? command.split(/\s+/) : serverArgv('native');
 };
 /** The live agent session started when a PTY host is available. */
 const SESSION_NAME = 'alpha';
