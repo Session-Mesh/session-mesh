@@ -61,7 +61,7 @@ def default_context(kind, environ):
             **({"claude_home": home} if kind == "claude" and not value else {})}
 
 
-def process_default_context(kind, pid, proc_root=Path("/proc")):
+def process_default_context(kind, pid, proc_root=Path("/proc"), *, configuration_only=False):
     """Read an owned Linux process's startup environment and bind its process identity.
 
     Refuse a disappearing/reused process, inaccessible procfs or duplicated relevant variables.
@@ -69,7 +69,7 @@ def process_default_context(kind, pid, proc_root=Path("/proc")):
     """
     if kind not in _KINDS:
         raise UnboundDefault("Agent process is unavailable")
-    keys = {"HOME", _KINDS[kind][0], *_OVERRIDES[kind]}
+    keys = {"HOME", _KINDS[kind][0], *(() if configuration_only else _OVERRIDES[kind])}
     values, binding = process_environment(pid, keys, proc_root)
     return {**default_context(kind, values), **binding}
 

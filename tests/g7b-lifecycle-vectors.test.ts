@@ -78,6 +78,7 @@ function relaunchCases(): Case[] {
     carry: [{raise: {accounts: 'not there', code: 'conversation_not_found'}}]}, [stopOk, ok()]);
   const boundDefault = {...DEFAULT_CTX, env: {HOME: '/default'}, unset: ['CLAUDE_CONFIG_DIR']};
   const defaultSwitch = {...clone(prep), restart_profile_context: [{ok: boundDefault}, {ok: boundDefault}],
+    switch_root_identity: [{ok: [3, 4]}, {ok: [3, 4]}],
     default_launch_context: [{ok: boundDefault}], account_environment: [{ok: {CLAUDE_CONFIG_DIR: '/acc/work'}}]};
   inPlace('inplace/default-to-named', {switch: {target: 'work'}},
     {...clone(defaultSwitch), carry: [{ok: null}]}, [stopOk, ok()]);
@@ -86,6 +87,10 @@ function relaunchCases(): Case[] {
       default_context: [{ok: boundDefault.context_revision}]}, [stopOk, ok()]);
   inPlace('inplace/default-to-named-changed', {switch: {target: 'work'}},
     {...clone(defaultSwitch), default_launch_context: [{ok: {...boundDefault, context_revision: 'c'.repeat(64)}}]}, []);
+  inPlace('inplace/default-to-named-recovery-root-changed', {switch: {target: 'work'}},
+    {...clone(defaultSwitch), carry: [{raise: {accounts: 'not there', code: 'conversation_not_found'}}],
+      switch_root_identity: [{ok: [3, 4]}, {ok: [3, 5]}],
+      default_context: [{ok: boundDefault.context_revision}]}, [stopOk]);
   inPlace('inplace/named-to-default', {account: 'work', switch: {target: null}},
     {...clone(prep), default_launch_context: [{ok: boundDefault}], carry: [{ok: null}],
       switch_root_identity: [{ok: [3, 4]}, {ok: [3, 4]}], default_context: [{ok: boundDefault.context_revision}]}, [stopOk, ok()]);
@@ -106,6 +111,12 @@ function relaunchCases(): Case[] {
     switch_root_identity: [{ok: [3, 4]}, {ok: [3, 5]}], default_context: [{ok: boundDefault.context_revision}]}, clone(happy).slice(0, -1));
   replace('replace/default-to-named', {switch: {target: 'work'}}, {...clone(rprep), ...clone(defaultSwitch),
     carry: [{ok: null}]}, clone(happy));
+  for (const changed of [false, true]) replace(`replace/default-to-named-recovery-${changed ? 'changed' : 'same'}`,
+    {switch: {target: 'work'}}, {...clone(rprep), ...clone(defaultSwitch),
+      carry: [{raise: {accounts: 'refused', code: 'conversation_not_found'}}],
+      switch_root_identity: [{ok: [3, 4]}, {ok: [3, changed ? 5 : 4]}],
+      new_session: [{ok: 'w-claude-2'}, {ok: 'w-claude-3'}]},
+    [...happy.slice(0, 6), ok(), ...(changed ? [] : [listed({name: 'w-claude-3', created: 170})])]);
   replace('replace/wait', {}, clone(rprep), [listed(old, standby), listed(old, standby), ok(), listed(old, standby),
     listed(old, standby), listed(standby), listed(standby), ok()]);
   replace('replace/kill-refused', {}, clone(rprep), [listed(old, standby), listed(old, standby), refused(),
@@ -424,6 +435,14 @@ describe('g7b lifecycle vectors (Python server.py vs ocaml/g7b)', {skip}, () => 
         }
         assert.match(started('inplace/default-to-named-undone').command, /ctx:default/);
         assert.equal(started('inplace/default-to-named-undone').meta.account, null);
+        const refusedRecovery = outcome('inplace/default-to-named-recovery-root-changed');
+        assert.ok(refusedRecovery.result.error, JSON.stringify(refusedRecovery.result));
+        assert.ok(!refusedRecovery.trace.some((row: any[]) => row[0] === 'host' && row[1].op === 'start_if'));
+        for (const changed of [false, true]) {
+          const recovery = outcome(`replace/default-to-named-recovery-${changed ? 'changed' : 'same'}`);
+          assert.ok(recovery.result.error, JSON.stringify(recovery.result));
+          assert.equal(recovery.trace.filter((row: any[]) => row[0] === 'new_session').length, changed ? 1 : 2);
+        }
         assert.match(started('inplace/named-to-default').command, /ctx:default/);
         assert.equal(outcome('inplace/default-to-named-changed').trace.some((row: any[]) => row[0] === 'host'), false);
         const replacement = outcome('replace/default-context');

@@ -1226,16 +1226,21 @@ module Make (E : ENV) = struct
     let* saved = E.arrangement_of name created in
     let incarnation = (name, created) in
     let* () = match settings_guard with Some g -> g () | None -> Ok () in
-    let* restart_identity =
+    let* source_identity =
       let* () = match source_context with
         | Some c when account <> None -> E.profile_launch_context ~account ~known_agent ~revision:(E.context_revision c)
         | Some _ -> Result.map ignore (E.restart_profile_context ~source ~account ~known_agent ~switch:(Option.is_some switch))
         | None -> Ok ()
       in
-      match context with
+      match source_context with
       | None -> Ok None
       | Some c ->
           Result.map Option.some (E.switch_root_identity c)
+    in
+    let* restart_identity = match switch, context with
+      | None, _ -> Ok source_identity
+      | Some _, None -> Ok None
+      | Some _, Some c -> Result.map Option.some (E.switch_root_identity c)
     in
     let* stopped =
       match stop_agent ?phase ?settings_binding ~source ~known_agent () with
@@ -1259,7 +1264,7 @@ module Make (E : ENV) = struct
               E.log (Printf.sprintf "account switch of %s undone: %s" name message);
               if carry_copy_uncertain code then Error (recovery_failed ~name ~failure_code:code ~message ())
               else (
-                match launch ~context:source_context ~account ~account_env:source_env () with
+                match launch ~context:source_context ?expected_identity:source_identity ~account ~account_env:source_env () with
                 | Error Cancelled -> Error Cancelled
                 | Error _ -> Error (recovery_failed ~name ~failure_code:code ~message ())
                 | Ok () -> Error (switch_undone ~name ~code ~reason:message ()))
@@ -1403,6 +1408,10 @@ module Make (E : ENV) = struct
       | Some c -> Result.map Option.some (E.switch_root_identity c)
       | None -> Ok None
     in
+    let* source_identity = match switch, source_context with
+      | Some _, Some c -> Result.map Option.some (E.switch_root_identity c)
+      | _ -> Ok restart_identity
+    in
     let standby_nonce = E.new_nonce () in
     let* () = G7b_launch.check_active phase in
     let* name =
@@ -1502,6 +1511,12 @@ module Make (E : ENV) = struct
                     if E.native_profile_mode () then
                       Error (conflict "Account profile context changed; restart refused")
                     else Ok ()
+                  in
+                  let* () = match source_context, source_identity with
+                    | Some c, Some expected ->
+                        let* actual = E.switch_root_identity c in
+                        if actual = expected then Ok () else Error Account_context_changed
+                    | _ -> Ok ()
                   in
                   let* resumed =
                     E.new_session

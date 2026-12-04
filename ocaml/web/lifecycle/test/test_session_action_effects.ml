@@ -163,14 +163,14 @@ let legacy () =
 let darwin_context () =
   let context kind env = match Launch_effects.default_switch_context ~environ:env ~agent:kind ~expected_revision:None with
     | Ok c -> c | Error e -> Alcotest.fail (G7b_error.message e) in
-  let check kind env values expected keys =
+  let check ?(configuration_only = false) kind env values expected keys =
     let calls = ref [] in
     let confirm ~key ~expected ~unset =
       calls := !calls @ [key];
       Ok (List.assoc_opt key values = Some expected &&
           List.for_all (fun k -> match List.assoc_opt k values with None | Some "" -> true | Some _ -> false) unset)
     in
-    let result = Session_action_effects.confirm_darwin_context ~confirm ~kind ~context:(context kind env) ~environ:env in
+    let result = Session_action_effects.confirm_darwin_context ~configuration_only ~confirm ~kind ~context:(context kind env) ~environ:env in
     Alcotest.(check bool) "confirmed only the selected layout" expected (result = Ok ());
     Alcotest.(check (list string)) "keys confirmed" keys !calls
   in
@@ -178,6 +178,8 @@ let darwin_context () =
   check "claude" home home true ["HOME"];
   check "claude" home (home @ ["CLAUDE_CONFIG_DIR", "/fixture-home/.claude"]) false ["HOME"];
   check "claude" home (home @ ["ANTHROPIC_API_KEY", "override"]) false ["HOME"];
+  check ~configuration_only:true "claude" home (home @ ["ANTHROPIC_API_KEY", "override"]) true ["HOME"];
+  check ~configuration_only:true "codex" home (home @ ["OPENAI_API_KEY", "override"]) true ["CODEX_HOME"; "HOME"];
   let explicit = home @ ["CLAUDE_CONFIG_DIR", "/fixture-home/.claude"] in
   check "claude" explicit explicit true ["CLAUDE_CONFIG_DIR"];
   check "claude" explicit home false ["CLAUDE_CONFIG_DIR"];

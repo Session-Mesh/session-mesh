@@ -177,8 +177,9 @@ end) : G7b_session.ENV with type context = json = struct
       (Launch_accounts.profile_launch_context d.accounts ~account ~agent:known_agent ~expected_revision:revision)
 
   let switch_profile_context ~id:_ ~known_agent ~revision =
-    Launch_effects.default_switch_context ~environ:d.process_env ~agent:(Option.value known_agent ~default:"")
-      ~expected_revision:(Some revision)
+    Result.map Launch_effects.configuration_launch_context
+      (Launch_effects.default_switch_context ~environ:d.process_env ~agent:(Option.value known_agent ~default:"")
+         ~expected_revision:(Some revision))
 
   let default_launch_context = function
     | Some (("claude" | "codex") as agent) -> (

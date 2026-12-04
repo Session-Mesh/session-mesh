@@ -83,7 +83,6 @@ let claude_layout () =
   let folder = Filename.concat home ".claude" in
   let legacy = Filename.concat home ".claude.json" in
   let target = Filename.concat folder ".claude.json" in
-  Unix.mkdir folder 0o700;
   let check name configured expected =
     let getenv = function "HOME" -> Some home | "CLAUDE_CONFIG_DIR" -> configured | _ -> None in
     Alcotest.(check string) name expected
@@ -97,6 +96,9 @@ let claude_layout () =
     {|{"state":"legacy-only","default_layout":"legacy"}|};
   check "explicit redirect missing target" (Some folder)
     {|{"state":"legacy-only","default_layout":"redirected"}|};
+  check "normalized redirect missing directory" (Some (folder ^ "/."))
+    {|{"state":"legacy-only","default_layout":"redirected"}|};
+  Unix.mkdir folder 0o700;
   write target "different, also not JSON";
   Unix.chmod legacy 0o000;
   Unix.chmod target 0o000;

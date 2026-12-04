@@ -206,10 +206,11 @@ let string_list j = List.map str (G7b_py.list_items j)
 let default_unavailable = conflict "Default account context is unavailable; nothing was stopped"
 
 (* Darwin exposes only a yes/no confirmation, never the process environment. *)
-let confirm_darwin_context ~confirm ~kind ~context ~environ =
+let confirm_darwin_context ~configuration_only ~confirm ~kind ~context ~environ =
   match Account_context.profile_environment_keys kind with
   | Error _ -> Error default_unavailable
   | Ok (variable, overrides) ->
+      let overrides = if configuration_only then [] else overrides in
       let root = str (field "config" (field "roots" context)) in
       let implicit = if kind = "claude" then
           match field "HOME" (field "env" context) with `String h -> Some h | _ -> None
@@ -230,7 +231,7 @@ let confirm_darwin_context ~confirm ~kind ~context ~environ =
       in
       if matched then Ok () else Error default_unavailable
 
-let darwin_switch_observation t host ~source ~observed ~kind ~context =
+let darwin_switch_observation t host ~configuration_only ~source ~observed ~kind ~context =
   match source with
   | None -> Error default_unavailable
   | Some source ->
@@ -244,11 +245,11 @@ let darwin_switch_observation t host ~source ~observed ~kind ~context =
         | Ok (`Assoc [ ("matches", `Bool b) ]) -> Ok b
         | Ok _ | Error _ -> Error default_unavailable
       in
-      let* () = confirm_darwin_context ~confirm ~kind ~context ~environ:t.deps.Launch_owner.process_env in
+      let* () = confirm_darwin_context ~configuration_only ~confirm ~kind ~context ~environ:t.deps.Launch_owner.process_env in
       Ok (merge context [ ("process_pid", pid); ("process_start", incarnation) ])
 
 (* accountswitch.process_default_context of the observed foreground agent, read in [proc_root] *)
-let observe_default ~proc_root ~kind observed =
+let observe_default ?(configuration_only = false) ~proc_root ~kind observed =
   match observed with
   | None -> Ok None
   | Some observed -> (
@@ -256,17 +257,25 @@ let observe_default ~proc_root ~kind observed =
         if field "type" observed <> `String kind || field "foreground" observed <> `Bool true then raise Unbound;
         (* Darwin uses [darwin_switch_observation], without procfs. *)
         if sys_platform = "darwin" then raise Unbound;
-        match Ctx.process_default_context ~proc_root ~kind ~pid:(pid_of observed) with
+        let selected = if configuration_only then
+            match Ctx.process_environment ~proc_root ~pid:(pid_of observed)
+                    ~selected:["HOME"; (if kind = "codex" then "CODEX_HOME" else "CLAUDE_CONFIG_DIR")] with
+            | Error e -> Error e
+            | Ok (values, binding) -> Result.map (fun c -> c, binding) (Account_context.default_context kind values)
+          else Ctx.process_default_context ~proc_root ~kind ~pid:(pid_of observed)
+        in
+        match selected with
         | Ok (c, b) -> Ok (Some (c, b))
         | Error _ -> raise Unbound
       with Unbound -> Error default_unavailable)
 
 (* [_switch_profile_context(account, agent, expected_revision, observed_agent, source)] *)
-let profile_switch_context t host ~account ~kind ~(revision : json) ?observed ?(source : json option) () =
+let profile_switch_context t host ~account ~kind ~(revision : json) ?observed ?(source : json option)
+    ?(configuration_only = false) () =
   let account = match account with `String a -> a | other -> G7b_py.to_str other in
   let revision = match revision with `String r -> Some r | _ -> None in
   let environ = t.deps.Launch_owner.process_env in
-  match kind with
+  let result = match kind with
   | "opencode" -> (
       if account = "default" then Error (conflict "OpenCode switching requires two named profiles")
       else
@@ -332,10 +341,10 @@ let profile_switch_context t host ~account ~kind ~(revision : json) ?observed ?(
           else let* context = profile_context t ~account ~agent:kind ~revision in
             match context with Some c -> Ok c | None -> Error changed
         in
-        darwin_switch_observation t host ~source ~observed ~kind ~context
+        darwin_switch_observation t host ~configuration_only ~source ~observed ~kind ~context
   | _ -> (
       let unavailable = default_unavailable in
-      match observe_default ~proc_root:"/proc" ~kind observed with
+      match observe_default ~configuration_only ~proc_root:"/proc" ~kind observed with
       | Error e -> Error e
       | Ok selected -> (
           if account <> "default" then
@@ -359,6 +368,8 @@ let profile_switch_context t host ~account ~kind ~(revision : json) ?observed ?(
                 in
                 let* context = Launch_effects.default_switch_context ~environ:selected ~agent:kind ~expected_revision:revision in
                 Ok (merge context (binding_fields b))))
+  in
+  Result.map (fun context -> if configuration_only then Launch_effects.configuration_launch_context context else context) result
 
 (* the layout of _conversation_layout: the folder variable and the home folder *)
 let found_conversation t ~kind ~sid ~account =
@@ -567,8 +578,8 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
 
     let relaunch =
       Session_relaunch.create ~launch:t.launch ~view:t.view ~describe:t.describe ~conf_dir:t.conf_dir
-        ~switch_context:(fun ~account ~kind ~revision ?observed ?source () ->
-          switch_profile_context ~account ~kind ~revision ?observed ?source ())
+        ~switch_context:(fun ~account ~kind ~revision ?observed ?source ?configuration_only () ->
+          profile_switch_context t (module H) ~account ~kind ~revision ?observed ?source ?configuration_only ())
         ~accounts_program:(fun args request ->
           let* answer = run_accounts_program t ~request args in
           match answer with

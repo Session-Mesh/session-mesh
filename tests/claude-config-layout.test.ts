@@ -11,7 +11,6 @@ import {startMesh} from './mesh-server-lib.ts';
 for (const redirected of [false, true]) {
   test(`Claude config advice over HTTP, explicit redirect=${redirected}`, {timeout: 60_000}, async () => {
     const mesh = await startMesh('claude-config-', {CLAUDE_CONFIG_DIR: undefined}, scratch => {
-      fs.mkdirSync(path.join(scratch.home, '.claude'), {mode: 0o700});
       if (redirected) scratch.env.CLAUDE_CONFIG_DIR = path.join(scratch.home, '.claude');
     });
     try {
@@ -29,6 +28,7 @@ for (const redirected of [false, true]) {
       assert.equal(await read(), null);
       fs.writeFileSync(legacy, 'PRIVATE-CLAUDE-OLD', {mode: 0o600});
       assert.deepEqual(await read(), {state: 'legacy-only', default_layout: layout}, 'warn before the first redirected launch');
+      fs.mkdirSync(path.dirname(target), {mode: 0o700, recursive: true});
       fs.writeFileSync(target, 'PRIVATE-CLAUDE-NEW', {mode: 0o600});
       assert.deepEqual(await read(), {state: 'split', default_layout: layout});
       assert.equal(fs.readFileSync(legacy, 'utf8'), 'PRIVATE-CLAUDE-OLD');
