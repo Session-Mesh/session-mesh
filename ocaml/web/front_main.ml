@@ -256,8 +256,21 @@ let run ?(extra_native : extra_native option)
       prerr_endline ("mesh-web: " ^ Front_env.error_message e);
       exit 2
   | Ok config ->
-      (* the owner of the session-request store first: its lock (a refusal is
-         one line and exit status 75, before any port, banner or file) and its
+      (* load_token, then GENERATION.current(), as server.py at import, before
+         its store: the configuration directory made (or tightened to) 0700,
+         the master token created whole and 0600 when no server has made it
+         yet, the cookie generation at 0; every reader below finds them *)
+      let warn m = prerr_endline ("mesh-web: " ^ m) in
+      (match Master_token_file.ensure ~warn config.conf_dir with
+      | Ok () -> ()
+      | Error message ->
+          prerr_endline ("mesh-web: cannot create the token: " ^ message);
+          exit 2);
+      Result.iter_error warn
+        (Mesh_generation.read ~warn
+           (Filename.concat config.conf_dir Mesh_generation.file_name));
+      (* the owner of the session-request store next: its lock (a refusal is
+         one line and exit status 75, before any port or banner) and its
          restart barrier *)
       let store_owner = Option.map (fun first -> first config) native_store_owner in
       let host = Front_env.Listen_host.to_string config.host in

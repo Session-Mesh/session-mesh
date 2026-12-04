@@ -336,3 +336,9 @@
  (modules codex_wake_account_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front alcotest yojson))
+
+(test
+ (name master_token_file_test)
+ (modules master_token_file_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_server_auth alcotest unix))
