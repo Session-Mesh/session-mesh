@@ -378,13 +378,9 @@ async function observe(side: Side, v: Vector): Promise<Observed> {
   const {data} = await exchange(side.scratch.port, requestOf(v, side), {quiet: 3000});
   const revisions = [...before, sha(side.settings), sha(side.options)].filter((x): x is string => x !== null);
   let response: unknown;
+  let parsed: ReturnType<typeof parseResponse> | undefined;
   try {
-    const parsed = parseResponse(data);
-    assert.ok(!parsed.body.includes('PRIVATE-CLAUDE-'), 'config contents never enter the response');
-    if (v.name === 'config, split Claude global files') {
-      assert.deepEqual(JSON.parse(parsed.body.toString()).claude_config_layout,
-        {state: 'split', default_layout: 'legacy'});
-    }
+    parsed = parseResponse(data);
     const nonce = parsed.headers.find(([n, value]) => n === 'set-cookie' && value.startsWith('mesh_elev='));
     const value = nonce?.[1].slice('mesh_elev='.length).split(';')[0];
     // a deleted cookie (Max-Age=0) is no longer sent, as a browser drops it
@@ -394,6 +390,12 @@ async function observe(side: Side, v: Vector): Promise<Observed> {
         .map(([n, h]) => [n, normalise(h, side, revisions)]).sort(([a], [b]) => (a! < b! ? -1 : a! > b! ? 1 : 0)),
       body: normalise(parsed.body.toString('latin1'), side, revisions)};
   } catch (error) { response = `unparsed (${(error as Error).message}): ${JSON.stringify(data.toString('latin1').slice(0, 200))}`; }
+  assert.ok(!data.includes('PRIVATE-CLAUDE-'), 'config contents never enter the response');
+  if (v.name === 'config, split Claude global files') {
+    assert.ok(parsed, 'the split-layout response parses');
+    assert.deepEqual(JSON.parse(parsed.body.toString()).claude_config_layout,
+      {state: 'split', default_layout: 'legacy'});
+  }
   const read = (file: string): string | null => {
     try { return normalise(fs.readFileSync(file, 'utf8'), side, revisions); } catch { return null; }
   };

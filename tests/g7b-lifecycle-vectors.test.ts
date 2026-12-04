@@ -99,7 +99,11 @@ function relaunchCases(): Case[] {
   const happy = [listed(old, standby), listed(old, standby), ok(), listed(old, standby), listed(standby), listed(standby), ok()];
   replace('replace/plain', {}, clone(rprep), clone(happy));
   replace('replace/default-context', {}, {...clone(rprep),
-    restart_profile_context: [{ok: boundDefault}, {ok: boundDefault}]}, clone(happy));
+    restart_profile_context: [{ok: boundDefault}, {ok: boundDefault}],
+    switch_root_identity: [{ok: [3, 4]}, {ok: [3, 4]}], default_context: [{ok: boundDefault.context_revision}]}, clone(happy));
+  replace('replace/default-root-changed-after-stop', {}, {...clone(rprep),
+    restart_profile_context: [{ok: boundDefault}, {ok: boundDefault}],
+    switch_root_identity: [{ok: [3, 4]}, {ok: [3, 5]}], default_context: [{ok: boundDefault.context_revision}]}, clone(happy).slice(0, -1));
   replace('replace/default-to-named', {switch: {target: 'work'}}, {...clone(rprep), ...clone(defaultSwitch),
     carry: [{ok: null}]}, clone(happy));
   replace('replace/wait', {}, clone(rprep), [listed(old, standby), listed(old, standby), ok(), listed(old, standby),
@@ -107,7 +111,8 @@ function relaunchCases(): Case[] {
   replace('replace/kill-refused', {}, clone(rprep), [listed(old, standby), listed(old, standby), refused(),
     listed(old, standby), ok()]);
   replace('replace/context', {account: 'work'}, {...clone(rprep), restart_profile_context: [{ok: CTX}],
-    profile_launch_context: [{ok: null}]}, clone(happy));
+    profile_launch_context: [{ok: null}], switch_root_identity: [{ok: [1, 2]}, {ok: [1, 2]}],
+    switch_profile_context: [{ok: null}]}, clone(happy));
   replace('replace/context-refused', {account: 'work'}, {...clone(rprep), restart_profile_context: [{ok: CTX}],
     profile_launch_context: [{raise: {http: 409, text: 'changed'}}]}, [listed(old, standby), listed(old, standby), ok()]);
   replace('replace/switch', {account: 'home', switch: {target: 'work'}}, {...clone(rprep), carry: [{ok: null}],
@@ -426,6 +431,9 @@ describe('g7b lifecycle vectors (Python server.py vs ocaml/g7b)', {skip}, () => 
         assert.equal(replacement.trace.find((row: any[]) => row[0] === 'new_session')[1].default_context_revision,
           DEFAULT_CTX.context_revision);
         assert.match(started('replace/default-context').command, /ctx:default/);
+        const changed = outcome('replace/default-root-changed-after-stop');
+        assert.ok(!changed.trace.some((row: any[]) => row[0] === 'host' && row[1].op === 'start_if'));
+        assert.ok(changed.result.error, JSON.stringify(changed.result));
       }
       check(`${section}.json`, cases, expected);
     });

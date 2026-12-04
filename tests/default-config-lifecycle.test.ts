@@ -16,13 +16,13 @@ const hash = (text: string) => crypto.createHash('sha256').update(text).digest('
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
 for (const backend of ['claude', 'codex']) {
-  for (const mode of backend === 'claude' ? ['implicit', 'conventional', 'custom'] : ['implicit', 'custom']) {
+  for (const mode of backend === 'claude' ? ['implicit', 'conventional', 'custom', 'symlink'] : ['implicit', 'custom', 'symlink']) {
     for (const implementation of ['python', 'front']) {
-      test(`${implementation}: ${backend} ${mode} reads the same config at creation and restore`, {timeout: 120_000}, async () => {
+      test(`${implementation}: ${backend} ${mode} reads the same config at creation, restore and restart`, {timeout: 120_000}, async () => {
         const SID = crypto.randomUUID();
         const side = new Side(implementation, await scratchHome('default-config-', {MESH_MESH_HISTORY_CMD: HISTORY}));
         const {home, confDir, env} = side.where;
-        const root = path.join(home, mode === 'custom' ? 'selected' : `.${backend}`);
+        const root = path.join(home, mode === 'symlink' ? 'linked' : mode === 'custom' ? 'selected' : `.${backend}`);
         const revision = backend === 'claude'
           ? hash(`mesh-default-v2\0claude\0${root}\0${mode === 'implicit' ? 'implicit' : 'explicit'}`)
           : hash(`mesh-default-v1\0codex\0${root}`);
@@ -44,22 +44,37 @@ for (const backend of ['claude', 'codex']) {
           write(path.join(home, '.claude', '.claude.json'), 'redirected-canary');
           write(path.join(home, '.codex', 'config.toml'), '# conventional-canary');
           write(path.join(home, 'selected', backend === 'claude' ? '.claude.json' : 'config.toml'), '# custom-canary');
-          const expected = mode === 'custom' ? '# custom-canary' : backend === 'codex' ? '# conventional-canary'
+          if (mode === 'symlink') fs.symlinkSync(path.join(home, 'selected'), root);
+          const expected = ['custom', 'symlink'].includes(mode) ? '# custom-canary' : backend === 'codex' ? '# conventional-canary'
             : mode === 'implicit' ? 'legacy-canary' : 'redirected-canary';
-          const configFile = backend === 'claude'
-            ? 'if [ -n "$CLAUDE_CONFIG_DIR" ]; then file="$CLAUDE_CONFIG_DIR/.claude.json"; else file="$HOME/.claude.json"; fi'
-            : 'file="${CODEX_HOME:-$HOME/.codex}/config.toml"';
           const bin = path.join(home, '.local', 'bin');
-          write(path.join(bin, backend), `#!/bin/bash
-case "$1" in --version) echo '${backend === 'claude' ? '2.1.100 (Claude Code)' : 'codex-cli 0.140.0'}'; exit 0;; esac
-${configFile}
-cat "$file" > "$HOME/seen-$MESH_SESSION"
-exec -a "$0" bash -c 'sleep 600; :' "$0" "$@"
+          const fake = path.join(bin, `fake-${backend}.js`);
+          write(fake, `const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const env = process.env, args = process.argv.slice(2), backend = ${JSON.stringify(backend)};
+if (args[0] === '--version') { console.log(backend === 'claude' ? '2.1.100 (Claude Code)' : 'codex-cli 0.140.0'); process.exit(0); }
+const root = env[backend === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'] || path.join(env.HOME, '.' + backend);
+const file = backend === 'claude' ? (env.CLAUDE_CONFIG_DIR ? path.join(root, '.claude.json') : path.join(env.HOME, '.claude.json')) : path.join(root, 'config.toml');
+fs.writeFileSync(path.join(env.HOME, 'seen-' + env.MESH_SESSION), fs.readFileSync(file));
+fs.writeFileSync(path.join(env.HOME, 'token-' + env.MESH_SESSION), env.MESH_SESSION_TOKEN);
+if (backend === 'claude') {
+  const at = args.indexOf('--resume') >= 0 ? args.indexOf('--resume') : args.indexOf('--session-id');
+  const sid = at >= 0 ? args[at + 1] : crypto.randomUUID();
+  for (const dir of new Set([root, path.join(env.HOME, '.claude')])) {
+    fs.mkdirSync(path.join(dir, 'sessions'), {recursive: true});
+    fs.writeFileSync(path.join(dir, 'sessions', process.pid + '.json'), JSON.stringify({sessionId: sid, status: 'idle'}));
+  }
+} else if (args.includes('resume')) {
+  const rollout = path.join(root, 'sessions', '2026', '01', '01', ${JSON.stringify(`rollout-2026-01-01T00-00-00-${SID}.jsonl`)});
+  fs.openSync(rollout, 'r');
+}
+setInterval(() => {}, 1 << 30);
 `);
+          write(path.join(bin, backend), `#!/bin/bash\nexec -a ${backend} ${quote(process.execPath)} ${quote(fake)} "$@"\n`);
           fs.chmodSync(path.join(bin, backend), 0o700);
           const transcript = backend === 'claude' ? path.join(root, 'projects', 'fixture', `${SID}.jsonl`)
             : path.join(root, 'sessions', '2026', '01', '01', `rollout-2026-01-01T00-00-00-${SID}.jsonl`);
-          write(transcript, '{}\n');
+          write(transcript, JSON.stringify(backend === 'codex'
+            ? {type: 'session_meta', payload: {id: SID, cwd: home, source: 'cli'}} : {}) + '\n');
           const offer = (name: string, rev: string) => ({name, created: 1700000000, cwd: home, cmd: null,
             agent: {type: backend, session_id: SID, argv: [backend]}, default_context_revision: rev,
             lost_at: Date.now() / 1000, org: {label: null, folder: null, rank: null}});
@@ -94,6 +109,24 @@ exec -a "$0" bash -c 'sleep 600; :' "$0" "$@"
           }
           const raw = await request(side.socket, {op: 'list'}) as any[];
           assert.deepEqual(raw.map(s => s.meta.account_context_revision), [revision, revision]);
+          await waitFor('the restored foreground conversation is discovered', 15000, async () => {
+            const listing = await side.send(http('GET', '/api/sessions', side.token));
+            return JSON.parse(listing.body).mesh.some((s: any) => s.id === 'saved' && s.agent?.session_id === SID);
+          });
+          const agentToken = fs.readFileSync(path.join(home, 'token-saved'), 'utf8');
+          const made = await side.send(Buffer.from(http('POST', '/api/session-actions/@self/request', agentToken,
+            JSON.stringify({action: 'restart'})).toString().replace('Authorization: Bearer ', 'Authorization: MeshSession ')));
+          assert.equal(made.status, 202, made.body + side.output());
+          const id = JSON.parse(made.body).request.id;
+          const claimed = await post(`/api/session-actions/${id}/claim`, {tab_nonce: 'd'.repeat(32)});
+          assert.equal(claimed.status, 200, claimed.body);
+          fs.unlinkSync(path.join(home, 'seen-saved'));
+          const decided = await post(`/api/session-actions/${id}/decision`,
+            {approve: true, claim_nonce: JSON.parse(claimed.body).claim_nonce});
+          assert.equal(decided.status, 200, decided.body);
+          assert.equal(JSON.parse(decided.body).request.state, 'completed', decided.body + side.output());
+          await waitFor('restart reads the same configuration', 15000,
+            () => fs.existsSync(path.join(home, 'seen-saved')) && fs.readFileSync(path.join(home, 'seen-saved'), 'utf8') === expected);
           assert.equal(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'), 'legacy-canary');
           assert.equal(fs.readFileSync(path.join(home, '.claude/.claude.json'), 'utf8'), 'redirected-canary');
         } finally {

@@ -160,9 +160,50 @@ let legacy () =
   busy "a dangling linked lock" (begin_ ());
   Alcotest.(check bool) "nothing created through the link" false (Sys.file_exists target)
 
+let darwin_context () =
+  let context kind env = match Launch_effects.default_switch_context ~environ:env ~agent:kind ~expected_revision:None with
+    | Ok c -> c | Error e -> Alcotest.fail (G7b_error.message e) in
+  let check kind env values expected keys =
+    let calls = ref [] in
+    let confirm ~key ~expected ~unset =
+      calls := !calls @ [key];
+      Ok (List.assoc_opt key values = Some expected &&
+          List.for_all (fun k -> match List.assoc_opt k values with None | Some "" -> true | Some _ -> false) unset)
+    in
+    let result = Session_action_effects.confirm_darwin_context ~confirm ~kind ~context:(context kind env) ~environ:env in
+    Alcotest.(check bool) "confirmed only the selected layout" expected (result = Ok ());
+    Alcotest.(check (list string)) "keys confirmed" keys !calls
+  in
+  let home = ["HOME", "/fixture-home"] in
+  check "claude" home home true ["HOME"];
+  check "claude" home (home @ ["CLAUDE_CONFIG_DIR", "/fixture-home/.claude"]) false ["HOME"];
+  check "claude" home (home @ ["ANTHROPIC_API_KEY", "override"]) false ["HOME"];
+  let explicit = home @ ["CLAUDE_CONFIG_DIR", "/fixture-home/.claude"] in
+  check "claude" explicit explicit true ["CLAUDE_CONFIG_DIR"];
+  check "claude" explicit home false ["CLAUDE_CONFIG_DIR"];
+  check "codex" home home true ["CODEX_HOME"; "HOME"];
+  check "codex" home (home @ ["CODEX_HOME", "/fixture-home/.codex"]) true ["CODEX_HOME"];
+  check "codex" (home @ ["CODEX_HOME", "/custom"]) home false ["CODEX_HOME"]
+
+let default_symlink () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  let first = Filename.concat dir "first" and second = Filename.concat dir "second" and link = Filename.concat dir "link" in
+  Unix.mkdir first 0o700; Unix.mkdir second 0o700; Unix.symlink first link;
+  let context id root = `Assoc [ ("id", `String id); ("backend", `String "codex");
+                                 ("roots", `Assoc [("config", `String root)]) ] in
+  let identity id root = Session_relaunch.switch_root_identity (context id root) in
+  let before = identity "default" link in
+  Alcotest.(check bool) "default follows the same directory" true (before = identity "default" first);
+  Alcotest.(check bool) "named profile still refuses a link" true (Result.is_error (identity "work" link));
+  Unix.unlink link; Unix.symlink second link;
+  Alcotest.(check bool) "retargeting changes the bound identity" true (before <> identity "default" link)
+
 let () =
   Alcotest.run "session_action_effects"
     [ ("pieces", [ Alcotest.test_case "the Pi overlay" `Quick overlay; Alcotest.test_case "bound relaunch" `Quick bound;
           Alcotest.test_case "an unreadable /proc" `Quick unreadable_proc;
+          Alcotest.test_case "Darwin confirms the selected layout" `Quick darwin_context;
+          Alcotest.test_case "default directory symlinks" `Quick default_symlink;
           Alcotest.test_case "the carry helper's snapshot" `Quick helper;
           Alcotest.test_case "the legacy switch's marker" `Quick legacy ]) ]

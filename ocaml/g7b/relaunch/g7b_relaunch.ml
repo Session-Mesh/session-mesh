@@ -1334,7 +1334,7 @@ module Make (E : ENV) = struct
     | Error e -> Error e
 
   let start_replacement ?phase (_ : Source_gone.t) (standby : Standby.t) ~cwd ~command ~known_agent ~account_env
-      ~context ~pin_cwd =
+      ~context ~pin_cwd ~expected_identity =
     guard @@ fun () ->
     let replacement = standby.item in
     let* () = G7b_launch.check_active phase in
@@ -1350,6 +1350,25 @@ module Make (E : ENV) = struct
     in
     let command = if pin_cwd then Printf.sprintf "cd %s && %s" (G7b_py.shlex_quote cwd) command else command in
     let* _ = confirm_standby replacement ~nonce:standby.nonce in
+    let* () =
+      match expected_identity, context with
+      | None, _ -> Ok ()
+      | Some expected, Some context ->
+          let checked =
+            let* () =
+              if E.context_id context = G7b_launch.default_account then
+                match E.default_context_revision ~known_agent (E.context_env context) with
+                | Ok revision when revision = E.context_revision context -> Ok ()
+                | Ok _ | Error `Unbound -> Error Account_context_changed
+              else Result.map ignore (E.switch_profile_context ~id:(E.context_id context) ~known_agent
+                                        ~revision:(E.context_revision context) ())
+            in
+            let* identity = E.switch_root_identity context in
+            if G7b_py.eq identity expected then Ok () else Error Account_context_changed
+          in
+          (match checked with Error (Http _) -> Error Account_context_changed | other -> other)
+      | Some _, None -> Error Account_context_changed
+    in
     let* () = G7b_launch.check_active phase in
     let* started =
       host_op "start_if"
@@ -1380,6 +1399,10 @@ module Make (E : ENV) = struct
       | None, None -> Ok account_env
     in
     let* command, notice, vibe = E.prepared_launch ~known_agent ~command ~cwd context in
+    let* restart_identity = match context with
+      | Some c -> Result.map Option.some (E.switch_root_identity c)
+      | None -> Ok None
+    in
     let standby_nonce = E.new_nonce () in
     let* () = G7b_launch.check_active phase in
     let* name =
@@ -1505,9 +1528,10 @@ module Make (E : ENV) = struct
     in
     match
       start_replacement ?phase gone standby ~cwd ~command ~known_agent ~account_env ~context
-        ~pin_cwd:(Option.is_some settings_guard)
+        ~pin_cwd:(Option.is_some settings_guard) ~expected_identity:restart_identity
     with
     | Ok () -> Ok name
+    | Error Account_context_changed -> Error (not_started_again name)
     | Error Cancelled -> Error Cancelled
     | Error e -> ( match switch with Some _ -> Error (Target_start_unconfirmed name) | None -> Error e)
 

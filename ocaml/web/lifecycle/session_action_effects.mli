@@ -44,8 +44,8 @@
       helper slots).
 
     {b Deviations} (each fails closed):
-    - [_switch_profile_context] of an observed process on macOS
-      ([_darwin_switch_observation], the Pi overlay observation) is not
+    - [_switch_profile_context] of an observed Pi process on macOS
+      (the Pi overlay observation) is not
       ported: refused with the 409 of an unbound context. *)
 
 type json = Yojson.Safe.t
@@ -93,6 +93,12 @@ val relaunches_bound_in_place : json -> bool
 
 val overlay_matches : overlay:string -> conf_dir:string -> profile:string -> bool
 (** [pimcp.profile_overlay_matches]. *)
+
+val confirm_darwin_context :
+  confirm:(key:string -> expected:string -> unset:string list -> bool G7b_error.r) ->
+  kind:string -> context:json -> environ:(string * string) list -> unit G7b_error.r
+(** Confirm the selected Claude/Codex layout without exporting environment values.
+    The caller binds [confirm] to the foreground process incarnation. *)
 
 val observe_default :
   proc_root:string ->
