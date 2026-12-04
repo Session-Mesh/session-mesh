@@ -99,6 +99,15 @@ describe('an invalid parent fails before allocation', () => {
   }
 });
 
+describe('the full entry', () => {
+  test('prepares the scratch directory before npm and takes none of its own', () => {
+    const source = fs.readFileSync(path.join(ROOT, 'scripts/test-local.sh'), 'utf8');
+    assert.ok(source.indexOf('mesh_prepare_test_tmpdir') >= 0);
+    assert.ok(source.indexOf('mesh_prepare_test_tmpdir') < source.indexOf('npm ci'));
+    assert.ok(!source.includes('mktemp -d /tmp/smt.'));
+  });
+});
+
 describe('pinned dune interop socket boundary', () => {
   for (const parentBytes of [28, 29, 32]) {
     test(`${parentBytes} bytes`, async () => {
@@ -125,12 +134,12 @@ describe('pinned dune interop socket boundary', () => {
       fs.mkdirSync(runtime, {recursive: true});
       const target = path.join(runtime, 'ptyhost.sock');
       assert.equal(Buffer.byteLength(target), parentBytes + 79);
-      const error = await bind(target);
-      if (parentBytes === 28) assert.equal(error, null);
-      else if (Buffer.byteLength(target) > 108) assert.ok(error !== null, 'bind of an over-long AF_UNIX path must fail');
-      // At exactly 108 bytes (sizeof sun_path) libuv binds a path without its terminating NUL, which
-      // Python, OCaml and macOS refuse: the portable limit is 107 bytes, so only the size is proven.
-      else assert.ok(Buffer.byteLength(target) >= 108);
+      if (parentBytes === 28) assert.equal(await bind(target), null);
+      // Beyond 28 bytes the path exceeds the portable limit of 107 bytes (Linux's sun_path holds 108
+      // with its NUL; Python, OCaml and macOS refuse a path that fills it). Only the size is proven:
+      // newer libuv versions bind longer paths through a descriptor path, so a bind error is not a
+      // property of every Node this suite runs on.
+      else assert.ok(Buffer.byteLength(target) > 107, `${Buffer.byteLength(target)} bytes`);
     });
   }
 });

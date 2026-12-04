@@ -20,10 +20,14 @@
 # The transport contract and ratchet tests only read files and use node:vm; no macOS run is claimed.
 #
 # The Claude layout test uses portable filesystem/HTTP APIs; no macOS run is claimed.
+# The Node replacements of the Python tests of the agent hook fixtures, the local terminal handle, the
+# Quint checker and the wire vectors use portable in-process APIs (the Python versions passed here); no
+# macOS run of the Node versions is claimed.
 #
 # Node tests
 tests/agentcap-history.test.ts
 tests/agent-guide-copy.test.ts
+tests/agent-hooks-fixtures.test.ts
 tests/agent-mail-live-list.test.ts
 tests/agent-mail-policy-pair.test.ts
 tests/agent-mail-vectors.test.ts
@@ -184,6 +188,7 @@ tests/public-ci-workflow-cla.test.ts
 tests/public-ci-workflow-macos.test.ts
 tests/public-ci-workflow.test.ts
 tests/pwa-icons.test.ts
+tests/quint-lifecycle-checker.test.ts
 tests/release-floor-scripts.test.ts
 tests/release-scripts.test.ts
 tests/release-sqlite.test.ts
@@ -202,6 +207,7 @@ tests/terminal-cache-lifecycle.test.ts
 tests/terminal-clipboard-context.test.ts
 tests/terminal-compat-input.test.ts
 tests/terminal-links.test.ts
+tests/terminal-local-handle.test.ts
 tests/terminal-replay.test.ts
 tests/test-local-python.test.ts
 tests/themes.test.ts
@@ -218,12 +224,12 @@ tests/vibe-real.test.ts
 tests/vibe-resume.test.ts
 tests/view-hardening.test.ts
 tests/web-page-panel.test.ts
+tests/wire-vectors.test.ts
 tests/workflow-yaml-plain-scalars.test.ts
 tests/wrapped-links.test.ts
 
 # pytest files
 tests/test_agentcap.py
-tests/test_agent_hooks_fixtures.py
 tests/test_agent_mail_api.py
 tests/test_agentmail.py
 tests/test_agentmcp.py
@@ -245,7 +251,6 @@ tests/test_external.py
 tests/test_history.py
 tests/test_launchplan.py
 tests/test_launchsettings.py
-tests/test_local_terminal_handle.py
 tests/test_mesh_conf_dir.py
 tests/test_mesh_event.py
 tests/test_observability.py
@@ -258,7 +263,6 @@ tests/test_push_minimal.py
 tests/test_push.py
 tests/test_push_switch.py
 tests/test_pwa.py
-tests/test_quint_lifecycle_checker.py
 tests/test_respawn_snapshot.py
 tests/test_resumeargs.py
 tests/test_resumeargs_socket.py
@@ -270,7 +274,6 @@ tests/test_session_auth.py
 tests/test_session_open_scope.py
 tests/test_sessionrequests.py
 tests/test_session_token.py
-tests/test_test_environment.py
 tests/test_upload.py
 tests/test_view_bases.py
 tests/test_view_candidate_uncertainty.py
@@ -283,7 +286,6 @@ tests/test_view_policy.py
 tests/test_view.py
 tests/test_view_relative.py
 tests/test_view_review.py
-tests/test_wire_vectors.py
 
 # Not listed (failed or timed out on that host), by cause. Evidence: the first run of each file.
 #
@@ -382,12 +384,10 @@ tests/test_wire_vectors.py
 # tests/test_localmesh.py
 # tests/test_logout_all.py
 # tests/test_management.py
-# tests/test_mesh_context_startup.py
 # tests/test_opens_broadcast.py
 # tests/test_respawn_organisation.py
 # tests/test_restore_api.py
 # tests/test_server_ptyhost_compat.py
-# tests/test_test_tmpdir.py
 # tests/vibe-discover.test.ts
 # tests/vibe-sweeper.test.ts
 # tests/view-filename-sandbox.test.ts
