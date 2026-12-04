@@ -1999,7 +1999,7 @@ class Pane {
       visible: document.visibilityState === "visible" && this.termEl.getClientRects().length > 0,
       mouseTracking: this.term.modes.mouseTrackingMode !== "none",
     })) return;
-    this.writeClipboardInGesture(this.clipboardText(text));
+    this.writeClipboard(this.clipboardText(text), { gesture: true });
   }
   // OSC 52 (the program asks the page to set the clipboard: Claude Code's fullscreen renderer copies
   // its own selection this way). xterm.js ignores it unless handled. What a remote program may do is
@@ -2015,19 +2015,40 @@ class Pane {
   onOsc52(data) {
     const decoded = MeshTerminalLinks.decodeOsc52(data);
     if (decoded.kind !== "write") return;
-    const { copyOnSelectEnabled, COPY_ON_SELECT_KEY } = MeshTerminalLinks;
+    const { copyOnSelectEnabled, copyNoticeDue, COPY_ON_SELECT_KEY, OSC52_MIN_GAP_MS } = MeshTerminalLinks;
     if (this.actionDisposed || this.conn?.replaying || this.conn?.draining) return;
     if (!copyOnSelectEnabled(store.get(COPY_ON_SELECT_KEY, true))) return;
     if (document.visibilityState !== "visible" || !document.hasFocus()
       || document.activeElement !== this.term.textarea) return;
-    this.writeClipboardInGesture(decoded.text, "clipboard.copyDeniedOsc52");
+    // A program cannot overwrite the clipboard in a burst: a write less than OSC52_MIN_GAP_MS after the
+    // previous honoured one in this pane is dropped. Chromium needs the focus but no gesture here.
+    const now = Date.now();
+    if (this.osc52At != null && now >= this.osc52At && now - this.osc52At < OSC52_MIN_GAP_MS) return;
+    this.osc52At = now;
+    // The write is never silent: the person sees that the program set the clipboard.
+    const said = () => {
+      if (!copyNoticeDue(this.osc52NoticeAt ?? null, Date.now())) return;
+      this.osc52NoticeAt = Date.now();
+      flash(t("clipboard.setByProgram", { n: [...decoded.text].length }));
+    };
+    this.writeClipboard(decoded.text, { gesture: false, hint: "clipboard.copyDeniedOsc52", onWritten: said });
   }
-  // Write the clipboard from inside a user gesture, without awaiting anything first. When the
-  // asynchronous API refuses (or is missing), the legacy synchronous copy from a hidden textarea is
-  // tried at once, in the rejection's microtask of the same event dispatch; then the notice.
-  writeClipboardInGesture(text, hint) {
-    const failed = () => { if (!this.legacyCopy(text)) noteCopyBlocked(hint); };
-    try { Promise.resolve(navigator.clipboard.writeText(text)).catch(failed); } catch { failed(); }
+  // Write the clipboard. From a gesture (the release of a selection), the synchronous legacy copy
+  // from a hidden textarea comes FIRST, inside the handler, so the gesture is certain in every
+  // browser (Firefox refuses a later task); the asynchronous API is used only when it returns
+  // false or throws. Without a gesture (OSC 52), the asynchronous API is tried first, since moving
+  // the focus would send focus reports to the program; the legacy copy is its fallback.
+  writeClipboard(text, { gesture, hint, onWritten } = {}) {
+    const done = () => onWritten?.();
+    const blocked = () => noteCopyBlocked(hint);
+    const modern = (fallback) => {
+      try { Promise.resolve(navigator.clipboard.writeText(text)).then(done, fallback); } catch { fallback(); }
+    };
+    if (gesture) {
+      if (this.legacyCopy(text)) return done();
+      return modern(blocked);
+    }
+    modern(() => { if (this.legacyCopy(text)) done(); else blocked(); });
   }
   legacyCopy(text) {
     const before = document.activeElement;

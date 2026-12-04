@@ -1,6 +1,7 @@
 ---
 kind: changed
 ---
-- **Claude Code starts in its fullscreen renderer.** `MESH_CLAUDE_TUI=default` restores the
-  classic one; a `tui` setting in the command's own `--settings` is kept. See
-  [Configuration](docs/configuration.md).
+- **New Claude Code sessions start in its fullscreen renderer.** Sessions already started keep
+  their renderer when restored, whatever `MESH_CLAUDE_TUI` says later; the variable governs new
+  launches (`default` restores the classic renderer). A `tui` in the command's own `--settings`
+  is kept. See [Configuration](docs/configuration.md).

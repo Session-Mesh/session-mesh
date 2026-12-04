@@ -630,11 +630,12 @@ new terminal output, the host omits the hint and the browser uses the pane's own
   from a hidden pane or page, or while a program tracks the mouse, unless you force the selection
   with `Shift`+drag (`Option`+drag on macOS). Browsers only let a page write the clipboard from a
   user gesture in a secure context (HTTPS or localhost): the copy is made in the release itself,
-  with the legacy copy command as a fallback, and when both are refused the page says so (at most
+  with the legacy copy command first and the asynchronous API as a fallback, and when both are refused the page says so (at most
   once every few seconds) and keeps working. A program that sets the clipboard itself with the
   OSC 52 escape sequence, as Claude Code's fullscreen renderer does, is honoured under the same
   preference, for a write only: the pane must have the focus, the text is at most 256 KiB, only the
-  clipboard target counts, and a request to read the clipboard is ignored and never answered. The
+  clipboard target counts, a write less than a second after the previous one in the pane is dropped,
+  each honoured write shows a short notice, and a request to read the clipboard is ignored and never answered. The
   browser may refuse such a write when no recent gesture allows it; the page then suggests holding
   `Shift` to select with the mesh. `Ctrl+C`, `Ctrl+Shift+C`, right-click and the phone "Copy" button
   still copy as before, and clear the selection afterwards.

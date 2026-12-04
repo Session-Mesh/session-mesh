@@ -388,6 +388,9 @@ declare class TextDecoder {
 /** The most an OSC 52 write may carry once decoded (bytes). */
 export const OSC52_MAX_BYTES = 256 * 1024;
 
+/** The least time between two honoured OSC 52 writes of one pane (ms): a program cannot overwrite the clipboard in a burst. */
+export const OSC52_MIN_GAP_MS = 1000;
+
 export type Osc52 =
   | {kind: "write"; text: string}
   | {kind: "ignore"; reason: "malformed" | "target" | "query" | "empty" | "invalid-base64" | "oversize" | "invalid-utf8"};

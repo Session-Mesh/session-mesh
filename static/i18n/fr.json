@@ -299,6 +299,7 @@
   "clipboard.copied": "copié",
   "clipboard.copyDenied": "copie refusée par le navigateur",
   "clipboard.copyDeniedOsc52": "Copie demandée par le programme refusée par le navigateur. Maintenez Maj pour sélectionner avec le mesh.",
+  "clipboard.setByProgram": "Presse-papiers rempli par le programme ({n} caractères)",
   "clipboard.pasteDenied": "collage refusé : utilise Ctrl+V",
   "common.back": "Retour",
   "common.cancel": "Annuler",
