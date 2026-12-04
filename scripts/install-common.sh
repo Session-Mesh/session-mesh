@@ -83,6 +83,14 @@ health() { curl --noproxy '*' -fs -o /dev/null "http://127.0.0.1:$PORT/login"; }
 # environment; a release of native programs holds it in bin/; a source install takes the opam
 # switch's, else mesh-web on PATH.
 FRONT=''
+# PAIR_DEFAULT=1: this run installs the pair only because it is a first install without --pair. When
+# the pair cannot run there, pair_default_off installs standalone mode instead, with a warning.
+# PAIR_FELL_BACK=1 once such a pair did not answer and standalone mode runs instead.
+PAIR_DEFAULT=0 PAIR_FELL_BACK=0
+pair_default_off() {
+  warn "$1: this first install runs standalone mode (server.py alone); once that is fixed, switch with: ${INSTALL_COMMAND_HINT:-./install.sh} --pair enable"
+  PAIR_TARGET=0 PAIR_DEFAULT=0
+}
 find_front() {
   local program='' switch_bin
   if [[ -n $RUN_ROOT ]]; then
@@ -98,6 +106,10 @@ find_front() {
     if [[ -n $program ]]; then
       program=$(readlink -f -- "$program") && [[ -f $program && -x $program ]] || program=''
     fi
+  fi
+  if [[ -z $program ]] && ((PAIR_DEFAULT)); then
+    pair_default_off "pair mode needs mesh-web, which ${RUN_ROOT:-${MESH_RELEASE_TAG:-this checkout}} does not provide"
+    return 0
   fi
   [[ -n $program ]] || refuse "pair mode needs mesh-web, which ${RUN_ROOT:-${MESH_RELEASE_TAG:-this checkout}} does not provide (a bundle's bin/mesh-web and libexec/mesh-web, a release's bin/mesh-web, or for a source install mesh-web in the opam switch, built by bash scripts/bootstrap.sh --install-only, or on PATH); nothing was changed"
   [[ $program == /* && ! $program =~ [[:cntrl:]] ]] || refuse "mesh-web must be an absolute literal path"

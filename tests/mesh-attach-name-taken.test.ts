@@ -21,3 +21,11 @@ test('mesh-attach recognises the reply the native host sends for a name already 
   assert.equal(recognised, reply);
   assert.match(attach, /if NAME_TAKEN not in str\(reply\.get\("error", ""\)\):/);
 });
+
+test('the native mesh-attach recognises the same reply', () => {
+  const host = fs.readFileSync(path.join(ROOT, 'ocaml', 'lib', 'mesh_ptyhost.ml'), 'utf8');
+  const reply = /\("error", `String "(Name already taken)"\)/.exec(host)?.[1];
+  const text = fs.readFileSync(path.join(ROOT, 'ocaml', 'session_cli', 'attach_text.ml'), 'utf8');
+  assert.equal(/^let name_taken = "([^"]+)"$/m.exec(text)?.[1], reply);
+  assert.match(fs.readFileSync(path.join(ROOT, 'ocaml', 'session_cli', 'attach_cli.ml'), 'utf8'), /Attach_text\.name_taken/);
+});

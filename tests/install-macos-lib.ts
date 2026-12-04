@@ -113,7 +113,7 @@ export function fixture(opts: {checkoutName?: string; fakes?: Record<string, str
   for (const dir of [bin, state, switchBin, daemons]) fs.mkdirSync(dir, {recursive: true});
   fs.mkdirSync(home, {mode: 0o700});
   fs.mkdirSync(path.join(home, SUPPORT), {recursive: true, mode: 0o700});
-  writeExecutable(path.join(switchBin, 'mesh-ptyhost'), 'exit 97');
+  for (const name of ['mesh-ptyhost', 'mesh-attach', 'mesh-rename']) writeExecutable(path.join(switchBin, name), 'exit 97');
   for (const [name, body] of Object.entries(opts.fakes ?? FAKES)) writeExecutable(path.join(bin, name), body);
   writeExecutable(path.join(bin, 'plutil'),
     `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);

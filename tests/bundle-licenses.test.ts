@@ -121,7 +121,8 @@ describe('the OCaml packages of the native programs', () => {
 
   test('mesh-web, the front server, is included in native dependency and licence discovery', () => {
     assert.equal(NATIVE_TARGETS['web/mesh_web_main.exe'], 'mesh-web');
-    assert.equal(Object.keys(NATIVE_TARGETS).length, 12);
+    assert.equal(NATIVE_TARGETS['bin/mesh_event_main.exe'], 'mesh-event');
+    assert.equal(Object.keys(NATIVE_TARGETS).length, 15);
   });
 
   test('mirage-crypto ships the C files that hold the only copy of their notice, and stops the build without them', () => {

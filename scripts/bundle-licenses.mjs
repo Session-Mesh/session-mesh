@@ -33,6 +33,7 @@ export const NATIVE_TARGETS = {
   'bin/mesh_open_main.exe': 'mesh-open', 'bin/mesh_profile_main.exe': 'mesh-profile',
   'work_read/bin/work_read_main.exe': 'work-read', 'work_mcp/bin/work_mcp_main.exe': 'work-mcp',
   'work_write/bin/work_write_main.exe': 'work-write', 'web/mesh_web_main.exe': 'mesh-web',
+  'bin/mesh_attach_main.exe': 'mesh-attach', 'bin/mesh_event_main.exe': 'mesh-event', 'bin/mesh_rename_main.exe': 'mesh-rename',
 };
 
 // ---- OCaml: the opam packages linked into each native program, from dune's link rules.
@@ -328,7 +329,8 @@ export function sourceStatement(options) {
 ${local ? `\n${local.trim()}\n` : ''}
 app/ holds the files of that revision except tests/, .github/ and ocaml/. The native programs
 libexec/mesh-ptyhost, bin/mesh-board-mcp, bin/mesh-read, bin/mesh-platform, bin/mesh-history,
-bin/mesh-logout-all, bin/mesh-open, bin/mesh-profile, bin/work-read, bin/work-mcp, bin/work-write and libexec/mesh-web are built from ocaml/
+bin/mesh-logout-all, bin/mesh-open, bin/mesh-profile, bin/work-read, bin/work-mcp, bin/work-write, bin/mesh-attach,
+bin/mesh-event, bin/mesh-rename and libexec/mesh-web are built from ocaml/
 at that revision, with the opam packages listed in THIRD-PARTY.md. bin/mesh-history and libexec/mesh-web contain the
 SQLite amalgamation whose URL and SHA-256 are in scripts/bundle/sqlite.sha256 of the repository
 (built by scripts/build-sqlite.sh), and libexec/mesh-web contains, statically linked, the unmodified GMP release
