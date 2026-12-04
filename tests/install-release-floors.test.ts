@@ -58,7 +58,7 @@ describe('macOS: the floors of the bundle (13.5) and of the native programs (13.
   test('macOS 13.2: the native programs and the code, with a notice, never the bundle', () => {
     const fx = macFixture();
     publish(fx, 'v1.0.0', {programs: PROGRAM_PLATFORMS});
-    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_MACOS: '13.2'});
+    const result = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable'], {FAKE_MACOS: '13.2'});
     assert.equal(result.status, 0, result.output);
     assert.match(result.stdout, NOTICE);
     assert.match(result.stdout, /this Mac runs macOS 13\.2; the bundle needs macOS 13\.5 or later/);
@@ -70,7 +70,7 @@ describe('macOS: the floors of the bundle (13.5) and of the native programs (13.
   test('macOS 13.5: the bundle', () => {
     const fx = macFixture();
     publish(fx, 'v1.0.0', {programs: PROGRAM_PLATFORMS});
-    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_MACOS: '13.5'});
+    const result = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable'], {FAKE_MACOS: '13.5'});
     assert.equal(result.status, 0, result.output);
     assert.doesNotMatch(result.output, NOTICE);
     assert.deepEqual(webJob(fx).ProgramArguments, [`${fx.share}/current/bin/mesh-python`, `${fx.share}/current/app/server.py`]);
