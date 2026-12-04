@@ -103,6 +103,16 @@ mac_pair_install() {
   rm -f -- "$WEB_PLIST" "$WEB_STAGED"
 }
 
+# boot_in without the refusal: a bootstrap failure returns to mac_pair_switch_failed, which
+# unloads the jobs already loaded and loads the mode it left again.
+mac_pair_boot_in() {
+  # shellcheck disable=SC2153 # DOMAIN is chosen by scripts/install-macos.sh
+  launchctl_in "$DOMAIN" bootstrap "$DOMAIN" "$1" || {
+    warn "launchctl bootstrap $DOMAIN $1 failed (inspect: launchctl print $DOMAIN)"
+    return 1
+  }
+}
+
 # Loads the jobs of PAIR_TARGET's mode (mac_restart_web): the other mode unloaded first, mesh-web
 # before the backend, the store's lock free, then the backend before mesh-web. Status 1 when the
 # lock is still held.
@@ -112,10 +122,10 @@ mac_pair_restart() {
   boot_out "$WEB_LABEL"
   store_lock_free "${MESH_CONF_DIR:-$PW_HOME/.config/session-mesh}" || return 1
   if ((PAIR_TARGET)); then
-    boot_in "$BACKEND_PLIST"
-    boot_in "$FRONT_PLIST"
+    mac_pair_boot_in "$BACKEND_PLIST" || return 1
+    mac_pair_boot_in "$FRONT_PLIST" || return 1
   else
-    boot_in "$WEB_PLIST"
+    mac_pair_boot_in "$WEB_PLIST" || return 1
   fi
 }
 
@@ -139,7 +149,10 @@ mac_pair_switch_failed() {
   else
     { printf '%s\n' "$WEB_PLIST_TEXT" > "$WEB_PLIST" && chmod 644 "$WEB_PLIST"; } || refuse "cannot write $WEB_PLIST back"
   fi
-  mac_restart_web || refuse "$wanted did not answer on 127.0.0.1:$PORT, and neither does $before after going back (logs: $LOG_DIR)"
+  if ! mac_restart_web; then
+    mac_pair_remove
+    refuse "$wanted did not answer on 127.0.0.1:$PORT, and neither does $before after going back (logs: $LOG_DIR)"
+  fi
   mac_pair_remove
   refuse "$wanted was not kept: it did not answer on 127.0.0.1:$PORT, and $before runs again (logs: $LOG_DIR/front.log, backend.log)"
 }
