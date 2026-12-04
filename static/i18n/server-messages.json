@@ -232,8 +232,8 @@
     "key": "server.switchStopUncertain"
   },
   {
-    "pattern": "^Bound default restart requires in-place relaunch support$",
-    "key": "server.switchDefaultRestartNeedsRelaunch"
+    "pattern": "^Default account context changed; nothing was stopped$",
+    "key": "server.defaultAccountSwitchChanged"
   },
   {
     "pattern": "^Default account context is unavailable; nothing was stopped$",
