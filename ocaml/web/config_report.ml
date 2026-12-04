@@ -209,7 +209,9 @@ let claude_config_layout ~getenv =
     try
       if configured <> ""
          && (Filename.is_relative configured
-             || (Mesh_pycompat.normpath configured <> Mesh_pycompat.normpath folder
+             || ((List.mem ".." (String.split_on_char '/' configured)
+                  || List.mem ".." (String.split_on_char '/' folder)
+                  || Mesh_pycompat.normpath configured <> Mesh_pycompat.normpath folder)
                  && not (same (Unix.stat configured) (Unix.stat folder)))) then `Null
       else
         let legacy = Unix.stat (Filename.concat home ".claude.json") in
