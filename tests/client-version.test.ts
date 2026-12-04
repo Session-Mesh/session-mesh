@@ -16,7 +16,7 @@ import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} f
 
 // server.py CLIENT_FILES, then every catalog under static/i18n/.
 const CLIENT_FILES = ['index.html', 'i18n.js', 'folder-state.js', 'history-state.js', 'session-activity.js',
-  'demo-catalog.js', 'pane-actions.js', 'workspace-spec.js', 'terminal-links.js', 'shortcuts.js', 'update-notice.js',
+  'demo-catalog.js', 'pane-actions.js', 'workspace-spec.js', 'terminal-links.js', 'shortcuts.js', 'update-notice.js', 'claude-config-notice.js',
   'sessions-progress.js', 'projects.js', 'project-catalog.js', 'work-view.js', 'flow-view.js', 'flow.css', 'app.js',
   'local-entry.js', 'style.css', 'backend-account-panel.css', 'themes.js', 'themes.css', 'sw.js', 'board.html'];
 const CATALOGS = ['i18n/en.json', 'i18n/fr.json', 'i18n/languages.json', 'i18n/server-messages.json'];
