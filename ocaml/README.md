@@ -844,9 +844,9 @@ in the other, but never while the other has it open: both take the same non-bloc
 leaves no stale lock), and a second opener (mesh-web or `server.py`) exits with status 75 (EX_TEMPFAIL) and `refusing to start: another process
 owns the session-request store` before the barrier could cancel the owner's execution
 (`tests/session-request-store-owner.test.ts`). On NFS, Linux emulates `flock` with `fcntl` byte-range locks, so the
-two sides still exclude each other there. `server.py` opens the store at every start (`make_app`), so production
-mesh-web cannot bind any session-action route while `server.py` runs behind it on the same configuration directory:
-whichever starts second is refused (status 75, which the pair's units do not restart: `RestartPreventExitStatus=75`). The eight routes of the table below therefore
+two sides still exclude each other there. A standalone `server.py` (without `MESH_FRONT_OWNS_STATE`) opens the store at every start (`make_app`), so production
+mesh-web cannot bind any session-action route while such a `server.py` runs behind it on the same configuration directory:
+whichever starts second is refused (status 75, which the pair's units do not restart: `RestartPreventExitStatus=75`). Behind mesh-web with `MESH_FRONT_OWNS_STATE=1` (the pair), `server.py` opens no store and the two run together. The eight routes of the table below therefore
 move together, in the change that removes `server.py`'s opening of the store; there is no switch to share it. Its
 operations are checked call by call against the state machine `Session_requests` of
 `server_state/` (`dune runtest front_lifecycle`), itself checked against the Python. It uses the `sqlite3` binding
