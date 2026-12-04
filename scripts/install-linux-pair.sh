@@ -47,6 +47,11 @@ case $PAIR_ACTION in
        if [[ -e $UNIT_DIR/$UNIT || -L $UNIT_DIR/$UNIT ]]; then PAIR_MIGRATE=1; fi
      fi ;;
 esac
+# --upgrade --pair disable keeps a standalone install standalone; it does not switch a pair install,
+# whose switch would then have no release to go back to when neither mode answers.
+if ((UPGRADE && PAIR_NOW)) && [[ $PAIR_ACTION == disable ]]; then
+  refuse "--upgrade --pair disable keeps a standalone install standalone; this account runs in pair mode: switch first ($CURRENT/install.sh --pair disable), then upgrade; nothing was changed"
+fi
 pair_mode_name() { if (($1)); then echo "pair mode (mesh-web in front of server.py)"; else echo "standalone mode (server.py alone)"; fi; }
 
 # --pair status: the mode and the state of each unit; nothing is changed.
