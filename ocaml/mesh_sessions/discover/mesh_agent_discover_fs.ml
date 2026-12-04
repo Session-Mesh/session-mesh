@@ -338,12 +338,17 @@ let text_first_line path =
 let read_bin path = match In_channel.with_open_bin path In_channel.input_all with t -> Some t | exception Sys_error _ -> None
 
 let proc_cmdline pid =
+  if Mesh_platform.platform = Mesh_platform.Macos then
+    (match Mesh_platform.command_line pid with Ok argv -> argv | Error _ -> [])
+  else
   match read_bin (Printf.sprintf "/proc/%d/cmdline" pid) with
   | None -> []
   | Some raw -> (
       match List.rev (String.split_on_char '\000' raw) with _ :: rest -> List.rev rest | [] -> [])
 
-let proc_cwd pid = readlink (Printf.sprintf "/proc/%d/cwd" pid)
+let proc_cwd pid =
+  if Mesh_platform.platform = Mesh_platform.Macos then Result.to_option (Mesh_platform.working_directory pid)
+  else readlink (Printf.sprintf "/proc/%d/cwd" pid)
 
 type start = Started of float | Unknown
 
@@ -356,6 +361,11 @@ let py_int s =
   if s <> "" && String.for_all (fun c -> (c >= '0' && c <= '9') || c = '-' || c = '+') s then int_of_string_opt s else None
 
 let proc_start pid =
+  if Mesh_platform.platform = Mesh_platform.Macos then
+    (match Mesh_platform.process pid with
+     | Ok p -> Started (Int64.to_float p.incarnation /. 1_000_000.)
+     | Error _ -> Unknown)
+  else
   let ticks =
     Option.bind (read_bin (Printf.sprintf "/proc/%d/stat" pid)) (fun raw ->
         let text = Mesh_python_text.prefix ~code_points:max_int raw in

@@ -17,6 +17,7 @@
   (flags :standard -Wall -Wextra))
  (libraries
   mesh_agent
+  mesh_platform
   mesh_agent_codex
   mesh_discover
   mesh_history_index

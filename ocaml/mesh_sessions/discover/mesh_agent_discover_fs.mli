@@ -65,11 +65,11 @@ val text_contents : string -> string option
     [UnicodeError]. Line ends are translated (universal newlines). *)
 
 val proc_cmdline : int -> string list
-(** [open("/proc/<pid>/cmdline", "rb").read().split(b"\0")[:-1]]; [[]] on
-    [OSError]. *)
+(** Linux: [open("/proc/<pid>/cmdline", "rb").read().split(b"\0")[:-1]].
+    macOS: the platform command-line observation. [[]] when unavailable. *)
 
 val proc_cwd : int -> string option
-(** [os.readlink("/proc/<pid>/cwd")]. *)
+(** The process working directory, via procfs on Linux or the macOS platform backend. *)
 
 val clk_tck : unit -> int
 (** [os.sysconf("SC_CLK_TCK")]. *)
@@ -78,6 +78,8 @@ type start = Started of float | Unknown
 (** [proc_start]: a float, or the integer [0] Python returns when unknown. *)
 
 val proc_start : int -> start
+(** Epoch seconds, using boot time plus ticks on Linux and the platform's
+    microsecond incarnation on macOS. *)
 val start_json : start -> Yojson.Safe.t
 (** [Started f] as a float, [Unknown] as the integer [0]. *)
 
