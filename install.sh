@@ -84,7 +84,7 @@ PROGRAMS_MACOS_FLOOR=13.0
 usage() {
   cat >&2 <<USAGE
 usage: $0 [--tailscale] [--at-boot] [--restart-pty] [--assets-dir DIR] [--switch-from-bundle]   (release install)
-       $0 --upgrade [--to TAG] [--restart-pty | --pair enable|disable] [--assets-dir DIR]   (release install)
+       $0 --upgrade [--to TAG] [--restart-pty | --pair disable] [--assets-dir DIR]   (release install)
        $0 --rollback [--restart-pty]                                    (release install)
        $0 [--tailscale] [--at-boot] [--switch-from-bundle]                 (bundle install: ./mesh install)
        $0 [--tailscale] [--at-boot] [--ptyhost ABSOLUTE_PATH | --from-source] [--switch-from-bundle]   (source install)
@@ -133,11 +133,12 @@ check_combination() {
   # Offline, an upgrade needs the tag: the latest release can only be asked from GitHub.
   if [[ -n $ASSETS_DIR ]] && ((UPGRADE)) && [[ -z $UPGRADE_TO$UPGRADE_FROM ]]; then usage; fi
   if ((ROLLBACK)) && [[ -n $ASSETS_DIR ]]; then usage; fi
-  # A rollback keeps the mode it finds. --pair enable|disable may name the mode of an install or of
-  # an upgrade (`install.sh --upgrade --pair disable`: the new release with server.py alone, where an
-  # upgrade without --pair moves a standalone install to the pair); --pair status runs alone.
+  # A rollback keeps the mode it finds. --pair enable|disable may name the mode of an install;
+  # --upgrade takes --pair disable only, to keep a standalone install standalone (an upgrade without
+  # --pair moves it to the pair); --pair status runs alone.
   if [[ -n $PAIR_ACTION ]]; then
     ((UNINSTALL + ROLLBACK + RESTART_PTY == 0)) || usage
+    if ((UPGRADE)) && [[ $PAIR_ACTION != disable ]]; then usage; fi
     if [[ $PAIR_ACTION == status ]]; then
       ((TAILSCALE + AT_BOOT + PTY_EXPLICIT + SWITCH_FROM_BUNDLE + UPGRADE == 0)) && [[ -z $ASSETS_DIR ]] || usage
     fi

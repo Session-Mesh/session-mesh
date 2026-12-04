@@ -51,6 +51,11 @@ mac_pair_init() {
          fi
        fi ;;
   esac
+  # --upgrade --pair disable keeps a standalone install standalone; it does not switch a pair
+  # install, whose switch would then have no release to go back to when neither mode answers.
+  if ((UPGRADE && PAIR_NOW)) && [[ $PAIR_ACTION == disable ]]; then
+    refuse "--upgrade --pair disable keeps a standalone install standalone; this account runs in pair mode: switch first ($CURRENT/install.sh --pair disable), then upgrade; nothing was changed"
+  fi
   if ((PAIR_TARGET)) && [[ $FORM == daemon ]]; then
     refuse "pair mode is available for launchd agents only, not for boot-time daemons; nothing was changed"
   fi
