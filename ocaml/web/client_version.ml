@@ -19,6 +19,7 @@ let client_files_fixed =
     "terminal-links.js";
     "shortcuts.js";
     "update-notice.js";
+    "claude-config-notice.js";
     "sessions-progress.js";
     "projects.js";
     "project-catalog.js";

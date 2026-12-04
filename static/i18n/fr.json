@@ -1,6 +1,8 @@
 {
   "claudeConfig.warning": "Vérifiez la configuration globale utilisée par vos lanceurs de Claude.",
   "claudeConfig.review": "Examiner la migration",
+  "claudeConfig.dismiss": "Masquer",
+  "claudeConfig.dismissAria": "Masquer cet avis jusqu’à un changement de la disposition de la configuration",
   "claudeConfig.title": "Migration de la configuration Claude",
   "claudeConfig.explanation": "Sans CLAUDE_CONFIG_DIR, Claude lit ~/.claude.json. Avec CLAUDE_CONFIG_DIR=~/.claude, il lit ~/.claude/.claude.json. Mesh conserve maintenant ce choix à la création et à la restauration liée à un contexte. Des lancements antérieurs ont pu utiliser des fichiers différents ; vérifiez-les avant de choisir une configuration commune.",
   "claudeConfig.stop": "Arrêtez les sessions Claude concernées avant la migration, y compris celles lancées en dehors de Mesh.",

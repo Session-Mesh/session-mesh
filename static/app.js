@@ -5975,19 +5975,25 @@ function observeBackendAccountConfig(config) {
     backendAccountCapabilityRead?.abort(); backendAccountCapabilityRead = null;
   }
 }
+let claudeConfigLayout = null;   // the reported layout the notice currently stands for
 function observeClaudeConfigLayout(config) {
   if (!localMeshEffectsAllowed()) return;
-  const layout = config?.claude_config_layout;
-  const known = ["split", "legacy-only"].includes(layout?.state)
-    && ["legacy", "redirected"].includes(layout?.default_layout);
-  $("#claude-config-notice").hidden = !known;
-  if (!known) { $("#dlg-claude-config").close(); return; }
+  const layout = MeshClaudeConfigNotice.parseLayout(config?.claude_config_layout);
+  claudeConfigLayout = layout;
+  $("#claude-config-notice").hidden = !layout || MeshClaudeConfigNotice.isDismissed(store, layout);
+  if (!layout) { $("#dlg-claude-config").close(); return; }
   $("#claude-config-state").textContent = t(layout.state === "split" ? "claudeConfig.split" : "claudeConfig.legacyOnly");
-  $("#claude-config-default").textContent = t(layout.default_layout === "legacy" ? "claudeConfig.defaultLegacy" : "claudeConfig.defaultRedirected");
+  $("#claude-config-default").textContent = t(layout.defaultLayout === "legacy" ? "claudeConfig.defaultLegacy" : "claudeConfig.defaultRedirected");
 }
 $("#claude-config-review").addEventListener("click", () => {
   if (!localMeshEffectsAllowed() || $("#claude-config-notice").hidden) return;
   $("#dlg-claude-config").showModal();
+});
+// Hides the notice for the reported (state, default layout) pair in this browser; a different pair shows it again.
+$("#claude-config-dismiss").addEventListener("click", () => {
+  if (!localMeshEffectsAllowed() || !claudeConfigLayout) return;
+  MeshClaudeConfigNotice.dismiss(store, claudeConfigLayout);
+  $("#claude-config-notice").hidden = true;
 });
 function clearBackendAccountCapability() {
   ++backendAccountGeneration;

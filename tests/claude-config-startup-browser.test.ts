@@ -51,6 +51,20 @@ for (const [locale, width, button, title] of [
         assert.equal(fs.readFileSync(path.join(mesh.home, '.claude.json'), 'utf8'), 'PRIVATE-CLAUDE-OLD');
         assert.equal(fs.readFileSync(path.join(mesh.home, '.claude/.claude.json'), 'utf8'), 'PRIVATE-CLAUDE-NEW');
         assert.deepEqual(writes, []);
+        // Dismissing is remembered for the reported pair only, across a reload.
+        const dismissName = locale === 'en-US' ? 'Hide this notice until the configuration layout changes'
+          : 'Masquer cet avis jusqu’à un changement de la disposition de la configuration';
+        await page.getByRole('button', {name: dismissName, exact: true}).click();
+        assert.equal(await notice.isVisible(), false);
+        await page.reload();
+        await page.waitForFunction(() => typeof observeClaudeConfigLayout === 'function');
+        await page.waitForTimeout(500);
+        assert.equal(await notice.isVisible(), false, 'dismissed pair stays hidden after a reload');
+        await page.evaluate('observeClaudeConfigLayout({claude_config_layout:{state:"legacy-only",default_layout:"legacy"}})');
+        assert.equal(await notice.isVisible(), true, 'a different pair shows the notice again');
+        await page.evaluate('observeClaudeConfigLayout({claude_config_layout:{state:"split",default_layout:"legacy"}})');
+        assert.equal(await notice.isVisible(), false, 'the dismissed pair is still hidden');
+        await page.evaluate('observeClaudeConfigLayout({claude_config_layout:{state:"legacy-only",default_layout:"legacy"}})');
         // A later config report refreshes the advice, including the resolved/older-server case.
         await page.evaluate('observeClaudeConfigLayout({claude_config_layout:null})');
         assert.equal(await notice.isVisible(), false);
