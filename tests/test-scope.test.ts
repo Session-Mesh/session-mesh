@@ -22,7 +22,7 @@ test('only a documentation diff selects the small suite', t => {
   mkdirSync(join(cwd, 'docs'));
   mkdirSync(join(cwd, 'tests'));
   writeFileSync(join(cwd, 'docs', 'guide.md'), 'old');
-  writeFileSync(join(cwd, 'server.py'), 'old');
+  writeFileSync(join(cwd, 'main.ml'), 'old');
   writeFileSync(join(cwd, 'tests', 'old.test.ts'), 'old');
   git('add', '.');
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
@@ -46,7 +46,7 @@ test('only a documentation diff selects the small suite', t => {
   assert.equal(scope(), 'full');
   rmSync(join(cwd, 'untracked.ts'));
 
-  renameSync(join(cwd, 'server.py'), join(cwd, 'docs', 'server.md'));
+  renameSync(join(cwd, 'main.ml'), join(cwd, 'docs', 'main.md'));
   git('add', '-A');
   assert.equal(scope(), 'full', 'moving code into docs still removes code');
   assert.deepEqual(local(), ['full']);

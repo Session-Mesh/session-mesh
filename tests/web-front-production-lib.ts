@@ -3,7 +3,7 @@
 
 // The fixture of tests/web-front-production-ordering.test.ts, as tests/web-front-production-composition.test.ts builds
 // its own: mesh-web's own body with the session-request store's owner opted in
-// (ocaml/web/lifecycle/test/front_production_web.exe), with no server.py behind it, on a real native PTY host running
+// (ocaml/web/lifecycle/test/front_production_web.exe), with no backend behind it, on a real native PTY host running
 // fake Codex agents (tests/fake-codex-lib.ts): cx1 in the home folder, cx2 in a folder whose agent ignores SIGHUP
 // (only SIGKILL ends it) and logs each hang-up its group gets.
 import assert from 'node:assert/strict';
