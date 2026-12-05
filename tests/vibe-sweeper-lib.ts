@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import net from 'node:net';
 import path from 'node:path';
-import {scratchHome, type Scratch} from './mesh-server-lib.ts';
+import {removeScratch, scratchHome, type Scratch} from './mesh-server-lib.ts';
 import {fakePtyHost, sleep, startFront, type Front} from './web-front-lib.ts';
 
 export const CLAIMED = 'vibe-aaaaaaaaaaaaaaaaaaaaaaaa';
@@ -76,22 +76,26 @@ export type Native = {where: Scratch; front: Front; host: net.Server; lists: () 
 export async function startNative(listing: () => unknown, prepare: (confDir: string) => void): Promise<Native> {
   const where = await scratchHome('vibe-sweep-');
   let count = 0;
-  const host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'),
-    () => { count += 1; return listing() as unknown[]; });
-  fs.chmodSync(where.home, 0o700);
-  fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
-  fs.writeFileSync(path.join(where.confDir, 'token'), crypto.randomBytes(32).toString('hex') + '\n', {mode: 0o600});
-  fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-  prepare(where.confDir);
-  let front: Front;
+  let host: net.Server | undefined;
+  let front: Front | undefined;
   try {
+    host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'),
+      () => { count += 1; return listing() as unknown[]; });
+    fs.chmodSync(where.home, 0o700);
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(where.confDir, 'token'), crypto.randomBytes(32).toString('hex') + '\n', {mode: 0o600});
+    fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    prepare(where.confDir);
     front = await startFront(where.env, where.port);
   } catch (error) {
-    host.close();
+    host?.close();
+    removeScratch(where.scratch);
     throw error;
   }
-  const stop = async (): Promise<void> => { await front.stop(); host.close(); };
-  return {where, front, host, lists: () => count, stop};
+  const started = front;
+  const server = host;
+  const stop = async (): Promise<void> => { await started.stop(); server.close(); };
+  return {where, front: started, host: server, lists: () => count, stop};
 }
 
 /** Poll until `done()` holds (a sweep is asynchronous), at most `ms`. */
