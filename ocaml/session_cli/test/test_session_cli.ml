@@ -826,6 +826,40 @@ let test_event_decode () =
   Alcotest.(check bool) "comment" false (some {|{"a":1 /* x */}|});
   Alcotest.(check bool) "empty" false (some "")
 
+(* A host whose listen queue is full: a blocking AF_UNIX connect would wait for
+   it forever on Linux. The request deadline must also bound the connect. *)
+let test_connect_full_backlog () =
+  let dir = Filename.temp_dir "pty-connect" "" in
+  let socket = Filename.concat dir "s" in
+  let server = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+  Unix.bind server (Unix.ADDR_UNIX socket);
+  Unix.listen server 0;
+  let rec fill held n =
+    if n = 0 then held
+    else
+      let fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+      Unix.set_nonblock fd;
+      match Unix.connect fd (Unix.ADDR_UNIX socket) with
+      | () -> fill (fd :: held) (n - 1)
+      | exception Unix.Unix_error _ ->
+          Unix.close fd;
+          held
+  in
+  let held = fill [] 64 in
+  let started = Unix.gettimeofday () in
+  let result =
+    (Pty_host.connect_unix ~socket).request (`Assoc [ ("op", `String "list") ])
+  in
+  let elapsed = Unix.gettimeofday () -. started in
+  List.iter Unix.close (server :: held);
+  Sys.remove socket;
+  Unix.rmdir dir;
+  (match result with
+  | Error (Pty_host.Unreachable _) -> ()
+  | Ok _ -> Alcotest.fail "a full listen queue answered"
+  | Error (Pty_host.Protocol m) -> Alcotest.fail ("not unreachable: " ^ m));
+  Alcotest.(check bool) "within the request timeout" true (elapsed < 8.)
+
 let () =
   Alcotest.run "session_cli"
     [
@@ -843,6 +877,8 @@ let () =
             test_ancestry_with_non_utf8_command;
           Alcotest.test_case "flow" `Quick test_attach_flow;
           Alcotest.test_case "new session" `Quick test_attach_new;
+          Alcotest.test_case "connect to a full listen queue" `Slow
+            test_connect_full_backlog;
         ] );
       ( "mesh-rename",
         [
