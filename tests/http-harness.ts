@@ -31,11 +31,12 @@ export const REPO = path.resolve(import.meta.dirname, '..');
 export const ROUTE_TABLE_FILE = path.join(REPO, 'tests', 'test_route_auth_table.py');
 // The command that starts the server under test; the tests only need it to listen on MESH_PORT. By default
 // server.py, or mesh-web alone with MESH_HARNESS_BACKEND=native (tests/helpers/harness-backend.ts).
-// MESH_PYTHON may carry interpreter options here: the python command is split on blanks.
+// MESH_PYTHON may carry interpreter options here: the python command is split on blanks, exactly as before
+// the switch existed.
 const serverCommand = (): string[] => {
-  const command = process.env.MESH_HARNESS_SERVER_COMMAND?.trim()
-    || (harnessBackend() === 'python' ? `${process.env.MESH_PYTHON || 'python3'} server.py` : '');
-  return command ? command.split(/\s+/) : serverArgv('native');
+  const explicit = process.env.MESH_HARNESS_SERVER_COMMAND;
+  if (!explicit && harnessBackend() === 'native') return serverArgv('native');
+  return (explicit || `${process.env.MESH_PYTHON || 'python3'} server.py`).trim().split(/\s+/);
 };
 /** The live agent session started when a PTY host is available. */
 const SESSION_NAME = 'alpha';
