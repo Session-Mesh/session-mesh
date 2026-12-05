@@ -747,6 +747,7 @@ let test_registry_matches_server_py () =
         if List.mem (Route.id r) native_only_routes then None
         else
         match Route.pattern r with
+        | Route.Parts [ Literal "/api/pins" ] -> None (* native-only *)
         | Route.Parts _
           when List.mem
                  (Route.pattern_text (Route.pattern r))

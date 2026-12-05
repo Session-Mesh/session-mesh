@@ -15,7 +15,7 @@ function fixture() {
     meshPageFinal: false, meshStopped: false, meshPageSuspended: false, meshPageCache: null,
     meshCacheFocusRevision: 0, meshPageEpoch: 0, meshContext: {}, panes: [] as any[], document: {activeElement: null},
     renameReceipts: new Map(), renameStates: new Map(), clearTimeout: (timer: unknown) => clearedTimers.push(timer),
-    disposeBackendAccountSettings() {}, startBackendAccountSettings: async () => {},
+    disposeBackendAccountSettings() {}, startBackendAccountSettings: async () => {}, syncPins: async () => {},
     flowGeneration: 0, flowController: null, flowing: false,
     projectsGeneration: 0, workGeneration: 0, projectsController: null, workController: null,
     inventoryPoller: null, listBatch: {cancel() {}, request() {}}, pageSignals: null,
@@ -48,13 +48,14 @@ test('suspension closes account and Flow controllers; resumption restarts them o
   f.context.flowController = {close() {calls.push('flow-close');}};
   f.context.disposeBackendAccountSettings = () => calls.push('accounts-close');
   f.context.startBackendAccountSettings = () => calls.push('accounts-start');
+  f.context.syncPins = () => calls.push('pins-sync');
   f.context.setFlow = (enabled: boolean) => calls.push(`flow-${enabled}`);
   f.context.suspendLocalPage();
   assert.deepEqual(calls, ['accounts-close', 'flow-close']);
   await f.context.resumeLocalPage();
-  assert.deepEqual(calls, ['accounts-close', 'flow-close', 'accounts-start', 'flow-true']);
+  assert.deepEqual(calls, ['accounts-close', 'flow-close', 'pins-sync', 'accounts-start', 'flow-true']);
   await f.context.resumeLocalPage();
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
 });
 
 test('suspension clears pending rename receipts and their timers', () => {

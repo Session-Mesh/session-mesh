@@ -82,6 +82,12 @@ let post_api_event =
 let get_api_dirs =
   make Http_method.Get ~head:true (Parts [ Literal "/api/dirs" ]) Auth.Owner
 
+let get_api_pins =
+  make Http_method.Get ~head:true (Parts [ Literal "/api/pins" ]) Auth.Owner_browser
+
+let post_api_pins =
+  make Http_method.Post ~head:false (Parts [ Literal "/api/pins" ]) Auth.Owner_browser
+
 let post_api_dirs_recent =
   make Http_method.Post ~head:false (Parts [ Literal "/api/dirs/recent" ])
     Auth.Owner_browser
@@ -671,6 +677,8 @@ let all =
     Route.Route get_api_portfolio_diff_selector;
     Route.Route post_api_event;
     Route.Route get_api_dirs;
+    Route.Route get_api_pins;
+    Route.Route post_api_pins;
     Route.Route post_api_dirs_recent;
     Route.Route post_api_projects_v1;
     Route.Route post_api_work_v1;

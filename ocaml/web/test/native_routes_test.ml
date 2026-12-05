@@ -158,6 +158,8 @@ let forwarded_g3_g5 =
     "POST /api/open";
     "POST /api/stat";
     "GET /api/dirs";
+    "GET /api/pins";
+    "POST /api/pins";
     "POST /api/dirs/recent";
     "GET /api/config";
     "POST /api/config/elevate";

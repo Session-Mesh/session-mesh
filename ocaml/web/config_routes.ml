@@ -657,6 +657,15 @@ let dirs t (_ : Auth.owner Auth.request) (_ : Route_handler.context) =
        (Mesh_project_reads.Pyjson.dumps_default
           (`List (List.map (fun d -> `String d) listed))))
 
+let get_pins t (_ : Auth.browser_owner Auth.request) ctx =
+  respond ctx (in_thread (fun () -> Shared_pins.handle ~dir:t.conf_dir None))
+
+let post_pins t proof ctx =
+  match C.bounded_json_object (body_request ctx (Auth.view proof)) ~limit:8192 with
+  | Error reply -> respond ctx reply
+  | Ok fields -> respond ctx (Front_config.with_write_lock t.hub (fun () ->
+      in_thread (fun () -> Shared_pins.handle ~dir:t.conf_dir (Some fields))))
+
 (* api_dirs_recent *)
 let dirs_recent t (proof : Auth.browser_owner Auth.request)
     (ctx : Route_handler.context) =
@@ -764,6 +773,8 @@ let routes t =
         Native (Route_registry.post_api_config_launch, launch t);
         Native (Route_registry.post_api_config_launch_options, launch_options t);
         Native (Route_registry.get_api_dirs, dirs t);
+        Native (Route_registry.get_api_pins, get_pins t);
+        Native (Route_registry.post_api_pins, post_pins t);
         Native (Route_registry.post_api_dirs_recent, dirs_recent t);
       ]
 
