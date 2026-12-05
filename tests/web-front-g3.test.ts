@@ -19,7 +19,6 @@ import {execFileSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import test, {after} from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
@@ -180,7 +179,9 @@ function write(file: string, content: string | Buffer): void {
 
 /** The documents both servers read, at one path, with fixed modification times. */
 function documents(): string {
-  const docs = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-g3-docs-')));
+  // Both servers must allow these shared files: their private homes differ, and
+  // an overridden TMPDIR need not be under the viewer's explicit /tmp root.
+  const docs = fs.realpathSync(fs.mkdtempSync(path.join('/tmp', 'mesh-g3-docs-')));
   write(path.join(docs, 'readme.md'), '# Title\n\nSome *text* </script> <!-- and {{src}}\n');
   write(path.join(docs, 'page.html'), '<!doctype html><html><head><title>p</title></head><body>page</body></html>\n');
   write(path.join(docs, 'bare.htm'), '  <!-- c --><p>no prologue</p>\n');
