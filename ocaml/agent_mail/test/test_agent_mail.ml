@@ -425,7 +425,9 @@ let run_codex ops =
           (fun () -> [ ("PATH", "/usr/bin"); ("HOME", "/h"); ("MESH_X", "no") ]);
         verify =
           (fun ~name ~created:_ ->
-            List.assoc_opt (Name.to_string name) !verify_map);
+            Option.map
+              (fun thread -> (thread, None))
+              (List.assoc_opt (Name.to_string name) !verify_map));
         run =
           (fun ~binary ~thread ~environment:_ ->
             runs := `List [ `String binary; `String thread ] :: !runs;
@@ -911,6 +913,91 @@ let test_codex_queue_enabled () =
         (enabled (Some v)))
     [ "false"; "1"; ""; " 0" ]
 
+(* The account home [verify] returns is the CODEX_HOME [codex queue] runs
+   with: none for the default account (the environment as it is), the
+   target's own home for an alias, and nothing run for a home that is not a
+   plain absolute folder. *)
+let test_codex_queue_account_home () =
+  let root = tmpdir () in
+  let thread = "0e6c0000-1111-4222-8333-444444444444" in
+  let homes = ref [] and runs = ref [] in
+  let queue =
+    Wake.Codex_queue.create
+      {
+        Wake.Codex_queue.path = Filename.concat root "codex-queue.json";
+        base_environment =
+          (fun () ->
+            [
+              ("PATH", "/usr/bin");
+              ("HOME", "/h");
+              ("CODEX_HOME", "/h/server-codex");
+              ("MESH_X", "no");
+            ]);
+        verify =
+          (fun ~name ~created:_ ->
+            Option.map
+              (fun home -> (thread, home))
+              (List.assoc_opt (Name.to_string name) !homes));
+        run =
+          (fun ~binary:_ ~thread:_ ~environment ->
+            runs := environment :: !runs;
+            true);
+        which_codex = (fun ~path:_ -> Some "/usr/bin/codex");
+        clock = (fun () -> 100.);
+        (* 10 s further at every read: never throttled *)
+        monotonic =
+          (let t = ref 0. in
+           fun () ->
+             t := !t +. 10.;
+             !t);
+        log = ignore;
+      }
+  in
+  let post name n =
+    Wake.Codex_queue.post queue
+      {
+        Wake.name = Option.get (Name.of_string name);
+        created = Option.get (Stamp.of_float 2.0);
+        agent = "codex";
+        notification_id = Option.get (Hex32.of_string (hex n));
+        count = 1;
+        through_seq = n;
+        extras = [];
+      }
+      ~thread:(Some thread)
+  in
+  homes :=
+    [
+      ("default", None);
+      ("work", Some "/accounts/work/.codex");
+      ("relative", Some "accounts/work/.codex");
+      ("dotted", Some "/accounts/../other/.codex");
+    ];
+  let accepted (r : Wake.reply) = r.ok && r.accepted in
+  Alcotest.(check bool)
+    "default target woken" true
+    (accepted (post "default" 1));
+  Alcotest.(check (list (pair string string)))
+    "default target: the allow-listed environment as it is"
+    [ ("PATH", "/usr/bin"); ("HOME", "/h"); ("CODEX_HOME", "/h/server-codex") ]
+    (List.hd !runs);
+  Alcotest.(check bool) "alias target woken" true (accepted (post "work" 2));
+  Alcotest.(check (list (pair string string)))
+    "alias target: its own home in place of any other"
+    [
+      ("PATH", "/usr/bin");
+      ("HOME", "/h");
+      ("CODEX_HOME", "/accounts/work/.codex");
+    ]
+    (List.hd !runs);
+  List.iteri
+    (fun i name ->
+      let r = post name (3 + i) in
+      Alcotest.(check (option string))
+        (name ^ " home refused") (Some "stale_incarnation") r.reason)
+    [ "relative"; "dotted"; "unknown" ];
+  Alcotest.(check int) "nothing run for a refused home" 2 (List.length !runs)
+
 let () =
   Alcotest.run "agent_mail"
     (( "properties",
@@ -924,6 +1011,7 @@ let () =
          ("default token", `Quick, test_default_token);
          ("smart constructors", `Quick, test_smart_constructors);
          ("codex queue enabled flag", `Quick, test_codex_queue_enabled);
+         ("codex queue account home", `Quick, test_codex_queue_account_home);
        ] )
     :: List.map
          (fun f -> ("vectors " ^ f, scenarios (Filename.concat "vectors" f)))

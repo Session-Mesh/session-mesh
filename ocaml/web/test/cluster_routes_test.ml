@@ -65,6 +65,7 @@ let wake hub host =
             getenv = (fun _ -> None);
             host_list = (fun () -> None);
             blocking = (fun f -> f ());
+            account_home = (fun _ -> None);
             log = ignore;
           };
     }

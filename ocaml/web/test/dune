@@ -328,3 +328,11 @@
  (modules front_listing_wiring_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front mesh_wire mesh_agent_mail alcotest eio eio_main yojson unix))
+
+; The account home of the Codex queue wake (Codex_wake.declared_home).
+
+(test
+ (name codex_wake_account_test)
+ (modules codex_wake_account_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front alcotest yojson))

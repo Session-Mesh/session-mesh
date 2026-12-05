@@ -140,15 +140,27 @@ module Codex_queue : sig
   val environment : (string * string) list -> (string * string) list
   (** The allow-list of variables [codex queue] gets. *)
 
+  val valid_home : string -> bool
+  (** An absolute folder without NUL and without ["."] or [".."] component. *)
+
+  val queue_environment :
+    (string * string) list -> string option -> (string * string) list option
+  (** The environment [codex queue] gets from the base and the target's home
+      (see [verify]); [None] for a refused home. *)
+
   val is_thread : string -> bool
   (** An exact lower-case UUID. *)
 
   type deps = {
     path : string;
     base_environment : unit -> (string * string) list;
-    verify : name:Name.t -> created:Stamp.t -> string option;
+    verify : name:Name.t -> created:Stamp.t -> (string * string option) option;
         (** The conversation id the incarnation runs now, checked just before
-            the start. *)
+            the start, and the Codex home its account declares: [None] runs
+            [codex queue] with the allow-listed environment as it is (the
+            default account), [Some home] with [CODEX_HOME=home] in its place. A
+            home that is not absolute, or holds a NUL, ["."] or [".."], is
+            refused as [stale_incarnation] and nothing is run. *)
     run :
       binary:string ->
       thread:string ->
