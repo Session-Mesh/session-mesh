@@ -1,0 +1,1839 @@
+{
+ "#meta": {
+  "format": "ITF",
+  "varTypes": {
+   "s": "{ clock: Int, disk: Set(<<Str, Str>>), earlyRelease: Bool, events: Set(Str), exactNonces: Set(Int), fences: (Int -> { fence: Int, name: Str, present: Bool, rcpt: Int }), held: Set(Str), hostUp: Bool, inspect: Set(Str), mail: Set({ inc: Int, name: Str }), offerDroppedEarly: Bool, offers: (Str -> { acct: Str, conv: Str, inc: Int, intent: Int, present: Bool }), op: { conv: Str, dst: Str, fence: Int, inc: Int, kind: Str, name: Str, nonce: Int, phase: Str, req: Int, signalled: Bool, src: Str, stopRefused: Bool, stopStarted: Bool, to: Str, why: Str }, owned: Set(Str), procs: Set({ acct: Str, at: Str, conv: Str, fg: Bool, inc: Int, pid: Int }), recent: Set(Str), released: Set(Str), reqs: (Int -> { conv: Str, dst: Str, execs: Int, kind: Str, name: Str, state: Str, tab: Str }), staleDelivered: Bool, staleOk: Set(Int), term: (Str -> { acct: Str, conv: Str, fence: Int, inc: Int, live: Bool, nonce: Int, rcpt: Int }), webUp: Bool }"
+  },
+  "format-description": "https://apalache-mc.org/docs/adr/015adr-trace.html"
+ },
+ "vars": [
+  "s"
+ ],
+ "states": [
+  {
+   "#meta": {
+    "index": 0
+   },
+   "s": {
+    "clock": {
+     "#bigint": "10"
+    },
+    "disk": {
+     "#set": [
+      {
+       "#tup": [
+        "c1",
+        "A"
+       ]
+      },
+      {
+       "#tup": [
+        "c2",
+        "A"
+       ]
+      }
+     ]
+    },
+    "earlyRelease": false,
+    "events": {
+     "#set": []
+    },
+    "exactNonces": {
+     "#set": []
+    },
+    "fences": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "fence": {
+         "#bigint": "0"
+        },
+        "name": "",
+        "present": false,
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "fence": {
+         "#bigint": "0"
+        },
+        "name": "",
+        "present": false,
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "held": {
+     "#set": []
+    },
+    "hostUp": true,
+    "inspect": {
+     "#set": []
+    },
+    "mail": {
+     "#set": []
+    },
+    "offerDroppedEarly": false,
+    "offers": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ]
+     ]
+    },
+    "op": {
+     "conv": "",
+     "dst": "",
+     "fence": {
+      "#bigint": "0"
+     },
+     "inc": {
+      "#bigint": "0"
+     },
+     "kind": "idle",
+     "name": "",
+     "nonce": {
+      "#bigint": "0"
+     },
+     "phase": "",
+     "req": {
+      "#bigint": "0"
+     },
+     "signalled": false,
+     "src": "",
+     "stopRefused": false,
+     "stopStarted": false,
+     "to": "",
+     "why": ""
+    },
+    "owned": {
+     "#set": [
+      "c1"
+     ]
+    },
+    "procs": {
+     "#set": [
+      {
+       "acct": "A",
+       "at": "ext",
+       "conv": "c2",
+       "fg": true,
+       "inc": {
+        "#bigint": "0"
+       },
+       "pid": {
+        "#bigint": "2"
+       }
+      },
+      {
+       "acct": "A",
+       "at": "n1",
+       "conv": "c1",
+       "fg": true,
+       "inc": {
+        "#bigint": "1"
+       },
+       "pid": {
+        "#bigint": "1"
+       }
+      }
+     ]
+    },
+    "recent": {
+     "#set": []
+    },
+    "released": {
+     "#set": []
+    },
+    "reqs": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "0"
+        },
+        "kind": "nswitch",
+        "name": "n1",
+        "state": "approved",
+        "tab": "t1"
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "0"
+        },
+        "kind": "lswitch",
+        "name": "n1",
+        "state": "approved",
+        "tab": "t1"
+       }
+      ]
+     ]
+    },
+    "staleDelivered": false,
+    "staleOk": {
+     "#set": []
+    },
+    "term": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "A",
+        "conv": "c1",
+        "fence": {
+         "#bigint": "0"
+        },
+        "inc": {
+         "#bigint": "1"
+        },
+        "live": true,
+        "nonce": {
+         "#bigint": "1"
+        },
+        "rcpt": {
+         "#bigint": "1"
+        }
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "fence": {
+         "#bigint": "0"
+        },
+        "inc": {
+         "#bigint": "0"
+        },
+        "live": false,
+        "nonce": {
+         "#bigint": "0"
+        },
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "webUp": true
+   }
+  },
+  {
+   "#meta": {
+    "index": 1
+   },
+   "s": {
+    "clock": {
+     "#bigint": "10"
+    },
+    "disk": {
+     "#set": [
+      {
+       "#tup": [
+        "c1",
+        "A"
+       ]
+      },
+      {
+       "#tup": [
+        "c2",
+        "A"
+       ]
+      }
+     ]
+    },
+    "earlyRelease": false,
+    "events": {
+     "#set": []
+    },
+    "exactNonces": {
+     "#set": []
+    },
+    "fences": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "fence": {
+         "#bigint": "0"
+        },
+        "name": "",
+        "present": false,
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "fence": {
+         "#bigint": "0"
+        },
+        "name": "",
+        "present": false,
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "held": {
+     "#set": []
+    },
+    "hostUp": true,
+    "inspect": {
+     "#set": []
+    },
+    "mail": {
+     "#set": []
+    },
+    "offerDroppedEarly": false,
+    "offers": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ]
+     ]
+    },
+    "op": {
+     "conv": "c1",
+     "dst": "B",
+     "fence": {
+      "#bigint": "0"
+     },
+     "inc": {
+      "#bigint": "1"
+     },
+     "kind": "nswitch",
+     "name": "n1",
+     "nonce": {
+      "#bigint": "0"
+     },
+     "phase": "begun",
+     "req": {
+      "#bigint": "1"
+     },
+     "signalled": false,
+     "src": "A",
+     "stopRefused": false,
+     "stopStarted": false,
+     "to": "",
+     "why": ""
+    },
+    "owned": {
+     "#set": [
+      "c1"
+     ]
+    },
+    "procs": {
+     "#set": [
+      {
+       "acct": "A",
+       "at": "ext",
+       "conv": "c2",
+       "fg": true,
+       "inc": {
+        "#bigint": "0"
+       },
+       "pid": {
+        "#bigint": "2"
+       }
+      },
+      {
+       "acct": "A",
+       "at": "n1",
+       "conv": "c1",
+       "fg": true,
+       "inc": {
+        "#bigint": "1"
+       },
+       "pid": {
+        "#bigint": "1"
+       }
+      }
+     ]
+    },
+    "recent": {
+     "#set": []
+    },
+    "released": {
+     "#set": []
+    },
+    "reqs": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "1"
+        },
+        "kind": "nswitch",
+        "name": "n1",
+        "state": "executing",
+        "tab": "t1"
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "0"
+        },
+        "kind": "lswitch",
+        "name": "n1",
+        "state": "approved",
+        "tab": "t1"
+       }
+      ]
+     ]
+    },
+    "staleDelivered": false,
+    "staleOk": {
+     "#set": []
+    },
+    "term": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "A",
+        "conv": "c1",
+        "fence": {
+         "#bigint": "0"
+        },
+        "inc": {
+         "#bigint": "1"
+        },
+        "live": true,
+        "nonce": {
+         "#bigint": "1"
+        },
+        "rcpt": {
+         "#bigint": "1"
+        }
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "fence": {
+         "#bigint": "0"
+        },
+        "inc": {
+         "#bigint": "0"
+        },
+        "live": false,
+        "nonce": {
+         "#bigint": "0"
+        },
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "webUp": true
+   }
+  },
+  {
+   "#meta": {
+    "index": 2
+   },
+   "s": {
+    "clock": {
+     "#bigint": "11"
+    },
+    "disk": {
+     "#set": [
+      {
+       "#tup": [
+        "c1",
+        "A"
+       ]
+      },
+      {
+       "#tup": [
+        "c2",
+        "A"
+       ]
+      }
+     ]
+    },
+    "earlyRelease": false,
+    "events": {
+     "#set": []
+    },
+    "exactNonces": {
+     "#set": []
+    },
+    "fences": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "fence": {
+         "#bigint": "10"
+        },
+        "name": "n1",
+        "present": true,
+        "rcpt": {
+         "#bigint": "1"
+        }
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "fence": {
+         "#bigint": "0"
+        },
+        "name": "",
+        "present": false,
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "held": {
+     "#set": []
+    },
+    "hostUp": true,
+    "inspect": {
+     "#set": []
+    },
+    "mail": {
+     "#set": []
+    },
+    "offerDroppedEarly": false,
+    "offers": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ]
+     ]
+    },
+    "op": {
+     "conv": "c1",
+     "dst": "B",
+     "fence": {
+      "#bigint": "10"
+     },
+     "inc": {
+      "#bigint": "1"
+     },
+     "kind": "nswitch",
+     "name": "n1",
+     "nonce": {
+      "#bigint": "0"
+     },
+     "phase": "saved",
+     "req": {
+      "#bigint": "1"
+     },
+     "signalled": false,
+     "src": "A",
+     "stopRefused": false,
+     "stopStarted": false,
+     "to": "",
+     "why": ""
+    },
+    "owned": {
+     "#set": [
+      "c1"
+     ]
+    },
+    "procs": {
+     "#set": [
+      {
+       "acct": "A",
+       "at": "ext",
+       "conv": "c2",
+       "fg": true,
+       "inc": {
+        "#bigint": "0"
+       },
+       "pid": {
+        "#bigint": "2"
+       }
+      },
+      {
+       "acct": "A",
+       "at": "n1",
+       "conv": "c1",
+       "fg": true,
+       "inc": {
+        "#bigint": "1"
+       },
+       "pid": {
+        "#bigint": "1"
+       }
+      }
+     ]
+    },
+    "recent": {
+     "#set": []
+    },
+    "released": {
+     "#set": []
+    },
+    "reqs": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "1"
+        },
+        "kind": "nswitch",
+        "name": "n1",
+        "state": "executing",
+        "tab": "t1"
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "0"
+        },
+        "kind": "lswitch",
+        "name": "n1",
+        "state": "approved",
+        "tab": "t1"
+       }
+      ]
+     ]
+    },
+    "staleDelivered": false,
+    "staleOk": {
+     "#set": []
+    },
+    "term": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "A",
+        "conv": "c1",
+        "fence": {
+         "#bigint": "0"
+        },
+        "inc": {
+         "#bigint": "1"
+        },
+        "live": true,
+        "nonce": {
+         "#bigint": "1"
+        },
+        "rcpt": {
+         "#bigint": "1"
+        }
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "fence": {
+         "#bigint": "0"
+        },
+        "inc": {
+         "#bigint": "0"
+        },
+        "live": false,
+        "nonce": {
+         "#bigint": "0"
+        },
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "webUp": true
+   }
+  },
+  {
+   "#meta": {
+    "index": 3
+   },
+   "s": {
+    "clock": {
+     "#bigint": "11"
+    },
+    "disk": {
+     "#set": [
+      {
+       "#tup": [
+        "c1",
+        "A"
+       ]
+      },
+      {
+       "#tup": [
+        "c2",
+        "A"
+       ]
+      }
+     ]
+    },
+    "earlyRelease": false,
+    "events": {
+     "#set": []
+    },
+    "exactNonces": {
+     "#set": []
+    },
+    "fences": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "fence": {
+         "#bigint": "10"
+        },
+        "name": "n1",
+        "present": true,
+        "rcpt": {
+         "#bigint": "1"
+        }
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "fence": {
+         "#bigint": "0"
+        },
+        "name": "",
+        "present": false,
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "held": {
+     "#set": []
+    },
+    "hostUp": true,
+    "inspect": {
+     "#set": []
+    },
+    "mail": {
+     "#set": []
+    },
+    "offerDroppedEarly": false,
+    "offers": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ]
+     ]
+    },
+    "op": {
+     "conv": "c1",
+     "dst": "B",
+     "fence": {
+      "#bigint": "10"
+     },
+     "inc": {
+      "#bigint": "1"
+     },
+     "kind": "nswitch",
+     "name": "n1",
+     "nonce": {
+      "#bigint": "0"
+     },
+     "phase": "fenced",
+     "req": {
+      "#bigint": "1"
+     },
+     "signalled": false,
+     "src": "A",
+     "stopRefused": false,
+     "stopStarted": false,
+     "to": "",
+     "why": ""
+    },
+    "owned": {
+     "#set": [
+      "c1"
+     ]
+    },
+    "procs": {
+     "#set": [
+      {
+       "acct": "A",
+       "at": "ext",
+       "conv": "c2",
+       "fg": true,
+       "inc": {
+        "#bigint": "0"
+       },
+       "pid": {
+        "#bigint": "2"
+       }
+      },
+      {
+       "acct": "A",
+       "at": "n1",
+       "conv": "c1",
+       "fg": true,
+       "inc": {
+        "#bigint": "1"
+       },
+       "pid": {
+        "#bigint": "1"
+       }
+      }
+     ]
+    },
+    "recent": {
+     "#set": []
+    },
+    "released": {
+     "#set": []
+    },
+    "reqs": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "1"
+        },
+        "kind": "nswitch",
+        "name": "n1",
+        "state": "executing",
+        "tab": "t1"
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "0"
+        },
+        "kind": "lswitch",
+        "name": "n1",
+        "state": "approved",
+        "tab": "t1"
+       }
+      ]
+     ]
+    },
+    "staleDelivered": false,
+    "staleOk": {
+     "#set": []
+    },
+    "term": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "A",
+        "conv": "c1",
+        "fence": {
+         "#bigint": "10"
+        },
+        "inc": {
+         "#bigint": "1"
+        },
+        "live": true,
+        "nonce": {
+         "#bigint": "1"
+        },
+        "rcpt": {
+         "#bigint": "1"
+        }
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "fence": {
+         "#bigint": "0"
+        },
+        "inc": {
+         "#bigint": "0"
+        },
+        "live": false,
+        "nonce": {
+         "#bigint": "0"
+        },
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "webUp": true
+   }
+  },
+  {
+   "#meta": {
+    "index": 4
+   },
+   "s": {
+    "clock": {
+     "#bigint": "12"
+    },
+    "disk": {
+     "#set": [
+      {
+       "#tup": [
+        "c1",
+        "A"
+       ]
+      },
+      {
+       "#tup": [
+        "c2",
+        "A"
+       ]
+      }
+     ]
+    },
+    "earlyRelease": false,
+    "events": {
+     "#set": []
+    },
+    "exactNonces": {
+     "#set": []
+    },
+    "fences": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "fence": {
+         "#bigint": "10"
+        },
+        "name": "n1",
+        "present": true,
+        "rcpt": {
+         "#bigint": "1"
+        }
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "fence": {
+         "#bigint": "0"
+        },
+        "name": "",
+        "present": false,
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "held": {
+     "#set": []
+    },
+    "hostUp": true,
+    "inspect": {
+     "#set": []
+    },
+    "mail": {
+     "#set": []
+    },
+    "offerDroppedEarly": false,
+    "offers": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ]
+     ]
+    },
+    "op": {
+     "conv": "c1",
+     "dst": "B",
+     "fence": {
+      "#bigint": "10"
+     },
+     "inc": {
+      "#bigint": "11"
+     },
+     "kind": "nswitch",
+     "name": "n1",
+     "nonce": {
+      "#bigint": "0"
+     },
+     "phase": "releasing",
+     "req": {
+      "#bigint": "1"
+     },
+     "signalled": true,
+     "src": "A",
+     "stopRefused": true,
+     "stopStarted": true,
+     "to": "",
+     "why": "clean"
+    },
+    "owned": {
+     "#set": [
+      "c1"
+     ]
+    },
+    "procs": {
+     "#set": [
+      {
+       "acct": "A",
+       "at": "ext",
+       "conv": "c2",
+       "fg": true,
+       "inc": {
+        "#bigint": "0"
+       },
+       "pid": {
+        "#bigint": "2"
+       }
+      },
+      {
+       "acct": "A",
+       "at": "n1",
+       "conv": "c1",
+       "fg": false,
+       "inc": {
+        "#bigint": "1"
+       },
+       "pid": {
+        "#bigint": "1"
+       }
+      }
+     ]
+    },
+    "recent": {
+     "#set": []
+    },
+    "released": {
+     "#set": []
+    },
+    "reqs": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "1"
+        },
+        "kind": "nswitch",
+        "name": "n1",
+        "state": "executing",
+        "tab": "t1"
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "0"
+        },
+        "kind": "lswitch",
+        "name": "n1",
+        "state": "approved",
+        "tab": "t1"
+       }
+      ]
+     ]
+    },
+    "staleDelivered": false,
+    "staleOk": {
+     "#set": []
+    },
+    "term": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "A",
+        "conv": "c1",
+        "fence": {
+         "#bigint": "10"
+        },
+        "inc": {
+         "#bigint": "11"
+        },
+        "live": true,
+        "nonce": {
+         "#bigint": "1"
+        },
+        "rcpt": {
+         "#bigint": "1"
+        }
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "fence": {
+         "#bigint": "0"
+        },
+        "inc": {
+         "#bigint": "0"
+        },
+        "live": false,
+        "nonce": {
+         "#bigint": "0"
+        },
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "webUp": true
+   }
+  },
+  {
+   "#meta": {
+    "index": 5
+   },
+   "s": {
+    "clock": {
+     "#bigint": "12"
+    },
+    "disk": {
+     "#set": [
+      {
+       "#tup": [
+        "c1",
+        "A"
+       ]
+      },
+      {
+       "#tup": [
+        "c2",
+        "A"
+       ]
+      }
+     ]
+    },
+    "earlyRelease": true,
+    "events": {
+     "#set": []
+    },
+    "exactNonces": {
+     "#set": []
+    },
+    "fences": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "fence": {
+         "#bigint": "10"
+        },
+        "name": "n1",
+        "present": true,
+        "rcpt": {
+         "#bigint": "1"
+        }
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "fence": {
+         "#bigint": "0"
+        },
+        "name": "",
+        "present": false,
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "held": {
+     "#set": []
+    },
+    "hostUp": true,
+    "inspect": {
+     "#set": []
+    },
+    "mail": {
+     "#set": []
+    },
+    "offerDroppedEarly": false,
+    "offers": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ]
+     ]
+    },
+    "op": {
+     "conv": "c1",
+     "dst": "B",
+     "fence": {
+      "#bigint": "10"
+     },
+     "inc": {
+      "#bigint": "11"
+     },
+     "kind": "nswitch",
+     "name": "n1",
+     "nonce": {
+      "#bigint": "0"
+     },
+     "phase": "forgetting",
+     "req": {
+      "#bigint": "1"
+     },
+     "signalled": true,
+     "src": "A",
+     "stopRefused": true,
+     "stopStarted": true,
+     "to": "",
+     "why": "clean"
+    },
+    "owned": {
+     "#set": [
+      "c1"
+     ]
+    },
+    "procs": {
+     "#set": [
+      {
+       "acct": "A",
+       "at": "ext",
+       "conv": "c2",
+       "fg": true,
+       "inc": {
+        "#bigint": "0"
+       },
+       "pid": {
+        "#bigint": "2"
+       }
+      },
+      {
+       "acct": "A",
+       "at": "n1",
+       "conv": "c1",
+       "fg": false,
+       "inc": {
+        "#bigint": "1"
+       },
+       "pid": {
+        "#bigint": "1"
+       }
+      }
+     ]
+    },
+    "recent": {
+     "#set": []
+    },
+    "released": {
+     "#set": []
+    },
+    "reqs": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "1"
+        },
+        "kind": "nswitch",
+        "name": "n1",
+        "state": "executing",
+        "tab": "t1"
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "0"
+        },
+        "kind": "lswitch",
+        "name": "n1",
+        "state": "approved",
+        "tab": "t1"
+       }
+      ]
+     ]
+    },
+    "staleDelivered": false,
+    "staleOk": {
+     "#set": []
+    },
+    "term": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "A",
+        "conv": "c1",
+        "fence": {
+         "#bigint": "0"
+        },
+        "inc": {
+         "#bigint": "11"
+        },
+        "live": true,
+        "nonce": {
+         "#bigint": "1"
+        },
+        "rcpt": {
+         "#bigint": "1"
+        }
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "fence": {
+         "#bigint": "0"
+        },
+        "inc": {
+         "#bigint": "0"
+        },
+        "live": false,
+        "nonce": {
+         "#bigint": "0"
+        },
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "webUp": true
+   }
+  },
+  {
+   "#meta": {
+    "index": 6
+   },
+   "s": {
+    "clock": {
+     "#bigint": "13"
+    },
+    "disk": {
+     "#set": [
+      {
+       "#tup": [
+        "c1",
+        "A"
+       ]
+      },
+      {
+       "#tup": [
+        "c2",
+        "A"
+       ]
+      }
+     ]
+    },
+    "earlyRelease": true,
+    "events": {
+     "#set": []
+    },
+    "exactNonces": {
+     "#set": []
+    },
+    "fences": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "fence": {
+         "#bigint": "10"
+        },
+        "name": "n1",
+        "present": true,
+        "rcpt": {
+         "#bigint": "1"
+        }
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "fence": {
+         "#bigint": "0"
+        },
+        "name": "",
+        "present": false,
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "held": {
+     "#set": []
+    },
+    "hostUp": true,
+    "inspect": {
+     "#set": []
+    },
+    "mail": {
+     "#set": []
+    },
+    "offerDroppedEarly": false,
+    "offers": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "inc": {
+         "#bigint": "0"
+        },
+        "intent": {
+         "#bigint": "0"
+        },
+        "present": false
+       }
+      ]
+     ]
+    },
+    "op": {
+     "conv": "c1",
+     "dst": "B",
+     "fence": {
+      "#bigint": "10"
+     },
+     "inc": {
+      "#bigint": "11"
+     },
+     "kind": "nswitch",
+     "name": "n1",
+     "nonce": {
+      "#bigint": "0"
+     },
+     "phase": "forgetting",
+     "req": {
+      "#bigint": "1"
+     },
+     "signalled": true,
+     "src": "A",
+     "stopRefused": true,
+     "stopStarted": true,
+     "to": "",
+     "why": "clean"
+    },
+    "owned": {
+     "#set": [
+      "c1"
+     ]
+    },
+    "procs": {
+     "#set": [
+      {
+       "acct": "A",
+       "at": "ext",
+       "conv": "c2",
+       "fg": true,
+       "inc": {
+        "#bigint": "0"
+       },
+       "pid": {
+        "#bigint": "2"
+       }
+      },
+      {
+       "acct": "A",
+       "at": "n1",
+       "conv": "c1",
+       "fg": false,
+       "inc": {
+        "#bigint": "1"
+       },
+       "pid": {
+        "#bigint": "1"
+       }
+      },
+      {
+       "acct": "A",
+       "at": "n1",
+       "conv": "c1",
+       "fg": true,
+       "inc": {
+        "#bigint": "11"
+       },
+       "pid": {
+        "#bigint": "12"
+       }
+      }
+     ]
+    },
+    "recent": {
+     "#set": []
+    },
+    "released": {
+     "#set": []
+    },
+    "reqs": {
+     "#map": [
+      [
+       {
+        "#bigint": "1"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "1"
+        },
+        "kind": "nswitch",
+        "name": "n1",
+        "state": "executing",
+        "tab": "t1"
+       }
+      ],
+      [
+       {
+        "#bigint": "2"
+       },
+       {
+        "conv": "c1",
+        "dst": "B",
+        "execs": {
+         "#bigint": "0"
+        },
+        "kind": "lswitch",
+        "name": "n1",
+        "state": "approved",
+        "tab": "t1"
+       }
+      ]
+     ]
+    },
+    "staleDelivered": false,
+    "staleOk": {
+     "#set": []
+    },
+    "term": {
+     "#map": [
+      [
+       "n1",
+       {
+        "acct": "A",
+        "conv": "c1",
+        "fence": {
+         "#bigint": "0"
+        },
+        "inc": {
+         "#bigint": "11"
+        },
+        "live": true,
+        "nonce": {
+         "#bigint": "1"
+        },
+        "rcpt": {
+         "#bigint": "1"
+        }
+       }
+      ],
+      [
+       "n2",
+       {
+        "acct": "",
+        "conv": "",
+        "fence": {
+         "#bigint": "0"
+        },
+        "inc": {
+         "#bigint": "0"
+        },
+        "live": false,
+        "nonce": {
+         "#bigint": "0"
+        },
+        "rcpt": {
+         "#bigint": "0"
+        }
+       }
+      ]
+     ]
+    },
+    "webUp": true
+   }
+  }
+ ]
+}

@@ -152,6 +152,7 @@ frontend_checks() {
   npm run check:pane-actions
   npm run check:workspace-spec
   npm run check:ptyhost-lifecycle
+  npm run check:lifecycle-model
   npm ci --ignore-scripts --no-audit --no-fund --prefix demo-compiler
   npm test --prefix demo-compiler
 }
