@@ -9798,8 +9798,11 @@ def make_app(*, session_request_path=None, own_state=None):
     if own:
         app.on_cleanup.append(_stop_listing_account_refresh)
         app.on_cleanup.append(close_session_requests)   # after the snapshot loop, whose extras read it
-    app.on_startup.append(start_vibe_hooks_sweeper)
-    app.on_cleanup.append(stop_vibe_hooks_sweeper)
+    if own:
+        # Behind a front that owns the state, mesh-web's native sweeper (ocaml/web/vibe_sweeper.ml) removes
+        # the hooks directories: two sweepers would race on the same directories.
+        app.on_startup.append(start_vibe_hooks_sweeper)
+        app.on_cleanup.append(stop_vibe_hooks_sweeper)
     if own:
         app.on_startup.append(start_push)
         app.on_cleanup.append(stop_push)

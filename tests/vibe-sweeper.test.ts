@@ -25,7 +25,7 @@ after(() => {
   fs.rmSync(scratch, {recursive: true, force: true});
 });
 
-function py(code: string): any {
+function py(code: string, extraEnv: Record<string, string> = {}): any {
   const conf = fs.mkdtempSync(path.join(scratch, 'conf-'));
   const program = `import sys, os, json, asyncio, stat, types
 sys.path.insert(0, ${JSON.stringify(REPO)})
@@ -37,7 +37,7 @@ ${code}`;
   const out = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', program], {
     cwd: REPO, encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'],
     env: {PATH: process.env.PATH, HOME: scratch, MESH_CONF_DIR: conf, MESH_BIN_DIR: path.join(scratch, 'bin'),
-      XDG_RUNTIME_DIR: conf, TMPDIR: scratch}});
+      XDG_RUNTIME_DIR: conf, TMPDIR: scratch, ...extraEnv}});
   return JSON.parse(out.trim().split('\n').pop()!);
 }
 
@@ -174,6 +174,33 @@ async def main():
 asyncio.run(main())
 print(json.dumps(sorted(os.listdir(root))))
 `), ['vibe-eeeeeeeeeeee']);
+  });
+});
+
+describe('the sweeper task and the front that owns the state', () => {
+  // make_app only registers hooks, so nothing starts and MESH_PORT is never read: the live server is out of reach.
+  const registered = `
+names = lambda hooks: [h.__name__ for h in hooks]
+app = server.make_app(${'${arg}'})
+print(json.dumps({"start": "start_vibe_hooks_sweeper" in names(app.on_startup),
+                  "stop": "stop_vibe_hooks_sweeper" in names(app.on_cleanup)}))
+`;
+  const run = (arg: string, env: Record<string, string> = {}) => py(registered.replace('${arg}', arg), env);
+
+  test('without the flag the sweeper is started and stopped, as before', () => {
+    assert.deepEqual(run(''), {start: true, stop: true});
+  });
+
+  test('MESH_FRONT=1 alone does not say the front owns the state: the sweeper stays', () => {
+    assert.deepEqual(run('', {MESH_FRONT: '1'}), {start: true, stop: true});
+  });
+
+  test('MESH_FRONT=1 with MESH_FRONT_OWNS_STATE=1: no sweeper is started or stopped', () => {
+    assert.deepEqual(run('', {MESH_FRONT: '1', MESH_FRONT_OWNS_STATE: '1'}), {start: false, stop: false});
+  });
+
+  test('own_state=True keeps the sweeper whatever the environment says', () => {
+    assert.deepEqual(run('own_state=True', {MESH_FRONT: '1', MESH_FRONT_OWNS_STATE: '1'}), {start: true, stop: true});
   });
 });
 
