@@ -152,6 +152,9 @@ describe('scripts/bootstrap.sh modes', () => {
     assert.match(issued, /--assume-built/);
     assert.match(issued, /--deps-only --with-test/);
     assert.match(issued, /pin add .* dune 3\.\d+\.\d+/);
+    // ppx_hook (fault-injection points of the OCaml tests) is pinned to a full commit, before the dependency phase.
+    assert.match(issued, /pin add .* ppx_hook git\+https:\/\/gitlab\.com\/nomadic-labs\/ppx_hook\.git#[0-9a-f]{40}\b/);
+    assert.ok(issued.indexOf('ppx_hook') < issued.indexOf('--deps-only --with-test'), issued);
     assert.ok(!issued.includes('runtest'), issued);
   });
 

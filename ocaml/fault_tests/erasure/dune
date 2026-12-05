@@ -1,0 +1,64 @@
+; The instrumented copies of ../dune test the production code: with the hooks
+; erased, each copy is the production source.
+;
+; 1. Source level: ppx_hook in erased mode, run on a generated copy, must print
+;    exactly what a driver that links no rewriter prints for the production
+;    source. So the rules of ../dune change the hook syntax and nothing else.
+;    (The method of ppx_hook's test/erasure.)
+; 2. Artefact level: the native archives of the production libraries define no
+;    hook symbol, whereas the instrumented copies (positive control) do.
+
+(executable
+ (name hook_driver)
+ (modules hook_driver)
+ (libraries ppx_hook ppxlib))
+
+(executable
+ (name identity_driver)
+ (modules identity_driver)
+ (libraries ppxlib))
+
+(executable
+ (name compare_printed)
+ (modules compare_printed))
+
+(rule
+ (with-stdout-to
+  mail.erased.ml
+  (run ./hook_driver.exe --hook-disable --impl %{dep:../mesh_agent_mail.ml})))
+
+(rule
+ (with-stdout-to
+  mail.expected.ml
+  (run ./identity_driver.exe --impl %{dep:../../agent_mail/mesh_agent_mail.ml})))
+
+(rule
+ (with-stdout-to
+  journal.erased.ml
+  (run ./hook_driver.exe --hook-disable --impl %{dep:../mesh_trace_journal.ml})))
+
+(rule
+ (with-stdout-to
+  journal.expected.ml
+  (run ./identity_driver.exe --impl %{dep:../../trace/mesh_trace_journal.ml})))
+
+(rule
+ (alias runtest)
+ (action
+  (progn
+   (run ./compare_printed.exe %{dep:mail.erased.ml} %{dep:mail.expected.ml})
+   (run ./compare_printed.exe %{dep:journal.erased.ml} %{dep:journal.expected.ml}))))
+
+(rule
+ (alias runtest)
+ (deps
+  ../../agent_mail/mesh_agent_mail.a
+  ../../trace/mesh_trace_journal.a
+  ../hooked_agent_mail.a
+  ../hooked_trace_journal.a)
+ (action
+  (progn
+   (system "! nm ../../agent_mail/mesh_agent_mail.a | grep -qi hook")
+   (system "! nm ../../trace/mesh_trace_journal.a | grep -qi hook")
+   (system "nm ../hooked_agent_mail.a | grep -qi fsync_backup__hook_set")
+   (system "nm ../hooked_trace_journal.a | grep -qi fsync_journal__hook_set"))))

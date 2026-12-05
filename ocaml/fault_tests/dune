@@ -1,0 +1,85 @@
+; Fault injection with ppx_hook (https://gitlab.com/nomadic-labs/ppx_hook), a
+; test-only dependency.
+;
+; The production libraries (agent_mail/, trace/) are plain OCaml: no ppx, no hook
+; syntax. Their fsync is a one-line function (fsync_backup, fsync_journal). The
+; libraries below compile a copy of the same source files in which the rules turn
+; that one definition into a `let%hook`, preprocessed with `--hook-enable`, under
+; another library name. erasure/ checks that the copy differs from the production
+; source by the hook syntax only.
+
+(copy_files# ../agent_mail/mesh_mail_fs.ml{,i})
+
+(copy_files# ../agent_mail/mesh_mail_ids.ml{,i})
+
+; Each rule refuses a source where the definition is not found exactly once.
+
+(rule
+ (deps ../agent_mail/mesh_agent_mail.ml)
+ (targets mesh_agent_mail.ml)
+ (action
+  (progn
+   (system
+    "test \"$(grep -c '^let fsync_backup ' ../agent_mail/mesh_agent_mail.ml)\" = 1")
+   (with-stdout-to
+    mesh_agent_mail.ml
+    (run
+     sed
+     -e
+     "s/^let fsync_backup /let%hook fsync_backup /"
+     ../agent_mail/mesh_agent_mail.ml)))))
+
+; The interface of the copy also exports the accessors of the point.
+
+(rule
+ (deps ../agent_mail/mesh_agent_mail.mli)
+ (targets mesh_agent_mail.mli)
+ (action
+  (with-stdout-to
+   mesh_agent_mail.mli
+   (progn
+    (cat ../agent_mail/mesh_agent_mail.mli)
+    (echo
+     "\nval%hook fsync_backup : Unix.file_descr -> unit [@@hook.arity 1]\n")))))
+
+(rule
+ (deps ../trace/mesh_trace_journal.ml)
+ (targets mesh_trace_journal.ml)
+ (action
+  (progn
+   (system
+    "test \"$(grep -c '^let fsync_journal ' ../trace/mesh_trace_journal.ml)\" = 1")
+   (with-stdout-to
+    mesh_trace_journal.ml
+    (run
+     sed
+     -e
+     "s/^let fsync_journal /let%hook fsync_journal /"
+     ../trace/mesh_trace_journal.ml)))))
+
+(library
+ (name hooked_agent_mail)
+ (modules mesh_mail_fs mesh_mail_ids mesh_agent_mail)
+ (preprocess
+  (pps ppx_hook -- --hook-enable))
+ (libraries yojson unix threads.posix digestif mesh_jsonl mesh_worklog))
+
+(library
+ (name hooked_trace_journal)
+ (modules mesh_trace_journal)
+ (preprocess
+  (pps ppx_hook -- --hook-enable))
+ ; No interface: the accessors the test does not use would raise warning 32.
+ (flags
+  (:standard -w -32))
+ (libraries mcp-kit yojson digestif unix threads))
+
+(test
+ (name fault_backup_test)
+ (modules fault_backup_test)
+ (libraries hooked_agent_mail alcotest yojson unix))
+
+(test
+ (name fault_journal_test)
+ (modules fault_journal_test)
+ (libraries hooked_trace_journal alcotest yojson unix threads))

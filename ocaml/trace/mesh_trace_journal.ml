@@ -49,6 +49,11 @@ let write_all fd text =
   in
   loop 0
 
+(* The durability step of a journal write, held under the lock. The tests in
+   fault_tests/ make it a ppx_hook fault-injection point in a copy of this file;
+   here it is plain. *)
+let fsync_journal fd = Unix.fsync fd
+
 let lock_bounded fd =
   let rec acquire remaining =
     try Unix.lockf fd Unix.F_TLOCK 0 with
@@ -88,7 +93,7 @@ let append path line =
         ~finally:(fun () -> Unix.lockf fd Unix.F_ULOCK 0)
         (fun () ->
           write_all fd line;
-          Unix.fsync fd))
+          fsync_journal fd))
 
 let make_observer ~server ~identity () =
   match Sys.getenv_opt "MESH_MCP_TRACE_JOURNAL" with
