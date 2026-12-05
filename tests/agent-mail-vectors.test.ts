@@ -289,14 +289,20 @@ def pi_scenario(sc):
     aiohttp = types.ModuleType("aiohttp"); aiohttp.web = web
     sys.modules["aiohttp"], sys.modules["aiohttp.web"] = aiohttp, web
     import piwake
-    piwake.WAKE_TTL_SECONDS = 1.0
     return pi_run(sc, piwake, web, responses)
 
 async def settle():
     for _ in range(30):
         await asyncio.sleep(0)
 
+PI_TTL_SECONDS = {}
+
 def pi_run(sc, piwake, web, responses):
+    # A notice expires after 1 s only in a scenario that waits for it (the "expire" step sleeps 1.2 s). The
+    # other scenarios keep the module's time to live: a slow host must not expire notices in the middle of one.
+    PI_TTL_SECONDS.setdefault("default", piwake.WAKE_TTL_SECONDS)
+    expires = any(raw["call"] == "expire" for raw in sc["ops"])
+    piwake.WAKE_TTL_SECONDS = 1.0 if expires else PI_TTL_SECONDS["default"]
     HTTPServiceUnavailable = web.HTTPServiceUnavailable
     async def drive():
         changes = [0]
