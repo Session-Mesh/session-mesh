@@ -877,20 +877,22 @@ let fences () =
   Alcotest.check json "abandoned, the target gone" ok (recover ~body:{|{"action": "abandon_opencode_checkpoint"}|} switch);
   Alcotest.(check bool) "the checkpoint kept" true (Sys.file_exists checkpoint);
   Alcotest.(check bool) "the evidence deleted after the abandon" false (Sys.file_exists (evidence_path switch));
-  (* this very process, with its own start time: it may still be live *)
-  evidence switch;
-  let own_start =
-    let text = In_channel.with_open_bin "/proc/self/stat" In_channel.input_all in
-    let rest = String.sub text (String.rindex text ')' + 1) (String.length text - String.rindex text ')' - 1) in
-    List.nth (List.filter (fun f -> f <> "") (String.split_on_char ' ' rest)) 19
-  in
-  write checkpoint
-    (Printf.sprintf {|{"fence_id": "f-1", "created": 9.25, "peer": {"process_pid": %d, "process_start": "%s"}}|} (Unix.getpid ()) own_start);
-  Alcotest.check json "abandon refused, the target live"
-    (reply "OpenCode target exit could not be confirmed; fence was not released")
-    (recover ~body:{|{"action": "abandon_opencode_checkpoint"}|} switch);
-  Sys.remove checkpoint;
-  Sys.remove (evidence_path switch);
+  (* this very process, with its own start time: it may still be live (the start time is read from /proc, Linux only) *)
+  if Sys.file_exists "/proc/self/stat" then begin
+    evidence switch;
+    let own_start =
+      let text = In_channel.with_open_bin "/proc/self/stat" In_channel.input_all in
+      let rest = String.sub text (String.rindex text ')' + 1) (String.length text - String.rindex text ')' - 1) in
+      List.nth (List.filter (fun f -> f <> "") (String.split_on_char ' ' rest)) 19
+    in
+    write checkpoint
+      (Printf.sprintf {|{"fence_id": "f-1", "created": 9.25, "peer": {"process_pid": %d, "process_start": "%s"}}|} (Unix.getpid ()) own_start);
+    Alcotest.check json "abandon refused, the target live"
+      (reply "OpenCode target exit could not be confirmed; fence was not released")
+      (recover ~body:{|{"action": "abandon_opencode_checkpoint"}|} switch);
+  end;
+  if Sys.file_exists checkpoint then Sys.remove checkpoint;
+  if Sys.file_exists (evidence_path switch) then Sys.remove (evidence_path switch);
   (* an orphan: evidence named by its hash, no request *)
   let orphan = String.make 64 'a' in
   write (Filename.concat fences (orphan ^ ".json")) {|{"name": "zz", "created": 1, "creation_receipt": "r-1", "fence_id": "f-2"}|};

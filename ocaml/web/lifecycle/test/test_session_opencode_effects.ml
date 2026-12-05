@@ -15,6 +15,9 @@ let operation = "op-1"
 let conversation = "ses_conversation"
 let line = Printf.sprintf {|{"operation": "%s", "session": "%s"}|} operation conversation ^ "\n"
 
+(* the process identity is read from /proc (Linux only): these checks are skipped where it is absent *)
+let require_proc () = if not (Sys.file_exists "/proc/self/stat") then Alcotest.skip ()
+
 let identity_of pid =
   match E.process_environment (`Int pid) ~selected:[] with
   | Some (_, identity) -> identity
@@ -46,6 +49,7 @@ let matches ?(env = profile) identity observed =
   E.peer_matches ~identity ~observed ~shell_pid:(`Int 7) ~env ~unset
 
 let peer_matches () =
+  require_proc ();
   with_process ~env:[ "PATH=/usr/bin:/bin"; "XDG_DATA_HOME=/profiles/a/data" ] (fun pid ->
       let identity = identity_of pid in
       Alcotest.(check bool) "the foreground opencode of the profile" true (matches identity (observed identity));
@@ -97,6 +101,7 @@ let run ?report_seconds ~verify body =
 let ok = function Ok () -> true | Error _ -> false
 
 let impostor_first () =
+  require_proc ();
   let real = ref (-1) and seen = ref [] in
   let verify identity =
     seen := pid_of identity :: !seen;

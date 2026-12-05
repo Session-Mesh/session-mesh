@@ -277,7 +277,7 @@
 {"path":"/","expect":{"ok":"/"}},
 {"path":"//","expect":{"ok":"//"}},
 {"path":"///","expect":{"ok":"/"}},
-{"path":"////tmp","expect":{"ok":"/tmp"}},
+{"path":"////usr","expect":{"ok":"/usr"}},
 {"path":"/..","expect":{"refusal":["refused","unsafe-source"]}},
 {"path":"/.","expect":{"ok":"/"}},
 {"path":"$ROOT/dir/.","expect":{"ok":"$ROOT/dir"}},
