@@ -7206,6 +7206,7 @@ function closeMobilePanels() {
 }
 
 function renderMobilePanels() {
+  const restoreFocus = mobilePanelsList.contains(document.activeElement);
   mobilePanelsList.replaceChildren();
   for (const group of workspaceGroups) for (const pane of group.tabs) {
     const row = document.createElement("div");
@@ -7230,6 +7231,10 @@ function renderMobilePanels() {
     close.addEventListener("click", () => { closePane(pane); renderMobilePanels(); });
     row.append(close);
     mobilePanelsList.append(row);
+  }
+  if (restoreFocus && mobilePanelsSheet.open) {
+    const target = mobilePanelsList.querySelector("button") || $("#mobile-panels-sheet [value=cancel]");
+    target.focus({ preventScroll: true });
   }
 }
 
@@ -7290,7 +7295,7 @@ projectsMenuButton.addEventListener("click", () => {
 $("#btn-close-sessions").addEventListener("click", () => closeMobileSessions());
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && narrow() && document.body.classList.contains("drawer") && !document.querySelector("dialog[open]")) {
-    event.preventDefault(); closeMobileSessions();
+    event.preventDefault(); event.stopImmediatePropagation(); closeMobileSessions();
   }
 });
 mobileActionsButton.addEventListener("click", () => {
