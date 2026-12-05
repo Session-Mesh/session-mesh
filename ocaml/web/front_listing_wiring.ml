@@ -20,7 +20,29 @@ type wired = {
   sessions_held : unit -> Front_state.listing;
   provide_session_requests : (unit -> Yojson.Safe.t option) -> unit;
   provide_history_newest : Listing_routes.newest_for -> unit;
+  provide_accounts : (unit -> Front_config.accounts) -> unit;
 }
+
+(* account_label(account, backend): the label the alias declares for the backend (opencode is opencode-v2), else its
+   own label, else (an alias removed from the file since) the id *)
+let account_label (accounts : Front_config.accounts) ~account ~backend =
+  let backend =
+    match backend with
+    | `String "opencode" -> Some G5_ids.Backend.Opencode_v2
+    | `String b -> G5_ids.Backend.of_string b
+    | _ -> None
+  in
+  match
+    List.find_opt
+      (fun (a : G5_aliases.Alias.t) -> (a.id :> string) = account)
+      accounts.declared
+  with
+  | None -> account
+  | Some a -> (
+      match (a.backend_labels, backend) with
+      | Some labels, Some b -> (
+          match List.assoc_opt b labels with Some l -> l | None -> a.label)
+      | _ -> a.label)
 
 let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir
     ~getenv =
@@ -80,6 +102,16 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
   let history_newest =
     ref (Listing_producer.empty_providers ~native_profile_mode).history_newest
   in
+  (* the declared aliases (_ACCOUNTS): none until the configuration owner provides its cache, so the label is the id *)
+  let accounts_cache = ref (fun () -> Front_config.accounts_unread) in
+  (* the rows are built in a system thread, where the owner cannot be called: a round reads the cache first, in its fiber *)
+  let accounts_now = Atomic.make Front_config.accounts_unread in
+  let read_accounts () =
+    match !accounts_cache () with
+    | accounts -> Atomic.set accounts_now accounts
+    | exception (Eio.Cancel.Cancelled _ as c) -> raise c
+    | exception _ -> ()
+  in
   let listing =
       {
         Listing_producer.hub;
@@ -103,6 +135,13 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
         providers =
           {
             (Listing_producer.empty_providers ~native_profile_mode) with
+            accounts =
+              {
+                Listing_rows.label =
+                  (fun ~account ~backend ->
+                    account_label (Atomic.get accounts_now) ~account ~backend);
+                native_profile_mode;
+              };
             session_requests = (fun () -> !session_requests ());
             (* _read_extras agentMailConsent: the pending approval requests the page asks the owner about, read from the
                mailbox in a system thread; a failure is logged and keeps the last value *)
@@ -148,6 +187,20 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
       }
   in
   let producer, held_round = Listing_producer.make_with_held listing in
+  let producer =
+    let module P = (val producer) in
+    (module struct
+      include P
+
+      let round read =
+        read_accounts ();
+        P.round read
+    end : Front_state.PRODUCER)
+  in
+  let held_round read =
+    read_accounts ();
+    held_round read
+  in
   Front_state.start ~sw ~producer hub;
   let version = Listing_client_version.create ~static:static_dir in
   let routes =
@@ -176,4 +229,5 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
     sessions_held;
     provide_session_requests = (fun read -> session_requests := read);
     provide_history_newest = (fun newest -> history_newest := newest);
+    provide_accounts = (fun read -> accounts_cache := read);
   }

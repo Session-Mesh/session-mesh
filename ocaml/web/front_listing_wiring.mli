@@ -48,6 +48,11 @@ type wired = {
       (** the setter of the producer's [history.newest_for]
           ([_apply_history_identity]): until it is called, the producer guesses
           no conversation *)
+  provide_accounts : (unit -> Front_config.accounts) -> unit;
+      (** the setter of the producer's alias labels ([account_label] over
+          [_ACCOUNTS]: the label the alias declares for the session's backend,
+          else its own, else the id): until it is called, every label is the
+          alias id *)
 }
 
 val start :
