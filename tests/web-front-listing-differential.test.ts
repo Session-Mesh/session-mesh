@@ -187,8 +187,10 @@ function normalise(response: Parsed, side: Side, isolated: boolean, own: Set<num
   const text = response.body.toString('utf8');
   let value: unknown = text;
   try { value = mask(JSON.parse(text), side, isolated, own); } catch { /* not JSON: compared as text */ }
-  // Without the namespace the machine's own terminals are in `external`: the skeleton cannot be compared.
-  const skel = isolated || !text.includes('"external"') ? skeleton(text, side) : '<not compared>';
+  // Without the namespace the machine's other terminals come and go between the two requests, so one side may
+  // carry `external` rows the other lacks: the byte-level skeleton is never compared in place, on either side,
+  // whatever the response holds (the masked values still are).
+  const skel = isolated ? skeleton(text, side) : '<not compared>';
   return {status: response.status,
     headers: response.headers.filter(([name]) => !VOLATILE.has(name))
       // the length follows the digits of the clocks
