@@ -53,9 +53,15 @@ let release () =
   Fun.protect ~finally:(fun () ->
       ignore (Sys.command ("rm -rf " ^ Filename.quote root)))
   @@ fun () ->
+  let count = ref 0 in
   List.iter
     (fun (name, bundle, git, expected) ->
-      let dir = Filename.concat root name in
+      (* the folder name is the release name: "V1.2.3" and "v1.2.3" must not meet on a case-insensitive file
+         system, so each layout has a parent folder of its own *)
+      incr count;
+      let holder = Filename.concat root (string_of_int !count) in
+      Unix.mkdir holder 0o700;
+      let dir = Filename.concat holder name in
       let app = Filename.concat dir "app" in
       Unix.mkdir dir 0o700;
       Unix.mkdir app 0o700;
