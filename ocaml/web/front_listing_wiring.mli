@@ -53,6 +53,7 @@ type wired = {
 val start :
   idle:Listing_idle.t ->
   wake_trigger:(unit -> unit) ->
+  mail:Mesh_agent_mail.t ->
   sw:Eio.Switch.t ->
   env:Eio_unix.Stdenv.base ->
   config:Front_env.t ->
@@ -63,5 +64,7 @@ val start :
 (** [idle]: what the idle watcher's owner publishes ([moved], [pending]).
     Create the hub with the front's effects (the host's list read by
     {!Listing_host}, with its identity) and start it with the producer.
+    [mail] is the front's mailbox: the listing's [agentMailConsent] (the pending approval requests the page
+    asks the owner about) is read from it, as [_read_extras] reads it.
     [wake_trigger] is [agent_wakes.trigger()] ({!Mail_wake.trigger} when the front owns the wakes, a
     no-op otherwise). *)
