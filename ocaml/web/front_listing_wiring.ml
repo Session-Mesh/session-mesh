@@ -20,6 +20,7 @@ type wired = {
   sessions_held : unit -> Front_state.listing;
   provide_session_requests : (unit -> Yojson.Safe.t option) -> unit;
   provide_history_newest : Listing_routes.newest_for -> unit;
+  provide_release_pruning : (unit -> unit) -> unit;
 }
 
 let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir
@@ -80,6 +81,8 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
   let history_newest =
     ref (Listing_producer.empty_providers ~native_profile_mode).history_newest
   in
+  (* agentmail.release_pruning: nothing to release until the mailbox's owner provides it *)
+  let release_pruning = ref ignore in
   let listing =
       {
         Listing_producer.hub;
@@ -123,6 +126,7 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
                     print_endline ("sessions: agentMailConsent: " ^ Printexc.to_string e);
                     flush stdout;
                     None);
+            release_pruning = (fun () -> !release_pruning ());
             history_newest =
               (fun ~kind ~cwd ~since ~exclude ->
                 !history_newest ~kind ~cwd ~since ~exclude);
@@ -176,4 +180,5 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
     sessions_held;
     provide_session_requests = (fun read -> session_requests := read);
     provide_history_newest = (fun newest -> history_newest := newest);
+    provide_release_pruning = (fun release -> release_pruning := release);
   }
