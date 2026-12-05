@@ -388,6 +388,11 @@ let run ?(extra_native : extra_native option)
             prerr_endline ("mesh-web: " ^ message);
             exit 2
       in
+      Option.iter
+        (fun (w : Front_listing_wiring.wired) ->
+          w.provide_accounts (fun () ->
+              View_accounts.accounts (G3_routes.accounts g3)))
+        !sessions;
       Front_config.start ~sw config_hub
         ~protection:
           {
