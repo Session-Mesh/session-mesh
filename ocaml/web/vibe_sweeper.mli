@@ -73,8 +73,9 @@ val once : (string -> unit) -> string -> unit
 (** [once log] is a logger that passes a given line to [log] the first time
     only (a bounded in-memory set, emptied when it reaches 1024 lines), so a
     permanent refusal or an undeletable entry is not repeated every {!every}
-    seconds. An exception of [log] is swallowed, except the cancellation of
-    the fiber. *)
+    seconds. A line is remembered once [log] has returned, so a failed print is
+    tried again at the next call. An exception of [log] is swallowed, except
+    the cancellation of the fiber, [Out_of_memory] and [Stack_overflow]. *)
 
 type root = Sweep | Ignore | Refuse of string
 

@@ -80,21 +80,25 @@ let describe e =
     | e -> Printexc.to_string e)
 
 (* a failing logger (a closed stdout) never ends a round or the daemon;
-   cancellation still propagates *)
-let safe log line =
-  try log line with
-  | Eio.Cancel.Cancelled _ as e -> raise e
+   cancellation and fatal errors still propagate *)
+let reraise_fatal = function
+  | (Eio.Cancel.Cancelled _ | Out_of_memory | Stack_overflow) as e -> raise e
   | _ -> ()
+
+let safe log line = try log line with e -> reraise_fatal e
 
 let once_cap = 1024
 
+(* a line is remembered once [log] has returned: a failed print is retried *)
 let once log =
   let seen = Hashtbl.create 16 in
   fun line ->
-    if not (Hashtbl.mem seen line) then (
-      if Hashtbl.length seen >= once_cap then Hashtbl.reset seen;
-      Hashtbl.replace seen line ();
-      safe log line)
+    if not (Hashtbl.mem seen line) then
+      try
+        log line;
+        if Hashtbl.length seen >= once_cap then Hashtbl.reset seen;
+        Hashtbl.replace seen line ()
+      with e -> reraise_fatal e
 
 let purge ?(log = ignore) ?(remove = remove_tree) ~conf_dir ~keep ~grace ~now ()
     =
