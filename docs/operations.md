@@ -2281,7 +2281,8 @@ Limits of this version:
   exits, a `claude` typed in the same pane runs under the default account.
 - The history panel, "Resume" from the history, and moving in an agent running in another terminal
   only know the default account's folders.
-- Waking Codex with `codex queue` (below) reaches the default Codex home, not an alias's.
+- Waking Codex with `codex queue` (below) runs under the session's account only when `mesh-web` owns
+  the wakes (pair mode); `server.py` alone still reaches the default Codex home, not an alias's.
 - A new session that an agent requests (and you approve) starts under the default account, even
   when the requesting session runs under an alias.
 - The session list's details for a Claude session under an alias (its conversation id and last
@@ -2339,8 +2340,12 @@ the session before starting the agent: the hook then writes its error on standar
 ## Waking Codex with codex queue
 
 This wake is **on by default**, by the owner's decision. Delivery through `codex queue` to a Codex
-already open in a terminal has not been tried on a real session (`docs/agent-integration.md`,
-criterion 8). To turn it off, export `MESH_CODEX_QUEUE_WAKE=0` in the environment of the web server
+already open in a terminal has not been tried through Mesh on a real session
+(`docs/agent-integration.md`, criterion 8). One direct trial of the Codex CLI (0.172.0, a disposable
+profile and a local model server, without Mesh) found that a queued line reaches an idle Codex, but
+that during a turn in progress it is not held until Codex is idle: it reached a further model
+request while the turn was still running. Behaviour with a permission dialog open was not tried.
+Mesh has no idle signal for Codex, so it does not hold the wake back during a turn. To turn it off, export `MESH_CODEX_QUEUE_WAKE=0` in the environment of the web server
 (for example `systemctl --user edit session-mesh` with `Environment=MESH_CODEX_QUEUE_WAKE=0`) and
 restart it; only the exact value `0` turns it off, and unset, empty or any other value leaves it on.
 The setting is read once at start-up. With it off, a Codex session is never woken and its messages
@@ -2364,6 +2369,27 @@ wake withheld because 1024 attempts are in doubt (until a later wake succeeds). 
 `MESH_CODEX_QUEUE_WAKE=0` (or remove `codex` from the PATH sessions see); with it set to `0`, the state file is
 neither read nor written.
 `MESH_CODEX_QUEUE_TIMEOUT_SECONDS` (1 to 60) shortens the limit for tests, and `MESH_CODEX_QUEUE_MAX_TRACKED` (1 to 1024) the number of attempts kept.
+
+When `mesh-web` owns the wakes (pair mode), `codex queue` runs under the account the target session
+was launched under, the one the session list shows:
+
+- a session of the default account gets the default home, as a default launch does: `CODEX_HOME`
+  of the web server when it is set (absolute), otherwise no `CODEX_HOME`, so `~/.codex`;
+- a session of an alias gets `CODEX_HOME` set to the alias's Codex folder as `accounts.json` (or the
+  profile registry) declares it, the folder its launch set;
+- a session whose alias is not declared any more, has no Codex folder, or whose account entry is
+  malformed is not woken, and neither is a session whose Codex holds its conversation open under
+  another folder than its account declares (for example a `codex` typed in the pane under another
+  `CODEX_HOME`). Its messages wait in the inbox, and the server logs one line per session and
+  reason (`codex queue wake: <session> is not woken: ...`, without the folder). It is never woken
+  under the default home instead;
+- a session started from a managed Codex profile is woken only when its profile id is also a
+  declared alias with that same folder.
+
+The folder is compared with the one the Codex process holds its conversation file open in, once
+symbolic links are resolved (a `sessions` folder that is itself a link to elsewhere is refused). The
+account is read again from the session list and the declared aliases just before the attempt is
+recorded.
 
 Known limits of this wake: one `codex queue` is run per notification (the notifications of one Codex
 turn are not grouped), and at most one per 5 seconds for the same conversation (a wake inside that window is

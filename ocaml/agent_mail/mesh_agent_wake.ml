@@ -267,6 +267,26 @@ module Codex_queue = struct
   let enabled getenv = getenv "MESH_CODEX_QUEUE_WAKE" <> Some "0"
   let environment base = List.filter (fun (k, _) -> List.mem k env_keys) base
 
+  (* An absolute folder without NUL and without "." or ".." component. *)
+  let valid_home h =
+    String.length h > 1
+    && h.[0] = '/'
+    && (not (String.contains h '\000'))
+    && List.for_all
+         (fun c -> c <> "." && c <> "..")
+         (String.split_on_char '/' h)
+
+  (* [None]: the allow-listed environment as it is (the default account);
+     [Some home]: the same with [CODEX_HOME] set to the target's own home. *)
+  let queue_environment base home =
+    match home with
+    | None -> Some (environment base)
+    | Some home when valid_home home ->
+        Some
+          (List.filter (fun (k, _) -> k <> "CODEX_HOME") (environment base)
+          @ [ ("CODEX_HOME", home) ])
+    | Some _ -> None
+
   let is_thread s =
     String.length s = 36
     && String.for_all
@@ -284,7 +304,7 @@ module Codex_queue = struct
   type deps = {
     path : string;
     base_environment : unit -> (string * string) list;
-    verify : name:Name.t -> created:Stamp.t -> string option;
+    verify : name:Name.t -> created:Stamp.t -> (string * string option) option;
     run :
       binary:string ->
       thread:string ->
@@ -635,59 +655,68 @@ module Codex_queue = struct
       | None -> (
           match thread with
           | Some th when is_thread th -> (
-              if
-                t.deps.verify ~name:request.name ~created:request.created
-                <> Some th
-              then refused "stale_incarnation"
-              else
-                let path =
-                  match List.assoc_opt "PATH" (t.deps.base_environment ()) with
-                  | Some p when p <> "" -> p
-                  | _ -> "/usr/bin:/bin"
-                in
-                match t.deps.which_codex ~path with
-                | None -> refused "codex_unavailable"
-                | Some binary ->
-                    let now = t.deps.monotonic () in
-                    t.last_wake <-
-                      List.filter
-                        (fun (_, at) -> now -. at < min_interval_seconds)
-                        t.last_wake;
-                    if List.mem_assoc th t.last_wake then refused "throttled"
-                    else if not (make_room t) then (
-                      t.deps.log
-                        (Printf.sprintf
-                           "codex queue wake: %d attempts in doubt, wake of %s \
-                            withheld"
-                           (List.length t.entries) name);
-                      if not (mem_key who t.withheld) then
-                        t.withheld <- who :: t.withheld;
-                      refused "state_full")
-                    else (
-                      t.withheld <-
-                        List.filter (fun k -> not (key_eq k who)) t.withheld;
-                      let e =
-                        {
-                          name;
-                          created = Stamp.to_json request.created;
-                          at = t.deps.clock ();
-                          st = Started;
-                        }
-                      in
-                      t.entries <- t.entries @ [ (notification, e) ];
-                      match save t with
-                      | exception (Unix.Unix_error _ | Sys_error _) ->
-                          t.entries <- List.remove_assoc notification t.entries;
-                          refused "state_unwritable"
-                      | () ->
-                          t.last_wake <- (th, now) :: t.last_wake;
-                          let outcome =
-                            t.deps.run ~binary ~thread:th
-                              ~environment:
-                                (environment (t.deps.base_environment ()))
-                          in
-                          e.st <- (if outcome then Queued else Unconfirmed);
-                          save_quietly t;
-                          if outcome then accepted else refused "unconfirmed"))
+              let verified =
+                match
+                  t.deps.verify ~name:request.name ~created:request.created
+                with
+                | Some (current, home) when current = th ->
+                    queue_environment (t.deps.base_environment ()) home
+                | Some _ | None -> None
+              in
+              match verified with
+              | None -> refused "stale_incarnation"
+              | Some queue_env -> (
+                  let path =
+                    match
+                      List.assoc_opt "PATH" (t.deps.base_environment ())
+                    with
+                    | Some p when p <> "" -> p
+                    | _ -> "/usr/bin:/bin"
+                  in
+                  match t.deps.which_codex ~path with
+                  | None -> refused "codex_unavailable"
+                  | Some binary ->
+                      let now = t.deps.monotonic () in
+                      t.last_wake <-
+                        List.filter
+                          (fun (_, at) -> now -. at < min_interval_seconds)
+                          t.last_wake;
+                      if List.mem_assoc th t.last_wake then refused "throttled"
+                      else if not (make_room t) then (
+                        t.deps.log
+                          (Printf.sprintf
+                             "codex queue wake: %d attempts in doubt, wake of \
+                              %s withheld"
+                             (List.length t.entries) name);
+                        if not (mem_key who t.withheld) then
+                          t.withheld <- who :: t.withheld;
+                        refused "state_full")
+                      else (
+                        t.withheld <-
+                          List.filter (fun k -> not (key_eq k who)) t.withheld;
+                        let e =
+                          {
+                            name;
+                            created = Stamp.to_json request.created;
+                            at = t.deps.clock ();
+                            st = Started;
+                          }
+                        in
+                        t.entries <- t.entries @ [ (notification, e) ];
+                        match save t with
+                        | exception (Unix.Unix_error _ | Sys_error _) ->
+                            t.entries <-
+                              List.remove_assoc notification t.entries;
+                            refused "state_unwritable"
+                        | () ->
+                            t.last_wake <- (th, now) :: t.last_wake;
+                            let outcome =
+                              t.deps.run ~binary ~thread:th
+                                ~environment:queue_env
+                            in
+                            e.st <- (if outcome then Queued else Unconfirmed);
+                            save_quietly t;
+                            if outcome then accepted else refused "unconfirmed")
+                  ))
           | _ -> refused "stale_incarnation")
 end

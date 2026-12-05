@@ -16,10 +16,17 @@ type deps = {
   getenv : string -> string option;
   host_list : unit -> json option;
   blocking : 'a. (unit -> 'a) -> 'a;
+  account_home : string -> string option;
   log : string -> unit;
 }
 
-type t = { deps : deps; queue : Queue.t; enabled : bool }
+type t = {
+  deps : deps;
+  queue : Queue.t;
+  enabled : bool;
+  mutable refused : (string * float * string) list;
+      (** the refusals already logged, one line per incarnation and reason *)
+}
 
 (* ptyhost._KEEP_ENV *)
 let keep_env =
@@ -68,32 +75,47 @@ let which ~path name =
 (* --------------------------------------------------------- /proc: the thread *)
 
 (* <home>/sessions/YYYY/MM/DD/rollout-*.jsonl anywhere in the path
-   (re.search of /sessions/[0-9]{4}/[0-9]{2}/[0-9]{2}/rollout-[^/]*\.jsonl) *)
-let is_rollout path =
+   (re.search of /sessions/[0-9]{4}/[0-9]{2}/[0-9]{2}/rollout-[^/]*\.jsonl):
+   the index of the first such "/sessions/", so that what precedes it is the
+   Codex home the rollout was written in *)
+let rollout_index path =
   let n = String.length path in
   let digits i k =
-    i + k <= n && String.for_all (fun c -> c >= '0' && c <= '9') (String.sub path i k)
+    i + k <= n
+    && String.for_all (fun c -> c >= '0' && c <= '9') (String.sub path i k)
   in
-  let lit i s = i + String.length s <= n && String.sub path i (String.length s) = s in
+  let lit i s =
+    i + String.length s <= n && String.sub path i (String.length s) = s
+  in
   let contains_jsonl i =
     (* [^/]*\.jsonl from i: ".jsonl" before the next '/' *)
-    let stop = match String.index_from_opt path i '/' with Some j -> j | None -> n in
+    let stop =
+      match String.index_from_opt path i '/' with Some j -> j | None -> n
+    in
     let rec find j = j + 6 <= stop && (lit j ".jsonl" || find (j + 1)) in
     find i
   in
   let rec from i =
-    i < n
-    && ((lit i "/sessions/"
-        && digits (i + 10) 4
-        && lit (i + 14) "/"
-        && digits (i + 15) 2
-        && lit (i + 17) "/"
-        && digits (i + 18) 2
-        && lit (i + 20) "/rollout-"
-        && contains_jsonl (i + 29))
-       || from (i + 1))
+    if i >= n then None
+    else if
+      lit i "/sessions/"
+      && digits (i + 10) 4
+      && lit (i + 14) "/"
+      && digits (i + 15) 2
+      && lit (i + 17) "/"
+      && digits (i + 18) 2
+      && lit (i + 20) "/rollout-"
+      && contains_jsonl (i + 29)
+    then Some i
+    else from (i + 1)
   in
   from 0
+
+let is_rollout path = Option.is_some (rollout_index path)
+
+(* the folder a rollout was written in: the part before its "/sessions/" *)
+let rollout_home path =
+  Option.map (fun i -> String.sub path 0 i) (rollout_index path)
 
 (* (cwd, is_subagent, id) of a rollout's first line; a first line that is not
    an object is a sub-agent's (skipped) *)
@@ -110,7 +132,7 @@ let rollout_meta path =
           if sub then None else Some (Yojson.Safe.Util.member "id" p)
       | _ -> None)
 
-(* _newest_top_level: the id of the most recently written top-level rollout *)
+(* _newest_top_level: the id and path of the most recently written top-level rollout *)
 let newest_top_level paths =
   List.fold_left
     (fun best path ->
@@ -121,10 +143,10 @@ let newest_top_level paths =
           | exception Unix.Unix_error _ -> best
           | st -> (
               match best with
-              | Some (m, _) when not (st.st_mtime > m) -> best
-              | Some _ | None -> Some (st.st_mtime, id))))
+              | Some (m, _, _) when not (st.st_mtime > m) -> best
+              | Some _ | None -> Some (st.st_mtime, id, path))))
     None (List.sort_uniq compare paths)
-  |> Option.map snd
+  |> Option.map (fun (_, id, path) -> (id, path))
 
 let table () =
   match Mesh_platform.snapshot () with
@@ -158,13 +180,13 @@ let exact_thread procs sid =
       | Ok files -> (
           let rollouts = List.filter is_rollout (List.map snd files) in
           match newest_top_level rollouts with
-          | Some (`String thread) when Queue.is_thread thread ->
+          | Some (`String thread, path) when Queue.is_thread thread ->
               let foreground =
                 match (Pt.find procs sid, Pt.find procs pid) with
                 | Some leader, Some agent -> agent.pgrp = leader.tpgid
                 | _ -> false
               in
-              if foreground then Some thread else None
+              if foreground then Some (thread, path) else None
           | Some _ | None -> None))
   | Some
       ( _,
@@ -175,22 +197,83 @@ let exact_thread procs sid =
 
 let number = function `Int n -> Some (float_of_int n) | `Float f -> Some f | _ -> None
 
-(* _codex_threads(listed, wanted) *)
-let threads listed wanted =
+(* ------------------------------------------------- the target's account home *)
+
+(* The Codex home the target's account declares, as [(folder, codex_home)]:
+   [folder] is what its open rollout must lie under, [codex_home] the
+   CODEX_HOME [codex queue] gets ([None]: the environment as it is). The
+   account is the one the session was launched under ([meta.account], as the
+   session list shows it): none or ["default"] is the default account
+   ([CODEX_HOME] of the server's environment when set, else [$HOME/.codex],
+   as a default launch resolves it); an alias is looked up in the declared
+   aliases ([account_home]), never guessed and never replaced by the default. *)
+type declared = { folder : string; codex_home : string option }
+
+let default_home getenv =
+  match getenv "CODEX_HOME" with
+  | Some v when v <> "" ->
+      if Queue.valid_home v then Ok { folder = v; codex_home = Some v }
+      else Error "the default Codex home is not an absolute folder"
+  | Some _ | None ->
+      let home =
+        match getenv "HOME" with
+        | Some h -> h
+        | None -> (
+            try (Unix.getpwuid (Unix.getuid ())).pw_dir with Not_found -> "")
+      in
+      let folder = Filename.concat home ".codex" in
+      if Queue.valid_home folder then Ok { folder; codex_home = None }
+      else Error "the default Codex home is not an absolute folder"
+
+let declared_home ~getenv ~account_home item =
+  let meta = Yojson.Safe.Util.member "meta" item in
+  let account =
+    match meta with `Assoc l -> List.assoc_opt "account" l | _ -> None
+  in
+  match account with
+  | None | Some `Null | Some (`String "default") -> default_home getenv
+  | Some (`String id) -> (
+      match account_home id with
+      | Some home when Queue.valid_home home ->
+          Ok { folder = home; codex_home = Some home }
+      | Some _ | None ->
+          Error "its account alias is not declared with a Codex folder")
+  | Some _ -> Error "its account is malformed"
+
+(* the same folder once links are resolved: /proc gives resolved paths *)
+let same_folder a b =
+  match (Unix.realpath a, Unix.realpath b) with
+  | ra, rb -> ra = rb
+  | exception Unix.Unix_error _ -> false
+
+(* _codex_threads(listed, wanted), each exact thread checked against the
+   declared home: [(name, created, Ok (thread, codex_home))], or [Error
+   reason] when the Codex holding the conversation does not run in the home
+   its account declares. Blocking (/proc); [candidates] are
+   [(name, created, pid, declared)]. *)
+let threads candidates =
   match table () with
   | None -> []
   | Some procs ->
       List.filter_map
-        (fun item ->
-          let get k = Yojson.Safe.Util.member k item in
-          match (get "name", number (get "created"), get "pid") with
-          | `String name, Some created, `Int pid
-            when List.exists (fun (n, c) -> n = name && Float.equal c created) wanted -> (
-              match exact_thread procs pid with
-              | Some thread -> Some (name, created, thread)
-              | None -> None)
-          | _ -> None)
-        listed
+        (fun (name, created, pid, declared) ->
+          match exact_thread procs pid with
+          | None -> None
+          | Some (thread, path) ->
+              let checked =
+                match declared with
+                | Error reason -> Error reason
+                | Ok { folder; codex_home } -> (
+                    match rollout_home path with
+                    | Some used when same_folder used folder ->
+                        Ok (thread, codex_home)
+                    | Some _ | None ->
+                        Error
+                          "its Codex runs in another home than its account \
+                           declares")
+              in
+              Some (name, created, checked))
+        candidates
 
 (* ------------------------------------------------------------ the process *)
 
@@ -313,39 +396,88 @@ let run_queue ~timeout ~binary ~thread ~environment =
 
 (* ------------------------------------------------------------------- owner *)
 
+(* The live Codex incarnations of [wanted] in the host's [listed], each with
+   its declared home (read here, on the fiber: the alias cache may refresh),
+   then checked against /proc in [blocking]. A refusal is logged once per
+   incarnation and reason; the wake is then not offered (exact_for) or
+   refused as stale (verify), and nothing is run. *)
+let checked_threads t listed wanted =
+  let candidates =
+    List.filter_map
+      (fun item ->
+        let get k = Yojson.Safe.Util.member k item in
+        match (get "name", number (get "created"), get "pid") with
+        | `String name, Some created, `Int pid
+          when List.exists
+                 (fun (n, c) -> n = name && Float.equal c created)
+                 wanted ->
+            Some
+              ( name,
+                created,
+                pid,
+                declared_home ~getenv:t.deps.getenv
+                  ~account_home:t.deps.account_home item )
+        | _ -> None)
+      listed
+  in
+  if candidates = [] then []
+  else
+    List.filter_map
+      (fun (name, created, checked) ->
+        match checked with
+        | Ok (thread, codex_home) -> Some (name, created, thread, codex_home)
+        | Error reason ->
+            let key = (name, created, reason) in
+            if not (List.mem key t.refused) then (
+              t.refused <- key :: t.refused;
+              t.deps.log
+                (Printf.sprintf "codex queue wake: %s is not woken: %s" name
+                   reason));
+            None)
+      (t.deps.blocking (fun () -> threads candidates))
+
 let create deps =
   let enabled = Queue.enabled deps.getenv in
-  {
-        deps;
-        enabled;
-        queue =
-          Queue.create ~enabled ~limit:(Queue.limit deps.getenv)
-            {
-              Queue.path = Filename.concat deps.conf_dir "codex-queue-wakes.json";
-              base_environment = (fun () -> clean_env deps.getenv);
-              verify =
-                (fun ~name ~created ->
-                  let name = Mesh_mail_ids.Name.to_string name
-                  and created = Mesh_mail_ids.Stamp.to_float created in
-                  (* _codex_thread: the host's list now, then /proc *)
-                  match deps.host_list () with
-                  | Some (`List listed) ->
-                      List.find_map
-                        (fun (n, c, th) -> if n = name && Float.equal c created then Some th else None)
-                        (deps.blocking (fun () -> threads listed [ (name, created) ]))
-                  | Some _ | None -> None);
-              run =
-                (fun ~binary ~thread ~environment ->
-                  let timeout = Queue.timeout_seconds deps.getenv in
-                  deps.blocking (fun () -> run_queue ~timeout ~binary ~thread ~environment));
-              which_codex = (fun ~path -> which ~path "codex");
-              clock = Unix.gettimeofday;
-              monotonic =
-                (fun () ->
-                  Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) /. 1e9);
-              log = deps.log;
-            };
-  }
+  let self = ref None in
+  let t =
+    {
+      deps;
+      enabled;
+      refused = [];
+      queue =
+        Queue.create ~enabled ~limit:(Queue.limit deps.getenv)
+          {
+            Queue.path = Filename.concat deps.conf_dir "codex-queue-wakes.json";
+            base_environment = (fun () -> clean_env deps.getenv);
+            verify =
+              (fun ~name ~created ->
+                let name = Mesh_mail_ids.Name.to_string name
+                and created = Mesh_mail_ids.Stamp.to_float created in
+                (* _codex_thread: the host's list now, then /proc, and the
+                   account's home again *)
+                match (deps.host_list (), !self) with
+                | Some (`List listed), Some t ->
+                    List.find_map
+                      (fun (n, c, th, home) ->
+                        if n = name && Float.equal c created then Some (th, home)
+                        else None)
+                      (checked_threads t listed [ (name, created) ])
+                | _ -> None);
+            run =
+              (fun ~binary ~thread ~environment ->
+                let timeout = Queue.timeout_seconds deps.getenv in
+                deps.blocking (fun () ->
+                    run_queue ~timeout ~binary ~thread ~environment));
+            which_codex = (fun ~path -> which ~path "codex");
+            clock = Unix.gettimeofday;
+            monotonic =
+              (fun () -> Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) /. 1e9);
+            log = deps.log;
+          };
+    }
+  in
+  self := Some t;
+  t
 
 let enabled t = t.enabled
 
@@ -358,7 +490,13 @@ let exact_for t ~listed ~live =
       | `String n, Some c -> Some (n, c)
       | _ -> None
     in
-    Queue.retain t.queue (List.filter_map pair listed);
+    let pairs = List.filter_map pair listed in
+    Queue.retain t.queue pairs;
+    t.refused <-
+      List.filter
+        (fun (n, c, _) ->
+          List.exists (fun (n', c') -> n = n' && Float.equal c c') pairs)
+        t.refused;
     let codex_live =
       List.filter_map
         (fun identity ->
@@ -374,7 +512,10 @@ let exact_for t ~listed ~live =
       | _ -> "/usr/bin:/bin"
     in
     if codex_live = [] || which ~path "codex" = None then []
-    else t.deps.blocking (fun () -> threads listed codex_live)
+    else
+      List.map
+        (fun (n, c, th, _) -> (n, c, th))
+        (checked_threads t listed codex_live)
   end
 
 let post t (request : Mesh_agent_wake.request) ~wake =
