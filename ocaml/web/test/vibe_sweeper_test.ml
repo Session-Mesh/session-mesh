@@ -302,6 +302,72 @@ let failing_logger_is_harmless () =
   in
   match Vibe_sweeper.run d with _ -> () | exception Exit -> ()
 
+(* purge's refusal of a link root calls the logger directly, through [safe] *)
+let refused_root_logging log =
+  with_conf @@ fun conf ->
+  let target = fresh () in
+  Fun.protect ~finally:(fun () -> wipe target) @@ fun () ->
+  Unix.symlink target (root conf);
+  ignore (purge ~log conf)
+
+let cancellation_and_fatal_propagate () =
+  let raises name e =
+    match refused_root_logging (fun _ -> raise e) with
+    | () -> Alcotest.failf "%s was swallowed" name
+    | exception x when x == e -> ()
+  in
+  raises "cancellation" (Eio.Cancel.Cancelled Exit);
+  raises "Out_of_memory" Out_of_memory;
+  raises "Stack_overflow" Stack_overflow;
+  let o = Vibe_sweeper.once (fun _ -> raise Out_of_memory) in
+  (match o "x" with
+  | () -> Alcotest.fail "once swallowed Out_of_memory"
+  | exception Out_of_memory -> ());
+  let o = Vibe_sweeper.once (fun _ -> raise (Eio.Cancel.Cancelled Exit)) in
+  match o "x" with
+  | () -> Alcotest.fail "once swallowed the cancellation"
+  | exception Eio.Cancel.Cancelled _ -> ()
+
+let once_is_bounded () =
+  let n = ref 0 in
+  let log = Vibe_sweeper.once (fun _ -> incr n) in
+  for i = 1 to 1024 do
+    log (string_of_int i)
+  done;
+  log "1";
+  Alcotest.check ints "1024 distinct lines, a repeat is silent" 1024 !n;
+  log "new";
+  log "1";
+  Alcotest.check ints "past the cap the set restarts" 1026 !n
+
+let once_marks_after_print () =
+  let fail = ref true and lines = ref [] in
+  let log =
+    Vibe_sweeper.once (fun l ->
+        if !fail then raise (Sys_error "Broken pipe");
+        lines := l :: !lines)
+  in
+  log "x";
+  Alcotest.check ints "failed print, nothing logged" 0 (List.length !lines);
+  fail := false;
+  log "x";
+  log "x";
+  Alcotest.check ints "retried once, then silent" 1 (List.length !lines)
+
+let unix_error_text_is_escaped () =
+  with_conf @@ fun conf ->
+  ignore (launch conf "vibe-aaaaaaaaaaaa");
+  let lines = ref [] in
+  let remove _ =
+    raise (Unix.Unix_error (Unix.EPERM, "unlink\nf", "a\nforged line"))
+  in
+  ignore (purge ~log:(fun l -> lines := l :: !lines) ~remove conf);
+  Alcotest.check ints "one line" 1 (List.length !lines);
+  let l = List.hd !lines in
+  Alcotest.(check bool) "no raw newline" false (String.contains l '\n');
+  Alcotest.(check bool) "argument escaped" true (contains l "a\\nforged line");
+  Alcotest.(check bool) "function escaped" true (contains l "unlink\\nf")
+
 let deep_tree () =
   with_conf @@ fun conf ->
   Unix.mkdir (root conf) 0o700;
@@ -445,6 +511,13 @@ let () =
             log_once_and_escaped;
           Alcotest.test_case "a failing logger is harmless" `Quick
             failing_logger_is_harmless;
+          Alcotest.test_case "cancellation and fatal errors propagate" `Quick
+            cancellation_and_fatal_propagate;
+          Alcotest.test_case "once is bounded" `Quick once_is_bounded;
+          Alcotest.test_case "once marks after the print" `Quick
+            once_marks_after_print;
+          Alcotest.test_case "a Unix_error text is escaped" `Quick
+            unix_error_text_is_escaped;
           Alcotest.test_case "a deep tree, no recursion" `Quick deep_tree;
           Alcotest.test_case "remove_tree cases" `Quick remove_tree_cases;
         ] );
