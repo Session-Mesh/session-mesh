@@ -97,6 +97,7 @@ async def test_unbound_pi_restore_refuses_without_consuming_offer(client, auth_c
 @pytest.mark.parametrize("changed", [False, True])
 async def test_missing_transcript_still_validates_saved_default_context(
         client, auth_cookie, fake_host, tmp_path, monkeypatch, changed):
+    monkeypatch.setattr(server, "_default_root_listable", lambda _kind: False)   # nothing proves the transcript gone
     item = mesh_item("bound-default", tmp_path, 1.0, claude())
     item["default_context_revision"] = "a" * 64
     lose(tmp_path, item)
@@ -113,6 +114,72 @@ async def test_missing_transcript_still_validates_saved_default_context(
     assert body["results"]["bound-default"]["ok"] is False
     assert fake_host.new_requests == []
     assert respawn.lost_entry("bound-default") == before
+
+
+@pytest.mark.parametrize("reason, listable, restored", [("not found", True, True), ("not found", False, False),
+                                                        ("unknown", True, False), ("contested", True, False)])
+async def test_bound_default_without_conversation_is_a_shell_only_when_known_gone(
+        client, auth_cookie, fake_host, tmp_path, monkeypatch, reason, listable, restored):
+    """A default-account offer without a conversation to resume restarts as a plain shell only when its transcript
+    is missing from a default account folder that can be listed; otherwise the offer is kept."""
+    item = mesh_item("bound-default", tmp_path, 1.0, codex())
+    item["default_context_revision"] = "a" * 64
+    lose(tmp_path, item)
+    before = respawn.lost_entry("bound-default")
+    monkeypatch.setattr(server, "_restore_identity",
+                        lambda entry: ({**entry, "agent": {**entry["agent"], "session_id": None}}, reason))
+    monkeypatch.setattr(server, "_validate_default_restore", lambda kind, revision: None)
+    monkeypatch.setattr(server, "_default_root_listable", lambda kind: kind == "codex" and listable)
+    status, body = await restore(client, auth_cookie, "bound-default")
+    assert status == 200
+    result = body["results"]["bound-default"]
+    if restored:
+        assert result["ok"] is True and result["resumed"] is False
+        assert result["note"] == server.NOT_RELAUNCHED["not found"][0]
+        [request] = fake_host.new_requests
+        assert request["meta"].get("agent") is None and request["meta"].get("account") is None
+        assert "not relaunched" in request["command"] and "--resume" not in request["command"]
+        assert respawn.lost_entry("bound-default") is None
+    else:
+        assert result == {"ok": False, "error": "Bound account conversation unavailable; restore refused"}
+        assert fake_host.new_requests == []
+        assert respawn.lost_entry("bound-default") == before
+
+
+@pytest.mark.parametrize("kind", ["claude", "codex"])
+def test_default_root_listable_needs_a_readable_folder(tmp_path, monkeypatch, kind):
+    """Listable only when the root, its data folder and every folder of the transcript pattern can be read: with a
+    transcript present below any folder it cannot read, a missing transcript proves nothing."""
+    variable, _, data, pattern = server._conversation_layout(kind, SID)
+    for name in server.accountswitch._OVERRIDES[kind]:
+        monkeypatch.delenv(name, raising=False)
+    root = tmp_path / "root"
+    monkeypatch.setenv(variable, str(root))
+    assert server._default_root_listable(kind) is False          # absent
+    root.write_text("")
+    assert server._default_root_listable(kind) is False          # not a folder
+    root.unlink()
+    root.mkdir()
+    assert server._default_root_listable(kind) is False          # no data folder: an empty or unmounted root
+    leaf = root / data
+    for component in pattern[:-1]:
+        leaf /= "project" if component == "*" else component
+    leaf.mkdir(parents=True)
+    (leaf / pattern[-1].replace("*", "fixture")).write_text("fixture")
+    assert server._default_root_listable(kind) is True
+    if os.geteuid() != 0:
+        # each folder down to the transcript's, made unreadable or impossible to enter in turn
+        folders = [root, root / data, *[leaf.parents[i] for i in range(len(pattern) - 3, -1, -1)], leaf]
+        for folder in folders:
+            for mode in (0o600, 0o000):
+                folder.chmod(mode)
+                try:
+                    assert server._default_root_listable(kind) is False, (folder, oct(mode))
+                finally:
+                    folder.chmod(0o700)
+        assert server._default_root_listable(kind) is True
+    monkeypatch.setenv(variable, "relative")
+    assert server._default_root_listable(kind) is False          # no identifiable default account
 
 
 @pytest.mark.parametrize('kind', ['claude', 'codex'])

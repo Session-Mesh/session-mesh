@@ -4693,6 +4693,35 @@ def _conversation_found_in_root(root, data, pattern):
         os.path.isfile(match) for match in glob.glob(os.path.join(glob.escape(folder), *pattern)))
 
 
+def _default_root_listable(kind):
+    """Whether a transcript missing from the default account's folder for ``kind`` (``$CLAUDE_CONFIG_DIR`` or
+    ``$CODEX_HOME``, else the home folder's) is known to be gone: the folder, its data folder (which must exist) and
+    every folder the transcript pattern goes through can all be listed. ``glob`` skips a folder it cannot read, so
+    any error here proves nothing; neither does an unidentifiable default account."""
+    try:
+        root = accountswitch.default_context(kind, os.environ)["root"]
+    except (accountswitch.UnboundDefault, UnicodeError, TypeError):
+        return False
+    layout = _conversation_layout(kind, "")
+    if layout is None:
+        return False
+    _, _, data, pattern = layout
+
+    def walk(folder, depth):
+        os.stat(os.path.join(folder, os.curdir))    # can be entered: glob stats the files it lists there
+        with os.scandir(folder) as entries:
+            folders = [entry.path for entry in entries if depth > 0 and entry.is_dir()]
+        for child in folders:
+            walk(child, depth - 1)
+
+    try:
+        os.stat(os.path.join(root, os.curdir))
+        walk(os.path.join(root, data), len(pattern) - 1)
+    except OSError:
+        return False
+    return True
+
+
 def _conversation_missing(kind, sid, account=None, *, bound_default_root=None):
     """Whether the conversation is known to be gone: no Claude transcript, no Codex rollout of that id.
     Pi and OpenCode are checked when their launch line is built; the others are not checked. Claude's and
@@ -8660,7 +8689,12 @@ async def _create_restored(name, entry, running, reason=None):
         # default identity still governs whether that offer may be consumed.
         if not resumable and agent and not entry.get("account") and entry.get("default_context_revision") is not None:
             _validate_default_restore(agent["type"], entry["default_context_revision"])
-        if agent and not resumable and (entry.get("account_context_revision") or entry.get("default_context_revision")):
+        if agent and not resumable and entry.get("account_context_revision"):
+            raise web.HTTPConflict(text="Bound account conversation unavailable; restore refused")
+        if agent and not resumable and entry.get("default_context_revision") and not (
+                reason == "not found" and await asyncio.to_thread(_default_root_listable, agent["type"])):
+            # A default conversation restarts as a shell only when it is known gone: its transcript missing from
+            # a root this server can list. An unknown or contested id, or a root it cannot read, keeps the offer.
             raise web.HTTPConflict(text="Bound account conversation unavailable; restore refused")
         if agent and not resumable and entry.get("account") and _native_profile_mode():
             raise web.HTTPConflict(text="Account profile context unknown; resume refused")
