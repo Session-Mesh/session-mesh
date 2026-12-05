@@ -34,6 +34,7 @@ export class FirstReplyGate {
 /** What the faked /api/sessions reports; changed by the test, applied to every reply. */
 export class Sessions {
   specs: readonly Spec[] = [];
+  mesh: unknown[] | undefined;
   gate: FirstReplyGate | undefined;
   constructor(gate?: FirstReplyGate) { this.gate = gate; }
 
@@ -42,8 +43,12 @@ export class Sessions {
     const gate = this.gate;
     if (gate) { gate.replyStarted.set(); await gate.replyRelease.promise; }
     const response = await route.fetch();
-    const body = await response.json() as {now: number; external: unknown[]};
+    const body = await response.json() as {now: number; external: unknown[]; mesh: unknown[]; management: {state: string}};
     const now = body.now;
+    if (this.mesh) {
+      body.mesh = this.mesh;
+      body.management = {...body.management, state: 'observed'};
+    }
     body.external = [];
     for (const [name, status, offset, since] of this.specs) {
       const session = fake(name, status, since === null ? null : now - since);
