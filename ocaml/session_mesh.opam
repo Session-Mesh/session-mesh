@@ -43,6 +43,7 @@ depends: [
   "alcotest" {with-test}
   "qcheck-core" {with-test}
   "quint-connect" {with-test & >= "0.3.0"}
+  "ppx_hook" {with-test}
   "odoc" {with-doc}
 ]
 build: [

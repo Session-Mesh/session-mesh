@@ -679,6 +679,10 @@ let unique l = List.length (List.sort_uniq compare l) = List.length l
 
 let current_version = 4
 
+(* The durability step of the backup. The tests in fault_tests/ make it a
+   ppx_hook fault-injection point in a copy of this file; here it is plain. *)
+let fsync_backup fd = Unix.fsync fd
+
 (* The file as it was before its first migration, as [<file>.v<N>.bak] (0600).
    The copy is written and synced under a temporary name, then linked to its
    final name, so a backup under the final name is always complete. An existing
@@ -700,7 +704,7 @@ let backup_before_migration t contents version =
         let n = Unix.write_substring fd contents 0 (String.length contents) in
         if n <> String.length contents then
           raise (Unix.Unix_error (Unix.EIO, "write", temporary));
-        Unix.fsync fd)
+        fsync_backup fd)
   in
   let sync_directory () =
     let fd = Unix.openfile (Filename.dirname backup) [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in

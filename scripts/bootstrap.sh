@@ -45,12 +45,15 @@
 # instead of linking the system's libgmp: scripts/build-gmp.sh builds it into <dir> and zarith (the
 # only package linking GMP) is installed against it, with the same rules for <dir>.
 #
-# One dependency is pinned, provisionally, to a public revision of its source
+# Two dependencies are pinned, provisionally, to a public revision of its source
 # repository, read over HTTPS without authentication, until a release has the
 # API it needs:
 # - mcp-kit: mesh-board-mcp needs an API newer than the 0.2.0 release (response
 #   policy, compatibility resource, tool subcommands). The pin is versioned 0.2.0+pin so that
 #   ocaml/dune-project can require more than the released 0.2.0.
+# - ppx_hook (MIT, Nomadic Labs; not released on opam): the fault-injection points of the OCaml
+#   tests (`let%hook`), a test-only dependency: only ocaml/fault_tests uses it, on an
+#   instrumented copy of the production sources, which do not use it.
 # quint-connect (test only, the ITF replay of the ptyhost lifecycle) comes from
 # the pinned opam repository, as release 0.3.0 or later. It installs the
 # findlib library ocaml-quint-connect and conflicts with the opam package of
@@ -64,6 +67,7 @@ set -euo pipefail
 dune_version="3.24.2"
 mcp_kit_pin="mcp-kit.0.2.0+pin"
 mcp_kit_source="git+https://gitlab.com/nomadic-labs/ai-harness/ocaml-mcp.git#ebebdd9b93f610933a021a55713259efeccd0a90"
+ppx_hook_source="git+https://gitlab.com/nomadic-labs/ppx_hook.git#b6d82e4e4a3355ef47b49ef2288ce0349176b1f9"
 worktree="$(cd "$(dirname "$0")/.." && pwd -P)"
 switch="${MESH_OPAM_SWITCH:-$(opam switch show 2>/dev/null || true)}"
 
@@ -252,6 +256,7 @@ select_pinned_repository
 opam pin add --switch="$switch" --no-action --yes dune "$dune_version"
 opam install --switch="$switch" "dune.$dune_version" --yes
 opam pin add --switch="$switch" --no-action --yes "$mcp_kit_pin" "$mcp_kit_source"
+opam pin add --switch="$switch" --no-action --yes ppx_hook "$ppx_hook_source"
 # Switches prepared by earlier versions pin ocaml-quint-connect to a Git
 # revision. quint-connect conflicts with that package, so drop the stale pin
 # (this also removes the pinned package) before the dependency phase.
