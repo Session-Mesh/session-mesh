@@ -14,7 +14,8 @@ checks](#what-the-rehearsal-checks)).
 One process at a time owns the configuration directory's state: the session-request store
 (`session-requests.sqlite3`), the listing's files, push, agent mail wakes and the History index. Today the owner is
 `server.py` on its own. In the pair, `mesh-web` owns all of it and `server.py` behind it (`MESH_FRONT=1`,
-`MESH_FRONT_OWNS_STATE=1`) answers only the ten routes `mesh-web` forwards (the sign-in group and dictation), see
+`MESH_FRONT_OWNS_STATE=1`) binds only the six `/api/transcribe*` routes on its socket, with dictation disabled: `mesh-web` answers sign-in and
+serves dictation itself, with its own worker, see
 [`ocaml/README.md`, "mesh-web (front server)"](../ocaml/README.md#mesh-web-front-server).
 
 The store enforces this. Its owner holds an exclusive, non-blocking `flock` on `session-requests.sqlite3.lock` for its
@@ -308,7 +309,7 @@ Run it after each switch, signed in, with admission open again:
 - [ ] The approval queue shows the requests that were pending before the switch.
 - [ ] `mesh_unknown_since "$T0"` lists only the requests written down during the drain.
 - [ ] History lists past conversations.
-- [ ] Dictation answers (forwarded to `server.py` in the pair).
+- [ ] Dictation answers (served by `mesh-web`'s own worker in the pair, which reads `MESH_WHISPER_*` from its own environment: see [Whisper dictation](operations.md#whisper-dictation)).
 - [ ] `mesh_lock_free` says `held`, and `journalctl --user -u <the unit you started> -n 50` holds no
   `refusing to start` line.
 

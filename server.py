@@ -436,8 +436,14 @@ def _dictation_error(code, status):
 
 async def start_dictation(app):
     app["dictation_disabled_reason"] = "not_configured"
-    # In socket-backend mode mesh-web supervises the dictation worker.
-    if FRONT or not os.environ.get("MESH_WHISPER_URL"):
+    # Behind a front that owns the state (mesh-web) the front supervises the dictation worker; behind a
+    # front that does not say so (MESH_FRONT_OWNS_STATE), this process still owns it, as on its own.
+    if not os.environ.get("MESH_WHISPER_URL"):
+        return
+    if FRONT and FRONT_OWNS_STATE:
+        print("session-mesh: MESH_WHISPER_URL is set here but mesh-web serves dictation: it reads its own "
+              "MESH_WHISPER_* settings; if dictation reports not_configured, rebuild mesh-web from this tree",
+              file=sys.stderr, flush=True)
         return
     reason = "worker_failed"
     try:
