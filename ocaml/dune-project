@@ -81,4 +81,7 @@
   (quint-connect
    (and
     :with-test
-    (>= 0.3.0)))))
+    (>= 0.3.0)))
+  ; Provisional pin (scripts/bootstrap.sh): not released on opam. The ppx of the
+  ; fault-injection points of fault_tests/; the production libraries do not use it.
+  (ppx_hook :with-test)))
