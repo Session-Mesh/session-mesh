@@ -110,6 +110,14 @@ module Proc : sig
   val read_start_ticks : int -> int option
   (** [_read_start_ticks] *)
 
+  val read_process_at :
+    root:string -> page_size:(unit -> int option) -> int -> reading option
+  (** {!read_process} over [<root>/<pid>/] instead of [/proc/<pid>/], with the
+      page size given: for the recorded vectors of the tests. *)
+
+  val read_start_ticks_at : root:string -> int -> int option
+  (** {!read_start_ticks} over [<root>/<pid>/stat]. *)
+
   val page_size : unit -> int option
   (** [os.sysconf("SC_PAGE_SIZE")], read from [AT_PAGESZ] of [/proc/self/auxv].
   *)

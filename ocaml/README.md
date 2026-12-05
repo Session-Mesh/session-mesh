@@ -45,6 +45,15 @@ in `cwd`; an exception Python lets escape `describe` (a rollout removed between 
 conversation id that is not text compared as text) fails the round. The identity registry is written only when its
 content changes (Python rewrites the same content after each listing).
 
+`Listing_observability` is checked against vectors recorded from `observability.py`
+(`front_listing/test/vectors/observability.json`, replayed by `test_observability_vectors` without Python): 163
+`Collector.enrich` scenarios over scripted effects (each enriched listing as `json.dumps` writes it, and the ordered
+calls to the effects) and 39 `/proc/<pid>` layouts read by `Proc.read_process_at` and `Proc.read_start_ticks_at`.
+`tests/observability-vectors.test.ts` holds the inputs and rewrites the file under `MESH_WRITE_VECTORS=1`. Three
+layouts differ, on text the kernel never writes: `Proc` splits on ASCII white space and accepts ASCII digits only,
+where Python's `str.split` and `int` accept any Unicode white space and decimal digit, and it has no 4300-digit limit
+(CPython's `int_max_str_digits`).
+
 `mesh-web` runs it with its default composition (`Front_composition.mesh_web`), with `server.py` behind it under
 `MESH_FRONT_OWNS_STATE=1`, which then runs no round of its own; a front without that composition does not run it,
 since its round would write the files `server.py`'s own round writes. The test server `web/test/front_listing_web.exe` (`Front_main.run ~native_listing:true`) runs it
