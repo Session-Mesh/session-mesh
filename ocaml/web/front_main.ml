@@ -61,7 +61,7 @@ type extra_native =
 
 (* The agent mail wakes on the hub (Mail_wake, Mail_routes): the test server
    only, while server.py's dispatcher owns the mailbox's wakes. *)
-let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail
+let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail ~account_home
     (config : Front_env.t) hub =
   let pty = Term_session.unix_pty ~net config.pty_socket in
   let host body = Host_request.request pty ~clock body in
@@ -115,6 +115,7 @@ let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail
             | Host_request.Refused_not_text | Host_request.Unreachable ->
                 None);
         blocking = (fun f -> Eio_unix.run_in_systhread ~label:"codex-queue" f);
+        account_home;
         log = (fun line -> print_endline line);
       }
   in
@@ -299,6 +300,24 @@ let run ?(extra_native : extra_native option)
       let files = ref None in
       let sessions = ref None in
       let wake = ref None in
+      (* the declared aliases, for the Codex wake: the view's cache, set once
+         the configuration owner runs (below); until then every alias is
+         unknown and an alias session is not woken *)
+      let view_accounts = ref None in
+      let account_home id =
+        match !view_accounts with
+        | None -> None
+        | Some view ->
+            ignore (View_accounts.refresh view);
+            List.find_map
+              (fun (a : G5_aliases.Alias.t) ->
+                if (a.id :> string) = id then
+                  Option.map
+                    (fun (f : G5_ids.Folder.t) -> (f :> string))
+                    (G5_aliases.Alias.folder a G5_env.Codex)
+                else None)
+              (View_accounts.accounts view).Front_config.declared
+      in
       let wake_trigger () = Option.iter Mail_wake.trigger !wake in
       let idle = Listing_idle.create () in
       let state =
@@ -331,7 +350,7 @@ let run ?(extra_native : extra_native option)
               let w, routes =
                 native_mail_wake ~sw ~net ~clock
                   ~mgr:(Eio.Stdenv.process_mgr env)
-                  ~install_dir ~mail config h
+                  ~install_dir ~mail ~account_home config h
               in
               wake := Some w;
               routes
@@ -390,6 +409,7 @@ let run ?(extra_native : extra_native option)
               (fun () -> ignore (View_accounts.refresh (G3_routes.accounts g3)));
             sleep = Eio.Time.sleep clock;
           };
+      view_accounts := Some (G3_routes.accounts g3);
       let proxy_trust =
         if config.trust_proxy then Mesh_server_auth.Origin.Trust_forwarded_host
         else Mesh_server_auth.Origin.Keep_host_proxies_only
