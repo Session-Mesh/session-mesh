@@ -15,16 +15,15 @@ let usage () =
   exit 2
 
 (* The mailbox: one per process, shared by the G4 read routes and the wake
-   owner (its lock and its pruning hold are the process's). *)
-let mailbox (config : Front_env.t) =
+   owner (its lock and its pruning hold are the process's). [offers] is
+   respawn.mail_offers: the listing producer's files, once there are some. *)
+let mailbox ~offers (config : Front_env.t) =
   Mesh_agent_mail.create
     {
       Mesh_agent_mail.file = Filename.concat config.conf_dir "agent-mail.json";
       now = Wall_clock.now;
       token = Mesh_agent_mail.default_token;
-      (* respawn.mail_offers comes with the listing producer: until then
-         nothing is pruned *)
-      offers = (fun () -> None);
+      offers;
     }
 
 (* Groups G4 and G7a: the routes the front answers (G4_routes, G7a_routes). *)
@@ -294,10 +293,18 @@ let run ?(extra_native : extra_native option)
       let install_dir =
         Filename.dirname (Unix.realpath (Static_policy.root_path static))
       in
-      let mail = mailbox config in
       let hub = ref None in
       let describe = ref None in
       let files = ref None in
+      (* the restore offers are the producer's snapshot file: nothing is pruned while there is no producer *)
+      let mail =
+        mailbox config ~offers:(fun () ->
+            match !files with
+            | None -> None
+            | Some f ->
+                Option.map Mesh_agent_mail.Live.of_json_list
+                  (Listing_files.mail_offers f ~now:(Wall_clock.now ())))
+      in
       let sessions = ref None in
       let wake = ref None in
       (* the declared aliases, for the Codex wake: the view's cache, set once
@@ -331,6 +338,11 @@ let run ?(extra_native : extra_native option)
               in
               describe := Some w.describe;
               files := Some w.files;
+              (* __main__ holds the pruning until the first PTY list is read and the restore offers are saved
+                 (a durable listing round releases it) *)
+              Mesh_agent_mail.Maintenance.hold_pruning mail;
+              w.provide_release_pruning (fun () ->
+                  Mesh_agent_mail.Maintenance.release_pruning mail);
               sessions := Some w;
               (w.hub, w.routes)
             end

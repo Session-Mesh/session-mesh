@@ -50,6 +50,12 @@ val organisation :
 val provisional : t -> ((string * json) * json) list
 (** [respawn.provisional]. *)
 
+val mail_offers : t -> now:float -> json list option
+(** [respawn.mail_offers]: the incarnations a restore may still bring back
+    ([{id, created, agent}], the live entries of the snapshot file and the lost
+    ones of the last 24 hours), whose mail must not be pruned; [None] when the
+    file cannot be read. Read from the file, nothing written. *)
+
 val identities : t -> Mesh_identity.registry
 (** [respawn.identities()]: the registry on disk, or what a first run migrates
     from the snapshot when there is no file. Nothing written. *)
