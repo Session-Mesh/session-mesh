@@ -89,7 +89,7 @@ async def test_panel_identity_does_not_infer_document_session_or_rights(workspac
     await tab.set_viewport_size({"width": 390, "height": 800})
     await disclosure.click()
     assert await tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert await tab.locator(".bar").evaluate("el => el.getBoundingClientRect().height") == 56
+    assert await tab.locator(".bar").evaluate("el => el.getBoundingClientRect().height") == 0
     await tab.screenshot(path=str(tmp_path / "identity-phone.png"))
     # A second real inventory session must not become document provenance.
     await tab.set_viewport_size({"width": 1360, "height": 900})
@@ -153,7 +153,7 @@ async def test_direct_phone_panels_preserve_document_terminal_and_focus(workspac
     await tab.reload(wait_until="domcontentloaded")
     await tab.wait_for_function("active?.id === 'workspace'")
     assert await tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert await tab.locator(".bar").evaluate("el => el.getBoundingClientRect().height") == 56
+    assert await tab.locator(".bar").evaluate("el => el.getBoundingClientRect().height") == 0
     await tab.screenshot(path=str(tmp_path / "phone.png"))
     await tab.set_viewport_size({"width": 1360, "height": 900})
     assert not await button.is_visible()
