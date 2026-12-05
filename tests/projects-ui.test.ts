@@ -135,6 +135,13 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
       window.sessionEvidence.created=data.mesh.find(row=>row.id===active.id||row.name===active.id).created;
       document.querySelector('#line-text').value='pending draft';
       document.querySelector('#line-text').dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    // The draft changes the input height; its ResizeObserver refit must precede the scroll baseline.
+    await page.waitForFunction(`(() => {
+      const size = active.fitSize();
+      return size && active.term.rows === size.rows && active.term.cols === size.cols;
+    })()`);
+    await page.evaluate(`(() => {
       active.noteUserScroll(false);
       active.term.scrollToLine(20);
       window.sessionViewport=active.term.buffer.active.viewportY;
