@@ -106,11 +106,15 @@ limit is reached, the write fails rather than delete an old revision.
 
 ## Deleting stored demos
 
-The demos of sessions that have ended stay stored until you delete them, from the checkout:
+The demos of sessions that have ended stay stored until you delete them. The command is a native
+program, `mesh_demo_maintain_main`, that a checkout builds and runs with `dune exec` from `ocaml/` in
+the opam switch of the other OCaml programs. It is not part of the installed packages. It reads
+`MESH_CONF_DIR` and the PTY host socket like the other command-line programs:
 
 ```sh
-python3 scripts/demo-scene-maintain.py list
-python3 scripts/demo-scene-maintain.py delete --name NAME --created TIMESTAMP \
+cd ocaml
+dune exec ./bin/mesh_demo_maintain_main.exe -- list
+dune exec ./bin/mesh_demo_maintain_main.exe -- delete --name NAME --created TIMESTAMP \
   --expected-current VERSION --confirm-delete
 ```
 
