@@ -10,6 +10,9 @@
 import { markdownLibraries } from "./project-markdown.ts";
 
 type Translate = (key: string, params?: Record<string, string>) => string;
+// The page's request function (static/app.js, requestLocal): the notes are read through the transport
+// adapter like every other request of the UI (static/transport-contract.ts).
+export type NotesRequest = (input: string, init?: RequestInit) => Promise<Response>;
 export type Notes = { tag: string; published: string; body: string; truncated: boolean; notesUrl: string };
 
 // The host keeps at most 64 KiB of notes (ocaml/lib/mesh_update_check.ml); a JavaScript string counts UTF-16
@@ -154,12 +157,13 @@ function buildDialog(doc: Document, notice: Announced, t: Translate) {
   return { dialog, body, date, close };
 }
 
-async function fetchNotes(tag: string): Promise<Notes | null> {
-  const answer = await fetch("/api/update/notes", { credentials: "same-origin", cache: "no-store" });
+async function fetchNotes(request: NotesRequest, tag: string): Promise<Notes | null> {
+  const answer = await request("/api/update/notes", { credentials: "same-origin", cache: "no-store" });
   return answer.ok ? parseNotes(await answer.json(), tag) : null;
 }
 
-async function fill(parts: ReturnType<typeof buildDialog>, notice: Announced, t: Translate, language: string): Promise<void> {
+async function fill(parts: ReturnType<typeof buildDialog>, notice: Announced, t: Translate, language: string,
+  request: NotesRequest): Promise<void> {
   const doc = parts.body.ownerDocument;
   const failed = () => {
     const status = element(doc, "p", "update-notes-status");
@@ -168,7 +172,7 @@ async function fill(parts: ReturnType<typeof buildDialog>, notice: Announced, t:
     parts.body.replaceChildren(status);
   };
   try {
-    const notes = await fetchNotes(notice.latest);
+    const notes = await fetchNotes(request, notice.latest);
     if (!notes) { failed(); return; }
     const win = await markdownLibraries(doc);
     const html = win.marked!.parse(notes.body, { gfm: true, async: false });
@@ -190,7 +194,8 @@ async function fill(parts: ReturnType<typeof buildDialog>, notice: Announced, t:
 }
 
 // Opens the panel over the page; Escape or the close button closes it and gives the focus back to `opener`.
-export function openNotes(doc: Document, notice: Announced, t: Translate, language: string, opener: HTMLElement): void {
+export function openNotes(doc: Document, notice: Announced, t: Translate, language: string, opener: HTMLElement,
+  request: NotesRequest): void {
   doc.querySelector("dialog.update-notes")?.remove();
   const parts = buildDialog(doc, notice, t);
   parts.dialog.addEventListener("close", () => {
@@ -200,5 +205,5 @@ export function openNotes(doc: Document, notice: Announced, t: Translate, langua
   doc.body.append(parts.dialog);
   parts.dialog.showModal();
   parts.close.focus();
-  void fill(parts, notice, t, language);
+  void fill(parts, notice, t, language, request);
 }

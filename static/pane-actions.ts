@@ -26,6 +26,8 @@ export * from "./agent-mail-consent.ts";
 export * from "./narrow-drawer.ts";
 export { holdLineForTarget } from "./held-line.ts";
 export { postInBatches } from "./restore-batches.ts";
+// The transport contract (static/transport-contract.ts), for static/app.js as MeshPaneActions.transport.
+export * as transport from "./transport-contract.ts";
 export type Translator = (key: string, params?: Record<string, unknown>) => string;
 const untranslated: Translator = (key) => key;
 let translate: Translator = untranslated;
