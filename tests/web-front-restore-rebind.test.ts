@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {removeScratch, scratchHome} from './mesh-server-lib.ts';
+import {removeScratch, scratchHome, setFixturePath} from './mesh-server-lib.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {HISTORY, HOST, Side, type Normal} from './web-front-sides-lib.ts';
 
@@ -199,6 +199,7 @@ test('the front rebinds a legacy restore offer (POST /api/restore/rebind)', {tim
       fs.mkdirSync(bin, {recursive: true});
       fakeAgent(bin, 'claude', '2.1.100 (Claude Code)');
       fakeAgent(bin, 'codex', 'codex-cli 0.140.0');
+      setFixturePath(side.where, `${bin}:${side.where.env.PATH ?? '/usr/bin:/bin'}`);
       const settings = path.join(side.where.scratch, 'launch-settings.json');
       fs.writeFileSync(settings, JSON.stringify({v: 1, workspace_roots: [side.where.home],
         enabled_agents: ['claude', 'codex']}));
