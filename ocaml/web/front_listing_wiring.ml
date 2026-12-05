@@ -22,7 +22,7 @@ type wired = {
   provide_history_newest : Listing_routes.newest_for -> unit;
 }
 
-let start ~idle ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir
+let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir ~install_dir
     ~getenv =
   let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
   let real =
@@ -104,6 +104,25 @@ let start ~idle ~wake_trigger ~sw ~env ~(config : Front_env.t) ~static_dir ~inst
           {
             (Listing_producer.empty_providers ~native_profile_mode) with
             session_requests = (fun () -> !session_requests ());
+            (* _read_extras agentMailConsent: the pending approval requests the page asks the owner about, read from the
+               mailbox in a system thread; a failure is logged and keeps the last value *)
+            agent_mail_consent =
+              (fun () ->
+                match
+                  Eio_unix.run_in_systhread ~label:"agent-mail-consent" (fun () ->
+                      Mesh_agent_mail.Owner.consent_projection mail)
+                with
+                | Ok p ->
+                    Some (`List (List.map Mesh_agent_mail.Json.consent_request p.requests))
+                | Error _ ->
+                    print_endline "sessions: agentMailConsent: mailbox unreadable";
+                    flush stdout;
+                    None
+                | exception (Eio.Cancel.Cancelled _ as c) -> raise c
+                | exception e ->
+                    print_endline ("sessions: agentMailConsent: " ^ Printexc.to_string e);
+                    flush stdout;
+                    None);
             history_newest =
               (fun ~kind ~cwd ~since ~exclude ->
                 !history_newest ~kind ~cwd ~since ~exclude);

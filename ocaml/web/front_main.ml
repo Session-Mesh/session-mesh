@@ -306,7 +306,7 @@ let run ?(extra_native : extra_native option)
           let h, base =
             if native_listing then begin
               let w =
-                Front_listing_wiring.start ~idle ~wake_trigger ~sw ~env ~config
+                Front_listing_wiring.start ~idle ~wake_trigger ~mail ~sw ~env ~config
                   ~static_dir:(Static_policy.root_path static) ~install_dir
                   ~getenv:Sys.getenv_opt
               in
