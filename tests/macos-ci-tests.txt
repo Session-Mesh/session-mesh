@@ -21,8 +21,8 @@
 #
 # The Claude layout test uses portable filesystem/HTTP APIs; no macOS run is claimed.
 # The Node replacements of the Python tests of the agent hook fixtures, the local terminal handle, the
-# Quint checker and the wire vectors use portable in-process APIs (the Python versions passed here); no
-# macOS run of the Node versions is claimed.
+# Quint checker and the wire vectors use portable in-process APIs; they passed twice in a row on a macOS
+# arm64 host.
 #
 # Node tests
 tests/agentcap-history.test.ts

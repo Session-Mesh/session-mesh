@@ -120,6 +120,9 @@ let connect_unix ~socket =
       ~finally:(fun () -> try Unix.close fd with Unix.Unix_error _ -> ())
       (fun () ->
         let deadline = monotonic () +. request_timeout in
+        (* A blocking AF_UNIX connect waits while the host's listen queue is full
+           (Linux); the send timeout bounds it, and the writes, by the same delay. *)
+        Unix.setsockopt_float fd Unix.SO_SNDTIMEO request_timeout;
         match Unix.connect fd (Unix.ADDR_UNIX socket) with
         | exception Unix.Unix_error (e, _, _) ->
             Error (Unreachable (Unix.error_message e))
