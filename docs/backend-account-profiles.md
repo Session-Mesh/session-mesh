@@ -61,10 +61,13 @@ and context/registry revisions
 from one native snapshot. With an expected revision, it refuses a changed profile before creating
 any roots. The legacy grouped `accounts prepare` output remains unchanged. Host-private
 `accounts list` additionally returns closed, metadata-only `launch_profiles` entries
-(`backend`, `id`, `label`) for enabled native profiles. `/api/config.accounts` exposes their
-availability as `claude`, `codex`, `opencode`, and `pi` booleans; the OpenCode label remains keyed
-`opencode-v2` in `backend_labels`. The Pi availability boolean is currently always false, even when
-an enabled Pi profile exists. No profile root is exposed.
+(`backend`, `id`, `label`) for enabled, non-managed native profiles. `/api/config.accounts`
+exposes their availability as `claude`, `codex`, `opencode`, and `pi` booleans; the OpenCode label remains keyed
+`opencode-v2` in `backend_labels`. When at least one such OpenCode or Pi entry exists, a boolean is
+true for an account ID when a `launch_profiles` entry of that backend has that same ID, Pi included.
+Otherwise, including without a registry, the `opencode` and `pi` keys are omitted rather than false,
+and `claude` and `codex` say whether the account declares a legacy `claude_config_dir` and a
+legacy `codex_home` folder respectively. No profile root is exposed.
 
 | Backend | Required roles | Native selector to check in the adapter |
 | --- | --- | --- |
