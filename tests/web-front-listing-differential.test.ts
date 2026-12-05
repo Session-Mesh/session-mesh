@@ -156,7 +156,15 @@ function mask(value: unknown, side: Side, isolated: boolean, own: Set<number>, k
     for (const [k, v] of Object.entries(object)) {
       if (k === 'instance' && typeof v === 'string') { assert.match(v, /^[0-9a-f]{16}$/); out[k] = '<I>'; continue; }
       if (k === 'external' && !isolated && Array.isArray(v)) {
-        out[k] = v.filter(row => own.has((row as {pid: number}).pid)).map(row => mask(row, side, isolated, own, '', object));
+        // a delta carries `external` for the rows that changed, and the machine's other terminals change at any
+        // time: only a full answer is compared, on the test's own rows
+        if (object.full === true) out[k] = v.filter(row => own.has((row as {pid: number}).pid)).map(row => mask(row, side, isolated, own, '', object));
+        continue;
+      }
+      // management.sessions lists the external terminals as rows with no pid: in place, those of the whole machine
+      // (the processes of other tests, started and ended at any time) cannot be attributed to this test
+      if (k === 'sessions' && !isolated && 'retention' in object && Array.isArray(v)) {
+        out[k] = v.filter(row => (row as {source?: unknown}).source !== 'external').map(row => mask(row, side, isolated, own, k, object));
         continue;
       }
       out[k] = mask(v, side, isolated, own, k, object);
@@ -200,7 +208,11 @@ function same(a: unknown, b: unknown, where = '$'): string | undefined {
     return Math.abs(ca - cb) <= CLOCK_SLACK ? undefined : `${where}: clocks ${ca} vs ${cb}`;
   }
   if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return `${where}: ${JSON.stringify(a)?.slice(0, 400)} vs ${JSON.stringify(b)?.slice(0, 400)}`;
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      // the whole of both sides, never a prefix: a prefix of a long row hides which row or field differs
+      const size = (v: unknown) => (Array.isArray(v) ? `${v.length} items` : typeof v);
+      return `${where}: ${size(a)} vs ${size(b)}\n  python ${JSON.stringify(a)}\n  front  ${JSON.stringify(b)}`;
+    }
     for (let i = 0; i < a.length; i += 1) { const d = same(a[i], b[i], `${where}[${i}]`); if (d) return d; }
     return undefined;
   }
