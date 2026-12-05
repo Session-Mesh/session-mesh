@@ -41,9 +41,9 @@ for (const [label, listing] of [
 ] as const)
 test(`nothing is deleted when the PTY host answers ${label}`, {timeout: 120_000}, async () => {
   let scenario!: ReturnType<typeof buildScenario>;
-  const native = await startNative(() => listing, confDir => { scenario = buildScenario(confDir); });
+  let all: string[] = [];
+  const native = await startNative(() => listing, confDir => { scenario = buildScenario(confDir); all = names(scenario.root); });
   try {
-    const all = names(scenario.root);
     assert.ok(await until(() => native.lists() >= 1), 'the sweeper asked the host for its list');
     await sleep(750);
     assert.deepEqual(names(scenario.root), all);

@@ -302,6 +302,39 @@ let failing_logger_is_harmless () =
   in
   match Vibe_sweeper.run d with _ -> () | exception Exit -> ()
 
+(* fatal errors of the sweep itself end the loop; ordinary failures retry *)
+let sweep_fatal_propagates () =
+  let attempt name e =
+    let sleeps = ref 0 in
+    let d =
+      {
+        Vibe_sweeper.list = (fun () -> raise e);
+        purge = (fun ~keep:_ -> raise e);
+        sleep = (fun _ -> incr sleeps; if !sleeps >= 3 then raise Exit);
+        log = ignore;
+      }
+    in
+    (match Vibe_sweeper.run d with
+    | _ -> ()
+    | exception x when x == e -> ());
+    Alcotest.check ints (name ^ " not retried") 0 !sleeps
+  in
+  attempt "Out_of_memory in list" Out_of_memory;
+  attempt "Stack_overflow in list" Stack_overflow;
+  let sleeps = ref 0 in
+  let d =
+    {
+      Vibe_sweeper.list = (fun () -> Some (`List []));
+      purge = (fun ~keep:_ -> raise Stack_overflow);
+      sleep = (fun _ -> incr sleeps; if !sleeps >= 3 then raise Exit);
+      log = ignore;
+    }
+  in
+  (match Vibe_sweeper.run d with
+  | _ -> ()
+  | exception Stack_overflow -> ());
+  Alcotest.check ints "Stack_overflow in purge not retried" 0 !sleeps
+
 (* purge's refusal of a link root calls the logger directly, through [safe] *)
 let refused_root_logging log =
   with_conf @@ fun conf ->
@@ -379,11 +412,11 @@ let deep_tree () =
       Unix.mkdir next 0o700;
       dig next (n - 1))
   in
-  (* depth 1400 stays far from any stack limit of the OCaml 5 runtime (fibre and
-     thread stacks grow), so this proves the tree is removed whole, not that
-     the walk is iterative; the walk is iterative by construction. Past about
-     2000 levels the path exceeds PATH_MAX (ENAMETOOLONG), as in Python. *)
-  dig d 1400;
+  (* the walk is iterative by construction; depth 300 keeps the deepest absolute
+     path (the temporary root, about 600 bytes of "/d" and the entry names)
+     under macOS PATH_MAX (1024), where a longer one fails with ENAMETOOLONG
+     before purge runs. The test proves the whole tree is removed. *)
+  dig d 300;
   Alcotest.check ints "removed" 1 (purge conf);
   Alcotest.check strings "gone" [] (names conf)
 
@@ -513,6 +546,8 @@ let () =
             failing_logger_is_harmless;
           Alcotest.test_case "cancellation and fatal errors propagate" `Quick
             cancellation_and_fatal_propagate;
+          Alcotest.test_case "fatal errors of the sweep propagate" `Quick
+            sweep_fatal_propagates;
           Alcotest.test_case "once is bounded" `Quick once_is_bounded;
           Alcotest.test_case "once marks after the print" `Quick
             once_marks_after_print;

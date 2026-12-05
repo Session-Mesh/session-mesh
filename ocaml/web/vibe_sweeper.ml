@@ -191,8 +191,9 @@ let sweep d =
 let run d =
   while true do
     (try ignore (sweep d) with
-    | Eio.Cancel.Cancelled _ as e -> raise e
-    | e -> safe d.log (Printf.sprintf "vibe hooks sweep: %s" (describe e)));
+    | e ->
+        reraise_fatal e;
+        safe d.log (Printf.sprintf "vibe hooks sweep: %s" (describe e)));
     d.sleep every
   done;
   assert false
