@@ -6708,7 +6708,7 @@ function closeMobilePanels() {
 }
 
 function renderMobilePanels() {
-  const restoreFocus = mobilePanelsList.contains(document.activeElement);
+  const focusedRow = Array.from(mobilePanelsList.children).findIndex(row => row.contains(document.activeElement));
   mobilePanelsList.replaceChildren();
   for (const group of workspaceGroups) for (const pane of group.tabs) {
     const row = document.createElement("div");
@@ -6734,9 +6734,10 @@ function renderMobilePanels() {
     row.append(close);
     mobilePanelsList.append(row);
   }
-  if (restoreFocus && mobilePanelsSheet.open) {
-    const target = mobilePanelsList.querySelector("button") || $("#mobile-panels-sheet [value=cancel]");
-    target.focus({ preventScroll: true });
+  if (focusedRow >= 0 && mobilePanelsSheet.open) {
+    const row = mobilePanelsList.children[Math.min(focusedRow, mobilePanelsList.children.length - 1)];
+    const target = row?.querySelector("button") || $("#mobile-panels-sheet [value=cancel]");
+    target.focus();
   }
 }
 
