@@ -5,7 +5,7 @@
 // (field `update` of /api/sessions); this page never contacts GitHub itself. Dismissing the banner
 // is remembered per release in this browser, so it comes back only for a newer one. "What's new" opens the
 // release notes in the page (static/update-notes.ts) when the host has them.
-import { openNotes } from "./update-notes.ts";
+import { openNotes, type NotesRequest } from "./update-notes.ts";
 
 export type UpdateNotice = {
   latest: string; security: boolean; notesUrl: string; upgradeCommand: string; notes: boolean;
@@ -69,7 +69,8 @@ export function dismiss(notice: UpdateNotice, store: Store | null): void {
 // Forget what this page closed (tests).
 export function forgetDismissals(): void { dismissedOnThisPage = ""; }
 
-function build(root: HTMLElement, notice: UpdateNotice, t: Translate, language: string, onClose: () => void): void {
+function build(root: HTMLElement, notice: UpdateNotice, t: Translate, language: string, request: NotesRequest,
+  onClose: () => void): void {
   const doc = root.ownerDocument;
   const text = doc.createElement("span");
   text.className = "update-notice-text";
@@ -98,7 +99,7 @@ function build(root: HTMLElement, notice: UpdateNotice, t: Translate, language: 
     whatsNew.className = "update-notice-whatsnew";
     whatsNew.textContent = t("update.whatsNew");
     whatsNew.setAttribute("aria-haspopup", "dialog");
-    whatsNew.addEventListener("click", () => openNotes(doc, notice, t, language, whatsNew));
+    whatsNew.addEventListener("click", () => openNotes(doc, notice, t, language, whatsNew, request));
     parts.push(whatsNew, " ");
   }
   root.replaceChildren(...parts, link, " ", command, close);
@@ -106,7 +107,9 @@ function build(root: HTMLElement, notice: UpdateNotice, t: Translate, language: 
 
 // Draws or hides the banner for the latest /api/sessions answer. The markup is rebuilt only when
 // the release or the language changes, so a poll does not take focus away from the close button.
-export function render(root: HTMLElement, raw: unknown, t: Translate, store: Store | null, language: string): void {
+// `request` reads the release notes when "What's new" is clicked (static/app.js passes requestLocal).
+export function render(root: HTMLElement, raw: unknown, t: Translate, store: Store | null, language: string,
+  request: NotesRequest): void {
   const notice = parseNotice(raw);
   if (!notice || !shouldShow(notice, store)) {
     root.hidden = true;
@@ -116,7 +119,7 @@ export function render(root: HTMLElement, raw: unknown, t: Translate, store: Sto
   }
   const key = `${notice.latest}|${notice.security}|${notice.notes}|${notice.upgradeCommand}|${language}`;
   if (root.dataset.shown !== key) {
-    build(root, notice, t, language, () => {
+    build(root, notice, t, language, request, () => {
       dismiss(notice, store);
       root.hidden = true;
       root.replaceChildren();

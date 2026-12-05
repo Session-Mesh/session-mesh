@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+// Transport contract, version 1: the interface through which the UI (static/app.js and the bundles
+// it injects a `request` into) reaches the mesh. The local adapter in static/app.js
+// (localRequest, localTerminalSocket) is the default; a different adapter lets a test or another
+// client integration drive the same UI. tests/transport-ratchet.test.ts keeps every request and
+// terminal socket of static/ behind that adapter.
+//
+// So far the UI carries only `request` through its start context (requestLocal in static/app.js);
+// it does not yet accept another adapter at start or run checkTransport on one, and terminal sockets
+// still open in localTerminalSocket.
+//
+// Limits of v1: documents in frames (web, board and demo panes, /view), new tabs and downloads are
+// loaded by the browser itself, not through `request`. They go to the page's origin under
+// `documents: "same-origin"`; an adapter that cannot serve them declares `documents: "unsupported"`.
+// A later version may add a document mode in which a service worker serves those loads from the
+// adapter. The push service worker (static/sw.js) is local only (`push`). In v1 the transport carries
+// bytes only: it adds no size limit, no cache and no fallback of its own; a later version may add an
+// encrypted client cache.
+//
+// Versioning: the values below are those of v1. A later version may add fields, document modes or
+// destinations; the meaning of the v1 values does not change, so a v1 adapter stays valid.
+
+export const MESH_TRANSPORT_VERSION = 1 as const;
+
+/**
+ * How frame documents, new tabs and downloads are served. v1 values: "same-origin" (the browser loads
+ * them from the page's origin) and "unsupported" (the adapter cannot serve them). The set may grow in a
+ * later version; checkTransport accepts the modes the running UI knows and rejects any other.
+ */
+export type DocumentMode = "same-origin" | "unsupported";
+
+export interface TransportCapabilities {
+  /** How document frames, new tabs and downloads are served (see the limits above). */
+  readonly documents: DocumentMode;
+  /** Whether the service worker and Web Push are offered. */
+  readonly push: boolean;
+}
+
+/** v1 input acknowledgment binds a client id; v2 binds a slot and generation (static/pane-actions.ts). */
+export type TerminalInputAck =
+  | { readonly version: 1; readonly created: number; readonly id: string }
+  | {
+      readonly version: 2; readonly mode: "new" | "resume"; readonly created: number;
+      readonly slot?: number; readonly generation?: number; readonly actorNonce?: string;
+    };
+
+export interface TerminalOpen {
+  readonly name: string;
+  readonly rows: number;
+  readonly cols: number;
+  /** The session incarnation the socket must bind to, or null for an unconditional attach. */
+  readonly created: number | null;
+  readonly inputAck: TerminalInputAck | null;
+}
+
+export type TerminalCloseReason = "closed" | "restarting" | "unavailable" | "disposed";
+
+export interface TerminalCloseInfo {
+  /** False when the channel never opened: the UI reads this as a refused attachment. */
+  readonly opened: boolean;
+  readonly code: number;
+  readonly reason: TerminalCloseReason;
+}
+
+export interface TerminalEvents {
+  opened(): void;
+  /** Every server frame, once, in arrival order, never coalesced or split. */
+  frame(data: string | ArrayBuffer): void;
+  /** Fires exactly once, and never after the adapter's dispose() returned. */
+  closed(info: TerminalCloseInfo): void;
+}
+
+export type TerminalState = "connecting" | "open" | "closing" | "closed";
+
+export interface TerminalChannel {
+  readonly state: TerminalState;
+  /** Throws unless open. Returning means queued locally, not delivered to the terminal. */
+  send(frame: string | Uint8Array): void;
+  close(): void;
+}
+
+/**
+ * What a request is for, as the Sec-Fetch-Dest request header names it: each value is the header value
+ * a browser sends for that kind of load, and an adapter that is not the page's own fetch sends it to
+ * the server as Sec-Fetch-Dest, unchanged. The /view routes (view.py and ocaml/view/view_render.ml)
+ * choose part of their response from it:
+ * - "empty" (the default when the field is absent): a request read by script; a /view URL returns the
+ *   file's bytes, except as stated below for every destination.
+ * - "document": a top-level page load (a new tab); a /view URL returns the viewer page of a source file
+ *   or a diff (or of a rendered type's source, with `?source`), and a local HTML file its bytes unchanged.
+ * - "iframe", "frame": a load into a frame (the document pane); as "document", and a GET of a local HTML
+ *   file without a Range header also gets the history bridge that drives the pane's Previous button.
+ * - "style", "script", "image", "font", "audio", "video", "track", "manifest", "object", "embed",
+ *   "worker", "sharedworker", "serviceworker", "json": subresources; a /view URL returns the file's bytes
+ *   (the style sheet or script of an HTML report, for example).
+ * For every destination: Markdown up to 4 MiB returns the rendered page unless the URL has `?raw`
+ * (with `?raw`, or larger, its bytes as plain text); an HTML or SVG file up to 8 MiB with `?static`
+ * returns its bytes under a policy that runs no script, never with the history bridge.
+ * An adapter always sends the header, "empty" included: the server reads a missing Sec-Fetch-Dest as
+ * "document". The local adapter ignores the field, because the browser sets Sec-Fetch-Dest itself.
+ * v1 values; a later version may add other Sec-Fetch-Dest values.
+ */
+export type RequestDestination = (typeof REQUEST_DESTINATIONS)[number];
+
+/** The v1 values of RequestDestination, in the order documented above. */
+export const REQUEST_DESTINATIONS = Object.freeze([
+  "empty", "document", "iframe", "frame", "style", "script", "image", "font", "audio", "video", "track",
+  "manifest", "object", "embed", "worker", "sharedworker", "serviceworker", "json",
+] as const);
+
+/**
+ * The request options. Binding: method, headers, body, signal, redirect: "error" (a 3xx rejects),
+ * destination. Advisory: cache, credentials, mode, referrerPolicy (authentication is the adapter's).
+ *
+ * Bodies: a string, a Blob or File, a Uint8Array, or a ReadableStream<Uint8Array> read as the adapter
+ * sends it, so a large body is never held whole. The contract sets no size limit: limits belong to the
+ * caller (the bounded readers of the Projects view, for example) and to the server.
+ */
+export interface TransportRequestInit extends RequestInit {
+  destination?: RequestDestination;
+}
+
+/**
+ * Response headers an adapter returns unchanged when the server sent them (others pass through as well).
+ * The UI reads Content-Type and X-Mesh-Frame-Sandbox; the policy and cache validators keep their meaning
+ * for documents and conditional requests.
+ */
+export const RESPONSE_HEADERS = Object.freeze([
+  "content-type", "content-length", "content-disposition", "content-security-policy", "x-mesh-frame-sandbox",
+  "x-content-type-options", "cache-control", "etag", "last-modified", "vary",
+] as const);
+
+export interface MeshTransport {
+  readonly version: typeof MESH_TRANSPORT_VERSION;
+  readonly capabilities: TransportCapabilities;
+  /** Resolves when usable; a rejection leaves the UI unavailable. */
+  open(): Promise<void>;
+  /**
+   * fetch-shaped. `input` is a path or an absolute URL on the page's origin.
+   * - The response is a standard Response: every status and header unchanged, and the body as a
+   *   ReadableStream that the adapter fills as the reader pulls (backpressure), never buffered whole.
+   * - `signal` aborts the request, before the response or while its body is read: the promise or the
+   *   read rejects with a DOMException named "AbortError", and the adapter stops the transfer.
+   * - Failures reject and are never turned into an HTTP status, because the UI reads a 4xx as a refusal
+   *   and a 5xx as uncertain: AbortError, TransportNetworkError (a TypeError, as fetch rejects) and
+   *   TransportUnavailableError. transportErrorKind classifies them.
+   * - Fail closed: once unavailable or disposed, every request rejects. An adapter never falls back to
+   *   another path (such as the page's own fetch), and the UI never retries through another adapter.
+   * - No cache in v1: an adapter keeps no response beyond the request that asked for it. A later
+   *   version may add an encrypted client cache.
+   */
+  request(input: string, init?: TransportRequestInit): Promise<Response>;
+  /** Carries frames only; it never reconnects, resends, or creates or drops acknowledgments. */
+  openTerminal(spec: TerminalOpen, events: TerminalEvents): TerminalChannel;
+  /** Fires once; afterwards request rejects and channels close with reason "unavailable". */
+  onUnavailable(listener: (reason: string) => void): () => void;
+  dispose(): void;
+}
+
+/** The rejection of a request made after dispose() or once the transport is unavailable. */
+export class TransportUnavailableError extends Error {
+  constructor(message = "transport unavailable") {
+    super(message);
+    this.name = "TransportUnavailableError";
+  }
+}
+
+/** A network failure: the request may or may not have reached the server. A TypeError, as fetch rejects. */
+export class TransportNetworkError extends TypeError {
+  constructor(message = "transport network failure") {
+    super(message);
+    this.name = "TransportNetworkError";
+  }
+}
+
+export type TransportErrorKind = "aborted" | "network" | "unavailable" | "other";
+
+/** Classifies a request rejection. A plain TypeError (the local adapter's fetch) is a network failure. */
+export function transportErrorKind(error: unknown): TransportErrorKind {
+  if (error instanceof TransportUnavailableError) return "unavailable";
+  if (typeof error === "object" && error !== null && (error as {name?: unknown}).name === "AbortError") return "aborted";
+  if (error instanceof TypeError) return "network";
+  return "other";
+}
+
+const METHODS = ["open", "request", "openTerminal", "onUnavailable", "dispose"] as const;
+const DOCUMENT_MODES: readonly string[] = ["same-origin", "unsupported"];
+
+/**
+ * Checks a v1 transport: the version, the capabilities with the values listed above, and the methods.
+ * Later versions may accept more values; a value unknown to this UI is rejected, never ignored.
+ * Returns `value` typed as a transport, or throws a TypeError whose message names the first mismatch as
+ * a code (transport-invalid:<field>): a programming error, never displayed.
+ */
+export function checkTransport(value: unknown): MeshTransport {
+  if (typeof value !== "object" || value === null) throw new TypeError("transport-invalid:object");
+  const candidate = value as Record<string, unknown>;
+  if (candidate.version !== MESH_TRANSPORT_VERSION) {
+    throw new TypeError(`transport-invalid:version=${String(candidate.version)}`);
+  }
+  const capabilities = candidate.capabilities as Record<string, unknown> | null | undefined;
+  if (typeof capabilities !== "object" || capabilities === null) throw new TypeError("transport-invalid:capabilities");
+  if (typeof capabilities.documents !== "string" || !DOCUMENT_MODES.includes(capabilities.documents)) {
+    throw new TypeError("transport-invalid:capabilities.documents");
+  }
+  if (typeof capabilities.push !== "boolean") throw new TypeError("transport-invalid:capabilities.push");
+  for (const method of METHODS) {
+    if (typeof candidate[method] !== "function") throw new TypeError(`transport-invalid:${method}`);
+  }
+  return value as MeshTransport;
+}

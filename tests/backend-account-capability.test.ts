@@ -48,7 +48,7 @@ test('capability check uses local lifecycle and explicit true only, never accoun
     const lab = fixture(async (url, init) => { requests.push([url, init]); return response(value); });
     await lab.run('startBackendAccountSettings()'); lab.click();
     assert.equal(requests.length, 0); assert.equal(lab.panels(), 0);
-    lab.run('meshContext = Object.freeze({});'); await lab.run('startBackendAccountSettings()');
+    lab.run('meshContext = Object.freeze({transport: localTransport});'); await lab.run('startBackendAccountSettings()');
     assert.equal(requests.length, 1); const [url, init] = requests[0]!;
     assert.equal(url, '/api/config'); assert.equal(init.body, undefined);
     assert.equal(init.method, 'GET');
@@ -71,7 +71,7 @@ test('refused, malformed, non-JSON and failed config reads leave both entries hi
     async () => ({...response(enabled), json: async () => { throw new Error('malformed'); }}),
     async () => { throw new Error('unavailable'); },
   ]) {
-    const lab = fixture(read); lab.run('meshContext = {};'); await lab.run('startBackendAccountSettings()');
+    const lab = fixture(read); lab.run('meshContext = {transport: localTransport};'); await lab.run('startBackendAccountSettings()');
     assert.equal(lab.panels(), 0); assert.deepEqual(lab.entries.map(e => e.hidden), [true, true]);
     assert.deepEqual(lab.retries.map(e => e.hidden), [false, false]);
   }
@@ -82,7 +82,7 @@ test('disposal or timeout fences a late capability body even when the transport 
     let finish!: (value: unknown) => void, signal!: AbortSignal;
     const body = new Promise(resolve => { finish = resolve; });
     const lab = fixture(async (_url, init) => { signal = init.signal!; return {...response(enabled), json: () => body}; });
-    lab.run('meshContext = {};'); const pending = lab.run('startBackendAccountSettings()');
+    lab.run('meshContext = {transport: localTransport};'); const pending = lab.run('startBackendAccountSettings()');
     await Promise.resolve();
     if (reason === 'dispose') lab.run('disposeBackendAccountSettings();'); else lab.expire();
     assert.equal(signal.aborted, true);
@@ -95,7 +95,7 @@ test('a newer observed negative config fences an older in-flight positive startu
   let finish!: (value: unknown) => void;
   const body = new Promise(resolve => { finish = resolve; });
   const lab = fixture(async () => ({...response(enabled), json: () => body}));
-  lab.run('meshContext = {};');
+  lab.run('meshContext = {transport: localTransport};');
   const pending = lab.run('startBackendAccountSettings()');
   await Promise.resolve();
   lab.run('observeBackendAccountConfig({capabilities: {account_settings: false}})');

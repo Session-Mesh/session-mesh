@@ -30,8 +30,16 @@ function requestLocal(...args) {
     meshPageFinal = true; dictation?.dispose();
     inlineDictation?.dispose(); inlineDictationView?.cancel();
   }
+  return meshContext.transport.request(...args);
+}
+// The local transport adapter (static/transport-contract.ts), the default: requests go to this
+// page's origin with fetch. With localTerminalSocket below, it is the only code of static/ that
+// calls fetch or opens a WebSocket (tests/transport-ratchet.test.ts). Only `request` is carried
+// through the context so far; terminal sockets still open in localTerminalSocket.
+function localRequest(...args) {
   return fetch(...args);
 }
+const localTransport = Object.freeze({ request: localRequest });
 function localActionUnavailable() {
   return !localMeshEffectsAllowed();
 }
@@ -5688,7 +5696,7 @@ $("#update-bar").addEventListener("click", requestReload);
 function showUpdateNotice(update) {
   let store = null;
   try { store = window.localStorage; } catch {}
-  try { MeshUpdateNotice.render($("#update-notice"), update, t, store, MeshI18n.locale()); } catch {}
+  try { MeshUpdateNotice.render($("#update-notice"), update, t, store, MeshI18n.locale(), requestLocal); } catch {}
 }
 document.addEventListener("input", () => queueMicrotask(renderReloadStatus), { capture: true });
 $("#btn-reload").addEventListener("click", requestReload);
@@ -10301,7 +10309,7 @@ async function bootMesh() {
 }
 
 function startLocalMesh() {
-  const started = startMesh({ inventory: loadLocalInventory, storagePrefix: "mesh" });
+  const started = startMesh({ inventory: loadLocalInventory, storagePrefix: "mesh", transport: localTransport });
   // the first page load after an update moves this browser's recent folders, before any sign-in page can drop them
   void started.then(moveRecentFoldersToRunner).catch(() => {});   // resolved once the first listing gave the home folder
   return started;

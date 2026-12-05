@@ -17,6 +17,7 @@
 # with `browser`) are not listed: no Chromium runs in this job.
 # The dictation additions use only portable in-process Node APIs; no macOS run is claimed.
 # The owner signal tests use Node APIs and their own private native fixture; no macOS run is claimed.
+# The transport contract and ratchet tests only read files and use node:vm; no macOS run is claimed.
 #
 # The Claude layout test uses portable filesystem/HTTP APIs; no macOS run is claimed.
 #
@@ -207,6 +208,8 @@ tests/themes.test.ts
 tests/third-party-licenses.test.ts
 tests/third-party.test.ts
 tests/token-file.test.ts
+tests/transport-contract.test.ts
+tests/transport-ratchet.test.ts
 tests/upload-modes.test.ts
 tests/vendor-checksums.test.ts
 tests/vibe-config-merge.test.ts
