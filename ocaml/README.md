@@ -1265,9 +1265,9 @@ The dependencies are declared in `dune-project`; `session_mesh.opam` is generate
   production code, `tls-eio`, `tls`, `ca-certs`, `domain-name` and `mirage-crypto-rng`, runtime dependencies.
 - **`project_reads` and `work_api`:** `eio` and `eio_main`, `digestif` (source digests and diff-selector MACs), `base64`, `ptime` (the `observed_at` of an issue page).
 - **Libraries checked by the tests:** `base64` (demo artifacts).
-- **Tests only:** `alcotest`, `qcheck-core`, `quint-connect` 0.3.0 or later (the opam package that installs the `ocaml-quint-connect` library).
+- **Tests only:** `alcotest`, `qcheck-core`, `ppx_hook` (pinned, below), `quint-connect` 0.3.0 or later (the opam package that installs the `ocaml-quint-connect` library).
 
-`scripts/bootstrap.sh` pins two packages in the switch it uses; everything else comes from the
+`scripts/bootstrap.sh` pins three packages in the switch it uses; everything else comes from the
 opam repository at the commit fixed in `scripts/release-pins.sh`, which the bootstrap selects for
 that switch only (repository `session-mesh` in the opam root), whatever the host's own
 repositories hold:
@@ -1275,9 +1275,15 @@ repositories hold:
 - `dune` to 3.24.2, so that the dependency phase does not upgrade it;
 - `mcp-kit` as `0.2.0+pin`, to a public source revision: `mesh-board-mcp` needs an API newer than
   the 0.2.0 release (response policy, compatibility resource).
+- `ppx_hook` (MIT, not on opam; tests only), to a full commit of its public source: the
+  fault-injection points of `fault_tests/`. The production sources carry no hook syntax and are not
+  preprocessed by it; `fault_tests/` generates a copy of the sources in which one plain definition
+  (`fsync_backup`, `fsync_journal`) becomes a `let%hook`, compiles it with `--hook-enable`, and
+  checks that the copy with its hooks erased is the production source
+  (`dune build @fault_tests/runtest`).
 
-The exact revision is in `scripts/bootstrap.sh`. The `mcp-kit` pin is provisional, until a release
-has that API. `quint-connect` (ITF replay of the PTY host lifecycle) comes from opam; a switch
+The exact revision is in `scripts/bootstrap.sh`. The `mcp-kit` and `ppx_hook` pins are provisional, until a release
+has that API (mcp-kit) or exists (ppx_hook). `quint-connect` (ITF replay of the PTY host lifecycle) comes from opam; a switch
 prepared by an earlier version still pins `ocaml-quint-connect` to a Git revision, and the script
 removes that stale pin because the two packages conflict.
 

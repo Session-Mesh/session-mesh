@@ -86,8 +86,9 @@ tests use `MESH_CHROMIUM`, otherwise the newest Playwright Chromium in `~/.cache
 installed if missing. OCaml uses `MESH_OPAM_SWITCH`, otherwise the current switch, which must use
 OCaml 5.3 and read only the opam repository commit of `scripts/release-pins.sh` (a missing switch is
 created that way; see [Native PTY host](install.md#native-pty-host) for an existing one).
-`scripts/bootstrap.sh` takes its dependencies from that commit, except `mcp-kit`, pinned to a public
-source revision until a release has the API it needs.
+`scripts/bootstrap.sh` takes its dependencies from that commit, except `mcp-kit` and `ppx_hook`, pinned to public
+source revisions until a release has the API it needs (mcp-kit) or exists (ppx_hook, a test-only
+dependency).
 
 On macOS the script runs with the system bash 3.2 and needs no bubblewrap: there the demo compiler
 launcher refuses to run, and its tests check that refusal ([bubblewrap](#bubblewrap-and-ubuntu-2404)).
