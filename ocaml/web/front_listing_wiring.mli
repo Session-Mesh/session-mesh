@@ -54,6 +54,11 @@ type wired = {
           ([claude_wakes.unconfirmed() | codex_wakes.unconfirmed()], the
           [wake_unconfirmed] mark of a listed session): until it is called, no
           session is marked *)
+  provide_accounts : (unit -> Front_config.accounts) -> unit;
+      (** the setter of the producer's alias labels ([account_label] over
+          [_ACCOUNTS]: the label the alias declares for the session's backend,
+          else its own, else the id): until it is called, every label is the
+          alias id *)
 }
 
 val start :
