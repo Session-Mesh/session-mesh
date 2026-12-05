@@ -2,7 +2,7 @@
 
 `lifecycle.qnt` is a [Quint](https://quint-lang.org) model of how the web server starts, stops,
 restarts, switches and restores sessions, written from `server.py`, `respawn.py`,
-`sessionrequests.py` and the PTY host as they are at `public/main` 707eec2cdb (unchanged at e59c2970d0). The model has
+`sessionrequests.py` and the PTY host as they are at `main` 707eec2cdb (unchanged at e59c2970d0). The model has
 safety invariants, and they are checked by random simulation (`quint run`) and by bounded model
 checking with Apalache (`quint verify`).
 
@@ -107,17 +107,14 @@ violation of a witness has found a run that reaches that milestone.
 
 ## Action map
 
-The Python functions are those of `server.py` at `public/main` 707eec2cdb, unless another file is
-named. The OCaml functions are those of the G7b ports:
-
-- `ocaml/lifecycle` is merged.
-- `ocaml/g7b` is on branch `port/g7b-server-lifecycle` (5508d58927) and branch
-  `port/g7b-session-actions` (e8f3301355).
+The Python functions are those of `server.py` at `main` 707eec2cdb, unless another file is
+named. The OCaml functions are those of the G7b ports in `ocaml/g7b` and `ocaml/lifecycle`, which
+the OCaml front's lifecycle routes (`ocaml/web/lifecycle`, `ocaml/front_lifecycle`) call.
 
 | Action | Python | OCaml |
 | --- | --- | --- |
 | `newSession` | `api_new`, `new_session`, `_send_launch` (`respawn.claim_identity`) | `G7b_new`, `G7b_session.Make.new_session` (`Claimed`) |
-| `historyResume` | `api_history_resume`, `_resume_history`, `live_where`, `_send_launch` (`respawn.claim_identity`, "held") | not ported in G7b |
+| `historyResume` | `api_history_resume`, `_resume_history`, `live_where`, `_send_launch` (`respawn.claim_identity`, "held") | not in G7b; the front's `History_resume.Make.resume` (`ocaml/web/history_resume.ml`) |
 | `kill` | `api_kill` (`kill_if`) | `G7b_session.Make_routes.kill` |
 | `adoptStop`, `adoptStart` | `api_adopt`, `resume_target`, `_stop_and_relaunch`, `_wait_dead` | `G7b_adopt.Make.resume_target`, `wait_dead` (`Dead`), `relaunch` |
 | `ownerRelaunch`, `stopAgent`, `startTarget` | `replace_session`, `relaunch_in_place`, `_relaunch_in_place`, `_stop_agent`, `_incarnation_moved_on`, `_start_in_place` | `G7b_relaunch.Make.replace_session`, `relaunch_in_place`, `stop_agent` (`Stopped`), `start_in_place` |
