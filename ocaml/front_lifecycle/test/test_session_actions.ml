@@ -1121,9 +1121,12 @@ let fences () =
     Alcotest.check json "abandon refused, the target live"
       (reply "OpenCode target exit could not be confirmed; fence was not released")
       (recover ~body:{|{"action": "abandon_opencode_checkpoint"}|} switch);
+    Alcotest.(check bool) "the checkpoint kept after the refusal" true (Sys.file_exists checkpoint);
+    Alcotest.(check bool) "the evidence kept after the refusal" true (Sys.file_exists (evidence_path switch));
+    Sys.remove (evidence_path switch)
   end;
-  if Sys.file_exists checkpoint then Sys.remove checkpoint;
-  if Sys.file_exists (evidence_path switch) then Sys.remove (evidence_path switch);
+  (* the checkpoint is there either way: kept by the abandon above, or by the refusal *)
+  Sys.remove checkpoint;
   (* an orphan: evidence named by its hash, no request *)
   let orphan = String.make 64 'a' in
   write (Filename.concat fences (orphan ^ ".json")) {|{"name": "zz", "created": 1, "creation_receipt": "r-1", "fence_id": "f-2"}|};
