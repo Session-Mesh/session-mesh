@@ -2,15 +2,16 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import assert from 'node:assert/strict';
-import {createHmac} from 'node:crypto';
+import {createHmac, randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {fixture, identityHeaders, until} from '../checks/dictation-fixture.ts';
+import {fixture, identityHeaders, request, until} from '../checks/dictation-fixture.ts';
+import {removeScratch, scratchHome, stopServer} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
-import {parseResponse} from './web-front-lib.ts';
+import {backendSocket, parseResponse, startBackendPython, startFront} from './web-front-lib.ts';
 
 const FRONT = nativeProbe('MESH_FRONT_DICTATION_WEB');
 const FRONT_ALL = nativeProbe('MESH_FRONT_ALL_WEB');
@@ -49,6 +50,36 @@ function writeGeneration(f: Fixture, number: number): void {
   fs.writeFileSync(`${generation}.next`, `${number}\n`, {mode: 0o600});
   fs.renameSync(`${generation}.next`, generation);
 }
+
+test('mesh-web alone starts the worker when Python runs behind it', {timeout: 90_000}, async () => {
+  const where = await scratchHome('front-dictation-paired-', {MESH_WHISPER_URL: 'http://127.0.0.1:1/fixed'});
+  try {
+    const launches = path.join(where.scratch, 'worker-launches');
+    const node = path.join(where.scratch, 'worker-node');
+    const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+    fs.writeFileSync(node, `#!/bin/sh\nprintf '%s\\n' "$PPID" >> ${quote(launches)}\nexec ${quote(process.execPath)} "$@"\n`, {mode: 0o700});
+    where.env.MESH_NODE = node;
+    const token = randomUUID();
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(where.confDir, 'token'), `${token}\n`, {mode: 0o600});
+    const backend = await startBackendPython(where);
+    try {
+      assert.equal(fs.existsSync(launches), false, 'the Python backend did not start a worker');
+      const auth = {Authorization: `Bearer ${token}`};
+      const behind = await request({socketPath: backendSocket(where.env.XDG_RUNTIME_DIR!, where.port), path: config,
+        headers: {...auth, Host: '127.0.0.1'}});
+      assert.equal(behind.status, 200);
+      assert.deepEqual(behind.body, {enabled: false, disabled_reason: 'not_configured'});
+      const front = await startFront(where.env, where.port);
+      try {
+        const reply = await request({hostname: '127.0.0.1', port: where.port, path: config, headers: auth});
+        assert.equal(reply.status, 200, JSON.stringify(reply.body));
+        assert.equal(reply.body.enabled, true);
+        assert.equal(fs.readFileSync(launches, 'utf8'), `${front.child.pid}\n`);
+      } finally { await front.stop(); }
+    } finally { await stopServer(backend); }
+  } finally { removeScratch(where.scratch); }
+});
 
 test('native dictation preserves the disabled response and early request checks', {timeout: 90_000}, async () => {
   await pair(false, {}, async sides => {
