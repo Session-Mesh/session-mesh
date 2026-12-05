@@ -10,13 +10,25 @@
     file [codex-queue-wakes.json]) with the I/O [server.py] gives it: the exact
     conversation of a live Codex incarnation read from [/proc]
     ([_codex_threads]: Codex in the foreground of its terminal, holding its
-    rollout open; never a guess), the session environment
-    ([ptyhost.clean_env]), and the process ([codex queue --thread <uuid>
-    --message <fixed text>], in a session of its own from [/], killed as a
-    group at the time or output limit).
+    rollout open; never a guess), the session environment ([ptyhost.clean_env]),
+    and the process ([codex queue --thread <uuid> --message <fixed text>], in a
+    session of its own from [/], killed as a group at the time or output limit).
 
-    Off when [MESH_CODEX_QUEUE_WAKE=0] at startup (on otherwise): the state file is then
-    neither read nor written and a Codex session stays [wake_unsupported].
+    {b The target's account.} [codex queue] runs with the Codex home of the
+    account the target session was launched under ([meta.account] in the host's
+    list): the default account keeps the environment as it is (with [CODEX_HOME]
+    only when the server's own environment sets it, as a default launch does);
+    an alias gets [CODEX_HOME] set to the folder the declared aliases give it
+    ([account_home]). The wake is not offered, and nothing is run, when the
+    alias is not declared with a Codex folder, the account is malformed, or the
+    rollout the Codex holds open is not under that home (compared once links are
+    resolved): a [codex] started by hand under another home is never woken under
+    the session's account. Each refusal is logged once per incarnation and
+    reason, without any folder.
+
+    Off when [MESH_CODEX_QUEUE_WAKE=0] at startup (on otherwise): the state file
+    is then neither read nor written and a Codex session stays
+    [wake_unsupported].
 
     {b Runtime-only:} the process runs in a system thread ([blocking]), so the
     front's other fibers keep running for its up to 60 s. *)
@@ -29,6 +41,11 @@ type deps = {
   host_list : unit -> Yojson.Safe.t option;
       (** the host's [list], [None] when it is not a valid list *)
   blocking : 'a. (unit -> 'a) -> 'a;
+  account_home : string -> string option;
+      (** The Codex folder an account alias declares ([codex_home] of the
+          declared aliases, the folder a launch under that alias sets as
+          [CODEX_HOME]); [None] for an alias that is not declared or has no
+          Codex folder. Called on the fiber, never in [blocking]. *)
   log : string -> unit;
 }
 
@@ -56,3 +73,16 @@ val clean_env : (string -> string option) -> (string * string) list
 
 val which : path:string -> string -> string option
 (** [shutil.which(name, path=path)] when absolute. *)
+
+type declared = { folder : string; codex_home : string option }
+(** The home an account declares: [folder], the folder the Codex must hold
+    its rollout under; [codex_home], the [CODEX_HOME] [codex queue] gets
+    ([None]: the environment as it is). *)
+
+val declared_home :
+  getenv:(string -> string option) ->
+  account_home:(string -> string option) ->
+  Yojson.Safe.t ->
+  (declared, string) result
+(** The declared home of a host list item's [meta.account]; [Error] is the
+    reason logged. *)

@@ -299,7 +299,10 @@ install.
   a name), the server then runs `codex queue --thread <conversation id> --message <fixed line>` once
   per notification, with a short allow-list of environment variables and never a `MESH_*` name or a
   secret, and at most once every 5 seconds for the same conversation. The line holds no message
-  text. The trust this default extends: the server runs the first `codex` found on the `PATH` that
+  text. With `mesh-web` in front, `codex queue` runs with the Codex home of the session's own
+  account: the default home, or `CODEX_HOME` set to the folder the declared alias gives; a session
+  whose alias is not declared, or whose Codex holds its conversation under another folder, is not
+  woken at all. The trust this default extends: the server runs the first `codex` found on the `PATH` that
   sessions get, so it trusts every directory of that `PATH`. A program that can write an executable
   named `codex` into one of them gets it run by the server, as your user, whenever a Codex session
   is woken. That is no new right for a program that already runs as you, but it is a way to run code

@@ -320,3 +320,11 @@
  (modules vibe_sweeper_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front alcotest eio yojson unix))
+
+; The account home of the Codex queue wake (Codex_wake.declared_home).
+
+(test
+ (name codex_wake_account_test)
+ (modules codex_wake_account_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front alcotest yojson))

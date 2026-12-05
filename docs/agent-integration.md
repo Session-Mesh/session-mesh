@@ -111,7 +111,10 @@ A channel is acceptable only if it passes this list:
    permission dialog open? A channel that has not passed this trial is shipped **off by default**,
    behind an opt-in setting, and documented with the manual trial that turns it on. The one
    exception is the Codex wake (`MESH_CODEX_QUEUE_WAKE`, `docs/operations.md`): the owner decided
-   to ship it on, with an opt-out, before this trial was done on a real session.
+   to ship it on, with an opt-out, before this trial was done on a real session. A direct trial of
+   the Codex CLI alone (without Mesh) found delivery while idle, but no waiting during a turn in
+   progress; the permission dialog was not tried (`docs/operations.md`, "Waking Codex with codex
+   queue").
 
 If a channel passes, use it and keep the typed notice only as a fallback. If none exists or none
 passes, record why in the pull request. The analysis of the supported agents, with the

@@ -174,6 +174,7 @@ let acknowledge_waits_for_notify () =
               getenv = (fun _ -> None);
               host_list = (fun () -> None);
               blocking = (fun f -> f ());
+              account_home = (fun _ -> None);
               log = ignore;
             };
       }
