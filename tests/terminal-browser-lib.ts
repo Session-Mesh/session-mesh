@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {harnessBackend, prepareStart, serverArgv, serverName} from './helpers/harness-backend.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {removeScratch} from './mesh-server-lib.ts';
 import {chromium, type Browser, type Page} from 'playwright-core';
@@ -20,7 +21,6 @@ import {BROWSER_LOCALE, chromiumLaunchOptions} from './helpers/browser-launch.ts
 
 export const REPO = path.resolve(import.meta.dirname, '..');
 export const WITNESS = path.join(REPO, 'tests', 'fixtures', 'terminal-width-witness.mjs');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const CHROMIUM = process.env.MESH_CHROMIUM ?? '';
 export const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
@@ -77,19 +77,26 @@ export class TerminalMesh {
     // between. Something else then answers on that port while this server exits ("address already in use") and
     // never writes its token, so readiness is this server alive, listening and having written its token; when it
     // exited, it starts again on another port.
+    // MESH_HARNESS_BACKEND=native: mesh-web, which reads the token file written here before it starts; its
+    // readiness is then its "mesh-web on" line and the port accepting.
+    const backend = harnessBackend();
+    prepareStart(this.confDir, backend);
     for (let attempt = 1; ; attempt++) {
       env.MESH_PORT = String(port);
       const first = this.children.length;
-      this.spawn([PYTHON, 'server.py'], env);
+      const outputBefore = this.output.length;
+      this.spawn(serverArgv(backend), env);
       const server = this.children[first];
       const exited = (): boolean => server.exitCode !== null || server.signalCode !== null;
+      const started = (): boolean => backend === 'python' ? fs.existsSync(path.join(this.confDir, 'token'))
+        : this.output.slice(outputBefore).includes('mesh-web on');
       const deadline = performance.now() + 30000;
-      while (!exited() && !(fs.existsSync(path.join(this.confDir, 'token')) && await accepts({host: '127.0.0.1', port}))) {
-        if (performance.now() >= deadline) throw new Error(`server.py did not start:\n${this.output}`);
+      while (!exited() && !(started() && await accepts({host: '127.0.0.1', port}))) {
+        if (performance.now() >= deadline) throw new Error(`${serverName(backend)} did not start:\n${this.output}`);
         await new Promise(resolve => setTimeout(resolve, 50));
       }
       if (!exited()) break;
-      assert.ok(attempt < 4 && /address already in use/i.test(this.output), `server.py exited:\n${this.output}`);
+      assert.ok(attempt < 4 && /address already in use/i.test(this.output), `${serverName(backend)} exited:\n${this.output}`);
       this.children.splice(first, 1);
       this.output = '';
       port = await freePort();
@@ -122,11 +129,11 @@ export class TerminalMesh {
     await closed;
     await new Promise(resolve => setTimeout(resolve, downMs));
     const index = this.children.length;
-    this.spawn([PYTHON, 'server.py'], this.hostEnv);
+    this.spawn(serverArgv(), this.hostEnv);
     const [fresh] = this.children.splice(index, 1);
     this.children[1] = fresh;
     const port = Number(new URL(this.base).port);
-    await this.waitUntil('server.py again', () => accepts({host: '127.0.0.1', port}));
+    await this.waitUntil(`${serverName()} again`, () => accepts({host: '127.0.0.1', port}));
   }
 
   async stop(): Promise<void> {
