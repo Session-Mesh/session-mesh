@@ -346,9 +346,11 @@ pair_enable_units
 if ((START_PTY)); then systemctl --user start "$PTY_UNIT"; fi
 if ! restart_web; then
   pair_switch_failed
-  if can_go_back; then roll_back_web "${MESH_RELEASE_TAG:-${RUN_ROOT:-$HERE}}"; fi
-  systemctl --user status "$UNIT" --no-pager
-  exit 1
+  if ((PAIR_FELL_BACK == 0)); then
+    if can_go_back; then roll_back_web "${MESH_RELEASE_TAG:-${RUN_ROOT:-$HERE}}"; fi
+    systemctl --user status "$UNIT" --no-pager
+    exit 1
+  fi
 fi
 echo "running on 127.0.0.1:$PORT"
 pair_remove_units
@@ -361,11 +363,9 @@ report_pty_host
 
 step "Commands mesh-open, mesh-attach, mesh-rename and mesh-logout-all"
 mkdir -p "$HOME/.local/bin"
-for cmd in mesh-attach mesh-rename; do
-  ln -sfn "${RUN_ROOT:-$APP_ROOT}/bin/$cmd" "$HOME/.local/bin/$cmd"
+for cmd in mesh-open mesh-attach mesh-rename mesh-logout-all; do
+  link_native_command "$cmd" "$HOME/.local/bin" "$OPAM_SWITCH"
 done
-link_native_command mesh-open "$HOME/.local/bin" "$OPAM_SWITCH"
-link_native_command mesh-logout-all "$HOME/.local/bin" "$OPAM_SWITCH"
 echo "mesh-open FILE : open a local document in the page side panel"
 echo "mesh-attach [NAME] : open (or join) a mesh session in this terminal"
 echo "mesh-rename NAME   : rename the current mesh session (--folder: file it)"

@@ -257,7 +257,7 @@ trusting](#prebuilt-binaries).
 
 **Offline.** `--assets-dir /absolute/dir` takes the files of a release from a directory instead of
 GitHub: the bundle of your platform (`mesh-linux-x86_64.tar.gz`, `mesh-linux-arm64.tar.gz` or
-`mesh-macos-arm64.tar.gz`), or, for a release without one, the twelve native programs of your
+`mesh-macos-arm64.tar.gz`), or, for a release without one, the fifteen native programs of your
 platform and `session-mesh-<tag>.tar.gz`; and, for an upgrade, `SHA256SUMS` and `install.sh`. An upgrade from a directory needs `--to`, since the latest release can only be asked
 from GitHub.
 
@@ -542,11 +542,19 @@ release's web server, never the PTY host.
 
 ## Pair mode: mesh-web in front of server.py
 
-By default the web server is `server.py` alone (*standalone mode*). In *pair mode*, `mesh-web`, the
-OCaml front server, listens on the web port and runs `server.py` behind it, on the socket
-`<runtime dir>/session-mesh/web-<port>.sock`. `mesh-web` is then the only owner of the
-session-request store and of the state the session list serves ([ocaml/README.md](../ocaml/README.md#mesh-web-front-server)).
-No install or upgrade turns pair mode on: it is a step you take, and you can undo it.
+In *pair mode*, `mesh-web`, the OCaml front server, listens on the web port and runs `server.py`
+behind it, on the socket `<runtime dir>/session-mesh/web-<port>.sock`. `mesh-web` is then the only
+owner of the session-request store and of the state the session list serves
+([ocaml/README.md](../ocaml/README.md#mesh-web-front-server)). In *standalone mode*, `server.py`
+alone is the web server.
+
+A first install (no web unit or web job yet) runs pair mode, unless it is given `--pair disable`
+(`install.sh --pair disable`, which may be combined with the other options of an install). It
+installs standalone mode instead, with a warning that names the reason, when pair mode cannot run
+there: no `mesh-web`, a drop-in of `session-mesh.service` that sets the web server's command or
+environment, boot-time daemons on macOS (`--at-boot`), a socket path over macOS's 103-byte limit,
+or a pair that does not answer. An install that already exists keeps its mode: a rerun, an upgrade
+and a rollback never switch it.
 
 ```sh
 ~/.local/share/session-mesh/current/install.sh --pair enable    # release install
@@ -557,8 +565,8 @@ No install or upgrade turns pair mode on: it is a step you take, and you can und
 
 `--pair enable` needs `mesh-web`: a bundle's `bin/mesh-web` (which runs `libexec/mesh-web`), a
 release's `bin/mesh-web`, or for a clone `mesh-web` in the opam switch or on `PATH`. Without it, the
-installer refuses and changes nothing: a release from before `mesh-web` was bundled, or a clone
-without it.
+installer refuses `--pair enable` and changes nothing: a release from before `mesh-web` was bundled,
+or a clone without it.
 
 | Mode | Linux units | macOS agents |
 |---|---|---|
@@ -1037,9 +1045,8 @@ Prerequisites on macOS:
   environment](install.md#python-from-a-virtual-environment)). The `/usr/bin/python3` of the
   Command Line Tools is often older than 3.10 and has no `aiohttp`; the installer refuses it for the
   server and prints the Homebrew and venv commands. The commands it links into `~/.local/bin`
-  (`mesh-attach`, `mesh-rename`) use only the standard library and run with the first `python3`
-  on `PATH`, including the system Python 3.9. The bootstrap installs the native programs
-  `mesh-open` and `mesh-logout-all` in the opam switch.
+  (`mesh-open`, `mesh-attach`, `mesh-rename` and `mesh-logout-all`) are native programs, which the
+  bootstrap installs in the opam switch.
 - Xcode Command Line Tools (`xcode-select --install`) for the C compiler the OCaml build needs,
   and [opam](https://opam.ocaml.org/), for example from Homebrew (`brew install python opam`). If
   opam asks for system packages, install Homebrew `gmp` and `pkg-config`.
@@ -2462,7 +2469,7 @@ refused, with the floors named: install from a clone there.
 |---|---|
 | `install.sh` | the installer of that release, with the release tag and the SHA-256 of every other file written into it |
 | `mesh-<platform>.tar.gz` | the bundle of a platform: the code of the tagged commit, its own CPython and Node runtimes with the locked Python dependencies, and the native programs `mesh-ptyhost`, `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`, `work-write` and `mesh-web`; `mesh-macos-arm64.tar.gz` only when its build passed (the release notes say whether it is there) |
-| `<program>-<platform>` | each of the twelve native programs alone, for `linux-x86_64`, `linux-aarch64` and `macos-arm64` |
+| `<program>-<platform>` | each of the fifteen native programs alone, for `linux-x86_64`, `linux-aarch64` and `macos-arm64` |
 | `session-mesh-<tag>.tar.gz` | the code of the tagged commit (`git archive`), which the native programs run with |
 | `SHA256SUMS` | the SHA-256 of every file above, `install.sh` included |
 
@@ -2577,7 +2584,7 @@ picks the bundle of this machine (`uname -s`, `uname -m`), builds its URL
 downloads it into a staging directory `~/.local/share/session-mesh/releases/.stage-<tag>.*`, checks
 its hash, then (with `gh` logged in) its attestation, against the release workflow and
 `refs/tags/<tag>`. Only then does it extract the archive, check that it holds one bundle
-`mesh-<platform>/` whose twelve native programs have the hashes recorded in its `bundle.json`, and
+`mesh-<platform>/` whose fifteen native programs have the hashes recorded in its `bundle.json`, and
 rename that directory to `releases/<tag>`.
 
 - Without `gh`, or with `gh` not logged in, the attestation is not checked: the installer says
@@ -2613,7 +2620,7 @@ Each wrapper sources the bundle's `env.sh`, which sets `MESH_BIN_DIR` to the bun
 
 **A release without a bundle for this platform.** The installer prefers the bundle. When the release
 has none for this machine but publishes its native programs, it installs those instead: the code
-archive `session-mesh-<tag>.tar.gz` and the twelve programs `<program>-<platform>`
+archive `session-mesh-<tag>.tar.gz` and the fifteen programs `<program>-<platform>`
 (`linux-x86_64`, `linux-aarch64` or `macos-arm64`), each checked against the stamp (and its
 attestation) before anything is unpacked, then laid out as `releases/<tag>/app` (the code) and
 `releases/<tag>/bin` (the programs). The web unit then runs this machine's Python

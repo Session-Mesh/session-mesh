@@ -6,14 +6,17 @@
 # scripts/install-linux.sh; never run on its own.
 #
 # Two modes, never both running:
-#   standalone  session-mesh.service runs server.py on the web port (the default).
-#   pair        session-mesh-web.service runs mesh-web on the web port, and
+#   standalone  session-mesh.service runs server.py on the web port.
+#   pair        session-mesh-web.service runs mesh-web on the web port (the default of a first install), and
 #               session-mesh-backend.service runs server.py behind it (MESH_FRONT=1,
 #               MESH_FRONT_OWNS_STATE=1) on its socket <runtime dir>/session-mesh/web-<port>.sock.
 #               mesh-web is then the only owner of the session-request store.
-# The mode is the presence of the pair's unit files: only `install.sh --pair enable` writes them,
-# `--pair disable` and --uninstall remove them. Any other run of the installer (a first install, a
-# rerun, --upgrade, --rollback) keeps the mode it finds. session-mesh.service stays written in pair
+# The mode is the presence of the pair's unit files. A first install (no session-mesh.service yet)
+# writes them unless it is `install.sh --pair disable`; it installs standalone mode, with a warning,
+# when the pair cannot run there (no mesh-web, a drop-in of session-mesh.service that sets the web
+# server's command or environment, or a pair that does not answer). `install.sh --pair enable` writes
+# them, `--pair disable` and --uninstall remove them. Any other run of the installer (a rerun,
+# --upgrade, --rollback) keeps the mode it finds. session-mesh.service stays written in pair
 # mode, disabled: it is the unit `--pair disable` starts again.
 #
 # A switch stops the units of the mode it leaves (mesh-web first: on SIGTERM it cancels the
@@ -33,7 +36,11 @@ unset _unit
 case $PAIR_ACTION in
   enable) PAIR_TARGET=1 ;;
   disable) PAIR_TARGET=0 ;;
-  *) PAIR_TARGET=$PAIR_NOW ;;
+  *) PAIR_TARGET=$PAIR_NOW
+     # A first install: the pair by default (PAIR_DEFAULT, see pair_default_off).
+     if ((PAIR_NOW == 0 && UNINSTALL + UPGRADE + ROLLBACK == 0)) && [[ -z $PAIR_ACTION && ! -e $UNIT_DIR/$UNIT && ! -L $UNIT_DIR/$UNIT ]]; then
+       PAIR_TARGET=1 PAIR_DEFAULT=1
+     fi ;;
 esac
 pair_mode_name() { if (($1)); then echo "pair mode (mesh-web in front of server.py)"; else echo "standalone mode (server.py alone)"; fi; }
 
@@ -71,6 +78,10 @@ check_pair_dropins() {
   local found
   ((PAIR_TARGET)) || return 0
   found=$(overriding_dropin "$UNIT" "$WEB_DROPINS") || return 0
+  if ((PAIR_DEFAULT)); then
+    pair_default_off "${found%%$'\n'*}, a drop-in of $UNIT, sets the command or the environment of the web server, which the pair's units would not get"
+    return 0
+  fi
   refuse "${found%%$'\n'*}, a drop-in of $UNIT, sets the command or the environment of the web server: the pair's units ($BACKEND_UNIT, $FRONT_UNIT) would not get it. Move it aside, run systemctl --user daemon-reload, then rerun; nothing was changed"
 }
 
@@ -132,7 +143,8 @@ pair_restart() {
 }
 
 # A switch whose new mode does not answer: the mode it left is started again, then the run is
-# refused. Nothing to do when this run does not switch.
+# refused; a first install that took the pair by default (PAIR_DEFAULT) goes on in standalone mode
+# instead (PAIR_FELL_BACK=1). Nothing to do when this run does not switch.
 pair_switch_failed() {
   local wanted before
   ((PAIR_TARGET != PAIR_NOW)) || return 0
@@ -146,6 +158,11 @@ pair_switch_failed() {
     refuse "$wanted did not answer on 127.0.0.1:$PORT, and neither does $before after going back (logs: journalctl --user -u $UNIT -u $BACKEND_UNIT -u $FRONT_UNIT)"
   fi
   pair_remove_units
+  if ((PAIR_DEFAULT)); then
+    pair_default_off "$wanted did not answer on 127.0.0.1:$PORT (logs: journalctl --user -u $BACKEND_UNIT -u $FRONT_UNIT)"
+    PAIR_FELL_BACK=1
+    return 0
+  fi
   refuse "$wanted was not kept: it did not answer on 127.0.0.1:$PORT, and $before runs again (logs: journalctl --user -u $BACKEND_UNIT -u $FRONT_UNIT)"
 }
 

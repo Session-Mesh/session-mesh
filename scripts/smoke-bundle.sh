@@ -275,16 +275,11 @@ try {
   await settleInserted(await readyDictation());
   assert.equal(whisperCalls, 1);
   const revokedJobURL = await readyDictation(); // Ready, deliberately unsettled across native logout.
-  // Installation links must select our wrappers, including through ~/.local/bin,
-  // rather than a source helper's /usr/bin/env python3 shebang.
+  // Installation links must select the bundle's native programs, including through ~/.local/bin,
+  // never a source helper run by a Python interpreter.
   const commands = path.join(env.HOME, '.local', 'bin');
   fs.mkdirSync(commands, {recursive: true});
-  for (const name of ['mesh-event', 'mesh-attach', 'mesh-rename']) {
-    const wrapper = path.join(bundle, 'bin', name);
-    assert.match(fs.readFileSync(wrapper, 'utf8'), /^#!\/usr\/bin\/env bash\n/);
-    fs.symlinkSync(wrapper, path.join(commands, name));
-  }
-  for (const name of ['mesh-open', 'mesh-logout-all']) {
+  for (const name of ['mesh-open', 'mesh-logout-all', 'mesh-event', 'mesh-attach', 'mesh-rename']) {
     const executable = path.join(bundle, 'bin', name);
     const magic = fs.readFileSync(executable).subarray(0, 4).toString('hex');
     assert.ok(['7f454c46', 'cffaedfe'].includes(magic), `bin/${name} is not a native executable (${magic})`);

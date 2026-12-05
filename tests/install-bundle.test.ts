@@ -248,7 +248,7 @@ describe('macOS: jobs that run another extracted bundle', () => {
   test('a release install refuses without the option; with it the web job moves and the PTY job is preserved', () => {
     const fx = macFixture();
     const first = extracted(fx, 'mesh-macos-arm64');
-    const installed = launch(fx, first);
+    const installed = launch(fx, first, ['--pair', 'disable']);
     assert.equal(installed.status, 0, installed.output);
     assert.deepEqual(job(fx, 'io.session-mesh.web').ProgramArguments, [`${first}/bin/mesh-python`, `${first}/app/server.py`]);
     publish(fx, 'v1.0.0');
