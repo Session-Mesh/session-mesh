@@ -156,6 +156,7 @@ async def test_pi_fullscreen_scroll_recovers_trimmed_modes_without_pty_input(pho
     }""", ui("menu.restorePiScroll"))
     assert await tab.evaluate("active.term.modes.mouseTrackingMode") == "none"
     if gesture == "touch":
+        await tab.locator("#btn-menu").tap()
         await tab.locator("#btn-mobile-actions").tap()
         await tab.locator("#mobile-pi-scroll").tap()
     else:
