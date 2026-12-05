@@ -48,6 +48,10 @@ type wired = {
       (** the setter of the producer's [history.newest_for]
           ([_apply_history_identity]): until it is called, the producer guesses
           no conversation *)
+  provide_release_pruning : (unit -> unit) -> unit;
+      (** the setter of the producer's [agentmail.release_pruning], called after
+          a durable round (the PTY list was read and the snapshot with the
+          restore offers written): until it is called, nothing is released *)
 }
 
 val start :
