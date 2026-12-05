@@ -63,8 +63,10 @@ any roots. The legacy grouped `accounts prepare` output remains unchanged. Host-
 `accounts list` additionally returns closed, metadata-only `launch_profiles` entries
 (`backend`, `id`, `label`) for enabled native profiles. `/api/config.accounts` exposes their
 availability as `claude`, `codex`, `opencode`, and `pi` booleans; the OpenCode label remains keyed
-`opencode-v2` in `backend_labels`. The Pi availability boolean is currently always false, even when
-an enabled Pi profile exists. No profile root is exposed.
+`opencode-v2` in `backend_labels`. For each account ID, a boolean is true when an enabled native
+profile of that backend has that same ID, Pi included. The `opencode` and `pi` keys appear only when
+at least one enabled OpenCode or Pi profile exists; otherwise they are omitted rather than false. No
+profile root is exposed.
 
 | Backend | Required roles | Native selector to check in the adapter |
 | --- | --- | --- |
