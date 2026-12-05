@@ -158,6 +158,11 @@ let snapshot_state t =
       | `Missing | `Unreadable -> R.load `Missing)
 
 let provisional t = R.provisional (snapshot_state t)
+
+(* respawn.mail_offers: read from the snapshot file, under respawn._lock *)
+let mail_offers t ~now =
+  Mutex.protect t.snapshot_lock (fun () ->
+      R.mail_offers (read_text (snapshot_file t)) ~now)
 let usable cwd = try Sys.is_directory cwd with Sys_error _ -> false
 let usable_entry (e : R.entry) = usable e.cwd
 
