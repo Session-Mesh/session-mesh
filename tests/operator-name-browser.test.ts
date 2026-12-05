@@ -10,6 +10,7 @@
 // Needs MESH_CHROMIUM (MESH_PTYHOST_CMD is not needed); MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD default
 // to the dune build outputs. Skipped without a Chromium (MESH_REQUIRE_BROWSER=1 makes that a failure) or without the
 // programs (MESH_REQUIRE_WORK_READ=1 makes that a failure). MESH_SHOT_DIR=<dir> saves screenshots.
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -90,7 +91,7 @@ async function elevated(page: Page): Promise<boolean> {
 
 async function tap(page: Page, id: string, width: number): Promise<void> {
   if (width <= 600) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator(`[data-mobile-action="${id}"]`).click();
   } else await page.locator(`#${id}`).click();
 }

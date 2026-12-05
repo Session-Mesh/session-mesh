@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {harnessBackend, prepareStart, serverArgv, serverName} from './helpers/harness-backend.ts';
 import {OWNER_CHECK, listensFrom} from './helpers/listener-owner.ts';
+import {appendFixturePath} from './fixture-login-path.ts';
 
 export const REPO = path.resolve(import.meta.dirname, '..');
 // Recording only (MESH_HARNESS_BACKEND=python), removed with server.py.
@@ -50,6 +51,19 @@ export type Mesh = {
 };
 
 export type Scratch = {scratch: string; home: string; confDir: string; env: NodeJS.ProcessEnv; port: number};
+
+/** Restore the fake-agent PATH after bash or sh reads the system's login profile. */
+export function setFixturePath(where: Scratch, searchPath: string): void {
+  where.env.PATH = searchPath;
+  appendFixturePath(where.home, searchPath);
+  const bashProfile = path.join(where.home, '.bash_profile');
+  if (fs.existsSync(bashProfile)) {
+    const quoted = "'" + searchPath.replaceAll("'", "'\\''") + "'";
+    fs.appendFileSync(bashProfile, `\nexport PATH=${quoted}\n`);
+  } else {
+    fs.writeFileSync(bashProfile, '. "$HOME/.profile"\n', {mode: 0o600});
+  }
+}
 
 export function freePort(): Promise<number> {
   return new Promise(resolve => {
@@ -95,12 +109,9 @@ export async function scratchHome(prefix: string, extraEnv: NodeJS.ProcessEnv = 
     ...extraEnv};
   delete env.MESH_HOST;
   delete env.MESH_ALLOW_NON_LOOPBACK;
-  if (extraEnv.PATH !== undefined) {
-    // Keep a declared fake-agent PATH after the system's login profile runs.
-    const quoted = "'" + extraEnv.PATH.replaceAll("'", "'\\''") + "'";
-    fs.writeFileSync(path.join(home, '.bash_profile'), `export PATH=${quoted}\n`, {mode: 0o600});
-  }
-  return {scratch, home, confDir, env, port};
+  const where = {scratch, home, confDir, env, port};
+  if (extraEnv.PATH !== undefined) setFixturePath(where, extraEnv.PATH);
+  return where;
 }
 
 export type Exit = {code: number | null; output: string; listened: boolean};

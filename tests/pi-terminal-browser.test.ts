@@ -6,6 +6,7 @@
 // Needs a Chromium: MESH_CHROMIUM=<path> (skipped without it; MESH_REQUIRE_BROWSER=1 makes the
 // absence a failure) and the native PTY host of MESH_PTYHOST_CMD. The real-Pi test is defined only
 // where a `pi` executable is on PATH (the Python original skipped itself without one).
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -189,7 +190,7 @@ while :; do wait; done
       }, ui('menu.restorePiScroll'));
       assert.equal(await tab.evaluate(() => active.term.modes.mouseTrackingMode), 'none');
       if (gesture === 'touch') {
-        await tab.locator('#btn-mobile-actions').tap();
+        await openMobileActions(tab, true);
         await tab.locator('#mobile-pi-scroll').tap();
       } else {
         await tab.locator('#list .item[data-id="tch"]').first().click({button: 'right'});
