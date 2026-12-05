@@ -163,7 +163,7 @@ body { background: var(--bg); color: var(--fg); font: 13px/1.45 var(--mono); ove
 .conn { font-size: 11px; color: var(--mute); }
 .conn.bad { color: var(--danger); }
 #btn-menu { display: none; }
-#btn-mobile-actions, #btn-mobile-panels { display: none; }
+#btn-mobile-actions, #btn-mobile-panels, .mobile-navigation, .mobile-drawer-controls { display: none; }
 #mobile-actions-sheet { width: min(560px, 100%); max-width: none; margin: auto auto 0; padding: 14px; border-radius: 16px 16px 0 0; }
 .mobile-actions-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .mobile-actions-head h2 { margin: 0; }
@@ -443,9 +443,13 @@ dialog input:focus { outline: none; border-color: var(--accent); }
   .narrow-only { display: inline; }
   .wide-only { display: none; }
   #app { grid-template-columns: 1fr; }
+  #main, #side { touch-action: pan-y; }
+  /* The browser negotiates at the nearest scrolling ancestor before contact. */
+  #list, #hlist, .tree-body, .detail, .management-body, .ex-table, #projects, .work-rail { touch-action: pan-y; }
   #side-grip, #bar-hint, .bar-actions, #panes > .grip { display: none !important; }
   .workspace-group:not(.group-active) { display: none; }
   .workspace-tabs { min-height: 44px; }
+  .workspace-group.singleton .workspace-tabs { display: none; }
   .workspace-tab, .workspace-tab-add, .workspace-move-button { min-height: 38px; font-size: 12px; }
   .workspace-tab-add, .workspace-move { display: none; }
   /* one column on a phone: the other panes stay open, the sidebar switches */
@@ -453,14 +457,15 @@ dialog input:focus { outline: none; border-color: var(--accent); }
   /* A compact screen or 200% text can put the pane header below mid-screen.
      Keep its action menu as a scrollable viewport sheet, never PTY layout. */
   .p-menu { position: fixed; top: auto; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; width: auto; max-height: min(60dvh, 420px); }
-  /* Keep the session toggle exposed: it is also the reliable, labelled way to
-     close the drawer, rather than making an edge swipe or an outside tap mandatory. */
-  #side { position: fixed; z-index: 10; inset: 56px auto 0 0; width: min(88vw, 340px); transform: translateX(-102%); transition: transform .18s ease; box-shadow: 8px 0 30px #0009; }
+  #side { position: fixed; z-index: 10; inset: 0 auto 48px 0; width: min(88vw, 340px); transform: translateX(-102%); transition: transform .18s ease; box-shadow: 8px 0 30px #0009; }
   body.drawer #side { transform: none; }
-  .bar { height: 56px; padding: 0 10px; gap: 8px; }
-  #btn-menu, #btn-mobile-actions, #btn-mobile-panels { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; font-size: 15px; }
-  #btn-menu { flex: 1; }
-  #btn-mobile-actions, #btn-mobile-panels { flex: 0 0 auto; padding-inline: 8px; }
+  .bar { display: none; }
+  .mobile-navigation { display: flex; order: 10; flex: none; min-height: 48px; gap: 8px; padding: 2px 8px; box-sizing: border-box; background: var(--panel); border-top: 1px solid var(--line); }
+  .mobile-drawer-controls { display: flex; gap: 8px; padding: 0 14px 10px; }
+  #btn-menu, #btn-mobile-actions, #btn-mobile-panels, #btn-close-sessions { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; font-size: 15px; }
+  #btn-menu, #btn-mobile-panels { flex: 1; }
+  #btn-mobile-actions { flex: 1; }
+  #btn-projects-menu { min-height: 44px; }
   /* Per-terminal controls belong in the Actions sheet on a phone: the header
      already has the session identity and must not turn into an icon strip. */
   /* Foreground Codex recovery is available in the pane's Plus menu. */

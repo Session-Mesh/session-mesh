@@ -7,6 +7,7 @@
 // Needs a Chromium: MESH_CHROMIUM=<path>; skipped without it (MESH_REQUIRE_BROWSER=1 makes the
 // absence a failure). MESH_SHOT_DIR=<dir> also saves screenshots (prefix "edit-"), taken of the
 // dialog alone, on a throwaway home.
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,7 +55,7 @@ async function opened(locale: string, width: number): Promise<{page: Page; probl
   await page.goto(`${mesh.base}/`);
   await page.waitForSelector('#btn-config', {state: 'attached'});
   if (width <= 600) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-config"]').click();
   } else {
     await page.locator('#btn-config').click();

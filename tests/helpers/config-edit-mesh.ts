@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REPO, runServer, scratchHome, stopServer} from '../mesh-server-lib.ts';
+import {REPO, runServer, scratchHome, setFixturePath, stopServer} from '../mesh-server-lib.ts';
 import {waitFor} from '../ptyhost-wire-lib.ts';
 import {nativePtyhost} from './native-ptyhost.ts';
 
@@ -43,7 +43,7 @@ export class ConfigMesh {
     fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nprintf "%s" "$MESH_SESSION_TOKEN" > ./token.tmp && mv ./token.tmp ./token\nexec sleep 120\n', {mode: 0o755});
     fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\nexec sleep 120\n', {mode: 0o755});
     const PATH = `${bin}:${process.env.PATH}`;
-    where.env.PATH = PATH;
+    setFixturePath(where, PATH);
     const settingsPath = path.join(where.scratch, 'launch-settings.json');
     fs.mkdirSync(path.join(where.scratch, 'outside'));
     if (initial !== null) {

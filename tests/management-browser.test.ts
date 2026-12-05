@@ -8,6 +8,7 @@
 // headless Chromium on a throwaway server whose session snapshot is the test's own.
 // Needs a Chromium: MESH_CHROMIUM=<path>; skipped without it (MESH_REQUIRE_BROWSER=1 makes the
 // absence a failure). MESH_SHOT_DIR=<dir> also saves screenshots.
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -102,7 +103,7 @@ async function opened(locale: string, width: number, management: unknown = SNAPS
   await page.goto(`${mesh.base}/`);
   await page.waitForFunction(() => data?.management?.sessions !== undefined);
   if (width <= 600) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-management"]').click();
   } else {
     await page.locator('#btn-management').click();

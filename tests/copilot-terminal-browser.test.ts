@@ -32,6 +32,7 @@ const PHONE = {width: 390, height: 780};
 const REAL = (() => {
   try { return execFileSync('which', ['copilot'], {encoding: 'utf8'}).trim(); } catch { return ''; }
 })();
+const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 let mesh: TerminalMesh;
 const provider = new FakeProvider();
 
@@ -196,7 +197,7 @@ describe('the real Copilot CLI in the page', {skip: skip || (REAL ? false : 'no 
     provider.reset();
     provider.enqueue({text: Array.from({length: 160}, (_, i) => `answer-line-${String(i).padStart(3, '0')}`).join('\n\n')});
     await typeLine(page, `exec env COPILOT_HOME=${home()} COPILOT_OFFLINE=true COPILOT_MODEL=fake COPILOT_TELEMETRY_DISABLED=true `
-      + `COPILOT_PROVIDER_BASE_URL=${provider.baseUrl} COPILOT_PROVIDER_API_KEY=unused copilot --no-auto-update`);
+      + `COPILOT_PROVIDER_BASE_URL=${provider.baseUrl} COPILOT_PROVIDER_API_KEY=unused ${shellQuote(REAL)} --no-auto-update`);
     await page.waitForFunction(() => find('real')?.agent?.type === 'copilot' && find('real')?.agent?.foreground === true,
       undefined, {timeout: 30000});
     await page.waitForFunction(() => {

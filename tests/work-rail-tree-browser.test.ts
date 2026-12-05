@@ -18,6 +18,7 @@
 // Needs MESH_CHROMIUM, MESH_PTYHOST_CMD and built work-read and work-write (MESH_WORK_READ_CMD and
 // MESH_WORK_WRITE_CMD, default the dune build outputs); skipped without them (MESH_REQUIRE_BROWSER=1 and
 // MESH_REQUIRE_WORK_READ=1 make that a failure). MESH_SHOT_DIR=<dir> saves screenshots.
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -119,7 +120,7 @@ async function noOverflow(page: Page): Promise<void> {
 
 async function toProjects(page: Page, phone: boolean): Promise<void> {
   if (phone) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-projects"]').click();
   } else await page.locator('#btn-projects').click();
   await page.waitForFunction(() => document.body.classList.contains('projecting'));
@@ -132,7 +133,7 @@ async function toSessions(page: Page, phone: boolean): Promise<void> {
 
 /** On a phone the rail is in the drawer: open it. */
 async function showRail(page: Page, phone: boolean): Promise<void> {
-  if (phone && !(await page.evaluate(() => document.body.classList.contains('drawer')))) await page.locator('#btn-menu').click();
+  if (phone && !(await page.evaluate(() => document.body.classList.contains('drawer')))) await page.locator('#btn-projects-menu').click();
   await page.locator('#work-rail [role=tree]').waitFor();
   await page.locator('#work-rail [data-key="zone:platform"]').waitFor();
 }
@@ -198,7 +199,7 @@ async function railChoices(page: Page, phone: boolean, width: number): Promise<v
 
 /** The browser's Back, a hostile title, and the unfolded items kept across the Sessions and a reload. */
 async function backAndKept(page: Page, phone: boolean, width: number): Promise<void> {
-  if (phone) await page.locator('#btn-menu').click();   // the drawer closed
+  if (phone) await page.locator('#btn-close-sessions').click();   // the drawer closed
   await page.goBack();
   await atEntry(page);
   assert.equal(await level(page), 0);
@@ -209,7 +210,7 @@ async function backAndKept(page: Page, phone: boolean, width: number): Promise<v
   assert.equal(await page.evaluate(() => (window as unknown as { __pwn?: number }).__pwn ?? 0), 0);
   await row(page, 'zone:office').click();   // a zone folds
   assert.equal(await item(page, 'zone:office').getAttribute('aria-expanded'), 'false');
-  if (phone) await page.locator('#btn-menu').click();
+  if (phone) await page.locator('#btn-close-sessions').click();
   await toSessions(page, phone);
   assert.equal(await page.locator('#work-rail').isHidden(), true, 'the tree leaves with Projects');
   if (!phone) assert.equal(await page.locator('#list').isVisible(), true, 'the Sessions list is back');

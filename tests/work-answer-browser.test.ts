@@ -10,6 +10,7 @@
 // (MESH_REQUIRE_WORK_READ=1 makes that a failure). The credential suite needs a Chromium only: it uses stand-in
 // programs (tests/helpers/placeholder-program.ts), so it runs in the browser jobs of public CI, which build no
 // OCaml. MESH_SHOT_DIR=<dir> saves screenshots.
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -113,7 +114,7 @@ async function taskSheet(mesh: Mesh, width: number, locale = 'en-US', prepare?: 
   await page.goto(`${mesh.base}/`);
   await page.waitForFunction('typeof meshContext !== "undefined" && meshContext !== null');
   if (width <= 600) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-projects"]').click();
   } else await page.locator('#btn-projects').click();
   await page.locator('.work-overview-product[data-product="relay"]').click();   // the product's view lists its projects

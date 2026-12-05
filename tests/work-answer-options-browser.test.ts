@@ -7,6 +7,7 @@
 // temporary directory: nothing here touches the default port or a real data directory.
 // Needs MESH_CHROMIUM and the built work-read and work-write (or MESH_WORK_READ_CMD, MESH_WORK_WRITE_CMD);
 // skipped without them unless MESH_REQUIRE_BROWSER=1 / MESH_REQUIRE_WORK_READ=1. MESH_SHOT_DIR=<dir> saves screenshots.
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -136,7 +137,7 @@ async function taskSheet(width: number, locale = 'en-US'): Promise<{ page: Page;
   await page.goto(`${mesh.base}/`);
   await page.waitForFunction('typeof meshContext !== "undefined" && meshContext !== null');
   if (width <= 600) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-projects"]').click();
   } else await page.locator('#btn-projects').click();
   await page.locator('.work-overview-product[data-product="relay"]').click();   // the product's view lists its projects
@@ -387,7 +388,7 @@ describe('pre-built answers, question kinds and the owner\'s edit', { skip }, ()
     await page.goto(`${mesh.base}/`);
     await page.waitForFunction('typeof meshContext !== "undefined" && meshContext !== null');
     const toProjects = async (): Promise<void> => {
-      await page.locator('#btn-mobile-actions').click();
+      await openMobileActions(page);
       await page.locator('[data-mobile-action="btn-projects"]').click();
     };
     await toProjects();
