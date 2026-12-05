@@ -23,9 +23,12 @@ const PLATFORM = process.env.MESH_MESH_PLATFORM_CMD
   || path.join(REPO, 'ocaml', '_build', 'default', 'platform', 'cli', 'mesh_platform_main.exe');
 
 function pluginFiles(env: NodeJS.ProcessEnv): Record<string, string> {
-  const output = execFileSync(nativeProbe('MESH_AGY_PLUGIN_PROBE'), [], {input: JSON.stringify({source_dir: REPO}),
-    env: {PATH: process.env.PATH, HOME: process.env.HOME, ...env}, encoding: 'utf8'});
-  return (JSON.parse(output) as {ok: Record<string, string>}).ok;
+  const fixtureHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-module-'));
+  try {
+    const output = execFileSync(nativeProbe('MESH_AGY_PLUGIN_PROBE'), [], {input: JSON.stringify({source_dir: REPO}),
+      env: {PATH: process.env.PATH, HOME: fixtureHome, ...env}, encoding: 'utf8'});
+    return (JSON.parse(output) as {ok: Record<string, string>}).ok;
+  } finally { fs.rmSync(fixtureHome, {recursive: true, force: true}); }
 }
 
 const resume = (argv: string[]): unknown => resumeArgv('agy', argv, SID);
