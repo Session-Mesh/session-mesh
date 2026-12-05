@@ -1367,19 +1367,38 @@ only for `localhost` and loopback IP addresses. URL credentials and fragments ar
 redirects are not followed. The URL is operator-controlled, shared by all sessions, and cannot be
 supplied by a browser request.
 
-For a systemd install, use `systemctl --user edit session-mesh-web.service` in pair mode or
-`systemctl --user edit session-mesh.service` for standalone Python. Use these settings as a template.
+In pair mode on Linux, `mesh-web` supervises the dictation worker and reads the settings from its
+own environment. Put them, one `KEY=value` per line and without quotes, in
+`~/.config/session-mesh/web.env`, which the installer's `session-mesh-web.service` reads when it
+exists (`EnvironmentFile=-`). Do not use a drop-in of the pair's units: the installer refuses them
+(`systemctl --user edit` creates one). The file may also hold a `MESH_NODE` override; it must not
+set `MESH_PORT`, which would split `mesh-web` from `server.py`. A unit written by an earlier
+installer has no such line: `install.sh --upgrade` or `install.sh --pair enable` rewrites it. The unit reads this path whatever `MESH_CONF_DIR` is.
 
-```ini
-[Service]
-Environment="MESH_WHISPER_URL=https://transcription.example.invalid/audio/transcriptions"
-Environment="MESH_WHISPER_LANGUAGE=en"
+```sh
+mkdir -p ~/.config/session-mesh
+cat > ~/.config/session-mesh/web.env <<'EOF'
+MESH_WHISPER_URL=https://transcription.example.invalid/audio/transcriptions
+MESH_WHISPER_LANGUAGE=en
+EOF
+chmod 600 ~/.config/session-mesh/web.env
+systemctl --user restart session-mesh-web.service
 ```
 
-Replace the illustrative URL with your service, then run `systemctl --user daemon-reload` and
-restart the unit you edited. On macOS, set the variables in the frontend job's `EnvironmentVariables`
-in pair mode or in the standalone web job's `EnvironmentVariables`, then restart that job as described
-under [macOS](#macos). Restarting the web service leaves terminal sessions running and ends in-flight recognition.
+For standalone Python on Linux, use `systemctl --user edit session-mesh.service` with
+`Environment="MESH_WHISPER_URL=..."` lines, then `systemctl --user daemon-reload` and restart the
+unit. On macOS, set the variables in the standalone web job's `EnvironmentVariables` and restart
+that job as described under [macOS](#macos); the pair's launchd jobs have no supported place for
+them yet (the installer rebuilds their plists on every run), so use standalone mode there if you
+need dictation. Replace the illustrative URL with your service.
+
+Source installs: rebuild `mesh-web` (`bash scripts/bootstrap.sh --install-only`) whenever `server.py` is
+updated, and restart both pair units. A `mesh-web` built before dictation became native still forwards
+the six `/api/transcribe*` routes to a `server.py` that no longer runs a worker, and dictation then
+reports `not_configured`; `server.py` logs one line when `MESH_WHISPER_URL` is set in its own
+environment behind `mesh-web`.
+
+Restarting the web service leaves terminal sessions running and ends in-flight recognition.
 Source installs need Node 22.13 or later in the 22.x line, or Node 24 or later, on the web
 service's PATH or at the absolute executable path in `MESH_NODE`;
 bundles select their bundled Node without changing the Node available to agents.
