@@ -24,6 +24,7 @@
 # Quint checker and the wire vectors use portable in-process APIs; they passed twice in a row on a macOS
 # arm64 host.
 # The harness backend test uses Node APIs and mesh-web from this tree's build; no macOS run is claimed.
+# The observability vectors test reads a committed file with Node APIs only (no Python by default); no macOS run is claimed.
 #
 # Node tests
 tests/agentcap-history.test.ts
@@ -134,6 +135,7 @@ tests/mesh-attach-name-taken.test.ts
 tests/mesh-attach-not-responding.test.ts
 tests/mobile-actions-focus.test.ts
 tests/native-host-alignment.test.ts
+tests/observability-vectors.test.ts
 tests/opencode-config-merge.test.ts
 tests/opencode-events.test.ts
 tests/opencode-executable.test.ts

@@ -407,8 +407,8 @@ module Proc = struct
         | (Some _ | None), (Some _ | None), (Some _ | None), (Some _ | None) ->
             None)
 
-  let stat_of pid =
-    Option.bind (read_text (Printf.sprintf "/proc/%d/stat" pid)) parse_stat
+  let stat_of ~root pid =
+    Option.bind (read_text (Printf.sprintf "%s/%d/stat" root pid)) parse_stat
 
   (* the auxiliary vector of this process: (type, value) native words *)
   let auxv_value wanted =
@@ -445,10 +445,10 @@ module Proc = struct
     | Some v when v > 0 -> Some v
     | Some _ | None -> None
 
-  let read_process pid =
-    let before = read_text (Printf.sprintf "/proc/%d/stat" pid) in
-    let statm = read_text (Printf.sprintf "/proc/%d/statm" pid) in
-    let after = read_text (Printf.sprintf "/proc/%d/stat" pid) in
+  let read_process_at ~root ~page_size pid =
+    let before = read_text (Printf.sprintf "%s/%d/stat" root pid) in
+    let statm = read_text (Printf.sprintf "%s/%d/statm" root pid) in
+    let after = read_text (Printf.sprintf "%s/%d/stat" root pid) in
     match (before, statm, after) with
     | Some before, Some statm, Some after -> (
         let parts = split statm in
@@ -473,10 +473,14 @@ module Proc = struct
         | (Some _ | None), (Some _ | None), (Some _ | None) -> None)
     | (Some _ | None), (Some _ | None), (Some _ | None) -> None
 
-  let read_start_ticks pid =
-    match stat_of pid with
+  let read_process pid = read_process_at ~root:"/proc" ~page_size pid
+
+  let read_start_ticks_at ~root pid =
+    match stat_of ~root pid with
     | Some st when st.start_ticks >= 0 -> Some st.start_ticks
     | Some _ | None -> None
+
+  let read_start_ticks pid = read_start_ticks_at ~root:"/proc" pid
 
   (* discover.snapshot on Linux *)
   exception Malformed
