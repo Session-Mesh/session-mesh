@@ -236,7 +236,7 @@ test('mesh-web answers the G5 account routes as server.py does', {timeout: 300_0
     fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
     mesh = await startRealPair(front);
 
-    await assertBackendBehind(front.port, token);
+    await assertBackendBehind(front, token);
 
     const failures: string[] = [];
     const all = vectors();

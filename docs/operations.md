@@ -595,9 +595,8 @@ holds the session-request store's lock, and with status 1 or 2 on any other fail
 `RestartPreventExitStatus=75` on `session-mesh-web` and on `session-mesh` keeps systemd from
 restarting into the same refusal, while every other failure is still restarted. After such a
 refusal, read `journalctl --user -u session-mesh-web` (or `-u session-mesh`), stop the other owner,
-then rerun `--pair enable` or `--pair disable`. `mesh-web` does not `Requires=` the backend: it starts, and answers its own
-routes, while `server.py` is down; the routes it forwards (sign-in, logout and dictation) then answer
-502. The backend unit is `PartOf=` the PTY unit, because the PTY unit removes the runtime directory,
+then rerun `--pair enable` or `--pair disable`. `mesh-web` starts and serves the pair's routes, including sign-in,
+logout and dictation, while `server.py` is down. The backend unit is `PartOf=` the PTY unit, because the PTY unit removes the runtime directory,
 and with it the backend's socket, when it stops; restarting the PTY host restarts the backend too.
 A PTY host stopped, then started, by hand leaves the backend stopped: run
 `systemctl --user restart session-mesh-web.service`, which restarts the backend with it.
@@ -1368,18 +1367,38 @@ only for `localhost` and loopback IP addresses. URL credentials and fragments ar
 redirects are not followed. The URL is operator-controlled, shared by all sessions, and cannot be
 supplied by a browser request.
 
-For a systemd install, use `systemctl --user edit session-mesh.service`, for example:
+In pair mode on Linux, `mesh-web` supervises the dictation worker and reads the settings from its
+own environment. Put them, one `KEY=value` per line and without quotes, in
+`~/.config/session-mesh/web.env`, which the installer's `session-mesh-web.service` reads when it
+exists (`EnvironmentFile=-`). Do not use a drop-in of the pair's units: the installer refuses them
+(`systemctl --user edit` creates one). The file may also hold a `MESH_NODE` override; it must not
+set `MESH_PORT`, which would split `mesh-web` from `server.py`. A unit written by an earlier
+installer has no such line: `install.sh --upgrade` or `install.sh --pair enable` rewrites it. The unit reads this path whatever `MESH_CONF_DIR` is.
 
-```ini
-[Service]
-Environment="MESH_WHISPER_URL=https://transcription.example.invalid/audio/transcriptions"
-Environment="MESH_WHISPER_LANGUAGE=en"
+```sh
+mkdir -p ~/.config/session-mesh
+cat > ~/.config/session-mesh/web.env <<'EOF'
+MESH_WHISPER_URL=https://transcription.example.invalid/audio/transcriptions
+MESH_WHISPER_LANGUAGE=en
+EOF
+chmod 600 ~/.config/session-mesh/web.env
+systemctl --user restart session-mesh-web.service
 ```
 
-Replace the illustrative URL with your service, then run `systemctl --user daemon-reload` and
-`systemctl --user restart session-mesh.service`. On macOS, set the variables in the web job's
-`EnvironmentVariables` and restart that job as described under [macOS](#macos). Restart only the
-web service, not the PTY host: terminal sessions stay running, but in-flight recognition is lost.
+For standalone Python on Linux, use `systemctl --user edit session-mesh.service` with
+`Environment="MESH_WHISPER_URL=..."` lines, then `systemctl --user daemon-reload` and restart the
+unit. On macOS, set the variables in the standalone web job's `EnvironmentVariables` and restart
+that job as described under [macOS](#macos); the pair's launchd jobs have no supported place for
+them yet (the installer rebuilds their plists on every run), so use standalone mode there if you
+need dictation. Replace the illustrative URL with your service.
+
+Source installs: rebuild `mesh-web` (`bash scripts/bootstrap.sh --install-only`) whenever `server.py` is
+updated, and restart both pair units. A `mesh-web` built before dictation became native still forwards
+the six `/api/transcribe*` routes to a `server.py` that no longer runs a worker, and dictation then
+reports `not_configured`; `server.py` logs one line when `MESH_WHISPER_URL` is set in its own
+environment behind `mesh-web`.
+
+Restarting the web service leaves terminal sessions running and ends in-flight recognition.
 Source installs need Node 22.13 or later in the 22.x line, or Node 24 or later, on the web
 service's PATH or at the absolute executable path in `MESH_NODE`;
 bundles select their bundled Node without changing the Node available to agents.

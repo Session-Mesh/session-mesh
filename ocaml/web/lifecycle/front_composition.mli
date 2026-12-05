@@ -143,19 +143,21 @@ val mesh_web : options
     group ([GET]/[POST /login], [POST /api/logout], [POST /api/logout-all],
     {!Signin_routes}): it is the only process that raises the cookie
     generation while it runs, and its logout-all closes its terminal sockets
-    and forgets its configuration owner's elevations. [server.py] binds only
-    the six dictation routes [mesh-web] forwards ([FRONT_FORWARDED_ROUTES]),
-    and checks each of them again against the master token and the
-    generation file, which it no longer raises. A [server.py]
+    and forgets its configuration owner's elevations. With [native_dictation],
+    [mesh-web] also serves the dictation routes and supervises the worker.
+    Behind that composition, [server.py] keeps the six dictation routes
+    available on its socket with dictation disabled, and checks their
+    requests against the master token and the generation file. A [server.py]
     started on its own, or behind a front without [MESH_FRONT_OWNS_STATE],
     still owns all of them; the two are never run on one configuration directory (the store's
     lock refuses the second opener). *)
 
-val run : options -> unit
-(** [mesh-web]'s body. With [own_session_actions] ({!mesh_web}):
+val run : ?native_dictation:bool -> options -> unit
+(** [mesh-web]'s body. [native_dictation] is passed to {!Front_main.run} and
+    defaults to false. With [own_session_actions] ({!mesh_web}):
     [Front_main.run] with [~extra_native:Lifecycle_routes.extra_native]
     ([POST /api/organize], [GET /api/restore/rebind]), [~native_listing],
     [~native_config], [~native_wake], [~native_push] (its notifier on the
     native listing), [~native_signin] and [~native_store_owner:store_owner]. Without it,
-    exactly [Front_main.run ~native_events:false ()]: all of those routes
+    [Front_main.run ~native_events:false ~native_dictation ()]: all of those routes
     forwarded, to a [server.py] that owns their state. *)

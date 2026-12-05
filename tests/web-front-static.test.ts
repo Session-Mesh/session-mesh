@@ -49,7 +49,7 @@ test('mesh-web serves /static as server.py does', {timeout: 600_000}, async t =>
     fs.writeFileSync(path.join(frontWhere.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(frontWhere.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
     front = await startRealPair(frontWhere);
-    await assertBackendBehind(frontWhere.port, token);
+    await assertBackendBehind(frontWhere, token);
 
     const bearer = `Authorization: Bearer ${token}\r\n`;
     const get = (target: string, extra = '', method = 'GET', version = '1.1'): string =>

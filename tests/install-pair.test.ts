@@ -68,6 +68,8 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     const front = unit(fx, FRONT);
     assert.deepEqual(directive(front, 'ExecStart'), [`:"${share}/bin/mesh-web" "${share}/app/static"`]);
     assert.deepEqual(directive(front, 'Environment'), ['"MESH_PORT=7690"']);
+    assert.deepEqual(directive(front, 'EnvironmentFile'), ['-%h/.config/session-mesh/web.env'], 'optional file for MESH_WHISPER_* and MESH_NODE');
+    assert.deepEqual(directive(backend, 'EnvironmentFile'), []);
     assert.deepEqual(directive(front, 'Conflicts'), [WEB]);
     assert.deepEqual(directive(front, 'RestartPreventExitStatus'), ['75']);
     assert.deepEqual(directive(unit(fx, WEB), 'RestartPreventExitStatus'), ['75']);
