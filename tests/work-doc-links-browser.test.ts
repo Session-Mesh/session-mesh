@@ -10,6 +10,7 @@
 // Nothing here uses the default port or a real data directory: free MESH_PORT, temporary home and MESH_CONF_DIR,
 // WL_HOME in a temporary directory. Needs MESH_CHROMIUM, MESH_PYTHON, MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD (default:
 // the dune build outputs); skipped like tests/work-questions-browser.test.ts. MESH_SHOT_DIR=<dir> saves screenshots.
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -117,7 +118,7 @@ async function signedIn(width: number, locale = 'en-US'): Promise<Session> {
 
 async function openProjects(page: Page, width: number): Promise<void> {
   if (width <= 600) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-projects"]').click();
   } else await page.locator('#btn-projects').click();
   // The pending questions are one folded line: unfold them (the state is kept for the tab of the browser).

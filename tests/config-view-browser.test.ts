@@ -6,6 +6,7 @@
 // Chromium on a throwaway server; the page's data is the test's own.
 // Needs a Chromium: MESH_CHROMIUM=<path>; skipped without it (MESH_REQUIRE_BROWSER=1 makes the
 // absence a failure).
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
@@ -80,7 +81,7 @@ async function signedIn(locale: string, width: number, height = 900): Promise<{p
 
 async function openConfig(page: Page, width: number): Promise<void> {
   if (width <= 600) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-config"]').click();
   } else {
     await page.locator('#btn-config').click();
@@ -181,7 +182,7 @@ describe('the Configuration dialog', {skip}, () => {
   test('says so when the configuration cannot be loaded', async () => {
     const {page} = await signedIn('en-US', 390);
     await page.route('**/api/config', route => route.fulfill({status: 500, body: 'no'}));
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-config"]').click();
     await page.locator('#dlg-config[open]').waitFor();
     await page.locator('#config-body', {hasText: 'could not be loaded'}).waitFor({timeout: 5000});

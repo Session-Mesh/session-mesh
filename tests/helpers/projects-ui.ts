@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {openMobileActions} from '../browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -126,7 +127,7 @@ export class ProjectsUiFixture {
   }
   async enter(page:Page,mobile=false) {
     await this.optIntoLegacy(page);
-    if(mobile){await page.locator('#btn-mobile-actions').click();await page.locator('[data-mobile-action="btn-projects"]').click();}
+    if(mobile){await openMobileActions(page);await page.locator('[data-mobile-action="btn-projects"]').click();}
     else await page.locator('#btn-projects').click();
     await page.locator('#projects').waitFor({state:'visible'});
   }

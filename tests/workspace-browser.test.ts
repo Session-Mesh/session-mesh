@@ -129,7 +129,7 @@ describe('the tab-group workspace', {skip}, () => {
     await tab.setViewportSize({width: 390, height: 800});
     await disclosure.click();
     assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    assert.equal(await tab.locator('.bar').evaluate(el => el.getBoundingClientRect().height), 56);
+    assert.equal(await tab.locator('.bar').evaluate(el => el.getBoundingClientRect().height), 0);
     await tab.screenshot({path: path.join(shots, 'identity-phone.png')});
     // A second real inventory session must not become document provenance.
     await tab.setViewportSize({width: 1360, height: 900});
@@ -193,7 +193,7 @@ describe('the tab-group workspace', {skip}, () => {
     await tab.reload({waitUntil: 'domcontentloaded'});
     await tab.waitForFunction(() => active?.id === 'workspace');
     assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    assert.equal(await tab.locator('.bar').evaluate(el => el.getBoundingClientRect().height), 56);
+    assert.equal(await tab.locator('.bar').evaluate(el => el.getBoundingClientRect().height), 0);
     await tab.screenshot({path: path.join(shots, 'phone.png')});
     await tab.setViewportSize({width: 1360, height: 900});
     assert.ok(!await button.isVisible());

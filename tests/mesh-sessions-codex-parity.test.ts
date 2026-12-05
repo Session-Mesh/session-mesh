@@ -162,6 +162,10 @@ function runScenario(scenario: Scenario): unknown {
   writeHome(home, scenario, work, now);
   fs.writeFileSync(path.join(proc, 'stat'), `cpu 0\nbtime ${spec.btime}\n`);
   for (const entry of [...BASE, ...scenario.processes]) writeProcess(proc, entry, scenario, home, work, now);
+  // Relocatable Python builds use /proc/self/exe to resolve $ORIGIN for libpython.
+  // Supply only that executable path; the process listing remains entirely fictional.
+  fs.mkdirSync(path.join(proc, 'self'));
+  fs.symlinkSync(fs.realpathSync(PYTHON), path.join(proc, 'self', 'exe'));
   const run = spawnSync('unshare', ['-rm', 'sh', '-c', 'mount --bind "$0" /proc && exec "$@"', proc,
     PYTHON, '-I', '-B', '-c', LISTING, ROOT, String(now), JSON.stringify(scenario.labels)], {
     encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home },

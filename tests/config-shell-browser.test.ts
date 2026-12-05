@@ -6,6 +6,7 @@
 // throwaway server.
 // Needs a Chromium: MESH_CHROMIUM=<path>; skipped without it (MESH_REQUIRE_BROWSER=1 makes the
 // absence a failure). MESH_SHOT_DIR=<dir> also saves screenshots of the dialog at each width.
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,7 +55,7 @@ async function signedIn(locale: string, width: number, height = 900): Promise<{p
 
 async function openConfig(page: Page, width: number): Promise<void> {
   if (width <= 760) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-config"]').click();
   } else {
     await page.locator('#btn-config').click();
@@ -99,7 +100,7 @@ describe('the Configuration dialog layout', {skip}, () => {
       await page.goto(`${mesh.base}/`, {waitUntil: 'domcontentloaded'});
       await seen;
       if (width === 390) {
-        await page.locator('#btn-mobile-actions').click();
+        await openMobileActions(page);
         await page.locator('[data-mobile-action="btn-config"]').click();
       } else await page.locator('#btn-config').click();
       assert.equal(await page.locator('#dlg-config').evaluate((node: HTMLDialogElement) => node.open), false);

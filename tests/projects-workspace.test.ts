@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -37,7 +38,7 @@ async function socketReady(file: string) {
 async function enter(page: Page, mobile: boolean) {
   await page.waitForFunction('typeof meshContext !== "undefined" && meshContext !== null');await page.evaluate('store.set("projects.legacy", true)');
   if (mobile) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-projects"]').click();
   } else await page.locator('#btn-projects').click();
   await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#btn-new')?.disabled);
@@ -189,7 +190,7 @@ for (const width of [1280, 390]) test(`actual native Projects create/settings/co
         window.p1Saved={pane:active,term:active.term,conn:active.conn,id:active.id,target:paneTargets.capture(active,true),viewport:active.term.buffer.active.viewportY};
       })()`);
       await enter(page, width === 390);
-      if (width === 390) await page.getByRole('button', { name: 'New project', exact: true }).click();
+      if (width === 390) { await page.locator('#btn-projects-menu').click(); await page.locator('#btn-new').click(); }
       else await page.locator('#btn-new').click();
       await page.getByLabel('Project name', { exact: true }).fill('Research notebook');
       await page.getByRole('button', { name: 'Create project', exact: true }).click();
@@ -244,10 +245,13 @@ for (const width of [1280, 390]) test(`actual native Projects create/settings/co
         if (body.op === 'project_create') { const response = await route.fetch(); assert.equal(response.status(), 200); await route.abort(); }
         else await route.continue();
       });
-      if (width === 390) { await page.locator('#btn-menu').click(); await page.locator('#btn-new').click(); }
+      if (width === 390) { await page.locator('#btn-projects-menu').click(); await page.locator('#btn-new').click(); }
       else await page.locator('#btn-new').click();
       await page.getByLabel('Project name', { exact: true }).fill('Lost acknowledgement');
       await page.getByRole('button', { name: 'Create project', exact: true }).click();
+      // The uncertain-state notice appears while saving; wait for the intercepted
+      // native commit and lost acknowledgement before inspecting persisted state.
+      await page.locator('.project-settings-dialog').waitFor({state: 'hidden'});
       await page.getByRole('button', { name: 'Check saved state', exact: true }).waitFor();
       assert.equal(await page.evaluate(() => document.body.classList.contains('drawer')), false, 'submitted project save must leave its uncertain-state controls accessible in the main display');
       assert.equal(JSON.parse(fs.readFileSync(configFile, 'utf8')).projects.length, 2);
@@ -279,7 +283,7 @@ for (const width of [1280, 390]) test(`actual native Projects create/settings/co
         project:{title:edgeTitle,description:edgeDescription,folders:edgeFolders,
           sources:Array.from({length:20},(_,i)=>({id:'source_'+i,kind:'roster',label:i===1?edgeLabel:'Source '+i}))}});
       assert.equal(edge.status,'ok');
-      if(width===390) await restored.locator('#btn-menu').click();
+      if(width===390) await restored.locator('#btn-projects-menu').click();
       await restored.locator('#project-refresh').click();
       await restored.locator('#project-sidebar-list').getByRole('button',{name:'Boundary context',exact:true}).click();
       await restored.getByRole('button',{name:'Project settings',exact:true}).click();
@@ -404,7 +408,7 @@ for (const width of [1280, 390]) test(`actual I1 native typed repository ${REAL_
       await route.continue();
     });
     await enter(page, width === 390);
-    if (width === 390) await page.getByRole('button', { name: 'New project', exact: true }).click(); else await page.locator('#btn-new').click();
+    if (width === 390) { await page.locator('#btn-projects-menu').click(); await page.locator('#btn-new').click(); } else await page.locator('#btn-new').click();
     await page.getByLabel('Project name', { exact: true }).fill('Observed repository');
     const description = 'A long project description coordinates repository activity, project work, private feedback and release preparation across many sessions. '.repeat(6);
     await page.getByLabel('Description', { exact: false }).fill(description);

@@ -9,6 +9,7 @@
 // work-write> (default: the dune build outputs) and MESH_PTYHOST_CMD=<ptyhost>; skipped without a Chromium
 // (MESH_REQUIRE_BROWSER=1 makes that a failure) or without the programs (MESH_REQUIRE_WORK_READ=1 makes that a
 // failure). MESH_SHOT_DIR=<dir> saves screenshots.
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -124,7 +125,7 @@ async function signedIn(mesh: Mesh, locale: string, width: number): Promise<Sess
 
 async function enterProjects(page: Page, width: number): Promise<void> {
   if (width <= 600) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-projects"]').click();
   } else {
     await page.locator('#btn-projects').click();
@@ -181,6 +182,13 @@ for (const width of WIDTHS) {
       assert.deepEqual(requests.filter(request => request === '/api/work/v1').length >= 2, true, 'products and projects are read');
       assert.equal(await shown(page, '#work-root'), true);
       assert.equal(await shown(page, '#projects-root'), false, 'the old workspace is not shown by default');
+      assert.equal(await page.locator('#btn-projects-menu').isVisible(), width <= 760, 'contextual navigation stays mobile-only');
+      if (width <= 760) {
+        await page.locator('#btn-projects-menu').click();
+        assert.equal(await shown(page, '#work-root'), true, 'opening project navigation preserves the tracker view');
+        assert.equal(await page.locator('#work-rail').isVisible(), true);
+        await page.locator('#btn-close-sessions').click();
+      }
       assert.deepEqual(await page.locator('.work-overview-product').evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.product)),
         ['gateway', 'relay', 'supplies'], 'the top products of each zone, in taxonomy order');
       assert.equal(await page.locator('.work-entry-project').count(), 0, 'the projects are in the product views and the rail');

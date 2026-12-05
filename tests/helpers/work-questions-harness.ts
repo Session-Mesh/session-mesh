@@ -9,6 +9,7 @@
 // Needs MESH_CHROMIUM, MESH_PYTHON, MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD (default: the dune build outputs);
 // `skip` says why a file is skipped (MESH_REQUIRE_BROWSER=1 and MESH_REQUIRE_WORK_READ=1 make that a failure).
 // MESH_SHOT_DIR=<dir> saves screenshots.
+import {openMobileActions} from '../browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -77,7 +78,7 @@ export async function entry(mesh: Mesh, width: number, locale = 'en-US', prepare
 
 export async function openProjects(page: Page, width: number): Promise<void> {
   if (width <= 600) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-projects"]').click();
   } else await page.locator('#btn-projects').click();
   await page.locator('.work-overview-product, .work-content > .work-error').first().waitFor();
