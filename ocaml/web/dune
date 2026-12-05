@@ -43,6 +43,7 @@
   files_routes
   config_host
   config_report
+  shared_pins
   config_routes
   history_accounts
   history_routes

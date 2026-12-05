@@ -42,6 +42,7 @@ class Sessions:
 
     def __init__(self, gate=None):
         self.specs = []
+        self.mesh = None
         self.gate = gate
 
     async def reply(self, route):
@@ -52,6 +53,9 @@ class Sessions:
         response = await route.fetch()
         body = await response.json()
         now = body["now"]
+        if self.mesh is not None:
+            body["mesh"] = self.mesh
+            body["management"]["state"] = "observed"
         body["external"] = []
         for name, status, offset, since in self.specs:
             session = fake(name, status, since and now - since)
@@ -179,7 +183,7 @@ async def test_pinned_closed_conversation_survives_reload_and_opens_without_resu
 
     await tab.route(f"**/api/history/{agent}/{sid}", history_detail)
     await tab.route("**/api/history/resume", resume)
-    await tab.evaluate("({sid, agent}) => togglePin(agent, sid, 'Nettoyage disque')", {"sid": sid, "agent": agent})
+    await tab.evaluate("({sid, agent}) => addPin(agent, sid, 'Nettoyage disque', false, 'device')", {"sid": sid, "agent": agent})
     assert await tab.locator(".pinned-sessions .name").inner_text() == "Nettoyage disque"
     await tab.reload()
     await tab.wait_for_function("active !== null", timeout=3000)
@@ -188,22 +192,26 @@ async def test_pinned_closed_conversation_survives_reload_and_opens_without_resu
     assert calls == ["detail"]
     await tab.get_by_role("button", name=ui("pin.unpin"), exact=True).click()
     assert await tab.locator(".pinned-sessions").count() == 0
-    await tab.get_by_role("button", name=ui("pin.pinHere")).click()
+    await tab.get_by_role("button", name=ui("pin.pinDevice")).click()
     assert await tab.locator(".pinned-sessions .name").inner_text() == "cleanup"
     assert calls == ["detail"]
 
 
+async def board_with_pinnable_session(board, agent, sid):
+    tab = await board([])
+    tab.sessions.mesh = [{"id": "mesh-clean", "kind": "mesh", "name": "Disque", "cwd": "/tmp", "cmd": agent,
+                          "created": 1, "agent": {"type": agent, "session_id": sid, "status": "idle"}}]
+    await tab.evaluate("() => refresh()")
+    await tab.locator('#list .loose .item[data-id="mesh-clean"]').wait_for()
+    return tab
+
+
 @pytest.mark.parametrize("agent", ["codex", "pi"])
 async def test_pin_active_mesh_conversation_from_context_menu(board, agent):
-    tab = await board([])
     sid = "01a162e0-89bf-75d2-93db-abc74e04973f"
-    await tab.evaluate("""({sid, agent}) => {
-      data.mesh = [{id: 'mesh-clean', kind: 'mesh', name: 'Disque', cwd: '/tmp', cmd: agent,
-        agent: {type: agent, session_id: sid, status: 'idle'}}];
-      renderList();
-    }""", {"sid": sid, "agent": agent})
+    tab = await board_with_pinnable_session(board, agent, sid)
     await tab.locator('#list .item[data-id="mesh-clean"]').click(button="right")
-    await tab.get_by_role("menuitem", name=ui("pin.pinHere")).click()
+    await tab.get_by_role("menuitem", name=ui("pin.pinDevice")).click()
     assert await tab.locator(".pinned-sessions .name").inner_text() == "Disque"
     assert await tab.locator(".pinned-sessions .item").get_attribute("data-id") == "mesh-clean"
     await tab.evaluate("data.mesh[0].label = 'Nouveau nom'; renderList(true)")
@@ -216,7 +224,7 @@ async def test_pin_active_mesh_conversation_from_context_menu(board, agent):
 async def test_missing_transcript_can_still_be_unpinned(board):
     tab = await board([])
     sid = "01a162e0-89bf-75d2-93db-abc74e04973f"
-    await tab.evaluate("sid => togglePin('codex', sid, 'Ancienne session')", sid)
+    await tab.evaluate("sid => addPin('codex', sid, 'Ancienne session', false, 'device')", sid)
     await tab.route(f"**/api/history/codex/{sid}", lambda route: route.fulfill(status=404, body="Session not found"))
     await tab.locator(".pinned-sessions .item").click()
     await tab.get_by_text(ui("server.sessionNotFound")).wait_for()
@@ -226,15 +234,9 @@ async def test_missing_transcript_can_still_be_unpinned(board):
 
 
 async def test_renaming_updates_saved_pin_without_changing_its_identity(board):
-    tab = await board([])
     sid = "01a162e0-89bf-75d2-93db-abc74e04973f"
-    await tab.evaluate("""sid => {
-      const session = {id: 'mesh-clean', kind: 'mesh', name: 'Disque', created: 1, cwd: '/tmp', cmd: 'codex',
-        agent: {type: 'codex', session_id: sid, status: 'idle'}};
-      data.mesh = [session];
-      lastListing = {...lastListing, mesh: [session], management: {...lastListing?.management, state: 'observed'}};
-      togglePin('codex', sid, 'Disque');
-    }""", sid)
+    tab = await board_with_pinnable_session(board, "codex", sid)
+    await tab.evaluate("sid => addPin('codex', sid, 'Disque', false, 'device')", sid)
     await tab.route("**/api/organize", lambda route: route.fulfill(json={"sessions": {"mesh-clean": {"label": "Nettoyage"}}}))
     await tab.locator('#list .loose .item[data-id="mesh-clean"] .name').dblclick()
     await tab.locator('#list input.rename').fill("Nettoyage")
@@ -287,12 +289,12 @@ async def test_pins_are_escaped_and_fit_on_mobile(board):
     tab = await board([], **PHONE)
     sid = "01a162e0-89bf-75d2-93db-abc74e04973f"
     label = "<img src=x onerror=alert(1)>" + " trèslong" * 20
-    await tab.evaluate("([sid, label]) => togglePin('codex', sid, label)", [sid, label])
+    await tab.evaluate("([sid, label]) => addPin('codex', sid, label, false, 'device')", [sid, label])
     await tab.locator("#btn-menu").click()
     assert await tab.locator(".pinned-sessions img").count() == 0
     assert await tab.locator(".pinned-sessions .name").inner_text() == label
     assert await tab.locator(".pin-row").evaluate("row => row.scrollWidth <= row.clientWidth")
-    await tab.locator(".pin-remove").tap()
+    await tab.locator("[data-unpin-id]").tap()
     await tab.locator(".pinned-sessions").wait_for(state="detached", timeout=3000)
 
 
@@ -300,7 +302,7 @@ async def test_storage_failure_is_reported_without_adding_pin(board):
     tab = await board([])
     await tab.evaluate("""() => {
       Storage.prototype.setItem = function() { throw new Error('quota'); };
-      togglePin('codex', '01a162e0-89bf-75d2-93db-abc74e04973f', 'Disque');
+      addPin('codex', '01a162e0-89bf-75d2-93db-abc74e04973f', 'Disque', false, 'device');
     }""")
     assert await tab.locator("#flash").inner_text() == ui("pins.storageUnavailable")
     assert await tab.locator(".pinned-sessions").count() == 0

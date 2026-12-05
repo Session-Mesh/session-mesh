@@ -11,10 +11,9 @@ import {Batch0Mesh, skip, ui} from './browser-fixtures/batch0-harness.ts';
 import {Boards, FirstReplyGate, type BoardPage, type Spec} from './browser-fixtures/batch0-sidebar.ts';
 
 declare const data: {mesh: unknown[]; external: unknown[]; management: any};
-declare let lastListing: any;
 declare const active: {id?: string} | null;
 declare const activityRanking: unknown;
-declare function togglePin(agent: string, sid: string, label: string): void;
+declare function addPin(agent: string, sid: string, label: string, guessed: boolean, scope: string): void;
 declare function renderList(force?: boolean): void;
 declare function refresh(): Promise<void>;
 declare function pinnedSessions(): {id: string; label: string}[];
@@ -87,7 +86,7 @@ describe('sidebar sections', {skip}, () => {
         bytes: 0, tin: 0, tout: 0, tcr: 0, tcw: 0};
       await tab.route(`**/api/history/${agent}/${SID}`, route => { calls.push('detail'); return route.fulfill({json: detail}); });
       await tab.route('**/api/history/resume', route => { calls.push('resume'); return route.fulfill({json: {id: 'new'}}); });
-      await tab.evaluate(([sid, kind]) => togglePin(kind!, sid!, 'Nettoyage disque'), [SID, agent]);
+      await tab.evaluate(([sid, kind]) => addPin(kind!, sid!, 'Nettoyage disque', false, 'device'), [SID, agent]);
       assert.equal(await tab.locator('.pinned-sessions .name').innerText(), 'Nettoyage disque');
       await tab.reload();
       await tab.waitForFunction(() => active !== null, undefined, {timeout: 3000});
@@ -96,22 +95,26 @@ describe('sidebar sections', {skip}, () => {
       assert.deepEqual(calls, ['detail']);
       await tab.getByRole('button', {name: ui('pin.unpin'), exact: true}).click();
       assert.equal(await tab.locator('.pinned-sessions').count(), 0);
-      await tab.getByRole('button', {name: ui('pin.pinHere')}).click();
+      await tab.getByRole('button', {name: ui('pin.pinDevice')}).click();
       assert.equal(await tab.locator('.pinned-sessions .name').innerText(), 'cleanup');
       assert.deepEqual(calls, ['detail']);
     });
   }
 
+  async function boardWithPinnableSession(agent: string): Promise<BoardPage> {
+    const tab = await boards.open([]);
+    tab.sessions.mesh = [{id: 'mesh-clean', kind: 'mesh', name: 'Disque', cwd: '/tmp', cmd: agent, created: 1,
+      agent: {type: agent, session_id: SID, status: 'idle'}}];
+    await tab.evaluate(() => refresh());
+    await tab.locator('#list .loose .item[data-id="mesh-clean"]').waitFor();
+    return tab;
+  }
+
   for (const agent of ['codex', 'pi']) {
     test(`pin active mesh conversation from context menu (${agent})`, async () => {
-      const tab = await boards.open([]);
-      await tab.evaluate(([sid, kind]) => {
-        data.mesh = [{id: 'mesh-clean', kind: 'mesh', name: 'Disque', cwd: '/tmp', cmd: kind,
-          agent: {type: kind, session_id: sid, status: 'idle'}}];
-        renderList();
-      }, [SID, agent]);
+      const tab = await boardWithPinnableSession(agent);
       await tab.locator('#list .item[data-id="mesh-clean"]').click({button: 'right'});
-      await tab.getByRole('menuitem', {name: ui('pin.pinHere')}).click();
+      await tab.getByRole('menuitem', {name: ui('pin.pinDevice')}).click();
       assert.equal(await tab.locator('.pinned-sessions .name').innerText(), 'Disque');
       assert.equal(await tab.locator('.pinned-sessions .item').getAttribute('data-id'), 'mesh-clean');
       await tab.evaluate(() => { (data.mesh[0] as {label?: string}).label = 'Nouveau nom'; renderList(true); });
@@ -124,7 +127,7 @@ describe('sidebar sections', {skip}, () => {
 
   test('missing transcript can still be unpinned', async () => {
     const tab = await boards.open([]);
-    await tab.evaluate(sid => togglePin('codex', sid, 'Ancienne session'), SID);
+    await tab.evaluate(sid => addPin('codex', sid, 'Ancienne session', false, 'device'), SID);
     await tab.route(`**/api/history/codex/${SID}`, route => route.fulfill({status: 404, body: 'Session not found'}));
     await tab.locator('.pinned-sessions .item').click();
     await tab.getByText(ui('server.sessionNotFound')).waitFor();
@@ -134,14 +137,8 @@ describe('sidebar sections', {skip}, () => {
   });
 
   test('renaming updates saved pin without changing its identity', async () => {
-    const tab = await boards.open([]);
-    await tab.evaluate(sid => {
-      const session = {id: 'mesh-clean', kind: 'mesh', name: 'Disque', created: 1, cwd: '/tmp', cmd: 'codex',
-        agent: {type: 'codex', session_id: sid, status: 'idle'}};
-      data.mesh = [session];
-      lastListing = {...lastListing, mesh: [session], management: {...lastListing?.management, state: 'observed'}};
-      togglePin('codex', sid, 'Disque');
-    }, SID);
+    const tab = await boardWithPinnableSession('codex');
+    await tab.evaluate(sid => addPin('codex', sid, 'Disque', false, 'device'), SID);
     await tab.route('**/api/organize', route => route.fulfill({json: {sessions: {'mesh-clean': {label: 'Nettoyage'}}}}));
     await tab.locator('#list .loose .item[data-id="mesh-clean"] .name').dblclick();
     await tab.locator('#list input.rename').fill('Nettoyage');
@@ -185,12 +182,12 @@ describe('sidebar sections', {skip}, () => {
   test('pins are escaped and fit on mobile', async () => {
     const tab = await boards.open([], PHONE);
     const label = '<img src=x onerror=alert(1)>' + ' trèslong'.repeat(20);
-    await tab.evaluate(([sid, text]) => togglePin('codex', sid!, text!), [SID, label]);
+    await tab.evaluate(([sid, text]) => addPin('codex', sid!, text!, false, 'device'), [SID, label]);
     await tab.locator('#btn-menu').click();
     assert.equal(await tab.locator('.pinned-sessions img').count(), 0);
     assert.equal(await tab.locator('.pinned-sessions .name').innerText(), label);
     assert.equal(await tab.locator('.pin-row').evaluate(row => row.scrollWidth <= row.clientWidth), true);
-    await tab.locator('.pin-remove').tap();
+    await tab.locator('[data-unpin-id]').tap();
     await tab.locator('.pinned-sessions').waitFor({state: 'detached', timeout: 3000});
   });
 
@@ -198,7 +195,7 @@ describe('sidebar sections', {skip}, () => {
     const tab = await boards.open([]);
     await tab.evaluate(() => {
       Storage.prototype.setItem = function () { throw new Error('quota'); };
-      togglePin('codex', '01a162e0-89bf-75d2-93db-abc74e04973f', 'Disque');
+      addPin('codex', '01a162e0-89bf-75d2-93db-abc74e04973f', 'Disque', false, 'device');
     });
     assert.equal(await tab.locator('#flash').innerText(), ui('pins.storageUnavailable'));
     assert.equal(await tab.locator('.pinned-sessions').count(), 0);
