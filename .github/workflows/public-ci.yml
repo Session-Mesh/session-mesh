@@ -406,6 +406,18 @@ jobs:
           # The plain absolute path (CONTRIBUTING.md, "Which PTY host the tests run"): no quoting.
           echo "MESH_PTYHOST_CMD=$RUNNER_TEMP/native-host/mesh-ptyhost" >> "$GITHUB_ENV"
           echo "MESH_MESH_HISTORY_CMD=$RUNNER_TEMP/native-host/mesh-history" >> "$GITHUB_ENV"
+      - name: Fetch the native test probes
+        if: matrix.kind == 'node'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mesh-native-probes-linux-x86_64
+          path: ${{ runner.temp }}/native-probes
+      - name: Point the tests at the native test probes
+        if: matrix.kind == 'node'
+        run: |
+          bash scripts/native-probes.sh env "$RUNNER_TEMP/native-probes" > "$RUNNER_TEMP/native-probes.env"
+          cat "$RUNNER_TEMP/native-probes.env"
+          cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
       # work-read and work-write, built by the same job: the Projects tests (tests/work-*.test.ts,
       # tests/session-questions-browser.test.ts) run against them through MESH_WORK_READ_CMD and
       # MESH_WORK_WRITE_CMD, and MESH_REQUIRE_WORK_READ=1 makes a missing program a failure, never a skip.

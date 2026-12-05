@@ -741,8 +741,8 @@ describe('the public CI as committed', () => {
     // The native test probes of tests/native-probes.txt (docs/development.md, "Native test probes"): the
     // native job builds the list with scripts/native-probes.sh, caches the probes with the other programs
     // under a key that covers the list and the script, checks them and uploads them with the copy of the
-    // list; the frontend job downloads them and sets every listed variable, failing on a missing probe.
-    test(`${name} builds the native test probes and hands them to the frontend job, failing rather than skipping`, () => {
+    // list; the Node jobs download them and set every listed variable, failing on a missing probe.
+    test(`${name} builds the native test probes and hands them to the Node jobs, failing rather than skipping`, () => {
       const jobs = jobBlocks(parseLines(text));
       const body = (job: string) => jobs.find(item => item.name === job)!.block.map(line => line.raw).join('\n');
       const native = body('native');
@@ -757,12 +757,14 @@ describe('the public CI as committed', () => {
       const restore = blockOf(block, block.findIndex(line => line.key === 'name' && line.value === 'Restore the built host'));
       const key = restore.find(line => line.key === 'key')?.value ?? '';
       assert.ok(key.includes("'scripts/native-probes.sh', 'tests/native-probes.txt'"), `cache key ignores the probe list: ${key}`);
-      const frontend = body('frontend_parts');
-      assert.match(frontend, /name: mesh-native-probes-linux-x86_64\s+path: \$\{\{ runner\.temp \}\}\/native-probes/);
-      const exported = 'bash scripts/native-probes.sh env "$RUNNER_TEMP/native-probes" > "$RUNNER_TEMP/native-probes.env"';
-      assert.ok(frontend.includes(exported), 'the frontend job does not export the probes');
-      assert.ok(frontend.includes('cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"'));
-      assert.ok(frontend.indexOf(exported) < frontend.indexOf('name: Node tests'), 'probes exported before the Node tests');
+      for (const [job, step] of [['frontend_parts', 'Node tests'], ['browser_parts', 'Node browser tests']]) {
+        const consumer = body(job);
+        assert.match(consumer, /name: mesh-native-probes-linux-x86_64\s+path: \$\{\{ runner\.temp \}\}\/native-probes/);
+        const exported = 'bash scripts/native-probes.sh env "$RUNNER_TEMP/native-probes" > "$RUNNER_TEMP/native-probes.env"';
+        assert.ok(consumer.includes(exported), `${job} does not export the probes`);
+        assert.ok(consumer.includes('cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"'));
+        assert.ok(consumer.indexOf(exported) < consumer.indexOf(`name: ${step}`), `probes exported before ${step}`);
+      }
     });
   }
 });
