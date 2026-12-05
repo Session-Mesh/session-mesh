@@ -46,6 +46,8 @@ val post_api_agent_mail_self_pi_wake_ack : Auth.agent Auth.request Route.t
 val get_api_portfolio_diff_selector : Auth.owner Auth.request Route.t
 val post_api_event : Auth.agent Auth.request Route.t
 val get_api_dirs : Auth.owner Auth.request Route.t
+val get_api_pins : Auth.browser_owner Auth.request Route.t
+val post_api_pins : Auth.browser_owner Auth.request Route.t
 val post_api_dirs_recent : Auth.browser_owner Auth.request Route.t
 val post_api_projects_v1 : Auth.owner Auth.request Route.t
 val post_api_work_v1 : Auth.owner Auth.request Route.t

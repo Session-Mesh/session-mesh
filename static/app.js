@@ -4497,7 +4497,7 @@ $("#keys").addEventListener("click", (e) => {
 
 // ---------------------------------------------------------------- list
 
-// Browser-local shortcuts are keyed by the provider's resumable conversation
+// Pinned shortcuts are keyed by the provider's resumable conversation
 // identity, never by a mutable Mesh name or by a transient PTY id.
 //
 // Every agent the History index reads (claude, codex, pi, opencode, gemini, agy, copilot, vibe) can be
@@ -4511,7 +4511,8 @@ const PIN_HISTORY_AGENTS = ["claude", "codex", "pi", "opencode", "gemini", "agy"
 const PIN_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{7,63}$/;
 function validPin(p) {
   return Boolean(p) && typeof p.id === "string" && typeof p.label === "string" && p.label.length <= 256
-    && PIN_HISTORY_AGENTS.includes(p.agent) && PIN_ID.test(p.id) && (p.guessed === undefined || p.guessed === true);
+    && PIN_HISTORY_AGENTS.includes(p.agent) && PIN_ID.test(p.id) && (p.guessed === undefined || p.guessed === true)
+    && (p.scope === undefined || p.scope === "shared" || p.scope === "device");
 }
 // What a live session may be pinned as, or null: {agent, id, guessed} (guessed: the id comes from the folder's history).
 function pinIdentity(s) {
@@ -4519,31 +4520,131 @@ function pinIdentity(s) {
   return typeof id === "string" && PIN_HISTORY_AGENTS.includes(a.type) && PIN_ID.test(id)
     ? { agent: a.type, id, guessed: a.identity_source === "history_cwd" } : null;
 }
-function pinnedSessions() {
-  const value = store.get("pinnedSessions", []);
-  if (!Array.isArray(value)) return [];
-  return value.filter(validPin).slice(0, 100);
+let sharedPins = [];
+function storedDevicePins() {
+  const rows = store.get("pinnedSessions", []);
+  return Array.isArray(rows) ? rows.filter(validPin).slice(0, 100) : [];
 }
-function isPinned(agent, id) { return pinnedSessions().some(p => p.agent === agent && p.id === id); }
-function togglePin(agent, id, label, guessed = false) {
-  if (localActionUnavailable()) return;
-  const pins = pinnedSessions();
-  const exists = pins.some(p => p.agent === agent && p.id === id);
-  if (!exists && pins.length >= 100) return flash(t("pins.limit", { max: 100 }));
-  const pin = { agent, id, label: String(label || id).slice(0, 256), ...(guessed ? { guessed: true } : {}) };
-  if (!exists && !validPin(pin)) return;   // never store what a pin could not reopen
-  const next = exists ? pins.filter(p => p.agent !== agent || p.id !== id) : [pin, ...pins];
-  try { localStorage.setItem("mesh.pinnedSessions", JSON.stringify(next)); }
-  catch { flash(t("pins.storageUnavailable")); return; }
-  // An explicit pin change must update the sidebar even when its item retains
-  // keyboard focus; passive refreshes normally defer while an item is focused.
-  renderList(true);
+function devicePins() {
+  return storedDevicePins().map(p => ({...p, scope: "device"}));
+}
+function samePin(a, b) { return a.agent === b.agent && a.id === b.id; }
+function pinnedSessions() {
+  const device = devicePins();
+  const local = device.filter(p => !p.pendingUnshare);
+  // A staged copy still shows as shared until the server confirms the removal.
+  const pending = device.filter(p => p.pendingUnshare && !sharedPins.some(shared => samePin(p, shared)));
+  return [...sharedPins.filter(p => !local.some(d => samePin(p, d))), ...local,
+    ...pending.map(p => ({...p, scope: "shared"}))];
+}
+function findPin(agent, id) { return pinnedSessions().find(p => samePin(p, {agent, id})); }
+function writeDevicePin(pin, remove = false) {
+  const others = storedDevicePins().filter(p => !samePin(p, pin));
+  if (!remove && others.length >= 100) throw new Error("limit");
+  localStorage.setItem("mesh.pinnedSessions", JSON.stringify(remove ? others : [{...pin, scope: "device"}, ...others]));
+}
+function pinFeedback(force = true) {
+  renderList(force);
   renderHistList();
   if (exploring) renderExplorer(true);
   for (const pane of panes) if (pane.hist?.d) pane.renderHist();
-  flash(exists ? t("pins.unpinned") : t("pins.pinned"));
 }
-window.addEventListener("storage", e => { if (e.key === "mesh.pinnedSessions") renderLists(); });
+let pinQueue = Promise.resolve(), pendingPinsRefresh = null, pinsSyncTimer = null;
+function queuePinAction(action, failureKey = "pins.storageUnavailable") {
+  pinQueue = pinQueue.then(async () => {
+    if (localMeshEffectsAllowed()) await action();
+  }).catch(error => {
+    if (failureKey && localMeshEffectsAllowed()) flash(error?.message === "limit" ? t("pins.limit", {max: 100}) : t(failureKey));
+  });
+  return pinQueue;
+}
+async function requestPins(body) {
+  const response = await requestLocal("/api/pins", body ? {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body)} : {cache: "no-store"});
+  if (!response.ok) throw new Error(response.status === 409 ? "limit" : "unavailable");
+  const {pins} = await response.json();
+  if (!Array.isArray(pins) || pins.length > 100 || !pins.every(validPin)) throw new Error("unavailable");
+  requireLocalMesh();
+  const next = pins.map(p => ({...p, scope: "shared"}));
+  if (JSON.stringify(sharedPins) !== JSON.stringify(next)) {
+    sharedPins = next;
+    pinFeedback(Boolean(body));
+  }
+}
+function syncPins() {
+  if (!pendingPinsRefresh && localMeshEffectsAllowed())
+    pendingPinsRefresh = queuePinAction(() => requestPins(), null).finally(() => { pendingPinsRefresh = null; });
+  return pendingPinsRefresh;
+}
+function sharedPinBody({agent, id, label, guessed}, op = "pin") {
+  return {op, pin: {agent, id, label, ...(guessed ? {guessed: true} : {})}};
+}
+async function unsharePin(pin, keepOnDevice) {
+  const deviceCopy = () => storedDevicePins().find(p => samePin(p, pin));
+  const staged = keepOnDevice ? pin : deviceCopy();
+  const attempt = (keepOnDevice || staged?.pendingUnshare)
+    ? crypto.getRandomValues(new Uint32Array(4)).join("-") : null;
+  // Both actions use the same idempotent native unpin. Reserve the latest
+  // choice for the staged copy before a reply from another tab can settle it.
+  if (attempt) writeDevicePin({...staged, pendingUnshare: attempt});
+  const isCurrent = copy => attempt ? copy?.pendingUnshare === attempt : !copy;
+  try {
+    await requestPins({op: "unpin", agent: pin.agent, id: pin.id});
+  } catch (error) {
+    if (isCurrent(deviceCopy())) throw error;
+    return false;
+  }
+  const copy = deviceCopy();
+  if (!isCurrent(copy) || sharedPins.some(p => samePin(p, pin))) return false;
+  if (attempt) {
+    const {pendingUnshare, ...local} = copy;
+    writeDevicePin(local, !keepOnDevice);
+    pinFeedback();
+  }
+  return true;
+}
+function setPinScope(agent, id, scope) {
+  const pin = findPin(agent, id);
+  if (!pin || pin.scope === scope) return;
+  const stillSelected = () => {
+    const current = findPin(agent, id);
+    return current?.scope === pin.scope && current.label === pin.label && current.guessed === pin.guessed;
+  };
+  return queuePinAction(async () => {
+    if (!stillSelected()) return;
+    if (scope === "device") {
+      await unsharePin(pin, true);
+    } else {
+      await requestPins(sharedPinBody(pin));
+      if (stillSelected()) writeDevicePin(pin, true);
+      pinFeedback();
+    }
+  });
+}
+function addPin(agent, id, label, guessed = false, scope = "shared") {
+  if (localActionUnavailable()) return;
+  const pin = {agent, id, label: String(label || id).slice(0, 256), ...(guessed ? {guessed: true} : {})};
+  if (!validPin(pin)) return;
+  return queuePinAction(async () => {
+    if (findPin(agent, id)) return;
+    if (scope === "device") {
+      writeDevicePin(pin);
+      pinFeedback();
+    } else await requestPins(sharedPinBody(pin));
+    flash(t(scope === "device" ? "pins.pinned" : "pins.pinnedShared"));
+  });
+}
+function removePin(agent, id, scope) {
+  return queuePinAction(async () => {
+    if (findPin(agent, id)?.scope !== scope) return;
+    if (scope === "device") {
+      writeDevicePin({agent, id}, true);
+      pinFeedback();
+    } else if (!await unsharePin({agent, id}, false)) return;
+    flash(t("pins.unpinned"));
+  });
+}
+window.addEventListener("storage", e => { if (e.key === "mesh.pinnedSessions") pinFeedback(false); });
 
 function pinnedHtml(query) {
   const pins = pinnedSessions().filter(p => !query || `${p.label} ${p.agent} ${p.id}`.toLowerCase().includes(query));
@@ -4556,7 +4657,10 @@ function pinnedHtml(query) {
       const id = live?.kind === "mesh" ? live.id : `h:${p.agent}:${p.id}`;
       const shownLabel = live?.kind === "mesh" ? label(live) : p.label;
       const hint = live?.kind === "mesh" ? t("pins.running") : p.guessed ? t("pins.guessed") : t("pins.openCard");
-      return `<div class="pin-row"><button class="item hitem" data-id="${esc(id)}"><div class="top"><span class="dot ${live ? state(live) : "hist"}"></span><span class="name">${esc(shownLabel)}</span>${live?.kind === "mesh" ? accountBadgeHtml(live) : ""}<span class="tag">${esc(p.agent)}</span></div><div class="meta">${esc(hint)}</div></button><button class="pin-remove" data-unpin-agent="${esc(p.agent)}" data-unpin-id="${esc(p.id)}" aria-label="${esc(t("pins.unpinLabel", { label: shownLabel }))}" title="${esc(t("pins.unpin"))}">×</button></div>`;
+      const scope = p.scope === "device" ? "device" : "shared";
+      const scopeLabel = t(scope === "device" ? "pins.scopeDevice" : "pins.scopeShared");
+      const changeLabel = t(scope === "device" ? "pins.makeShared" : "pins.makeDevice");
+      return `<div class="pin-row"><button class="item hitem" data-id="${esc(id)}"><div class="top"><span class="dot ${live ? state(live) : "hist"}"></span><span class="name">${esc(shownLabel)}</span>${live?.kind === "mesh" ? accountBadgeHtml(live) : ""}<span class="tag">${esc(p.agent)}</span></div><div class="meta">${esc(hint)} · ${esc(scopeLabel)}</div></button><button class="pin-remove pin-scope" data-pin-scope-agent="${esc(p.agent)}" data-pin-scope-id="${esc(p.id)}" data-pin-scope="${scope === "device" ? "shared" : "device"}" aria-label="${esc(changeLabel)}" title="${esc(changeLabel)}">⇄</button><button class="pin-remove" data-unpin-agent="${esc(p.agent)}" data-unpin-id="${esc(p.id)}" data-unpin-scope="${scope}" aria-label="${esc(t("pins.unpinLabel", { label: shownLabel }))}" title="${esc(t("pins.unpin"))}">×</button></div>`;
     }).join("")) + `</section>`;
 }
 
@@ -4885,7 +4989,7 @@ let listModel = null;
 // A folder's toolbar holds its inline rename editor: kept like a row while the editor is open.
 const listWindow = Progress.createListWindow({ box: $("#list"), rowSelector: ".item", holderSelector: ".item, .pin-row, .row-wrap, .folder-toolbar",
   editingSelector: "input.rename", idOf: (el) => el.getAttribute("data-id"), escape: esc });
-const LIST_MORPH = { keyAttributes: ["data-id", "data-group", "data-folder", "data-folder-head", "data-retry", "data-unpin-id",
+const LIST_MORPH = { keyAttributes: ["data-id", "data-group", "data-folder", "data-folder-head", "data-retry", "data-unpin-id", "data-pin-scope-agent", "data-pin-scope-id",
   "data-add-folder", ...Progress.WINDOW_KEY_ATTRIBUTES], isLeaf: (el) => el.tagName === "BUTTON" || el.matches(".pin-row, .row-wrap") };
 const frames = { request: (run) => requestAnimationFrame(run), cancel: (handle) => cancelAnimationFrame(handle) };
 const listBatch = Progress.createFrameBatcher(() => renderLists(), frames);
@@ -5061,14 +5165,16 @@ function renameSession(id, el) {
   if (localActionUnavailable()) return;
   const s = find(id);
   if (s?.kind === "mesh" && !rowAuthoritative(s)) return;   // a session not listed as observed fact yet
+  const saved = findPin(s?.agent?.type, s?.agent?.session_id);
   if (s?.kind === "mesh") editInline(el, label(s), (v) => organize({ op: "rename", id, label: v }, (result) => {
     const agent = s.agent?.type, sid = s.agent?.session_id;
-    const pins = pinnedSessions();
-    const pin = pins.find(p => p.agent === agent && p.id === sid);
-    if (!pin) return;
-    pin.label = String(result.sessions?.[id]?.label || s.name || sid).slice(0, 256);
-    try { localStorage.setItem("mesh.pinnedSessions", JSON.stringify(pins)); }
-    catch { flash(t("pins.renameLabelStale")); }
+    void queuePinAction(async () => {
+      const pin = findPin(agent, sid);
+      if (!pin || pin.scope !== saved?.scope) return;
+      const renamed = {...pin, label: String(result.sessions?.[id]?.label || s.name || sid).slice(0, 256)};
+      if (pin.scope === "device") { writeDevicePin(renamed); pinFeedback(); }
+      else await requestPins(sharedPinBody(renamed, "rename"));
+    }, "pins.renameLabelStale");
   }));
 }
 
@@ -5131,7 +5237,9 @@ async function onListClick(e) {
   // an input nested in a <button> can fire the button's click)
   if (e.target.closest(".rename") || $("#list input.rename")) return;
   const unpin = e.target.closest("[data-unpin-agent]");
-  if (unpin) return togglePin(unpin.dataset.unpinAgent, unpin.dataset.unpinId, "");
+  if (unpin) return removePin(unpin.dataset.unpinAgent, unpin.dataset.unpinId, unpin.dataset.unpinScope);
+  const pinScope = e.target.closest("[data-pin-scope-agent]");
+  if (pinScope) return setPinScope(pinScope.dataset.pinScopeAgent, pinScope.dataset.pinScopeId, pinScope.dataset.pinScope);
   const retry = e.target.closest("[data-retry]")?.dataset.retry;
   if (retry) { e.stopPropagation(); retryFocus = retry; return void refresh(); }   // that row first in the next `focus`
   const selector = e.target.closest("[data-portfolio-diff]")?.dataset.portfolioDiff;
@@ -5383,14 +5491,19 @@ function menuEntries(id) {
   const s = find(id);
   if (!localMeshEffectsAllowed()) return [];
   const pin = s?.kind === "mesh" ? pinIdentity(s) : null;
+  const saved = pin && findPin(pin.agent, pin.id);
   // A session not yet observed by the server is offered nothing that changes or ends it.
   if (s?.kind === "mesh" && !rowAuthoritative(s)) return [
     { label: t("menu.openInColumn"), run: () => openInNewColumn(id) },
     { label: t("menu.redraw"), run: () => redrawSession(id) },
   ];
   if (s?.kind === "mesh") return [
-    ...(pin ? [{ label: isPinned(pin.agent, pin.id) ? t("pin.unpin") : t("pin.pinHere"),
-      run: () => togglePin(pin.agent, pin.id, label(s), pin.guessed) }] : []),
+    ...(pin ? (saved
+      ? [{ label: t("pin.unpin"), run: () => removePin(pin.agent, pin.id, saved.scope) }]
+      : [
+        { label: t("pin.pinShared"), run: () => addPin(pin.agent, pin.id, label(s), pin.guessed, "shared") },
+        { label: t("pin.pinDevice"), run: () => addPin(pin.agent, pin.id, label(s), pin.guessed, "device") },
+      ]) : []),
     { label: t("menu.rename"), run: () => renameFromMenu(id) },
     { label: t("menu.moveTo"), stay: true, run: () => showEntries(folderEntries(id)) },
     { label: t("menu.openInColumn"), run: () => openInNewColumn(id) },
@@ -7067,6 +7180,7 @@ $(".tabs").addEventListener("click", (e) => { const name = e.target.closest("[da
 // ---- the card of a past session, shown in a pane
 
 function histCardHtml(d, live) {
+  const pin = findPin(d.agent, d.id);
   const cmd = `cd ${shq(d.cwd || "~")} && ${HIST_RESUME_CMD[d.agent]}${shq(d.id)}`;
   const cache = d.tin + d.tcr + d.tcw ? Math.round((100 * d.tcr) / (d.tin + d.tcr + d.tcw)) : null;
   const room = workspaceGroups.length < MAX_PANES && !narrow();
@@ -7078,7 +7192,7 @@ function histCardHtml(d, live) {
     <div class="sub"><span class="tag ${esc(d.agent)}">${esc(d.agent)}</span>${d.branch ? `<span class="br">${esc(d.branch)}</span>` : ""}
       <span>${esc(short(d.cwd))}</span><span>· ${esc(ago(d.updated))}</span>${d.name && d.title ? `<span>· ${esc(d.title)}</span>` : ""}</div>
     ${live ? `<div class="warn">${esc(live.kind === "mesh" ? t("history.card.runningInMesh") : t("history.card.runningIn", { host: live.host }))}</div>` : ""}
-    ${pinnedSessions().some(p => p.guessed && p.agent === d.agent && p.id === d.id) ? `<div class="warn">${esc(t("history.card.pinGuessed"))}</div>` : ""}
+    ${pin?.guessed ? `<div class="warn">${esc(t("history.card.pinGuessed"))}</div>` : ""}
     ${d.recap ? `<div class="recap"><div class="lbl">${esc(t("history.card.recap"))}</div>${esc(d.recap)}</div>` : ""}
     <div class="cols">
       <div><div class="lbl">${esc(t("history.card.session"))}</div><dl>
@@ -7105,7 +7219,9 @@ function histCardHtml(d, live) {
       ${d.last_assistant ? `<div class="msg"><b>${esc(d.agent)}</b> · ${esc(d.last_assistant)}</div>` : ""}` : ""}
     ${d.summary ? `<details><summary>${esc(t("history.card.compactionSummary"))}</summary><pre>${esc(d.summary)}</pre></details>` : ""}
     <div class="actions">
-      <button class="btn" data-hact="pin">${esc(isPinned(d.agent, d.id) ? t("pin.unpin") : t("pin.pinHere"))}</button>
+      ${pin ? `<button class="btn" data-hact="unpin" data-unpin-scope="${pin.scope}">${esc(t("pin.unpin"))}</button>`
+        : `<button class="btn" data-hact="pin">${esc(t("pin.pinShared"))}</button>
+           <button class="btn" data-hact="pin-device">${esc(t("pin.pinDevice"))}</button>`}
       ${live ? `<button class="btn primary" data-hact="goto" data-to="${esc(live.id)}">${esc(live.kind === "mesh" ? t("history.card.openTerminal") : t("history.card.showTerminal", { host: live.host }))}</button>`
         : canResume ? `<button class="btn primary" data-hact="resume">${esc(t("history.card.resumeHere"))}</button>
            ${room && localMeshEffectsAllowed() ? `<button class="btn" data-hact="resume-col">${esc(t("history.card.resumeInColumn"))}</button>` : ""}` : ""}
@@ -7121,8 +7237,10 @@ async function histAction(pane, act, btn) {
   const d = pane.hist?.d;
   if (act === "goto") { setActive(pane); return openSession(btn.dataset.to); }
   if (!d) return;
-  if (act === "pin") {
-    togglePin(d.agent, d.id, histTitle(d), pinnedSessions().find(p => p.agent === d.agent && p.id === d.id)?.guessed);
+  if (act === "unpin") {
+    removePin(d.agent, d.id, btn.dataset.unpinScope);
+  } else if (act === "pin" || act === "pin-device") {
+    addPin(d.agent, d.id, histTitle(d), false, act === "pin-device" ? "device" : "shared");
   } else if (act === "copy") {
     try { await navigator.clipboard.writeText(btn.dataset.cmd); flash(t("history.commandCopied")); } catch { flash(t("history.copyRefused")); }
   } else if (act === "resume" || act === "resume-col") {
@@ -10455,6 +10573,12 @@ async function startMesh(context) {
   if (meshContext !== null) throw new Error("Mesh already started");
   meshContext = Object.freeze(context);
   await MeshI18n.ready;
+  if (localMeshEffectsAllowed()) {
+    void syncPins();
+    window.addEventListener("online", syncPins);
+    window.addEventListener("focus", syncPins);
+    pinsSyncTimer = window.setInterval(syncPins, 4000);
+  }
   for (const init of translatedInits.splice(0)) init();
   // All eager store reads above used defaults while pending. Hydrate only the
   // selected namespace, before workspace/panes or any selected-context effect.
@@ -10519,6 +10643,9 @@ function retirePageInput(preserveDraft = false) {
 }
 function disposeLocalPage() {
   meshPageFinal = true; meshStopped = true; meshPageEpoch++;
+  if (pinsSyncTimer !== null) { clearInterval(pinsSyncTimer); pinsSyncTimer = null; }
+  window.removeEventListener("online", syncPins);
+  window.removeEventListener("focus", syncPins);
   meshPageCache = null;
   disposeBackendAccountSettings();
   flowGeneration++; flowing = false; flowController?.close();
@@ -10566,6 +10693,7 @@ async function resumeLocalPage() {
   const epoch = meshPageEpoch, context = meshContext, flowTurn = flowGeneration;
   meshPageCache.focusRevision = meshCacheFocusRevision;
   meshPageSuspended = false;
+  void syncPins();
   void startBackendAccountSettings();
   dictation?.resumeFromPageCache(); renderComposeStatus(); listBatch.request();
   inlineDictation?.resumeFromPageCache(); renderInlineDictation();

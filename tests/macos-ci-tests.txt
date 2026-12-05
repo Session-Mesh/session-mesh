@@ -140,6 +140,7 @@ tests/opencode-v2-real.test.ts
 tests/osc52.test.ts
 tests/pi-wake-no-proxy.test.ts
 tests/pi-wake-retry.test.ts
+tests/pins-routes.test.ts
 tests/portfolio-optional-observer.test.ts
 tests/project-activity.test.ts
 tests/project-artifact-client.test.ts

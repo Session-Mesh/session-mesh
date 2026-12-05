@@ -531,9 +531,11 @@ source requires a recorded context revision; an unbound default session cannot u
   the same list; only which groups are folded is kept per browser. They survive a restart of the
   web server and a restart of the session's agent (an account switch or an approved restart), and
   come back with a session restored after a PTY host restart.
-- **Pins.** "Pin on this device", in the session menu or on a history card, keeps a conversation of any
-  supported agent (Claude, Codex, Pi, OpenCode, Gemini, Antigravity, Copilot, Vibe) in a "Pinned · this
-  device" group, even after its session has ended. Pins are kept in this browser only, up to 100. The
+- **Pins.** Choose "Pin on all devices" in the session menu or on a history card to keep the
+  conversation in "Pinned sessions" on every browser connected to this Mesh. Unpinning it removes
+  the shared pin across devices. Choose "This device only" to keep a pin in the current browser.
+  Each pinned row shows its scope and has a button to change it. Pins saved before the upgrade
+  stay on their original device until you share them. Pins remain visible after a session ends. The
   session menu offers the pin when Mesh knows the conversation id: the one the agent's hooks or process
   report or, for Gemini, Antigravity and Copilot when those name none yet, the one conversation the History
   index holds for the session's folder written since the agent started (never a choice among several). A
