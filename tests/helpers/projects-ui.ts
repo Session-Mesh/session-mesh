@@ -152,7 +152,16 @@ export class ProjectsUiFixture {
       && active.conn===window.sessionEvidence.conn && active.conn.terminal===window.sessionEvidence.terminal
       && active.conn.terminal.isOpen()`),true);
     assert.equal(await page.locator('#line-text').inputValue(),'pending draft');
-    if(sameViewport) assert.equal(await page.evaluate('active.term.buffer.active.viewportY === window.sessionViewport'),true);
+    if(sameViewport) {
+      const viewport = await page.evaluate(`(() => {
+        const element = active.termEl.querySelector('.xterm-viewport');
+        return {actual: active.term.buffer.active.viewportY, expected: window.sessionViewport,
+          rows: active.term.rows, base: active.term.buffer.active.baseY, fit: active.fitSize(), touch,
+          scrollTop: element?.scrollTop, height: element?.clientHeight, scrollHeight: element?.scrollHeight,
+          followOutput: active.conn.followOutput, fonts: document.fonts.status};
+      })()`);
+      assert.equal(viewport.actual, viewport.expected, JSON.stringify(viewport));
+    }
     assert.equal(await page.evaluate('paneTargets.valid(sessionEvidence.target) && active.id===sessionEvidence.id && data.mesh.find(row=>row.id===active.id||row.name===active.id).created===sessionEvidence.created'),true);
     assert.equal(sockets(),1);
     await projectContinuityInput(page, input, 'continuity');

@@ -267,7 +267,18 @@ async function run(id: string) {
     await mesh.newShell('swipe-a');
     await mesh.newShell('swipe-b');
     const page = await mesh.openPage('swipe-a', mobile, undefined, undefined, {phone: true});
-    await checks[id]!(page, mesh);
+    await page.evaluate(() => { (window as any).__mobileAcceptanceDocument = true; });
+    let mainNavigations = 0;
+    page.on('framenavigated', frame => { if (frame === page.mainFrame()) mainNavigations++; });
+    try { await checks[id]!(page, mesh); }
+    catch (error) {
+      if (error instanceof Error) {
+        const sameDocument = await page.evaluate(() => (window as any).__mobileAcceptanceDocument === true).catch(() => null);
+        console.error(JSON.stringify({check: id, mainFrameNavigationEvents: mainNavigations, originalDocumentRetained: sameDocument}));
+        error.message += `\nMain-frame navigation events: ${mainNavigations}; original document retained: ${sameDocument}`;
+      }
+      throw error;
+    }
   } finally { await mesh.stop(); }
 }
 const selected = process.argv[2];
