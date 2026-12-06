@@ -40,6 +40,7 @@ function page(inventory: (page: Page) => Loader): Page {
     setTimeout: () => 0, clearTimeout: () => {},   // only refresh() starts a request
     window: Object.assign(events(), {navigator: {onLine: true}}), document: Object.assign(events(), {hidden: false}),
     meshStopped: false, meshPageEpoch: 0, inventoryPoller: null, pageSignals: null,
+    active: null, sessionInfoInventoryReady: false,
     dictation: null, inlineDictation: null, inlineDictationView: null,
     reportDictationInventory: () => {}, restorePendingCachedTerminals: () => {},
     data: {mesh: [], external: []}, lastListing: null, inventoryLoaded: false,
@@ -87,6 +88,26 @@ function capture(context: Page, created: number) {
 }
 
 describe('inventory pipeline', () => {
+  test('an observed inventory refreshes Session Info and a failed inventory clears it', async () => {
+    let next: Outcome = {kind: 'loaded', value: snapshot(1)};
+    const context = page(() => async () => next);
+    const info: string[] = [];
+    context.active = {
+      refreshSessionInfo: () => info.push('refresh'),
+      clearSessionInfo: () => info.push('clear'),
+    };
+    await context.startInventory(context.meshContext);
+    assert.equal(context.sessionInfoInventoryReady, true);
+    await context.refresh();
+    assert.deepEqual(info, ['refresh', 'refresh'], 'an unchanged incarnation also revalidates contributions');
+
+    next = {kind: 'failed', status: 503};
+    await context.refresh();
+    assert.equal(context.sessionInfoInventoryReady, false);
+    assert.deepEqual(info, ['refresh', 'refresh', 'clear']);
+    assert.equal(context.data.portfolio.created, 1, 'a failed inventory retains the observed session');
+  });
+
   test('an observed listing applies; failures, refusals and invalid listings change nothing', async () => {
     let next: Loader = async () => ({kind: 'loaded', value: snapshot(1)});
     let loads = 0;
