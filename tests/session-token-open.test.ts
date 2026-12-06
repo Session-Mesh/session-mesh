@@ -74,6 +74,15 @@ describe('POST /api/open', () => {
     assert.ok(master.url.startsWith('/view/'), master.url);
   });
 
+  test('the session comes from the token, never from the body', async () => {
+    const own = path.join(home, 'alpha-only.md');
+    fs.writeFileSync(own, 'x');
+    for (const field of ['session', 'name', 'mesh_session', 'id'])
+      assert.equal((await open(session('alpha', ALPHA), own, {[field]: 'beta'})).status, 200);
+    assert.deepEqual(await stat(session('beta', BETA), own), {mtimes: {[own]: null}});
+    assert.notEqual((await stat(session('alpha', ALPHA), own) as {mtimes: Record<string, unknown>}).mtimes[own], null);
+  });
+
   test('the view policy applies: the master token file is 403', async () => {
     assert.equal((await open(session('alpha', ALPHA), path.join(where.confDir, 'token'))).status, 403);
   });
