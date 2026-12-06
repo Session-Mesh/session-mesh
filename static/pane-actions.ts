@@ -1048,14 +1048,17 @@ export function createStopGuard(ports: StopPorts): (target: CapturedTarget) => P
   };
 }
 
-export interface PasteSocket { send(bytes: Uint8Array): void }
+// The terminal handle a paste is bound to. The binding holds the handle itself: a connection that
+// replaced its handle no longer matches, even to the same session. send is the handle's guarded raw
+// input (it throws when input acknowledgment is negotiated), used only when the ports supply no send.
+export interface PasteTerminal { send(bytes: Uint8Array): void; isOpen(): boolean }
 export interface PasteConnection {
-  readonly ws: PasteSocket | null;
+  readonly terminal: PasteTerminal | null;
   readonly closed: boolean; readonly ended?: boolean; readonly initializing: boolean;
 }
 export interface PasteBinding {
   readonly pane: object; readonly target: CapturedTarget;
-  readonly connection: PasteConnection; readonly socket: PasteSocket;
+  readonly connection: PasteConnection; readonly terminal: PasteTerminal;
   readonly current?: () => boolean;
 }
 export type PasteResultKind = "refused" | "paste" | "submitted" | "uncertain";
@@ -1068,10 +1071,10 @@ export interface PasteResult {
 export interface PastePorts {
   readonly valid: (target: CapturedTarget) => boolean;
   readonly connection: (pane: object) => PasteConnection | null;
-  readonly open: (socket: PasteSocket) => boolean;
+  readonly open: (terminal: PasteTerminal) => boolean;
   readonly paste: (pane: object, text: string) => void;
   readonly encode: (text: string) => Uint8Array;
-  readonly send?: (pane: object, socket: PasteSocket, bytes: Uint8Array, complete: boolean) => boolean;
+  readonly send?: (pane: object, terminal: PasteTerminal, bytes: Uint8Array, complete: boolean) => boolean;
   readonly sendTracked?: (bytes: Uint8Array, complete: boolean, settled: (accepted: boolean) => void) => boolean;
   readonly defer?: (binding: PasteBinding, text: string, resume: () => void, cancel: () => void) => {start(): void; settle(): void};
   readonly schedule: (callback: () => void) => void;
@@ -1089,9 +1092,9 @@ export function createPasteDelivery(ports: PastePorts): PasteDelivery {
   const valid = (binding: PasteBinding): boolean => ports.valid(binding.target)
     && (!binding.current || binding.current())
     && ports.connection(binding.pane) === binding.connection
-    && binding.connection.ws === binding.socket
+    && binding.connection.terminal === binding.terminal
     && !binding.connection.closed && !binding.connection.ended && !binding.connection.initializing
-    && ports.open(binding.socket);
+    && ports.open(binding.terminal);
   const result = (attempt: Attempt, requestedBytes: number, kind: PasteResultKind): PasteResult => ({
     kind, requestedBytes, frames: attempt.frames, wireBytes: attempt.wireBytes,
     unknownAttempt: kind === "uncertain" && attempt.unknown, reason: attempt.reason,
@@ -1106,8 +1109,8 @@ export function createPasteDelivery(ports: PastePorts): PasteDelivery {
     }
     try {
       const accepted = ports.send
-        ? ports.send(attempt.binding.pane, attempt.binding.socket, bytes, frame === "\r")
-        : (attempt.binding.socket.send(bytes), true);
+        ? ports.send(attempt.binding.pane, attempt.binding.terminal, bytes, frame === "\r")
+        : (attempt.binding.terminal.send(bytes), true);
       if (!accepted) throw new Error("send refused");
     }
     catch { attempt.stopped = true; attempt.unknown = true; attempt.reason = "send"; return; }
@@ -1115,9 +1118,9 @@ export function createPasteDelivery(ports: PastePorts): PasteDelivery {
   };
   return {
     capture(pane, target, current) {
-      const connection = ports.connection(pane), socket = connection?.ws;
-      if (!connection || !socket) return null;
-      const binding = Object.freeze({ pane, target, connection, socket, ...(current ? {current} : {}) });
+      const connection = ports.connection(pane), terminal = connection?.terminal;
+      if (!connection || !terminal) return null;
+      const binding = Object.freeze({ pane, target, connection, terminal, ...(current ? {current} : {}) });
       return valid(binding) ? binding : null;
     },
     onData(pane, frame, ordinary) {

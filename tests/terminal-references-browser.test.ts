@@ -85,6 +85,8 @@ after(() => { assert.deepEqual(errors, [], 'no error in the pages'); });
 type Link = { text: string; kind: string; start: [number, number]; end: [number, number] };
 type Buffer = { length: number; getLine(y: number): { translateToString(trim: boolean): string } | undefined };
 // app.js script-scope bindings, read inside page functions.
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: {
   term: { cols: number; rows: number; buffer: { active: Buffer & { viewportY: number } }; element: HTMLElement };
   termEl: HTMLElement;
@@ -300,7 +302,7 @@ describe('tracker references in the terminal', { skip }, () => {
     try {
       await printIds(page);
       await page.evaluate(({command, output}) => {
-        const pane = active as any, socket = pane.conn.ws, receive = socket.onmessage, send = pane.send;
+        const pane = active as any, socket = localTerminalSockets.get(pane.conn.terminal), receive = socket.onmessage, send = pane.send;
         const held: MessageEvent[] = [];
         socket.onmessage = (event: MessageEvent) => held.push(event);
         pane.send = function(text: string, ...args: unknown[]) {

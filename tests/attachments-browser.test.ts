@@ -20,6 +20,8 @@ const CHROMIUM = process.env.MESH_CHROMIUM ?? '';
 const skip = !process.env.MESH_CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
 // Script-scope bindings of static/app.js.
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any;
 declare const touch: unknown;
 declare global {
@@ -83,7 +85,7 @@ async function openMesh(browser: Browser, phone: boolean, spy = false): Promise<
   await page.waitForFunction(selector => document.querySelector(selector) !== null, row, {timeout: 10000});
   if (phone) await page.evaluate(selector => (document.querySelector(selector) as HTMLElement).click(), row);
   else await page.click(row);
-  await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 10000});
+  await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
   return {page, uploads};
 }
 
@@ -100,7 +102,7 @@ export async function openMenu(page: Pick<Page, 'tap' | 'evaluate' | 'click' | '
           keysHidden: (document.querySelector('#keys') as HTMLElement).hidden,
           keysDisplay: getComputedStyle(document.querySelector('#keys')!).display,
           bodyClasses: document.body.className,
-          connected: active?.conn?.ws?.readyState,
+          connected: localTerminalSockets.get(active?.conn?.terminal)?.readyState,
           viewport: [innerWidth, innerHeight]}));
         (error as {notes?: string[]}).notes = [`Phone attachment state: ${JSON.stringify(state)}`];
       } catch (diagnostic) {

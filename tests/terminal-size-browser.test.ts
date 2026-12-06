@@ -17,6 +17,8 @@ import {DESKTOP, plainShell, ui, uniqueName} from './browser-fixtures/batch1-ter
 const skip = !process.env.MESH_CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
 // Script-scope bindings of static/app.js.
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any;
 declare const data: any;
 declare const Pane: any;
@@ -51,7 +53,7 @@ async function terminal(viewport = DESKTOP, settled = true): Promise<{page: Page
   const page = await mesh.signIn(viewport, recordControlMessages);
   contexts.push(page);
   await page.click(`#list .item[data-id="${name}"]:not(.todo .item, .pin-row .item)`);
-  await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 10000});
+  await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
   if (settled) {
     // the automatic redraw's pair (shrunk size, then the real one) has gone out; the size alone is sent
     // twice on open (the socket, then the focus), so a count of messages is not enough
@@ -265,7 +267,7 @@ describe('the terminal size policy in real Chromium', {skip}, () => {
     const {page} = await terminal();
     const [rows, cols] = await size(page);
     assert.ok((await page.evaluate(() => window.__sent)).some(m => m.t === 'r' && m.rows === rows && m.cols === cols));
-    await page.evaluate(() => { window.__sent.length = 0; active.conn.ws.close(); });   // the pane reconnects by itself
+    await page.evaluate(() => { window.__sent.length = 0; localTerminalSockets.get(active.conn.terminal).close(); });   // the pane reconnects by itself
     await page.waitForFunction(() => window.__sent.some(message => message.t === 'r'), undefined, {timeout: 10000});
     assert.deepEqual((await resizes(page))[0], {t: 'r', rows, cols});
   }));
@@ -325,7 +327,7 @@ describe('the terminal size policy in real Chromium', {skip}, () => {
   test('a reconnect redraws once per attach', scenario(async () => {
     const {page} = await terminal();
     const [rows, cols] = await size(page);
-    await page.evaluate(() => { window.__sent.length = 0; active.conn.ws.close(); });   // the pane reconnects by itself
+    await page.evaluate(() => { window.__sent.length = 0; localTerminalSockets.get(active.conn.terminal).close(); });   // the pane reconnects by itself
     await page.waitForFunction(() => window.__sent.filter(message => message.t === 'r').length >= 3, undefined, {timeout: 10000});
     await page.waitForTimeout(600);
     assert.deepEqual(await resizes(page), [{t: 'r', rows, cols}, ...pair(rows, cols)]);
@@ -401,16 +403,16 @@ describe('the terminal size policy in real Chromium', {skip}, () => {
     contexts.push(page);
     await page.click(`#list .item[data-id="${name}"]:not(.todo .item, .pin-row .item)`);
     for (let attempt = 0; attempt < 2; attempt++) {   // the first attach, then a reconnection
-      await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 10000});
+      await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
       await bufferHasRow('QUERIED')(page);
       await page.waitForTimeout(500);
       const sent = await page.evaluate(() => window.__input);
       assert.deepEqual(sent.filter(s => s.includes('\x1b[')), [], JSON.stringify(sent));
-      await page.evaluate(() => active.conn.ws.close());
-      await page.waitForFunction(() => active?.conn?.ws?.readyState !== 1, undefined, {timeout: 10000});
+      await page.evaluate(() => localTerminalSockets.get(active.conn.terminal).close());
+      await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState !== 1, undefined, {timeout: 10000});
     }
     // live input still reaches the program
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 10000});
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
     await page.waitForTimeout(500);
     await page.evaluate(() => active.send("printf 'LI''VE\\n'\r"));
     await bufferHasRow('LIVE')(page);
@@ -465,10 +467,10 @@ describe('the terminal size policy in real Chromium', {skip}, () => {
       // the page is already loaded by signIn: sockets of the session opened now are recorded from here
       await page.waitForFunction(names => names.every(n => data?.mesh?.some((s: {id: string}) => s.id === n)), [left, next], {timeout: 10000});
       await page.click(`#list .item[data-id="${left}"]:not(.todo .item, .pin-row .item)`);
-      await page.waitForFunction(left => active?.id === left && active.conn?.ws?.readyState === 1 && active.conn.replaying === false,
+      await page.waitForFunction(left => active?.id === left && localTerminalSockets.get(active.conn?.terminal)?.readyState === 1 && active.conn.replaying === false,
         left, {timeout: 10000});
       await LEFT_OUTPUT_LATE[late]!(page, next);
-      await page.waitForFunction(next => active?.id === next && active.conn?.ws?.readyState === 1
+      await page.waitForFunction(next => active?.id === next && localTerminalSockets.get(active.conn?.terminal)?.readyState === 1
         && typeof (window as any).__resume === 'function', next, {timeout: 10000});
       await page.evaluate(() => (window as any).__resume(true));
       await page.waitForTimeout(300);

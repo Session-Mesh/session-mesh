@@ -12,7 +12,6 @@ import {
   expectDirtyWithoutClean, pasteSocket, manualKey, typeNative, waitRetired, waitMode, type NativeFixture,
 } from '../checks/dictation-inline-native-fixture.ts';
 type TestConnection = {
-  ws: WebSocket;
   terminal: {isBound(name: string, created: number): boolean; isOpen(): boolean; dispose(): void};
   v2AwaitingCapability: boolean;
   replayPending: boolean;
@@ -34,6 +33,8 @@ type TestPane = {
   sendRaw(bytes: Uint8Array, complete: boolean): boolean;
   flushReplayInput(connection: TestConnection): void;
 };
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: TestPane;
 declare function setActive(pane: TestPane): void;
 declare const inlineContexts: WeakMap<object, object>;
@@ -487,7 +488,7 @@ nativeTest('ACK-v2 automatic rebind waits for the original socket to close', asy
     const b = await f.addEditor('native-B');
     const original = f.sockets.find(s => new URL(s.url).pathname === `/ws/${f.name}`)!;
     await f.page.evaluate(() => {
-      const socket = active.conn.ws;
+      const socket = localTerminalSockets.get(active.conn.terminal);
       const close = socket.close.bind(socket);
       (window as any).closingAck = active.inputAck;
       // Delay the real handshake, while exposing the state seen during it.

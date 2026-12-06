@@ -38,7 +38,7 @@ async def phone(browser, mesh, home_dir, plain_transport_shell):
         # The sidebar is drawn on the frame after a listing is applied: wait for the drawn row.
         await tab.wait_for_function(f"document.querySelector('#list .item[data-id=\"{name}\"]') !== null", timeout=10000)
         await tab.evaluate(f"document.querySelector('#list .item[data-id=\"{name}\"]').click()")
-        await tab.wait_for_function("active?.conn?.ws?.readyState === 1", timeout=10000)
+        await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1", timeout=10000)
         await tab.evaluate("(c) => active.send(c)", command)
         await tab.wait_for_function(ready, timeout=10000)
         await tab.wait_for_timeout(300)
@@ -276,7 +276,7 @@ async def test_mouse_reports_waiting_for_ack_do_not_move_the_terminal_under_a_to
     tab = await phone(ALTERNATE, ready="active.term.buffer.active.type === 'alternate'")
     await tab.wait_for_function("active.term.modes.mouseTrackingMode !== 'none'", timeout=10000)
     await tab.evaluate("""() => {
-      const socket = active.conn.ws, original = socket.onmessage;
+      const socket = localTerminalSockets.get(active.conn.terminal), original = socket.onmessage;
       window.__heldReports = [];
       socket.onmessage = event => {
         if (typeof event.data === 'string' && JSON.parse(event.data).t === 'input_ack') {
@@ -420,7 +420,7 @@ async def test_a_tap_opens_the_input_line(phone):
     assert await tab.evaluate("touch && !document.querySelector('#line').hidden")   # a phone: the input line is there
     # the socket's onopen focuses the terminal: tap only once it is open, or that focus
     # lands after ours (a race seen on slower CI runners)
-    await tab.wait_for_function("active?.conn?.ws?.readyState === WebSocket.OPEN", timeout=10000)
+    await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN", timeout=10000)
     await tab.wait_for_timeout(200)
     await tab.evaluate("document.activeElement.blur()")
     await touch(tab, "touchStart", 200, 300)

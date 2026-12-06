@@ -16,6 +16,8 @@ import {logicalLines, type PaneView, REPO, rows, settle, skip, TerminalMesh, typ
 
 type Writes = {__writes: [unknown, (() => void) | undefined][]; __write: Term['write']};
 type Term = {write(data: unknown, done?: () => void): void};
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: PaneView & {term: Term; fit: {proposeDimensions(): {cols: number}}};
 type Paragraph = {first: string; rest: string; indent: number};
 
@@ -162,7 +164,7 @@ describe('a replay is interpreted at the width it was produced at', {skip}, () =
         .onResize(({cols}) => w.__cols.push(cols));
     });
     await page.locator('#list .item[data-id="nog"]').click();
-    await page.waitForFunction(() => active.id === 'nog' && active.conn?.ws?.readyState === 1, undefined, {timeout: 10000});
+    await page.waitForFunction(() => active.id === 'nog' && localTerminalSockets.get(active.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
     await settle(page);
     const own = await cols(page);
     assert.notEqual(own, 200, 'the pane must be narrower than the session was born');

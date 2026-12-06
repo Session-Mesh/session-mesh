@@ -21,7 +21,9 @@ import {READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
 
 type Line = {translateToString(trim: boolean): string};
 type Pane = {term: {buffer: {active: {type: string; length: number; getLine(y: number): Line | undefined}};
-  modes: {mouseTrackingMode: string; bracketedPasteMode: boolean}}; conn: {ws: {readyState: number}} | null};
+  modes: {mouseTrackingMode: string; bracketedPasteMode: boolean}}; conn: {terminal: object} | null};
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: Pane;
 
 const WITNESS = path.join(REPO, 'tests', 'fixtures', 'alt-screen-witness.mjs');
@@ -160,7 +162,7 @@ describe('Copilot CLI full-screen TUI in the page (witness)', {skip}, () => {
   test('phone: a swipe reaches the program as wheel reports; the input line pastes a slash command', async () => {
     const page = await mesh.signIn(PHONE, undefined, undefined, {phone: true});
     await page.evaluate(() => (document.querySelector('#list .item[data-id="witness"]') as HTMLElement).click());
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 10000});
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
     await settle(page);
     await page.waitForFunction(() => {
       const buffer = active.term.buffer.active;
@@ -230,7 +232,7 @@ describe('the real Copilot CLI in the page', {skip: skip || (REAL ? false : 'no 
   test('phone: a swipe scrolls the timeline; the input line pastes a slash command that Copilot runs', async () => {
     const page = await mesh.signIn(PHONE, undefined, undefined, {phone: true});
     await page.evaluate(() => (document.querySelector('#list .item[data-id="real"]') as HTMLElement).click());
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 10000});
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
     await settle(page);
     const bottom = await text(page);
     await swipe(page, 300);

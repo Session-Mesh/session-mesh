@@ -17,7 +17,7 @@ function fixture(bound = true, acknowledged?: 1 | 2) {
     writes: [] as string[], messages: [] as string[], released: 0, rawAttempts: 0};
   const resolves: ((text: string) => void)[] = [];
   let reject!: (error: Error) => void;
-  const terminal = {isOpen: () => true, isBound: () => state.bound};
+  const terminal = {state: 'open', isOpen: () => true, isBound: () => state.bound};
   const module = {exports: {} as any};
   const xterm = vm.createContext({module, exports: module.exports, self: {}, process, setTimeout, clearTimeout});
   vm.runInContext(fs.readFileSync('static/vendor/xterm.min.js', 'utf8'), xterm);
@@ -39,7 +39,7 @@ function fixture(bound = true, acknowledged?: 1 | 2) {
   const pane = context.pane;
   Object.assign(pane, {id: 'A', actionView: 1, actionDisposed: false, term,
     termEl: {hidden: false, getClientRects: () => state.visible ? [{}] : []},
-    conn: {name: 'A', created: 1, ws: {}, terminal, closed: false, ended: false},
+    conn: {name: 'A', created: 1, terminal, closed: false, ended: false},
     wireReplayInput() {}, filterFocusReport: () => false, renderRetainedInput() {}});
   pane.inputLease = createHumanInputLease({clientId: 'clipboard', control() {},
     data(bytes) {
@@ -103,7 +103,7 @@ for (const version of [1, 2] as const) {
 const changes: Record<string, (f: ReturnType<typeof fixture>) => void> = {
   incarnation: f => {f.pane.conn = {...f.pane.conn, created: 2};},
   'in-place identity': f => {f.pane.conn.created = 2;},
-  socket: f => {f.pane.conn.ws = {};},
+  socket: f => {f.pane.conn.terminal = {...f.pane.conn.terminal};},
   view: f => {f.pane.actionView++;},
   name: f => {f.pane.id = 'B';},
   terminal: f => {f.pane.term = {paste: text => f.state.pasted.push(text)};},

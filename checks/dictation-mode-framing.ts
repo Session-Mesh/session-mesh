@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import {test, harness, record, ready, wire, observeOutput} from './dictation-browser-fixture.ts';
 import type {Page} from 'playwright-core';
 
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, dictation: any;
 
 test('C1 CSI inside an original output string must protect actual retained multiline input', async () => {
@@ -132,7 +134,7 @@ test('closing the original channel during encoder preparation refuses without da
     await page.locator('#compose-send').click();
     await page.waitForFunction(() => typeof (window as any).heldEncoder === 'function');
     sockets.get('A')![0]!.close();
-    await page.waitForFunction(() => active.conn.ws.readyState !== WebSocket.OPEN);
+    await page.waitForFunction(() => localTerminalSockets.get(active.conn.terminal).readyState !== WebSocket.OPEN);
     await page.evaluate(() => (window.heldEncoder()));
     await page.waitForFunction(() => dictation.session('A', 1).state === 'recovery');
     assert.deepEqual(wire(writes, 'A:0'), []);

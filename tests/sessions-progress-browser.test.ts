@@ -27,7 +27,9 @@ before(async () => {
 });
 after(async () => { await mesh?.stop(); });
 
-declare const active: {conn: {ws: WebSocket | null} | null} | null;
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
+declare const active: {conn: {terminal: object | null} | null} | null;
 declare const inventoryLoaded: boolean;
 declare function listedLegacyInput(session: unknown): boolean;
 declare function find(name: string): unknown;
@@ -56,7 +58,7 @@ describe('progressive session list', {skip}, () => {
     await restart;
     await page.waitForFunction(() => (document.querySelector('#sessions-status .sessions-status-text')?.textContent ?? '') === '',
       undefined, {timeout: 60_000});
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 30_000});
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 30_000});
     console.log(`status line shown ${shownAfter} ms after the restart began`);
     await page.context().close();
   });
@@ -118,10 +120,10 @@ describe('progressive session list', {skip}, () => {
     assert.equal(edited, false, 'no rename editor on a provisional row');
     assert.deepEqual(organized, []);
     assert.equal(answered, 0, 'checked before the listing answered');
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 6000});
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 6000});
     const attachedAfter = Date.now() - reloaded;
     assert.equal(answered, 0, `terminal attached (${attachedAfter} ms) before the listing answered`);
-    assert.match(await page.evaluate(() => active?.conn?.ws?.url ?? ''), /[?&]input_ack=2(?:&|$)/,
+    assert.match(await page.evaluate(() => localTerminalSockets.get(active?.conn?.terminal)?.url ?? ''), /[?&]input_ack=2(?:&|$)/,
       'the early attachment is ACK-bound, not raw');
     await page.waitForFunction(() => document.querySelector('#list .item.row-loading') === null, undefined, {timeout: 60_000});
     console.log(`rows ${rowsAfter} ms, terminal ${attachedAfter} ms, list ${answered - reloaded} ms after reload`);
@@ -153,8 +155,8 @@ describe('progressive session list', {skip}, () => {
     await page.waitForTimeout(400);
     assert.equal(answered, false);
     assert.deepEqual(sockets, [], 'malformed cached capability cannot select either transport');
-    await page.waitForFunction(() => inventoryLoaded && active?.conn?.ws?.readyState === 1);
-    assert.match(await page.evaluate(() => active?.conn?.ws?.url ?? ''), /[?&]input_ack=2(?:&|$)/);
+    await page.waitForFunction(() => inventoryLoaded && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1);
+    assert.match(await page.evaluate(() => localTerminalSockets.get(active?.conn?.terminal)?.url ?? ''), /[?&]input_ack=2(?:&|$)/);
     await page.unrouteAll({behavior: 'ignoreErrors'});
     await page.context().close();
   });
@@ -191,9 +193,9 @@ describe('progressive session list', {skip}, () => {
       assert.ok(sockets.every(url => new URL(url).searchParams.get('input_ack') === '2'),
         `no downgrade or raw fallback: ${sockets}`);
     } finally { releaseListing(); }
-    await page.waitForFunction(() => inventoryLoaded && active?.conn?.ws?.readyState === 1,
+    await page.waitForFunction(() => inventoryLoaded && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1,
       undefined, {timeout: 15_000});
-    assert.match(await page.evaluate(() => active?.conn?.ws?.url ?? ''), /[?&]input_ack=2(?:&|$)/);
+    assert.match(await page.evaluate(() => localTerminalSockets.get(active?.conn?.terminal)?.url ?? ''), /[?&]input_ack=2(?:&|$)/);
     await page.unrouteAll({behavior: 'ignoreErrors'});
     await page.context().close();
   });
@@ -222,7 +224,7 @@ describe('progressive session list', {skip}, () => {
     await page.waitForTimeout(400);
     assert.equal(answered, false);
     assert.deepEqual(sockets, [], 'absence of cached ACK never authorizes raw input');
-    await page.waitForFunction(() => inventoryLoaded && active?.conn?.ws?.readyState === 1);
+    await page.waitForFunction(() => inventoryLoaded && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1);
     assert.ok(sockets.length > 0 && sockets.every(url => !new URL(url).searchParams.has('input_ack')),
       `only the separately observed legacy row chose raw input: ${sockets}`);
     await page.unrouteAll({behavior: 'ignoreErrors'});
@@ -244,7 +246,7 @@ describe('progressive session list', {skip}, () => {
       await route.fulfill({response, json: listing});
     });
     await page.reload();
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === 1 && inventoryLoaded,
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1 && inventoryLoaded,
       undefined, {timeout: 15_000});
     assert.ok(sockets.length > 0 && sockets.every(url => new URL(url).searchParams.get('input_ack') === '2'),
       `observed omission did not replace the opted-in attachment with raw: ${sockets}`);

@@ -14,6 +14,8 @@ import {ALTERNATE, FLOOD, LOOP_LINES, PRINTING, TRACK, type PhoneTab, bufferLine
   terminalTouchPath, finger} from './browser-fixtures/batch3-phone.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any;
 
 let browser: Browser;
@@ -208,7 +210,7 @@ describe('touch scrolling on a phone', {skip}, () => {
     const tab = await phone(ALTERNATE, ALTERNATE_READY);
     await tab.waitForFunction(() => active.term.modes.mouseTrackingMode !== 'none', undefined, {timeout: 10000});
     await tab.evaluate(() => {
-      const socket = active.conn.ws, original = socket.onmessage;
+      const socket = localTerminalSockets.get(active.conn.terminal), original = socket.onmessage;
       (window as any).__heldReports = [];
       socket.onmessage = (event: MessageEvent) => {
         if (typeof event.data === 'string' && JSON.parse(event.data).t === 'input_ack') {
@@ -350,7 +352,7 @@ describe('touch scrolling on a phone', {skip}, () => {
     assert.ok(await tab.evaluate(() => touch && !(document.querySelector('#line') as HTMLElement).hidden), 'a phone: the input line is there');
     // the socket's onopen focuses the terminal: tap only once it is open, or that focus
     // lands after ours (a race seen on slower CI runners)
-    await tab.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN, undefined, {timeout: 10000});
+    await tab.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN, undefined, {timeout: 10000});
     await tab.waitForTimeout(200);
     await tab.evaluate(() => (document.activeElement as HTMLElement).blur());
     await finger(tab, 'touchStart', 200, 300);

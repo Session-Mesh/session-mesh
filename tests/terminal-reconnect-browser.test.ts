@@ -15,17 +15,19 @@ type Modes = {applicationCursorKeysMode: boolean; applicationKeypadMode: boolean
 type Core = {coreMouseService: {activeEncoding: string}; coreService: {isCursorHidden: boolean}};
 type Buffers = {active: {type: string}; normal: {length: number}};
 type Term = {modes: Modes; _core: Core; buffer: Buffers; write(data: unknown, done?: () => void): void};
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: PaneView & {term: Term};
 type WriteLog = Window & {__writes: string[]};
 
 async function reconnect(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const ws = active.conn!.ws as WebSocket & {closedByTest?: boolean};
+    const ws = localTerminalSockets.get(active.conn!.terminal) as WebSocket & {closedByTest?: boolean};
     ws.closedByTest = true;
     ws.close();
   });
   await page.waitForFunction(() => {
-    const ws = active.conn?.ws as (WebSocket & {closedByTest?: boolean}) | null | undefined;
+    const ws = localTerminalSockets.get(active.conn?.terminal) as (WebSocket & {closedByTest?: boolean}) | null | undefined;
     return ws?.readyState === 1 && !ws.closedByTest;
   }, undefined, {timeout: 15000});
   await settle(page);

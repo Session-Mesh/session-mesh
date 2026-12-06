@@ -19,8 +19,10 @@ type Pane = {
   term: {input(data: string, user: boolean): void; paste(text: string): void;
     write(data: unknown, done?: () => void): void; modes: {mouseTrackingMode: string};
     _core: {coreMouseService: {triggerMouseEvent(event: MouseEvent): boolean}}};
-  conn: {ws: WebSocket & {closedByTest?: boolean}; replaying?: boolean} | null;
+  conn: {terminal: object; replaying?: boolean} | null;
 };
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: Pane;
 type Sent = {socket: number; text: string};
 type TestWindow = Window & {__held: (() => void)[]; __holdArmed: boolean; __queued: number; __sends: Sent[];
@@ -65,7 +67,7 @@ function holdReplays(): void {
 async function waitHeld(page: Page): Promise<void> {
   await page.waitForFunction(() => {
     const w = window as unknown as TestWindow;
-    return active?.conn?.ws?.readyState === 1 && !active.conn.ws.closedByTest && w.__held.length === 1 && w.__queued >= 1;
+    return localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1 && !localTerminalSockets.get(active.conn.terminal).closedByTest && w.__held.length === 1 && w.__queued >= 1;
   }, undefined, {timeout: READY_TIMEOUT_MS});
 }
 
@@ -74,8 +76,8 @@ async function reconnectHeld(page: Page): Promise<void> {
   await page.evaluate(() => {
     const w = window as unknown as TestWindow;
     w.__holdArmed = true; w.__held = []; w.__queued = 0;
-    active.conn!.ws.closedByTest = true;
-    active.conn!.ws.close();
+    localTerminalSockets.get(active.conn!.terminal).closedByTest = true;
+    localTerminalSockets.get(active.conn!.terminal).close();
   });
   await waitHeld(page);
 }
@@ -161,7 +163,7 @@ describe('input made while a terminal parses its replay', {skip}, () => {
     }, PASTE);
     assert.equal(replaying, true);
     await page.locator('#list .item[data-id="p-next"]').click();
-    await page.waitForFunction(() => active.id === 'p-next' && active.conn?.ws?.readyState === 1, undefined, {timeout: 15000});
+    await page.waitForFunction(() => active.id === 'p-next' && localTerminalSockets.get(active.conn?.terminal)?.readyState === 1, undefined, {timeout: 15000});
     await page.evaluate(() => {
       const w = window as unknown as TestWindow;
       active.term.write = w.__write;
