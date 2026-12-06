@@ -58,7 +58,7 @@
   ../hooked_trace_journal.a)
  (action
   (progn
-   (system "! nm ../../agent_mail/mesh_agent_mail.a | grep -qi hook")
-   (system "! nm ../../trace/mesh_trace_journal.a | grep -qi hook")
+   (system "syms=$(nm ../../agent_mail/mesh_agent_mail.a) && ! printf '%s\\n' \"$syms\" | grep -qi hook")
+   (system "syms=$(nm ../../trace/mesh_trace_journal.a) && ! printf '%s\\n' \"$syms\" | grep -qi hook")
    (system "nm ../hooked_agent_mail.a | grep -qi fsync_backup__hook_set")
    (system "nm ../hooked_trace_journal.a | grep -qi fsync_journal__hook_set"))))
