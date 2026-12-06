@@ -11,6 +11,7 @@ import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {nativeProbe} from '../native-probe.ts';
+import {isBindCollision} from './bind-retry.ts';
 
 export type HarnessBackend = 'python' | 'native';
 
@@ -36,6 +37,11 @@ export function serverArgv(backend: HarnessBackend = harnessBackend(), root = RE
 /** The name the failures and logs give the server of `backend`. */
 export const serverName = (backend: HarnessBackend = harnessBackend()): string =>
   backend === 'python' ? 'server.py' : 'mesh-web';
+
+/** Whether the output of a server of `backend` that exited shows that another listener took its port: the loose
+ * test the python start has always used, or the bind errors mesh-web prints (tests/helpers/bind-retry.ts). */
+export const lostPort = (output: string, backend: HarnessBackend = harnessBackend()): boolean =>
+  backend === 'python' ? /address already in use/i.test(output) : isBindCollision(output);
 
 /** What load_token in server.py does at each start, which mesh-web does not: create the master token file when
  * nothing is under its name (24 random bytes in base64url, 0600; an existing file or link is left alone), then

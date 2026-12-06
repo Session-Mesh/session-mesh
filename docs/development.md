@@ -250,14 +250,16 @@ No workflow change is needed. A probe that the macOS job must run is a separate 
 builds its own programs, and reads `tests/macos-ci-tests.txt` only.
 
 **The harness backend.** The libraries that start a web server for Node tests
-(`tests/mesh-server-lib.ts`, `tests/terminal-browser-lib.ts`, `tests/http-harness.ts` and
-`startBackendPython` in `tests/web-front-lib.ts`) start `server.py` by default. With
-`MESH_HARNESS_BACKEND=native` they start `mesh-web` (`MESH_WEB_CMD`) on its own instead, with no
-`server.py` behind it, so the routes it still forwards answer 502. Before that start the harness
-writes the master token file and sets the modes of the configuration directory, as `server.py` does
-at each start, because `mesh-web` does not. A test that starts another Python program (a copy of an
-older checkout, or `server.py` behind `mesh-web`) fails under the native backend, saying that it
-needs the python backend. A differential test that uses `runServer` as its `server.py` oracle
+(`tests/mesh-server-lib.ts`, `tests/terminal-browser-lib.ts` and `tests/http-harness.ts`) start
+`server.py` by default. With `MESH_HARNESS_BACKEND=native` they start `mesh-web` (`MESH_WEB_CMD`) on
+its own instead, with no `server.py` behind it, so the routes it still forwards answer 502. Before
+that start the harness writes the master token file and sets the modes of the configuration
+directory, as `server.py` does at each start, because `mesh-web` does not. A test that starts another
+Python program (a copy of an older checkout, or `server.py` behind `mesh-web` through
+`startBackendPython` in `tests/web-front-lib.ts`) fails under the native backend before any server
+starts, saying that it needs the python backend. `MESH_HARNESS_SERVER_COMMAND`, when set, is the
+command `tests/http-harness.ts` starts whatever the backend: a Python command there runs Python
+under `MESH_HARNESS_BACKEND=native` too, and its results are not native ones. A differential test that uses `runServer` as its `server.py` oracle
 compares `mesh-web` with itself under the native backend: its result says nothing. The switch is
 for measuring and converting tests; the CI does not set it. `tests/helpers/harness-backend.ts`
 implements it.
