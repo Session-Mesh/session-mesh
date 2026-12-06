@@ -24,6 +24,9 @@ import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
 
 const GOLDEN = path.join(GOLDEN_DIR, 'web-front-lifecycle.json');
+// lengths in the answers (Content-Length, a transcript's bytes) count the scratch folder's path: it is made under
+// /tmp, as when the answers were recorded
+process.env.TMPDIR = '/tmp';
 const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const HISTORY = process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe');
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
