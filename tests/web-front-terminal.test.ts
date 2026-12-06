@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The terminal sockets mesh-web serves itself end as server.py's did: with 1008 "logout" once a
-// logout-all succeeds, and with 1012 "restart" when the front stops. Twice: on mesh-web, which answers
-// the logout-all itself (Signin_routes), and on a front without the production composition
-// (MESH_FRONT_FORWARD_WEB), which forwards it to server.py and closes its sockets on a 2xx.
+// The terminal sockets mesh-web serves itself end with 1008 "logout" once a logout-all succeeds (answered by
+// mesh-web itself, Signin_routes, or raised on disk by another process), and with 1012 "restart" when it stops.
 // The scenarios of ws_term itself are in ws-terminal-differential.
 import assert from 'node:assert/strict';
-import {type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
-import {removeScratch, scratchHome, stopServer} from './mesh-server-lib.ts';
-import {MESH_FORWARD_WEB, MESH_WEB, type HostOptions, exchange, fakePtyHost, parseResponse, sleep, startBackendPython, startFront, type Front} from './web-front-lib.ts';
+import {removeScratch, scratchHome} from './mesh-server-lib.ts';
+import {type HostOptions, exchange, fakePtyHost, parseResponse, sleep, startFront, type Front} from './web-front-lib.ts';
 
 type Socket = {socket: net.Socket; closed: Promise<{code: number; reason: string} | null>; frames: () => number};
 
@@ -50,18 +47,17 @@ async function openTerminal(port: number, token: string, credential = `Authoriza
   return {socket, closed, frames: () => frames};
 }
 
-for (const [label, program, frontOwnsState] of [['mesh-web, native logout-all', MESH_WEB, true],
-  ['a forwarding front, logout-all on server.py', MESH_FORWARD_WEB, false]] as const)
-test(`the front closes its terminal sockets on logout-all and on stop: ${label}`, {timeout: 120_000}, async () => {
+test('mesh-web closes its terminal sockets on logout-all and on stop', {timeout: 120_000}, async () => {
   const where = await scratchHome('front-terminal-');
   const hostOptions: HostOptions = {};
   const host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => [], hostOptions);
-  let backend: ChildProcess | undefined;
   let front: Front | undefined;
   try {
-    backend = await startBackendPython(where, {frontOwnsState});
-    front = await startFront(where.env, where.port, '127.0.0.1', [], undefined, program);
-    const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
+    const token = crypto.randomBytes(32).toString('hex');
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(where.confDir, 'token'), `${token}\n`, {mode: 0o600});
+    fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    front = await startFront(where.env, where.port);
 
     const first = await openTerminal(where.port, token);
     const logout = await exchange(where.port, `POST /api/logout-all HTTP/1.1\r\nHost: 127.0.0.1:${where.port}\r\n`
@@ -105,7 +101,6 @@ test(`the front closes its terminal sockets on logout-all and on stop: ${label}`
     assert.deepEqual(await Promise.race([second.closed, sleep(5000).then(() => 'still open')]), {code: 1012, reason: 'restart'});
   } finally {
     await front?.stop();
-    if (backend) await stopServer(backend);
     host.close();
     removeScratch(where.scratch);
   }

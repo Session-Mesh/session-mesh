@@ -1,28 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// POST /api/new answered by the front's launch owner (ocaml/web/lifecycle/launch_owner.ml) against server.py, each on
-// its own home and real native PTY host, with fake agent programs in ~/.local/bin (the PATH a session's shell gets).
-// Every answer must be equal but for the headers each server writes itself; the statuses are pinned. Then, on each
-// side: what the PTY host recorded for each session (command, folder, meta), the identity registry's claims and the
-// recent folders, after the per-side values (home, nonce, uuid, token, port) are replaced by placeholders, must be
-// equal. Last, the session token each agent received is checked both ways against sessiontoken.py: the front's is
-// exactly sessiontoken.issue(name, nonce) of that session (Python verifies it), and a token Python issues for a front
-// session is accepted by the front on a session-token route, a forged one refused.
+// POST /api/new answered by the front's launch owner (ocaml/web/lifecycle/launch_owner.ml), on its own home and real
+// native PTY host, with fake agent programs in ~/.local/bin (the PATH a session's shell gets). The statuses are
+// pinned. Then: the sessions the PTY host runs, the agents' words and environment, the identity registry's claims and
+// the recent folders. Last, the session token each agent received is exactly sessiontoken.issue(name, nonce) of that
+// session, computed here independently, which the front accepts on a session-token route, a forged one refused.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {installFakeClaude, MANAGED} from './claude-wake-lib.ts';
-import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
+import {removeScratch, scratchHome} from './mesh-server-lib.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
 import {request as hostRequest} from './ptyhost-wire-lib.ts';
 import {HOST, http, Side, type Normal} from './web-front-sides-lib.ts';
 import {appendFixturePath} from './fixture-login-path.ts';
 
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 
 /** A fake agent: answers --version, else records its environment and waits. */
 function fakeAgent(bin: string, name: string, version: string): void {
@@ -57,43 +52,16 @@ function placeholders(side: Side, value: unknown): unknown {
   return JSON.parse(text);
 }
 
-function pythonToken(confDir: string, name: string, nonce: string): string {
-  return execFileSync(PYTHON, ['-I', '-c', `
-import pathlib, sys
-sys.path.insert(0, ${JSON.stringify(REPO)})
-import sessiontoken
-sessiontoken.configure(pathlib.Path(sys.argv[1], "token").read_text().strip())
-print(sessiontoken.issue(sys.argv[2], sys.argv[3]))
-`, confDir, name, nonce], {encoding: 'utf8'}).trim();
-}
-
-function pythonSigned(confDir: string, token: string): unknown {
-  return JSON.parse(execFileSync(PYTHON, ['-I', '-c', `
-import json, pathlib, sys
-sys.path.insert(0, ${JSON.stringify(REPO)})
-import sessiontoken
-sessiontoken.configure(pathlib.Path(sys.argv[1], "token").read_text().strip())
-print(json.dumps(sessiontoken.signed(sys.argv[2])))
-`, confDir, token], {encoding: 'utf8'}));
-}
-
 type Listed = {name: string; created: number; cwd: string; meta: Record<string, unknown>; [key: string]: unknown};
 
-test('the front starts sessions as server.py does (POST /api/new), on a real PTY host', {timeout: 600_000}, async () => {
-  const python = new Side('python', await scratchHome('front-new-py-'));
+test('the front starts sessions (POST /api/new), on a real PTY host', {timeout: 600_000}, async () => {
   const front = new Side('front', await scratchHome('front-new-oc-'));
-  const sides = [python, front];
-  let compared = 0;
+  const sides = [front];
   const statuses: [string, number][] = [];
-  const failures: string[] = [];
   const both = async (name: string, make: (side: Side) => Buffer): Promise<Normal[]> => {
     const answers: Normal[] = [];
     for (const side of sides) answers.push(placeholders(side, await side.send(make(side))) as Normal);
-    compared += 1;
     statuses.push([name, answers[0]!.status]);
-    try { assert.deepEqual(answers[1], answers[0]); } catch {
-      failures.push(`${name}:\n  python ${JSON.stringify(answers[0])}\n  front  ${JSON.stringify(answers[1])}`);
-    }
     return answers;
   };
   const post = (name: string, body: string | ((side: Side) => string)) =>
@@ -132,11 +100,8 @@ esac
       appendFixturePath(side.where.home, `${bin}:/usr/bin:/bin`);
       await side.startHost();
     }
-    await python.startServer();
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    front.writeToken();
     await front.startServer();
-    front.token = python.token;
     const cwd = (side: Side, rel = 'work/proj') => path.join(side.where.home, rel);
 
     // refusals
@@ -202,17 +167,17 @@ esac
       'claude': 200, 'claude with options': 200, 'codex': 200, 'gemini': 200, 'copilot': 200, 'tilde folder': 200,
       'from the browser': 200,
     };
-    if (process.env.NEW_DEBUG) console.log(JSON.stringify(statuses), failures.join('\n'));
+    if (process.env.NEW_DEBUG) console.log(JSON.stringify(statuses));
     assert.deepEqual(statuses, statuses.map(([name]) => [name, expectedStatus[name] ?? 400]), 'the statuses');
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);
 
-    // what each PTY host recorded
+    // what the PTY host recorded
     const recorded = async (side: Side) => {
       const listed = await hostRequest(side.socket, {op: 'list'}) as Listed[];
       return listed.map(({created: _c, pid: _p, activity: _a, last_input: _l, ...rest}) => placeholders(side, rest))
         .sort((a, b) => String((a as Listed).name).localeCompare(String((b as Listed).name)));
     };
-    assert.deepEqual(await recorded(front), await recorded(python), 'the sessions the PTY hosts run');
+    assert.deepEqual((await recorded(front)).map(entry => (entry as Listed).name).sort(),
+      ['a1', 'b1', 'c1', 'c2', 'c3', 'cmd1', 'g1', 'p1', 'proj-shell', 'sh1', 'sh1-2', 'sh3', 'tilde', 'x1'], 'the sessions the PTY host runs');
     // what each agent was started with: its words and the Mesh part of its environment
     const started = async (side: Side) => {
       const out: Record<string, unknown> = {};
@@ -233,7 +198,6 @@ esac
     assert.ok(!envOf('a1').some(line => line.startsWith('ANTHROPIC_API_KEY=')), JSON.stringify(envOf('a1')));
     assert.ok(envOf('c1').includes('ANTHROPIC_API_KEY=ambient-key'), 'the ambient credential reaches a default launch');
     if (process.env.NEW_DEBUG) console.log(JSON.stringify(startedFront, null, 1));
-    assert.deepEqual(startedFront, await started(python), 'the agents\' words and environment');
     // the identity registry: the conversation each Claude launch claimed
     const claims = (side: Side) => {
       const registry = JSON.parse(fs.readFileSync(path.join(side.where.confDir, 'session-identities.json'), 'utf8')) as
@@ -244,15 +208,13 @@ esac
         return placeholders(side, {...rest, session: {...incarnation, created: created === null ? null : 'known'}});
       });
     };
-    assert.deepEqual(claims(front), claims(python), 'the identity claims');
     assert.equal((claims(front) as unknown[]).length, 4, 'c1, c2, c3 and a1 claimed');
     // the recent folders: only the browser's start records one
     const recent = (side: Side) => placeholders(side,
       (JSON.parse(fs.readFileSync(path.join(side.where.confDir, 'settings.json'), 'utf8')) as {recent_folders?: unknown}).recent_folders);
-    assert.deepEqual(recent(front), recent(python), 'the recent folders');
     assert.deepEqual(recent(front), ['<HOME>/work'], 'only the browser\'s start is recorded');
 
-    // the session token, both ways
+    // the session token: sessiontoken.issue(name, nonce) of the incarnation, computed here
     for (const side of sides) {
       const listed = await hostRequest(side.socket, {op: 'list'}) as Listed[];
       const c1 = listed.find(item => item.name === 'c1')!;
@@ -262,20 +224,18 @@ esac
       const env = new Map(fs.readFileSync(dump, 'utf8').split('\n').map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
       const token = env.get('MESH_SESSION_TOKEN')!;
       assert.equal(env.get('MESH_SESSION'), 'c1');
-      assert.equal(token, pythonToken(side.where.confDir, 'c1', nonce), `${side.label}: the token is sessiontoken.issue(name, nonce)`);
-      assert.deepEqual(pythonSigned(side.where.confDir, token), ['c1', nonce], `${side.label}: sessiontoken.signed accepts it`);
+      assert.equal(token, side.sessionToken('c1', nonce), `${side.label}: the token is sessiontoken.issue(name, nonce)`);
     }
     const c1 = (await hostRequest(front.socket, {op: 'list'}) as Listed[]).find(item => item.name === 'c1')!;
-    const issued = pythonToken(front.where.confDir, 'c1', String(c1.meta.nonce));
+    const issued = front.sessionToken('c1', String(c1.meta.nonce));
     const accepted = await front.send(tokenHttp('/api/board/@self', issued));
-    assert.equal(accepted.status, 200, `the front accepts a token Python issued: ${JSON.stringify(accepted)}`);
+    assert.equal(accepted.status, 200, `the front accepts an independently computed token: ${JSON.stringify(accepted)}`);
     assert.deepEqual(JSON.parse(accepted.body), {elements: [], appState: {}, files: {}, version: 0}, 'the session\'s own board');
     const forged = issued.slice(0, -1) + (issued.endsWith('0') ? '1' : '0');
     assert.equal((await front.send(tokenHttp('/api/board/@self', forged))).status, 401, 'a forged token is refused');
 
     for (const side of sides)
       assert.doesNotMatch(side.output(), /handler failed|Traceback|not recorded/, `${side.label}: a failure was logged`);
-    console.log(`new: ${compared} requests compared, 0 differ`);
   } finally {
     for (const side of sides) {
       await side.stopServer().catch(() => undefined);

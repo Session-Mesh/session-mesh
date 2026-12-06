@@ -2,11 +2,12 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The owner's account switch from the terminal's badge (POST /api/session-actions/operator/switch) answered by the
-// front against server.py: the checks of the browser's snapshot against the PTY host's list, the listing, the foreground
-// process (discover.proc_start) and the profile helper's public listing (mesh-profile --http profiles.list), then the
+// front against mesh-web itself (MESH_WEB_CMD, the production composition): the checks of the browser's snapshot
+// against the PTY host's list, the listing, the foreground process (discover.proc_start) and the profile helper's
+// public listing (mesh-profile --http profiles.list), then the
 // request created, claimed and approved at once and run by the execution of an approved switch
 // (ocaml/web/lifecycle/session_action_effects.ml). The front is the test server with every native group
-// (ocaml/web/lifecycle/test/front_all_web.exe), with no server.py behind it.
+// (ocaml/web/lifecycle/test/front_all_web.exe), with no backend behind it.
 //
 // Each side has its own home, configuration directory, request store and real native PTY host, three Codex profiles
 // (work, travel, and off, disabled) and the same fake Codex sessions, launched by POST /api/new under work. A fake
@@ -153,12 +154,12 @@ function alive(pid: number): boolean {
   } catch { return false; }
 }
 
-test('the front answers the owner\'s account switch as server.py does, on real PTY hosts', {
+test('the front answers the owner\'s account switch as mesh-web does, on real PTY hosts', {
   timeout: 900_000, skip: process.platform === 'linux' ? false : 'reads /proc'}, async () => {
   assert.ok(fs.existsSync(PLATFORM), `mesh-platform is required: ${PLATFORM}`);
   assert.ok(fs.existsSync(PROFILE), `mesh-profile is required: ${PROFILE}`);
   const fixtures: Fixture[] = [];
-  for (const label of ['python', 'front']) {
+  for (const label of ['mesh-web', 'front']) {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), `front-opswitch-bin-${label}-`));
     const {PATH, log} = installFakeCodex(bin);
     const record = path.join(bin, 'profile-calls.log');
@@ -172,9 +173,9 @@ test('the front answers the owner\'s account switch as server.py does, on real P
     const where = await scratchHome(`front-opswitch-${label}-`, {MESH_MESH_PLATFORM_CMD: PLATFORM,
       MESH_MESH_PROFILE_CMD: helper, PATH, SHELL: '/bin/sh', CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined,
       OPENAI_API_KEY: 'sk-ambient'});
-    fixtures.push({side: new Side(label, where), bin, log, record, garble, nonces: new Map(), sids: new Map(), ids: []});
+    fixtures.push({side: new Side(label, where, label === 'mesh-web' ? 'MESH_WEB_CMD' : undefined), bin, log, record, garble, nonces: new Map(), sids: new Map(), ids: []});
   }
-  const [python, front] = fixtures.map(f => f.side) as [Side, Side];
+  const [web, front] = fixtures.map(f => f.side) as [Side, Side];
   let compared = 0;
   const statuses: [string, number][] = [];
   const failures: string[] = [];
@@ -191,7 +192,7 @@ test('the front answers the owner\'s account switch as server.py does, on real P
     statuses.push([name, masked[0]!.status]);
     if (process.env.REQ_DEBUG) console.log(name, JSON.stringify(masked[0]).slice(0, 1200), '\n  front:', JSON.stringify(masked[1]).slice(0, 1200));
     try { assert.deepEqual(masked[1], masked[0]); } catch {
-      failures.push(`${name}:\n  python ${JSON.stringify(masked[0])}\n  front  ${JSON.stringify(masked[1])}`);
+      failures.push(`${name}:\n  mesh-web ${JSON.stringify(masked[0])}\n  front  ${JSON.stringify(masked[1])}`);
     }
     return {raw, masked};
   };
@@ -285,14 +286,16 @@ test('the front answers the owner\'s account switch as server.py does, on real P
         {mode: 0o600});
       await side.startHost();
     }
-    await python.startServer();
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
+    // one token for both servers: the requests built for one side are the other's too
+    web.writeToken();
+    fs.writeFileSync(path.join(front.where.confDir, 'token'), web.token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    await web.startServer();
     await front.startServer();
-    front.token = python.token;
+    front.token = web.token;
     const restart = async (f: Fixture): Promise<void> => {
       await f.side.startServer();
-      if (f.side === front) front.token = python.token;
+      if (f.side === front) front.token = web.token;
     };
 
     for (const [name, folder] of SESSIONS)
@@ -432,7 +435,7 @@ test('the front answers the owner\'s account switch as server.py does, on real P
       assert.equal(launches(f, 'cx2').length, cx2Before[fixtures.indexOf(f)], `${f.side.label}: cx2 not started again`);
     }
 
-    // the helper ran as server.py runs it: the same invocations, the same environment's names
+    // the helper ran on both sides alike: the same invocations, the same environment's names
     const calls = (f: Fixture): string[] => fs.readFileSync(f.record, 'utf8').split('\n').filter(Boolean)
       .filter(line => line.startsWith('--http profiles.list|'));
     assert.deepEqual(calls(fixtures[1]!), calls(fixtures[0]!), 'the profile helper\'s listings');

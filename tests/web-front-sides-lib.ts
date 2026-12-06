@@ -6,6 +6,7 @@
 // with no server.py behind it, each with its own home, configuration directory and real native PTY host.
 import assert from 'node:assert/strict';
 import {spawn, type ChildProcess} from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
@@ -97,6 +98,12 @@ export class Side {
     }
   }
 
+  /** sessiontoken.issue(name, nonce) under this side's master token: ms1.<name>.<nonce>.<HMAC>. */
+  sessionToken(name: string, nonce: string): string {
+    const key = crypto.createHmac('sha256', this.token).update('session-mesh/session-token/v1').digest();
+    return `ms1.${name}.${nonce}.${crypto.createHmac('sha256', key).update(`ms1\0${name}\0${nonce}`).digest('hex')}`;
+  }
+
   /** The PTY host's sessions: name to creation time. */
   async listed(): Promise<Map<string, number>> {
     const listed = await hostRequest(this.socket, {op: 'list'}) as {name: string; created: number}[];
@@ -105,6 +112,15 @@ export class Side {
 
   snapshot(): Snapshot {
     return JSON.parse(fs.readFileSync(path.join(this.where.confDir, 'sessions-snapshot.json'), 'utf8')) as Snapshot;
+  }
+
+  /** A fresh master token and cookie generation 0 in the configuration directory, before a native side starts. */
+  writeToken(): string {
+    this.token = crypto.randomBytes(32).toString('hex');
+    fs.mkdirSync(this.where.confDir, {recursive: true, mode: 0o700});
+    fs.writeFileSync(path.join(this.where.confDir, 'token'), `${this.token}\n`, {mode: 0o600});
+    fs.writeFileSync(path.join(this.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    return this.token;
   }
 
   async startServer(): Promise<void> {

@@ -4,7 +4,7 @@
 // mesh-web's reverse proxy against a scripted backend on its Unix socket: what the backend
 // receives byte for byte (hop-by-hop and forwarded fields, framing, one request per connection),
 // what the client receives (streaming, truncation, 502, upgrade), and requests built to desync
-// a proxy from its backend. The comparison with the real server.py is web-front-differential. The front is
+// a proxy from its backend. The front is
 // MESH_FRONT_FORWARD_WEB (mesh-web without the store's owner): its scripted backend answers /api/sessions.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

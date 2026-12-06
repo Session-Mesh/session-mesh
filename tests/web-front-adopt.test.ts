@@ -1,30 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// POST /api/adopt answered by the front's adopt owner (ocaml/web/lifecycle/adopt_owner.ml) against server.py.
-// Each side has its own home, configuration directory and real native PTY host, with fake agent programs in
-// ~/.local/bin. The agents to adopt run in terminals outside the mesh (`script`, a pty of their own): each side gets
-// its own, started the same way in the same folders, and its requests name its own terminal. Both listings see every
-// terminal of the machine, so only the pids the test started are ever sent. Both sides get the same requests in the
-// same order; every answer must be equal but for the headers each server writes itself and the side's own pids and
-// folders; the statuses and the outcomes are pinned. A refusal leaves the agent running; an adoption stops it and
+// POST /api/adopt answered by the front's adopt owner (ocaml/web/lifecycle/adopt_owner.ml), on its own home,
+// configuration directory and real native PTY host, with fake agent programs in ~/.local/bin. The agents to adopt
+// run in terminals outside the mesh (`script`, a pty of their own). The listing sees every terminal of the machine,
+// so only the pids the test started are ever sent. The statuses and the outcomes are pinned. A refusal leaves the
+// agent running; an adoption stops it and
 // resumes its conversation in a mesh session whose agent received sessiontoken.issue(name, nonce) of its incarnation.
 // The idle watcher of each side resumes a pending terminal once its agent reports idle, and the listing shows the
 // move. Needs MESH_PTYHOST_CMD (the native PTY host).
 import assert from 'node:assert/strict';
-import {execFileSync, spawn, type ChildProcess} from 'node:child_process';
+import {spawn, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {installFakeClaude, MANAGED} from './claude-wake-lib.ts';
-import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
+import {removeScratch, scratchHome} from './mesh-server-lib.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {exchange, parseResponse, sleep} from './web-front-lib.ts';
 import {HISTORY, HOST, http, normalise, Side, type Normal} from './web-front-sides-lib.ts';
 
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const SID_A = '11111111-2222-4333-8444-555555555555';   // adopted by hand
 const SID_F = '22222222-3333-4444-8555-666666666666';   // its folder removed
 const SID_O = '33333333-4444-4555-8666-777777777777';   // outside the workspace roots
@@ -44,28 +41,8 @@ exec -a "$0" bash -c '${waits}' "$0" "$@"
 `, {mode: 0o755});
 }
 
-function pythonSigned(confDir: string, token: string): unknown {
-  return JSON.parse(execFileSync(PYTHON, ['-I', '-c', `
-import json, pathlib, sys
-sys.path.insert(0, ${JSON.stringify(REPO)})
-import sessiontoken
-sessiontoken.configure(pathlib.Path(sys.argv[1], "token").read_text().strip())
-print(json.dumps(sessiontoken.signed(sys.argv[2])))
-`, confDir, token], {encoding: 'utf8'}));
-}
-
 const tokenHttp = (target: string, token: string): Buffer =>
   Buffer.from(`GET ${target} HTTP/1.1\r\nHost: ${HOST}\r\nAuthorization: MeshSession ${token}\r\nConnection: close\r\n\r\n`, 'latin1');
-
-function pythonToken(confDir: string, name: string, nonce: string): string {
-  return execFileSync(PYTHON, ['-I', '-c', `
-import pathlib, sys
-sys.path.insert(0, ${JSON.stringify(REPO)})
-import sessiontoken
-sessiontoken.configure(pathlib.Path(sys.argv[1], "token").read_text().strip())
-print(sessiontoken.issue(sys.argv[2], sys.argv[3]))
-`, confDir, name, nonce], {encoding: 'utf8'}).trim();
-}
 
 const alive = (pid: number): boolean => {
   try {
@@ -122,40 +99,28 @@ function installAdoptableCodex(bin: string): void {
   fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/bash\nexec -a codex '${runner}' '${script}' "$@"\n`, {mode: 0o755});
 }
 
-test('the front adopts terminals outside the mesh as server.py does (POST /api/adopt), on real PTY hosts', {timeout: 900_000}, async () => {
+test('the front adopts terminals outside the mesh (POST /api/adopt), on a real PTY host', {timeout: 900_000}, async () => {
   assert.ok(fs.existsSync(HISTORY), `mesh-history is required: ${HISTORY}`);
-  const python = new Side('python', await scratchHome('front-adopt-py-', {MESH_MESH_HISTORY_CMD: HISTORY}));
   const front = new Side('front', await scratchHome('front-adopt-oc-', {MESH_MESH_HISTORY_CMD: HISTORY}));
-  const sides = [python, front];
+  const sides = [front];
   const terminals: Outside[] = [];
   /** each side's terminals, by role */
   const pids = new Map<Side, Record<string, number>>(sides.map(side => [side, {}]));
-  let compared = 0;
   const outcomes: [string, number, unknown][] = [];
-  const failures: string[] = [];
   const placeholders = (side: Side, text: string): string => {
     let out = text.replaceAll(side.where.confDir, '<CONF>').replaceAll(side.where.home, '<HOME>')
       .replaceAll(side.where.scratch, '<SCRATCH>');
     for (const [role, pid] of Object.entries(pids.get(side)!)) out = out.replaceAll(String(pid), `<${role}>`);
     return out;
   };
-  /** The same request to each side in turn, built for that side; their answers must be equal. */
+  /** One request to the front, built for it; its status and outcome are recorded for the pinned tables below. */
   const both = async (name: string, make: (side: Side) => Buffer | Promise<Buffer>): Promise<Normal[]> => {
-    const answers: Normal[] = [];
-    for (const side of sides) {
-      const answer = await side.send(await make(side));
-      const body = placeholders(side, answer.body);
-      const headers = body === answer.body ? answer.headers : answer.headers.filter(([header]) => header !== 'content-length');
-      answers.push({...answer, headers, body});
-    }
-    compared += 1;
-    let body: unknown = answers[0]!.body;
-    try { body = JSON.parse(answers[0]!.body); } catch { /* text */ }
-    outcomes.push([name, answers[0]!.status, body]);
-    try { assert.deepEqual(answers[1], answers[0]); } catch {
-      failures.push(`${name}:\n  python ${JSON.stringify(answers[0])}\n  front  ${JSON.stringify(answers[1])}`);
-    }
-    return answers;
+    const answer = await front.send(await make(front));
+    const masked = {...answer, body: placeholders(front, answer.body)};
+    let body: unknown = masked.body;
+    try { body = JSON.parse(masked.body); } catch { /* text */ }
+    outcomes.push([name, masked.status, body]);
+    return [masked];
   };
   const adopt = (name: string, body: string | Buffer | ((side: Side) => string)) =>
     both(name, side => http('POST', '/api/adopt', side.token, typeof body === 'function' ? body(side) : body));
@@ -203,11 +168,8 @@ esac
       fs.writeFileSync(path.join(side.where.confDir, 'pending.json'), JSON.stringify({[NO_PID]: {since: 1, agent_pid: NO_PID}}), {mode: 0o600});
       await side.startHost();
     }
-    await python.startServer();
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    front.writeToken();
     await front.startServer();
-    front.token = python.token;
 
     // refusals of the body, the method and the credential: no terminal is looked at
     await adopt('empty body', '');
@@ -308,7 +270,6 @@ esac
       const second = await send();
       return [await first, second].map(answer => [answer.status, placeholders(side, answer.body)]);
     }));
-    assert.deepEqual(stuck[1], stuck[0], 'the stuck agent: python then front');
     assert.deepEqual(stuck[0], [[409, 'The process did not stop; nothing was restarted'],
       [409, 'A restart is already in progress for this agent']]);
     for (const side of sides) assert.ok(alive(of('T')(side)), `${side.label}: T ignored SIGTERM`);
@@ -356,8 +317,8 @@ esac
       assert.deepEqual(pending(side), {}, `${side.label}: pending.json after the watcher`);
     }
 
-    if (process.env.ADOPT_DEBUG) console.log(JSON.stringify(outcomes, null, 1), failures.join('\n'), front.output());
-    // the statuses and the outcomes themselves: the same failure on both sides must not pass
+    if (process.env.ADOPT_DEBUG) console.log(JSON.stringify(outcomes, null, 1), front.output());
+    // the statuses and the outcomes, pinned
     const statuses: Record<string, number> = {
       'over 1 MiB': 413, 'GET': 405, 'no credential': 401, 'a wrong token': 401,
       'unknown pid': 404, 'unknown pid, unknown mode': 404, 'unknown pid, cancel': 404,
@@ -383,9 +344,8 @@ esac
     assert.equal(result('when-idle, Pi'), 'Pi does not report a reliable idle state; manual restart only');
     assert.equal(result('when-idle, Copilot'), 'This agent does not report a reliable idle state; manual restart only');
     assert.match(String(result('resume, Copilot')), /^The conversation of a Copilot running outside the mesh cannot be known/);
-    // server.py does not refuse it: the conversation then runs in two mesh sessions
+    // not refused: the conversation then runs in two mesh sessions
     assert.deepEqual(result('resume, its conversation running in the mesh'), {id: 'proj-claude-2'});
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);
 
     // the adopted conversations run in the mesh, their agents with sessiontoken.issue(name, nonce) of the incarnation
     for (const side of sides) for (const [name, sid] of [['proj-claude', SID_A], ['idle-claude', SID_I]] as const) {
@@ -396,39 +356,37 @@ esac
       const env = new Map(fs.readFileSync(dump, 'utf8').split('\n').map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
       assert.equal(env.get('MESH_SESSION'), name);
       const token = env.get('MESH_SESSION_TOKEN')!;
-      assert.equal(token, pythonToken(side.where.confDir, name, String(listed.meta.nonce)), `${side.label}: the token of ${name}`);
+      assert.equal(token, side.sessionToken(name, String(listed.meta.nonce)), `${side.label}: the token of ${name}`);
       const argv = fs.readFileSync(path.join(side.where.home, `agent-argv-${name}`), 'utf8').split('\n');
       assert.deepEqual(argv.slice(argv.indexOf('--resume'), argv.indexOf('--resume') + 2), ['--resume', sid], `${side.label}: ${argv.join(' ')}`);
-      assert.deepEqual(pythonSigned(side.where.confDir, token), [name, String(listed.meta.nonce)], `${side.label}: sessiontoken.signed accepts it`);
+      assert.equal((await side.send(tokenHttp('/api/board/@self', token))).status, 200, `${side.label}: the front accepts the token of ${name}`);
     }
-    // the identity registry: the relaunch is new_session without a conversation, so neither server records a claim
-    // (server.py's _send_launch claims only a conversation it is given); the same on both sides
+    // the identity registry: the relaunch is new_session without a conversation, so no claim is recorded
+    // (a launch claims only a conversation it is given)
     const claims = (side: Side) => (JSON.parse(fs.readFileSync(path.join(side.where.confDir, 'session-identities.json'), 'utf8')) as
       {entries: {session: {name: string}; id: string; [key: string]: unknown}[]}).entries
       .map(entry => placeholders(side, JSON.stringify([entry.session.name, entry.id, entry.state ?? null, entry.source ?? null]))).sort();
-    assert.deepEqual(claims(front), claims(python), 'the identity claims');
-    assert.deepEqual(claims(python), [], 'no claim recorded by an adoption');
-    // a token Python issues for the front's adopted session is accepted on a session-token route, a forged one refused
+    assert.deepEqual(claims(front), [], 'no claim recorded by an adoption');
+    // a token computed independently for the adopted session is accepted on a session-token route, a forged one refused
     const adopted = (await hostRequest(front.socket, {op: 'list'}) as {name: string; meta: Record<string, unknown>}[]).find(item => item.name === 'proj-claude')!;
-    const issued = pythonToken(front.where.confDir, 'proj-claude', String(adopted.meta.nonce));
+    const issued = front.sessionToken('proj-claude', String(adopted.meta.nonce));
     const accepted = await front.send(tokenHttp('/api/board/@self', issued));
-    assert.equal(accepted.status, 200, `the front accepts a token Python issued: ${JSON.stringify(accepted)}`);
+    assert.equal(accepted.status, 200, `the front accepts an independently computed token: ${JSON.stringify(accepted)}`);
     const forged = issued.slice(0, -1) + (issued.endsWith('0') ? '1' : '0');
     assert.equal((await front.send(tokenHttp('/api/board/@self', forged))).status, 401, 'a forged token is refused');
-    // a session's own token is not the owner's: refused on both sides alike
+    // a session's own token is not the owner's: refused
     const tokenOf = (side: Side) => new Map(fs.readFileSync(path.join(side.where.home, 'agent-env-proj-claude'), 'utf8').split('\n')
       .map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])).get('MESH_SESSION_TOKEN')!;
     const [asSession] = await both('a session token', side => http('POST', '/api/adopt', tokenOf(side), JSON.stringify({pid: NO_PID, mode: 'cancel'})));
     assert.equal(asSession!.status, 401, 'a session token on an owner route');
-    assert.deepEqual(failures, [], failures.join('\n'));
     for (const side of sides)
       assert.doesNotMatch(side.output(), /handler failed|native route:|Traceback/, `${side.label}: a failure was logged`);
-    console.log(`adopt: ${compared} requests compared, 0 differ`);
   } finally {
     for (const terminal of terminals) terminal.kill();
     for (const side of sides) {
       await side.stopServer().catch(() => undefined);
       await side.stopHost().catch(() => undefined);
+      await side.endSessions().catch(() => undefined);
       removeScratch(side.where.scratch);
     }
   }

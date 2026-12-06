@@ -5,7 +5,7 @@
 // session was launched under: the default account keeps the environment as it is (no CODEX_HOME here, so
 // $HOME/.codex), an alias gets CODEX_HOME set to the folder accounts.json declares for it. A session whose
 // alias is not declared, or whose Codex holds its rollout open under another home than its account declares,
-// is not woken at all, and the server logs why. server.py is not compared: it still reaches the default home.
+// is not woken at all, and the server logs why.
 //
 // Each Codex is a fake `codex` in the foreground of a terminal of its own (`script`), holding its rollout open
 // under its CODEX_HOME (or $HOME/.codex); `codex queue ...` records its argv and environment. A scripted PTY

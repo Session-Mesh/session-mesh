@@ -1,28 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// POST /api/restore answered by the front's restore owner (ocaml/web/lifecycle/restore_owner.ml) against server.py.
-// Each side has its own home, configuration directory and real native PTY host, with fake agent programs in
-// ~/.local/bin. Sessions are started through POST /api/new and arranged through POST /api/organize; then the PTY host
-// is killed and started again: the listing that follows turns the sessions it ran into restore offers (a kill through
-// /api/kill forgets a session instead). Offers seeded in the recovery snapshot before the servers start cover the
-// rest: the saved order, a board to carry, an account-bound offer in the native profile mode, the exact restore.
-// Both sides get the same requests in the same order; every answer must be equal but for the headers each server
-// writes itself and the creation times each host gives; the statuses and the outcomes are pinned. Then each side's
-// PTY host, snapshot, organisation and boards must show the same thing, and the session token a relaunched agent
-// received must be sessiontoken.issue(name, nonce) of its new incarnation. Needs MESH_PTYHOST_CMD (the native PTY host).
+// POST /api/restore answered by mesh-web's restore owner (ocaml/web/lifecycle/restore_owner.ml), on its own home,
+// configuration directory and real native PTY host, with fake agent programs in ~/.local/bin. Sessions are started
+// through POST /api/new and arranged through POST /api/organize; then the PTY host is killed and started again: the
+// listing that follows turns the sessions it ran into restore offers (a kill through /api/kill forgets a session
+// instead). Offers seeded in the recovery snapshot before the server starts cover the rest: the saved order, a board
+// to carry, an account-bound offer in the native profile mode, the exact restore. The statuses and the outcomes are
+// pinned; then the PTY host, snapshot and boards, and the session token a relaunched agent received must be
+// sessiontoken.issue(name, nonce) of its new incarnation. Needs MESH_PTYHOST_CMD (the native PTY host).
 import assert from 'node:assert/strict';
-import {execFileSync, spawn} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {appendFixturePath} from './fixture-login-path.ts';
-import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
+import {removeScratch, scratchHome} from './mesh-server-lib.ts';
 import {attach, request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {HISTORY, HOST, http, Side, type Normal} from './web-front-sides-lib.ts';
 
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 // The conversation ids are this file's own: the listing includes the agents running anywhere on the machine, and one
 // that another test runs outside the mesh with the same id (web-front-adopt) makes an offer "already running".
 const SID = 'aaaa1111-2222-4333-8444-555555555555';      // the conversation c1 resumes (its transcript exists)
@@ -42,16 +39,6 @@ printf '%s\\n' "$0" "$@" > "$HOME/agent-argv-$MESH_SESSION"
 env > "$HOME/agent-env-$MESH_SESSION"
 exec -a "$0" bash -c 'sleep 600; :' "$0" "$@"
 `, {mode: 0o755});
-}
-
-function pythonToken(confDir: string, name: string, nonce: string): string {
-  return execFileSync(PYTHON, ['-I', '-c', `
-import pathlib, sys
-sys.path.insert(0, ${JSON.stringify(REPO)})
-import sessiontoken
-sessiontoken.configure(pathlib.Path(sys.argv[1], "token").read_text().strip())
-print(sessiontoken.issue(sys.argv[2], sys.argv[3]))
-`, confDir, name, nonce], {encoding: 'utf8'}).trim();
 }
 
 type Listed = {name: string; created: number; cwd: string; meta: Record<string, unknown>; [key: string]: unknown};
@@ -97,15 +84,12 @@ function seededSnapshot(home: string, outside: string): string {
   ]}, null, 1);
 }
 
-test('the front restores lost sessions as server.py does (POST /api/restore), on real PTY hosts', {timeout: 900_000}, async () => {
+test('the front restores lost sessions (POST /api/restore), on a real PTY host', {timeout: 900_000}, async () => {
   assert.ok(fs.existsSync(HISTORY), `mesh-history is required: ${HISTORY}`);
-  const python = new Side('python', await scratchHome('front-restore-py-', {MESH_MESH_HISTORY_CMD: HISTORY}));
-  const front = new Side('front', await scratchHome('front-restore-oc-', {MESH_MESH_HISTORY_CMD: HISTORY}));
-  const sides = [python, front];
-  let compared = 0;
+  const front = new Side('front', await scratchHome('front-restore-oc-', {MESH_MESH_HISTORY_CMD: HISTORY}), 'MESH_WEB_CMD');
+  const sides = [front];
   const outcomes: [string, number, unknown][] = [];
-  const failures: string[] = [];
-  /** The same request to each side in turn, built for that side; their answers must be equal. */
+  /** One request to the front, built for it; its status and outcome are recorded for the pinned tables below. */
   const both = async (name: string, make: (side: Side) => Buffer | Promise<Buffer>): Promise<Normal[]> => {
     const answers: Normal[] = [];
     for (const side of sides) {
@@ -115,13 +99,9 @@ test('the front restores lost sessions as server.py does (POST /api/restore), on
       const headers = body === answer.body ? answer.headers : answer.headers.filter(([header]) => header !== 'content-length');
       answers.push({...answer, headers, body});
     }
-    compared += 1;
     let body: unknown = answers[0]!.body;
     try { body = JSON.parse(answers[0]!.body); } catch { /* text */ }
     outcomes.push([name, answers[0]!.status, body]);
-    try { assert.deepEqual(answers[1], answers[0]); } catch {
-      failures.push(`${name}:\n  python ${JSON.stringify(answers[0])}\n  front  ${JSON.stringify(answers[1])}`);
-    }
     return answers;
   };
   const restore = (name: string, body: string | Buffer | ((side: Side) => string)) =>
@@ -170,11 +150,8 @@ esac
       appendFixturePath(side.where.home, `${bin}:${side.where.env.PATH}`);
       await side.startHost();
     }
-    await python.startServer();
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    front.writeToken();
     await front.startServer();
-    front.token = python.token;
 
     // the sessions the host restart will turn into offers, arranged as the page arranges them
     const proj = (side: Side) => path.join(side.where.home, 'work', 'proj');
@@ -298,10 +275,10 @@ esac
     await restore('exact1, exact', side => JSON.stringify({names: ['exact1'], expected: expected(side, 'exact1', 1_700_000_005)}));
     await restore('exact1, exact, again', side => JSON.stringify({names: ['exact1'], expected: expected(side, 'exact1', 1_700_000_005)}));
     await restore('dup, its conversation claimed', '{"names":["dup"]}');
-    // an agent in a terminal of its own (a pty outside the mesh, which both listings see) runs ext's conversation
-    const outsider = path.join(python.where.scratch, 'outsider');
+    // an agent in a terminal of its own (a pty outside the mesh, which the listing sees) runs ext's conversation
+    const outsider = path.join(front.where.scratch, 'outsider');
     fs.mkdirSync(outsider);
-    const external = spawn('script', ['-qfec', `${path.join(python.where.home, '.local', 'bin', 'claude')} --resume ${RUNNING_SID}`, '/dev/null'],
+    const external = spawn('script', ['-qfec', `${path.join(front.where.home, '.local', 'bin', 'claude')} --resume ${RUNNING_SID}`, '/dev/null'],
       {env: {PATH: process.env.PATH, HOME: outsider, SHELL: '/bin/bash'}, stdio: 'ignore', detached: true});
     try {
       // its conversation id, as Claude records it per process (~/.claude/sessions/<pid>.json) in each side's home
@@ -336,8 +313,8 @@ esac
     for (const side of sides) await waitFor(`${side.label}: sh1 stopped`, 10000, async () => !(await side.listed()).has('sh1'));
     await restore('sh1 after its kill', '{"names":["sh1"]}');
 
-    if (process.env.RESTORE_DEBUG) console.log(JSON.stringify(outcomes, null, 1), failures.join('\n'), front.output());
-    // the statuses and the outcomes themselves: the same failure on both sides must not pass
+    if (process.env.RESTORE_DEBUG) console.log(JSON.stringify(outcomes, null, 1), front.output());
+    // the statuses and the outcomes, pinned
     const statuses: Record<string, number> = {
       'over 1 MiB': 413, 'GET': 405, 'no credential': 401,
       'empty list': 200, 'unknown offer': 200, 'folder gone': 200, 'exact, mismatching created and cwd': 200,
@@ -391,7 +368,6 @@ esac
       error: 'This conversation is already running (another session): nothing was restarted'}}});
     assert.deepEqual(result('exactc, exact').results.exactc, {ok: true, id: 'exactc', created: '<CREATED>', resumed: true,
       guarded: true, previous: {name: 'exactc', created: 1_700_000_011}});
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);
 
     // two restores of one offer at once, on each side: one session, the other answer "not found"
     for (const side of sides) {
@@ -428,8 +404,7 @@ esac
         order: mesh.order,
       };
     };
-    const held = await state(python);
-    assert.deepEqual(await state(front), held, 'the sessions, offers, boards and organisation');
+    const held = await state(front);
     assert.deepEqual(held.sessions, ['c1', 'c2', 'dup', 'exact1', 'exactc', 'old1', 'old2', 'oldc', 'race']);
     assert.deepEqual(held.offers, [['acct', null], ['ext', null], ['gone', null], ['marked', {nonce: NONCE}], ['outside', null], ['x1', null]],
       'the refused offers kept, the withdrawn intent gone, the recorded one kept');
@@ -445,17 +420,17 @@ esac
       await waitFor(`${side.label}: the relaunched agent's environment`, 15000, async () => fs.existsSync(dump) && fs.statSync(dump).size > 0);
       const env = new Map(fs.readFileSync(dump, 'utf8').split('\n').map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
       assert.equal(env.get('MESH_SESSION'), name);
-      assert.equal(env.get('MESH_SESSION_TOKEN'), pythonToken(side.where.confDir, name, String(c1.meta.nonce)), `${side.label}: the token of ${name}`);
+      assert.equal(env.get('MESH_SESSION_TOKEN'), side.sessionToken(name, String(c1.meta.nonce)), `${side.label}: the token of ${name}`);
       const argv = fs.readFileSync(path.join(side.where.home, `agent-argv-${name}`), 'utf8').split('\n');
       assert.ok(argv.includes('--resume'), `${side.label}: ${name} resumed: ${argv.join(' ')}`);
     }
     for (const side of sides)
       assert.doesNotMatch(side.output(), /handler failed|native route:|Traceback/, `${side.label}: a failure was logged`);
-    console.log(`restore: ${compared} requests compared, 0 differ`);
   } finally {
     for (const side of sides) {
       await side.stopServer().catch(() => undefined);
       await side.stopHost().catch(() => undefined);
+      await side.endSessions().catch(() => undefined);
       removeScratch(side.where.scratch);
     }
   }

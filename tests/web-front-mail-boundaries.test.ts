@@ -24,7 +24,8 @@ function sessionHeader(master: string, {name, meta: {nonce}}: ReturnType<typeof 
   return 'MeshSession ' + ['ms1', name, nonce, mac].join('.');
 }
 
-for (const server of ['Python', 'OCaml']) {
+// mesh-web itself (the harness's server), and the test server with the wake group alone (MESH_FRONT_WAKE_WEB)
+for (const server of ['mesh-web', 'wake front']) {
   test(server + ' preserves agent-mail consent, credential and incarnation boundaries', {timeout: 30_000}, async () => {
     const where = await scratchHome('mail-reg-');
     const master = crypto.randomBytes(32).toString('hex');
@@ -38,7 +39,7 @@ for (const server of ['Python', 'OCaml']) {
       fs.writeFileSync(path.join(where.confDir, 'token'), master + '\n', {mode: 0o600});
       fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
       host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => live);
-      if (server === 'Python') {
+      if (server === 'mesh-web') {
         const started = await runServer(where);
         child = started.child;
         assert.equal(started.result.listened, true, started.result.output);

@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // An approved OpenCode account switch run by the front (ocaml/web/lifecycle/session_opencode_effects.ml, with
-// session_relaunch.ml and session_action_effects.ml) against server.py, and the owner's recovery of a fence that
+// session_relaunch.ml and session_action_effects.ml) against mesh-web itself (MESH_WEB_CMD), and the owner's recovery of a fence that
 // holds an OpenCode checkpoint. The front is the test server with every native group
-// (ocaml/web/lifecycle/test/front_all_web.exe), with no server.py behind it.
+// (ocaml/web/lifecycle/test/front_all_web.exe), with no backend behind it.
 //
 // Each side has its own home, configuration directory, request store and real native PTY host, two OpenCode 2
 // profiles (oc-a, oc-b) and the same sessions, launched by POST /api/new under oc-a. The `opencode` program is a fake
@@ -207,11 +207,11 @@ function agentsIn(session: string, data: string): number[] {
   return found;
 }
 
-test('the front runs an approved OpenCode account switch and repairs its checkpoint as server.py does', {
+test('the front runs an approved OpenCode account switch and repairs its checkpoint as mesh-web does', {
   timeout: 600_000, skip: process.platform === 'linux' ? false : 'OpenCode switching is Linux only'}, async () => {
   assert.ok(fs.existsSync(PLATFORM), `mesh-platform is required: ${PLATFORM}`);
   const fixtures: Fixture[] = [];
-  for (const label of ['python', 'front']) {
+  for (const label of ['mesh-web', 'front']) {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), `front-oc-bin-${label}-`));
     const log = path.join(bin, 'launches.log');
     const carries = path.join(bin, 'carries.jsonl');
@@ -226,9 +226,9 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
     const where = await scratchHome(`front-oc-${label}-`, {MESH_MESH_PLATFORM_CMD: helper, PATH, SHELL: '/bin/sh',
       // the server's ambient credentials and store, which neither the preflight nor a switched agent may use
       OPENAI_API_KEY: 'sk-ambient', OPENCODE_DB: '/nonexistent/ambient.db'});
-    fixtures.push({side: new Side(label, where), bin, log, carries, stall, nonces: new Map(), ids: []});
+    fixtures.push({side: new Side(label, where, label === 'mesh-web' ? 'MESH_WEB_CMD' : undefined), bin, log, carries, stall, nonces: new Map(), ids: []});
   }
-  const [python, front] = fixtures.map(f => f.side) as [Side, Side];
+  const [web, front] = fixtures.map(f => f.side) as [Side, Side];
   let compared = 0;
   const statuses: [string, number][] = [];
   const states: [string, string][] = [];
@@ -248,7 +248,7 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
     if (state && /^(decide|the killed)/.test(name)) states.push([name, state]);
     if (process.env.REQ_DEBUG) console.log(name, JSON.stringify(masked[0]).slice(0, 1500), '\n  front:', JSON.stringify(masked[1]).slice(0, 1500));
     try { assert.deepEqual(masked[1], masked[0]); } catch {
-      failures.push(`${name}:\n  python ${JSON.stringify(masked[0])}\n  front  ${JSON.stringify(masked[1])}`);
+      failures.push(`${name}:\n  mesh-web ${JSON.stringify(masked[0])}\n  front  ${JSON.stringify(masked[1])}`);
     }
     return {raw, masked};
   };
@@ -305,11 +305,13 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
       // the shells' ambient credentials and store: the launch line removes them
       await side.startHost({OPENAI_API_KEY: 'sk-shell', OPENCODE_DB: '/nonexistent/shell.db'});
     }
-    await python.startServer();
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
+    // one token for both servers: the requests built for one side are the other's too
+    web.writeToken();
+    fs.writeFileSync(path.join(front.where.confDir, 'token'), web.token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    await web.startServer();
     await front.startServer();
-    front.token = python.token;
+    front.token = web.token;
 
     // the sessions, launched by the owner: oc1 and oc3 under oc-a, oc2 under oc-b
     for (const [name, account] of [['oc1', 'oc-a'], ['oc2', 'oc-b'], ['oc3', 'oc-a']] as const) {
@@ -434,9 +436,9 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
     }));
     await Promise.all(switching);
     for (const f of fixtures) fs.rmSync(f.stall);
-    await python.startServer();
+    await web.startServer();
     await front.startServer();
-    front.token = python.token;
+    front.token = web.token;
     // the switch changed oc1's incarnation: the owner's decision reads the request again
     await decide('the killed switch, decided again', 'switch oc1 to oc-a');
     const recover = (step: string, body: string) =>

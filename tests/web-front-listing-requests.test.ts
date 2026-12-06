@@ -3,20 +3,18 @@
 
 // The pending session requests of GET /api/sessions (its "sessionRequests" field, the owner's approval queue) built
 // by the front's listing producer from the request store (ocaml/web/lifecycle/session_action_routes.ml,
-// Session_action_effects.listed_requests) against server.py's _read_extras (_with_account_labels, then
-// _with_launch_options). The front is the test server with every native group
-// (ocaml/web/lifecycle/test/front_all_web.exe), with no server.py behind it.
+// Session_action_effects.listed_requests). The front is the test server with every native group
+// (ocaml/web/lifecycle/test/front_all_web.exe).
 //
-// Each side has its own home, configuration directory, request store and real native PTY host running the same
-// sessions. The same rows are written in both stores (every kind of request: a create with stored launch options, a
-// restart, a settings change with its conversation, a legacy and a native account switch, from and to the default
-// account, a claimed one, and rows the listing leaves out: approved and rejected), then each side changes
-// them through its routes (an agent's new request, the owner's claim, a stale and a current approval, a rejection;
-// the approved create starts a fake Codex with the options the listing showed).
-// After each step the raw text of "sessionRequests" must be equal byte for byte, but for what differs by side: the
-// ids and creation times of the requests a side made, the lease times, the sessions' creation times and the home
-// folder. Then who may read the listing (the owner's cookie or Bearer token only; a session's token, a forged one,
-// none), and the same with a launch options file that cannot be read.
+// The front has its own home, configuration directory, request store and real native PTY host running sessions.
+// Rows are written in the store (every kind of request: a create with stored launch options, a restart, a settings
+// change with its conversation, a legacy and a native account switch, from and to the default account, a claimed
+// one, and rows the listing leaves out: approved and rejected), then changed through the routes (an agent's new
+// request, the owner's claim, a stale and a current approval, a rejection; the approved create starts a fake Codex
+// with the options the listing showed). After each step the listing shows the expected number of requests, never a
+// secret, and the labels, states and options pinned below. Then who may read the listing (the owner's cookie or
+// Bearer token only; a session's token, a forged one, none), and the same with a launch options file that cannot be
+// read.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -144,10 +142,10 @@ function seed(f: Fixture, rows: Seed[]): void {
   } finally { db.close(); }
 }
 
-test('the front lists the pending session requests as server.py does, on real PTY hosts', {timeout: 900_000}, async () => {
+test('the front lists the pending session requests, on a real PTY host', {timeout: 900_000}, async () => {
   assert.ok(fs.existsSync(PLATFORM), `mesh-platform is required: ${PLATFORM}`);
   const fixtures: Fixture[] = [];
-  for (const label of ['python', 'front']) {
+  for (const label of ['front']) {
     // an approved create starts the fake Codex (a `sleep` named codex), never an agent of the machine
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), `front-lreq-bin-${label}-`));
     const {log, PATH} = installFakeCodex(bin);
@@ -155,8 +153,7 @@ test('the front lists the pending session requests as server.py does, on real PT
       CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined});
     fixtures.push({side: new Side(label, where), bin, log, created: new Map()});
   }
-  const [python, front] = fixtures.map(f => f.side) as [Side, Side];
-  const failures: string[] = [];
+  const [front] = fixtures.map(f => f.side) as [Side];
   const statuses: [string, number][] = [];
   // the request ids and creation times a side drew itself, by order of appearance
   const drawn = fixtures.map(() => ({ids: new Map<string, string>()}));
@@ -185,7 +182,7 @@ test('the front lists the pending session requests as server.py does, on real PT
     f.side.send(http('GET', '/api/sessions', f.side.token, auth));
   const requestsOf = (answer: Normal): {id: string; state: string; options_revision?: string}[] =>
     JSON.parse(answer.body).sessionRequests;
-  /** Each side's listing once it shows ``count`` requests, then the raw texts compared. */
+  /** The listing once it shows ``count`` requests: its masked raw text. */
   const compare = async (name: string, count: number, auth = 'bearer'): Promise<string[]> => {
     const texts: string[] = [];
     for (const [i, f] of fixtures.entries()) {
@@ -199,10 +196,9 @@ test('the front lists the pending session requests as server.py does, on real PT
         assert.ok(!answer!.body.includes(secret), `${f.side.label}: ${name}: the listing shows ${secret}`);
     }
     if (process.env.REQ_DEBUG) console.log(name, texts[0]);
-    if (texts[1] !== texts[0]) failures.push(`${name}:\n  python ${texts[0]}\n  front  ${texts[1]}`);
     return texts;
   };
-  /** The same request on each side (``body`` by side), the answers compared but for what differs by side. */
+  /** One request to the front (``body`` by fixture), its status recorded for the pinned table below. */
   const call = async (name: string, method: string, target: string, auth: string, body?: (i: number) => string):
     Promise<Normal[]> => {
     const answers: Normal[] = [];
@@ -211,12 +207,9 @@ test('the front lists the pending session requests as server.py does, on real PT
       answers.push({...answer, headers: answer.headers.filter(([h]) => h !== 'content-length'), body: mask(i, answer.body)});
     }
     statuses.push([name, answers[0]!.status]);
-    try { assert.deepEqual(answers[1], answers[0]); } catch {
-      failures.push(`${name}:\n  python ${JSON.stringify(answers[0])}\n  front  ${JSON.stringify(answers[1])}`);
-    }
     return answers;
   };
-  /** The claim nonce a side drew for a request, read in its store (the claim answers are compared masked). */
+  /** The claim nonce drawn for a request, read in the store. */
   const claimNonce = (i: number, id: string): string => {
     const db = new DatabaseSync(path.join(fixtures[i]!.side.where.confDir, 'session-requests.sqlite3'), {readOnly: true});
     try {
@@ -224,11 +217,8 @@ test('the front lists the pending session requests as server.py does, on real PT
     } finally { db.close(); }
   };
   const startServers = async (): Promise<void> => {
-    await python.startServer();
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    if (!front.token) front.writeToken();
     await front.startServer();
-    front.token = python.token;
   };
   try {
     for (const f of fixtures) {
@@ -306,11 +296,10 @@ test('the front lists the pending session requests as server.py does, on real PT
       'the claimed create, with its lease');
     await call('claim again, another nonce', 'POST', '/api/session-actions/seedcreate0000000000001/claim', 'bearer',
       () => JSON.stringify({tab_nonce: TAB, claim_nonce: 'unknown'}));
-    // the options revision the listing shows the owner, the same on both sides (the same file)
+    // the options revision the listing shows the owner
     const revisions: string[] = [];
     for (const f of fixtures)
       revisions.push(requestsOf(await listing(f)).find(r => r.id === 'seedcreate0000000000001')!.options_revision!);
-    assert.equal(revisions[0], revisions[1], 'the same options revision');
     assert.match(revisions[0]!, /^[0-9a-f]{64}$/, 'the revision of the options file');
 
     // a claimed switch rejected: gone from the listing
@@ -340,7 +329,7 @@ test('the front lists the pending session requests as server.py does, on real PT
         `${f.side.label}: the preset's command, then the stored options`);
     }
 
-    // a stored switch whose source names no agent: server.py's read fails (KeyError), so the field keeps its last
+    // a stored switch whose source names no agent: the read fails, so the field keeps its last
     // value, a valid row written with it included, until the bad row is gone
     const before = await compare('before a bad row', 9);
     const now2 = Date.now() / 1000;
@@ -382,7 +371,6 @@ test('the front lists the pending session requests as server.py does, on real PT
       if (process.env.REQ_DEBUG) console.log(f.side.label, f.side.output());
       assert.doesNotMatch(f.side.output(), /handler failed|Traceback/, `${f.side.label}: a failure`);
     }
-    assert.deepEqual(failures, [], `${failures.length} answers differ:\n${failures.join('\n')}`);
     assert.deepEqual(Object.fromEntries(statuses), {
       'accounts': 200, 'accounts, native profiles': 200, 'agent create': 202, 'claim create': 200, 'claim again, another nonce': 409, 'claim switch': 200,
       'reject switch': 200, 'approve create, stale revision': 409, 'approve create': APPROVED,

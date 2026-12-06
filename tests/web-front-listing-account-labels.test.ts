@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The account label of a listed row (`account_label`, shown on the row and the pane header) built by the native
-// listing (ocaml/web/front_listing_wiring.ml, from the declared aliases) against server.py's account_label():
-// the label the alias declares for the session's backend (a native profile registry, `opencode` read as
-// `opencode-v2`), else the alias's own label (the legacy accounts.json), else the alias id (an alias that is not
-// declared). Each side has its own home, configuration folder, native PTY host and the same seeded sessions.
+// listing (ocaml/web/front_listing_wiring.ml, from the declared aliases): the label the alias declares for the
+// session's backend (a native profile registry, `opencode` read as `opencode-v2`), else the alias's own label (the
+// legacy accounts.json), else the alias id (an alias that is not declared). The front has its own home,
+// configuration folder, native PTY host and seeded sessions.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,16 +52,16 @@ function writeRegistry(side: Side): void {
   fs.writeFileSync(path.join(side.where.confDir, 'backend-profiles.json'), JSON.stringify({version: 1, profiles}), {mode: 0o600});
 }
 
-test('the native listing labels the accounts as server.py does', {timeout: 300_000}, async () => {
+test('the native listing labels the accounts', {timeout: 300_000}, async () => {
   assert.ok(fs.existsSync(PLATFORM), `mesh-platform is required: ${PLATFORM}`);
   const sides: Side[] = [];
   try {
-    for (const label of ['python', 'front']) {
+    for (const label of ['front']) {
       const where = await scratchHome(`front-labels-${label}-`, {MESH_MESH_PLATFORM_CMD: PLATFORM, MESH_MESH_HISTORY_CMD: HISTORY,
         CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined});
       sides.push(new Side(label, where));
     }
-    const [python, front] = sides as [Side, Side];
+    const [front] = sides as [Side];
     for (const side of sides) {
       fs.chmodSync(side.where.home, 0o700);
       fs.mkdirSync(side.where.confDir, {recursive: true, mode: 0o700});
@@ -83,11 +83,8 @@ test('the native listing labels the accounts as server.py does', {timeout: 300_0
         assert.equal(reply.ok, true, JSON.stringify(reply));
       }
     }
-    await python.startServer();
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    front.writeToken();
     await front.startServer();
-    front.token = python.token;
 
     const settled = async (expected: Record<string, string>): Promise<Record<string, string>[]> => {
       const seen: Record<string, string>[] = [];
@@ -103,14 +100,12 @@ test('the native listing labels the accounts as server.py does', {timeout: 300_0
     };
     // the legacy file: the alias's own label for every backend, the id of an alias no file declares
     const legacy = {cl1: 'Travail', cx1: 'Travail', oc1: 'Travail', cl2: 'gone'};
-    const [pyLegacy, frLegacy] = await settled(legacy);
-    assert.deepEqual(frLegacy, pyLegacy);
+    await settled(legacy);
 
     // a native registry: the label the alias declares for each backend (opencode is opencode-v2)
     for (const side of sides) writeRegistry(side);
     const native = {cl1: 'Work (Claude)', cx1: 'Work (Codex)', oc1: 'Work (OpenCode)', cl2: 'gone'};
-    const [pyNative, frNative] = await settled(native);
-    assert.deepEqual(frNative, pyNative);
+    await settled(native);
   } finally {
     for (const side of sides) {
       await side.server?.stop();

@@ -9,8 +9,7 @@
 //   /api/session-actions/* routes, POST /api/kill/{name}, /api/restore/discard, /api/new, /api/restore,
 //   /api/restore/rebind and /api/adopt. A route left to a backend would answer 502 here, as GET /api/transcribe/config does.
 // - The sign-in group answers natively too: a wrong token waits and is sent back to /login?bad=1, the right one sets the
-//   cookie, which the composition then accepts, and POST /api/logout clears it (tests/web-front-signin-differential.test.ts
-//   compares the whole group with server.py on this composition).
+//   cookie, which the composition then accepts, and POST /api/logout clears it.
 // - A second process on the same configuration directory is refused with one line and exit status 75: the owner's
 //   execution in flight stays `executing`, no file of the configuration directory changes, and the owner keeps
 //   answering.
