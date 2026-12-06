@@ -29,6 +29,8 @@ export { holdLineForTarget } from "./held-line.ts";
 export { postInBatches } from "./restore-batches.ts";
 // The transport contract (static/transport-contract.ts), for static/app.js as MeshPaneActions.transport.
 export * as transport from "./transport-contract.ts";
+// Documents read through the adapter into an isolated frame (document mode "request"), as MeshPaneActions.transportDocuments.
+export * as transportDocuments from "./transport-documents.ts";
 export type Translator = (key: string, params?: Record<string, unknown>) => string;
 const untranslated: Translator = (key) => key;
 let translate: Translator = untranslated;

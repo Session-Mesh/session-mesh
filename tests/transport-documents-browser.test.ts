@@ -14,6 +14,15 @@
 //   - "same-origin" (the local adapter, the server of tests/terminal-browser-lib.ts): a Markdown file with a
 //     relative image and a relative link loads in its pane as before; the image is shown, and the link opens
 //     the next file in the same frame.
+//   - "request" (the in-memory adapter, its files in memory; the page served under the server's own policy,
+//     which a srcdoc frame inherits): a Markdown file with a relative image and link, a malicious HTML file, a
+//     code file and a static demo scene are read through the adapter and shown in a srcdoc frame whose
+//     sandbox attribute is empty, with no src, the frame's own policy first and no capability URL; the image
+//     and the link are not followed and the frame says so; the malicious document's script, handlers, links,
+//     form, shadow root, frames and refresh are gone and nothing reaches the page; the frame cannot read the
+//     page. Reload reads again through the adapter; a new tab and Ctrl/Cmd-click are refused. An image, a
+//     document over 4 MiB (streamed without a length), the whiteboard and an interactive demo show a
+//     message. The fixture sees no /view, board or demo load, and nothing but the application's own code.
 // Needs MESH_CHROMIUM (skipped without it; MESH_REQUIRE_BROWSER=1 makes the absence a failure); the
 // same-origin part also needs MESH_PTYHOST_CMD and MESH_MESH_HISTORY_CMD.
 import assert from 'node:assert/strict';
@@ -300,6 +309,276 @@ describe('document mode "unsupported"', {skip}, () => {
       assert.deepEqual(errors, []);
       await context.close();
     });
+  }
+});
+
+// The page's policy as the server sends it (ocaml/web/static_policy.ml, index_csp): a srcdoc frame inherits it, so
+// the "request" fixture serves the page under it, as production does.
+const INDEX_CSP = (() => {
+  const source = fs.readFileSync(path.join(ROOT, 'ocaml/web/static_policy.ml'), 'utf8');
+  const literal = /let index_csp =\s*"((?:[^"\\]|\\[^])*)"/.exec(source)?.[1];
+  assert.ok(literal, 'index_csp found in ocaml/web/static_policy.ml');
+  return literal.replace(/\\\n\s*/g, '');
+})();
+const IN_PANE = en['transport.documentsInPane']!;
+const OMITTED = en['transport.documentOmitted']!;
+const NEEDS_SCRIPTS = en['transport.documentNeedsScripts']!;
+const NOT_VIEWABLE = en['transport.documentNotViewable']!;
+const TOO_LARGE = en['transport.documentTooLarge']!.replace('{max}', '4 MiB');
+
+test('the "request" mode\'s messages exist in English and French', () => {
+  for (const key of ['transport.documentsInPane', 'transport.documentTooLarge', 'transport.documentNotViewable',
+    'transport.documentNeedsScripts', 'transport.documentFailed', 'transport.documentOmitted']) {
+    assert.ok((en[key] ?? '').length > 0, key);
+    assert.ok((fr[key] ?? '').length > 0, key);
+    assert.notEqual(fr[key], en[key], key);
+  }
+  assert.match(INDEX_CSP, /^default-src 'self'; script-src 'self';.*img-src 'self' blob:;.*frame-src 'self';/);
+});
+
+// The adapter of the "request" mode serves the /view URLs /api/view returns from these files, in memory: the
+// fixture's origin serves none of them.
+const REQUEST_ROUTES = `
+const json = (value, init = {}) => new Response(JSON.stringify(value), {...init, headers: {'Content-Type': 'application/json', ...(init.headers ?? {})}});
+const session = (id, created) => ({id, name: id, kind: 'mesh', created, pty_capabilities: ['acknowledged_input_v1'], cwd: '/tmp/' + id, pid: 7});
+const listing = () => ({mesh: [session('alpha', 1234), session('beta', 5678)], external: [], home: '/tmp', now: Date.now() / 1000,
+  management: {state: 'observed', sessions: []}});
+const text = value => new TextEncoder().encode(value);
+const FILES = {
+  '/tmp/doc/notes.md': text('# Notes\\n\\nSome *text*.\\n\\n![pic](img/pic.png)\\n\\n[the next page](next.md)\\n'),
+  '/tmp/doc/evil.html': text('<!doctype html><html><head><meta http-equiv="refresh" content="0;url=/view/refresh">'
+    + '<style>body{background:url(evil-bg.png)} h1{color:rgb(1, 2, 3)}</style></head><body><h1>Evil</h1>'
+    + '<script>parent.document.title = "pwned"; top.evilRan = 1;</script>'
+    + '<img src="x.png" onerror="parent.document.title = \\'pwned-handler\\'">'
+    + '<a id="evil-link" href="next.md">the next page</a>'
+    + '<form action="/view/steal"><button>send</button></form>'
+    + '<div><template shadowrootmode="open"><a href="/view/shadow">shadow</a></template></div>'
+    + '<svg><a href="/view/svg"><text y="20">svg link</text></a><image href="/view/svg.png"/>'
+    + '<a><set attributeName="href" to="/view/smil"/><text y="40">smil link</text></a></svg>'
+    + '<iframe src="/view/inner"></iframe><object data="/view/object"></object></body></html>'),
+  '/tmp/doc/code.py': text('print("<b>not markup</b>")\\n'),
+  '/tmp/doc/pic.png': new Uint8Array([137, 80, 78, 71]),
+};
+const describeDoc = request => {
+  const target = JSON.parse(new TextDecoder().decode(new Uint8Array(request.body))).target;
+  const ext = target.slice(target.lastIndexOf('.'));
+  const inert = ext === '.png';
+  return json({url: '/view/v2.f.capability' + target, target, kind: 'file', ext, sandbox: inert ? null : 'allow-scripts', inert,
+    opens_links: ext === '.md'});
+};
+const routes = {
+  '/api/sessions': () => json(listing()),
+  '/api/dirs': () => json([]),
+  '/api/history': () => json({sessions: [], full: true, gen: 't'}),
+  '/api/view': describeDoc,
+  '/api/demo-scene/alpha/catalog': () => json([]),
+  '/api/demo-scene/alpha': () => json({format: 'mesh-scene-v0', version: 3}, {headers: {'X-Mesh-Frame-Sandbox': ''}}),
+  '/api/demo-scene/beta/catalog': () => json([]),
+  '/api/demo-scene/beta': () => json({format: 'mesh-scene-v1', version: 2}, {headers: {'X-Mesh-Frame-Sandbox': 'allow-scripts'}}),
+  '/demo-scene/alpha/3': () => new Response('<!doctype html><html><head><style>h1{color:rgb(4, 5, 6)}</style></head>'
+    + '<body class="dark"><main><h1>Static demo</h1></main></body></html>', {headers: {'Content-Type': 'text/html'}}),
+  // One byte over the bound, streamed without a length: the bound is counted on the stream.
+  '/view/v2.f.capability/tmp/doc/big.md': () => {
+    let sent = 0;
+    const chunk = new Uint8Array(256 * 1024).fill(97);
+    return new Response(new ReadableStream({pull(controller) {
+      if (sent > 4 * 1024 * 1024) { controller.close(); return; }
+      const part = sent + chunk.length > 4 * 1024 * 1024 ? chunk.subarray(0, 4 * 1024 * 1024 + 1 - sent) : chunk;
+      sent += part.length;
+      controller.enqueue(part);
+    }}), {headers: {'Content-Type': 'text/plain'}});
+  },
+};
+for (const [file, bytes] of Object.entries(FILES)) {
+  routes['/view/v2.f.capability' + file] = () => new Response(bytes, {headers: {'Content-Type': 'application/octet-stream'}});
+}
+return {documents: 'request', routes};
+`;
+
+describe('document mode "request"', {skip}, () => {
+  let server: http.Server;
+  let origin = '';
+  let browser: Browser;
+  let transportScript = '';
+  const reached: string[] = [];
+  const VIEWLIB = new Set(['marked.min.js', 'purify.min.js']);
+
+  before(async () => {
+    const bundle = await build({entryPoints: [path.join(ROOT, 'tests/helpers/test-transport.ts')], bundle: true,
+      format: 'iife', target: 'es2022', write: false});
+    transportScript = bundle.outputFiles[0]!.text;
+    server = http.createServer((request, response) => {
+      const url = request.url ?? '/';
+      const pathname = new URL(url, 'http://fixture').pathname;
+      reached.push(url);
+      if (pathname === '/test/transport.js' || pathname === '/test/entry.js') {
+        response.setHeader('Content-Type', 'text/javascript');
+        response.end(pathname === '/test/entry.js' ? ENTRY : transportScript);
+        return;
+      }
+      // The viewer's parser and sanitizer, as the server's /viewlib/ serves them from static/vendor/.
+      const viewlib = pathname.startsWith('/viewlib/') ? pathname.slice('/viewlib/'.length) : null;
+      const file = pathname === '/' ? path.join(STATIC, 'index.html')
+        : viewlib !== null ? (VIEWLIB.has(viewlib) ? path.join(STATIC, 'vendor', viewlib) : null)
+          : pathname.startsWith('/static/') && !DOCUMENT_LOAD.test(pathname)
+            ? path.resolve(STATIC, decodeURIComponent(pathname.slice('/static/'.length))) : null;
+      // A document load answers 200, so that it would succeed and be seen; the request log is the check.
+      if (!file || !file.startsWith(STATIC + path.sep) && file !== path.join(STATIC, 'index.html') || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+        response.writeHead(DOCUMENT_LOAD.test(pathname) ? 200 : 404, {'Content-Type': 'text/html'});
+        response.end(DOCUMENT_LOAD.test(pathname) ? '<p>document from the origin</p>' : '');
+        return;
+      }
+      let body: string | Buffer = fs.readFileSync(file);
+      if (pathname === '/') {
+        body = body.toString('utf8').replace(/<!-- mesh:local-entry:start -->[^]*<!-- mesh:local-entry:end -->/,
+          '<script src="/test/transport.js"></script><script src="/test/entry.js"></script>');
+        response.setHeader('Content-Security-Policy', INDEX_CSP);
+      }
+      response.setHeader('Content-Type', file.endsWith('.html') ? 'text/html; charset=utf-8' : file.endsWith('.css') ? 'text/css'
+        : file.endsWith('.json') ? 'application/json' : file.endsWith('.svg') ? 'image/svg+xml'
+          : /\.(?:m?js)$/.test(file) ? 'text/javascript' : 'application/octet-stream');
+      response.end(body);
+    });
+    server.on('upgrade', (_request, socket) => socket.destroy());
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--mute-audio', '--disable-gpu']));
+  });
+  after(async () => {
+    await browser?.close();
+    server?.close();
+  });
+
+  for (const layout of LAYOUTS) {
+    test(`${layout.name}: documents are read through the adapter into a sandboxed srcdoc frame, and nothing loads from the origin`,
+      {timeout: 90_000}, async () => {
+        const from = reached.length;
+        const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
+        const page = await context.newPage();
+        const errors: string[] = [];
+        const popups: string[] = [];
+        page.on('pageerror', error => errors.push(String(error)));
+        context.on('page', popup => popups.push(popup.url()));
+        await page.addInitScript(`globalThis.transportTestOptions = () => {\n${REQUEST_ROUTES} };`);
+        await page.goto(origin);
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        const title = await page.title();
+
+        const markPanes = () => page.evaluate(() => { for (const p of panes) p.el.dataset.testId = p.id; });
+        const paneOf = async (id: string) => {
+          await page.waitForFunction(id => panes.some(p => p.id === id), id);
+          await markPanes();
+          return page.locator(`section.pane[data-test-id="${id}"]`);
+        };
+        const notice = async (id: string, text: string) => {
+          const section = await paneOf(id);
+          await section.locator('.transport-unsupported').filter({hasText: text}).waitFor();
+          assert.equal(await section.locator('.transport-unsupported').getAttribute('role'), 'status');
+          assert.ok(!(await section.locator('iframe.web').getAttribute('srcdoc')), 'no document in the frame');
+        };
+        // The pane's frame, once its srcdoc is set: its attributes and the Playwright frame of its document.
+        const shown = async (id: string, heading: string) => {
+          const section = await paneOf(id);
+          const element = section.locator('iframe.web');
+          await page.waitForFunction(id => panes.find(p => p.id === id)?.el.querySelector('iframe.web')?.getAttribute('srcdoc'), id);
+          assert.equal(await element.getAttribute('sandbox'), '', 'an empty sandbox: no script, no same origin');
+          assert.equal(await element.getAttribute('src'), null, 'no src');
+          const srcdoc = (await element.getAttribute('srcdoc'))!;
+          assert.ok(srcdoc.startsWith('<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" '
+            + `content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none';`), 'the frame\'s policy comes first');
+          assert.ok(!srcdoc.includes('/view/') && !srcdoc.includes('capability'), 'no capability URL in the frame');
+          // A FrameLocator: the pane may move its frame in the page (a layout change), which loads the srcdoc again.
+          const content = section.frameLocator('iframe.web');
+          await content.getByRole('heading', {name: heading}).waitFor();
+          // The frame of its document, read afresh.
+          const frame = async () => (await (await element.elementHandle())!.contentFrame())!;
+          return {srcdoc, content, frame};
+        };
+        const flash = async (text: string) => {
+          await page.waitForFunction(text => document.querySelector('#flash')?.textContent === text, text);
+          await page.evaluate(() => { const node = document.querySelector('#flash')!; node.textContent = ''; node.hidden = true; });
+        };
+        const viewRequests = () => page.evaluate(() => testTransport.requests.filter(r => r.path.startsWith('/view/'))
+          .map(r => `${r.method} ${r.path} ${r.destination}`));
+
+        // Markdown with a relative image and a relative link: rendered, the image and the link not followed, and said so.
+        await page.evaluate(() => openWeb('/tmp/doc/notes.md'));
+        const notes = await shown('web:/tmp/doc/notes.md', 'Notes');
+        assert.deepEqual(await viewRequests(), ['GET /view/v2.f.capability/tmp/doc/notes.md?raw=1 empty']);
+        assert.equal(await notes.content.locator('em').textContent(), 'text');
+        assert.equal(await notes.content.getByRole('note').textContent(), OMITTED);
+        assert.equal(await notes.content.locator('img').count(), 1);
+        assert.equal(await notes.content.locator('img').getAttribute('src'), null, 'the image is not loaded');
+        assert.equal(await notes.content.locator('img').getAttribute('alt'), 'pic');
+        const link = notes.content.getByText('the next page');
+        assert.equal(await link.getAttribute('href'), null, 'the link leads nowhere');
+        await link.click();
+        await page.waitForTimeout(300);
+        // Nothing navigated: the document is still there, and the request log (below) shows no load of next.md.
+        await notes.content.getByRole('heading', {name: 'Notes'}).waitFor({timeout: 1000});
+        // The frame has an opaque origin: the page is out of its reach.
+        assert.equal(await (await notes.frame()).evaluate(() => { try { return parent.document.title; } catch { return 'refused'; } }), 'refused');
+
+        // The pane menu: "Reload" reads the document again through the adapter; a new tab is refused.
+        const section = await paneOf('web:/tmp/doc/notes.md');
+        await section.locator('[data-act="more"]').click();
+        await page.getByRole('menuitem', {name: en['paneActions.action.reload']!}).click();
+        await page.waitForFunction(() => testTransport.requests.filter(r => r.path.startsWith('/view/')).length === 2);
+        await shown('web:/tmp/doc/notes.md', 'Notes');
+        await section.locator('[data-act="more"]').click();
+        await page.getByRole('menuitem', {name: en['paneActions.action.newtab']!}).click();
+        await flash(IN_PANE);
+        await page.evaluate(() => followLink('file', '/tmp/doc/notes.md', {ctrlKey: true}, panes[0]));
+        await flash(IN_PANE);
+
+        // Unloaded and shown again at once: the frame shows the document, not the blank page of the unload.
+        await page.evaluate(() => { const p = panes.find(p => p.id === 'web:/tmp/doc/notes.md')! as unknown as {id: string; unloadFrame(): void; show(id: string, force: boolean): void}; for (let i = 0; i < 5; i++) { p.unloadFrame(); p.show(p.id, true); } });
+        await shown('web:/tmp/doc/notes.md', 'Notes');
+
+        // A malicious HTML document: read with ?static; its script, handlers, links, form, shadow root, frames
+        // and refresh are gone, its style stays, and nothing reaches the page.
+        await page.evaluate(() => openWeb('/tmp/doc/evil.html'));
+        const evil = await shown('web:/tmp/doc/evil.html', 'Evil');
+        assert.ok((await viewRequests()).includes('GET /view/v2.f.capability/tmp/doc/evil.html?static=1 empty'));
+        for (const marker of ['<script', 'onerror', 'href', 'src=', 'action=', 'shadowrootmode', 'refresh', '<iframe', '<object', '<set'])
+          assert.ok(!evil.srcdoc.includes(marker), `${marker} removed`);
+        assert.equal(await evil.content.locator('h1').evaluate(node => getComputedStyle(node).color), 'rgb(1, 2, 3)', 'the document\'s style applies');
+        assert.equal(await evil.content.getByRole('note').textContent(), OMITTED);
+        await evil.content.locator('#evil-link').click();
+        await page.waitForTimeout(300);
+        await evil.content.getByRole('heading', {name: 'Evil'}).waitFor({timeout: 1000});
+        assert.equal(await page.title(), title, 'no script of the document ran');
+        assert.equal(await page.evaluate(() => (globalThis as {evilRan?: unknown}).evilRan), undefined);
+
+        // Code is shown as text, never as markup.
+        await page.evaluate(() => openWeb('/tmp/doc/code.py'));
+        await page.waitForFunction(() => panes.some(p => p.id === 'web:/tmp/doc/code.py' && p.el.querySelector('iframe.web')?.getAttribute('srcdoc')?.includes('&lt;b&gt;')));
+
+        // Refused with a message in place of the frame: an image, an oversize document, the whiteboard and an
+        // interactive demo scene.
+        await page.evaluate(() => openWeb('/tmp/doc/pic.png'));
+        await notice('web:/tmp/doc/pic.png', NOT_VIEWABLE);
+        await page.evaluate(() => openWeb('/tmp/doc/big.md'));
+        await notice('web:/tmp/doc/big.md', TOO_LARGE);
+        await page.evaluate(() => openBoard('alpha'));
+        await notice('board:alpha', NEEDS_SCRIPTS);
+        await page.evaluate(() => openDemoScene('beta', true));
+        await notice('demo:beta', NEEDS_SCRIPTS);
+        // A static demo scene is read through the adapter (destination "iframe") and shown.
+        await page.evaluate(() => openDemoScene('alpha', true));
+        const demo = await shown('demo:alpha', 'Static demo');
+        assert.ok((await page.evaluate(() => testTransport.requests.map(r => `${r.path} ${r.destination}`)))
+          .includes('/demo-scene/alpha/3?created=1234 iframe'));
+        assert.equal(await demo.content.locator('h1').evaluate(node => getComputedStyle(node).color), 'rgb(4, 5, 6)');
+
+        await page.waitForTimeout(300);
+        assert.deepEqual(reached.slice(from).filter(url => DOCUMENT_LOAD.test(url)), [], 'no document from the page origin');
+        assert.deepEqual(reached.slice(from).filter(url => !/^\/(?:$|favicon\.svg$|static\/|test\/|viewlib\/(?:marked|purify)\.min\.js$)/.test(url)), [],
+          'only the application\'s own code from the page origin');
+        assert.deepEqual(popups, [], 'no new tab');
+        assert.deepEqual(errors, []);
+        await context.close();
+      });
   }
 });
 

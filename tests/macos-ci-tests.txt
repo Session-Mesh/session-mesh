@@ -229,6 +229,7 @@ tests/third-party-licenses.test.ts
 tests/third-party.test.ts
 tests/token-file.test.ts
 tests/transport-contract.test.ts
+tests/transport-documents.test.ts
 tests/transport-ratchet.test.ts
 tests/transport-terminal.test.ts
 tests/upload-modes.test.ts

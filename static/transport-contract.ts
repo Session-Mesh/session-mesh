@@ -58,9 +58,34 @@
 // each of these: the web, board and demo panes and the Projects document panel show it and set no frame
 // source, and a new tab, Ctrl/Cmd-click or a reload is refused with it. Requests that describe a
 // document (POST /api/view) still go through `request`. /view itself is unchanged by the mode.
-// A later version may add a document mode in which the UI reads documents through `request` into an
-// isolated frame: the UI handles each mode it knows and reads any other as "unsupported" (static/app.js,
-// documentMode). The push service worker (static/sw.js) is local only (`push`). In v1 the transport carries
+//
+// Under "request" (off unless an adapter declares it; the local adapter keeps "same-origin") the UI reads a
+// document's bytes through `request` and shows them in an isolated frame (static/transport-documents.ts): a
+// srcdoc frame with an empty sandbox attribute (no script, no same-origin access to the page), its own
+// Content-Security-Policy that allows inline style only, no src, and no capability URL in its document. It
+// supplies the points above itself, or refuses them:
+// - confinement: the sandbox attribute and the frame's policy; the page's policy applies to the frame too;
+// - the view: the UI asks for the view it shows with a query flag, never through Sec-Fetch-Dest: a Markdown
+//   file's source (`?raw`, rendered and sanitized in the page by the viewer's parser and sanitizer, loaded
+//   from /viewlib/marked.min.js and /viewlib/purify.min.js on the page's origin: application code that
+//   carries no session data), an HTML or SVG file with `?static` (no script), any other UTF-8 text file
+//   with `?raw` (shown as text); an image, a PDF, binary content or a folder is refused with a message;
+// - relative links and resources: not followed. A srcdoc frame resolves them against the page's address, so
+//   every URL attribute and every loading element is removed and the frame says so; images are not shown
+//   (the page's policy refuses data: images, and a sandboxed frame cannot read the page's blob: URLs);
+// - the origin checks: the frame posts nothing (it runs no script), so the page's frame history and message
+//   listeners, which accept only the page's origin, ignore it;
+// - a new tab and a download: refused with the message transport.documentsInPane, as are the Projects
+//   document panel (transport.documentsUnsupported) and the whiteboard and interactive demo scenes, which
+//   run scripts (transport.documentNeedsScripts). A static demo scene is shown.
+// What an adapter declaring "request" must carry through `request`, besides the API calls: GET of the
+// /view/<capability>/<path> URLs /api/view returns, with the flags `raw`, `static` and the destination
+// "empty", and GET of /demo-scene/... with the destination "iframe"; each body streamed, every status and
+// header unchanged. The UI reads at most 4 MiB of a document (DOCUMENT_MAX_BYTES, counted on the stream)
+// and refuses a larger one with a message; a reload or a watched file's change reads it again.
+//
+// The UI handles each mode it knows and reads any other as "unsupported" (static/app.js, documentMode). The
+// push service worker (static/sw.js) is local only (`push`). In v1 the transport carries
 // bytes only: it adds no size limit, no cache and no fallback of its own; a later version may add an
 // encrypted client cache.
 //
@@ -71,10 +96,11 @@ export const MESH_TRANSPORT_VERSION = 1 as const;
 
 /**
  * How frame documents, new tabs and downloads are served. v1 values: "same-origin" (the browser loads
- * them from the page's origin) and "unsupported" (the adapter cannot serve them). The set may grow in a
- * later version; checkTransport accepts the modes the running UI knows and rejects any other.
+ * them from the page's origin), "unsupported" (the adapter cannot serve them) and "request" (the UI reads
+ * them through `request` into an isolated frame; new tabs and downloads are refused). The set may grow in
+ * a later version; checkTransport accepts the modes the running UI knows and rejects any other.
  */
-export type DocumentMode = "same-origin" | "unsupported";
+export type DocumentMode = "same-origin" | "unsupported" | "request";
 
 export interface TransportCapabilities {
   /** How document frames, new tabs and downloads are served (see the limits above). */
@@ -237,7 +263,7 @@ export function transportErrorKind(error: unknown): TransportErrorKind {
 }
 
 const METHODS = ["open", "request", "openTerminal", "onUnavailable", "dispose"] as const;
-const DOCUMENT_MODES: readonly string[] = ["same-origin", "unsupported"];
+const DOCUMENT_MODES: readonly string[] = ["same-origin", "unsupported", "request"];
 
 /**
  * Checks a v1 transport: the version, the capabilities with the values listed above, and the methods.
