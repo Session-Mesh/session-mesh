@@ -24,19 +24,16 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {installFakeClaude, MANAGED} from './claude-wake-lib.ts';
-import {harnessBackend, prepareStart, serverArgv} from './helpers/harness-backend.ts';
+import {prepareStart, serverArgv} from './helpers/harness-backend.ts';
 import {ptyhostArgv} from './ptyhost-command.ts';
 
 export const REPO = path.resolve(import.meta.dirname, '..');
 export const ROUTE_TABLE_FILE = path.join(REPO, 'tests', 'fixtures', 'route-auth-table.txt');
-// The command that starts the server under test; the tests only need it to listen on MESH_PORT. By default
-// server.py, or mesh-web alone with MESH_HARNESS_BACKEND=native (tests/helpers/harness-backend.ts).
-// MESH_PYTHON may carry interpreter options here: the python command is split on blanks, exactly as before
-// the switch existed.
+// The command that starts the server under test; the tests only need it to listen on MESH_PORT: mesh-web
+// (tests/helpers/harness-backend.ts), or MESH_HARNESS_SERVER_COMMAND, split on blanks, when it is set.
 const serverCommand = (): string[] => {
   const explicit = process.env.MESH_HARNESS_SERVER_COMMAND;
-  if (!explicit && harnessBackend() === 'native') return serverArgv('native');
-  return (explicit || `${process.env.MESH_PYTHON || 'python3'} server.py`).trim().split(/\s+/);
+  return explicit ? explicit.trim().split(/\s+/) : serverArgv('native');
 };
 /** The live agent session started when a PTY host is available. */
 const SESSION_NAME = 'alpha';
@@ -418,7 +415,7 @@ export async function startMesh(options: {session: boolean}): Promise<Mesh> {
       await startChild('the PTY host', ptyhostArgv(),
         {PATH: env.PATH, HOME: home, XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR, LANG: 'C'}, children, () => fs.existsSync(socket));
     }
-    prepareStart(env.MESH_CONF_DIR!);   // the native backend reads the master token file but does not write it
+    prepareStart(env.MESH_CONF_DIR!, 'native');   // the native backend reads the master token file but does not write it
     await startChild('the server', serverCommand(), env, children, () => accepts(port)); // limit: another listener on this port would also pass; its answers are not told apart
     const token = fs.readFileSync(path.join(env.MESH_CONF_DIR!, 'token'), 'utf8').trim();
     const mesh: Mesh = {base: `http://127.0.0.1:${port}`, home, token, cookie: `mesh_auth=${ownerCookie(token)}`,

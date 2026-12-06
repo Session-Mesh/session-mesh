@@ -12,30 +12,16 @@
 # from tests/native-probe.ts, which fails, never skips, when the program is not there.
 #
 # The list may be empty: nothing is built and nothing is set.
-MESH_FRONT_CONFIG_WEB web/test/front_config_web.exe
 MESH_FRONT_DICTATION_WEB web/test/front_dictation_web.exe
 MESH_FRONT_FILES_PROBE web/test/front_files_probe.exe
-MESH_FRONT_LISTING_WEB web/test/front_listing_web.exe
-MESH_DISCOVER_DESCRIBE_PROBE mesh_sessions/discover/test/describe_probe.exe
-MESH_FRONT_LISTING_ROUTES_PROBE front_listing/test/routes_probe.exe
-MESH_FRONT_LIFECYCLE_WEB web/lifecycle/test/front_lifecycle_web.exe
 MESH_FRONT_ALL_WEB web/lifecycle/test/front_all_web.exe
 MESH_FRONT_PRODUCTION_WEB web/lifecycle/test/front_production_web.exe
 MESH_FRONT_FORWARD_WEB web/lifecycle/test/front_forward_web.exe
-MESH_FRONT_HISTORY_WEB web/test/front_history_web.exe
-MESH_FRONT_HISTORY_RESUME_WEB web/test/front_history_resume_web.exe
-MESH_FRONT_SIGNIN_WEB web/test/front_signin_web.exe
-MESH_HISTORY_SQLITE_PROBE history_sqlite/test/history_sqlite_probe.exe
 MESH_IDLE_WATCH_PROBE idle_watch/test/idle_watch_probe.exe
-MESH_OPEN_QUEUE_PROBE front_state/test/open_queue_probe.exe
-MESH_FRONT_PUSH_WEB web/test/front_push_web.exe
 MESH_FRONT_WAKE_WEB web/test/front_wake_web.exe
 MESH_BOARD_MCP_CMD bin/mesh_board_mcp_main.exe
-MESH_FRONT_STATE_WEB web/test/front_state_web.exe
 MESH_FRONT_PI_CLOSING_WEB web/test/front_pi_closing_web.exe
-MESH_PTY_CLIENT_PROBE pty_client/test/pty_client_probe.exe
 MESH_EVENT_CMD bin/mesh_event_main.exe
-MESH_RENAME_CMD bin/mesh_rename_main.exe
 MESH_ATTACH_CMD bin/mesh_attach_main.exe
 MESH_CLAUDE_WAKE_CMD bin/mesh_claude_wake_main.exe
 MESH_LAUNCH_HELPERS_PROBE launch_helpers/test/lh_probe.exe
@@ -43,8 +29,6 @@ MESH_LAUNCH_EFFECTS_PROBE launch_effects/test/launch_effects_probe.exe
 MESH_VIEW_PROBE view/test/view_probe.exe
 MESH_TERM_RELAY_CMD websocket/test/term_relay_server.exe
 MESH_LAUNCH_ARGS_PROBE launch/test/args/launch_args_probe.exe
-MESH_LAUNCH_SETTINGS_PROBE launch/test/settings/launch_settings_probe.exe
-MESH_HISTORY_PROBE history/test/history_probe.exe
 MESH_WEB_CMD web/mesh_web_main.exe
 MESH_RESTORE_LAUNCH_PROBE launch_effects/test/restore_launch_probe.exe
 MESH_AGY_PLUGIN_PROBE launch/test/agy/agy_plugin_probe.exe

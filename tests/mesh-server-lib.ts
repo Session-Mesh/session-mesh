@@ -3,7 +3,8 @@
 
 // A throwaway mesh-web for Node tests: its own HOME, config dir and port, driven over HTTP
 // like a browser or a CLI would. Nothing here touches the caller's real home.
-// MESH_HARNESS_BACKEND=python starts server.py instead (tests/helpers/harness-backend.ts).
+// Recording only, removed with server.py: MESH_HARNESS_BACKEND=python starts server.py instead, to record the
+// answers of tests/fixtures/golden/ (tests/helpers/harness-backend.ts).
 import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -13,6 +14,7 @@ import {harnessBackend, prepareStart, serverArgv, serverName} from './helpers/ha
 import {OWNER_CHECK, listensFrom} from './helpers/listener-owner.ts';
 
 export const REPO = path.resolve(import.meta.dirname, '..');
+// Recording only (MESH_HARNESS_BACKEND=python), removed with server.py.
 const PYTHON = process.env.MESH_PYTHON || 'python3';
 
 /** Delete a scratch directory: the hooks directories Mesh hands to Vibe are read-only (0500), so they are made writable first. */
