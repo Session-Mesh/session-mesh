@@ -25,6 +25,6 @@ let make uri =
   Option.map
     (fun destination ~token execute ->
       match Mesh_forge_reads.read destination ~token execute with
-      | Ok snapshot -> Ok (Mesh_forge_notices.occurrences snapshot)
+      | Ok snapshot -> Ok (snapshot.title, Mesh_forge_notices.occurrences snapshot)
       | Error _ -> Error ())
     (target uri)

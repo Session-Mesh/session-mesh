@@ -5,6 +5,7 @@ type t
 type watch
 type error = Invalid | Storage | Limit | Revoked
 type occurrence = { key : string; text : string }
+type display_title = { grant : string; title : string }
 type delivery = { id : string; event : occurrence }
 
 type subscription = {
@@ -26,6 +27,7 @@ val find :
     [Error Revoked] if this watch was revoked. *)
 
 val register :
+  ?display_title:display_title ->
   t ->
   recipient:Mesh_mail_ids.Identity.t ->
   binding:string ->
@@ -35,9 +37,13 @@ val register :
     Repeat registration for the same recipient and binding preserves the first
     baseline. *)
 
-val observe : t -> watch -> occurrence list -> (unit, error) result
+val observe : ?display_title:display_title -> t -> watch -> occurrence list -> (unit, error) result
 (** Record a complete poll atomically. Duplicate event keys retain their
     original delivery state. *)
+
+val active_displays :
+  t -> recipient:Mesh_mail_ids.Identity.t -> ((string * display_title option) list, error) result
+(** Active bindings for this exact recipient, including watches created before title storage. *)
 
 val subscriptions : t -> (subscription list, error) result
 

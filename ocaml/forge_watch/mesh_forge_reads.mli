@@ -8,9 +8,12 @@ val gitlab : host:string -> project:string -> int -> target option
 (** The host and repository are selected from host configuration. These
     constructors support HTTPS, including named self-hosted forges. *)
 
+val display : target -> string * string
+(** Repository and number, and canonical HTTPS web URL. *)
+
 type kind = Comment | Transition of string
 type event = { stream : string; id : string; at : Ptime.t; kind : kind; url : string }
-type snapshot = { state : string; events : event list }
+type snapshot = { state : string; title : string option; events : event list }
 type error = Failed_read | Incomplete_read | Invalid_response
 
 type executor =

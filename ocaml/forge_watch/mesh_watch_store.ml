@@ -5,6 +5,7 @@ module Db = Sqlite3
 
 type error = Invalid | Storage | Limit | Revoked
 type occurrence = { key : string; text : string }
+type display_title = { grant : string; title : string }
 type delivery = { id : string; event : occurrence }
 type watch = string
 
@@ -112,6 +113,10 @@ let open_store path =
                   user_version=2")
         | [ [| Db.Data.INT 2L |] ] -> ()
         | _ -> raise (Failure Storage));
+        check
+          (Db.exec db
+             "CREATE TABLE IF NOT EXISTS watch_titles (watch TEXT PRIMARY KEY \
+              REFERENCES watches(id), grant_key TEXT NOT NULL, title TEXT NOT NULL)");
         check (Db.exec db "COMMIT");
         { db; lock = Mutex.create () }
       with e ->
@@ -194,7 +199,17 @@ let find t ~recipient ~binding =
   transaction t (fun db ->
       existing db (watch_key ~recipient_key:(recipient_key recipient) ~binding))
 
-let register t ~recipient ~binding ~baseline =
+let save_title db watch = function
+  | None -> ()
+  | Some { grant; title } ->
+      if not (bounded 1024 title && String.is_valid_utf_8 title && bounded 64 grant)
+      then raise (Failure Invalid);
+      exec db
+        "INSERT INTO watch_titles(watch,grant_key,title) VALUES(?,?,?) ON CONFLICT(watch) \
+         DO UPDATE SET grant_key=excluded.grant_key,title=excluded.title"
+        [ text watch; text grant; text title ]
+
+let register ?display_title t ~recipient ~binding ~baseline =
   transaction t (fun db ->
       let recipient_json = Mesh_mail_ids.Identity.to_json recipient in
       let recipient_key = recipient_key recipient in
@@ -213,13 +228,28 @@ let register t ~recipient ~binding ~baseline =
               text recipient_key;
               text binding;
             ];
-          insert_events db watch ~state:3L baseline);
+          insert_events db watch ~state:3L baseline;
+          save_title db watch display_title);
       watch)
 
-let observe t watch events =
+let observe ?display_title t watch events =
   transaction t (fun db ->
       require_active db watch;
-      insert_events db watch ~state:0L events)
+      insert_events db watch ~state:0L events;
+      save_title db watch display_title)
+
+let active_displays t ~recipient =
+  transaction t (fun db ->
+      query db
+        "SELECT w.binding,t.grant_key,t.title FROM watches w \
+         LEFT JOIN watch_titles t ON t.watch=w.id \
+         WHERE w.active=1 AND w.recipient_key=? ORDER BY w.binding"
+        [ text (recipient_key recipient) ]
+      |> List.map (function
+        | [| Db.Data.TEXT binding; Db.Data.NULL; Db.Data.NULL |] -> (binding, None)
+        | [| Db.Data.TEXT binding; Db.Data.TEXT grant; Db.Data.TEXT title |] ->
+            (binding, Some { grant; title })
+        | _ -> raise (Failure Storage)))
 
 let delivery watch event =
   { id = digest [ `String watch; `String event.key ]; event }

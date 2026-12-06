@@ -6,13 +6,15 @@ module Store = Mesh_watch_store
 type outcome = Accepted | Not_delivered | Unknown
 type error = Denied | Forge_failed | Storage of Store.error
 
+type observation = { events : Store.occurrence list; display_title : Store.display_title option }
+
 type hooks = {
   blocking : 'a. (unit -> 'a) -> 'a;
   authorize : recipient:Mesh_mail_ids.Identity.t -> binding:string -> bool;
   read :
     recipient:Mesh_mail_ids.Identity.t ->
     binding:string ->
-    (Store.occurrence list, unit) result;
+    (observation, unit) result;
   deliver : Store.subscription -> Store.delivery -> outcome;
   receipt : Store.subscription -> Store.delivery -> outcome;
 }
@@ -40,7 +42,8 @@ let register hooks store ~recipient ~binding =
       let* () = authorize hooks ~recipient ~binding in
       storage
         (hooks.blocking (fun () ->
-             Store.register store ~recipient ~binding ~baseline))
+             Store.register store ~recipient ~binding ~baseline:baseline.events
+               ?display_title:baseline.display_title))
 
 let rec each f = function
   | [] -> Ok ()
@@ -77,7 +80,8 @@ let poll hooks store (sub : Store.subscription) =
   let* () = authorize () in
   let observed =
     match fetched with
-    | Ok events -> call (fun () -> Store.observe store watch events)
+    | Ok observation -> call (fun () -> Store.observe ?display_title:observation.display_title
+                               store watch observation.events)
     | Error e -> Error e
   in
   let* () =

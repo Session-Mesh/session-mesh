@@ -235,7 +235,7 @@ let route_contract () =
       read =
         (fun ~recipient:_ ~binding:_ ->
           incr reads;
-          Ok !state);
+          Ok { Watch.events = !state; display_title = None });
       deliver =
         (fun sub delivery ->
           if ok (Store.accept_notice store sub.watch delivery) then (
@@ -465,7 +465,7 @@ let gitlab_provider () =
   in
   let notice =
     match poll ~token:"fixture" execute with
-    | Ok [ event ] -> event
+    | Ok (_, [ event ]) -> event
     | _ -> Alcotest.fail "expected one notice from GitLab"
   in
   Alcotest.(check string)
@@ -577,7 +577,7 @@ let reports_storage_limit () =
     {
       Watch.blocking = (fun f -> f ());
       authorize = (fun ~recipient:_ ~binding:_ -> true);
-      read = (fun ~recipient:_ ~binding:_ -> Ok events);
+      read = (fun ~recipient:_ ~binding:_ -> Ok { Watch.events; display_title = None });
       deliver =
         (fun sub delivery ->
           if Store.accept_notice store sub.watch delivery |> ok then
