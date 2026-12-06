@@ -5,7 +5,7 @@
 // work-answer-edit.ts) in headless Chromium against the real server, work-read and work-write on a fictional tracker
 // (a copy of the worklog fixture plus questions). Free MESH_PORT, temporary home and MESH_CONF_DIR, WL_HOME in a
 // temporary directory: nothing here touches the default port or a real data directory.
-// Needs MESH_CHROMIUM, MESH_PYTHON and the built work-read and work-write (or MESH_WORK_READ_CMD, MESH_WORK_WRITE_CMD);
+// Needs MESH_CHROMIUM and the built work-read and work-write (or MESH_WORK_READ_CMD, MESH_WORK_WRITE_CMD);
 // skipped without them unless MESH_REQUIRE_BROWSER=1 / MESH_REQUIRE_WORK_READ=1. MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

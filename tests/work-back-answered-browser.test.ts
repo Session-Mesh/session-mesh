@@ -2,14 +2,14 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The way back inside the Projects view and an answered question leaving every surface at once, in headless Chromium
-// against a throwaway server.py, native PTY host, real work-read and work-write, on a fictional tracker:
+// against a throwaway mesh-web, native PTY host, real work-read and work-write, on a fictional tracker:
 //   - from a task sheet, its button (named after the tab it covers), Escape and the browser's Back return to that tab
 //     (on a phone, scrolled where it was); from a project, Escape and Back return to the entry screen; the page is
 //     never left, and leaving Projects takes back the history entries the view added;
 //   - an answer given in the task sheet (1440 px) or in the Questions tab (390 px) at once leaves the "? n" marker of
 //     the sessions, the header button and the Projects button count, the Questions tab and the entry screen, with no
 //     reload and well before the marker's one-minute read; an answered question is never drawn in the pending colour.
-// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD, MESH_PYTHON and built work-read and work-write (MESH_WORK_READ_CMD and
+// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD and built work-read and work-write (MESH_WORK_READ_CMD and
 // MESH_WORK_WRITE_CMD, default the dune build outputs); skipped without them (MESH_REQUIRE_BROWSER=1 and
 // MESH_REQUIRE_WORK_READ=1 make that a failure). MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';

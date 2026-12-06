@@ -7,7 +7,7 @@
 // the wording without a name, at once in a Projects view already open, and in a new page. At 1440 and 390 px.
 // Nothing here uses the default port or a real data directory: free MESH_PORT, temporary home and MESH_CONF_DIR,
 // WL_HOME in a temporary directory.
-// Needs MESH_CHROMIUM, MESH_PYTHON, MESH_PTYHOST_CMD is not needed; MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD default
+// Needs MESH_CHROMIUM (MESH_PTYHOST_CMD is not needed); MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD default
 // to the dune build outputs. Skipped without a Chromium (MESH_REQUIRE_BROWSER=1 makes that a failure) or without the
 // programs (MESH_REQUIRE_WORK_READ=1 makes that a failure). MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';

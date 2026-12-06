@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The server side of the Projects document panel (static/work-doc-panel.ts) against a real server.py: POST /api/view
+// The server side of the Projects document panel (static/work-doc-panel.ts) against a real mesh-web: POST /api/view
 // decides which references may be shown (view roots, protected folders, symbolic links, traversal) and who may ask
 // (the browser cookie or the master token, never a session token), and GET /view/<capability>/<path>?static=1 serves
 // an HTML or SVG page without any script (CSP sandbox without allow-scripts, script-src 'none'), with its type and

@@ -5,7 +5,7 @@
 // program on a fictional tracker (a copy of the worklog fixture plus a hostile task and a dependency). Nothing
 // here uses the default port or a real data directory: free MESH_PORT, temporary home and MESH_CONF_DIR, WL_HOME
 // in a temporary directory.
-// Needs MESH_CHROMIUM=<chromium>, MESH_PYTHON, MESH_WORK_READ_CMD=<built work-read> and MESH_WORK_WRITE_CMD=<built
+// Needs MESH_CHROMIUM=<chromium>, MESH_WORK_READ_CMD=<built work-read> and MESH_WORK_WRITE_CMD=<built
 // work-write> (default: the dune build outputs) and MESH_PTYHOST_CMD=<ptyhost>; skipped without a Chromium
 // (MESH_REQUIRE_BROWSER=1 makes that a failure) or without the programs (MESH_REQUIRE_WORK_READ=1 makes that a
 // failure). MESH_SHOT_DIR=<dir> saves screenshots.

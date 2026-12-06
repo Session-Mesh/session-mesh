@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// server.py when its state or its PTY host is not what it expects:
+// mesh-web when its state or its PTY host is not what it expects:
 // - a symlinked or shared session-request database: one line and status 1, no traceback (under
 //   systemd a traceback per restart is a restart loop that says nothing);
 // - a damaged database is set aside, and only the three most recent damaged copies are kept;
 // - a marker table with NaN or Infinity, or a dangling symbolic link in its place, is unreadable:
 //   documents get file-only scope (fail closed), as for any other corrupt table;
-// - a PTY host that accepts and never answers gives 503, also on Python 3.10, where
-//   asyncio.TimeoutError is not an OSError (run with MESH_PYTHON=<a 3.10 interpreter> for that).
+// - a PTY host that accepts and never answers gives 503.
 // Each server runs in its own scratch home (tests/mesh-server-lib.ts).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -44,7 +43,7 @@ async function startOutput(where: Scratch): Promise<string> {
   return output();
 }
 
-describe('server.py start-up with surprising state', () => {
+describe('mesh-web start-up with surprising state', () => {
   test('a symlinked session-request database is refused in one line', async () => {
     const where = await home('mesh-robust-link-');
     const elsewhere = path.join(where.scratch, 'elsewhere.sqlite3');
@@ -90,7 +89,7 @@ describe('server.py start-up with surprising state', () => {
   });
 });
 
-describe('server.py with a PTY host that never answers', () => {
+describe('mesh-web with a PTY host that never answers', () => {
   test('a request that needs the host gets 503, the session list an empty answer', async () => {
     const where = await home('mesh-robust-frozen-');
     const socketDir = path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh');

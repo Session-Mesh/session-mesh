@@ -6,7 +6,7 @@
 // real work-read and work-write, a signed-in headless Chromium page, and the checks the tests repeat. Nothing here
 // uses the default port or a real data directory: free MESH_PORT, temporary home and MESH_CONF_DIR, WL_HOME in a
 // temporary directory. Each test file is its own process, so the state below is per file.
-// Needs MESH_CHROMIUM, MESH_PYTHON, MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD (default: the dune build outputs);
+// Needs MESH_CHROMIUM, MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD (default: the dune build outputs);
 // `skip` says why a file is skipped (MESH_REQUIRE_BROWSER=1 and MESH_REQUIRE_WORK_READ=1 make that a failure).
 // MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';

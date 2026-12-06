@@ -12,15 +12,15 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { ptyhostArgv } from './ptyhost-command.ts';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+import {prepareStart, serverArgv} from './helpers/harness-backend.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CHROMIUM = process.env.MESH_CHROMIUM ?? '';
-const PYTHON = process.env.MESH_PYTHON ?? '';
-const skip = (!CHROMIUM || !PYTHON) && !process.env.MESH_REQUIRE_BROWSER
-  ? 'MESH_CHROMIUM and MESH_PYTHON required for real-server browser check' : false;
+const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER
+  ? 'MESH_CHROMIUM required for real-server browser check' : false;
 
 test('hostile catalog stays inert through real authenticated signed view and index CSP', {skip,timeout:30000}, async () => {
-  assert.ok(CHROMIUM && PYTHON, 'set MESH_CHROMIUM and MESH_PYTHON');
+  assert.ok(CHROMIUM, 'set MESH_CHROMIUM');
   const temp = fs.mkdtempSync(path.join(os.tmpdir(),'mesh-projects-real-'));
   const children: ChildProcess[] = [];
   const listener = net.createServer();
@@ -33,7 +33,7 @@ test('hostile catalog stays inert through real authenticated signed view and ind
   const env = { PATH:process.env.PATH, LANG:'C.UTF-8', HOME:temp, XDG_CONFIG_HOME:path.join(temp,'config'),
     XDG_CACHE_HOME:path.join(temp,'cache'), XDG_DATA_HOME:path.join(temp,'data'), XDG_RUNTIME_DIR:runtime,
     MESH_CONF_DIR:conf, MESH_CACHE_DIR:path.join(temp,'cache'), MESH_RUNTIME_DIR:runtime,
-    MESH_HOST:'127.0.0.1', MESH_PORT:String(port), MESH_AUTH_MODE:'legacy', PYTHONDONTWRITEBYTECODE:'1' };
+    MESH_HOST:'127.0.0.1', MESH_PORT:String(port), MESH_AUTH_MODE:'legacy' };
   let diagnostics = '';
   const launch = (argv:string[], childEnv: NodeJS.ProcessEnv = env) => {
     const child = spawn(argv[0],argv.slice(1),{cwd:ROOT,env:childEnv,stdio:['ignore','pipe','pipe']});
@@ -44,7 +44,8 @@ test('hostile catalog stays inert through real authenticated signed view and ind
   let browser;
   try {
     launch(ptyhostArgv());
-    const server = launch([PYTHON,'server.py'], {...env, MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD});
+    prepareStart(conf);
+    const server = launch(serverArgv(), {...env, MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD});
     let ready = false;
     for (let i=0;i<150;i++) {
       assert.equal(server.exitCode,null,`server exited: ${diagnostics}`);

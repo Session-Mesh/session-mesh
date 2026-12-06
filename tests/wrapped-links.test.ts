@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // Wrapped terminal links, in the real interface: the packaged app.js and terminal-links.js, the
-// xterm renderer and real mouse cells in Chromium, behind a throwaway server.py and PTY host.
+// xterm renderer and real mouse cells in Chromium, behind a throwaway mesh-web and PTY host.
 // A bare Pane is mounted over the page at 48 columns; only the destinations (window.open and
 // openWeb) are intercepted, no session is attached.
 // Scenarios: tests/wrapped-links-modes.ts (both input modes) and tests/wrapped-links-plain.ts.

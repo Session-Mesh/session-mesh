@@ -5,8 +5,8 @@
 // temporary MESH_CONF_DIR and a fictional tracker (a copy of the worklog fixture). The write is for the owner's
 // signed-in browser only: the cookie, never a master Bearer token, never a session token, never a foreign Origin.
 // The default Mesh port and the owner's data directories are never used.
-// The credential suites need MESH_PYTHON only: every refusal happens before a program runs, so they use stand-ins
-// (tests/helpers/placeholder-program.ts) and run in public CI, which builds no OCaml in the frontend job. The
+// The credential suites need mesh-web only: every refusal happens before a program runs, so they use stand-ins
+// (tests/helpers/placeholder-program.ts). The
 // end-to-end suite needs the built programs (MESH_WORK_WRITE_CMD / MESH_WORK_READ_CMD, default: the dune build
 // output); MESH_REQUIRE_WORK_READ=1 makes a missing one a failure. The real session-token case also needs a PTY host
 // (MESH_PTYHOST_CMD).
@@ -21,15 +21,14 @@ import { once } from 'node:events';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { startMesh as startHarness, type Mesh as HarnessMesh } from './http-harness.ts';
 import { placeholderProgram, type Placeholder } from './helpers/placeholder-program.ts';
+import { prepareStart, serverArgv } from './helpers/harness-backend.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const PYTHON = process.env.MESH_PYTHON ?? '';
 const WRITER = process.env.MESH_WORK_WRITE_CMD || path.join(ROOT, 'ocaml/_build/default/work_write/bin/work_write_main.exe');
 const READER = process.env.MESH_WORK_READ_CMD || path.join(ROOT, 'ocaml/_build/default/work_read/bin/work_read_main.exe');
 const FIXTURE = path.join(ROOT, 'ocaml/worklog/test/fixture');
-const credentialSkip = PYTHON ? false : 'MESH_PYTHON is required';
-const skip = (!PYTHON || !fs.existsSync(WRITER) || !fs.existsSync(READER)) && !process.env.MESH_REQUIRE_WORK_READ && !process.env.CI
-  ? 'MESH_PYTHON and built work-write and work-read are required' : false;
+const skip = (!fs.existsSync(WRITER) || !fs.existsSync(READER)) && !process.env.MESH_REQUIRE_WORK_READ && !process.env.CI
+  ? 'built work-write and work-read are required' : false;
 const QUESTIONS = ['N-0000a0b1', 'N-0000a0b2', 'N-0000a0b3', 'N-0000a0b4'];
 
 interface Running { origin: string; token: string; cookie: string; wl: string; stop: () => Promise<void> }
@@ -86,13 +85,15 @@ async function start(extra: Record<string, string>, prepare?: (wl: string) => vo
       PATH: process.env.PATH, LANG: 'C.UTF-8', HOME: temp, XDG_CONFIG_HOME: path.join(temp, 'config'),
       XDG_CACHE_HOME: path.join(temp, 'cache'), XDG_DATA_HOME: path.join(temp, 'data'), XDG_RUNTIME_DIR: runtime,
       MESH_CONF_DIR: conf, MESH_CACHE_DIR: path.join(temp, 'cache'), MESH_RUNTIME_DIR: runtime,
-      MESH_HOST: '127.0.0.1', MESH_PORT: String(port), MESH_AUTH_MODE: 'legacy', PYTHONDONTWRITEBYTECODE: '1',
+      MESH_HOST: '127.0.0.1', MESH_PORT: String(port), MESH_AUTH_MODE: 'legacy',
       WL_HOME: wl, MESH_WORK_READ_CMD: READER, MESH_WORK_WRITE_CMD: WRITER,
       MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD,
       MESH_WORK_READ_TIMEOUT: process.env.MESH_WORK_READ_TIMEOUT ?? '30', ...extra,
     };
     let diagnostics = '';
-    const spawned: ChildProcess = spawn(PYTHON, ['server.py'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    prepareStart(conf);
+    const [program, ...args] = serverArgv();
+    const spawned: ChildProcess = spawn(program!, args, { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     child = spawned;
     for (const stream of [spawned.stdout, spawned.stderr]) stream?.on('data', data => { diagnostics = (diagnostics + data).slice(-8000); });
     const origin = `http://127.0.0.1:${port}`;
@@ -140,10 +141,10 @@ function answerEvents(wl: string): Record<string, unknown>[] {
 const SERVER_PATH = `${process.env.PATH ?? ''}::relative/bin`;
 const CHILD_PATH = SERVER_PATH.split(':').filter(entry => entry.startsWith('/')).join(':');
 
-describe('POST /api/work/v1 write op credentials (stand-in programs, no build needed)', { skip: credentialSkip }, () => {
+describe('POST /api/work/v1 write op credentials (stand-in programs, no build needed)', () => {
   let server: Running;
   let writer: Placeholder;
-  const programs = credentialSkip ? '' : fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-work-write-stand-ins-'));
+  const programs = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-work-write-stand-ins-'));
   before(async () => {
     writer = placeholderProgram(programs, 'work-write');
     const reader = placeholderProgram(programs, 'work-read');
@@ -202,9 +203,9 @@ describe('POST /api/work/v1 write op credentials (stand-in programs, no build ne
   });
 });
 
-describe('POST /api/work/v1 write op without work-write', { skip: credentialSkip }, () => {
+describe('POST /api/work/v1 write op without work-write', () => {
   let server: Running;
-  const programs = credentialSkip ? '' : fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-work-write-stand-ins-'));
+  const programs = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-work-write-stand-ins-'));
   before(async () => {
     server = await start({ MESH_WORK_WRITE_CMD: path.join(os.tmpdir(), 'no-such-work-write'),
       MESH_WORK_READ_CMD: placeholderProgram(programs, 'work-read').command });
@@ -300,7 +301,7 @@ describe('POST /api/work/v1 write op on a tracker that is not a git repository',
 
 // A real session token, as an agent in a Mesh session holds it (MESH_SESSION_TOKEN): refused for the write op before
 // the writer (a stand-in here) runs.
-const sessionSkip = credentialSkip || (process.env.MESH_PTYHOST_CMD ? false : 'a PTY host (MESH_PTYHOST_CMD) is required for a real session token');
+const sessionSkip = process.env.MESH_PTYHOST_CMD ? false : 'a PTY host (MESH_PTYHOST_CMD) is required for a real session token';
 
 describe('POST /api/work/v1 write op with a real session token', { skip: sessionSkip }, () => {
   let mesh: HarnessMesh;

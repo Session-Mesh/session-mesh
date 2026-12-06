@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The session list's progressive loading in a real page (static/sessions-progress.ts wired by app.js),
-// on a throwaway server.py and native PTY host:
+// on a throwaway mesh-web and native PTY host:
 //   - after a server restart the status line says so within seconds, then empties once listed;
 //   - with a slow /api/sessions the restored terminal attaches and the known rows show before the
 //     list arrives;

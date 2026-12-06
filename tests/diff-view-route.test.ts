@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The diff viewer through the real routes of a running server.py (throwaway HOME, no PTY host:
+// The diff viewer through the real routes of a running mesh-web (throwaway HOME, no PTY host:
 // /view needs none): a `.diff` or `.patch` file opened with /api/view is rendered by the diff
 // page; ?raw=1, a subresource load, a file past the 4 MiB limit or holding a NUL byte get the
 // plain text; ?source=1 gets the code viewer, where a line target (#L3) lands; /viewlib/ serves
@@ -18,9 +18,9 @@ import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import {chromium} from 'playwright-core';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+import {prepareStart, serverArgv} from './helpers/harness-backend.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const LIMIT = 4 * 1024 * 1024;
 const CHROMIUM = process.env.MESH_CHROMIUM ?? '';
 const skipBrowser = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
@@ -73,18 +73,20 @@ async function ownsPort(port: number, pid: number): Promise<boolean> {
   }
 }
 
-// Starts server.py on a free port; false when it exited (the port was taken between the probe
-// and its bind); throws when Python cannot be started at all.
+// Starts mesh-web on a free port; false when it exited (the port was taken between the probe
+// and its bind); throws when it cannot be started at all.
 async function startServer(env: NodeJS.ProcessEnv): Promise<boolean> {
   const port = await freePort();
-  const child = spawn(PYTHON, ['server.py'], {cwd: REPO, env: {...env, MESH_PORT: String(port)}, stdio: ['ignore', 'pipe', 'pipe']});
+  prepareStart(confDir);
+  const [program, ...args] = serverArgv();
+  const child = spawn(program!, args, {cwd: REPO, env: {...env, MESH_PORT: String(port)}, stdio: ['ignore', 'pipe', 'pipe']});
   server = child;
   child.stdout?.on('data', chunk => { output += chunk; });
   child.stderr?.on('data', chunk => { output += chunk; });
   let failure: Error | null = null;
   child.on('error', error => { failure = error; });
   for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (failure) throw new Error(`${PYTHON} could not be started: ${String(failure)}`);
+    if (failure) throw new Error(`mesh-web could not be started: ${String(failure)}`);
     if (child.exitCode !== null || child.signalCode !== null) return false;
     if (child.pid !== undefined && await ownsPort(port, child.pid)) {
       base = `http://127.0.0.1:${port}`;
@@ -92,7 +94,7 @@ async function startServer(env: NodeJS.ProcessEnv): Promise<boolean> {
     }
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  throw new Error(`server.py did not start:\n${output}`);
+  throw new Error(`mesh-web did not start:\n${output}`);
 }
 
 // The signed URL of a file written under the throwaway HOME, as the panel gets it.
@@ -131,7 +133,7 @@ describe('the diff viewer through the server routes', {skip: OWNER_CHECK ? false
       MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD};
     try {
       for (let attempt = 0; attempt < 3; attempt += 1) if (await startServer(env)) return;
-      throw new Error(`server.py exited three times before serving:\n${output}`);
+      throw new Error(`mesh-web exited three times before serving:\n${output}`);
     } catch (error) {
       fs.rmSync(scratch, {recursive: true, force: true});
       throw error;

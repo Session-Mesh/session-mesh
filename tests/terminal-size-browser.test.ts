@@ -31,13 +31,14 @@ declare global {
 }
 
 // a program that prints the pty size on every SIGWINCH, in the foreground; it prints WATCHING once its
-// handler is set (the typed command reads WATCH"+"ING, so only the output matches). Python, not a bash
+// handler is set (the typed command reads WATCH"+"ING, so only the output matches). Node, not a bash
 // trap: under load, bash 5.3's WINCH trap now and then missed one or both signals of a pair (CI, and
-// 1 local run in 12); the Python handler missed none in 24. One line: a multi-line command makes some
-// shells echo continuation prompts ("> ") before the output.
-const WATCH = "exec python3 -c 'import os, signal, time; "
-  + 'signal.signal(signal.SIGWINCH, lambda *_: print("W:%d %d" % os.get_terminal_size()[::-1], flush=True)); '
-  + 'print("WATCH"+"ING", flush=True); [time.sleep(1) for _ in iter(int, 1)]\'';
+// 1 local run in 12). process.stdout is made first, so that its own SIGWINCH listener has read the new size
+// when this one prints it. One line: a multi-line command makes some shells echo continuation prompts ("> ")
+// before the output.
+const WATCH = `exec ${JSON.stringify(process.execPath)} -e 'const out = process.stdout; `
+  + 'process.on("SIGWINCH", () => console.log("W:" + out.rows + " " + out.columns)); '
+  + 'console.log("WATCH" + "ING"); setInterval(() => {}, 1000)\'';
 
 const mesh = new TerminalMesh(plainShell());
 const contexts: Page[] = [];

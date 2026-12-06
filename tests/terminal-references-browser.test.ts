@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The tracker references of the terminal (static/terminal-references.ts, static/work-references.ts wired by app.js) in
-// headless Chromium against a throwaway server.py, native PTY host and real work-read, on a fictional tracker:
+// headless Chromium against a throwaway mesh-web, native PTY host and real work-read, on a fictional tracker:
 //   - a shell prints a known task, project and question id, an unknown id and "T-12": only the known ids are links;
 //   - hovering a known id shows its title, as text even when the title is markup; clicking it opens the Projects view
 //     on the task's sheet (Board tab), on the project, or where the question is, at 1440 px and at 390 px (a tap),
@@ -10,7 +10,7 @@
 //   - a path that holds a known id stays a path link: a file name cut by a soft wrap, or by a hard wrap of the agent;
 //   - looking at and hovering ids for 30 seconds sends no burst of requests (one read of the ids a minute at most);
 //   - without a tracker nothing is a link and the page shows no error.
-// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD, MESH_PYTHON and a built work-read (MESH_WORK_READ_CMD, default the dune build
+// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD and a built work-read (MESH_WORK_READ_CMD, default the dune build
 // output); skipped without them (MESH_REQUIRE_BROWSER=1 and MESH_REQUIRE_WORK_READ=1, or CI, make that a failure).
 // MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';

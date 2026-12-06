@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The session marker (static/work-session-marker.ts wired by app.js) in headless Chromium against a throwaway server.py,
+// The session marker (static/work-session-marker.ts wired by app.js) in headless Chromium against a throwaway mesh-web,
 // native PTY host, real work-read and work-write, on a fictional tracker:
 //   - a session row shows "? n" when the session has open questions (asked by it, about a task it is linked to, or
 //     about the project of such a task); a session without any shows nothing;
@@ -10,7 +10,7 @@
 //   - an answer given there clears the marker once the Projects view is left;
 //   - an idle page reads the tracker at most once a minute;
 //   - a missing reader program shows no marker, no error, and is not asked again.
-// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD, MESH_PYTHON and built work-read and work-write (MESH_WORK_READ_CMD and
+// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD and built work-read and work-write (MESH_WORK_READ_CMD and
 // MESH_WORK_WRITE_CMD, default the dune build outputs); skipped without them (MESH_REQUIRE_BROWSER=1 and
 // MESH_REQUIRE_WORK_READ=1 make that a failure). MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';

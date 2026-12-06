@@ -6,7 +6,7 @@
 // replay, and the PTY host sends the modes they left set before the cut window. The desktop page is then
 // on the alternate screen with mouse reporting "any", and the wheel reaches the program without any
 // explicit recovery. A witness program named pi stands for the agent.
-// A real PTY host, server.py and Chromium (MESH_CHROMIUM; skipped without it).
+// A real PTY host, mesh-web and Chromium (MESH_CHROMIUM; skipped without it).
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {after, before, describe, test} from 'node:test';

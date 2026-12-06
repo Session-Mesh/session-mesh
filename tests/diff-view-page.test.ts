@@ -2,24 +2,27 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // A `.diff` or `.patch` file opened in the side panel is rendered by the diff viewer
-// (view.py: diff_page, static/diff.html, static/diff-view.js under /viewlib/). The page embeds
+// (static/diff.html, static/diff-view.js under /viewlib/), as mesh-web serves it: the page embeds
 // the diff as JSON that cannot close its script element, runs under the rendered-Markdown policy
 // (only its own scripts, by nonce, in the sandbox), and writes the diff into the page as text.
+// mesh-web runs with a throwaway HOME (no PTY host: /view needs none); the routes themselves
+// (?raw=1, ?source=1, the 4 MiB limit, /viewlib/) are tests/diff-view-route.test.ts.
 // The rendering part needs a Chromium: MESH_CHROMIUM=<path>; skipped without it
 // (MESH_REQUIRE_BROWSER=1 makes the absence a failure).
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import {chromium, type Browser, type Page} from 'playwright-core';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+import {prepareStart, serverArgv} from './helpers/harness-backend.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const CHROMIUM = process.env.MESH_CHROMIUM ?? '';
 const skipBrowser = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
-const NONCE = 'test-nonce-0123456789';
 
 const DIFF = `diff --git a/lib/a.ml b/lib/a.ml
 --- a/lib/a.ml
@@ -37,57 +40,93 @@ new file mode 100644
 +hello
 `;
 
-type Rendered = {page: string; csp: string; own: string[]; ext: string[]; served: string};
+type Rendered = {page: string; csp: string};
 
-// Runs `code` with view.py importable and a throwaway HOME (exposed to it as HOME_DIR);
-// `input` is its standard input; returns what it prints, parsed as JSON.
-function python(code: string, input = ''): unknown {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'diff-view-page-'));
-  try {
-    const prelude = `import sys, json\nsys.path.insert(0, ${JSON.stringify(REPO)})\nHOME_DIR = ${JSON.stringify(home)}\n`;
-    const output = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', prelude + code],
-      {cwd: REPO, env: {PATH: process.env.PATH, HOME: home, MESH_CONF_DIR: path.join(home, 'conf'), PYTHONIOENCODING: 'utf-8'}, encoding: 'utf8', input,
-        maxBuffer: 64 * 1024 * 1024});
-    return JSON.parse(output);
-  } finally {
-    fs.rmSync(home, {recursive: true, force: true});
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'diff-view-page-'));
+const home = path.join(scratch, 'home');
+const confDir = path.join(home, '.config', 'session-mesh');
+let server: ChildProcess | undefined;
+let output = '';
+let base = '';
+let files = 0;
+
+function freePort(): Promise<number> {
+  return new Promise(resolve => {
+    const probe = net.createServer().listen(0, '127.0.0.1', () => {
+      const {port} = probe.address() as net.AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+function accepts(port: number): Promise<boolean> {
+  return new Promise(resolve => {
+    const socket = net.connect({host: '127.0.0.1', port}, () => { socket.destroy(); resolve(true); });
+    socket.on('error', () => resolve(false));
+  });
+}
+
+before(async () => {
+  const port = await freePort();
+  const runtime = path.join(scratch, 'run');
+  fs.mkdirSync(runtime, {recursive: true, mode: 0o700});
+  fs.mkdirSync(home, {recursive: true});
+  const env: NodeJS.ProcessEnv = {...process.env, HOME: home, XDG_RUNTIME_DIR: runtime, MESH_RUNTIME_DIR: undefined,
+    XDG_CONFIG_HOME: path.join(home, '.config'), XDG_CACHE_HOME: path.join(home, '.cache'),
+    MESH_CONF_DIR: confDir, MESH_CACHE_DIR: path.join(home, '.cache', 'session-mesh'), MESH_PORT: String(port),
+    LANG: 'C.UTF-8'};
+  delete env.MESH_HOST;
+  delete env.MESH_ALLOW_NON_LOOPBACK;
+  prepareStart(confDir);
+  const [program, ...args] = serverArgv();
+  server = spawn(program!, args, {cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe']});
+  server.stdout?.on('data', chunk => { output += chunk; });
+  server.stderr?.on('data', chunk => { output += chunk; });
+  let exited = false;
+  server.on('exit', () => { exited = true; });
+  for (let attempt = 0; attempt < 200 && !exited; attempt += 1) {
+    if (await accepts(port)) { base = `http://127.0.0.1:${port}`; return; }
+    await new Promise(resolve => setTimeout(resolve, 50));
   }
+  throw new Error(`mesh-web did not listen:\n${output}`);
+});
+
+after(async () => {
+  if (server && server.exitCode === null && server.signalCode === null) {
+    const closed = new Promise(resolve => server!.on('close', resolve));
+    server.kill('SIGTERM');
+    await closed;
+  }
+  fs.rmSync(scratch, {recursive: true, force: true});
+});
+
+// What a frame gets for a file `name` of `content` written under the throwaway HOME (in a directory
+// of its own, so that every call has a fresh file): the type, the body and the policy.
+async function serve(name: string, content: string | Buffer, query = ''): Promise<{type: string; page: string; csp: string}> {
+  const dir = path.join(home, `f${files++}`);
+  fs.mkdirSync(dir);
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, content);
+  const token = fs.readFileSync(path.join(confDir, 'token'), 'utf8').trim();
+  const described = await fetch(`${base}/api/view`, {method: 'POST', body: JSON.stringify({target: file}),
+    headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'}});
+  assert.equal(described.status, 200, await described.clone().text());
+  const {url} = await described.json() as {url: string};
+  const response = await fetch(`${base}${url}${query}`, {headers: {'Sec-Fetch-Dest': 'iframe'}});
+  assert.equal(response.status, 200);
+  return {type: (response.headers.get('content-type') ?? '').split(';')[0] ?? '', page: await response.text(),
+    csp: response.headers.get('content-security-policy') ?? ''};
 }
 
-function render(name: string, text: string): Rendered {
-  return python(`from pathlib import Path
-import view
-print(json.dumps({"page": view.diff_page(Path(${JSON.stringify(name)}), sys.stdin.read(), ${JSON.stringify(NONCE)}),
-                  "csp": view.markdown_csp(${JSON.stringify(NONCE)}), "own": sorted(view.VIEWLIB_OWN),
-                  "ext": sorted(view.DIFF_EXT), "served": str(view.STATIC)}))`, text) as Rendered;
-}
-
-// What view._respond answers for a file of `content` (a Python bytes literal), with a `limit`
-// standing for the 4 MiB one: the type served.
-function served(content: string, query = '', limit = 64): string {
-  return python(`import asyncio, os
-from pathlib import Path
-from aiohttp.test_utils import make_mocked_request
-import view
-view.DIFF_MAX_BYTES = ${limit}
-path = Path(HOME_DIR) / "x.diff"
-path.write_bytes(${content})
-handle = open(path, "rb")
-request = make_mocked_request("GET", "/view/x.diff${query}", headers={"Sec-Fetch-Dest": "iframe"})
-response = asyncio.run(view._respond(request, path, handle))
-kind = (response.headers.get("Content-Type") or response.content_type).split(";")[0]
-handle.close()
-print(json.dumps(kind))`) as string;
+async function render(name: string, text: string): Promise<Rendered> {
+  const served = await serve(name, text);
+  assert.equal(served.type, 'text/html', served.page.slice(0, 200));
+  return {page: served.page, csp: served.csp};
 }
 
 describe('the diff page', () => {
-  const rendered = render('<b>x&"y.diff', DIFF);
-
-  test('renders .diff and .patch files, with the bundle built from static/diff-view.ts', () => {
-    assert.deepEqual(rendered.ext, ['.diff', '.patch']);
-    assert.deepEqual(rendered.own, ['diff-view.js']);
-    assert.ok(fs.existsSync(path.join(rendered.served, 'diff-view.js')));
-  });
+  let rendered: Rendered;
+  before(async () => { rendered = await render('<b>x&"y.diff', DIFF); });
 
   test('embeds the diff as JSON that cannot close its script element', () => {
     const block = rendered.page.split('id="src">')[1]?.split('</script>')[0] ?? '';
@@ -98,57 +137,31 @@ describe('the diff page', () => {
   test('escapes the file name and gives the scripts the nonce', () => {
     assert.ok(rendered.page.includes('<title>&lt;b&gt;x&amp;&quot;y.diff</title>'));
     assert.ok(!rendered.page.includes('{{'));
-    assert.equal(rendered.page.match(new RegExp(`nonce="${NONCE}"`, 'g'))?.length, 2);
+    const nonce = /script-src 'nonce-([^']+)'/.exec(rendered.csp)?.[1] ?? '';
+    assert.ok(nonce, rendered.csp);
+    assert.equal(rendered.page.match(new RegExp(`nonce="${nonce}"`, 'g'))?.length, 2);
     assert.match(rendered.csp, /^sandbox allow-scripts allow-downloads; /);
-    assert.ok(rendered.csp.includes(`script-src 'nonce-${NONCE}'`) && rendered.csp.includes("connect-src 'none'"));
+    assert.ok(rendered.csp.includes("connect-src 'none'"));
   });
 });
 
 describe('the diff page is served', () => {
-  test('rendered when it is text within the limit', () => {
-    assert.equal(served(String.raw`b"--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"`), 'text/html');
+  test('rendered when it is text within the limit', async () => {
+    assert.equal((await serve('x.diff', '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n')).type, 'text/html');
   });
 
-  test('reads at most one byte past the limit when the file grew after its size was checked', () => {
-    const result = python(`import asyncio
-from pathlib import Path
-from aiohttp.test_utils import make_mocked_request
-import view
-view.DIFF_MAX_BYTES = 64
-path = Path(HOME_DIR) / "grown.diff"
-path.write_bytes(b"+" * 1000)
-view._size = lambda handle: 10           # the size seen before the file grew
-reads = []
-to_thread = asyncio.to_thread
-async def recorded(function, *args):
-    reads.append(list(args))
-    return await to_thread(function, *args)
-view.asyncio.to_thread = recorded
-handle = open(path, "rb")
-request = make_mocked_request("GET", "/view/grown.diff", headers={"Sec-Fetch-Dest": "iframe"})
-response = asyncio.run(view._respond(request, path, handle))
-handle.close()
-print(json.dumps({"type": response.headers.get("Content-Type", "").split(";")[0], "reads": reads}))`) as {type: string; reads: number[][]};
-    assert.deepEqual(result, {type: 'text/plain', reads: [[65]]});
+  test('as plain text when it holds a NUL byte anywhere, not only in the first 8 KiB', async () => {
+    assert.equal((await serve('x.diff', Buffer.from('--- a/x\n\0'))).type, 'text/plain');
+    assert.equal((await serve('x.diff', Buffer.concat([Buffer.from('+'.repeat(9000)), Buffer.from([0])]))).type, 'text/plain');
+    assert.equal((await serve('x.diff', '+'.repeat(9000))).type, 'text/html');
   });
 
-  test('as plain text past the limit, read bounded (a growing file is not read whole)', () => {
-    assert.equal(served(String.raw`b"+" * 65`), 'text/plain');
-    assert.equal(served(String.raw`b"+" * 64`), 'text/html');
-  });
-
-  test('as plain text when it holds a NUL byte, like the code viewer', () => {
-    assert.equal(served(String.raw`b"--- a/x\n\x00"`), 'text/plain');
-    // anywhere in what is read, not only in the first 8 KiB
-    assert.equal(served(String.raw`b"+" * 9000 + b"\x00"`, '', 20_000), 'text/plain');
-    assert.equal(served(String.raw`b"+" * 9000`, '', 20_000), 'text/html');
-  });
-
-  test('as plain text with ?raw=1, and in the code viewer with ?source=1 (line targets)', () => {
-    assert.equal(served(String.raw`b"+a\n"`, '?raw=1'), 'text/plain');
-    assert.equal(served(String.raw`b"+a\n"`, '?source=1'), 'text/html');
+  test('as plain text with ?raw=1, and in the code viewer with ?source=1 (line targets)', async () => {
+    assert.equal((await serve('x.diff', '+a\n', '?raw=1')).type, 'text/plain');
+    assert.equal((await serve('x.diff', '+a\n', '?source=1')).type, 'text/html');
   });
 });
+
 
 describe('the diff page in a browser', {skip: skipBrowser}, () => {
   let browser: Browser;
@@ -156,7 +169,7 @@ describe('the diff page in a browser', {skip: skipBrowser}, () => {
   after(async () => { await browser?.close(); });
 
   test('shows each file, the changed words, and the diff as text only', async () => {
-    const {page: html, csp} = render('change.diff', DIFF);
+    const {page: html, csp} = await render('change.diff', DIFF);
     const page = await browser.newPage();
     const violations: string[] = [];
     const dialogs: string[] = [];
@@ -193,7 +206,7 @@ describe('the diff page in a browser', {skip: skipBrowser}, () => {
 
   // A page serving `text` as the diff, routed like the one above; `seen` collects the URLs loaded.
   async function open(text: string, hash = '', seen: string[] = []) {
-    const {page: html, csp} = render('big.diff', text);
+    const {page: html, csp} = await render('big.diff', text);
     const page = await browser.newPage();
     await page.route('http://mesh.test/**', route => {
       const url = new URL(route.request().url());

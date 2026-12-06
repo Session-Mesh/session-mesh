@@ -6,7 +6,7 @@
 // oldest first, a page at a time ("Show more questions"), with the true total; a question is read in full; a
 // question about a task the tracker does not know is answered on its own sheet; an answer whose task sheet cannot be
 // read again says so, with "Try again". The harness is tests/helpers/work-questions-harness.ts.
-// Needs MESH_CHROMIUM, MESH_PYTHON, MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD (default: the dune build outputs);
+// Needs MESH_CHROMIUM, MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD (default: the dune build outputs);
 // skipped like tests/work-questions-browser.test.ts. MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, test } from 'node:test';

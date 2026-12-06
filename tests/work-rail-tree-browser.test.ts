@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The tree of zones, products and projects in the left rail of the Projects view (static/work-tree-view.ts), in
-// headless Chromium against a throwaway server.py, native PTY host and real work-read and work-write, on a fictional
+// headless Chromium against a throwaway mesh-web, native PTY host and real work-read and work-write, on a fictional
 // tracker of two zones, several products and projects, a project of no listed product, and open questions:
 //   - the tree is in the sidebar (on a phone, in its drawer), zones in taxonomy order, with the counters of the entry
 //     screen (a parent product counts the questions of its child products, as it counts their tasks); the Sessions
@@ -15,7 +15,7 @@
 //     gone are dropped; a read of the rail's documents the view no longer waits for is not drawn;
 //   - the question badge's format is the catalog's; the fold arrow is a touch target on a phone;
 //   - nothing overflows horizontally at 1440 and 390 px.
-// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD, MESH_PYTHON and built work-read and work-write (MESH_WORK_READ_CMD and
+// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD and built work-read and work-write (MESH_WORK_READ_CMD and
 // MESH_WORK_WRITE_CMD, default the dune build outputs); skipped without them (MESH_REQUIRE_BROWSER=1 and
 // MESH_REQUIRE_WORK_READ=1 make that a failure). MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';

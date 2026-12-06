@@ -8,7 +8,7 @@
 // the sheet of a task in no project), the Questions tab of a project, and the open questions badge of the Projects
 // button. More than one page of questions runs in tests/work-questions-pages-browser.test.ts; the harness (server,
 // tracker, page, checks) is tests/helpers/work-questions-harness.ts.
-// Needs MESH_CHROMIUM, MESH_PYTHON, MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD (default: the dune build outputs);
+// Needs MESH_CHROMIUM, MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD (default: the dune build outputs);
 // skipped without a Chromium (MESH_REQUIRE_BROWSER=1 makes that a failure) or without the programs
 // (MESH_REQUIRE_WORK_READ=1 makes that a failure). MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';
