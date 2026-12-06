@@ -41,8 +41,8 @@ blocks. Home-directory paths: `/home/`, `/Users/`, `/root/` (only `/home/user` a
 | `comment-do.sh <pr\|issue> <number> <file> --yes` | post a comment after the leak checks | yes |
 
 Environment: `REPO` (default `Session-Mesh/session-mesh`), `AGENT_TOOLS_DENY_FILE`, `REQUIRED_CHECKS`
-(one check name per line; by default the merge gate requires cla, ruff and pytest (without browser),
-frontend and Node tests, the OCaml gate, the native PTY host, the leak check and CodeRabbit).
+(one check name per line; by default the merge gate requires cla, frontend and Node tests, the OCaml
+gate, the native PTY host, the leak check and CodeRabbit).
 
 ## Use
 

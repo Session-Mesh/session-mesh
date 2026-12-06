@@ -3,8 +3,7 @@
 
 // scripts/bootstrap.sh has two installing modes. `--install-only` is what a user who only wants
 // the native programs runs: no OCaml test, no Python. The default mode also
-// runs the OCaml tests, some of which drive the Python test harness tests/ptyhost_proc.py, so it
-// refuses before installing anything when its Python has no pytest.
+// runs the OCaml tests. Neither runs Python: a python3 that fails is first on PATH.
 // opam is replaced by a recorder that keeps the switches, the repositories and each switch's
 // selection in files, so a case sees the effect of every command on the next ones. Unless a case
 // says otherwise, the switch exists and reads only the pinned opam repository.
@@ -76,8 +75,6 @@ const ROOT = '/fake/opam root';
 const quoted = (word: string) => spawnSync('bash', ['-c', 'printf %q "$1"', '_', word], {encoding: 'utf8'}).stdout;
 const opamCommand = (...words: string[]) => `opam ${words[0]} ${words[1]} --root=${quoted(ROOT)}`
   + words.slice(2).map((word) => ` ${quoted(word)}`).join('');
-const WITH_PYTEST ='#!/bin/sh\nexit 0\n';
-const WITHOUT_PYTEST = '#!/bin/sh\nexit 1\n';
 const OPAM_ORG = 'https://opam.ocaml.org';
 
 type OpamState = {switches: string[]; current: string; repositories: Record<string, string>; selected: Record<string, string[]>};
@@ -105,6 +102,8 @@ function writeState(dir: string, state: OpamState): void {
   }
 }
 
+const NO_PYTHON = '#!/bin/sh\nexit 1\n';
+
 const lines = (file: string) => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
 
 let runs = 0;
@@ -113,7 +112,7 @@ type Run = {status: number | null; output: string; calls: string[]; stateDir: st
   selected: (name: string) => string[]; repositories: string[]; switches: string[]};
 
 // `reuse` runs against the state an earlier run left, instead of a fresh one built from `state`.
-function bootstrap(args: string[], python: string, options: {pins?: string; state?: Partial<OpamState>;
+function bootstrap(args: string[], options: {pins?: string; state?: Partial<OpamState>;
     reuse?: string; env?: Record<string, string | undefined>} = {}): Run {
   const run = runs++;
   const calls = path.join(scratch, `calls-${run}`);
@@ -124,7 +123,7 @@ function bootstrap(args: string[], python: string, options: {pins?: string; stat
     OPAM_CALLS: calls, FAKE_STATE: stateDir, MESH_OPAM_SWITCH: 'fake-switch', MESH_OPAM_SELECT_PINNED: undefined,
     OCAML_COMPILER: undefined, FAKE_SWITCH_LIST_FAILS: undefined, FAKE_CREATE_FAILS: undefined, FAKE_NO_COMPILER: undefined,
     COLUMNS: undefined, FAKE_ROOT: ROOT,
-    PYTHON: python, FAKE_PINS: options.pins ?? '', ...options.env};
+    FAKE_PINS: options.pins ?? '', ...options.env};
   for (const name of Object.keys(env)) if (env[name] === undefined) delete env[name];
   const result = spawnSync('bash', ['scripts/bootstrap.sh', ...args], {cwd: REPO, env, encoding: 'utf8'});
   return {status: result.status, output: result.stdout + result.stderr, calls: lines(calls), stateDir,
@@ -133,18 +132,17 @@ function bootstrap(args: string[], python: string, options: {pins?: string; stat
 }
 
 describe('scripts/bootstrap.sh modes', () => {
-  let withPytest = '';
-  let withoutPytest = '';
   before(() => {
     scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'bootstrap-modes-'));
     script('opam', FAKE_OPAM);
-    withPytest = script('python-with-pytest', WITH_PYTEST);
-    withoutPytest = script('python-without-pytest', WITHOUT_PYTEST);
+    // A Python that fails: no mode may run one.
+    script('python3', NO_PYTHON);
+    script('python', NO_PYTHON);
   });
   after(() => fs.rmSync(scratch, {recursive: true, force: true}));
 
   test('--install-only builds and installs without running a test or Python', () => {
-    const run = bootstrap(['--install-only'], withoutPytest);
+    const run = bootstrap(['--install-only']);
     assert.equal(run.status, 0, run.output);
     assert.match(run.output, /built and installed in 'fake-switch' \(tests not run\)/);
     const issued = run.calls.join('\n');
@@ -158,16 +156,8 @@ describe('scripts/bootstrap.sh modes', () => {
     assert.ok(!issued.includes('runtest'), issued);
   });
 
-  test('the default mode refuses before any installation when Python has no pytest', () => {
-    const run = bootstrap([], withoutPytest);
-    assert.equal(run.status, 1, run.output);
-    assert.match(run.output, /need pytest/);
-    assert.match(run.output, /bootstrap\.sh --install-only/);
-    assert.ok(run.calls.every((call) => !/\b(install|pin)\b/.test(call)), run.calls.join('\n'));
-  });
-
   test('the default mode installs the test dependencies and runs the tests before installing', () => {
-    const run = bootstrap([], withPytest);
+    const run = bootstrap([]);
     assert.equal(run.status, 0, run.output);
     const tests = run.calls.findIndex((call) => call.includes('dune runtest'));
     const install = run.calls.findIndex((call) => call.includes('--assume-built'));
@@ -191,10 +181,10 @@ describe('scripts/bootstrap.sh modes', () => {
   });
 
   test('quint-connect comes from opam: no pin is added, and a stale ocaml-quint-connect pin is removed first', () => {
-    const clean = bootstrap(['--deps-only'], withPytest);
+    const clean = bootstrap(['--deps-only']);
     assert.equal(clean.status, 0, clean.output);
     assert.ok(clean.calls.every((call) => !/pin (add|remove) .*quint/.test(call)), clean.calls.join('\n'));
-    const stale = bootstrap(['--deps-only'], withPytest, {pins: 'dune mcp-kit ocaml-quint-connect'});
+    const stale = bootstrap(['--deps-only'], {pins: 'dune mcp-kit ocaml-quint-connect'});
     assert.equal(stale.status, 0, stale.output);
     const removal = stale.calls.findIndex((call) => /pin remove .*ocaml-quint-connect/.test(call));
     const deps = stale.calls.findIndex((call) => call.includes('--deps-only --with-test'));
@@ -224,32 +214,32 @@ describe('scripts/bootstrap.sh modes', () => {
   };
 
   test('a switch that already reads only the pinned repository is left as it is', () => {
-    const run = bootstrap(['--deps-only'], withPytest);
+    const run = bootstrap(['--deps-only']);
     assert.equal(run.status, 0, run.output);
     assert.deepEqual(changes(run.calls), []);
     assert.deepEqual(run.selected('fake-switch'), ['default']);
   });
 
   test('with COLUMNS set, a switch on the pinned repository is still recognised', () => {
-    const run = bootstrap(['--deps-only'], withPytest, {env: {COLUMNS: '80'}});
+    const run = bootstrap(['--deps-only'], {env: {COLUMNS: '80'}});
     assert.equal(run.status, 0, run.output);
     assert.deepEqual(changes(run.calls), []);
   });
 
   test('an existing named switch on other repositories is refused and left as it is', () => {
-    const run = bootstrap(['--deps-only'], withPytest, {state: elsewhere});
+    const run = bootstrap(['--deps-only'], {state: elsewhere});
     refused(run, ['default']);
   });
 
   test('without MESH_OPAM_SWITCH, a current switch on other repositories is not touched', () => {
-    const run = bootstrap(['--deps-only'], withPytest, {env: {MESH_OPAM_SWITCH: undefined},
+    const run = bootstrap(['--deps-only'], {env: {MESH_OPAM_SWITCH: undefined},
       state: {...elsewhere, switches: ['mine'], current: 'mine', selected: {mine: ['default']}}});
     refused(run, ['default'], 'mine');
     assert.deepEqual(run.switches, ['mine']);
   });
 
   test('without MESH_OPAM_SWITCH, a current switch on the pinned repository is used', () => {
-    const run = bootstrap(['--install-only'], withPytest, {env: {MESH_OPAM_SWITCH: undefined},
+    const run = bootstrap(['--install-only'], {env: {MESH_OPAM_SWITCH: undefined},
       state: {switches: ['mine'], current: 'mine', selected: {mine: ['default']}}});
     assert.equal(run.status, 0, run.output);
     assert.deepEqual(changes(run.calls), []);
@@ -257,14 +247,14 @@ describe('scripts/bootstrap.sh modes', () => {
   });
 
   test('without MESH_OPAM_SWITCH and without a current switch, nothing is done', () => {
-    const run = bootstrap(['--install-only'], withPytest, {env: {MESH_OPAM_SWITCH: undefined}});
+    const run = bootstrap(['--install-only'], {env: {MESH_OPAM_SWITCH: undefined}});
     assert.equal(run.status, 1, run.output);
     assert.match(run.output, /no current opam switch; .*MESH_OPAM_SWITCH=session-mesh/);
     assert.deepEqual(changes(run.calls), []);
   });
 
   test('MESH_OPAM_SELECT_PINNED=1 moves an existing switch and prints its former repositories to undo it', () => {
-    const run = bootstrap(['--deps-only'], withPytest, {env: {MESH_OPAM_SELECT_PINNED: '1'},
+    const run = bootstrap(['--deps-only'], {env: {MESH_OPAM_SELECT_PINNED: '1'},
       state: {repositories: {default: OPAM_ORG, beta: 'https://example.org/beta'},
         selected: {'fake-switch': ['beta', 'default']}}});
     assert.equal(run.status, 0, run.output);
@@ -281,7 +271,7 @@ describe('scripts/bootstrap.sh modes', () => {
   const old = 'git+https://github.com/ocaml/opam-repository.git#0000000000000000000000000000000000000000';
   const undoUrl = (run: Run) => undo(run, 'set-url', 'session-mesh', old);
   test('a switch that reads only session-mesh follows a changed pin without the opt-in, and prints the undo', () => {
-    const run = bootstrap(['--deps-only'], withPytest, {
+    const run = bootstrap(['--deps-only'], {
       state: {repositories: {'session-mesh': old}, selected: {'fake-switch': ['session-mesh']}}});
     assert.equal(run.status, 0, run.output);
     assert.deepEqual(changes(run.calls), [`repository set-url session-mesh ${PINNED}`]);
@@ -293,11 +283,11 @@ describe('scripts/bootstrap.sh modes', () => {
   });
 
   test('the switch session-mesh created by an earlier run follows a changed pin on the next run', () => {
-    const first = bootstrap(['--deps-only'], withPytest, {env: {MESH_OPAM_SWITCH: 'session-mesh'},
+    const first = bootstrap(['--deps-only'], {env: {MESH_OPAM_SWITCH: 'session-mesh'},
       state: {...elsewhere, switches: ['other'], selected: {other: ['default']}}});
     assert.equal(first.status, 0, first.output);
     assert.deepEqual(first.selected('session-mesh'), ['session-mesh']);
-    const later = bootstrap(['--deps-only'], withPytest, {env: {MESH_OPAM_SWITCH: 'session-mesh'},
+    const later = bootstrap(['--deps-only'], {env: {MESH_OPAM_SWITCH: 'session-mesh'},
       state: {switches: first.switches, repositories: {default: OPAM_ORG, 'session-mesh': old},
         selected: {other: ['default'], 'session-mesh': first.selected('session-mesh')}}});
     assert.equal(later.status, 0, later.output);
@@ -309,7 +299,7 @@ describe('scripts/bootstrap.sh modes', () => {
   });
 
   test('with the opt-in, a switch on several repositories is told how to restore both its repositories and the former URL', () => {
-    const run = bootstrap(['--deps-only'], withPytest, {env: {MESH_OPAM_SELECT_PINNED: '1'},
+    const run = bootstrap(['--deps-only'], {env: {MESH_OPAM_SELECT_PINNED: '1'},
       state: {repositories: {default: OPAM_ORG, 'session-mesh': old}, selected: {'fake-switch': ['session-mesh', 'default']}}});
     assert.equal(run.status, 0, run.output);
     assert.deepEqual(changes(run.calls), [
@@ -321,14 +311,14 @@ describe('scripts/bootstrap.sh modes', () => {
   });
 
   test('a switch on session-mesh and another repository is still refused without the opt-in', () => {
-    const run = bootstrap(['--deps-only'], withPytest,
+    const run = bootstrap(['--deps-only'],
       {state: {repositories: {default: OPAM_ORG, 'session-mesh': old}, selected: {'fake-switch': ['session-mesh', 'default']}}});
     refused(run, ['session-mesh', 'default']);
     assert.ok(run.repositories.includes(`session-mesh ${old}`), run.repositories.join('\n'));
   });
 
   test('the local switch of the checkout (CI) is moved to the pinned repository without the opt-in', () => {
-    const run = bootstrap(['--deps-only'], withPytest, {env: {MESH_OPAM_SWITCH: undefined},
+    const run = bootstrap(['--deps-only'], {env: {MESH_OPAM_SWITCH: undefined},
       state: {...elsewhere, switches: [REPO], current: REPO, selected: {[REPO]: ['default']}}});
     assert.equal(run.status, 0, run.output);
     assert.deepEqual(changes(run.calls), [
@@ -339,7 +329,7 @@ describe('scripts/bootstrap.sh modes', () => {
   });
 
   test('the checkout named by an unresolved path is its local switch; a switch named by its _opam is not', () => {
-    const dotted = bootstrap(['--deps-only'], withPytest, {env: {MESH_OPAM_SWITCH: `${REPO}/.`},
+    const dotted = bootstrap(['--deps-only'], {env: {MESH_OPAM_SWITCH: `${REPO}/.`},
       state: {...elsewhere, switches: [REPO], selected: {[REPO]: ['default']}}});
     assert.equal(dotted.status, 0, dotted.output);
     assert.ok(dotted.calls.every((call) => !call.startsWith('switch create')), dotted.calls.join('\n'));
@@ -347,13 +337,13 @@ describe('scripts/bootstrap.sh modes', () => {
     const store = fs.mkdtempSync(path.join(scratch, 'checkout-'));
     const opamDir = path.join(fs.realpathSync(store), '_opam');
     fs.mkdirSync(opamDir);
-    const nested = bootstrap(['--deps-only'], withPytest, {env: {MESH_OPAM_SWITCH: opamDir},
+    const nested = bootstrap(['--deps-only'], {env: {MESH_OPAM_SWITCH: opamDir},
       state: {...elsewhere, switches: [opamDir], selected: {[opamDir]: ['default']}}});
     refused(nested, ['default'], opamDir);
   });
 
   test('with the opt-in, a switch that read no repository is told how to restore that empty selection', () => {
-    const run = bootstrap(['--deps-only'], withPytest, {env: {MESH_OPAM_SELECT_PINNED: '1'},
+    const run = bootstrap(['--deps-only'], {env: {MESH_OPAM_SELECT_PINNED: '1'},
       state: {selected: {'fake-switch': []}}});
     assert.equal(run.status, 0, run.output);
     undo(run, 'set-repos', '--switch=fake-switch');
@@ -363,20 +353,20 @@ describe('scripts/bootstrap.sh modes', () => {
     const local = path.join(fs.realpathSync(scratch), "O'Brien mesh");
     fs.mkdirSync(local, {recursive: true});
     const state = {...elsewhere, switches: [local], selected: {[local]: ['default']}};
-    refused(bootstrap(['--deps-only'], withPytest, {env: {MESH_OPAM_SWITCH: local}, state}), ['default'], local);
-    const run = bootstrap(['--deps-only'], withPytest, {env: {MESH_OPAM_SWITCH: local, MESH_OPAM_SELECT_PINNED: '1'}, state});
+    refused(bootstrap(['--deps-only'], {env: {MESH_OPAM_SWITCH: local}, state}), ['default'], local);
+    const run = bootstrap(['--deps-only'], {env: {MESH_OPAM_SWITCH: local, MESH_OPAM_SELECT_PINNED: '1'}, state});
     assert.equal(run.status, 0, run.output);
     undo(run, 'set-repos', `--switch=${local}`, 'default');
   });
 
   test('a switch left without a compiler by a failed creation names its removal, on that run and the next', () => {
     const removal = `remove it and rerun: opam switch remove --root=${quoted(ROOT)} fake-switch`;
-    const failed = bootstrap(['--install-only'], withPytest, {env: {FAKE_CREATE_FAILS: '1'},
+    const failed = bootstrap(['--install-only'], {env: {FAKE_CREATE_FAILS: '1'},
       state: {...elsewhere, switches: ['other'], selected: {other: ['default']}}});
     assert.equal(failed.status, 1, failed.output);
     assert.match(failed.output, /creating the opam switch 'fake-switch' failed/);
     assert.ok(failed.output.includes(removal), failed.output);
-    const rerun = bootstrap(['--install-only'], withPytest, {reuse: failed.stateDir});
+    const rerun = bootstrap(['--install-only'], {reuse: failed.stateDir});
     assert.equal(rerun.status, 1, rerun.output);
     assert.match(rerun.output, /no OCaml compiler runs in the opam switch 'fake-switch'/);
     assert.ok(rerun.output.includes(removal), rerun.output);
@@ -385,14 +375,14 @@ describe('scripts/bootstrap.sh modes', () => {
   });
 
   test('the compiler is run from the switch bin directory, not looked up on the host PATH', () => {
-    const run = bootstrap(['--install-only'], withPytest);
+    const run = bootstrap(['--install-only']);
     assert.equal(run.status, 0, run.output);
     assert.ok(run.calls.includes('exec --switch=fake-switch -- /fake/bin/ocamlc -version'), run.calls.join('\n'));
   });
 
   test('a former session-mesh URL with credentials is replaced but not printed', () => {
     const secret = 'git+https://user:s3cret@example.org/opam-repository.git#0000000000000000000000000000000000000000';
-    const run = bootstrap(['--deps-only'], withPytest, {
+    const run = bootstrap(['--deps-only'], {
       state: {repositories: {'session-mesh': secret}, selected: {'fake-switch': ['session-mesh']}}});
     assert.equal(run.status, 0, run.output);
     assert.deepEqual(run.repositories, [`session-mesh ${PINNED}`]);
@@ -401,13 +391,13 @@ describe('scripts/bootstrap.sh modes', () => {
   });
 
   test('a failed switch listing stops the bootstrap before any change', () => {
-    const run = bootstrap(['--install-only'], withPytest, {env: {FAKE_SWITCH_LIST_FAILS: '1'}});
+    const run = bootstrap(['--install-only'], {env: {FAKE_SWITCH_LIST_FAILS: '1'}});
     assert.notEqual(run.status, 0, run.output);
     assert.deepEqual(changes(run.calls), []);
   });
 
   test('a missing switch is created from the pinned repository, once, without becoming the current switch', () => {
-    const run = bootstrap(['--install-only'], withoutPytest, {state: {...elsewhere, switches: ['other'], current: 'other',
+    const run = bootstrap(['--install-only'], {state: {...elsewhere, switches: ['other'], current: 'other',
       selected: {other: ['default']}}});
     assert.equal(run.status, 0, run.output);
     const create = '--no-switch --no-install --repos=session-mesh fake-switch ocaml-base-compiler.5.3.0';
@@ -422,20 +412,20 @@ describe('scripts/bootstrap.sh modes', () => {
   });
 
   test('--print-bin and a relative switch directory create nothing', () => {
-    const printBin = bootstrap(['--print-bin'], withPytest, {state: {switches: ['other']}});
+    const printBin = bootstrap(['--print-bin'], {state: {switches: ['other']}});
     assert.equal(printBin.status, 1, printBin.output);
     assert.ok(printBin.output.includes(
       `does not exist; to create it, run: OPAMROOT=${quoted(ROOT)} MESH_OPAM_SWITCH=fake-switch bash scripts/bootstrap.sh --install-only`),
     printBin.output);
     assert.deepEqual(changes(printBin.calls), []);
-    const relative = bootstrap(['--install-only'], withPytest, {env: {MESH_OPAM_SWITCH: 'switches/mesh'}});
+    const relative = bootstrap(['--install-only'], {env: {MESH_OPAM_SWITCH: 'switches/mesh'}});
     assert.equal(relative.status, 1, relative.output);
     assert.match(relative.output, /a switch name or an absolute directory/);
     assert.deepEqual(relative.calls, []);
   });
 
   test('an unknown option is a usage error', () => {
-    const run = bootstrap(['--no-such-mode'], withPytest);
+    const run = bootstrap(['--no-such-mode']);
     assert.equal(run.status, 2);
     assert.match(run.output, /usage: bootstrap\.sh \[--print-bin \| --deps-only \| --install-only\]/);
     assert.deepEqual(run.calls, []);
