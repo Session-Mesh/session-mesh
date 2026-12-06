@@ -17,7 +17,7 @@ function fixture() {
     flowGeneration: 0, flowController: null, flowing: false,
     projectsGeneration: 0, workGeneration: 0, projectsController: null, workController: null,
     inventoryPoller: null, listBatch: {cancel() {}, request() {}}, pageSignals: null,
-    localTerminalHandles: [], retirePageInput() {}, renderComposeStatus() {}, projecting: false,
+    terminalHandles: [], retirePageInput() {}, renderComposeStatus() {}, projecting: false,
     setFlow() {},
     inlineDictation: null, renderInlineDictation() {},
     dictation: null, syncDictationDraft() {},

@@ -124,7 +124,7 @@ const ALLOWED: Allowed[] = [
   {file: 'static/app.js', fn: 'localRequest', count: 1,
     reason: 'the local adapter: every request of the UI (requestLocal) ends here'},
   {file: 'static/app.js', fn: 'localTerminalSocket', count: 1,
-    reason: 'the local adapter: the only terminal socket; it moves behind openTerminal with the terminal channel'},
+    reason: 'the local adapter: the only terminal socket, behind its openTerminal (localOpenTerminal)'},
   // Four tokens: the runtime's env.fetch (its type check and its call) and the page's own fetch handed
   // to it (`fetch: root.fetch?.bind(root)`, a key and a value).
   {file: 'static/i18n.js', fn: null, count: 4,
@@ -171,7 +171,7 @@ function networkSites(text: string, html = false): {offset: number; fn: string |
 
 const lineOf = (text: string, offset: number) => text.slice(0, offset).split('\n').length;
 
-// The UI reaches a terminal through the handle openLocalTerminal returns (static/app.js): paste and input
+// The UI reaches a terminal through the handle openTerminalHandle returns (static/app.js): paste and input
 // identity is the handle, readiness its state, closing its closeConnection() or close(). No code of
 // static/ reaches the socket behind it outside the local adapter: no `ws` or `socket` property, key or
 // name (`.ws`, `?.socket`, `{socket: ...}`, `["ws"]`), no `readyState`, no WebSocket state constant and
@@ -186,10 +186,12 @@ interface SocketAllowed {file: string; fn: string | null; line?: string; count: 
 const SOCKET_ALLOWED: SocketAllowed[] = [
   {file: 'static/app.js', fn: 'localTerminalSocketReady', count: 4, reason: 'the local adapter: a socket is open'},
   {file: 'static/app.js', fn: 'localTerminalSocket', count: 4, reason: 'the local adapter: it opens the socket ("ws" scheme)'},
-  {file: 'static/app.js', fn: 'openLocalTerminal', count: 12,
-    reason: 'the local adapter: the handle over its socket, and the registry entry for local diagnostics'},
+  {file: 'static/app.js', fn: 'localOpenTerminal', count: 15,
+    reason: 'the local adapter: its channel over the socket, and the registry entry for local diagnostics'},
+  {file: 'static/app.js', fn: 'localTerminalSocketAlias', count: 5,
+    reason: 'the local adapter: the registry entry of the handle over a local channel, for local diagnostics'},
   {file: 'static/app.js', fn: null, line: 'const localTerminalSockets = new WeakMap();', count: 1,
-    reason: 'the registry of the local adapter (handle to socket), read by browser tests only'},
+    reason: 'the registry of the local adapter (channel and handle to socket), read by browser tests only'},
 ];
 
 function socketSites(text: string, bundle = false, html = false): {offset: number; fn: string | null; found: string; line: string}[] {
@@ -293,7 +295,7 @@ describe('transport ratchet', () => {
       }
     }
     assert.deepEqual(unexpected, [],
-      'the UI holds the terminal handle, not its socket (static/app.js, openLocalTerminal)');
+      'the UI holds the terminal handle, not its socket (static/app.js, openTerminalHandle)');
     for (const entry of SOCKET_ALLOWED)
       assert.equal(counts.get(entry) ?? 0, entry.count,
         `${entry.file}${entry.fn ? ` (${entry.fn})` : ''}: the allow-list count is stale (${entry.reason})`);
@@ -304,6 +306,11 @@ describe('transport ratchet', () => {
     const funnel = app.slice(app.indexOf('function requestLocal('), app.indexOf('\n}\n', app.indexOf('function requestLocal(')));
     assert.match(funnel, /return meshContext\.transport\.request\(\.\.\.args\);$/);
     assert.match(app, /const localTransport = Object\.freeze\(\{[^]*?open: \(\) => Promise\.resolve\(\), request: localRequest,/);
+    // Terminals: the local adapter's channel is its openTerminal, and the UI opens every terminal through the
+    // started transport's openTerminal (openTerminalHandle), never through the local adapter directly.
+    assert.match(app, /request: localRequest,\s+openTerminal: \(spec, events\) => localOpenTerminal\(spec, events\),/);
+    assert.equal([...app.matchAll(/(?<![\w$.])localOpenTerminal\s*\(/g)].length, 2, 'only the local transport calls it');
+    assert.match(app, /channel = meshContext\.transport\.openTerminal\(/);
     // MeshUI.start: without a transport option, the local adapter; with one, the checked adapter. No other.
     assert.match(app, /const transport = local \? localTransport : MeshPaneActions\.transport\.checkTransport\(options\.transport\);/);
     assert.match(app, /startMesh\(\{ inventory: loadLocalInventory, storagePrefix, transport, unauthenticated \}\)/);

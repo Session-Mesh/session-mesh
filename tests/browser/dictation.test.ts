@@ -172,7 +172,7 @@ test('disconnect/reincarnation and full context disposal retain recovery but nev
     assert.equal(await page.evaluate(() => (dictation.session("A",10).text)), '');
     assert.equal(await page.evaluate(() => (dictation.session("A",1).text)), 'alpha\nbeta');
     await page.evaluate(() => ((async()=>{const ui=await localMesh;ui.dispose()})()));
-    assert.equal(await page.evaluate(() => (localTerminalHandles.size)), 0);
+    assert.equal(await page.evaluate(() => (terminalHandles.size)), 0);
     assert.equal(dataFrames(writes).length, 0);
   });
 });
@@ -753,7 +753,7 @@ test('logout/disposal during delayed Enter suppresses dead callbacks and release
     await page.waitForFunction(() => (window as any).voiceEnter.length === 1);
     await page.evaluate(() => ((async()=>{const ui=await localMesh;ui.dispose()})())); await runEnter(page);
     assert.deepEqual(wire(writes, 'A:0'), ['alpha\rbeta']); assert.equal(api.jobs[0]!.outcome, null);
-    assert.equal(await page.evaluate(() => (localTerminalHandles.size)), 0);
+    assert.equal(await page.evaluate(() => (terminalHandles.size)), 0);
     assert.equal(await page.evaluate(() => (dictation.autoSend)), false);
     assert.equal(await page.evaluate(() => (dictation.session("A",1).channel)), null);
   });

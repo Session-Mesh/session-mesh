@@ -267,7 +267,7 @@ test('old closed callback cannot cancel a replacement queue after awaited invent
   const f = fixture(), c = f.pane.conn;
   f.deliver();
   let release!: () => void;
-  Object.assign(f.context, {c, name: 'A', version: 0, socketInput: null, openedThisAttempt: false, clearTimeout() {}, lineDirect: null, data: {mesh: []}, t: (key: string) => key,
+  Object.assign(f.context, {c, name: 'A', version: 0, socketInput: null, clearTimeout() {}, lineDirect: null, data: {mesh: []}, t: (key: string) => key,
     refresh: () => new Promise<void>(resolve => {release = resolve;}),
     current: (terminal: any) => f.pane.conn === c && c.terminal === terminal && !c.closed});
   f.pane.leaveReplayGeometry = () => {};
@@ -275,11 +275,11 @@ test('old closed callback cannot cancel a replacement queue after awaited invent
   let cancellations = 0;
   const cancel = f.pane.cancelReplayInput.bind(f.pane);
   f.pane.cancelReplayInput = (connection: any) => {cancellations++; cancel(connection);};
-  const marker = '        closed: async (terminal) => {';
+  const marker = '        closed: async (terminal, info) => {';
   const start = source.indexOf(marker) + marker.length;
   const end = source.indexOf('\n        },\n      },', start);
-  const closed = vm.runInContext(`(async function(terminal) {${source.slice(start, end)}\n})`, f.context);
-  const pending = closed.call(f.pane, c.terminal);
+  const closed = vm.runInContext(`(async function(terminal, info) {${source.slice(start, end)}\n})`, f.context);
+  const pending = closed.call(f.pane, c.terminal, {opened: true, code: 1006, reason: 'closed'});
   assert.equal(cancellations, 1, 'the closing socket is settled before inventory returns');
   assert.equal(f.results[0].kind, 'refused');
   cancel(c); // Replacement attach detaches and settles its predecessor first.

@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// An in-memory transport adapter (static/transport-contract.ts) for browser tests: it records every
-// request with its body bytes, answers from routes the test gives, and can refuse to open, fail a
-// request, hold one until it is aborted, or become unavailable. It never reaches the network.
+// An in-memory transport adapter (static/transport-contract.ts) for tests: it records every request with
+// its body bytes, answers from routes the test gives, and can refuse to open, fail a request, hold one
+// until it is aborted, or become unavailable. Each terminal channel it opens is a TestTerminal the test
+// drives as the far end: it opens it, sends it frames, closes it, and reads what the UI sent. It never
+// reaches the network.
 //
-// It runs in the page: tests/transport-requests-browser.test.ts bundles this file with esbuild and
-// serves it as a script that defines globalThis.MeshTestTransport. Error classes come from the page's
-// own contract (MeshPaneActions.transport), so the UI's instanceof checks see the same classes.
-import type {MeshTransport, TransportRequestInit} from '../../static/transport-contract.ts';
+// It runs in the page: the browser tests bundle this file with esbuild and serve it as a script that
+// defines globalThis.MeshTestTransport. Error classes come from the page's own contract
+// (MeshPaneActions.transport), so the UI's instanceof checks see the same classes. Node tests import it
+// (tests/transport-terminal.test.ts) for its terminals.
+import type {MeshTransport, TerminalChannel, TerminalCloseReason, TerminalEvents, TerminalOpen, TerminalState,
+  TransportRequestInit} from '../../static/transport-contract.ts';
 
 export interface RecordedRequest {
   input: string;
@@ -22,6 +26,26 @@ export interface RecordedRequest {
   destination: string | null;
   outcome: 'pending' | 'response' | 'aborted' | 'network' | 'unavailable' | 'redirect';
   status: number | null;
+}
+
+/** One terminal channel the UI opened, driven by the test as the far end. */
+export interface TestTerminal {
+  readonly spec: TerminalOpen;
+  readonly channel: TerminalChannel;
+  /** What the UI sent, in order: text frames as strings, binary frames as byte arrays. */
+  readonly sent: (string | number[])[];
+  /** Every event the channel gave the UI, in order ("opened", "frame", "closed <reason>"). */
+  readonly given: string[];
+  readonly state: TerminalState;
+  /** A frame for which this returns true makes send throw and is not recorded: a send whose outcome the
+   * UI cannot know. */
+  failSend: ((frame: string | Uint8Array) => boolean) | null;
+  /** The far end accepts the channel. */
+  open(): void;
+  /** One server frame: a string is a text frame, bytes are a binary frame (an ArrayBuffer for the UI). */
+  frame(data: string | number[] | Uint8Array): void;
+  /** The far end closes the channel. */
+  close(reason?: TerminalCloseReason, code?: number): void;
 }
 
 /** What a route answers: a Response, a network failure, or a promise (a held request never settles). */
@@ -50,6 +74,8 @@ export interface TestTransportOptions {
   subscriptionHandle?: unknown;
   /** By path name; a missing route answers 404. */
   routes?: Record<string, Route>;
+  /** Called with each terminal the UI opens, after openTerminal has returned. */
+  onTerminal?: (terminal: TestTerminal) => void;
 }
 
 interface PageContract {
@@ -114,13 +140,65 @@ export function createTestTransport(options: TestTransportOptions = {}) {
   let releaseOpen = () => {};
   const openGate = options.openHeld ? new Promise<void>(resolve => { releaseOpen = resolve; }) : null;
   const capabilities = {documents: options.documents ?? 'unsupported', push: options.push ?? false};
+  const terminals: TestTerminal[] = [];
+  const silencers: (() => void)[] = [];   // close a channel without an event (dispose)
 
-  function becomeUnavailable(reason = 'test') {
+  // A channel: one event at a time, never during openTerminal; closed fires once, and never after dispose().
+  function openTerminal(spec: TerminalOpen, events: TerminalEvents): TerminalChannel {
+    let phase: TerminalState = 'connecting', opened = false;
+    const sent: TestTerminal['sent'] = [], given: string[] = [];
+    const finish = (reason: TerminalCloseReason, code: number) => {
+      if (phase === 'closed') return;
+      phase = 'closed';
+      given.push(`closed ${reason}`);
+      events.closed({opened, code, reason});
+    };
+    const channel: TerminalChannel = {
+      get state() { return phase; },
+      send(frame) {
+        if (phase !== 'open') throw new Error('test terminal: not open');
+        if (terminal.failSend?.(frame)) throw new Error('test terminal: send failed');
+        sent.push(typeof frame === 'string' ? frame : [...frame]);
+      },
+      close() {
+        if (phase === 'closing' || phase === 'closed') return;
+        phase = 'closing';
+        queueMicrotask(() => finish('closed', 1000));
+      },
+    };
+    const terminal: TestTerminal = {
+      spec, channel, sent, given, failSend: null,
+      get state() { return phase; },
+      open() {
+        if (phase !== 'connecting') throw new Error(`test terminal: open while ${phase}`);
+        phase = 'open'; opened = true;
+        given.push('opened');
+        events.opened();
+      },
+      frame(data) {
+        if (phase !== 'open') throw new Error(`test terminal: frame while ${phase}`);
+        given.push('frame');
+        events.frame(typeof data === 'string' ? data : new Uint8Array(data).slice().buffer);
+      },
+      close(reason = 'closed', code = reason === 'restarting' ? 1012 : 1006) { finish(reason, code); },
+    };
+    terminals.push(terminal);
+    silencers.push(() => { if (phase !== 'closed') { phase = 'closed'; given.push('disposed'); } });
+    // A transport that is not open gives a channel that closes without opening.
+    if (state !== 'open') queueMicrotask(() => finish('unavailable', 1006));
+    else if (options.onTerminal) queueMicrotask(() => options.onTerminal!(terminal));
+    return channel;
+  }
+
+  function becomeUnavailable(reason = 'test', {terminalsFirst = false} = {}) {
     if (state !== 'open') return;
     state = 'unavailable';
     events.push('unavailable');
+    const closeTerminals = () => { for (const terminal of terminals) if (terminal.state !== 'closed') terminal.close('unavailable'); };
+    if (terminalsFirst) closeTerminals();
     for (const cancel of [...pending]) cancel(new (contract().TransportUnavailableError)());
     for (const listener of [...listeners]) listener(reason);
+    if (!terminalsFirst) closeTerminals();
   }
 
   const transport: MeshTransport = {
@@ -176,9 +254,9 @@ export function createTestTransport(options: TestTransportOptions = {}) {
         }, error => fail('network', error instanceof Error ? error : new Error(String(error))));
       });
     },
-    openTerminal() {
+    openTerminal(spec, terminalEvents) {
       events.push('openTerminal');
-      throw new Error('openTerminal is not used by this UI version');
+      return openTerminal(spec, terminalEvents);
     },
     onUnavailable(listener) {
       events.push('subscribe');
@@ -196,6 +274,8 @@ export function createTestTransport(options: TestTransportOptions = {}) {
       events.push('dispose');
       state = 'disposed';
       for (const cancel of [...pending]) cancel(new (contract().TransportUnavailableError)());
+      // Closed without an event: none fires once dispose() has returned.
+      for (const silence of silencers) silence();
     },
   };
 
@@ -217,9 +297,11 @@ export function createTestTransport(options: TestTransportOptions = {}) {
     requests,
     events,
     reads,
+    terminals,
     /** Lets a held open() (openHeld) resolve. */
     releaseOpen: () => releaseOpen(),
-    /** The far end is gone: every listener hears it once, and later requests reject. */
+    /** The far end is gone: every listener hears it once, later requests reject, and open terminals close
+     * with "unavailable" (before the listeners hear it with terminalsFirst). */
     becomeUnavailable,
   };
 }

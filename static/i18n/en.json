@@ -704,7 +704,6 @@
   "menu.restoreCopilotScroll": "Restore Copilot full-screen scrolling",
   "mesh.localStopped": "Local mesh stopped: action unavailable",
   "transport.unavailable": "The connection to the mesh is unavailable. Reload the page to try again.",
-  "transport.terminalUnsupported": "terminals are not available over this connection",
   "transport.documentsUnsupported": "Documents cannot be shown over this connection.",
   "mobile.actions": "Actions",
   "mobile.closeActions": "Close the actions",

@@ -36,10 +36,11 @@ function browserHandle(created: unknown = 1, legacy = false) {
   vm.runInNewContext(fs.readFileSync('static/vendor/xterm.min.js', 'utf8'), xterm);
   const modeSource = new (xterm.exports.Terminal || xterm.module.exports.Terminal)();
   const app = fs.readFileSync('static/app.js', 'utf8');
-  vm.runInContext(app.slice(app.indexOf('function localTerminalSocketReady('), app.indexOf('class Pane {')), context);
+  vm.runInContext(app.slice(app.indexOf('function localTerminalSocketReady('), app.indexOf('class Pane {')) +
+    '\nglobalThis.meshContext = {transport: {openTerminal: localOpenTerminal}};', context);
   let visible = true;
   const output: number[][] = [], geometry: unknown[] = [], ptySizes: unknown[] = [];
-  const handle = context.openLocalTerminal('alpha', {rows: 24, cols: 80, ...(legacy ? {} : {created})}, {
+  const handle = context.openTerminalHandle('alpha', {rows: 24, cols: 80, ...(legacy ? {} : {created})}, {
     modeSource,
     current: () => visible, opened() {}, closed() {},
     bytes: (_: unknown, bytes: Uint8Array) => output.push([...bytes]),
