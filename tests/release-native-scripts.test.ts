@@ -139,7 +139,7 @@ case "$*" in
   'repository list --all'*) printf '# Repository # Url # Switches(rank)\\ndefault      %s <default>\\n' "$PINNED_REPOSITORY" ;;
   *'ocamlc -version') echo 5.3.0 ;;
   *'dune build'*) mkdir -p _build/install/default/bin
-    for program in mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web; do : > "_build/install/default/bin/$program"; done ;;
+    for program in mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web mesh-attach mesh-event mesh-rename; do : > "_build/install/default/bin/$program"; done ;;
 esac
 `;
 
@@ -176,8 +176,8 @@ printf '#define SQLITE_VERSION  "3.54.1"\\n' > "$dest/sqlite-amalgamation-354010
     {cwd: REPO, env, encoding: 'utf8'});
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(fs.readdirSync(path.join(scratch, name, 'out')).sort(),
-    ['mesh-board-mcp', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-platform', 'mesh-profile', 'mesh-ptyhost', 'mesh-read', 'mesh-web', 'work-mcp', 'work-read', 'work-write'],
-    'the twelve programs are copied out');
+    ['mesh-attach', 'mesh-board-mcp', 'mesh-event', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-platform', 'mesh-profile', 'mesh-ptyhost', 'mesh-read', 'mesh-rename', 'mesh-web', 'work-mcp', 'work-read', 'work-write'],
+    'the fifteen programs are copied out');
   assert.deepEqual(fs.readdirSync(tmp), [], 'the copy of the repository it builds in is removed');
   return fs.readFileSync(calls, 'utf8').split('\n').filter((line) => !line.includes('--switch=static'));
 }

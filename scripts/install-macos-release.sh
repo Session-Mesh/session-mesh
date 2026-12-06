@@ -72,7 +72,7 @@ mac_rollback() {
   fi
   echo "running $target on 127.0.0.1:$PORT"
   local command
-  for command in mesh-open mesh-logout-all; do
+  for command in mesh-open mesh-attach mesh-rename mesh-logout-all; do
     relink_native_command "$command" "$PW_HOME/.local/bin" \
       || warn "could not relink $PW_HOME/.local/bin/$command to the release restored; check that link"
   done

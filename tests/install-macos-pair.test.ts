@@ -26,20 +26,47 @@ type Fx = ReturnType<typeof fixture>;
 const jobs = (calls: string) => calls.split('\n').filter((line) => /^launchctl (bootstrap|bootout) /.test(line))
   .map((line) => line.replace(/ '?\/.*\/([^/]+)\.plist'?$/, ' $1'));
 
+// A first install in standalone mode (--pair disable), with or without mesh-web in the switch.
 function installed(opts: {meshWeb?: boolean} = {}): Fx {
   const fx = fixture({fakes: {...FAKES, curl: CURL}});
   if (opts.meshWeb ?? true) writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
-  const first = install(fx);
+  const first = install(fx, ['--pair', 'disable']);
   assert.equal(first.status, 0, first.output);
   return fx;
 }
+
 function pair(fx: Fx, action: string, env: Record<string, string> = {}) {
   return install(fx, ['--pair', action], env);
 }
 const present = (fx: Fx, label: string) => fs.existsSync(plistFile(fx, label));
 
 describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
-  test('a first install stays standalone, and --pair status says so without changing anything', () => {
+  test('a first install runs the pair: the backend and mesh-web loaded, no web job', () => {
+    const fx = fixture({fakes: {...FAKES, curl: CURL}});
+    writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
+    const first = install(fx);
+    assert.equal(first.status, 0, first.output);
+    assert.ok(!present(fx, WEB) && present(fx, BACKEND) && present(fx, FRONT));
+    assert.ok(loaded(fx, GUI, BACKEND) && loaded(fx, GUI, FRONT) && !loaded(fx, GUI, WEB));
+    assert.match(first.stdout, /pair mode: mesh-web/);
+  });
+
+  test('a first install without mesh-web, or whose pair does not answer, runs standalone with a warning', () => {
+    const missing = fixture({fakes: {...FAKES, curl: CURL}});
+    const first = install(missing, [], {PATH: missing.fakes});
+    assert.equal(first.status, 0, first.output);
+    assert.match(first.output, /pair mode needs mesh-web.*this first install runs standalone mode/);
+    assert.ok(present(missing, WEB) && !present(missing, BACKEND) && !present(missing, FRONT));
+    const down = fixture({fakes: {...FAKES, curl: CURL}});
+    writeExecutable(path.join(down.switchBin, 'mesh-web'), 'exit 97');
+    const fell = install(down, [], {FAKE_FRONT_DOWN: '1'});
+    assert.equal(fell.status, 0, fell.output);
+    assert.match(fell.output, /did not answer.*this first install runs standalone mode/);
+    assert.ok(present(down, WEB) && !present(down, BACKEND) && !present(down, FRONT));
+    assert.ok(loaded(down, GUI, WEB) && !loaded(down, GUI, FRONT));
+  });
+
+  test('a first install with --pair disable stays standalone, and --pair status says so without changing anything', () => {
     const fx = installed();
     assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
     const status = pair(fx, 'status');

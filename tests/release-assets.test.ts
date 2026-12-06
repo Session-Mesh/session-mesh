@@ -19,7 +19,8 @@ const ASSETS = path.join(REPO, 'scripts', 'release-assets.sh');
 const BLOCK = "# @release-stamp-begin\nMESH_RELEASE_TAG=''\nMESH_RELEASE_SUMS=''\n# @release-stamp-end\n";
 const INSTALLER = `#!/usr/bin/env bash\nset -euo pipefail\n\n${BLOCK}\nprintf '%s|%s\\n' "$MESH_RELEASE_TAG" "$MESH_RELEASE_SUMS"\n`;
 const sha = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
-const NATIVE_PROGRAMS = ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write', 'mesh-web'];
+const NATIVE_PROGRAMS = ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write', 'mesh-web',
+  'mesh-attach', 'mesh-event', 'mesh-rename'];
 const PROGRAMS = NATIVE_PROGRAMS
   .flatMap((program) => ['linux-x86_64', 'linux-aarch64', 'macos-arm64'].map((target) => `${program}-${target}`));
 const BUNDLES = ['mesh-linux-x86_64.tar.gz', 'mesh-linux-arm64.tar.gz', 'mesh-macos-arm64.tar.gz'];
@@ -98,7 +99,7 @@ describe('release-assets.sh bundle', () => {
       for (const file of files) fs.unlinkSync(path.join(missing.dist, file));
       const refused = bundle(missing.source, missing.dist);
       assert.equal(refused.status, 1, name);
-      assert.match(refused.stderr, /must hold exactly the 36 programs and the 3 bundles .*, or the same without mesh-macos-arm64\.tar\.gz/);
+      assert.match(refused.stderr, /must hold exactly the 45 programs and the 3 bundles .*, or the same without mesh-macos-arm64\.tar\.gz/);
       assert.ok(!fs.existsSync(path.join(missing.dist, 'install.sh')));
     }
     const badTag = repository('bad-tag');

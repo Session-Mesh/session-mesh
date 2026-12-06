@@ -254,8 +254,8 @@ By hand: `WL_HOME=/tmp/demo MESH_SESSION=demo ./_build/default/work_mcp/bin/work
 
 ## mesh-web (front server)
 
-`web/` holds `mesh-web`, the OCaml front server. The installer runs it only in pair mode, which an install
-or upgrade never turns on (`install.sh --pair enable`, see
+`web/` holds `mesh-web`, the OCaml front server. The installer runs it in pair mode, the mode of a first
+install; an upgrade or a rerun keeps the mode it finds (`install.sh --pair enable|disable`, see
 [Pair mode](../docs/operations.md#pair-mode-mesh-web-in-front-of-serverpy)). Run
 it as `mesh-web STATIC_DIR` with the same `MESH_PORT`, `MESH_HOST`, `MESH_CONF_DIR` and runtime
 directory as `server.py`, and start `server.py` with `MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1` (`mesh-web` owns the request store and

@@ -33,7 +33,7 @@ command -v zstd >/dev/null || { echo 'bundle: zstd is a build dependency (CPytho
 if [[ $(uname -s) == Linux ]]; then
   command -v patchelf >/dev/null || { echo 'bundle: patchelf is a Linux build dependency' >&2; exit 2; }
 fi
-for name in mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web; do
+for name in mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web mesh-attach mesh-event mesh-rename; do
   [[ -f $NATIVE/$name && -x $NATIVE/$name ]] || { echo "bundle: missing executable $name" >&2; exit 2; }
 done
 case $(uname -s) in Linux) OS=linux ;; Darwin) OS=macos ;; *) echo 'bundle: unsupported OS' >&2; exit 2 ;; esac
@@ -90,18 +90,15 @@ cp -p "$ROOT/scripts/bundle/env.sh" "$BUNDLE/env.sh"
 cp -p "$ROOT/scripts/bundle/mesh-python" "$BUNDLE/bin/mesh-python"
 cp -p "$ROOT/scripts/bundle/mesh-ptyhost" "$BUNDLE/bin/mesh-ptyhost"
 cp -p "$ROOT/scripts/bundle/mesh-web" "$BUNDLE/bin/mesh-web"
-cp -p "$ROOT/scripts/bundle/mesh-helper" "$BUNDLE/bin/mesh-helper"
-for name in mesh-event mesh-attach mesh-rename; do
-  [[ ! -f $ROOT/bin/$name ]] || cp -p "$BUNDLE/bin/mesh-helper" "$BUNDLE/bin/$name"
-done
 cp -p "$NATIVE/mesh-ptyhost" "$BUNDLE/libexec/mesh-ptyhost"
 # mesh-web, the OCaml front server (ocaml/README.md), runs like the PTY host: bin/mesh-web sources env.sh
 # and executes libexec/mesh-web.
 cp -p "$NATIVE/mesh-web" "$BUNDLE/libexec/mesh-web"
-# mesh-profile, mesh-logout-all, mesh-open, work-read, work-mcp and work-write are native: no wrapper, no Python.
-# work-read and work-write must be in bin/: the web server runs them from MESH_BIN_DIR for /api/work/v1
-# (docs/work-read.md).
-for name in mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write; do cp -p "$NATIVE/$name" "$BUNDLE/bin/$name"; done
+# mesh-profile, mesh-logout-all, mesh-open, work-read, work-mcp, work-write, mesh-attach, mesh-event and
+# mesh-rename are native: no wrapper, no Python. work-read and work-write must be in bin/: the web server
+# runs them from MESH_BIN_DIR for /api/work/v1 (docs/work-read.md); so must mesh-event, the state hook
+# the agents run from MESH_BIN_DIR.
+for name in mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-attach mesh-event mesh-rename; do cp -p "$NATIVE/$name" "$BUNDLE/bin/$name"; done
 if [[ -z $NODE ]]; then
   NODE_OS=$OS
   [[ $OS != macos ]] || NODE_OS=darwin
@@ -194,7 +191,7 @@ import {createHash} from 'node:crypto';
 const root=process.env.MESH_BUNDLE_ROOT;
 const native={};
 for(const path of ['libexec/mesh-ptyhost','bin/mesh-board-mcp','bin/mesh-read','bin/mesh-platform','bin/mesh-history','bin/mesh-logout-all','bin/mesh-open','bin/mesh-profile',
-    'bin/work-read','bin/work-mcp','bin/work-write','libexec/mesh-web'])
+    'bin/work-read','bin/work-mcp','bin/work-write','libexec/mesh-web','bin/mesh-attach','bin/mesh-event','bin/mesh-rename'])
   native[path]=createHash('sha256').update(readFileSync(`${root}/${path}`)).digest('hex');
 writeFileSync(`${root}/bundle.json`,JSON.stringify({kind:'mesh-binary-bundle',version:1,
   source_revision:process.env.MESH_BUNDLE_SOURCE_REV,
