@@ -11,7 +11,14 @@
    outcome on standard output. The request pins what Python takes from its
    random sources (secrets.token_hex, tempfile's candidate names) and the
    conversations OpenCode's store holds (discover.opencode_session_exists),
-   which the Python driver pins the same way. *)
+   which the Python driver pins the same way; with "real_store": true the
+   store of the launch's environment is read instead, as mesh-web reads it.
+
+   The tests that drive a real agent binary take their launch line from here
+   too: "pi_line" (the Pi runtime, then the line Launch_effects.pi_command
+   builds with the real transcript check) and "vibe_value" (the
+   VIBE_MCP_SERVERS value around the session token, the user's limits on the
+   board repeated). *)
 
 open Lh_types
 
@@ -62,12 +69,15 @@ let () =
       (Array.to_list (Unix.environment ()))
   in
   let sessions = strings "sessions" request in
+  let home = Mesh_pycompat.expanduser ~environ:Sys.getenv_opt "~" in
+  let session_exists =
+    if bool "real_store" request then fun id environ ->
+      Mesh_agent_discover.opencode_session_exists ~home ~environ id
+    else fun id _ -> List.mem id sessions
+  in
   let tokens = queue (strings "tokens" request) "tokens" in
   let names = queue (strings "names" request) "names" in
-  let base =
-    Lh_sys.unix ~process_env ~opencode_session_exists:(fun id _ ->
-        List.mem id sessions)
-  in
+  let base = Lh_sys.unix ~process_env ~opencode_session_exists:session_exists in
   let sys =
     {
       base with
@@ -205,6 +215,48 @@ let () =
               ])
           (Lh_vibe.prepare_vibe config (str "command" request)
              ~cwd:(str "cwd" request))
+    | "pi_line" -> (
+        match Lh_pi.pi_runtime config launch_env with
+        | Error e -> Error e
+        | Ok runtime -> (
+            let extension = Filename.concat source_dir "pi_mesh_wake.mjs" in
+            match
+              Launch_effects.pi_command ~extension
+                ~selected_transcript:(fun path dir ->
+                  Restore_launch.selected_pi_transcript
+                    ~environ:(Env.to_list launch_env) ~home path dir)
+                ~runtime
+                ~session_dir:(str_opt "session_dir" request)
+                (str "command" request)
+            with
+            | Ok l -> Ok (`String l)
+            | Error (G7b_error.Http h) ->
+                Ok
+                  (`Assoc
+                     [
+                       ("status", `Int (G7b_error.code h.status));
+                       ("text", `String (G7b_error.text_of h));
+                     ])
+            | Error e -> Error (Crash (G7b_error.message e))))
+    | "vibe_value" -> (
+        let limits =
+          match
+            Lh_vibe.user_limits config ~cwd:(str "cwd" request)
+              Server_name.Board
+          with
+          | Ok l -> Ok [ (Server_name.Board, l) ]
+          | Error (Lh_vibe.Vibe_refused text) -> Error text
+          | Error Lh_vibe.Home_unknown -> Error "RuntimeError"
+        in
+        match limits with
+        | Error text -> Ok (`Assoc [ ("refused", `String text) ])
+        | Ok limits -> (
+            match
+              Lh_vibe.mcp_value config (Lh_common.mesh_reach_env config) limits
+            with
+            | Some (before, after) ->
+                Ok (`List [ `String before; `String after ])
+            | None -> Ok `Null))
     | op -> fail ("unknown op " ^ op)
   in
   let answer =

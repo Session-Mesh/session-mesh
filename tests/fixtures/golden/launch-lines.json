@@ -1,0 +1,67 @@
+{
+ "opencode: 2.x": {
+  "ok": [
+   "env OPENCODE_CONFIG_CONTENT='{\"mcp\":{\"servers\":{\"mesh-board\":{\"type\":\"local\",\"command\":[\"<world>/bin/mesh-board-mcp\"],\"environment\":{\"MESH_CONF_DIR\":\"<world>/conf\",\"MESH_PORT\":\"47321\"}},\"mesh-work\":{\"type\":\"local\",\"command\":[\"<world>/bin/work-mcp\"],\"environment\":{\"WL_AGENT\":\"opencode\"}}}},\"plugins\":[{\"package\":\"<repo>/opencode-mesh-plugin-v2\"}]}' <home>/.local/bin/opencode --standalone",
+   null
+  ]
+ },
+ "opencode: 2.x known conversation": {
+  "ok": [
+   "env OPENCODE_CONFIG_CONTENT='{\"mcp\":{\"servers\":{\"mesh-board\":{\"type\":\"local\",\"command\":[\"<world>/bin/mesh-board-mcp\"],\"environment\":{\"MESH_CONF_DIR\":\"<world>/conf\",\"MESH_PORT\":\"47321\"}},\"mesh-work\":{\"type\":\"local\",\"command\":[\"<world>/bin/work-mcp\"],\"environment\":{\"WL_AGENT\":\"opencode\"}}}},\"plugins\":[{\"package\":\"<repo>/opencode-mesh-plugin-v2\"}]}' <home>/.local/bin/opencode --standalone --session ses_0123456789abcdefABCDEF",
+   null
+  ]
+ },
+ "opencode: 2.x unknown conversation, real store": {
+  "status": 409,
+  "text": "OpenCode 2 would start an empty conversation: the conversation is not in OpenCode's store, resume refused"
+ },
+ "opencode: 1.x": {
+  "ok": [
+   "env OPENCODE_CONFIG_CONTENT='{\"mcp\":{\"mesh-board\":{\"type\":\"local\",\"command\":[\"<world>/bin/mesh-board-mcp\"],\"environment\":{\"MESH_CONF_DIR\":\"<world>/conf\",\"MESH_PORT\":\"47321\"}},\"mesh-work\":{\"type\":\"local\",\"command\":[\"<world>/bin/work-mcp\"],\"environment\":{\"WL_AGENT\":\"opencode\"}}},\"plugin\":[\"file://<repo>/opencode-mesh-plugin.ts\"]}' <home>/.local/bin/opencode --model 'a b'",
+   null
+  ]
+ },
+ "pi: new conversation": {
+  "ok": "PI_CODING_AGENT_DIR=<world>/conf/pi-agent-overlays/session-pinned01 <home>/.local/bin/pi --extension <repo>/pi_mesh_wake.mjs --print hi"
+ },
+ "pi: profile, its own transcript": {
+  "ok": "PI_CODING_AGENT_DIR=<world>/conf/pi-agent-overlays/session-pinned01 PI_CODING_AGENT_SESSION_DIR=<home>/hist <home>/.local/bin/pi --extension <repo>/pi_mesh_wake.mjs --session-dir <home>/hist --session <home>/hist/a.jsonl hi"
+ },
+ "pi: profile, a transcript outside it": {
+  "ok": {
+   "status": 409,
+   "text": "Pi conversation is outside the selected profile"
+  }
+ },
+ "pi: profile, competing option": {
+  "ok": {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options"
+  }
+ },
+ "pi: no bridge": {
+  "status": 503,
+  "text": "Mesh MCP server unavailable: <world>/bin/mesh-board-mcp"
+ },
+ "vibe: plain": {
+  "ok": [
+   "[{\"name\":\"mesh-board\",\"transport\":\"stdio\",\"command\":\"<world>/bin/mesh-board-mcp\",\"args\":[],\"env\":{\"MESH_CONF_DIR\":\"<world>/conf\",\"MESH_PORT\":\"47321\",\"MESH_SESSION_TOKEN\":\"",
+   "\"}},{\"name\":\"mesh-work\",\"transport\":\"stdio\",\"command\":\"<world>/bin/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"vibe\",\"MESH_SESSION\":\"@@mesh-env:MESH_SESSION@@\",\"WL_HOME\":\"@@mesh-env:WL_HOME@@\"}}]"
+  ]
+ },
+ "vibe: board only": {
+  "ok": [
+   "[{\"name\":\"mesh-board\",\"transport\":\"stdio\",\"command\":\"<world>/bin/mesh-board-mcp\",\"args\":[],\"env\":{\"MESH_CONF_DIR\":\"<world>/conf\",\"MESH_PORT\":\"47321\",\"MESH_SESSION_TOKEN\":\"",
+   "\"}}]"
+  ]
+ },
+ "vibe: user and project limits": {
+  "ok": [
+   "[{\"name\":\"mesh-board\",\"transport\":\"stdio\",\"command\":\"<world>/bin/mesh-board-mcp\",\"args\":[],\"env\":{\"MESH_CONF_DIR\":\"<world>/conf\",\"MESH_PORT\":\"47321\",\"MESH_SESSION_TOKEN\":\"",
+   "\"},\"disabled\":true,\"disabled_tools\":[\"agent_message_reply\",\"agent_message_send\",\"mail\"]},{\"name\":\"mesh-work\",\"transport\":\"stdio\",\"command\":\"<world>/bin/work-mcp\",\"args\":[],\"env\":{\"WL_AGENT\":\"vibe\",\"MESH_SESSION\":\"@@mesh-env:MESH_SESSION@@\",\"WL_HOME\":\"@@mesh-env:WL_HOME@@\"}}]"
+  ]
+ },
+ "vibe: no bridge": {
+  "ok": null
+ }
+}
