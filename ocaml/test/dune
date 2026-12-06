@@ -166,6 +166,16 @@
  (action
   (run %{test} %{exe:../bin/mesh_ptyhost_main.exe})))
 
+; The env and meta of a new session, the input queue that never blocks the
+; host, and exits published promptly, through the host's socket.
+
+(test
+ (name ptyhost_env_input_test)
+ (modules ptyhost_env_input_test)
+ (libraries ptyhost_blackbox test_scratch alcotest unix yojson)
+ (action
+  (run %{test} %{exe:../bin/mesh_ptyhost_main.exe})))
+
 ; Who owns the size of a shared PTY: the pure rule of Mesh_pty_size.
 
 (test
