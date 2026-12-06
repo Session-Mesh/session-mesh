@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
-import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, type BrowserContext, type Locator, type Page, type Route } from 'playwright-core';
 import { REPO, scratchHome, runServer, stopServer } from './mesh-server-lib.ts';
 import { parseProjectConfig } from '../static/project-catalog.ts';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
@@ -238,20 +238,40 @@ for (const width of [1280, 390]) test(`actual native Projects create/settings/co
       await evidence(page, width);
       assert.deepEqual(foreign, []);
 
+      const projectRoute = '**/api/projects/v1';
+      const clickAndWait = async <T>(button: Locator, signal: PromiseWithResolvers<T>, op: string): Promise<T> => {
+        const timer = setTimeout(() => signal.reject(Error(`${op} POST did not finish`)), 30_000);
+        try {
+          const [, result] = await Promise.all([button.click(), signal.promise]);
+          return result;
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
       // A real native commit reaches the server; only its browser acknowledgement is dropped.
-      await page.route('**/api/projects/v1', async route => {
+      const committed = Promise.withResolvers<void>();
+      await page.route(projectRoute, async route => {
         const body = route.request().postDataJSON();
-        if (body.op === 'project_create') { const response = await route.fetch(); assert.equal(response.status(), 200); await route.abort(); }
-        else await route.continue();
+        if (body.op !== 'project_create') return route.continue();
+        try {
+          const response = await route.fetch();
+          assert.equal(response.status(), 200);
+          assert.equal((await response.json()).status, 'ok');
+          await route.abort();
+          committed.resolve();
+        } catch (error) {
+          committed.reject(error);
+        }
       });
       if (width === 390) { await page.locator('#btn-menu').click(); await page.locator('#btn-new').click(); }
       else await page.locator('#btn-new').click();
       await page.getByLabel('Project name', { exact: true }).fill('Lost acknowledgement');
-      await page.getByRole('button', { name: 'Create project', exact: true }).click();
+      await clickAndWait(page.getByRole('button', { name: 'Create project', exact: true }), committed, 'project_create');
       await page.getByRole('button', { name: 'Check saved state', exact: true }).waitFor();
       assert.equal(await page.evaluate(() => document.body.classList.contains('drawer')), false, 'submitted project save must leave its uncertain-state controls accessible in the main display');
       assert.equal(JSON.parse(fs.readFileSync(configFile, 'utf8')).projects.length, 2);
-      await page.unroute('**/api/projects/v1');
+      await page.unroute(projectRoute);
       await page.getByRole('button', { name: 'Check saved state', exact: true }).click();
       await page.locator('#project-overview h2').filter({ hasText: 'Lost acknowledgement' }).waitFor();
       assert.equal(JSON.parse(fs.readFileSync(configFile, 'utf8')).projects.length, 2);
@@ -265,6 +285,32 @@ for (const width of [1280, 390]) test(`actual native Projects create/settings/co
       await restored.locator('#project-overview h2').filter({ hasText: 'Shared notebook' }).waitFor();
       const after = JSON.parse(fs.readFileSync(configFile, 'utf8'));
       assert.equal(after.machine_id, machine); assert.equal(after.projects[0].id, id); assert.equal(after.projects.length, 2);
+
+      const saveBoundarySettings = async () => {
+        const saved = Promise.withResolvers<{status: string; patch: Record<string, unknown> & {source_changes?: unknown[]}}>();
+        const capture = async (route: Route) => {
+          const request = route.request();
+          if (request.method() !== 'POST') return route.continue();
+          const body = request.postDataJSON();
+          if (body?.op !== 'project_settings') return route.continue();
+          try {
+            // Read the native reply before delivering it, while Playwright still has the body.
+            const response = await route.fetch();
+            assert.equal(response.status(), 200);
+            const { status } = await response.json();
+            await route.fulfill({ response });
+            saved.resolve({ status, patch: body.patch });
+          } catch (error) {
+            saved.reject(error);
+          }
+        };
+        await restored.route(projectRoute, capture);
+        try {
+          return await clickAndWait(restored.getByRole('button', { name: 'Save settings', exact: true }), saved, 'project_settings');
+        } finally {
+          await restored.unroute(projectRoute, capture);
+        }
+      };
 
       // A complete native-supported context must stay editable at the browser boundary.
       const call = async (body: Record<string, unknown>) => {
@@ -284,12 +330,9 @@ for (const width of [1280, 390]) test(`actual native Projects create/settings/co
       await restored.locator('#project-sidebar-list').getByRole('button',{name:'Boundary context',exact:true}).click();
       await restored.getByRole('button',{name:'Project settings',exact:true}).click();
       await restored.getByLabel('Repository URL',{exact:false}).fill('https://example.invalid/context');
-      const repositoryChanged = restored.waitForResponse(response => response.url().endsWith('/api/projects/v1') &&
-        response.request().postDataJSON()?.op==='project_settings');
-      await restored.getByRole('button',{name:'Save settings',exact:true}).click();
-      const repositoryReply = await repositoryChanged;
-      assert.equal((await repositoryReply.json()).status,'ok');
-      assert.deepEqual(repositoryReply.request().postDataJSON().patch,{repository:{url:'https://example.invalid/context'}},
+      const repositoryReply = await saveBoundarySettings();
+      assert.equal(repositoryReply.status,'ok');
+      assert.deepEqual(repositoryReply.patch,{repository:{url:'https://example.invalid/context'}},
         'repository-only edit must not serialize DOM-normalized values');
       const untouched = JSON.parse(fs.readFileSync(configFile,'utf8')).projects.find(project=>project.id===edgeId);
       assert.deepEqual(Buffer.from(untouched.title),Buffer.from(edgeTitle));
@@ -302,13 +345,10 @@ for (const width of [1280, 390]) test(`actual native Projects create/settings/co
       await restored.locator('.project-source-fields').first().getByRole('button',{name:'Remove',exact:true}).click();
       await restored.getByRole('button',{name:'+ Source or workflow',exact:true}).click();
       await restored.locator('.project-source-fields').last().getByLabel('Reference label',{exact:true}).fill('Replacement');
-      const changed = restored.waitForResponse(response => response.url().endsWith('/api/projects/v1') &&
-        response.request().postDataJSON()?.op==='project_settings');
-      await restored.getByRole('button',{name:'Save settings',exact:true}).click();
-      const changedReply = await changed;
-      assert.equal((await changedReply.json()).status,'ok');
-      const patch = changedReply.request().postDataJSON().patch;
-      assert.equal(patch.source_changes.length,2,'only new source and removed source are mutated');
+      const changedReply = await saveBoundarySettings();
+      assert.equal(changedReply.status,'ok');
+      const { patch } = changedReply;
+      assert.equal(patch.source_changes?.length,2,'only new source and removed source are mutated');
       assert.equal(patch.folders,undefined,'unchanged21 folders are preserved');
       await restored.locator('#project-overview h2').filter({hasText:'Boundary renamed'}).waitFor();
       const savedEdge = JSON.parse(fs.readFileSync(configFile,'utf8')).projects.find(project=>project.id===edgeId);
@@ -321,12 +361,9 @@ for (const width of [1280, 390]) test(`actual native Projects create/settings/co
       await restored.getByRole('button',{name:'Project settings',exact:true}).click();
       const addedFolders = [...edgeFolders,'/context-added'];
       await restored.getByLabel('Local folders',{exact:false}).fill(addedFolders.join('\n'));
-      const foldersChanged = restored.waitForResponse(response => response.url().endsWith('/api/projects/v1') &&
-        response.request().postDataJSON()?.op==='project_settings');
-      await restored.getByRole('button',{name:'Save settings',exact:true}).click();
-      const foldersReply = await foldersChanged;
-      assert.equal((await foldersReply.json()).status,'ok');
-      assert.deepEqual(foldersReply.request().postDataJSON().patch,{folders:addedFolders},
+      const foldersReply = await saveBoundarySettings();
+      assert.equal(foldersReply.status,'ok');
+      assert.deepEqual(foldersReply.patch,{folders:addedFolders},
         'adding a folder must preserve existing trailing whitespace and unrelated raw text');
       const folderSaved = JSON.parse(fs.readFileSync(configFile,'utf8')).projects.find(project=>project.id===edgeId);
       assert.deepEqual(folderSaved.folders,addedFolders);
