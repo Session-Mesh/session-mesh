@@ -10442,19 +10442,28 @@ async function bootMesh() {
 // - transport: a transport adapter (static/transport-contract.ts), checked once and kept for the page's
 //   life; the default is the local adapter. A transport that is not usable is never replaced by
 //   another: the page shows that it is unavailable and makes no request.
-// - storagePrefix: the namespace of this browser's saved state ("mesh" by default).
+// - storagePrefix: the namespace of this browser's saved state ("mesh" by default). Another transport than
+//   the local one needs a prefix of its own: under "mesh" it would rewrite the local mesh's pins (kept as
+//   {agent, id} under another adapter) and drop their labels and marks.
 // - unauthenticated: called when the mesh answers 401; the local mesh's default leaves for /login,
 //   another transport's default does nothing.
 // Resolves to {refresh, dispose} once the first listing is in; rejects with TransportUnavailableError
-// when the transport's onUnavailable or open() fails (what it threw is the error's cause).
+// when the transport's onUnavailable or open() fails (what it threw is the error's cause), and when another
+// transport comes without a storagePrefix of its own. That rejection comes after checkTransport has read the
+// adapter's properties (a getter among them runs), and before any call to the adapter's methods and any effect.
 const START_OPTIONS = new Set(["transport", "storagePrefix", "unauthenticated"]);
+const LOCAL_STORAGE_PREFIX = "mesh";
 function start(options = {}) {
   if (typeof options !== "object" || options === null) throw new TypeError("start-options");
   for (const key of Object.keys(options)) if (!START_OPTIONS.has(key)) throw new TypeError(`start-options:${key}`);
   const local = options.transport === undefined;
   const transport = local ? localTransport : MeshPaneActions.transport.checkTransport(options.transport);
-  const storagePrefix = options.storagePrefix ?? "mesh";
+  const storagePrefix = options.storagePrefix ?? LOCAL_STORAGE_PREFIX;
   if (typeof storagePrefix !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(storagePrefix)) throw new TypeError("start-options:storagePrefix");
+  if (!local && storagePrefix === LOCAL_STORAGE_PREFIX) {
+    return Promise.reject(new MeshPaneActions.transport.TransportUnavailableError(
+      `a transport adapter needs a storagePrefix of its own: "${LOCAL_STORAGE_PREFIX}" is the local mesh's`));
+  }
   const unauthenticated = options.unauthenticated ?? (local ? leaveForLogin : null);
   if (unauthenticated !== null && typeof unauthenticated !== "function") throw new TypeError("start-options:unauthenticated");
   const started = startMesh({ inventory: loadLocalInventory, storagePrefix, transport, unauthenticated });
