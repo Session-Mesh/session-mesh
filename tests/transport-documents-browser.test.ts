@@ -23,6 +23,10 @@
 //     page. Reload reads again through the adapter; a new tab and Ctrl/Cmd-click are refused. An image, a
 //     document over 4 MiB (streamed without a length), the whiteboard and an interactive demo show a
 //     message. The fixture sees no /view, board or demo load, and nothing but the application's own code.
+//     Mutation XSS (form/math nesting around xmp, noembed and noframes, and other parser differentials):
+//     through the pane and written without the sanitizer (frameDocument alone, then parsed again as a
+//     srcdoc, plus 3000 random nestings), no element has a URL attribute, a link or a loading style, and a
+//     plain, Ctrl, Shift or middle click on a link's text opens no tab, navigates nothing and requests nothing.
 // Needs MESH_CHROMIUM (skipped without it; MESH_REQUIRE_BROWSER=1 makes the absence a failure); the
 // same-origin part also needs MESH_PTYHOST_CMD and MESH_MESH_HISTORY_CMD.
 import assert from 'node:assert/strict';
@@ -336,6 +340,26 @@ test('the "request" mode\'s messages exist in English and French', () => {
   assert.match(INDEX_CSP, /^default-src 'self'; script-src 'self';.*img-src 'self' blob:;.*frame-src 'self';/);
 });
 
+// Mutation XSS: markup that a parse, a serialization and a second parse (a srcdoc) read differently. Before the
+// frame's document was written from an allowlist, these left a live link once the frame parsed the document
+// again, unless the sanitizer had run first. Their URLs are paths of the page's origin, which the fixture logs.
+const MXSS = (['xmp', 'noembed', 'noframes'] as const).map(tag => `<form><math><mtext></form><form><mglyph><${tag}></math>`
+  + `<a href="/mx/${tag}" target="_blank" style="display:block;width:300px;height:40px">click ${tag}</a><img src="/mx/${tag}.png">`
+  + `<meta http-equiv="refresh" content="0;url=/mx/${tag}-refresh"></${tag}>`);
+// Other parser differentials: raw text in foreign content, comments in a style, noscript, attributes.
+const DIFFERENTIALS = [
+  '<form><math><mtext></form><form><mglyph><style></math><img src="/mx/style" onerror="top.pwn=1">',
+  '<svg></p><style><a id="</style><img src=/mx/svgp onerror=top.pwn=1>">',
+  '<math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;/mglyph&gt;&lt;img src=/mx/comment&gt;">',
+  '<svg><style>&lt;/style&gt;&lt;meta http-equiv="refresh" content="0;url=/mx/svgstyle"&gt;&lt;a href=/mx/svgstyle-link&gt;l&lt;/a&gt;</style></svg>',
+  '<noscript><p title="</noscript><img src=/mx/noscript>"></p></noscript><noembed><img title="</noembed><img src=/mx/noembed>"></noembed>',
+  '<a h&#x72;ef="/mx/entity">e</a><a href="jav&#x09;ascript:top.pwn=1">j</a><area href="/mx/area"><button formaction="/mx/fa">b</button>',
+  '<svg><a xlink:href="/mx/xlink"><text>x</text></a><animate attributeName="href" values="/mx/anim"/><use href="/mx/use"/></svg>',
+  '<template shadowrootmode="open"><a href="/mx/shadow">s</a></template><base href="/mx/"><img srcset="/mx/srcset 1x">',
+  '<div style="background:url(/mx/bg)">u</div><p style="background:u\\72l(/mx/esc)">v</p><style>@import "/mx/import"; h1{color:red}</style>',
+  '<textarea></textarea><a href="/mx/rcdata">r</a><title><a href="/mx/title">t</a></title><plaintext><a href="/mx/plain">p',
+];
+
 // The adapter of the "request" mode serves the /view URLs /api/view returns from these files, in memory: the
 // fixture's origin serves none of them.
 const REQUEST_ROUTES = `
@@ -355,7 +379,9 @@ const FILES = {
     + '<div><template shadowrootmode="open"><a href="/view/shadow">shadow</a></template></div>'
     + '<svg><a href="/view/svg"><text y="20">svg link</text></a><image href="/view/svg.png"/>'
     + '<a><set attributeName="href" to="/view/smil"/><text y="40">smil link</text></a></svg>'
-    + '<iframe src="/view/inner"></iframe><object data="/view/object"></object></body></html>'),
+    + '<iframe src="/view/inner"></iframe><object data="/view/object"></object>'
+    + ${JSON.stringify(MXSS.join(''))} + '</body></html>'),
+  '/tmp/doc/mxss.html': text(${JSON.stringify('<h1>Mutations</h1><a href="/mx/blank" target="_blank">open blank</a>' + MXSS.join(''))}),
   '/tmp/doc/code.py': text('print("<b>not markup</b>")\\n'),
   '/tmp/doc/pic.png': new Uint8Array([137, 80, 78, 71]),
 };
@@ -580,6 +606,144 @@ describe('document mode "request"', {skip}, () => {
         await context.close();
       });
   }
+
+  // The attributes and elements that would make a URL live in the frame, checked on its parsed document.
+  const LIVE_URLS = (doc: Document = document): string[] => {
+    const names = /^(?:href|xlink:href|src|srcset|action|formaction|poster|background|data|ping|attributionsrc)$/i;
+    const found: string[] = [];
+    for (const element of doc.querySelectorAll('*')) {
+      for (const attribute of element.attributes) if (names.test(attribute.name) || /^on/i.test(attribute.name)) found.push(`${element.localName}@${attribute.name}`);
+    }
+    for (const element of doc.querySelectorAll('a,area,form,button,math,svg,base,link,iframe,object,embed,template,xmp,noembed,noframes,noscript,textarea,title,script'))
+      found.push(element.localName);
+    // A style that loads something, which only the frame's policy would stop.
+    const loads = /url\s*\(|image-set\s*\(|@import|\\/i;
+    for (const element of doc.querySelectorAll('[style]')) if (loads.test(element.getAttribute('style')!)) found.push(`${element.localName}@style`);
+    for (const element of doc.querySelectorAll('style')) if (loads.test(element.textContent ?? '')) found.push('style');
+    if (doc.querySelectorAll('meta').length !== 2) found.push(`meta x${doc.querySelectorAll('meta').length}`);
+    if (doc.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').length !== 1) found.push('policy');
+    return found;
+  };
+
+  test('mutation XSS: the frame has no live URL, and a Ctrl, Shift or middle click on a link\'s text opens nothing',
+    {timeout: 90_000}, async () => {
+      const from = reached.length;
+      const context = await browser.newContext({...LAYOUTS[0].options, locale: BROWSER_LOCALE});
+      const page = await context.newPage();
+      const popups: string[] = [];
+      const navigations: string[] = [];
+      const errors: string[] = [];
+      context.on('page', popup => popups.push(popup.url()));
+      page.on('pageerror', error => errors.push(String(error)));
+      await page.addInitScript(`globalThis.transportTestOptions = () => {\n${REQUEST_ROUTES} };`);
+      await page.goto(origin);
+      assert.equal(await page.evaluate(() => startOutcome), 'started');
+
+      // Through the pane: read through the adapter, sanitized, then written from the allowlist.
+      await page.evaluate(() => openWeb('/tmp/doc/mxss.html'));
+      await page.waitForFunction(() => panes.find(p => p.id === 'web:/tmp/doc/mxss.html')?.el.querySelector('iframe.web')?.getAttribute('srcdoc'));
+      const element = await page.evaluateHandle(() => panes.find(p => p.id === 'web:/tmp/doc/mxss.html')!.el.querySelector('iframe.web')!);
+      const frame = (await element.asElement()!.contentFrame())!;
+      await frame.getByRole('heading', {name: 'Mutations'}).waitFor();
+      page.on('framenavigated', navigated => { if (navigated !== page.mainFrame()) navigations.push(navigated.url()); });
+      assert.deepEqual(await frame.evaluate(LIVE_URLS), [], 'no live URL in the pane\'s frame');
+      // Clicks each text of `texts`, which must be shown, and of `maybe` when shown, with each modifier.
+      const clickAll = async (target: typeof frame, texts: string[], maybe: string[] = []) => {
+        for (const text of [...texts, ...maybe]) {
+          const link = target.getByText(text, {exact: true});
+          if (maybe.includes(text) && !(await link.count())) continue;
+          assert.ok(await link.count(), `"${text}" is shown`);
+          await link.first().click({modifiers: ['Control']});
+          await link.first().click({modifiers: ['Shift']});
+          await link.first().click({button: 'middle'});
+          await link.first().click();
+        }
+        await page.waitForTimeout(300);
+        assert.equal(await target.evaluate(() => location.href), 'about:srcdoc', 'the frame did not navigate');
+      };
+      // The mutation payloads' own links are gone with the MathML that holds them; "open blank" is a plain link.
+      await clickAll(frame, ['open blank'], ['click xmp', 'click noembed', 'click noframes']);
+      await frame.getByRole('heading', {name: 'Mutations'}).waitFor({timeout: 1000});
+
+      // Without the sanitizer: the payloads written straight from the allowlist (frameDocument, as the pane
+      // does after DOMPurify), parsed again as a srcdoc. A mutation that drops DOMPurify keeps this safe.
+      // The check, defined in the page (an expression evaluated by the test, not by the page's scripts).
+      await page.evaluate(`globalThis.liveUrls = ${LIVE_URLS.toString()}`);
+      const raw = await page.evaluate(([payloads]) => {
+        const documents = (globalThis as unknown as {MeshPaneActions: {transportDocuments: {frameDocument(html: string, texts: {omitted: string}, textStyle: boolean, doc: Document): string}}})
+          .MeshPaneActions.transportDocuments;
+        return payloads.map(payload => documents.frameDocument(payload, {omitted: 'omitted'}, false, document));
+      }, [[...MXSS, ...DIFFERENTIALS].map(payload => '<a href="/mx/raw" target="_blank">raw link</a>' + payload)]);
+      for (const [index, srcdoc] of raw.entries()) {
+        const live = await page.evaluate(srcdoc => (globalThis as unknown as {liveUrls(doc: Document): string[]})
+          .liveUrls(new DOMParser().parseFromString(srcdoc, 'text/html')), srcdoc);
+        assert.deepEqual(live, [], `payload ${index} written without the sanitizer: ${srcdoc}`);
+      }
+      // The same documents in a frame like the pane's, clicked with each modifier.
+      for (const [index, srcdoc] of raw.slice(0, MXSS.length).entries()) {
+        await page.evaluate(([srcdoc, index]) => {
+          const frame = document.createElement('iframe');
+          frame.id = `raw-${index}`;
+          frame.setAttribute('sandbox', '');
+          frame.style.cssText = 'position:fixed;top:0;left:0;width:600px;height:400px;z-index:99999;background:white';
+          frame.srcdoc = srcdoc;
+          document.body.append(frame);
+        }, [srcdoc, index] as const);
+        const rawFrame = (await (await page.$(`#raw-${index}`))!.contentFrame())!;
+        await rawFrame.waitForLoadState();
+        assert.deepEqual(await rawFrame.evaluate(LIVE_URLS), [], `payload ${index} in a frame`);
+        // The payload's own link text is gone with the MathML that held it; were it kept, it is clicked too.
+        await clickAll(rawFrame, ['raw link'], ['click xmp', 'click noembed', 'click noframes']);
+        await page.evaluate(index => document.getElementById(`raw-${index}`)!.remove(), index);
+      }
+
+      // Random nestings of foreign content, raw-text elements and closing tags around a link, an image, a
+      // refresh and a base, written without the sanitizer: no live URL once parsed again.
+      const fuzzed = await page.evaluate(count => {
+        const documents = (globalThis as unknown as {MeshPaneActions: {transportDocuments: {frameDocument(html: string, texts: {omitted: string}, textStyle: boolean, doc: Document): string}}})
+          .MeshPaneActions.transportDocuments;
+        const live = (globalThis as unknown as {liveUrls(doc: Document): string[]}).liveUrls;
+        const tags = ['svg', 'math', 'title', 'desc', 'style', 'select', 'table', 'form', 'p', 'textarea', 'a', 'noscript', 'xmp',
+          'noembed', 'noframes', 'template', 'foreignObject', 'mtext', 'mglyph', 'annotation-xml encoding="text/html"', 'iframe',
+          'option', 'plaintext', 'listing', 'pre', 'div', 'td', 'tr', 'caption', 'colgroup', 'frameset', 'object', 'button', 'li', 'img'];
+        const breakers = ['</style>', '<!--', '-->', '</title>', '</textarea>', '</svg>', '</math>', '</p>', '</form>', '</table>',
+          '</xmp>', '</noscript>', '</select>', '<![CDATA[', ']]>', '"', '>', '</a>', '</noembed>', '</noframes>', '</template>'];
+        const inner = ['<a href="/mx/fuzz">L</a>', '<meta http-equiv="refresh" content="0;url=/mx/fuzz-refresh">', '<img src="/mx/fuzz.png">',
+          '<div style="background:url(/mx/fuzz-bg)">b</div>', '<a xlink:href="/mx/fuzz-xlink">x</a>', '<base href="/mx/">'];
+        let seed = 7;
+        const next = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+        const pick = <T,>(values: readonly T[]) => values[next(values.length)]!;
+        const failures: string[] = [];
+        for (let i = 0; i < count && failures.length < 5; i++) {
+          let html = '';
+          const open: string[] = [];
+          for (let depth = 1 + next(5); depth > 0; depth--) {
+            const tag = pick(tags);
+            html += `<${tag}>`;
+            open.push(tag.split(' ')[0]!);
+            if (next(3) === 0) html += pick(breakers);
+          }
+          html += pick(inner) + (next(2) ? pick(breakers) + pick(inner) : '');
+          while (open.length) { const tag = open.pop(); if (next(2)) html += `</${tag}>`; if (next(4) === 0) html += pick(breakers) + pick(inner); }
+          const srcdoc = documents.frameDocument(html, {omitted: 'omitted'}, false, document);
+          const found = live(new DOMParser().parseFromString(srcdoc, 'text/html'));
+          if (found.length) failures.push(`${found.join(',')} :: ${html}`);
+        }
+        return failures;
+      }, 3000);
+      assert.deepEqual(fuzzed, []);
+
+      await page.waitForTimeout(500);
+      assert.deepEqual(popups, [], 'no new tab');
+      assert.deepEqual(navigations, [], 'no frame navigated');
+      assert.deepEqual(reached.slice(from).filter(url => !/^\/(?:$|favicon\.svg$|static\/|test\/|viewlib\/(?:marked|purify)\.min\.js$)/.test(url)), [],
+        'nothing but the application\'s code from the page\'s origin');
+      assert.deepEqual(await page.evaluate(() => testTransport.requests.filter(r => r.path.startsWith('/view/')).map(r => r.path)),
+        ['/view/v2.f.capability/tmp/doc/mxss.html?static=1'], 'one read through the adapter, nothing else');
+      assert.equal(await page.evaluate(() => (globalThis as {pwn?: unknown}).pwn), undefined);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
 });
 
 describe('document mode "same-origin"', {skip}, () => {

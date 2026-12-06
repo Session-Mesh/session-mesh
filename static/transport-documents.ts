@@ -12,19 +12,25 @@
 //   - the srcdoc starts with its own Content-Security-Policy (DOCUMENT_FRAME_POLICY), which allows inline style
 //     and nothing else: no script, image, font, media, frame or form target. The page's own policy also applies
 //     to a srcdoc frame, so the frame never gets more than the page;
-//   - every element that loads or runs something (script, frame, object, link, meta, base, template...) is
-//     removed, and every attribute that names a URL (href, src, srcset, action...) or an event handler is
-//     removed. A srcdoc frame resolves a relative URL against the page's address, so a link or image left in
-//     place would load from the page's origin: the links and images of a document are therefore not followed,
-//     and the frame says so (the `omitted` text). A data: or blob: image is no way around it: the page's policy
+//   - the document is sanitized (when the sanitizer loads), then parsed and written out again from an
+//     allowlist (neutralise): plain HTML elements and attributes only, every text escaped, no URL or
+//     event-handler attribute, no element that loads or runs something, no raw-text element and no SVG,
+//     MathML or form. A link becomes a span. Each layer holds without the other: without the sanitizer, the
+//     written document still has no live URL once the frame parses it again, and without the frame's policy
+//     the style sheets have no url(), image-set() or @import left. A srcdoc frame resolves a relative URL
+//     against the page's address, so a link or image left in place would load from the page's origin: the
+//     links and images of a document are therefore not followed, and the frame says so (the `omitted` text).
+//     With no live link in the frame, a Ctrl, Shift or middle click opens nothing either: the empty sandbox
+//     alone would not stop a modified click on a link from opening a tab. A data: or blob: image is no way around it: the page's policy
 //     refuses data: images, and a sandboxed frame cannot read the page's blob: URLs.
 //   - a document is read with a byte bound (DOCUMENT_MAX_BYTES), counted on the stream, not on Content-Length.
 //
 // Which view a document gets:
 //   - Markdown (.md, .markdown): its source (`?raw`), rendered in the page by the viewer's own parser and
 //     sanitizer (marked and DOMPurify from /viewlib, the application's code: static/project-markdown.ts);
-//   - HTML and SVG (.html, .htm, .svg): `?static`, the bytes /view serves under a policy that runs no script,
-//     sanitized by the same sanitizer (shown as text when it cannot be loaded);
+//   - HTML (.html, .htm): `?static`, the bytes /view serves under a policy that runs no script, sanitized by
+//     the same sanitizer (shown as text when it cannot be loaded);
+//   - SVG (.svg): its source (`?raw`), shown as text: the frame keeps no SVG element;
 //   - any other file that is UTF-8 text: its bytes (`?raw`), shown as preformatted text;
 //   - an image, a PDF, other binary content, a folder: refused (not-viewable);
 //   - a static demo scene (sandbox ""): the scene page, read with destination "iframe";
@@ -55,15 +61,34 @@ export type DocumentSource =
 export type DocumentTexts = Readonly<{omitted: string}>;
 
 const MARKDOWN = ['.md', '.markdown'];
-const MARKUP = ['.html', '.htm', '.svg'];
-// Elements that load or run something, or whose content the frame would parse differently (a template with
-// shadowrootmode becomes a shadow root there, out of reach of the attribute pass), and the SVG animations,
-// which could set a URL attribute after this pass.
-const REMOVED = 'script,noscript,template,iframe,frame,frameset,object,embed,applet,portal,link,meta,base,'
-  + 'audio,video,source,track,set,animate,animateMotion,animateTransform';
-// Attributes that name a URL the browser would load or navigate to.
-const URL_ATTRIBUTES = new Set(['href', 'src', 'srcset', 'imagesrcset', 'action', 'formaction', 'poster', 'background',
-  'data', 'ping', 'longdesc', 'lowsrc', 'dynsrc', 'codebase', 'archive', 'manifest', 'cite', 'profile', 'usemap']);
+const MARKUP = ['.html', '.htm'];
+const HTML_NS = 'http://www.w3.org/1999/xhtml';
+// The output is built by walking the parsed document and writing only what is listed here, with every text
+// escaped: no URL attribute, no element that loads something, no raw-text or RCDATA element (style, xmp,
+// noembed, noframes, noscript, plaintext, textarea, title...), no foreign content (svg, math) and no form.
+// Parsing that output again can move these elements around (a <p> closed early, a table's content moved out)
+// but cannot turn any text into markup, so the frame's document is the one written here, whatever the input
+// and whether or not the sanitizer ran before.
+const KEPT = new Set(['address', 'article', 'aside', 'footer', 'header', 'main', 'nav', 'section', 'hgroup',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div', 'span', 'br', 'hr', 'wbr', 'pre', 'blockquote', 'figure', 'figcaption',
+  'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'em', 'strong', 'b', 'i', 'u', 's', 'del', 'ins', 'mark', 'small', 'sub', 'sup',
+  'code', 'kbd', 'samp', 'var', 'abbr', 'cite', 'dfn', 'q', 'time', 'data', 'bdi', 'bdo', 'ruby', 'rt', 'rp',
+  'table', 'caption', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'details', 'summary', 'img', 'input']);
+const VOID = new Set(['br', 'hr', 'wbr', 'col', 'img', 'input']);
+// Dropped with everything they contain: they load or run something, hold raw text, or are foreign content.
+const DROPPED = new Set(['script', 'style', 'template', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet',
+  'portal', 'noscript', 'noembed', 'noframes', 'title', 'textarea', 'select', 'option', 'optgroup', 'datalist', 'button',
+  'canvas', 'audio', 'video', 'source', 'track', 'map', 'area', 'head', 'meta', 'link', 'base', 'svg', 'math', 'fencedframe']);
+// The attributes written out; every other attribute is dropped, among them every URL and event handler.
+const ATTRIBUTES = new Set(['id', 'class', 'title', 'lang', 'dir', 'style', 'alt', 'width', 'height', 'colspan',
+  'rowspan', 'span', 'headers', 'scope', 'abbr', 'align', 'valign', 'start', 'reversed', 'open', 'datetime', 'value',
+  'role', 'aria-label', 'aria-hidden', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow']);
+// Attributes that name a URL the browser would load or navigate to: dropping one is said in the frame.
+const URL_ATTRIBUTES = new Set(['href', 'xlink:href', 'src', 'srcset', 'imagesrcset', 'action', 'formaction', 'poster',
+  'background', 'data', 'ping', 'longdesc', 'lowsrc', 'dynsrc', 'codebase', 'archive', 'manifest', 'cite', 'profile',
+  'usemap', 'attributionsrc']);
+// A CSS construct that loads something (url(), image-set(), @import), and escapes, which could spell one.
+const CSS_LOADS = /url\s*\(|image-set\s*\(|@import|\\/gi;
 const PURIFY = {USE_PROFILES: {html: true, svg: true}, ALLOW_DATA_ATTR: false,
   FORBID_TAGS: ['script', 'iframe', 'frame', 'object', 'embed', 'link', 'meta', 'base', 'form', 'template']};
 const TEXT_STYLE = ':root{color-scheme:light dark}body{margin:0 auto;padding:16px 20px;max-width:900px;'
@@ -71,8 +96,6 @@ const TEXT_STYLE = ':root{color-scheme:light dark}body{margin:0 auto;padding:16p
   + 'table{border-collapse:collapse}td,th{border:1px solid #8886;padding:2px 6px}';
 
 class TooLarge extends Error {}
-
-const escapeText = (text: string): string => text.replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]!));
 
 /** The body's bytes, at most `max`: a larger declared or streamed body throws TooLarge and stops the read. */
 export async function readBounded(response: Response, max: number): Promise<Uint8Array> {
@@ -127,39 +150,94 @@ function plan(source: DocumentSource): Plan | DocumentRefusal {
   return {view: 'text', input: withFlag(source.url, 'raw'), destination: 'empty'};
 }
 
+const escapeText = (text: string): string => text.replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]!));
+
+/** `css` with every construct that loads something made invalid; null when it has escapes or a `<`. */
+function inertCss(css: string): Readonly<{css: string | null; changed: boolean}> {
+  if (css.includes('\\') || css.includes('<')) return {css: null, changed: true};
+  let changed = false;
+  const result = css.replace(CSS_LOADS, match => { changed = true; return match.startsWith('@') ? '@blocked' : 'blocked('; });
+  return {css: result, changed};
+}
+
 /**
- * Removes from `doc` every element that loads or runs something and every URL or event-handler attribute.
- * Returns how many links and resources were taken off.
+ * The frame's content for the parsed document `doc`: its body written out with only the elements and attributes
+ * listed above (a link becomes a span, an image keeps its text alternative), and its HTML style sheets with
+ * every load made invalid. `omitted` counts the links, resources and loads taken off.
  */
-export function neutralise(doc: Document): number {
+export function neutralise(doc: Document): Readonly<{styles: string[]; body: string; omitted: number}> {
   let omitted = 0;
-  for (const element of [...doc.querySelectorAll(REMOVED)]) {
-    if (element.isConnected) { omitted++; element.remove(); }
+  const styles: string[] = [];
+  for (const style of doc.querySelectorAll('style')) {
+    if (style.namespaceURI !== HTML_NS) continue;
+    const kept = inertCss(style.textContent ?? '');
+    if (kept.changed) omitted++;
+    if (kept.css) styles.push(kept.css);
   }
-  for (const element of [...doc.querySelectorAll('*')]) {
+  const attributes = (element: Element): string => {
+    let out = '';
     for (const attribute of [...element.attributes]) {
-      const name = attribute.localName.toLowerCase();
-      if (name.startsWith('on')) element.removeAttributeNode(attribute);
-      else if (URL_ATTRIBUTES.has(name)) { element.removeAttributeNode(attribute); omitted++; }
+      const key = attribute.name.toLowerCase();
+      if (URL_ATTRIBUTES.has(key) || URL_ATTRIBUTES.has(attribute.localName.toLowerCase())) { omitted++; continue; }
+      if (attribute.namespaceURI !== null || !ATTRIBUTES.has(key)) continue;
+      let value = attribute.value;
+      if (key === 'style') {
+        const kept = inertCss(value);
+        if (kept.changed) omitted++;
+        if (kept.css === null) continue;
+        value = kept.css;
+      }
+      out += ` ${key}="${escapeText(value)}"`;
     }
-  }
-  return omitted;
+    return out;
+  };
+  const write = (node: Node): string => {
+    if (node.nodeType === 3) return escapeText(node.nodeValue ?? '');
+    if (node.nodeType !== 1) return '';
+    const element = node as Element;
+    const name = element.localName.toLowerCase();
+    const children = () => [...element.childNodes].map(write).join('');
+    if (element.namespaceURI !== HTML_NS || DROPPED.has(name)) {
+      if (name !== 'title' && name !== 'head') omitted++;
+      return '';
+    }
+    if (name === 'input') {
+      // A task list's check box, shown and disabled; any other input is dropped.
+      if ((element.getAttribute('type') ?? '').toLowerCase() !== 'checkbox') { omitted++; return ''; }
+      return `<input type="checkbox" disabled${element.hasAttribute('checked') ? ' checked' : ''}>`;
+    }
+    if (name === 'a') {
+      // A link leads nowhere: its text, in a span.
+      return `<span${attributes(element)}>${children()}</span>`;
+    }
+    if (!KEPT.has(name)) {
+      // Any other element (a form, xmp, font, a custom element...): its content only.
+      for (const attribute of element.attributes) if (URL_ATTRIBUTES.has(attribute.name.toLowerCase())) omitted++;
+      return children();
+    }
+    const open = `<${name}${attributes(element)}>`;
+    if (VOID.has(name)) return open;
+    // The parser drops a newline that directly follows <pre>: one more keeps the text's own.
+    const content = children();
+    return open + (name === 'pre' && content.startsWith('\n') ? '\n' : '') + content + `</${name}>`;
+  };
+  const body = [...doc.body.childNodes].map(write).join('');
+  return {styles, body, omitted};
 }
 
 /** The srcdoc of the isolated frame for `html`: the policy first, then the document's styles and body. */
 export function frameDocument(html: string, texts: DocumentTexts, textStyle: boolean, doc: Document = document): string {
   const parser = new (doc.defaultView ?? window).DOMParser();
   const parsed = parser.parseFromString(html, 'text/html');
-  const omitted = neutralise(parsed);
-  const styles = [...parsed.querySelectorAll('style')].map(style => { style.remove(); return style.outerHTML; }).join('');
+  const {styles, body, omitted} = neutralise(parsed);
   const notice = omitted > 0
     ? `<p role="note" style="font:13px/1.4 system-ui,sans-serif;margin:0 0 12px;padding:6px 10px;border:1px solid #8886;border-radius:6px">${escapeText(texts.omitted)}</p>`
     : '';
   const bodyClass = parsed.body.getAttribute('class');
   return '<!doctype html><html><head><meta charset="utf-8">'
     + `<meta http-equiv="Content-Security-Policy" content="${DOCUMENT_FRAME_POLICY}">`
-    + (textStyle ? `<style>${TEXT_STYLE}</style>` : '') + styles + '</head>'
-    + `<body${bodyClass ? ` class="${escapeText(bodyClass)}"` : ''}>${notice}${parsed.body.innerHTML}</body></html>`;
+    + (textStyle ? `<style>${TEXT_STYLE}</style>` : '') + styles.map(css => `<style>${css}</style>`).join('') + '</head>'
+    + `<body${bodyClass ? ` class="${escapeText(bodyClass)}"` : ''}>${notice}${body}</body></html>`;
 }
 
 /**
