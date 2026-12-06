@@ -10,9 +10,16 @@
 // the checkout as <repo>. The probe pins the random values Python drew from pinned sources (secrets.token_hex,
 // tempfile's candidate names) to the same lists.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export const REPO = path.resolve(import.meta.dirname, '..', '..');
+// The checkout as the probe is given it: a link to it at a path that needs no shell quoting and no URI encoding, so
+// that a checkout at any path (one with a space, which the Pi line quotes and OpenCode 1 encodes) reads <repo>.
+const SOURCE_TOP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'launch-lines-repo-')));
+export const SOURCE = path.join(SOURCE_TOP, 'checkout');
+fs.symlinkSync(REPO, SOURCE);
+process.on('exit', () => fs.rmSync(SOURCE_TOP, {recursive: true, force: true}));
 export const GOLDEN_FILE = path.join(REPO, 'tests', 'fixtures', 'golden', 'launch-lines.json');
 export const PORT = '47321';
 export const TOKENS = ['0123456789abcdef', 'fedcba9876543210', 'aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'];
@@ -112,15 +119,17 @@ export function build(root: string, world: World): Record<string, string> {
 /** The probe's request for [world] built at [root]. */
 export function request(root: string, world: World): string {
   return JSON.stringify({
-    op: world.op, source_dir: REPO, conf_dir: path.join(root, 'conf'), port: PORT,
+    op: world.op, source_dir: SOURCE, conf_dir: path.join(root, 'conf'), port: PORT,
     pty_socket: path.join(root, 'run', 'session-mesh', 'ptyhost.sock'), linux: process.platform === 'linux',
     tokens: TOKENS, names: NAMES, sessions: [], env: null,
     ...JSON.parse(at(root, JSON.stringify(world.request ?? {}))),
   });
 }
 
-/** An answer with the world's paths and the checkout as placeholders. */
+/** An answer with the world's paths and the checkout as placeholders: the checkout as given (SOURCE), or resolved
+ * (REPO, where the probe resolves the source directory, as the board bridge of a bare checkout). */
 export function hide(answer: unknown, root: string): unknown {
-  const text = JSON.stringify(answer).split(path.join(root, 'user')).join('<home>').split(root).join('<world>').split(REPO).join('<repo>');
+  const text = JSON.stringify(answer).split(path.join(root, 'user')).join('<home>').split(root).join('<world>')
+    .split(SOURCE).join('<repo>').split(REPO).join('<repo>');
   return JSON.parse(text);
 }

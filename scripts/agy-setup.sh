@@ -19,7 +19,8 @@
 #
 # The plugin's files are written by `mesh-platform agy-plugin` (ocaml/launch/launch_agy_plugin.ml). mesh-platform
 # is MESH_MESH_PLATFORM_CMD when set, else the one beside the bridge (MESH_BIN_DIR), the release's (../bin of this
-# checkout), the one on PATH, or the one scripts/bootstrap.sh installed.
+# checkout), the one on PATH, the one of this checkout's local opam switch ($ROOT/_opam/bin), or the one
+# scripts/bootstrap.sh installed.
 #
 # Variables: MESH_AGY (the agy executable, default `agy` from PATH), MESH_MESH_PLATFORM_CMD (mesh-platform).
 set -euo pipefail
@@ -39,7 +40,7 @@ platform() {
     return
   fi
   for candidate in "${MESH_BIN_DIR:+$MESH_BIN_DIR/mesh-platform}" "$ROOT/../bin/mesh-platform" \
-      "$(command -v mesh-platform 2>/dev/null || true)"; do
+      "$(command -v mesh-platform 2>/dev/null || true)" "$ROOT/_opam/bin/mesh-platform"; do
     if [ -n "$candidate" ] && [ -f "$candidate" ] && [ -x "$candidate" ]; then
       echo "$candidate"
       return
