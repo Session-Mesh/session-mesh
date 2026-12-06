@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The fixture of tests/vibe-sweeper-native.test.ts and tests/vibe-sweeper-differential.test.ts: a configuration directory whose
+// The fixture of tests/vibe-sweeper-native.test.ts: a configuration directory whose
 // mesh-vibe-hooks root holds the entries each rule of the sweeper has to judge, a PTY host that claims some of them, and
-// mesh-web (no server.py) on both, in a private HOME and on a free port.
+// mesh-web, in a private HOME and on a free port.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import net from 'node:net';

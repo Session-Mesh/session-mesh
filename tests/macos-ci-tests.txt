@@ -37,7 +37,6 @@ tests/agent-guide-copy.test.ts
 tests/agent-hooks-fixtures.test.ts
 tests/agent-mail-live-list.test.ts
 tests/agent-mail-policy-pair.test.ts
-tests/agent-mail-vectors.test.ts
 tests/agy-setup-discovery.test.ts
 tests/backend-profile-launch-http.test.ts
 tests/backport-register-replay.test.ts
@@ -144,7 +143,6 @@ tests/mesh-attach-name-taken.test.ts
 tests/mesh-attach-not-responding.test.ts
 tests/mobile-actions-focus.test.ts
 tests/native-host-alignment.test.ts
-tests/observability-vectors.test.ts
 tests/opencode-config-merge.test.ts
 tests/opencode-events.test.ts
 tests/opencode-executable.test.ts
@@ -404,7 +402,6 @@ tests/test_view_review.py
 # tests/test_restore_api.py
 # tests/test_server_ptyhost_compat.py
 # tests/vibe-discover.test.ts
-# tests/vibe-sweeper.test.ts
 # tests/view-filename-sandbox.test.ts
 # tests/wake-idle-gate.test.ts
 tests/pi-native-switch-real.test.ts
