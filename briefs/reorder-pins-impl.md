@@ -102,6 +102,11 @@ these changes, with zero skipped.
 
 ## Final rebase
 
+The subsequent CI completion fixes are described in `reorder-pins-ci-followup.md`: portable
+native long-path test setup and deterministic native Projects browser fixtures. Both received
+independent review, including a corrected bounded-wait teardown finding. No product behavior
+changed in this follow-up. Complete QA still awaits the final CI and remaining diagnostics.
+
 Rebased linearly onto main `9547ca81` without source conflicts. All fourteen feature paths are
 byte-identical to reviewed `400d63a3`. The final source commits are `0c4e9a00` and `6446b097`.
 Native build/tests/install and native probes pass on the new base, as do the 18-test feature plus

@@ -32,7 +32,7 @@
       "outcome": "GO",
       "at": "2026-12-06T19:23:17.018Z",
       "by": "roster-review",
-      "note": "Three findings resolved and independently reverified; QA still required."
+      "reason": "Three findings resolved and independently reverified; QA still required."
     },
     {
       "phase": "qa",

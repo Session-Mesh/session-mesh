@@ -44,3 +44,19 @@ Inherited configured model, unknown actual identity/tier/cost; native collaborat
 review follows. No model escalation planned; diagnose environment/test defects before changes.
 Bounds: existing Roster recovery and five-round limits. Duration 25/50/100 minutes for core,
 20/45/100 for complete acceptance/integration, conditional on working test prerequisites.
+
+## CI completion scope
+
+The user explicitly requested green CI, all review comments addressed and merge of PR #588.
+The macOS job fails before frontend checks: the unchanged long-path fixture in
+`ocaml/launch_effects/test/test_default_root_listable.ml` assumes a 4096-byte path limit.
+Extend the implementation scope to this test only: discover the actual filesystem limit,
+retain the genuine over-limit transcript inspection check and verify the Linux case locally.
+Do not change production launch logic or weaken the assertion. Actual macOS execution remains
+the CI job's responsibility. The prerequisite #573 integration order remains coordinated by mail.
+
+Also fix the demonstrated lost-acknowledgement race in `tests/projects-workspace.test.ts`:
+both exact main and the feature show the uncertain-state button before the native create
+response returns. Wait for the deliberately intercepted response to finish before checking
+the committed record. Preserve the native write and all assertions; no production Projects
+behavior changes. Investigate the observation timeout with evidence before altering its setup.
