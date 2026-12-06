@@ -474,8 +474,7 @@ let observe_names t rows ~listed ~now =
   in
   let aliases =
     match response with
-    | `Assoc [ ("version", `Int 1); ("error", `String "registry_unreadable") ]
-      ->
+    | reply when Mesh_native_frame.registry_unreadable reply ->
         t.log
           "conversation names: registry unreadable; observe skipped, file \
            preserved";

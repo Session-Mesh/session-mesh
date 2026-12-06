@@ -133,6 +133,14 @@ let exchange ~command ~flag ~what ~conf_dir body =
 
 let conversation_failed = "mesh-history conversation-name operation failed or helper is incompatible"
 
+(* response == {"version": 1, "error": "registry_unreadable"}: a dict
+   comparison, whatever the order of the members *)
+let registry_unreadable = function
+  | `Assoc fields ->
+      List.sort compare fields
+      = [ ("error", `String "registry_unreadable"); ("version", `Int 1) ]
+  | _ -> false
+
 let conversation ?(getenv = Sys.getenv_opt) ~conf_dir request =
   let what = "conversation-name" in
   match source ~getenv with
