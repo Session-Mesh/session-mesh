@@ -568,31 +568,37 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
       entries
   in
   let poll_cursor = ref 0 in
-  let session_info recipient =
-    match identity.blocking (fun () -> Store.active_displays store ~recipient) with
-    | Error _ | Ok [] -> (fun () -> [])
-    | Ok prepared ->
-        (* The host revalidates the live identity between prepare and publish.
-           Confirm both local authorities without yielding at publication. *)
-        fun () ->
-          match load path with
-          | Ok latest when Store.displays_current store ~recipient prepared ->
-              let row (binding, cached) =
-                let ( let* ) = Option.bind in
-                let* initial = find entries ~recipient ~binding in
-                let* grant = current_grant latest initial in
-                let* target = Forge_watch_provider.target (Uri.of_string binding) in
-                let label, url = Mesh_forge_reads.display target in
-                let tooltip =
-                  match cached with
-                  | Some (saved : Store.display_title)
-                    when saved.grant = digest grant.token_file -> Some saved.title
-                  | _ -> None
-                in
-                Some { Host.Session_info.label; url; tooltip }
-              in
-              List.filter_map row prepared
-          | Ok _ | Error _ -> []
+  let session_info (initial : Session_info_route.session) =
+    match initial.mail_identity with
+    | None -> (fun _ -> [])
+    | Some recipient ->
+        match identity.blocking (fun () -> Store.active_displays store ~recipient) with
+        | Error _ | Ok [] -> (fun _ -> [])
+        | Ok prepared ->
+            fun (latest : Session_info_route.session) ->
+              (* The host derives this fact from its final live PTY listing.
+                 A launch notice can change eligibility in the same incarnation. *)
+              if not (Option.fold ~none:false ~some:(Identity.equal recipient)
+                        latest.mail_identity) then []
+              else
+                match load path with
+                | Ok grants when Store.displays_current store ~recipient prepared ->
+                    let row (binding, cached) =
+                      let ( let* ) = Option.bind in
+                      let* initial_grant = find entries ~recipient ~binding in
+                      let* grant = current_grant grants initial_grant in
+                      let* target = Forge_watch_provider.target (Uri.of_string binding) in
+                      let label, url = Mesh_forge_reads.display target in
+                      let tooltip =
+                        match cached with
+                        | Some (saved : Store.display_title)
+                          when saved.grant = digest grant.token_file -> Some saved.title
+                        | _ -> None
+                      in
+                      Some { Host.Session_info.label; url; tooltip }
+                    in
+                    List.filter_map row prepared
+                | Ok _ | Error _ -> []
   in
   let poll_once () =
     match load_subscriptions () with
