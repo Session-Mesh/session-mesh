@@ -15,8 +15,10 @@
 //     nothing happen before it resolves; onUnavailable during the subscription, during the first listing
 //     or after start leaves the page unavailable (start() rejects in the first two cases), and polling
 //     stops; dispose() aborts the request in flight and is called last;
-//   - no listing data is kept in this browser's storage, and pins use the start's storagePrefix.
-//   - the adapter's capabilities are read once: changing them after start opens nothing from the page's
+//   - nothing the listing, the sessions or the documents give is kept in this browser (localStorage,
+//     sessionStorage, IndexedDB, caches) or in the URL and its history; pins use the start's storagePrefix;
+//   - a Projects text link to the page's own origin stays text when documents are unsupported;
+//   - the adapter's capabilities are read once, a getter adapter included: changing them after start opens nothing from the page's
 //     origin; dispose() is still called when an earlier step of the disposal throws, or when onUnavailable
 //     returned something other than a function.
 // What may load from the page's origin under any adapter is the application's own code
@@ -53,7 +55,7 @@ const CLIENT_VERSION = /<meta name="client-version" content="([^"]*)">/.exec(IND
 const CATALOG = /^\/static\/i18n\/[a-z-]+\.json$/;
 // Whether a request that reached the page's origin (its path and query, as sent) is application code.
 function originLoadAllowed(url: string): boolean {
-  if (url === '/' || url === '/favicon.ico' || /^\/test\/(?:transport|entry)\.js$/.test(url) || INDEX_ASSETS.has(url)) return true;
+  if (url === '/' || url === '/favicon.ico' || /^\/test\/(?:transport|entry|links)\.js$/.test(url) || INDEX_ASSETS.has(url)) return true;
   const parsed = new URL(url, 'http://fixture');
   if (parsed.pathname + parsed.search !== url) return false;   // no dot segments or other rewriting
   const keys = [...parsed.searchParams.keys()];
@@ -150,12 +152,15 @@ declare function openWeb(target: string): Promise<void>;
 declare function localMeshEffectsAllowed(): boolean;
 declare function requestLocal(input: string, init?: RequestInit): Promise<Response>;
 declare function openMeshDocumentTab(url: string): void;
+declare function openExternalTab(url: string): void;
 declare function setProjects(on: boolean): void;
 declare function setLegacyProjects(on: boolean, temporary?: boolean): void;
 declare function setFlow(on: boolean): Promise<void>;
 declare function documentsSupported(): boolean;
 declare function pushSupported(): boolean;
 declare function togglePin(agent: string, id: string, label: string): void;
+declare const store: {get(key: string, fallback: unknown): unknown};
+declare const MeshTestLinks: {linkText(t: unknown, text: string): DocumentFragment};
 declare function t(key: string): string;
 declare const workController: unknown;
 declare const MeshUpdateNotice: {render(root: HTMLElement, raw: unknown, t: unknown, store: unknown, language: string,
@@ -166,6 +171,7 @@ describe('transport adapter requests', {skip}, () => {
   let origin = '';
   let browser: Browser;
   let transportScript = '';
+  let linksScript = '';   // the Projects view's text links (static/work-linkify.ts), for the page
   const reached: string[] = [];   // every request the fixture saw
   const upgrades: string[] = [];  // WebSocket upgrades, which a request handler never sees
 
@@ -180,12 +186,15 @@ describe('transport adapter requests', {skip}, () => {
     const bundle = await build({entryPoints: [path.join(ROOT, 'tests/helpers/test-transport.ts')], bundle: true,
       format: 'iife', target: 'es2022', write: false});
     transportScript = bundle.outputFiles[0]!.text;
+    const links = await build({stdin: {contents: "import {linkText} from './static/work-linkify.ts'; globalThis.MeshTestLinks = {linkText};",
+      resolveDir: ROOT, loader: 'ts'}, bundle: true, format: 'iife', target: 'es2022', write: false});
+    linksScript = links.outputFiles[0]!.text;
     server = http.createServer((request, response) => {
       const pathname = new URL(request.url ?? '/', 'http://fixture').pathname;
       reached.push(request.url ?? '');
-      if (pathname === '/test/transport.js' || pathname === '/test/entry.js') {
+      if (pathname === '/test/transport.js' || pathname === '/test/entry.js' || pathname === '/test/links.js') {
         response.setHeader('Content-Type', 'text/javascript');
-        response.end(pathname === '/test/entry.js' ? ENTRY : transportScript);
+        response.end(pathname === '/test/entry.js' ? ENTRY : pathname === '/test/links.js' ? linksScript : transportScript);
         return;
       }
       const file = served(pathname);
@@ -469,20 +478,112 @@ return {routes, documents: 'unsupported'};`);
       await page.context().close();
     });
 
-    test(`${layout.name}: no listing data is kept in this browser; pins use the storage prefix`, {timeout: 30_000}, async () => {
+    test(`${layout.name}: nothing from the listing, sessions or documents is kept in the browser or the URL; pins use the storage prefix`, {timeout: 60_000}, async () => {
       const from = reached.length;
-      const {page, errors} = await open(layout, `return {routes};`);
+      // Distinctive names, searched for in every key and value (and in their decoded forms): any of them
+      // stored or in the URL came from the listing, a session or a document.
+      const SECRETS = ['zqsessa', 'zqsessb', 'ZQLABELA', 'ZQLABELB', 'zqacctname', 'zqdira', 'zqdirb', 'zqfoldername', 'zqdocdir', 'zqnotes', 'v9.9.9'];
+      const {page, errors} = await open(layout, `routes['/api/sessions'] = () => json({...listing(), home: '/tmp', folders: ['zqfoldername'], update: UPDATE, mesh: [
+  {id: 'zqsessa', name: 'zqsessa', kind: 'mesh', created: 1300, cwd: '/tmp/zqdira', pid: 8, label: 'ZQLABELA'},
+  {id: 'zqsessb', name: 'zqsessb', kind: 'mesh', created: 1400, cwd: '/tmp/zqdirb', pid: 9, label: 'ZQLABELB', account: 'zqacctname', folder: 'zqfoldername'},
+]});
+return {routes, documents: 'unsupported'};`);
       assert.equal(await page.evaluate(() => startOutcome), 'started');
-      await page.evaluate(() => openSession('alpha'));
+      await page.waitForFunction(() => find('zqsessb')?.label === 'ZQLABELB');
+      // The account is shown with its colour, the folder can be folded, two sessions and a document are opened.
+      await page.locator('.account-badge', {hasText: 'zqacctname'}).first().waitFor({state: 'attached'});
+      await page.evaluate(() => openSession('zqsessa'));
+      await page.evaluate(() => openSession('zqsessb'));
+      await page.evaluate(() => openWeb('/tmp/zqdocdir/zqnotes.md'));
+      await page.locator('.transport-unsupported').first().waitFor();
+      await page.evaluate(() => (document.querySelector('.group[data-group*="zqfoldername"]') as HTMLElement | null)?.click());
       await page.evaluate(() => started.then(control => control.refresh()));
       await page.evaluate(() => togglePin('claude', 'pinned-session-0001', 'my pin'));
-      const stored = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).map(key => [key, localStorage.getItem(key)])));
-      assert.equal(stored['adapter.knownSessions'], undefined, 'the listing is not cached');
-      for (const [key, value] of Object.entries(stored)) {
-        assert.ok(!/Été|\/tmp\/alpha|"pid"/.test(value ?? ''), `no listing data in ${key}`);
+      // The update notice the listing announced, closed: the release it names is the listing's too.
+      await page.evaluate(() => (document.querySelector('#update-notice .update-notice-close') as HTMLElement).click());
+      await page.waitForTimeout(300);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.meshStorage), 'memory');
+      // Preconditions: the page holds these names in its memory, so a write of them would have been seen.
+      const memory = await page.evaluate(() => JSON.stringify(['workspace.v2', 'layout', 'seen', 'account-colors.v1', 'folded']
+        .map(key => store.get(key, null))));
+      for (const name of ['zqnotes', 'zqsessb', 'zqacctname', 'zqfoldername']) assert.ok(memory.includes(name), `${name} is in the page's memory`);
+      const kept = await page.evaluate(async () => {
+        const entries = (storage: Storage) => Object.keys(storage).map(key => [key, storage.getItem(key)]);
+        const databases = [];
+        for (const {name} of await indexedDB.databases()) {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open(name!); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+          for (const store of db.objectStoreNames) {
+            const all = await new Promise<unknown[]>(resolve => { const r = db.transaction(store).objectStore(store).getAll(); r.onsuccess = () => resolve(r.result); });
+            databases.push([name, store, all]);
+          }
+          db.close();
+        }
+        return {local: entries(localStorage), session: entries(sessionStorage), databases, caches: await caches.keys(),
+          href: location.href, state: history.state, length: history.length};
+      });
+      const text = JSON.stringify(kept);
+      for (const variant of [text, decodeURIComponent(text)]) {
+        for (const name of SECRETS) assert.ok(!variant.toLowerCase().includes(name.toLowerCase()), `${name} is not kept: ${variant}`);
       }
+      assert.equal(new URL(kept.href).hash, '', 'no fragment');
+      const stored = Object.fromEntries(kept.local) as Record<string, string>;
+      assert.equal(stored['adapter.knownSessions'], undefined, 'the listing is not cached');
       assert.equal(stored['mesh.pinnedSessions'], undefined);
       assert.deepEqual(JSON.parse(stored['adapter.pinnedSessions']!), [{agent: 'claude', id: 'pinned-session-0001', label: 'my pin'}]);
+      assertNoBypass(from);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
+
+    test(`${layout.name}: a Projects text link to the page's own origin stays text when documents are unsupported`, {timeout: 30_000}, async () => {
+      const from = reached.length;
+      const {page, errors} = await open(layout, `return {routes, documents: 'unsupported'};`);
+      const popups: string[] = [];
+      page.context().on('page', popup => popups.push(popup.url()));
+      assert.equal(await page.evaluate(() => startOutcome), 'started');
+      await page.addScriptTag({url: '/test/links.js'});
+      const own = `${origin}view/v2.f.capability/tmp/notes.md`;
+      const rendered = await page.evaluate(own => {
+        const root = document.createElement('p');
+        root.id = 'test-links';
+        root.style.cssText = 'position: fixed; inset: 0 auto auto 0; z-index: 2147483647; background: white; font-size: 16px';
+        root.append(MeshTestLinks.linkText(t, `see ${own} and https://example.com/release`));
+        document.body.append(root);
+        return {links: [...root.querySelectorAll('a')].map(link => link.href), text: root.textContent};
+      }, own);
+      assert.deepEqual(rendered.links, ['https://example.com/release'], 'only the external link is a link');
+      assert.equal(rendered.text, `see ${own} and https://example.com/release`, 'the own-origin URL stays as text');
+      await page.locator('#test-links > *', {hasText: own}).first().click();
+      // A terminal's web link to the page's own origin is refused too (static/app.js, openExternalTab).
+      await page.evaluate(own => openExternalTab(own), own);
+      await page.waitForFunction(text => document.querySelector('#flash')?.textContent === text, en['transport.documentsUnsupported']);
+      await page.waitForTimeout(300);
+      assert.deepEqual(popups, [], 'no new tab');
+      assertNoBypass(from);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
+
+    test(`${layout.name}: an adapter whose capabilities are getters is read once and kept as checked`, {timeout: 30_000}, async () => {
+      const from = reached.length;
+      const {page, errors} = await open(layout, `return {routes, documents: 'unsupported', push: false, capabilityGetters: true};`);
+      const popups: string[] = [];
+      page.context().on('page', popup => popups.push(popup.url()));
+      assert.equal(await page.evaluate(() => startOutcome), 'started');
+      assert.deepEqual(await page.evaluate(() => ({...testTransport.reads})), {capabilities: 1, documents: 1, push: 1});
+      // The adapter now answers same-origin and push: the page keeps what it checked.
+      assert.equal(await page.evaluate(() => testTransport.transport.capabilities.documents), 'same-origin');
+      assert.equal(await page.evaluate(() => documentsSupported()), false);
+      assert.equal(await page.evaluate(() => pushSupported()), false);
+      await page.evaluate(() => openMeshDocumentTab('/view/v2.f.capability/tmp/notes.md'));
+      await page.waitForFunction(text => document.querySelector('#flash')?.textContent === text, en['transport.documentsUnsupported']);
+      await page.evaluate(() => openWeb('/tmp/notes.md'));
+      await page.locator('.transport-unsupported').first().waitFor();
+      await page.waitForTimeout(500);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('iframe, img')]
+        .map(node => node.getAttribute('src')).filter(src => src && !src.startsWith('data:'))), []);
+      assert.equal(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then(list => list.length)), 0);
+      assert.deepEqual(popups, [], 'no new tab');
       assertNoBypass(from);
       assert.deepEqual(errors, []);
       await page.context().close();

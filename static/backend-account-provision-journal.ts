@@ -97,6 +97,17 @@ export function provisionJournal(storage: Storage, indexedDB: IDBFactory, random
   };
 }
 
+/** The recovery acknowledgement kept in the page's memory, with the same compare-and-set: under a transport
+ * adapter other than the local one nothing is kept in this browser (static/page-persistence.ts). */
+export function memoryRecoveryJournal() {
+  let saved: string | null = null;
+  return {
+    load: async () => saved,
+    claim: async (proof: string) => { if (saved !== null && saved !== proof) return saved; saved = proof; return proof; },
+    clear: async (proof: string) => { if (saved === proof) saved = null; return saved; },
+  };
+}
+
 /** One durable, compare-and-set acknowledgement shared by all tabs. */
 export function provisionRecoveryJournal(indexedDB: IDBFactory) {
   const open = () => new Promise<IDBDatabase>((resolve, reject) => {

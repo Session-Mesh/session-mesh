@@ -194,6 +194,25 @@ describe('transport ratchet', () => {
         `${entry.file}${entry.fn ? ` (${entry.fn})` : ''}: the allow-list count is stale (${entry.reason})`);
   });
 
+  // Browser storage in the modules bundled apart (static/*.ts) goes through static/page-persistence.ts, which
+  // keeps it in the page's memory under another adapter than the local one. The sites below are the exceptions.
+  test('the modules reach browser storage through page-persistence only', () => {
+    const STORAGE = /(?<![\w$])(?:localStorage|sessionStorage|indexedDB)(?![\w$])/g;
+    const allowed = new Map([
+      ['static/page-persistence.ts', 2],                  // the helper: the browser's own storage for the local mesh
+      ['static/themes.ts', 1],                            // the theme and palette the owner chose; no session data
+      ['static/backend-account-panel.ts', 3],             // the provisioning journals, not opened when memoryOnly
+      ['static/backend-account-provision-journal.ts', 4], // the journals, given their storage by the panel
+    ]);
+    const found = new Map<string, number>();
+    for (const file of sources(STATIC).filter(file => file.endsWith('.ts'))) {
+      const relative = path.relative(root, file).split(path.sep).join('/');
+      const count = [...lex(fs.readFileSync(file, 'utf8')).code.matchAll(STORAGE)].length;
+      if (count) found.set(relative, count);
+    }
+    assert.deepEqual(Object.fromEntries(found), Object.fromEntries(allowed));
+  });
+
   test('the local adapter carries requestLocal', () => {
     const app = fs.readFileSync(path.join(STATIC, 'app.js'), 'utf8');
     const funnel = app.slice(app.indexOf('function requestLocal('), app.indexOf('\n}\n', app.indexOf('function requestLocal(')));
