@@ -131,6 +131,7 @@ tests/leak-guard-gitleaks-adapter.test.ts
 tests/leak-guard-hooks.test.ts
 tests/leak-guard-secret-exceptions.test.ts
 tests/leak-guard.test.ts
+tests/local-extension-streams-model.test.ts
 tests/local-extension-vectors-copy.test.ts
 tests/loopback-listener.test.ts
 tests/mailbox-panel.test.ts
