@@ -137,6 +137,7 @@ export async function production(prefix: string, {probe = PROBE, beforeServer}: 
   const cleanup = async (): Promise<void> => {
     await side.stopServer().catch(() => undefined);
     await side.stopHost();
+    await side.endSessions();
     removeScratch(where.scratch);
     fs.rmSync(bin, {recursive: true, force: true});
   };
