@@ -30,20 +30,22 @@ function comparable(reply: Reply, id?: string) {
   return {status: reply.status, headers, body};
 }
 
+// The reference side is the production web server (the fixture's default); the other side is the dictation
+// front probe, which must answer the same.
 async function pair(enabled: boolean, options: Parameters<typeof fixture>[3], run: (sides: [Fixture, Fixture]) => Promise<void>) {
-  const python = await fixture(enabled, false, process.execPath, options);
+  const web = await fixture(enabled, false, process.execPath, options);
   try {
-    const native = await fixture(enabled, false, process.execPath, {...options, frontExecutable: FRONT});
-    try { await run([python, native]); }
-    finally { await native.close(); }
-  } finally { await python.close(); }
+    const probe = await fixture(enabled, false, process.execPath, {...options, frontExecutable: FRONT});
+    try { await run([web, probe]); }
+    finally { await probe.close(); }
+  } finally { await web.close(); }
 }
 
 async function equal(sides: [Fixture, Fixture], run: Run, status: number, ids?: string[]) {
-  const [python, native] = await Promise.all(sides.map(run));
-  assert.equal(python!.status, status, JSON.stringify(python!.body));
-  assert.deepEqual(comparable(native!, ids?.[1]), comparable(python!, ids?.[0]));
-  return [python!, native!] as const;
+  const [web, probe] = await Promise.all(sides.map(run));
+  assert.equal(web!.status, status, JSON.stringify(web!.body));
+  assert.deepEqual(comparable(probe!, ids?.[1]), comparable(web!, ids?.[0]));
+  return [web!, probe!] as const;
 }
 
 function writeGeneration(f: Fixture, number: number): void {

@@ -62,7 +62,7 @@ async function control(socketPath:string,body:unknown):Promise<any> {
 async function startPty(directory:string,own:(child:ChildProcessWithoutNullStreams)=>void) {
   const shell=path.join(directory,'shell');fs.writeFileSync(shell,'#!/bin/sh\nexec /bin/cat\n',{mode:0o700});
    const child=spawn(process.execPath,['--experimental-strip-types',path.resolve('checks/dictation-ptyhost.ts')],{
-    env:{PATH:process.env.PATH,HOME:directory,TMPDIR:directory,SHELL:shell,PYTHONDONTWRITEBYTECODE:'1',
+    env:{PATH:process.env.PATH,HOME:directory,TMPDIR:directory,SHELL:shell,
       XDG_CONFIG_HOME:path.join(directory,'config'),XDG_CACHE_HOME:path.join(directory,'cache'),
       XDG_DATA_HOME:path.join(directory,'data'),MESH_CONF_DIR:path.join(directory,'config'),MESH_CACHE_DIR:path.join(directory,'cache'),
       ...(process.env.MESH_PTYHOST_CMD?{MESH_PTYHOST_CMD:process.env.MESH_PTYHOST_CMD}:{})},

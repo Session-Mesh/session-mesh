@@ -35,7 +35,7 @@ const original=cp.spawn;let used=false;cp.spawn=function(file,args,options){
   fs.renameSync(marker+'.tmp',marker);
  }return child;};`);
   const runner=spawn(process.execPath,['--require',preload,'--experimental-strip-types',path.resolve('tests/dictation-service-protocol.test.ts')],{
-    env:{PATH:process.env.PATH,MESH_PYTHON:process.env.MESH_PYTHON,MESH_PTYHOST_CMD:process.env.MESH_PTYHOST_CMD},stdio:['ignore','pipe','pipe']});
+    env:{PATH:process.env.PATH,MESH_PTYHOST_CMD:process.env.MESH_PTYHOST_CMD},stdio:['ignore','pipe','pipe']});
   let output='',pid=0,start='',ended=false;runner.stdout.on('data',p=>output+=p.toString());runner.stderr.on('data',p=>output+=p.toString());runner.on('exit',()=>{ended=true;});
   const deadline=performance.now()+13000;
   try{

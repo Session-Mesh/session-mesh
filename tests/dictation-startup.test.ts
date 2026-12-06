@@ -117,8 +117,8 @@ async function disabled(f:Awaited<ReturnType<typeof fixture>>,reason:string){
   assert.equal((await f.call('/api/transcribe/config?extra=1','GET',f.auth)).status,400);
   assert.equal((await f.call('/api/transcribe','POST',{...f.auth,...identityHeaders()},'audio')).body.error.code,'disabled');
   assert.equal(f.upstreamCalls,0);
-  const lines=f.errors.split('\n').filter(line=>line.startsWith('session-mesh: dictation disabled:'));
-  assert.deepEqual(lines,reason==='not_configured'?[]:[`session-mesh: dictation disabled: ${reason}`]);
+  const lines=f.errors.split('\n').filter(line=>line.startsWith('mesh-web: dictation disabled:'));
+  assert.deepEqual(lines,reason==='not_configured'?[]:[`mesh-web: dictation disabled: ${reason}`]);
   assert.equal((await f.call('/api/logout-all','POST',f.auth)).status,200);
   assert.doesNotMatch(f.errors,/dictation principal sync unavailable/,'disabled dictation has no principal to synchronize');
   assert.doesNotMatch(f.errors,/PRIVATE_SENTINEL|Traceback|Task exception was never retrieved/);
