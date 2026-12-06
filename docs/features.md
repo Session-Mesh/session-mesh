@@ -24,6 +24,7 @@ Interface labels are quoted as they appear in the English interface.
 - [Conversation history](#conversation-history)
 - [Whiteboard and demos](#whiteboard-and-demos)
 - [Messages and requests from agents](#messages-and-requests-from-agents)
+- [Session Info](#session-info)
 - [Watch a pull or merge request](#watch-a-pull-or-merge-request)
 - [Pi sessions](#pi-sessions)
 - [OpenCode sessions](#opencode-sessions)
@@ -1051,6 +1052,13 @@ approvals)" session: that request is refused.
 Not verified: whether the `mesh-board` MCP server can reach the mesh from inside Codex's default
 sandbox (the "Codex" preset). It was not tested with an authenticated Codex; if the sandbox blocks
 its local connection, messages, whiteboard and requests are unavailable to that Codex session.
+
+## Session Info
+
+Open **Info** in a terminal pane to see the current session’s identity and copy its Mesh
+session name. When an enabled connector contributes a link for that live session, the link
+also appears in Info. Links open in a new tab. If a link has a description, it is available
+as a tooltip and to screen readers.
 
 ## Watch a pull or merge request
 

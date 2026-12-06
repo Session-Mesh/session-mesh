@@ -237,6 +237,7 @@ let run ?(extra_native : extra_native option)
     ?(native_listing = false)
     ?native_history ?native_history_resume ?(native_wake = false) ?(native_push = false)
     ?push_listing
+    ?(session_info_providers = [])
     ?(native_config = false) ?(native_signin = false) ?(native_dictation = false)
     ?(native_vibe_sweeper = false) ?(native_local_extension = false)
     ~native_events () =
@@ -625,7 +626,11 @@ let run ?(extra_native : extra_native option)
                 []
       in
       let native =
-        signin @ state @ extra @ history_routes
+        let module Info = Mesh_connector_host.Session_info in
+        let providers = List.fold_left Info.register Info.empty session_info_providers in
+        let info = Session_info_route.route
+            ~host:(fun body -> Host_request.request pty ~clock body) providers in
+        [ info ] @ signin @ state @ extra @ history_routes
         @ (if native_local_extension then
              Local_extension_routes.routes ~proxy_trust (fun () -> local_extension)
            else [])

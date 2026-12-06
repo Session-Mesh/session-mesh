@@ -103,6 +103,41 @@ let process_exchange () =
       ok (op (revoke t));
       refusal (Policy Denied) (op (read t) `Null))
 
+let session_info () =
+  let module Info = Session_info in
+  let row ?tooltip label url = Info.{ label; url; tooltip } in
+  let first = row "Guide" "https://docs.example.test/guide" in
+  let second = row ~tooltip:"<plain>" "Reference" "https://docs.example.test/reference" in
+  let invalid =
+    List.map (row "Invalid")
+      [ "//docs.example.test/"; "http://docs.example.test/";
+        "https://person@docs.example.test/"; "https://docs.example.test:443/";
+        "https://docs.example.test/a?token=secret"; "https://docs.example.test/#key";
+        "https://docs.example.test/a/%2e%2e/b"; "https://docs.example.test/\n" ]
+  in
+  let allowed = ref true in
+  let providers =
+    Info.register
+      (Info.register Info.empty (fun identity ->
+           Alcotest.(check string) "provider receives exact identity" "session" identity;
+           allowed := false;
+           fun () -> second :: first :: row ~tooltip:"\n" first.label first.url :: invalid))
+      (fun _ -> fun () -> if !allowed then [ row "stale" "https://docs.example.test/stale" ] else [])
+  in
+  let prepared = Info.prepare providers "session" in
+  let rows = Info.rows prepared in
+  Alcotest.(check (list string)) "strict, sorted and rechecked at publication"
+    [ "Guide"; "Reference" ] (List.map (fun (item : Info.row) -> item.label) rows);
+  Alcotest.(check (list (option string))) "tooltips are text or absent"
+    [ None; Some "<plain>" ] (List.map (fun (item : Info.row) -> item.tooltip) rows);
+  let all =
+    Info.register Info.empty (fun () () ->
+        List.init 132 (fun i ->
+            row (string_of_int i) (Printf.sprintf "https://docs.example.test/%d" i)))
+  in
+  Alcotest.(check int) "accepts the full bounded set" 128
+    (List.length (Info.rows (Info.prepare all ())))
+
 let () =
   if Array.length (Unix.environment ()) = 0 then (
     match read_line () with
@@ -119,5 +154,6 @@ let () =
             Alcotest.test_case "exact scope and activation" `Quick dispatch;
             Alcotest.test_case "revoke and regrant during dispatch" `Quick regrant;
             Alcotest.test_case "bounded process exchange" `Quick process_exchange;
+            Alcotest.test_case "session info is local and checked at publication" `Quick session_info;
           ] );
       ]

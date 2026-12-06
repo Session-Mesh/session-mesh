@@ -158,6 +158,10 @@ let get_api_flow_events =
   make Http_method.Get ~head:true (Parts [ Literal "/api/flow/events" ])
     Auth.Owner_browser
 
+let get_api_session_info =
+  make Http_method.Get ~head:true (Parts [ Literal "/api/session-info" ])
+    Auth.Owner_browser
+
 let get_api_agent_mail_self_inbox =
   make Http_method.Get ~head:true
     (Parts [ Literal "/api/agent-mail/@self/inbox" ]) Auth.Session_token_only
@@ -686,6 +690,7 @@ let all =
     Route.Route post_api_board_self_revision_restore;
     Route.Route get_api_agent_mail_self_peers;
     Route.Route get_api_flow_events;
+    Route.Route get_api_session_info;
     Route.Route get_api_agent_mail_self_inbox;
     Route.Route post_api_agent_mail_self_read;
     Route.Route post_api_agent_mail_self_send;

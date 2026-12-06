@@ -140,6 +140,7 @@ let data = { mesh: [], external: [], home: "" };
 const Progress = globalThis.MeshSessionsProgress;
 let inventoryLoaded = false;   // a listing from the server has been applied
 let lastListing = null;   // the last listing applied, as the server sent it (merged when incremental)
+let sessionInfoInventoryReady = false;
 let inventoryPoller = null;
 let pageSignals = null;
 const hostSilence = Progress.createHostSilence();   // rows kept on screen while the PTY host is silent
@@ -841,9 +842,46 @@ function canRebindRetainedAck(entry) {
     entry.retainedTerminal?.state === "closed";
 }
 
+let sessionInfoDescriptionId = 0;
+function sessionInfoRows(body) {
+  if (!Array.isArray(body?.rows) || body.rows.length > 128) return [];
+  const plainText = (value) => typeof value === "string" && value.trim() !== ""
+    && value.length <= 1024 && enc.encode(value).length <= 1024
+    && !/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/u.test(value);
+  return body.rows.flatMap((row) => {
+    if (!plainText(row?.label) || typeof row.url !== "string" || row.url.length > 2048
+        || !row.url.startsWith("https://") || /[^\x21-\x7e]|[\\?#]/.test(row.url)) return [];
+    try {
+      const url = new URL(row.url);
+      if (url.href !== row.url || url.username || url.password || url.port) return [];
+      return [{label: row.label, url: url.href, tooltip: plainText(row.tooltip) ? row.tooltip : null}];
+    } catch { return []; }
+  });
+}
+
 class Pane {
   constructor() {
     this.el = $("#pane-tpl").content.firstElementChild.cloneNode(true);
+    this.infoDisclosure = $(".p-provenance", this.el);
+    this.infoLinks = $(".p-provenance-links", this.el);
+    this.infoRequest = null;
+    this.infoRowsKey = "[]";
+    this.infoIdentity = null;
+    this.infoDisclosure.addEventListener("toggle", () => {
+      if (this.infoDisclosure.open) void this.refreshSessionInfo();
+      else this.clearSessionInfo();
+    });
+    this.infoDisclosure.addEventListener("focusin", () => {
+      if (this.conn) this.conn.focusRequested = false;
+    });
+    this.infoDisclosure.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && this.infoDisclosure.open) {
+        event.stopPropagation();
+        this.infoDisclosure.open = false;
+        this.clearSessionInfo();
+        $("summary", this.infoDisclosure).focus();
+      }
+    });
     this.inputAcks = new Map();
     this.recoveredLineDrafts = new Map();
     this.autoReconnectInputs = new WeakSet();
@@ -2663,6 +2701,7 @@ class Pane {
 
   // ---- what the pane shows
   invalidateActionView() {
+    this.clearSessionInfo();
     if (isContextualDiffPane(this.id)) {
       portfolioDiffs.get(this.id)?.lifetime.dispose();
       portfolioDiffs.delete(this.id);
@@ -2908,7 +2947,7 @@ class Pane {
       readOnly: !localMeshEffectsAllowed() || !!h || isContext || isDemo,
       load: (!s && !h) || ((isBoard || isDemo) && !find(s.session)) ? "unavailable" : isWeb || isBoard || isDemo ? this.identityLoad || "unknown" : "unknown",
     });
-    const identityBody = $(".p-provenance-body", this.el);
+    const identityBody = $(".p-provenance-identity", this.el);
     identityBody.replaceChildren(...Object.values(this.panelIdentity).map((text) => {
       const line = document.createElement("div"); line.textContent = text; return line;
     }));
@@ -2924,12 +2963,6 @@ class Pane {
       });
       name.append(copy); identityBody.append(name);
     }
-    const disclosure = $(".p-provenance", this.el);
-    disclosure.onkeydown = (event) => {
-      if (event.key === "Escape" && disclosure.open) {
-        event.stopPropagation(); disclosure.open = false; $("summary", disclosure).focus();
-      }
-    };
     this.paneHeader.update({
       name: title,
       cwd: s ? short((isWeb || isBoard || isDemo) ? s.target : s.cwd) : h ? t("pane.historyCwd", { cwd: short(h.cwd) }) : "",
@@ -2987,6 +3020,98 @@ class Pane {
     this.paneMenu.refresh();
     this.group?.render();
     renderDictationBadges(this);
+  }
+
+  sessionInfoVisible() {
+    return this === active && this.mounted && this.infoDisclosure.open
+      && !document.hidden && !projecting && !managing && !flowing && !exploring
+      && localMeshEffectsAllowed() && sessionInfoInventoryReady;
+  }
+
+  clearSessionInfo() {
+    const pending = this.infoRequest;
+    if (pending) {
+      this.infoRequest = null;
+      clearTimeout(pending.timer);
+      paneTargets.release(pending.target);
+      pending.controller.abort();
+    }
+    this.infoIdentity = null;
+    this.renderSessionInfo([]);
+  }
+
+  renderSessionInfo(rows) {
+    const key = JSON.stringify(rows);
+    if (key === this.infoRowsKey) return;
+    this.infoRowsKey = key;
+    const focused = this.infoLinks.contains(document.activeElement) ? document.activeElement : null;
+    let nextFocus;
+    const entries = rows.map(({label, url, tooltip}) => {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = url;
+      link.textContent = label;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      item.append(link);
+      if (tooltip) {
+        const description = document.createElement("span");
+        description.id = `pane-link-description-${++sessionInfoDescriptionId}`;
+        description.className = "sr-only";
+        description.textContent = tooltip;
+        link.title = tooltip;
+        link.setAttribute("aria-describedby", description.id);
+        item.append(description);
+      }
+      if (focused && focused.href === url && focused.textContent === label) nextFocus = link;
+      return item;
+    });
+    this.infoLinks.setAttribute("aria-label", t("pane.connectorLinks"));
+    this.infoLinks.replaceChildren(...entries);
+    this.infoLinks.hidden = entries.length === 0;
+    if (focused && this.sessionInfoVisible()) (nextFocus || $("summary", this.infoDisclosure)).focus({preventScroll: true});
+  }
+
+  async refreshSessionInfo() {
+    const session = this.id && find(this.id);
+    if (!this.sessionInfoVisible() || session?.kind !== "mesh" || !rowAuthoritative(session)) {
+      this.clearSessionInfo();
+      return;
+    }
+    if (this.infoIdentity?.name !== session.name || this.infoIdentity?.created !== session.created) this.clearSessionInfo();
+    if (this.infoRequest) return;
+    observePaneActions(this);
+    const target = paneTargets.capture(this, true);
+    if (!target || target.kind !== "mesh" || target.name !== session.name
+        || target.created !== session.created || !Number.isFinite(target.created)) {
+      if (target) paneTargets.release(target);
+      this.clearSessionInfo();
+      return;
+    }
+    const controller = new AbortController();
+    const pending = {target, controller, timer: setTimeout(() => {
+      if (this.infoRequest === pending) this.clearSessionInfo();
+    }, 5000)};
+    this.infoRequest = pending;
+    this.infoIdentity = {name: target.name, created: target.created};
+    try {
+      const query = new URLSearchParams({session: target.name, created: String(target.created)});
+      const response = await requestLocal(`/api/session-info?${query}`, {
+        signal: controller.signal, cache: "no-store", redirect: "error",
+      });
+      const body = response.ok ? await response.json() : null;
+      if (this.infoRequest === pending) {
+        this.renderSessionInfo(this.sessionInfoVisible() && paneTargets.valid(target) ? sessionInfoRows(body) : []);
+      }
+    } catch {
+      if (this.infoRequest === pending) this.renderSessionInfo([]);
+    } finally {
+      if (this.infoRequest === pending) {
+        this.infoRequest = null;
+        clearTimeout(pending.timer);
+        paneTargets.release(target);
+      }
+    }
   }
 
   // A pane reused for a document retains the preceding Mesh view. This matters
@@ -4310,7 +4435,9 @@ function setActive(p, persist = false) {
   // the pane left had the focus outside its textarea (the phone input line, or a control the
   // switch went through); a focused textarea reports its own blur
   if (active?.mounted && document.activeElement !== active.term.textarea) active.reportFocus(false);
+  const previous = active;
   active = p;
+  previous?.clearSessionInfo();
   endDirectLine();   // direct writing belongs to the pane left
   if (p) p.activeAt = ++activeSeq;
   paneTargets.setActive(p || null);
@@ -4318,6 +4445,7 @@ function setActive(p, persist = false) {
   for (const q of panes) q.el.classList.toggle("active", q === p);
   for (const g of workspaceGroups) g.el.classList.toggle("group-active", g === p?.group);
   p?.group?.select(p, false);
+  if (p?.infoDisclosure.open) void p.refreshSessionInfo();
   if (p?.conn && p.inputAcks) p.renderRetainedInput();
   if (persist) saveLayout();
   updateKeys();
@@ -5379,7 +5507,11 @@ function markSeen() {
 }
 document.addEventListener("visibilitychange", (event) => {
   // going hidden: what was on screen was read until now
-  if (document.visibilityState === "hidden") see(onScreen(true), true);
+  if (document.visibilityState === "hidden") {
+    sessionInfoInventoryReady = false;
+    active?.clearSessionInfo();
+    see(onScreen(true), true);
+  }
   else { markSeen(); for (const p of panes) { p.retakeSize(); p.autoTakeSize(event); } }   // this device is the one in use now
   renderList();
 });
@@ -6638,6 +6770,12 @@ function startInventory(context, cacheResume = false) {
   let shortRecoveryDeadline = cacheResume;
   const current = () => localMeshEffectsAllowed() && meshContext === context && epoch === meshPageEpoch;
   let issue = paneInventoryIssue;
+  const report = (ready) => {
+    reportDictationInventory(issue, ready);
+    sessionInfoInventoryReady = ready;
+    if (ready) void active?.refreshSessionInfo();
+    else active?.clearSessionInfo();
+  };
   inventoryPoller = Progress.createPoller({
     load: async (signal, attempt) => {
       issue = ++paneInventoryIssue;
@@ -6653,22 +6791,22 @@ function startInventory(context, cacheResume = false) {
             else signal.addEventListener("abort", aborted, {once: true});
           }),
         ]);
-        if (current() && !signal.aborted && outcome?.kind !== "loaded") reportDictationInventory(issue, false);
+        if (current() && !signal.aborted && outcome?.kind !== "loaded") report(false);
         return outcome;
       } catch (error) {
-        if (current() && !signal.aborted) reportDictationInventory(issue, false);
+        if (current() && !signal.aborted) report(false);
         throw error;
       } finally {if (aborted) signal.removeEventListener("abort", aborted);}
     },
     apply: (value) => {
       if (!current()) return undefined;
       if (Progress.holdKnownRows(value, data)) {
-        lastListing = value; reportDictationInventory(issue, false); sessionsStatus.render(); return undefined;
+        lastListing = value; report(false); sessionsStatus.render(); return undefined;
       }
       const snapshot = validateInventorySnapshot(value);
-      if (!snapshot) {reportDictationInventory(issue, false); return undefined;}
+      if (!snapshot) {report(false); return undefined;}
       const applied = applyInventorySnapshot(issue, snapshot);
-      reportDictationInventory(issue, !!applied && snapshot.identities !== null);
+      report(!!applied && snapshot.identities !== null);
       return applied;
     },
     clock: { now: () => Date.now(), setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (handle) => clearTimeout(handle) },
@@ -6681,11 +6819,11 @@ function startInventory(context, cacheResume = false) {
     },
     onChange: (state) => {
       if (!current() || state.stopped) return;
-      if (state.lastFailureKind === "timeout") reportDictationInventory(issue, false);
+      if (state.lastFailureKind === "timeout") report(false);
       sessionsStatus.render();
     },
     onApplyError: (error) => {
-      if (current()) reportDictationInventory(issue, false);
+      if (current()) report(false);
       console.error("session-mesh: the session list could not be applied", error);
     },
   });
@@ -7690,6 +7828,7 @@ function setExplorer(on) {
   if (on && managing) setManagement(false);
   if (on && flowing) setFlow(false);
   exploring = on;
+  if (on) active?.clearSessionInfo();
   document.body.classList.toggle("exploring", on);
   $("#explorer").hidden = !on;
   $("#btn-explore").classList.toggle("on", on);
@@ -7924,6 +8063,7 @@ function setProjects(on) {
   if (on && !projecting && document.activeElement instanceof HTMLElement && document.activeElement.closest("#panes,#keys,#line")) projectsReturnFocus = document.activeElement;
   const leavingProjects = projecting && !on;
   projecting = on;
+  if (on) active?.clearSessionInfo();
   store.set("primaryView", on ? "projects" : "sessions");
   document.body.classList.toggle("projecting", on);
   $("#projects").hidden = !on;
@@ -8160,6 +8300,7 @@ function setManagement(on) {
   if (on && exploring) setExplorer(false);
   if (on && flowing) setFlow(false);
   managing = on;
+  if (on) active?.clearSessionInfo();
   document.body.classList.toggle("managing", on);
   $("#management").hidden = !on;
   $("#btn-management").classList.toggle("on", on);
@@ -8179,6 +8320,7 @@ async function setFlow(on) {
   if (on && exploring) setExplorer(false);
   if (on && managing) setManagement(false);
   flowing = on;
+  if (on) active?.clearSessionInfo();
   const turn = ++flowGeneration;
   document.body.classList.toggle("flowing", on);
   $("#flow").hidden = !on;
@@ -11135,6 +11277,7 @@ function suspendLocalPage() {
   meshPageCache = {bindings: [...bindings.values()], focus: document.activeElement};
   meshPageSuspended = true; meshPageEpoch++; dictationInventoryReady = false;
   clearRenameReceipts(); renameStates.clear();
+  sessionInfoInventoryReady = false;
   disposeBackendAccountSettings();
   flowGeneration++; flowController?.close();
   projectsGeneration++; workGeneration++;
