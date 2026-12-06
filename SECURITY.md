@@ -467,6 +467,33 @@ If you suspect this happened, log out every device with `mesh-logout-all` **and*
 token, because revoking cookies does not change it: delete `~/.config/session-mesh/token` and
 restart the web server ([procedure](docs/operations.md#logging-out-devices-and-replacing-the-token)).
 
+### The local session extension
+
+The local session extension, off unless `MESH_LOCAL_EXTENSION=1`
+([contract](docs/local-extension.md), [operations](docs/operations.md#the-local-session-extension)),
+adds a Unix socket where a program pairs with your approval and then lists the session
+incarnations you grant it. It limits what a **paired client asks through this interface**, nothing
+more:
+
+- The socket is mode `0600` in the runtime directory, and the server reads the peer's user id from
+  the kernel and closes a connection from any other user, or one whose user id it cannot read.
+  The extension's boundary is therefore your own user account, the one this document already trusts
+  ([What is trusted](#what-is-trusted)).
+- **It is not process isolation.** Any process running as you can read the master token or connect
+  to the PTY host's socket and drive every session directly, whatever it was granted here. A grant
+  constrains a client that uses the extension; it does not contain a hostile program of your user.
+- Each paired client holds a 256-bit secret; the server stores only its SHA-256, in
+  `local-clients.json` (mode `0600`). Pairing needs your approval in the page, through routes that
+  take the login cookie only (never the master token or a session token) from the page's own
+  origin. A logout of every device or a new token forgets every paired client.
+- A grant names one incarnation (a session's name and its start time) and never carries to a later
+  one. The terminal's history from before the grant is a right of its own (`replay`), never given
+  by the right to read live output. No operation writes to a terminal, resizes it or acts on a
+  session.
+- Revocations are written to disk before they are acknowledged and hold after a restart. A
+  `local-clients.json` that is not a `0600` file of your user, or does not parse, is set aside and
+  the web server starts with no paired client.
+
 ### Documents that send data out
 
 **Open in the viewer only documents you trust, especially with `--tailscale`.**

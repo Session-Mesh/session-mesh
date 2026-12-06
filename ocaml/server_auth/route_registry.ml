@@ -585,6 +585,32 @@ let delete_api_history_agent_sid =
        ])
     Auth.Owner
 
+(* The operator's side of the local session extension (docs/local-extension.md):
+   native routes of mesh-web that server.py never had, cookie only. *)
+let get_api_local_clients =
+  make Http_method.Get ~head:true (Parts [ Literal "/api/local-clients" ])
+    Auth.Owner_browser
+
+let post_api_local_clients_pairing =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/local-clients/pairing" ]) Auth.Owner_browser
+
+let post_api_local_clients_grant =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/local-clients/grant" ]) Auth.Owner_browser
+
+let post_api_local_clients_unpair =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/local-clients/unpair" ]) Auth.Owner_browser
+
+let native_only =
+  [
+    Route.Route get_api_local_clients;
+    Route.Route post_api_local_clients_pairing;
+    Route.Route post_api_local_clients_grant;
+    Route.Route post_api_local_clients_unpair;
+  ]
+
 let get_ws_name =
   make Http_method.Get ~head:true
     (Parts [ Literal "/ws/"; Variable "name" ])
@@ -742,6 +768,9 @@ let all =
     Route.Route post_api_history_resume;
     Route.Route get_api_history_agent_sid;
     Route.Route delete_api_history_agent_sid;
+  ]
+  @ native_only
+  @ [
     Route.Route get_ws_name;
     Route.Route get_favicon_svg;
     Route.Route get_static_login_js;

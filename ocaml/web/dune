@@ -63,7 +63,9 @@
   signin_routes
   dictation_worker
   dictation_routes
-  reverse_proxy)
+  reverse_proxy
+  local_extension_wiring
+  local_extension_routes)
  (foreign_stubs
   (language c)
   (names mesh_web_stat mesh_web_upload mesh_web_peercred))
@@ -110,6 +112,8 @@
   uucp
   uunf
   mesh_front_history
+  mesh_local_extension
+  mesh_local_extension_server
   mesh_history_index
   mesh_history_sqlite
   conversation_protocol

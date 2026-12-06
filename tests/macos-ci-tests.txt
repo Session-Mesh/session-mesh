@@ -26,6 +26,8 @@
 # The harness backend test uses Node APIs and mesh-web from this tree's build; no macOS run is claimed.
 # The observability vectors test reads a committed file with Node APIs only (no Python by default); no macOS run is claimed.
 # The local extension vectors copy test only reads two files; no macOS run is claimed.
+# The local extension front test uses Node APIs, a PTY host double and mesh-web from this tree's build
+# (getpeereid on macOS); no macOS run is claimed.
 #
 # Node tests
 tests/agentcap-history.test.ts
@@ -230,6 +232,7 @@ tests/vibe-events.test.ts
 tests/vibe-real.test.ts
 tests/vibe-resume.test.ts
 tests/view-hardening.test.ts
+tests/web-front-local-extension.test.ts
 tests/web-page-panel.test.ts
 tests/wire-vectors.test.ts
 tests/workflow-yaml-plain-scalars.test.ts

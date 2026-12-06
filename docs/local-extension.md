@@ -1,9 +1,11 @@
 # The local session extension, version 1
 
-> **Not served yet.** This page is the contract and its conformance examples. Nothing listens on
-> the extension socket in this release. The listener, the pairing panel and the operator's grant
-> controls come in later changes; this page will say so when they ship. Only the PTY host
-> operation `observe` ([below](#the-pty-host-observe-operation)) exists already.
+> **Partly served.** `mesh-web` serves the socket when `MESH_LOCAL_EXTENSION=1`
+> ([Enabling it](#enabling-it)): pairing, `hello`, `ping`, `sessions.list` and `cancel` work, and
+> the operator answers pairings and sets grants through four routes of the page's API
+> ([below](#the-operators-routes)). Output streams are not served yet: `output.open` checks the
+> grant as described here, then answers `unavailable` with the message
+> `output streams are not served by this version`. The page's panel comes in a later change.
 
 The local session extension lets a program on the same machine (a test client, another terminal
 viewer) list some sessions and read their output, with operator-approved permissions. It is
@@ -22,12 +24,23 @@ runs as the same operating-system user can read the mesh's master token and conn
 socket, which give it full control of every session. Permissions here constrain clients that use
 this interface; they make no claim about other access the same user already has.
 
+## Enabling it
+
+The extension is off unless the web server's environment holds `MESH_LOCAL_EXTENSION=1` (any other
+value, or none, leaves it off). Only `mesh-web` serves it, so it needs
+[pair mode](operations.md#pair-mode-mesh-web-in-front-of-serverpy); `server.py` alone ignores the
+variable. Turning it on and off is described in
+[operations.md](operations.md#the-local-session-extension).
+
 ## Transport
 
 - A Unix stream socket, `<runtime>/session-mesh/extension-<port>.sock`, mode `0600`, created by the
   web server only when the extension is enabled, and removed when it stops. `<runtime>` is the
   runtime directory of the other mesh sockets.
-- The server checks the peer's user id; a peer of another user is closed at once.
+- The server checks the peer's user id (`SO_PEERCRED` on Linux, `getpeereid` on macOS); a peer
+  of another user, or one whose user id the system does not give, is closed at once, without a
+  frame. A lock file beside it (`extension-<port>.lock`) keeps a second web server of the same port
+  from taking the socket; its directory must belong to the user and be closed to others' writes.
 - JSON lines: each line is one frame of the `Mesh_jsonl_rpc` envelope (the framing of
   [sessions-protocol.md](sessions-protocol.md#framing)). A request is
   `{"v": 1, "req": <echoed>, "op": "<name>", ...}`; a final frame is `{"v": 1, "req": ..., "ok": true, ...}`
@@ -141,7 +154,7 @@ session, whatever the rights.
 | `slow_consumer` | The client did not read its stream fast enough. |
 | `limit` | A count bound below was reached. |
 | `pair_refused`, `pair_expired` | The pairing request was refused, or not answered in time. |
-| `unavailable` | The extension was disabled, or the PTY host is gone. |
+| `unavailable` | The extension was disabled, the PTY host is gone, or the owner's sign-in cannot be read for now (retry). |
 | `shutting_down` | The web server is stopping. |
 | `timeout` | No `hello` within 5 s. |
 
@@ -171,6 +184,37 @@ recovers by opening a new stream with `"replay": "snapshot"`.
 - The web server stops: open requests end with `shutting_down`, and the socket is removed.
 - The web server restarts: the client reconnects and presents its credential.
 - The PTY host is gone, or the extension is disabled: `unavailable`.
+
+## The operator's routes
+
+The page's side is four routes of `mesh-web` that `server.py` never had. They take the login
+cookie only: the master token and session tokens are refused (401). A `POST` must also come from
+the page's own origin and carry a JSON body of at most 16 KiB.
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/local-clients` | none | `{enabled: false}`, or `{enabled: true, pending: [{code, label, process, expires_in}], clients: [{client_id, label, paired_at, grants: [{session, rights}]}]}` |
+| `POST /api/local-clients/pairing` | `{code, approve}` | `{ok: true}` once the credential is written to the requester; 404 when no request waits with that code, or when its requester has gone (no client is kept); 503 while the sign-in cannot be read |
+| `POST /api/local-clients/grant` | `{client_id, session: {name, created}, rights}` | `{ok: true}`; `rights: []` removes the grant; 404 for an unknown client or an incarnation that is not live |
+| `POST /api/local-clients/unpair` | `{client_id}` | `{ok: true}`; the client's connections are closed |
+
+Without the extension, each `POST` answers 404. No answer ever holds a secret or its hash.
+
+### Where clients are kept
+
+Paired clients and their grants are kept in `local-clients.json` in the configuration directory
+(`~/.config/session-mesh` by default), mode `0600`, and survive a restart of the web server. The
+file holds the SHA-256 of each client's secret, never the secret. It also holds a hash of the
+login cookie's value: after a logout of every device (`mesh-logout-all` or the page's "All
+devices…") or a replacement of the master token, that hash no longer matches, and the web server
+forgets every paired client, at once while it runs or at its next start. A read of the cookie generation that fails (a permission, too many open files) is not a logout: the clients are kept, and a credential or a pairing request is answered `unavailable` until a read succeeds; if the generation moved meanwhile, that read forgets them. Grants of incarnations
+that have ended are dropped the next time the PTY host's list is read. A grant removed or a client
+unpaired is written, and the directory flushed, before the route answers, so it stays removed
+after a restart or a power loss. A grant the policy refuses (a right without the one it needs, past
+64 per client) is dropped when the file is read, so the page never shows a grant that is not
+enforced. A file that is
+not a regular `0600` file of the user, or does not parse, is renamed `local-clients.json.rejected`
+and the web server starts with no paired client.
 
 ## The PTY host `observe` operation
 
