@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The agent mail routes that write the mailbox or wake an agent, answered on the front's wake owner
-// (ocaml/web/mail_wake.ml, mail_routes.ml), against server.py. mesh-web keeps them forwarded while
-// server.py's dispatcher owns the mailbox's wakes; the test server web/test/front_wake_web.exe binds them,
-// with POST /api/event, and no server.py behind it (a forwarded request is a 502).
+// The agent mail routes that write the mailbox or wake an agent, answered on mesh-web's wake owner
+// (ocaml/web/mail_wake.ml, mail_routes.ml), with POST /api/event, on a scripted PTY host.
 //
-// Each server has its own configuration directory (the same master token) and its own scripted PTY host,
-// and both get the same sequence of requests. After each one the test waits until the server is quiet,
-// then compares: the response (status, headers but date/server/connection, body), the mailbox file, the
-// flow journal its mesh-history helper received, and the notices (notify_if, cancel_submit) its PTY host
-// received. Identifiers are random and dates are the clock's on both sides: each 32-digit identifier is
-// replaced by its order of appearance on that server, and each number within a day of now by <t>. The Pi
-// stream is read on a raw socket and compared chunk for chunk, with one heartbeat and the end at shutdown.
-// The open queue's agent routes are compared by their answers; the queue itself by
-// tests/front-open-queue-vectors.test.ts.
+// The server gets a fixed sequence of requests. After each one the test waits until it is quiet, then observes:
+// the response (status, headers but date/server/connection, body), the mailbox file, the flow journal its
+// mesh-history helper received, and the notices (notify_if, cancel_submit) its PTY host received. Each observation
+// must equal the one recorded in tests/fixtures/golden/web-front-wake.json, which holds server.py's. Identifiers
+// are random and dates are the clock's: each 32-digit identifier is replaced by its order of appearance, and each
+// number within a day of now by <t>. The Pi stream is read on a raw socket, chunk for chunk, with one heartbeat and
+// the end at shutdown. The open queue's agent routes are checked by their answers; the queue itself by
+// tests/front-open-queue-vectors.test.ts. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
+// (MESH_HARNESS_BACKEND=python records server.py's answers while it exists). The other tests run the test servers
+// front_wake_web and front_pi_closing_web on their own.
 import assert from 'node:assert/strict';
 import {execFile, spawn, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -24,12 +23,16 @@ import path from 'node:path';
 import {createInterface} from 'node:readline';
 import {Readable} from 'node:stream';
 import test from 'node:test';
-import {freePort, removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
+import {removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
 import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
 
 const FRONT_WAKE_WEB = nativeProbe('MESH_FRONT_WAKE_WEB');
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-wake.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
 const CAPABLE = ['agent_wake_v1', 'human_input_lease_v1'];
@@ -269,34 +272,26 @@ test('a closing native Pi wake stream ends and rejects reconnection with HTTP 50
   }
 });
 
-test('the wake owner answers the agent mail routes as server.py does', {timeout: 600_000}, async () => {
-  const py = await scratchHome('front-wake-py-');
-  const fr = await scratchHome('front-wake-ocaml-');
-  let python: ChildProcess | undefined;
-  let front: {stop: () => Promise<void>; output: () => string} | undefined;
-  const hosts: Host[] = [];
+test('the wake owner answers the agent mail routes as recorded', {timeout: 600_000}, async t => {
+  const where = await scratchHome('front-wake-');
+  let server: ChildProcess | undefined;
+  let host: Host | undefined;
   try {
-    for (const where of [py, fr]) {
-      Object.assign(where.env, {MESH_MESH_HISTORY_CMD: history(where.scratch)});
-      hosts.push(await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock')));
-    }
-    const started = await runServer(py);
-    python = started.child;
+    Object.assign(where.env, {MESH_MESH_HISTORY_CMD: history(where.scratch)});
+    host = await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'));
+    const started = await runServer(where);
+    server = started.child;
     assert.equal(started.result.listened, true, started.result.output);
-    const token = fs.readFileSync(path.join(py.confDir, 'token'), 'utf8').trim();
-    fs.mkdirSync(fr.confDir, {recursive: true, mode: 0o700});
-    fs.writeFileSync(path.join(fr.confDir, 'token'), `${token}\n`, {mode: 0o600});
-    for (const where of [py, fr]) {
-      const generation = path.join(where.confDir, 'cookie-generation');
-      if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
-    }
-    front = await startWakeFront(fr.env, fr.port);
-    const P = new Side('python', py.port, py, hosts[0]!);
-    const F = new Side('front', fr.port, fr, hosts[1]!);
-
-    const control = parseResponse((await exchange(F.port, requestOf({name: 'c', auth: 'bearer', method: 'GET',
-      path: '/api/sessions'}, token, undefined))).data);
-    assert.equal(control.status, 502, 'the front has no backend: /api/sessions stays forwarded');
+    const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
+    const generation = path.join(where.confDir, 'cookie-generation');
+    if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
+    const S = new Side('server', where.port, where, host);
+    const recorded = (WRITE ? {} : JSON.parse(fs.readFileSync(GOLDEN, 'utf8'))) as Record<string, unknown>;
+    const observed: Record<string, unknown> = {};
+    const keep = (name: string, value: unknown): void => {
+      assert.ok(!Object.hasOwn(observed, name), `one observation per name: ${name}`);
+      observed[name] = JSON.parse(JSON.stringify(value));
+    };
 
     const json = (value: unknown): string => JSON.stringify(value);
     const send = (from: string, to: string, extra: Record<string, unknown> = {}): Step =>
@@ -413,8 +408,7 @@ test('the wake owner answers the agent mail routes as server.py does', {timeout:
     ];
 
     // The bodies built from earlier answers: the last pending consent and message, the last policy.
-    const state: Record<string, Known> = {python: {}, front: {}};
-    const failures: string[] = [];
+    const state: Record<string, Known> = {server: {}};
     type Seen = {view: Record<string, unknown>; again: () => Record<string, unknown>};
     const observe = async (side: Side, step: Step): Promise<Seen> => {
       const s = state[side.name]!;
@@ -428,7 +422,7 @@ test('the wake owner answers the agent mail routes as server.py does', {timeout:
       const raw = Buffer.from(body ?? '', 'utf8');
       const {data} = await exchange(side.port, requestOf({...step, path: target}, token, body === undefined ? undefined : raw), {quiet: 3000});
       const response = parseResponse(data);
-      // sorted(ids) on each side: the order of the random identifiers is not compared
+      // sorted(ids): the order of the random identifiers is not compared
       const acknowledged = response.status === 200 && /^\{"acknowledged"/.test(response.body.toString('utf8'))
         ? JSON.parse(response.body.toString('utf8')).acknowledged as string[] : undefined;
       if (acknowledged) {
@@ -452,111 +446,104 @@ test('the wake owner answers the agent mail routes as server.py does', {timeout:
       return {view: again(), again};
     };
     for (const step of steps) {
-      const p = await observe(P, step);
-      const f = await observe(F, step);
-      let [expected, actual] = [p.view, f.view];
-      if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-        // a dispatcher pass may still be running on a loaded machine: look once more before failing
+      const seen = await observe(S, step);
+      let view = seen.view;
+      if (!WRITE && !isDeepStrictEqual(JSON.parse(JSON.stringify(view)), recorded[step.name])) {
+        // a dispatcher pass may still be running on a loaded machine: look once more
         await sleep(2000);
-        [expected, actual] = [p.again(), f.again()];
+        view = seen.again();
       }
-      try { assert.deepEqual(actual, expected); }
-      catch {
-        const e = expected as Record<string, unknown>, a = actual as Record<string, unknown>;
-        const keys = Object.keys(e).filter(k => JSON.stringify(e[k]) !== JSON.stringify(a[k]));
-        const at = (x: string, y: string): number => { let i = 0; while (i < x.length && x[i] === y[i]) i += 1; return Math.max(0, i - 200); };
-        failures.push(`${step.name}: ${keys.map(k => { const x = JSON.stringify(e[k]), y = JSON.stringify(a[k]); const i = at(x, y);
-          return `${k}\n  python ${x.slice(i, i + 700)}\n  front  ${y.slice(i, i + 700)}`; }).join('\n')}`);
-      }
+      keep(step.name, view);
     }
-    assert.deepEqual(failures, [], failures.join('\n'));
 
-    // Writers and readers on one keep-alive connection, the same on both servers.
-    const keep = (step: Step): Buffer => requestOf(step, token, step.body === undefined ? undefined : Buffer.from(step.body as string), true);
+    // Writers and readers on one keep-alive connection.
+    const keepAlive = (step: Step): Buffer => requestOf(step, token, step.body === undefined ? undefined : Buffer.from(step.body as string), true);
     const batch = Buffer.concat([
-      keep(send('agent2', 'agent1', {text: 'pipelined'})),
-      keep({name: '', auth: 'agent1', method: 'GET', path: '/api/agent-mail/@self/inbox'}),
-      keep({name: '', auth: 'cookie', method: 'GET', path: '/api/agent-mail/overview'}),
-      keep(send('agent2', 'agent1', {kind: 'nope'})),
+      keepAlive(send('agent2', 'agent1', {text: 'pipelined'})),
+      keepAlive({name: '', auth: 'agent1', method: 'GET', path: '/api/agent-mail/@self/inbox'}),
+      keepAlive({name: '', auth: 'cookie', method: 'GET', path: '/api/agent-mail/overview'}),
+      keepAlive(send('agent2', 'agent1', {kind: 'nope'})),
       requestOf({name: '', auth: 'agent1', method: 'GET', path: '/api/agent-mail/@self/inbox'}, token, undefined)]);
-    const pipelined = async (side: Side): Promise<unknown> => {
-      const data = (await exchange(side.port, batch, {quiet: 3000})).data;
-      const out: unknown[] = [];
-      let rest = data;
-      while (rest.length > 0) { const r = parseResponse(rest); out.push(normalise(side, r)); rest = r.rest; }
-      await quiet(side);
-      return {out, mailbox: side.file('agent-mail.json')};
-    };
-    const pipeP = await pipelined(P);
-    assert.equal((pipeP as {out: unknown[]}).out.length, 5);
-    assert.deepEqual(await pipelined(F), pipeP, 'pipelined writers and readers');
+    const data = (await exchange(S.port, batch, {quiet: 3000})).data;
+    const out: unknown[] = [];
+    let rest = data;
+    while (rest.length > 0) { const r = parseResponse(rest); out.push(normalise(S, r)); rest = r.rest; }
+    await quiet(S);
+    assert.equal(out.length, 5);
+    keep('pipelined writers and readers', {out, mailbox: S.file('agent-mail.json')});
 
     // The Pi stream: ready, a notice, its acknowledgement and the delivery, a second stream refused, a
-    // heartbeat after 15 s, the end at shutdown. Both streams run at once. pi2's stream is dropped by its
-    // client: the next write ends it, and pi2 can connect again.
+    // heartbeat after 15 s, the end at shutdown. pi2's stream is dropped by its client: the next write ends it,
+    // and pi2 can connect again.
     const pi2 = requestOf({name: 'pi2', auth: 'pi2', method: 'GET', path: '/api/agent-mail/@self/pi-wakes'}, token, undefined, true);
-    const dropped = [openStream(P.port, pi2), openStream(F.port, pi2)];
+    const dropped = openStream(S.port, pi2);
     await sleep(500);
-    for (const s of dropped) { assert.match(s.data().toString('latin1'), /^HTTP\/1\.1 200/); s.socket.destroy(); }
+    assert.match(dropped.data().toString('latin1'), /^HTTP\/1\.1 200/);
+    dropped.socket.destroy();
     const streamRequest = requestOf({name: 'pi', auth: 'pi1', method: 'GET', path: '/api/agent-mail/@self/pi-wakes'}, token, undefined, true);
-    const streams = [openStream(P.port, streamRequest), openStream(F.port, streamRequest)];
+    const stream = openStream(S.port, streamRequest);
     await sleep(1000);
-    const sides = [P, F];
-    const views = (): unknown[] => sides.map((side, i) => { const c = chunks(side, streams[i]!.data()); return {head: c.head, chunks: c.chunks}; });
-    let v = views();
-    assert.deepEqual(v[1], v[0], 'ready');
-    assert.match(JSON.stringify(v[0]), /ready/);
-    const second = await Promise.all(sides.map(side => exchange(side.port, requestOf({name: 'pi2', auth: 'pi1', method: 'GET',
-      path: '/api/agent-mail/@self/pi-wakes'}, token, undefined))));
-    assert.deepEqual(normalise(F, parseResponse(second[1]!.data)), normalise(P, parseResponse(second[0]!.data)), 'second stream');
-    assert.equal(parseResponse(second[0]!.data).status, 409);
+    const view = (): unknown => { const c = chunks(S, stream.data()); return {head: c.head, chunks: c.chunks}; };
+    let v = view();
+    keep('pi stream: ready', v);
+    assert.match(JSON.stringify(v), /ready/);
+    const second = await exchange(S.port, requestOf({name: 'pi2', auth: 'pi1', method: 'GET',
+      path: '/api/agent-mail/@self/pi-wakes'}, token, undefined));
+    keep('pi stream: a second one', normalise(S, parseResponse(second.data)));
+    assert.equal(parseResponse(second.data).status, 409);
     // agent1 -> pi1, trusted always
-    for (const side of sides) {
-      const s = state[side.name]!;
+    {
+      const s = state[S.name]!;
       for (const step of [send('agent1', 'pi1', {text: 'to pi'}), {name: 'read', auth: 'pi1', path: '/api/agent-mail/@self/read', body: ''},
         {name: 'decision', auth: 'cookie', path: '', body: json({decision: 'always'})}]) {
         const body = step.name === 'read' ? json({message_id: s.message}) : step.body as string;
         const target = step.name === 'decision' ? `/api/agent-mail/consent/${s.pending}/decision` : step.path;
-        const {data} = await exchange(side.port, requestOf({...step, path: target}, token, Buffer.from(body)), {quiet: 3000});
-        const reply = JSON.parse(parseResponse(data).body.toString('utf8'));
+        const {data: answer} = await exchange(S.port, requestOf({...step, path: target}, token, Buffer.from(body)), {quiet: 3000});
+        const reply = JSON.parse(parseResponse(answer).body.toString('utf8'));
         if (reply.pending?.id) s.pending = reply.pending.id;
         if (reply.receipt?.id) s.message = reply.receipt.id;
       }
-      await quiet(side);
+      await quiet(S);
     }
-    v = views();
-    assert.deepEqual(v[1], v[0], 'a notice on the stream');
-    assert.match(JSON.stringify(v[0]), /notification_id/);
-    const acks: unknown[] = [];
-    for (const [i, side] of sides.entries()) {
-      const line = chunks(side, streams[i]!.data()).chunks.at(-1)!;
-      const id = side.real(line.split('|')[1]!.match(/<id\d+>/)![0]);
-      const {data} = await exchange(side.port, requestOf({name: 'ack', auth: 'pi1', path: '/api/agent-mail/@self/pi-wake-ack'}, token,
+    v = view();
+    keep('pi stream: a notice', v);
+    assert.match(JSON.stringify(v), /notification_id/);
+    {
+      const line = chunks(S, stream.data()).chunks.at(-1)!;
+      const id = S.real(line.split('|')[1]!.match(/<id\d+>/)![0]);
+      const {data: answer} = await exchange(S.port, requestOf({name: 'ack', auth: 'pi1', path: '/api/agent-mail/@self/pi-wake-ack'}, token,
         Buffer.from(json({notification_id: id}))), {quiet: 3000});
-      await quiet(side);
-      acks.push({response: normalise(side, parseResponse(data)), mailbox: side.file('agent-mail.json')});
+      await quiet(S);
+      keep('pi stream: acknowledged and delivered', {response: normalise(S, parseResponse(answer)), mailbox: S.file('agent-mail.json')});
     }
-    assert.deepEqual(acks[1], acks[0], 'acknowledged and delivered');
     await sleep(16_000);
-    v = views();
-    assert.deepEqual(v[1], v[0], 'heartbeat');
-    assert.match(JSON.stringify(v[0]), /heartbeat/);
-    const reconnected = await Promise.all(sides.map(side => exchange(side.port, pi2, {quiet: 1500})));
-    for (const r of reconnected) assert.match(r.data.toString('latin1'), /^HTTP\/1\.1 200[^]*\{"ready":true\}/, 'pi2 connects again');
-    await front.stop();
-    front = undefined;
-    await stopServer(python);
-    python = undefined;
+    v = view();
+    keep('pi stream: heartbeat', v);
+    assert.match(JSON.stringify(v), /heartbeat/);
+    const reconnected = await exchange(S.port, pi2, {quiet: 1500});
+    assert.match(reconnected.data.toString('latin1'), /^HTTP\/1\.1 200[^]*\{"ready":true\}/, 'pi2 connects again');
+    await stopServer(server);
+    server = undefined;
     await sleep(300);
-    const ends = sides.map((side, i) => ({...chunks(side, streams[i]!.data()), closed: streams[i]!.closed()}));
-    assert.deepEqual(ends[1], ends[0], 'the end at shutdown');
-    for (const s of streams) s.socket.destroy();
+    keep('pi stream: the end at shutdown', {...chunks(S, stream.data()), closed: stream.closed()});
+    stream.socket.destroy();
+
+    if (WRITE) {
+      fs.writeFileSync(GOLDEN, `${JSON.stringify(observed, null, 1)}\n`);
+      return;
+    }
+    assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
+    const failures = Object.keys(recorded).filter(name => !isDeepStrictEqual(observed[name], recorded[name])).map(name => {
+      const e = recorded[name] as Record<string, unknown>, a = observed[name] as Record<string, unknown>;
+      const keys = e && typeof e === 'object' && !Array.isArray(e) ? Object.keys(e).filter(k => JSON.stringify(e[k]) !== JSON.stringify(a?.[k])) : [''];
+      return `${name}: ${keys.map(k => `${k}\n  recorded ${JSON.stringify(k ? e[k] : e).slice(0, 900)}\n  mesh-web ${JSON.stringify(k ? a?.[k] : a).slice(0, 900)}`).join('\n')}`;
+    });
+    t.diagnostic(`${Object.keys(recorded).length} observations checked`);
+    assert.deepEqual(failures, [], failures.join('\n'));
   } finally {
-    await front?.stop();
-    if (python) await stopServer(python);
-    for (const host of hosts) host.server.close();
-    removeScratch(py.scratch);
-    removeScratch(fr.scratch);
+    if (server) await stopServer(server);
+    host?.server.close();
+    removeScratch(where.scratch);
   }
 });
 

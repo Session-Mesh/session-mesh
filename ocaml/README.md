@@ -991,9 +991,9 @@ Three more owners of `server.py`'s in-process state, for the step where the fron
 binds none of them: while `server.py` owns the state, its dispatcher claims the wakes in the same mailbox, its notifier
 writes `push.json`, its listing reads its own queue, and a Pi stream must be held by the process whose dispatcher
 writes to it. The test servers `web/test/front_wake_web.exe` and `web/test/front_push_web.exe` bind them
-with no `server.py` behind; `tests/web-front-wake-differential.test.ts` and `tests/front-open-queue-vectors.test.ts`
-compare them with `server.py` and `opens.py`, and `tests/web-front-push.test.ts` checks mesh-web's push routes
-against `server.py`'s answers, recorded in `tests/fixtures/golden/web-front-push.json`. Python removed at: final
+with no `server.py` behind; `tests/front-open-queue-vectors.test.ts` compares them with `opens.py`, and
+`tests/web-front-wake.test.ts` and `tests/web-front-push.test.ts` check mesh-web's mail and push routes against
+`server.py`'s answers, recorded in `tests/fixtures/golden/web-front-wake.json` and `web-front-push.json`. Python removed at: final
 cutover.
 
 `Front_main.run` takes every optional native group (`native_listing`, `native_config`, `native_history`, `native_wake`,
