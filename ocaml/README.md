@@ -360,9 +360,9 @@ see "Front state, cluster 5").
 
 `web/g6_routes.ml` answers `GET /api/docs` (`recent_docs`).
 
-`tests/web-front-g2g6-differential.test.ts` sends each vector to `server.py` and to a front with
-no `server.py` behind it, then makes a second front and `server.py` write the same demo and board
-files in turn and race on one version.
+`tests/web-front-g2g6.test.ts` checks each vector's answer against `server.py`'s, recorded in
+`tests/fixtures/golden/web-front-g2g6.json`, then writes demo and board files in turn and races four
+writers on one version.
 
 ## work-read
 
