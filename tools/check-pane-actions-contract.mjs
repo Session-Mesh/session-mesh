@@ -8,9 +8,10 @@ import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 
 try {
-  const [html, server, modVectors, i18nRuntime, english] = await Promise.all([
+  const [html, clientVersion, indexRoute, modVectors, i18nRuntime, english] = await Promise.all([
     readFile(new URL("../static/index.html", import.meta.url), "utf8"),
-    readFile(new URL("../server.py", import.meta.url), "utf8"),
+    readFile(new URL("../ocaml/web/client_version.ml", import.meta.url), "utf8"),
+    readFile(new URL("../ocaml/web/g8_routes.ml", import.meta.url), "utf8"),
     readFile(new URL("../ocaml/mesh_wire/test/mod-descriptor-v1-vectors.json", import.meta.url), "utf8"),
     readFile(new URL("../static/i18n.js", import.meta.url), "utf8"),
     readFile(new URL("../static/i18n/en.json", import.meta.url), "utf8"),
@@ -52,13 +53,13 @@ try {
   const appIndex = scripts.indexOf("/static/app.js");
   assert.ok(paneIndex >= 0 && appIndex > paneIndex,
     "pane-actions generated asset must load before app.js");
-  const clientFiles = server.match(/^CLIENT_FILES\s*=\s*\(([^\n]*)\)/m)?.[1];
-  if (clientFiles === undefined) throw new Error("setup: existing CLIENT_FILES source seam not found");
-  assert.match(clientFiles, /["']pane-actions\.js["']/,
+  const clientFiles = clientVersion.match(/^let client_files_fixed =\s*\[([^\]]*)\]/m)?.[1];
+  if (clientFiles === undefined) throw new Error("setup: existing client_files_fixed source seam not found");
+  assert.match(clientFiles, /"pane-actions\.js";/,
     "pane-actions generated asset must participate in client-version hashing");
-  const indexBody = server.match(/^async def index\(request\):\n([\s\S]*?)(?=^#|^async def |^def )/m)?.[1];
-  if (indexBody === undefined) throw new Error("setup: existing index asset-stamping source seam not found");
-  assert.match(indexBody, /for name in \([^\n]*["']pane-actions\.js["']/,
+  const stamped = indexRoute.match(/^let stamped =\s*\[([^\]]*)\]/m)?.[1];
+  if (stamped === undefined) throw new Error("setup: existing index asset-stamping source seam not found");
+  assert.match(stamped, /"pane-actions\.js";/,
     "pane-actions generated asset must receive existing index cache stamping");
   const context = { URL };
   runInNewContext(await readFile(new URL("../static/pane-actions.js", import.meta.url), "utf8"), context);

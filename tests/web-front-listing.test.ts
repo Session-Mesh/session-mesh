@@ -21,7 +21,7 @@
 // alone (the other rows of `external`, the generations and the text are then not checked), against the answers
 // recorded in place: there the restart of the host reads differently (a lost session's source is restart-recovery,
 // not observed-stop), for server.py as for mesh-web. MESH_WRITE_VECTORS=1 rewrites the section of the file of the
-// run from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// run from the server the harness starts.
 import assert from 'node:assert/strict';
 import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';

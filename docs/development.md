@@ -46,48 +46,40 @@ the required candidate binary and digest variables above. The downloader fails o
 duplicate or digest-mismatched assets; it never silently selects an older release.
 
 `scripts/test-local.sh` runs the complete local suite: the OCaml build and its tests (which
-installs the native PTY host that the other tests start), frontend checks, Node tests, `ruff`, the
-Python suite including browser tests, then the gate of the native PTY host. The tests that start
+installs the native PTY host that the other tests start), frontend checks, the Node tests including
+the browser tests, then the gate of the native PTY host. The tests that start
 the host take it from `MESH_PTYHOST_CMD` (the absolute path of the executable, nothing else), else
-`mesh-ptyhost` on `PATH`, and fail with a message naming both when neither exists; to run `pytest`
-or the Node tests by hand, point it at a build:
+`mesh-ptyhost` on `PATH`, and fail with a message naming both when neither exists; to run the Node
+tests by hand, point it at a build:
 `MESH_PTYHOST_CMD="$PWD/ocaml/_build/default/bin/mesh_ptyhost_main.exe"`
 ([CONTRIBUTING.md](../CONTRIBUTING.md#which-pty-host-the-tests-run) has the rules).
 
 ```sh
 scripts/test-local.sh --preflight-only   # checks prerequisites only
 scripts/test-local.sh                    # everything
-scripts/test-local.sh -k menu            # extra arguments go to pytest
 scripts/test-local.sh test-ui            # asset and type checks, demo compiler tests
 scripts/test-local.sh test-node          # Node tests, including browser scenarios
 scripts/test-local.sh test-node tests/test-scope.test.ts  # Build native helpers and run selected Node files
-scripts/test-local.sh test-server -k menu # Ruff and selected pytest tests
-scripts/test-local.sh test-server-parallel # Ruff, then browser and server pytest concurrently
 scripts/test-local.sh test-ptyhost       # native PTY and Projects integration gates
 scripts/test-local.sh test-diff main     # compare the working tree with a revision
 ```
 
-Use individual targets for feedback during development. The Node, server and PTY
-targets build the native host. A diff confined to README.md and Markdown under
+Use individual targets for feedback during development. The Node and PTY targets
+build the native host. A diff confined to README.md and Markdown under
 docs runs the leak check. Locally, a diff of Node test files with optional
 documentation runs the selected files when they all still exist. Other diffs run
 the full suite. Pull requests use the
 same documentation rule for the Linux CI suites. The merge queue and main run
 the full suites.
 
-It needs Node 22.13+ or 24+, npm, git, opam, Python 3 and bubblewrap. It uses `MESH_PYTHON`,
-otherwise a `.venv/` it creates with `python3` from `requirements-dev.txt` and
-`requirements-browser.txt`. That `python3` must be Python 3.10 to 3.14, the versions the pinned
-packages install on; with another, the script stops and shows how to create `.venv` with a
-supported one (for example `python3.14`). A `.venv` is ready once the packages are installed in
-it (the script then writes `.venv/.test-local-installed`); one without that file, whose install
-failed or that you made by hand, is completed by the next run once you fix the cause. Browser
-tests use `MESH_CHROMIUM`, otherwise the newest Playwright Chromium in `~/.cache/ms-playwright`,
-installed if missing. OCaml uses `MESH_OPAM_SWITCH`, otherwise the current switch, which must use
-OCaml 5.3 and read only the opam repository commit of `scripts/release-pins.sh` (a missing switch is
-created that way; see [Native PTY host](install.md#native-pty-host) for an existing one).
-`scripts/bootstrap.sh` takes most dependencies from that commit. It pins `mcp-kit`, the test-only
-`ppx_hook`, the forge clients `ocaml-github` and `ocaml-gitlab`, and their dependencies
+It needs Node 22.13+ or 24+, npm, git, opam, jq and bubblewrap. Browser tests use
+`MESH_CHROMIUM`, otherwise the newest Playwright Chromium in `~/.cache/ms-playwright`, installed
+with the `playwright-core` of `package-lock.json` if missing. OCaml uses `MESH_OPAM_SWITCH`,
+otherwise the current switch, which must use OCaml 5.3 and read only the opam repository commit
+of `scripts/release-pins.sh` (a missing switch is created that way; see
+[Native PTY host](install.md#native-pty-host) for an existing one). `scripts/bootstrap.sh` takes
+most dependencies from that commit. It pins `mcp-kit`, the test-only `ppx_hook`,
+the forge clients `ocaml-github` and `ocaml-gitlab`, and their dependencies
 `hand-json` and `rw-kind` to public source revisions.
 
 On macOS the script runs with the system bash 3.2 and needs no bubblewrap: there the demo compiler
@@ -95,10 +87,6 @@ launcher refuses to run, and its tests check that refusal ([bubblewrap](#bubblew
 Its Playwright Chromium goes to `~/.cache/ms-playwright` there too, where the tests look for it.
 The test sockets need a short temporary directory: when `TMPDIR` is unset or is the default per-user
 directory under `/var/folders`, the script uses `/private/tmp` instead; another `TMPDIR` is kept.
-The script creates `.venv/` with the `python3` on your `PATH`, which on macOS can be the system
-Python 3.9 or a Homebrew Python newer than the pinned test packages support. Before the first run,
-check `python3 --version`, or create `.venv/` with Homebrew's `python@3.14` yourself:
-`python3.14 -m venv .venv && .venv/bin/python -m pip install -r requirements-dev.txt -r requirements-browser.txt`.
 
 The public CI (`.github/workflows/public-ci.yml`) runs the same suite in parallel jobs, plus a leak
 check of the tree and, on pull requests, the contributor license agreement check `cla`
@@ -119,10 +107,10 @@ describes the contract, its limits and the test that checks each of them, and ho
 
 | Distribution | Command |
 |---|---|
-| Debian, Ubuntu | `sudo apt update && sudo apt install git curl python3 python3-venv bubblewrap opam build-essential libgmp-dev libsqlite3-dev pkg-config jq` |
-| Fedora | `sudo dnf install git curl python3 nodejs npm bubblewrap opam gcc make gmp-devel pkgconf-pkg-config jq` |
-| Arch | `sudo pacman -S git curl python nodejs npm bubblewrap opam base-devel gmp pkgconf jq` |
-| macOS (Homebrew) | `xcode-select --install`, then `brew install opam node gmp pkgconf sqlite python@3.14 jq` |
+| Debian, Ubuntu | `sudo apt update && sudo apt install git curl bubblewrap opam build-essential libgmp-dev libsqlite3-dev pkg-config jq` |
+| Fedora | `sudo dnf install git curl nodejs npm bubblewrap opam gcc make gmp-devel pkgconf-pkg-config jq` |
+| Arch | `sudo pacman -S git curl nodejs npm bubblewrap opam base-devel gmp pkgconf jq` |
+| macOS (Homebrew) | `xcode-select --install`, then `brew install opam node gmp pkgconf sqlite jq` |
 
 - **Node.** Ubuntu 24.04 and Debian 12 package Node 18, too old: install Node 24 from
   [nodejs.org](https://nodejs.org/en/download) (prebuilt binary, nvm or the NodeSource packages),
@@ -132,9 +120,9 @@ describes the contract, its limits and the test that checks each of them, and ho
   stops there. After installing opam, run `opam init`; the bootstrap creates the 5.3 switch named
   as in [Native PTY host](install.md#native-pty-host).
 - **Chromium for the browser tests.** Playwright downloads its own Chromium, but the system
-  libraries it needs come from your distribution. On Debian and Ubuntu, after a first run has
-  created `.venv/`, install them with `sudo .venv/bin/python -m playwright install-deps chromium`.
-  Elsewhere, see [the Playwright system requirements](https://playwright.dev/python/docs/browsers#install-system-dependencies).
+  libraries it needs come from your distribution. On Debian and Ubuntu, after `npm ci`, install them
+  with `sudo node node_modules/playwright-core/cli.js install-deps chromium`. Elsewhere, see
+  [the Playwright system requirements](https://playwright.dev/docs/browsers#install-system-dependencies).
 
 ## Terminal attachment compatibility
 
@@ -199,7 +187,8 @@ the same two ways apply.
 
 ## Native test probes
 
-Some Node tests compare an OCaml program with the Python code it replaces, or drive one directly.
+Some Node tests check an OCaml program against answers recorded from the Python code it replaced,
+or drive one directly.
 The CI builds these programs once, in the `native` job of `public-ci.yml`, and hands them to the
 test jobs as artifacts. The PTY host, `mesh-history`, `mesh-open`, the Projects programs and the
 others listed in the comment above that job each have their own artifact and workflow steps. The
@@ -234,7 +223,7 @@ the only parser of the list. An empty list is valid: nothing is built and no var
 5. `tests/native-probes.test.ts` runs in that job and resolves every listed probe. The CI therefore
    fails when a probe is missing, even when the test that uses it would skip.
 
-The browser and Python jobs do not receive the probes. A browser test that needs a probe also
+The browser jobs do not receive the probes. A browser test that needs a probe also
 needs the same two steps in `browser_parts`. The `ocaml` job and the macOS job build their own
 programs and do not receive the artifact either: each builds the probes its Node tests run (today
 `MESH_LAUNCH_HELPERS_PROBE`) from a copy of the list reduced to those entries, with the same `build`
@@ -260,16 +249,16 @@ reduced list.
 
 **The harness backend.** The libraries that start a web server for Node tests
 (`tests/mesh-server-lib.ts`, `tests/terminal-browser-lib.ts` and `tests/http-harness.ts`) start
-`mesh-web` (`MESH_WEB_CMD`) on its own, with no `server.py` behind it, so the routes it still
+`mesh-web` (`MESH_WEB_CMD`) on its own, with no backend behind it, so the routes it still
 forwards answer 502. Before that start the harness writes the master token file and sets the modes of
 the configuration directory, because `mesh-web` does not. `MESH_HARNESS_SERVER_COMMAND`, when set,
 is the command `tests/http-harness.ts` starts instead.
 
-Tests that compare with `server.py` read its answers recorded under `tests/fixtures/golden/`. While
-`server.py` exists, `MESH_WRITE_VECTORS=1 MESH_HARNESS_BACKEND=python` records them again: with
-`MESH_HARNESS_BACKEND=python`, `runServer` in `tests/mesh-server-lib.ts` starts
-`${MESH_PYTHON:-python3} server.py` instead of `mesh-web`. That path is for recording only and
-goes away with `server.py`; the CI does not set it. `tests/helpers/harness-backend.ts` implements it.
+Tests that compared `mesh-web` with the former `server.py` read its answers, recorded under
+`tests/fixtures/golden/` before `server.py` was removed. The recordings are kept as the reference.
+In the web-front tests, `MESH_WRITE_VECTORS=1` rewrites a recording from `mesh-web` itself: use it
+only for a deliberate change of the reference, and review the diff. The oracle-based recordings read
+through `tests/helpers/golden.ts` are not recorded again.
 
 ## The macOS job
 
@@ -293,18 +282,17 @@ release programs and the pinned SQLite of `mesh-history`, it runs:
   first run on macOS 15 arm64 (`observation cancelled: not within 15 s`); its cause is not established
   and it is not skipped, so the job stays red until it is fixed;
 - the release link and deployment-target checks (`scripts/release-check-macos.sh`) on the built programs;
-- the Node tests and the pytest files listed in `tests/macos-ci-tests.txt` (the allow-list below).
+- the Node tests listed in `tests/macos-ci-tests.txt` (the allow-list below).
   The installer tests (`tests/install-*.test.ts`, ...) are not in
   the allow-list: they assume Linux coreutils paths and GNU tools (the file's comments list them).
 
 **The allow-list.** Part of the test suite assumes Linux (`/proc`, Linux process and socket
 behaviour, GNU tools); run in full, the job would stay red and hide a real macOS regression. The
 job therefore runs only the files of `tests/macos-ci-tests.txt`: one path per line, `#` starts a
-comment, blank lines are ignored; a `.py` entry is run by pytest (`-m 'not browser'`), any other
-entry by `node --test`. A workflow-structure test checks that the job reads the file and that every
-listed path exists. The job validates each line itself (`^tests/[A-Za-z0-9._/-]+\.(ts|py)$`, no
-`..`) and fails on an absent or empty list instead of running everything. The Node and pytest steps
-are independent of each other and of the native tests, and run only when the build step succeeded.
+comment, blank lines are ignored; each entry is run by `node --test`. A workflow-structure test checks that the job reads the file and that every
+listed path exists. The job validates each line itself (`^tests/[A-Za-z0-9._/-]+\.ts$`, no
+`..`) and fails on an absent or empty list instead of running everything. The Node step is
+independent of the native tests, and runs only when the build step succeeded.
 A test that fails on the runner for a macOS-only reason is a finding: fix the code, or
 the test if it wrongly assumes Linux, and add it to the list in the same pull request.
 
@@ -320,9 +308,8 @@ run on `main` then starts from the saved state (a manual `workflow_dispatch` on 
 workflow run then ends `cancelled` (push run 44388497934 on `main`, after the native tests hung for
 30 minutes; issue #77). Each long step therefore has a `timeout-minutes` of its own, well above its
 normal duration (cold cache: `setup-ocaml` 6 min, dependencies 7 min, whole job 15 min; warm cache:
-Node tests 2 min, pytest 1.5 min): `setup-ocaml` 15, opam dependencies 15, build 15, Python
-dependencies 10, opam repository 10, `dune runtest` 15, link checks 10, Node tests 10, pytest 10
-minutes. A step that exceeds its budget is killed and fails; the later steps (`!cancelled()`) still
+Node tests 2 min): `setup-ocaml` 15, opam dependencies 15, build 15, opam repository 10,
+`dune runtest` 15, link checks 10, Node tests 10 minutes. A step that exceeds its budget is killed and fails; the later steps (`!cancelled()`) still
 run, the job ends in failure and `continue-on-error` keeps the run's conclusion `success`. The
 budgets add up to more than 45 minutes, but only one step hangs at a time: the checker requires
 that the typical durations of all the steps (generous figures, with 2 minutes for the unbudgeted
@@ -393,7 +380,7 @@ command runs under `timeout -k 30` and takes `DPkg::Lock::Timeout=120`. When eve
 fails, the step fails with one annotation, `Package mirror unavailable`, naming the hosts in the errors:
 re-run the job. `apt-install.sh --playwright-deps chromium` installs the list printed by
 `playwright install-deps --dry-run chromium`; the Chromium download itself is `playwright install
-chromium`, kept by the cache keyed on `requirements-browser.txt` (which pins Playwright).
+chromium`, kept by the cache keyed on `package-lock.json` (which pins `playwright-core`).
 `ocaml/setup-ocaml` installs `bubblewrap musl-tools rsync`, and `darcs g++-multilib gcc-multilib mercurial`
 when `apt-cache show` finds them (Ubuntu 24.04 has no `darcs`), with a plain `apt-get install` that cannot
 be wrapped; the `ocaml` and `native` jobs install the same list, the second part after `--if-available`,
@@ -700,13 +687,12 @@ runs on it, and no job that provides a required name can be skipped (see "Failed
 **Failed or skipped dependency.** The documentation of the forge says that a required status check
 with the status `success`, `skipped` or `neutral` satisfies a rule ("Successful check statuses are
 success, skipped, and neutral"; also in "About protected branches"), so a skipped required job lets a
-merge through. `frontend and Node tests`, `ruff and pytest (without browser)` and the four browser
-shards wait for the `native PTY host (linux-x86_64)` job (`needs: native`, for the built host
-artifact), and that job is not one of the 12 required names: if it failed, the six required jobs
+merge through. `frontend and Node tests` and the four browser shards wait for the `native PTY host (linux-x86_64)` job (`needs: native`, for the built host
+artifact), and that job is not one of the 11 required names: if it failed, the five required jobs
 would be skipped, and the queue, which has no human watching the run, would see no red check. Each
-of the six therefore has `if: "!cancelled()"` (it runs even when `native` failed or was skipped)
+of the five therefore has `if: "!cancelled()"` (it runs even when `native` failed or was skipped)
 and a first step that fails when `needs.native.result` is not `success`, so a failed or skipped
-`native` makes the six checks red, never skipped. What is guaranteed now: no job that provides a
+`native` makes the five checks red, never skipped. What is guaranteed now: no job that provides a
 required name carries a condition that can skip it, except `!cancelled()`, and a required job that
 needs a non-required job fails when that job did not succeed (`tests/merge-queue-workflow.test.ts`).
 What is not: a cancelled run (a newer push on a pull request, a manual cancel) leaves its jobs
@@ -742,8 +728,7 @@ queued commit wait for GitHub-hosted capacity far longer than they run (up to 47
 jobs of 4 to 17 minutes, on 3 December 2026). Two self-hosted runners, labelled `self-hosted` and
 `mesh-queue`, can add capacity for the queue. They never replace the hosted runners: when they are
 switched off, or when the event is not one they accept, every job runs on `ubuntu-24.04` exactly as
-before. Routed today: `scope`, `native`, `python` and the Python half of `browser_parts` (see
-"Which jobs" below).
+before. Routed today: `scope` and `native` (see "Which jobs" below).
 
 **When a job runs there.** A routed job's `runs-on` is one expression (`queueRunsOn` and
 `QUEUE_RUNNERS_GUARD` in `tests/public-ci-workflow-checks.ts`):
@@ -764,7 +749,7 @@ runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 
 - never `pull_request`, `push` or any other event, whatever the variable says.
 
 A matrix job may route part of its matrix with one term in front of the guard
-(`matrix.kind == 'python' && ...`). The checker refuses a `runs-on` that names a self-hosted runner
+(`matrix.kind == 'x' && ...`). The checker refuses a `runs-on` that names a self-hosted runner
 or the `mesh-queue` label in any other way: another event, another variable, the input without the
 dispatch event, a dispatch of `main`, a release branch or a tag, another label or fallback, a term
 that widens the guard. Its public profile accepts the expression, and that profile also checks other
@@ -823,23 +808,20 @@ merge-queue runs of the same day:
 | --- | --- | --- | --- |
 | `scope` | green, 5 s (an earlier run; it does nothing outside `pull_request`) | seconds | yes |
 | `native` | green, 1 min 12 s (cache hit) | 3 min 6 s to 3 min 27 s | yes |
-| `python` | green, 10 min 1 s | 6 min 18 s to 9 min 30 s | yes |
-| `browser_parts`, Python half | 4 shards green, 5 min 20 s to 6 min 45 s | 4 min 5 s to 5 min 1 s | yes |
-| `browser_parts`, Node half | shards 1 to 3 green, 8 min 13 s to 11 min 7 s; shard 0 red (two browser timeouts), green on a rerun in 9 min 13 s | 5 min 45 s to 11 min 20 s | no |
+| `browser_parts` | shards 1 to 3 green, 8 min 13 s to 11 min 7 s; shard 0 red (two browser timeouts), green on a rerun in 9 min 13 s | 5 min 45 s to 11 min 20 s | no |
 | `ocaml` | red after 9 min 27 s (later run, image with the build libraries): `test_claude.exe`, case `hostile 3` ("created later"), and `ptyhost_harness_cleanup_test`, mode `adapter_term` ("unexpected fixture client exit status"); causes not diagnosed | 9 min 6 s to 10 min 13 s | no |
 | `frontend_parts` | not portable: the bash 3.2 check needs Docker, the bubblewrap step loads an AppArmor profile | 10 min 11 s to 17 min 16 s | no |
 
-The Node half is portable but stays on hosted runners: the two runners serve one job each, so every
-routed job adds to the wall-clock time of a queue entry. The routed jobs take about 35 runner-minutes
-per entry, about 18 minutes on two runners, against queue waits of up to 47 minutes on hosted runners;
-the Node half would add about 39 runner-minutes. Its one failure, two timeouts that passed on a rerun,
-also points at the smaller machine under load. The test refuses `docker`, AppArmor and `systemctl` in
-a routed job.
+`browser_parts` is portable but stays on hosted runners: the two runners serve one job each, so every
+routed job adds to the wall-clock time of a queue entry: it would add about 39 runner-minutes per
+entry, against queue waits of up to 47 minutes on hosted runners. Its one failure, two timeouts that
+passed on a rerun, also points at the smaller machine under load. The test refuses `docker`, AppArmor
+and `systemctl` in a routed job.
 
 **Caches.** A routed job restores the caches the hosted runners saved (they need `zstd` on the
 runner: without it every restore misses). Since no manual run of `main` is routed, the save steps
 that only run on `main` (opam state, native programs) never run on the extra runners; the routed
-jobs' other caches (Playwright, pip, npm) are saved by `actions/cache` in the scope of the run's own
+jobs' other caches (Playwright, npm) are saved by `actions/cache` in the scope of the run's own
 ref, the queue's temporary branch or the dispatched feature branch.
 
 ## Nightly pre-releases
@@ -1133,7 +1115,6 @@ rate-limited without touching anything else.
 
 ## Languages
 
-The web server is written in Python, but no new Python is accepted: the project is converging on
-OCaml on the server side, where the native PTY host and the MCP servers already are, and on
-TypeScript in the browser and the tests. New code is written in those two languages, and the Python
-modules are replaced over time ([CONTRIBUTING.md](../CONTRIBUTING.md#no-new-python)).
+The server side is OCaml: the web server `mesh-web`, the native PTY host, the command-line programs
+and the MCP servers. The browser code, the dictation worker and the tests are TypeScript. The project
+has no Python ([CONTRIBUTING.md](../CONTRIBUTING.md#no-python)).

@@ -7,7 +7,7 @@
 // requests. The fake helper's answer is chosen by a mode file; a fake PTY host lists the sessions. The scratch
 // folder is recorded as <scratch>, and the helper's environment is reduced to the variables the server chose to
 // pass (not those of the machine the answers were recorded on). MESH_WRITE_VECTORS=1 rewrites the file from the
-// server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// server the harness starts.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

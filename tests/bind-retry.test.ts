@@ -11,8 +11,11 @@ import {isBindCollision, retryBindCollision} from './helpers/bind-retry.ts';
 import {listensLoopbackFrom} from './helpers/listener-owner.ts';
 import {listenerReady, runServer, scratchHome, startMesh, type Scratch} from './mesh-server-lib.ts';
 
-const collision = (errno: number) =>
-  `OSError: [Errno ${errno}] error while attempting to bind on address: address already in use`;
+/** mesh-web's output for a bind on a port another listener holds: Eio's io_uring backend (Linux), or its POSIX one
+ * (macOS, EIO_BACKEND=posix). */
+const collision = (backend: 'io_uring' | 'posix') => backend === 'io_uring'
+  ? 'Fatal error: exception Eio.Io Unix_error (Address already in use, "bind", "")'
+  : 'Fatal error: exception Unix.Unix_error(Unix.EADDRINUSE, "bind", "")';
 
 /** Model a child that has already exited: no server or socket is started by these tests. */
 function fixture(outcomes: Array<string | null>) {
@@ -65,22 +68,18 @@ test('listener ownership must still hold after the connection probe', async () =
   assert.equal(checks, 2);
 });
 
-test('only Linux and macOS server bind collisions match', () => {
-  assert.equal(isBindCollision(collision(98)), true);
-  assert.equal(isBindCollision(collision(48)), true);
-  assert.equal(isBindCollision(collision(13)), false);
+test('only mesh-web bind collisions match', () => {
+  assert.equal(isBindCollision(collision('io_uring')), true);
+  assert.equal(isBindCollision(collision('posix')), true);
   assert.equal(isBindCollision('address already in use'), false);
-  // mesh-web, under MESH_HARNESS_BACKEND=native
-  assert.equal(isBindCollision('Fatal error: exception Eio.Io Unix_error (Address already in use, "bind", "")'), true);
+  assert.equal(isBindCollision('OSError: [Errno 98] error while attempting to bind on address: address already in use'), false);
   assert.equal(isBindCollision('Fatal error: exception Eio.Io Unix_error (Permission denied, "bind", "")'), false);
-  // mesh-web on Eio's POSIX backend (macOS, EIO_BACKEND=posix)
-  assert.equal(isBindCollision('Fatal error: exception Unix.Unix_error(Unix.EADDRINUSE, "bind", "")'), true);
   assert.equal(isBindCollision('Fatal error: exception Unix.Unix_error(Unix.EACCES, "bind", "")'), false);
   assert.equal(isBindCollision('Fatal error: exception Unix.Unix_error(Unix.EADDRINUSE, "connect", "")'), false);
 });
 
 test('a collision retries with a fresh scratch and cleans both attempts', async () => {
-  const f = fixture([collision(98), null]);
+  const f = fixture([collision('io_uring'), null]);
   const mesh = await retryBindCollision(() => startMesh('work-doc-route-', {}, undefined, f.dependencies));
   try {
     assert.equal(f.scratches.length, 2);
@@ -100,31 +99,31 @@ test('a different failure is propagated without retry and its scratch is removed
 });
 
 test('a fifth collision is propagated and every failed scratch is removed', async () => {
-  const f = fixture(Array.from({length: 5}, () => collision(48)));
+  const f = fixture(Array.from({length: 5}, () => collision('posix')));
   await assert.rejects(retryBindCollision(() => startMesh('work-doc-route-', {}, undefined, f.dependencies)),
-    /address already in use/);
+    /Address already in use|EADDRINUSE/);
   assert.equal(f.scratches.length, 5);
   for (const scratch of f.scratches) assert.equal(fs.existsSync(scratch), false);
 });
 
 test('the final bind error is not replaced with a generic failure', async () => {
   let attempts = 0;
-  const last = new Error(`server.py did not listen:\n${collision(98)}`);
+  const last = new Error(`mesh-web did not listen:\n${collision('io_uring')}`);
   await assert.rejects(retryBindCollision(async () => {
     attempts++;
     if (attempts === 5) throw last;
-    throw new Error(`server.py did not listen:\n${collision(98)}`);
+    throw new Error(`mesh-web did not listen:\n${collision('io_uring')}`);
   }), error => error === last);
   assert.equal(attempts, 5);
 });
 
 test('normal startMesh still calls prepare once and never retries an explicit port', async () => {
-  const f = fixture([collision(98)]);
+  const f = fixture([collision('io_uring')]);
   let prepares = 0;
   await assert.rejects(startMesh('explicit-', {MESH_PORT: '4567'}, where => {
     prepares++;
     assert.equal(where.env.MESH_PORT, '4567');
-  }, f.dependencies), /address already in use/);
+  }, f.dependencies), /Address already in use/);
   assert.equal(prepares, 1);
   assert.equal(f.scratches.length, 1);
   assert.equal(fs.existsSync(f.scratches[0]!), false);

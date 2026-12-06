@@ -7,8 +7,7 @@
 // creation time replaced by its session's name, the lost entries of the snapshot) must equal the ones recorded in
 // tests/fixtures/golden/web-front-lifecycle.json, which holds server.py's answers to the same requests in the same
 // order. The scratch folders and the snapshot's loss time are recorded as placeholders. MESH_WRITE_VECTORS=1
-// rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers
-// while it exists).
+// rewrites the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import {spawn, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';

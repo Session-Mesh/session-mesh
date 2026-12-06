@@ -12,7 +12,7 @@
 // a control file. A selector is signed by the server's own key: each request carries the selector of the server's
 // own listing answer, and a selector in an answer is recorded as <SELECTOR>; the scratch folder of the observed
 // directories as <work>, a length that is the body's as such. MESH_WRITE_VECTORS=1 rewrites the file from the
-// server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// server the harness starts.
 import assert from 'node:assert/strict';
 import {spawn, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';

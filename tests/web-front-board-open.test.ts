@@ -8,8 +8,7 @@
 // server.py's answers byte for byte (the home and scratch directories, the demo id and the capability MACs as placeholders), and
 // so must the queue and registry the pages read afterwards, the table of session-opened documents and the board
 // store. The server has a scripted PTY host, seeded stores and a home with documents. MESH_WRITE_VECTORS=1 rewrites
-// the file from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it
-// exists).
+// the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';

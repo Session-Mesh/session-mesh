@@ -6,7 +6,7 @@
 // ordering) goes through the same sequence on every run. Every answer must equal, byte for byte but for the
 // headers a server writes for itself (date, server, connection), the one recorded in
 // tests/fixtures/golden/web-front-state.json, which holds server.py's answers. MESH_WRITE_VECTORS=1 rewrites the
-// file from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// file from the server the harness starts.
 import assert from 'node:assert/strict';
 import {type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';

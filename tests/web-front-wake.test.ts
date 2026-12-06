@@ -11,9 +11,8 @@
 // are random and dates are the clock's: each 32-digit identifier is replaced by its order of appearance, and each
 // number within a day of now by <t>. The Pi stream is read on a raw socket, chunk for chunk, with one heartbeat and
 // the end at shutdown. The open queue's agent routes are checked by their answers; the queue itself by
-// tests/front-open-queue-vectors.test.ts. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
-// (MESH_HARNESS_BACKEND=python records server.py's answers while it exists). The other tests run the test servers
-// front_wake_web and front_pi_closing_web on their own.
+// tests/front-open-queue-vectors.test.ts. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts.
+// The other tests run the test servers front_wake_web and front_pi_closing_web on their own.
 import assert from 'node:assert/strict';
 import {execFile, spawn, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';

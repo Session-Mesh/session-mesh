@@ -9,8 +9,7 @@
 // (mesh-web), the OCaml port alone (ocaml/websocket: the codec, the connection and the terminal session, served by
 // the test program term_relay_server) and mesh-web without the session-request store's owner. Divergences that refuse
 // where Python accepts are listed in ocaml/README.md ("Libraries: websocket") and kept out of the scenarios.
-// MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records
-// server.py's observations while it exists).
+// MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {spawn, type ChildProcess} from 'node:child_process';
@@ -463,8 +462,7 @@ function configuration(where: Scratch): void {
 }
 
 // The server the harness starts: mesh-web (its production composition, no server.py behind it: the terminal socket
-// never reaches a backend), or server.py with MESH_HARNESS_BACKEND=python, whose observations MESH_WRITE_VECTORS=1
-// records. Set apart when checked: the scenarios whose host answers each input frame with a receipt ('v1 acknowledged',
+// never reaches a backend), whose observations MESH_WRITE_VECTORS=1 records. Set apart when checked: the scenarios whose host answers each input frame with a receipt ('v1 acknowledged',
 // 'v2 new'). Through mesh-web's production composition the browser gets the same messages as recorded, but a refusal
 // the front makes itself (input_rejected) and a host receipt (input_ack) change places, in one of them on each run so
 // far; its cause is not established. The OCaml port alone and mesh-web without the store's owner are checked on them.

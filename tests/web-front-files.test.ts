@@ -6,9 +6,8 @@
 // for byte, and leave the same files in the uploads directory and give the same argv to the desktop opener (the
 // scratch directory and the day's date as placeholders). Then the Unicode tables the routes use (Python 3.12's \w,
 // and the characters whose NFKC form urlsplit refuses in a network location) must equal Python 3.12's over every code
-// point, recorded in tests/fixtures/golden/web-front-files-unicode.json (tests/helpers/golden.ts). MESH_WRITE_VECTORS=1
-// rewrites both from the server the harness starts and from MESH_PYTHON, which must then be Python 3.12
-// (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// point, recorded in tests/fixtures/golden/web-front-files-unicode.json (tests/helpers/golden.ts), a frozen file.
+// MESH_WRITE_VECTORS=1 rewrites web-front-files.json from the server the harness starts.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -22,7 +21,6 @@ import {nativeProbe} from './native-probe.ts';
 import {exchange, parseResponse, sleep, startFront, type Front} from './web-front-lib.ts';
 
 const PROBE = nativeProbe('MESH_FRONT_FILES_PROBE');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const GOLDEN = path.join(GOLDEN_DIR, 'web-front-files.json');
 // lengths in the answers (Content-Length) count the scratch folder's path: it is made under /tmp, as when the
 // answers were recorded
@@ -317,7 +315,6 @@ async function prepare(prefix: string): Promise<Where> {
   fs.mkdirSync(scratch.env.MESH_CACHE_DIR!, {recursive: true, mode: 0o700});
   fs.mkdirSync(scratch.confDir, {recursive: true, mode: 0o700});
   // only the fake openers: the desktop's own opener must never run
-  // (a server.py being recorded is started by MESH_PYTHON, an absolute path)
   scratch.env.PATH = bin;
   installOpener(where, 'xdg-open');
   return where;
@@ -459,44 +456,21 @@ test('native upload preserves the file and cleanup guarantees', {timeout: 60_000
 });
 
 test('the Unicode tables of the file routes are Python 3.12\'s', {timeout: 300_000}, () => {
+  // Python 3.12's answers (Unicode 15.0), recorded in tests/fixtures/golden/web-front-files-unicode.json: answer 0 is
+  // the version check of the Python that answered, 1 its \w, 2 the characters whose NFKC form urlsplit refuses in a
+  // network location, 3 the file-name rule applied to NAMES.
   const golden = new Golden('web-front-files-unicode');
-  let call = 0;
-  const python = (code: string, input?: string): string => golden.value(`answer ${call++}`, () => {
-    const run = spawnSync(PYTHON, ['-I', '-c', code], {encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024});
-    assert.equal(run.status, 0, run.stderr);
-    return run.stdout;
-  });
   const probe = (mode: string, input?: string): string => {
     const run = spawnSync(PROBE, [mode], {encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024});
     assert.equal(run.status, 0, run.stderr);
     return run.stdout;
   };
-  assert.equal(python('import sys, unicodedata; print(sys.version_info[:2] == (3, 12), unicodedata.unidata_version)'),
-    'True 15.0.0\n', 'the oracle is Python 3.12 (Unicode 15.0)');
-  const word = python(`
-import re
-w, start = re.compile(r"\\w"), None
-for c in range(0x110001):
-    ok = c <= 0x10FFFF and not 0xD800 <= c <= 0xDFFF and w.match(chr(c)) is not None
-    if ok and start is None: start = c
-    if not ok and start is not None: print(start, c - 1); start = None
-`);
-  assert.equal(probe('word'), word, 'Python 3.12\'s \\w');
-  const netloc = python(`
-import unicodedata
-for c in range(0x80, 0x110000):
-    if not 0xD800 <= c <= 0xDFFF and any(d in unicodedata.normalize("NFKC", chr(c)) for d in "/?#@:"): print(c)
-`);
-  assert.equal(probe('netloc'), netloc, 'the characters urlsplit refuses in a network location');
+  assert.equal(golden.value<string>('answer 0'), 'True 15.0.0\n', 'the answers are Python 3.12\'s (Unicode 15.0)');
+  assert.equal(probe('word'), golden.value<string>('answer 1'), 'Python 3.12\'s \\w');
+  assert.equal(probe('netloc'), golden.value<string>('answer 2'), 'the characters urlsplit refuses in a network location');
   // the file-name rule on names of every kind of character
   const names = ['a.txt', '../x', '...', '._x_.', 'a  b', 'é́', '\u{1F600}', 'Ᲊ', 'x�y', '²Ⅷ',
     'a/b/.', '/', '.', '', 'name.tar.gz', '٠۱०', 'ǅ', 'ʰ', '〇'];
   const lines = names.join('\n') + '\n';
-  const expected = python(`
-import re, sys
-from pathlib import Path
-for line in sys.stdin.read().split("\\n")[:-1]:
-    print(re.sub(r"[^\\w.@+-]+", "_", Path(line).name).strip("._") or "file")
-`, lines);
-  assert.equal(probe('sanitize', lines), expected);
+  assert.equal(probe('sanitize', lines), golden.value<string>('answer 3'));
 });

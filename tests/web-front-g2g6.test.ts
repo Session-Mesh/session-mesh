@@ -11,8 +11,7 @@
 // one reads. The deliberate deviations (the route table's 404 on an escaped slash, ASCII digits only, the scene's
 // own key order) are asserted on mesh-web literally. Then demo and board writes in turn, and four concurrent
 // writers of one version: exactly one wins. (Writing the same files beside server.py is no longer checked.)
-// MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records
-// server.py's answers while it exists).
+// MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -644,7 +643,7 @@ test('mesh-web answers the G2 and G6 routes as recorded', {timeout: 600_000}, as
         resent += 1;
       }
       if (v.known) {
-        // server.py answers python's status here; mesh-web's own is asserted
+        // the recording holds server.py's status here; mesh-web's own is asserted
         if (!WRITE) assert.equal(answer.parsed?.status, v.known.front, v.name);
         continue;
       }

@@ -4,8 +4,7 @@
 // The session-token check when the PTY host's list reply is not a list: mesh-web's admission
 // (ocaml/web/front_auth.ml), with a scripted PTY host, must answer each request with the status, fields and body
 // recorded in tests/fixtures/golden/web-front-admission-host.json, the answers of server.py (auth_mw, server.host,
-// sessionauth). MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
-// (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// sessionauth). MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

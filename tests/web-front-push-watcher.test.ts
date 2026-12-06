@@ -21,8 +21,7 @@
 // payload decrypted with the device's private key (RFC 8291). Observed, for each step: the routes' answers,
 // push.json, the requests each push service device received (sorted), and the keys typed into the session. Each
 // observation must equal the one recorded in tests/fixtures/golden/web-front-push-watcher.json, which holds
-// server.py's. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python
-// records server.py's observations while it exists).
+// server.py's. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';

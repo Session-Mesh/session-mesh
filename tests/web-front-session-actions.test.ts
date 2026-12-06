@@ -13,8 +13,7 @@
 // order the agents asked), the home directory and the dates of the last day (<t>). Content-Length is checked against
 // the body, using GET's body for HEAD. The database is recorded as rows (secrets and expiries masked) and schema, with
 // its file modes.
-// MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records
-// server.py's answers while it exists).
+// MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import {spawn, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';

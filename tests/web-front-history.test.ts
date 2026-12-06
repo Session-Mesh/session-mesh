@@ -15,8 +15,7 @@
 // ripgrep whose search a newer one replaces. With ripgrep, a second run starts from the cache and database the
 // first one wrote, and must give the same answers. Two differences are pinned: the encoded slash in a path
 // variable (server.py 400, mesh-web 404) and the compression server.py applies (mesh-web answers uncompressed;
-// the inflated body is compared). MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
-// (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// the inflated body is compared). MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';
