@@ -45,7 +45,6 @@ tests/board-mcp-switch.test.ts
 tests/bootstrap-modes.test.ts
 tests/branch-policy.test.ts
 tests/bundle-licenses.test.ts
-tests/bundle-python-download-url.test.ts
 tests/changelog-cut.test.ts
 tests/changelog-fragments.test.ts
 tests/changelog-pr-check.test.ts

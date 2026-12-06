@@ -15,7 +15,7 @@ case $command in
   install)
     # One installer. In an installed release (releases/<tag>/), its stamped install.sh; otherwise
     # app/install.sh, whose bundle install runs the services from this directory with the
-    # bundle's own Python and programs (install.sh, "Bundle install").
+    # bundle's own programs (install.sh, "Bundle install").
     if [[ -f $MESH_BUNDLE_ROOT/install.sh ]]; then exec bash "$MESH_BUNDLE_ROOT/install.sh" "$@"; fi
     exec bash "$MESH_BUNDLE_ROOT/app/install.sh" "$@"
     ;;
@@ -25,13 +25,8 @@ case $command in
     if [[ -f $MESH_BUNDLE_ROOT/install.sh ]]; then exec bash "$MESH_BUNDLE_ROOT/install.sh" --pair "$1"; fi
     exec bash "$MESH_BUNDLE_ROOT/app/install.sh" --pair "$1"
     ;;
-  web) exec "$MESH_PYTHON" "$MESH_BUNDLE_ROOT/app/server.py" "$@" ;;
-  # mesh-web, the front server, on this bundle's interface files; server.py runs behind it with
-  # MESH_FRONT=1 and MESH_FRONT_OWNS_STATE=1 (./mesh pair enable installs both as services).
-  front)
-    [[ -x $MESH_BIN_DIR/mesh-web ]] || { echo 'mesh: this bundle has no mesh-web' >&2; exit 2; }
-    exec "$MESH_BIN_DIR/mesh-web" "$MESH_BUNDLE_ROOT/app/static" "$@"
-    ;;
+  # mesh-web, the web server, on this bundle's interface files (./mesh install runs it as a service).
+  web|front) exec "$MESH_BIN_DIR/mesh-web" "$MESH_BUNDLE_ROOT/app/static" "$@" ;;
   run)
     # Foreground, uninstalled mode. Only the two children created here are stopped.
     "$MESH_BIN_DIR/mesh-ptyhost" & native_pid=$!
@@ -44,15 +39,18 @@ case $command in
     trap cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    "$MESH_PYTHON" "$MESH_BUNDLE_ROOT/app/server.py" "$@" & web_pid=$!
+    "$MESH_BIN_DIR/mesh-web" "$MESH_BUNDLE_ROOT/app/static" "$@" & web_pid=$!
     wait "$web_pid"
     ;;
   doctor)
     update_notice
-    "$MESH_PYTHON" -c 'import sys,aiohttp,cryptography; print("Bundled Python:", sys.version.split()[0]); print("Runtime dependencies: OK")'
+    for name in mesh-web mesh-ptyhost mesh-board-mcp mesh-event work-read work-write; do
+      [[ -x $MESH_BIN_DIR/$name ]] || { echo "mesh: this bundle has no $name" >&2; exit 1; }
+    done
+    echo "Native programs: OK"
     "$MESH_PROJECT_OBSERVATION_RUNTIME" --version
-    (cd "$MESH_BUNDLE_ROOT/app" && "$MESH_PYTHON" -c 'import agentmcp; assert agentmcp.board_available(), "Bundled MCP missing"; print("Mesh MCP:", agentmcp.BOARD_MCP)')
+    echo "Mesh MCP: $MESH_BIN_DIR/mesh-board-mcp"
     ;;
   *) update_notice; printf '%s\n' 'Session Mesh' './mesh run       Run locally in the foreground' './mesh install   Install user services (systemd or launchd)' \
-    './mesh pair enable|disable|status   mesh-web in front of server.py, or server.py alone' './mesh doctor    Check bundled runtime and MCP'; exit 2 ;;
+    './mesh pair status   The mode of the installed services' './mesh doctor    Check the bundled programs and MCP'; exit 2 ;;
 esac

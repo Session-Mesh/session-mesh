@@ -2759,6 +2759,8 @@ In pair mode, a release bundle runs `mesh-web` alone in `session-mesh-web.servic
 port; macOS launchd agents also run `mesh-web` alone. In standalone mode,
 `session-mesh.service` on Linux and the web launchd job on macOS run `server.py` directly on the
 port; boot-time daemons on macOS also run `server.py` directly.
+A bundle without `bin/mesh-python` has no Python server: `--pair disable` is refused, and
+`--rollback` to a release that has one is the way back to standalone mode.
 The `current/bin/mesh-ptyhost` wrapper executes `current/libexec/mesh-ptyhost`.
 The links in `~/.local/bin` for `mesh-open`, `mesh-logout-all`, `mesh-attach` and `mesh-rename`
 point to native executables. The PTY wrapper sources the bundle's `env.sh`, which sets
@@ -2851,7 +2853,6 @@ the next tag run reads.
 
 The native programs are built from the opam repository at the commit fixed in
 `scripts/release-pins.sh`, the static Linux ones in an Alpine image pinned by digest whose packages
-are not pinned (`scripts/release-build-static.sh`); the bundle's Python dependencies are locked with hashes in
-`scripts/bundle/requirements.lock`, and its CPython and Node versions are fixed by
-`scripts/build-bundle.sh`. The runner images and their system packages are not pinned, so two
+are not pinned (`scripts/release-build-static.sh`); the bundle holds no Python, and its Node
+version is fixed by `scripts/build-bundle.sh`. The runner images and their system packages are not pinned, so two
 builds of one commit may differ.
