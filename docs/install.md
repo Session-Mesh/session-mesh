@@ -106,9 +106,9 @@ installer installs those instead and runs the web server with your Python
 It writes systemd user units in `~/.config/systemd/user/`: `session-mesh-pty.service` (the PTY host
 that owns the sessions), and the web server, which the installer runs in pair mode (a standalone
 install is moved to it on its next rerun or upgrade):
-`session-mesh-web.service` (`mesh-web` on the port) with `session-mesh-backend.service` (`server.py`
-behind it), `session-mesh.service` (`server.py` alone) staying installed but disabled
-([pair mode](operations.md#pair-mode-mesh-web-in-front-of-serverpy)). All run from `current/`.
+`session-mesh-web.service` (`mesh-web` on the port, no Python server), `session-mesh.service`
+(`server.py` alone) staying installed but disabled
+([pair mode](operations.md#pair-mode-mesh-web-alone)). All run from `current/`.
 It enables and starts them, and links `mesh-open`, `mesh-attach`, `mesh-rename` and
 `mesh-logout-all` into `~/.local/bin` ([command-line tools](configuration.md#command-line-tools)).
 The installer preserves a user-provided `mesh-open` or `mesh-logout-all` in `~/.local/bin` and prints the path to the

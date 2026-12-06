@@ -255,15 +255,15 @@ By hand: `WL_HOME=/tmp/demo MESH_SESSION=demo ./_build/default/work_mcp/bin/work
 ## mesh-web (front server)
 
 `web/` holds `mesh-web`, the OCaml front server. The installer uses pair mode on a first install and
-migrates eligible standalone installs on a rerun or upgrade. `--pair disable` opts out for that run;
-documented fallbacks can also keep standalone mode (see
-[Pair mode](../docs/operations.md#pair-mode-mesh-web-in-front-of-serverpy)). Run
-it as `mesh-web STATIC_DIR` with the same `MESH_PORT`, `MESH_HOST`, `MESH_CONF_DIR` and runtime
-directory as `server.py`, and start `server.py` with `MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1` (`mesh-web` owns the request store and
-the listing's state; without the second, `server.py` owns them, for a front that forwards them). That makes `server.py` listen
-on `<runtime dir>/session-mesh/web-<port>.sock` (mode 0600) instead of the TCP port.
-Run the frontend and backend from the same build. Pass `MESH_WHISPER_*` and any `MESH_NODE` override
-to `mesh-web` when configuring dictation.
+migrates eligible standalone installs on a rerun or upgrade. `--pair disable` opts out for that run.
+See [Pair mode](../docs/operations.md#pair-mode-mesh-web-alone) for the documented fallbacks.
+In pair mode the installer starts `mesh-web` alone. Run it as `mesh-web STATIC_DIR` with the same `MESH_PORT`, `MESH_HOST`,
+`MESH_CONF_DIR` and runtime directory as `server.py`. A route it does not answer itself is forwarded
+to a `server.py` started with `MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1` (`mesh-web` owns the
+request store and the listing's state; without the second, `server.py` owns them, for a front that
+forwards them), which then listens on `<runtime dir>/session-mesh/web-<port>.sock` (mode 0600)
+instead of the TCP port; with none there, such a route answers 502.
+Pass `MESH_WHISPER_*` and any `MESH_NODE` override to `mesh-web` when configuring dictation.
 
 For each request, `mesh-web`:
 

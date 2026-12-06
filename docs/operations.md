@@ -19,7 +19,7 @@ for agents installed without one, and `system` for boot-time daemons, whose comm
 
 - [Upgrading](#upgrading): the update notice, a release install, rolling back, a source install
 - [Source installs](#source-installs): moving between a clone, an extracted bundle and a release
-- [Pair mode: mesh-web in front of server.py](#pair-mode-mesh-web-in-front-of-serverpy)
+- [Pair mode: mesh-web alone](#pair-mode-mesh-web-alone)
 - [Restoring sessions after a PTY host restart](#restoring-sessions-after-a-pty-host-restart)
 - [Replacing the PTY host](#replacing-the-pty-host)
 - [macOS](#macos)
@@ -533,13 +533,22 @@ the release install did not write is left as it is. If the clone's web server do
 installer points `current` at the release again, restores both unit files and restarts the
 release's web server, never the PTY host.
 
-## Pair mode: mesh-web in front of server.py
+<a id="pair-mode-mesh-web-in-front-of-serverpy"></a>
 
-In *pair mode*, `mesh-web`, the OCaml front server, listens on the web port and runs `server.py`
-behind it, on the socket `<runtime dir>/session-mesh/web-<port>.sock`. `mesh-web` is then the only
-owner of the session-request store and of the state the session list serves
-([ocaml/README.md](../ocaml/README.md#mesh-web-front-server)). In *standalone mode*, `server.py`
-alone is the web server.
+## Pair mode: mesh-web alone
+
+In *pair mode*, `mesh-web`, the OCaml web server, listens on the web port and answers every route
+itself: no Python server runs. It is the only owner of the session-request store and of the state
+the session list serves ([ocaml/README.md](../ocaml/README.md#mesh-web-front-server)). The installed
+services are `mesh-web` and the native PTY host. In *standalone mode*, `server.py` alone is the web
+server; it stays available, as a rollback, until `server.py` is removed.
+
+Earlier installers also ran `server.py` behind `mesh-web` in pair mode
+(`session-mesh-backend.service`, `io.session-mesh.backend`). Every run of the installer that leaves
+the pair installed (a rerun, `--upgrade`, `--pair enable`) stops, disables and removes that backend
+and says `removed session-mesh-backend.service` (`io.session-mesh.backend` on macOS). A backend unit
+file that a `--rollback` puts back, with a release that still runs one, is started again before
+`mesh-web`.
 
 Every run of the installer without `--pair` that installs (a first install, a rerun, and
 `--upgrade`, whose second stage is the new release's installer) runs pair mode. A standalone
@@ -550,10 +559,10 @@ says `moved from standalone mode to pair mode` when it does so. It installs or k
 mode instead, with a warning that names the reason, when pair mode cannot run there: no
 `mesh-web`, a drop-in of `session-mesh.service` that sets the web server's command or
 environment (on a source install; a release install refuses such a drop-in before any change, as
-it always did), boot-time daemons on macOS (`--at-boot`), a socket path over macOS's 103-byte
-limit, or a pair that does not answer (the standalone server is then started again; when it does
-not answer either, the installer goes back to the installation it replaced, and with none to go
-back to, a first install or a source rerun, the run is refused and the pair is not kept). `--rollback` and
+it always did), boot-time daemons on macOS (`--at-boot`), or a pair that does not answer (the
+standalone server is then started again; when it does not answer either, the installer goes back to
+the installation it replaced, and with none to go back to, a first install or a source rerun, the
+run is refused and the pair is not kept). `--rollback` and
 `--uninstall` keep the mode they find: after an upgrade that moved the install to the pair, a
 rollback to a release without `mesh-web` is refused until `--pair disable` has been run.
 
@@ -577,6 +586,11 @@ created by `server.py` first.
 ~/.local/share/session-mesh/current/install.sh --pair disable   # back to server.py alone
 ```
 
+**Going back to a Python server.** During the transition the previous arrangement stays one command
+away: `install.sh --pair disable` runs `server.py` alone (standalone mode, above), and
+`install.sh --rollback` goes back to the previous release with the units it ran. A release whose
+pair still has a backend runs it again after such a rollback.
+
 `--pair enable` needs `mesh-web`: a bundle's `bin/mesh-web` (which runs `libexec/mesh-web`), a
 release's `bin/mesh-web`, or for a clone `mesh-web` in the opam switch or on `PATH`. Without it, the
 installer refuses `--pair enable` and changes nothing: a release from before `mesh-web` was bundled,
@@ -585,20 +599,21 @@ or a clone without it.
 | Mode | Linux units | macOS agents |
 |---|---|---|
 | standalone | `session-mesh` (`server.py` on the port) | `io.session-mesh.web` |
-| pair | `session-mesh-web` (`mesh-web` on the port) and `session-mesh-backend` (`server.py` with `MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1`) | `io.session-mesh.front` and `io.session-mesh.backend` |
+| pair | `session-mesh-web` (`mesh-web` on the port) | `io.session-mesh.front` |
 
 The two modes never run together: both would open the session-request store, and the second would
 be refused on its lock. A switch therefore:
 
-1. stops the mode it leaves, `mesh-web` before `server.py`;
+1. stops the mode it leaves (`mesh-web`, then a backend left by an earlier installer; or `server.py`);
 2. waits up to 15 s until no process holds `session-requests.sqlite3.lock` in `MESH_CONF_DIR` when it
    is set, else in `~/.config/session-mesh`,
-   and starts nothing while it is held;
-3. starts the other mode, `server.py` before `mesh-web`, and checks that the port answers;
+   and starts nothing while it is held (the check takes the lock with `flock(1)`, else `perl`, else
+   a Python);
+3. starts the other mode and checks that the port answers;
 4. if the port does not answer, starts the mode it left again and says so.
 
 `--pair disable` also removes the pair's units. In pair mode, `session-mesh.service` stays installed
-but disabled. The pair's units declare `Conflicts=session-mesh.service`, ordered after it, so
+but disabled. `session-mesh-web.service` declares `Conflicts=session-mesh.service`, ordered after it, so
 starting one mode by hand with `systemctl --user start` stops the other first. A rerun and
 `--upgrade` rewrite and restart the pair's units (moving a standalone install to them, as above);
 `--rollback` rewrites and restarts the units of the mode it finds. In pair mode, an upgrade or
@@ -619,15 +634,13 @@ holds the session-request store's lock, and with status 1 or 2 on any other fail
 `RestartPreventExitStatus=75` on `session-mesh-web` and on `session-mesh` keeps systemd from
 restarting into the same refusal, while every other failure is still restarted. After such a
 refusal, read `journalctl --user -u session-mesh-web` (or `-u session-mesh`), stop the other owner,
-then rerun `--pair enable` or `--pair disable`. `mesh-web` starts and serves the pair's routes, including sign-in,
-logout and dictation, while `server.py` is down. The backend unit is `PartOf=` the PTY unit, because the PTY unit removes the runtime directory,
-and with it the backend's socket, when it stops; restarting the PTY host restarts the backend too.
-A PTY host stopped, then started, by hand leaves the backend stopped: run
-`systemctl --user restart session-mesh-web.service`, which restarts the backend with it.
+then rerun `--pair enable` or `--pair disable`. `mesh-web` serves sign-in, logout and dictation itself. A route it does not answer itself would be
+forwarded to `server.py` on `<runtime dir>/session-mesh/web-<port>.sock` and, with no backend there,
+answers 502.
 
 **macOS.** launchd has no ordering between jobs and no equivalent of `Conflicts=` or
 `RestartPreventExitStatus=`. The installer orders the switch itself and removes the web agent's
-plist in pair mode, which launchd would otherwise load beside the pair at the next login. A
+plist in pair mode, which launchd would otherwise load beside `mesh-web` at the next login. A
 `mesh-web` refused on the store is retried after `ThrottleInterval` (30 s). Pair mode is
 available for launchd agents only, not for boot-time daemons (`--at-boot`).
 
@@ -1328,7 +1341,7 @@ or incompatible, those operations report an error rather than changing the regis
 registry helper. To override the registry helper, set `MESH_MESH_HISTORY_CMD` to an absolute path.
 An executable wrapper at that path must preserve inherited file descriptors when it starts
 `mesh-history`; a wrapper that closes them is refused, so an orphaned helper cannot write later.
-In [pair mode](#pair-mode-mesh-web-in-front-of-serverpy), `mesh-web` carries the code of the
+In [pair mode](#pair-mode-mesh-web-alone), `mesh-web` carries the code of the
 registry, the whiteboard store and the History database and serves them in its own process; it
 starts a helper only when `MESH_MESH_HISTORY_CMD` (registry and whiteboard) or `MESH_HISTORY_CMD`
 (History database) names one, under the same rules.
