@@ -60,9 +60,11 @@ function snapshotCapabilities(capabilities) {
   const { documents, push } = capabilities;
   return Object.freeze({ documents: documents === "same-origin" ? "same-origin" : "unsupported", push: push === true });
 }
-// The listing is cached in this browser (knownSessions, shown before the first answer) only for the local
-// mesh: under another adapter the sessions it lists stay in the page's memory and are never written.
-const listingCacheAllowed = () => meshContext?.transport === localTransport;
+// What the listing, the sessions and the documents give is kept in this browser (localStorage, sessionStorage,
+// the URL and its history) only for the local mesh: under another adapter it stays in the page's memory and is
+// never written (store below, static/page-persistence.ts). The listing cached for the next start
+// (knownSessions, shown before the first answer) included.
+const persistsInBrowser = () => meshContext?.transport === localTransport;
 // What the start options give for a 401: the local mesh leaves for its sign-in page.
 function signedOut() {
   try { meshContext?.unauthenticated?.(); } catch (error) { console.error("session-mesh: unauthenticated hook", error); }
@@ -98,13 +100,24 @@ const swipeGain = (vel) => Math.min(4, 1 + 1.5 * Math.max(0, Math.abs(vel) - 0.4
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 const enc = new TextEncoder();
 
+// Under another transport adapter than the local one (MeshUI.start), nothing the listing, the sessions or
+// the documents give is kept in this browser: the keys below, the owner's own preferences that hold none
+// of it, stay in localStorage under the start's storagePrefix; every other key (the workspace and layout
+// with their session ids and paths, the seen times by session, the account colours, the folded folders,
+// the launch account and command, the Projects path...) is kept in the page's memory, lost on reload.
+// The local mesh keeps every key in localStorage, as before. Pins are written by togglePin (pinsKey).
+const PREFERENCE_KEYS = new Set(["font", "side", "tab", "primaryView", "projects.legacy", "treeHidden", "watchDefault",
+  "hfilter", "preset", "copyAsShell", "copyOnSelect", "sizeTakeover", "signedOutAt", "claude-config-dismissed", "pinnedSessions"]);
+const pageMemory = new Map();
 const store = {
   get(k, d) {
     if (!meshContext || meshStopped) return d;
+    if (!persistsInBrowser() && !PREFERENCE_KEYS.has(k)) return pageMemory.has(k) ? JSON.parse(pageMemory.get(k)) : d;
     try { const v = localStorage.getItem(`${meshContext.storagePrefix}.${k}`); return v === null ? d : JSON.parse(v); } catch { return d; }
   },
   set(k, v) {
     if (!meshContext || meshStopped) return;
+    if (!persistsInBrowser() && !PREFERENCE_KEYS.has(k)) { if (v === undefined) pageMemory.delete(k); else pageMemory.set(k, JSON.stringify(v)); return; }
     try { localStorage.setItem(`${meshContext.storagePrefix}.${k}`, JSON.stringify(v)); } catch {}
   },
 };
@@ -643,8 +656,15 @@ function replayGeometry(text) {
     ? { rows: message.rows, cols: message.cols } : null;
 }
 
-// Keep only metadata: input text may contain credentials and must not enter logs.
+// Keep only metadata: input text may contain credentials and must not enter logs. Under another adapter
+// than the local one the log stays in the page's memory: it names sessions.
+const obsoleteInputMemory = [];
 function logObsoleteInput(name, created) {
+  if (!persistsInBrowser()) {
+    obsoleteInputMemory.push({ name, created, forgottenAt: Date.now() });
+    obsoleteInputMemory.splice(0, Math.max(0, obsoleteInputMemory.length - 100));
+    return true;
+  }
   try {
     const key = "mesh-obsolete-input-log";
     const previous = JSON.parse(localStorage.getItem(key) || "[]");
@@ -3363,6 +3383,8 @@ function isExternalUrl(url) {
 function openExternalTab(url) {
   if (localActionUnavailable()) return;
   if (!isExternalUrl(url)) return flash(t("link.invalidExternal"));
+  // This page's own origin serves documents: refused, as openMeshDocumentTab does, when the adapter carries none.
+  if (!documentsSupported() && new URL(url).origin === location.origin) return flash(t("transport.documentsUnsupported"));
   window.open(url, "_blank", "noopener,noreferrer");
 }
 // A mesh document (/view, the board) in a new tab: loaded by the browser from this page's origin, so
@@ -4474,7 +4496,12 @@ function saveLayout() {
   // selected column, so it must not trump workspace.v1 on reload.  A different
   // hash is an intentionally opened, shareable layout and still takes priority.
   store.set("workspace.hash", localHash);
-  // The state of the entry stays: the Projects view marks its entries (static/work-nav.ts).
+  // The state of the entry stays: the Projects view marks its entries (static/work-nav.ts). Under another
+  // adapter than the local one, no session id or path enters the URL or the history: the fragment goes.
+  if (!persistsInBrowser()) {
+    if (location.hash) history.replaceState(history.state, "", location.pathname + location.search);
+    return;
+  }
   history.replaceState(history.state, "", localHash ? localHash : location.pathname);
 }
 
@@ -5743,6 +5770,8 @@ function checkClientVersion(announced) {
   $("#update-bar").hidden = false;
   pendingClientVersion = announced;
   renderReloadStatus();
+  // The loop guard would keep the announced version in this browser: under another adapter, the owner reloads.
+  if (!persistsInBrowser()) return;
   let tried = "";
   try { tried = sessionStorage.getItem("mesh-auto-reload") || ""; } catch {}
   if (tried === announced || !safeToReload()) return;
@@ -5753,7 +5782,8 @@ $("#update-bar").addEventListener("click", requestReload);
 // A newer Session Mesh release, as the server found it (static/update-notice.ts).
 function showUpdateNotice(update) {
   let store = null;
-  try { store = window.localStorage; } catch {}
+  // The dismissed release is the listing's: under another adapter, kept in the page's memory (update-notice.ts).
+  try { if (persistsInBrowser()) store = window.localStorage; } catch {}
   try { MeshUpdateNotice.render($("#update-notice"), update, t, store, MeshI18n.locale(), requestLocal, documentsSupported()); } catch {}
 }
 document.addEventListener("input", () => queueMicrotask(renderReloadStatus), { capture: true });
@@ -6250,7 +6280,7 @@ let knownForgotten = false;
 const SIGNED_OUT_KEY = "signedOutAt";   // set by a sign-out in any tab of this browser
 function rememberKnownSessions(listing) {
   const known = Progress.knownFrom(listing);
-  if (!known || knownForgotten || !listingCacheAllowed() || !Progress.mayRemember(store.get(SIGNED_OUT_KEY, null), pageStartedAt * 1000)) return;
+  if (!known || knownForgotten || !persistsInBrowser() || !Progress.mayRemember(store.get(SIGNED_OUT_KEY, null), pageStartedAt * 1000)) return;
   const text = JSON.stringify(known);
   if (text === knownWritten) return;
   knownWritten = text;
@@ -6268,6 +6298,8 @@ function forgetKnownSessions() {
   // The Projects view's place and unsent answer drafts (static/work-view-state.ts); the sign-in page removes them too.
   workController?.forget();
   try { sessionStorage.removeItem("mesh.workView"); } catch {}
+  // Under another adapter, the page's memory store of the modules (static/page-persistence.ts).
+  globalThis[Symbol.for("session-mesh.page-memory")]?.session.removeItem("mesh.workView");
 }
 
 // Preserve the existing local DTO and management-observation distinction.
@@ -10371,7 +10403,7 @@ function layoutSessionNames() {
     .filter((id) => typeof id === "string" && id && !isAdjacentPane(id) && !isHist(id) && !/^t\d+$/.test(id));
 }
 function showKnownSessions() {
-  data = Progress.provisionalListing(Progress.readKnown(listingCacheAllowed() ? store.get(KNOWN_KEY, null) : null), layoutSessionNames());
+  data = Progress.provisionalListing(Progress.readKnown(persistsInBrowser() ? store.get(KNOWN_KEY, null) : null), layoutSessionNames());
 }
 
 // Returns once the saved panes are restored, with the first listing still on its way: terminals attach
@@ -10623,6 +10655,8 @@ async function startMesh(context) {
   // The page's Markdown helpers (static/project-markdown.ts, bundled apart) read this: no /viewlib script
   // is loaded from this page's origin when the adapter declares documents unsupported.
   if (capabilities.documents !== "same-origin") document.documentElement.dataset.meshDocuments = "unsupported";
+  // The modules bundled apart keep their state in the page's memory (static/page-persistence.ts).
+  if (!persistsInBrowser()) document.documentElement.dataset.meshStorage = "memory";
   // Until open() settles, onUnavailable only records the fact: the page is disposed once, after the
   // unsubscribe handle is held and open() has settled (open() is not called at all when the adapter
   // reported itself unavailable while subscribing).

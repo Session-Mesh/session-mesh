@@ -39,6 +39,9 @@ export interface TestTransportOptions {
   unavailableOnSubscribe?: boolean;
   /** capabilities is a plain object the test may change after start (the UI must not read it again). */
   mutableCapabilities?: boolean;
+  /** capabilities and its fields are getters: the first read of each gives the declared values, every later read
+   * same-origin and push (an adapter that answers differently each time; the UI must read each once). */
+  capabilityGetters?: boolean;
   /** onUnavailable returns this instead of its unsubscribe function (an adapter that breaks the contract). */
   subscriptionHandle?: unknown;
   /** By path name; a missing route answers 404. */
@@ -180,10 +183,24 @@ export function createTestTransport(options: TestTransportOptions = {}) {
     },
   };
 
+  // Reads of capabilities and its fields, by name (capabilityGetters).
+  const reads: Record<string, number> = {};
+  if (options.capabilityGetters) {
+    const getter = <T>(name: string, first: T, later: T) => () => { reads[name] = (reads[name] ?? 0) + 1; return reads[name] === 1 ? first : later; };
+    const fields = (first: typeof capabilities) => {
+      const value = {};
+      Object.defineProperty(value, 'documents', {get: getter('documents', first.documents, 'same-origin'), enumerable: true});
+      Object.defineProperty(value, 'push', {get: getter('push', first.push, true), enumerable: true});
+      return value;
+    };
+    Object.defineProperty(transport, 'capabilities', {get: getter('capabilities', fields(capabilities), {documents: 'same-origin', push: true}), enumerable: true});
+  }
+
   return {
     transport,
     requests,
     events,
+    reads,
     /** Lets a held open() (openHeld) resolve. */
     releaseOpen: () => releaseOpen(),
     /** The far end is gone: every listener hears it once, and later requests reject. */

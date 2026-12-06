@@ -12,6 +12,7 @@ import { ObservationAge } from './project-followup-time.ts';
 import { followupScope, FollowupFreshness } from './project-followup-context.ts';
 import { renderProjectMarkdown } from './project-markdown.ts';
 import { ProjectIssueView } from './project-issue-view.ts';
+import { pageOriginRefused } from './page-persistence.ts';
 import type { IssueReader } from './project-issue-client.ts';
 export type Translate = (key: string, params?: Record<string, string | number>) => string;
 export class ProjectDom {
@@ -34,6 +35,7 @@ export class ProjectDom {
   link(parent: HTMLElement, label: string, value?: string) {
     if (!value) return;
     try { const url = new URL(value); if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return;
+      if (pageOriginRefused(parent.ownerDocument, url.href)) { parent.append(this.element('span', label)); return; }
       const anchor = this.element('a', label); anchor.href = url.href; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer'; parent.append(anchor);
     } catch { /* Invalid references have no active link. */ }
   }

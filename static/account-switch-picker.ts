@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import { browserStorage } from './page-persistence.ts';
+
 type Agent = {type?: unknown; status?: unknown; session_id?: unknown; foreground?: unknown;
   pid?: unknown; started?: unknown};
 type Session = {kind?: unknown; id?: unknown; created?: unknown; account?: unknown;
@@ -150,7 +152,7 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
   const storageLimit = 8192;
   let storageReadable = true;
   try {
-    const raw = doc.defaultView?.sessionStorage.getItem(storageKey);
+    const raw = browserStorage(doc.defaultView, 'session')?.getItem(storageKey);
     if (raw && raw.length > storageLimit) storageReadable = false;
     else if (raw) {
       for (const item of JSON.parse(raw) as Remembered[]) {
@@ -169,7 +171,7 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
     if (JSON.stringify(reserved).length > storageLimit) return false;
     const raw = JSON.stringify(entries.map(({source, id, state}) => ({source, id, state})));
     try {
-      doc.defaultView.sessionStorage.setItem(storageKey, raw);
+      browserStorage(doc.defaultView, 'session')?.setItem(storageKey, raw);
       return true;
     } catch { return false; }
   };
