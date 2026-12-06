@@ -1,0 +1,26 @@
+; vectors-v1.jsonl is a byte-for-byte copy of docs/local-extension/vectors-v1.jsonl,
+; kept inside the dune project so the package builds on its own
+; (tests/local-extension-vectors-copy.test.ts fails when the two differ).
+
+(library
+ (name lx_vectors)
+ (modules lx_vectors)
+ (libraries mesh_local_extension mesh_jsonl_rpc mesh_jsonl yojson))
+
+(executable
+ (name lx_vectors_gen)
+ (modules lx_vectors_gen)
+ (libraries lx_vectors))
+
+(test
+ (name test_local_extension)
+ (modules test_local_extension)
+ (libraries
+  mesh_local_extension
+  lx_vectors
+  mesh_jsonl_rpc
+  mesh_jsonl
+  alcotest
+  base64
+  yojson)
+ (deps vectors-v1.jsonl))
