@@ -8,10 +8,16 @@
 //   - terminals and documents, which this adapter does not carry, are reported in the pane and never
 //     opened from the page's origin;
 //   - a 401 calls the unauthenticated hook and never leaves for /login;
-//   - an open() that rejects shows the unavailable banner and sends nothing; onUnavailable does the
-//     same after start and stops polling; dispose() aborts the request in flight and is called last.
-// The fixture serves only the page and its static files: any other request reaching it, a WebSocket
-// upgrade included, is a request that bypassed the adapter, and fails the test.
+//   - "What's new" of the update notice, the Projects view's document panel and "open in a new tab" load
+//     nothing from the page's origin when the adapter declares documents unsupported, and the Markdown
+//     libraries (/viewlib) are never loaded;
+//   - an open() that rejects shows the unavailable banner and sends nothing; an open() that is slow lets
+//     nothing happen before it resolves; onUnavailable during the subscription, during the first listing
+//     or after start leaves the page unavailable (start() rejects in the first two cases), and polling
+//     stops; dispose() aborts the request in flight and is called last;
+//   - no listing data is kept in this browser's storage, and pins use the start's storagePrefix.
+// The fixture serves only the page and the static files it names: any other request reaching it, a
+// WebSocket upgrade included, is a request that bypassed the adapter, and fails the test.
 // Needs MESH_CHROMIUM (skipped without it; MESH_REQUIRE_BROWSER=1 makes the absence a failure).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -64,14 +70,25 @@ const chunks = (value) => {
   for (let at = 0; at < bytes.length; at += 5) parts.push(bytes.slice(at, at + 5));
   return MeshTestTransport.chunked(parts, {headers: {'Content-Type': 'application/json'}});
 };
+// A document description: a rendered page for .md, an inert image for .png.
+const describeDoc = request => {
+  const target = JSON.parse(new TextDecoder().decode(new Uint8Array(request.body))).target;
+  const ext = target.slice(target.lastIndexOf('.'));
+  return json({url: '/view/v2.f.capability' + target, target, kind: ext === '.png' ? 'image' : 'markdown', ext,
+    sandbox: ext === '.png' ? null : 'allow-scripts', inert: ext === '.png'});
+};
 const routes = {
   '/api/sessions': () => chunks(listing()),
   '/api/dirs': () => json([]),
   '/api/history': () => json({sessions: [], full: true, gen: 't'}),
   '/api/upload': request => json({path: '/tmp/up/' + new URL(request.input, location.href).searchParams.get('name')}),
-  '/api/view': () => json({url: '/view/v2.f.capability/tmp/notes.md', target: '/tmp/notes.md', kind: 'markdown', ext: 'md',
-    sandbox: 'allow-scripts', inert: false}),
+  '/api/view': describeDoc,
+  '/api/update/notes': () => json({tag: 'v9.9.9', published: '2026-12-01T00:00:00Z', body: '# Notes\\n\\n![shot](https://github.com/a/b/raw/shot.png)',
+    truncated: false, notes_url: 'https://github.com/example/mesh/releases/tag/v9.9.9'}),
 };
+// The listing also announces a release whose notes the host holds ("What's new").
+const UPDATE = {status: 'available', latest: 'v9.9.9', security: false, notes: true, upgrade_command: 'mesh upgrade',
+  notes_url: 'https://github.com/example/mesh/releases/tag/v9.9.9'};
 `;
 
 declare const testTransport: ReturnType<typeof createTestTransport>;
@@ -87,6 +104,13 @@ declare function openSession(id: string): void;
 declare function openWeb(target: string): Promise<void>;
 declare function localMeshEffectsAllowed(): boolean;
 declare function requestLocal(input: string, init?: RequestInit): Promise<Response>;
+declare function openMeshDocumentTab(url: string): void;
+declare function setProjects(on: boolean): void;
+declare function togglePin(agent: string, id: string, label: string): void;
+declare function t(key: string): string;
+declare const workController: unknown;
+declare const MeshUpdateNotice: {render(root: HTMLElement, raw: unknown, t: unknown, store: unknown, language: string,
+  request: unknown, documents?: boolean): void};
 
 describe('transport adapter requests', {skip}, () => {
   let server: http.Server;
@@ -137,12 +161,17 @@ describe('transport adapter requests', {skip}, () => {
     server?.close();
   });
 
-  // Only the page, its static files (the icon the browser asks for included) and the test scripts may
-  // reach the fixture.
-  const PAGE_STATIC = new Set(['/', '/favicon.svg', '/favicon.ico']);
+  // What may reach the fixture: the page, the files static/index.html names (its scripts, styles and
+  // icons), the interface catalogs i18n.js reads before start, the icon the browser asks for, and the test
+  // scripts. Anything else (/static/board.html, /viewlib, /view, /api, /ws, /login) bypassed the adapter.
+  // Page code the page imports itself after start is named here too: the Projects bundle, which the
+  // session marker of the rows loads once the first listing is in (tickSessionMarker in static/app.js).
+  const PAGE_STATIC = new Set(['/', '/favicon.ico', '/static/work-view.js',
+    ...[...fs.readFileSync(path.join(STATIC, 'index.html'), 'utf8').matchAll(/(?:src|href)="(\/[^"?#]*)/g)].map(match => match[1]!)]);
+  const CATALOG = /^\/static\/i18n\/[a-z-]+\.json$/;
   const assertNoBypass = (from: number) => {
-    const bypassed = reached.slice(from).filter(pathname =>
-      !PAGE_STATIC.has(pathname) && !pathname.startsWith('/static/') && !pathname.startsWith('/test/'));
+    const bypassed = reached.slice(from).filter(pathname => !PAGE_STATIC.has(pathname) && !CATALOG.test(pathname)
+      && !pathname.startsWith('/test/'));
     assert.deepEqual(bypassed, [], 'no request bypasses the adapter');
     assert.deepEqual(upgrades, [], 'no WebSocket reaches the page origin');
   };
@@ -223,11 +252,143 @@ describe('transport adapter requests', {skip}, () => {
       assert.equal(await banner.textContent(), en['transport.unavailable']);
       assert.equal(await banner.getAttribute('role'), 'alert');
       assert.deepEqual(await requests(page), []);
-      assert.deepEqual(await page.evaluate(() => testTransport.events), ['open', 'dispose']);
+      assert.deepEqual(await page.evaluate(() => testTransport.events), ['subscribe', 'open', 'unsubscribe', 'dispose']);
       assert.equal(await page.evaluate(() => localMeshEffectsAllowed()), false);
       // A later action is refused by the page itself, before the adapter.
       await assert.rejects(page.evaluate(() => requestLocal('/api/dirs')));
       assert.deepEqual(await requests(page), []);
+      assertNoBypass(from);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
+
+    test(`${layout.name}: an open() still pending lets nothing happen`, {timeout: 30_000}, async () => {
+      const from = reached.length;
+      const {page, errors} = await open(layout, `return {routes, openHeld: true};`);
+      await page.waitForFunction(() => testTransport.events.includes('open'));
+      await page.waitForTimeout(1_000);
+      assert.equal(await page.evaluate(() => Promise.race([startOutcome, new Promise(resolve => setTimeout(() => resolve('pending'), 50))])), 'pending');
+      assert.equal(await page.evaluate(() => localMeshEffectsAllowed()), false);
+      // A request asked for now is refused by the page itself: the adapter never sees it.
+      await assert.rejects(page.evaluate(() => requestLocal('/api/dirs')));
+      assert.deepEqual(await requests(page), []);
+      assert.deepEqual(await page.evaluate(() => testTransport.events), ['subscribe', 'open']);
+      await page.evaluate(() => testTransport.releaseOpen());
+      assert.equal(await page.evaluate(() => startOutcome), 'started');
+      assert.ok((await requests(page)).some(request => request.path.startsWith('/api/sessions')), 'the listing starts once open() resolved');
+      assertNoBypass(from);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
+
+    test(`${layout.name}: unavailable while subscribing or during the first listing: start() rejects`, {timeout: 30_000}, async () => {
+      const from = reached.length;
+      // The adapter reports itself gone before onUnavailable returns: open() is never called, the
+      // subscription is released, then the adapter is disposed.
+      {
+        const {page, errors} = await open(layout, `return {routes, unavailableOnSubscribe: true};`);
+        assert.equal(await page.evaluate(() => startOutcome), 'TransportUnavailableError');
+        assert.deepEqual(await page.evaluate(() => testTransport.events), ['subscribe', 'unavailable', 'unsubscribe', 'dispose']);
+        await page.locator('#transport-unavailable').waitFor();
+        assert.deepEqual(await requests(page), []);
+        assert.deepEqual(errors, []);
+        await page.context().close();
+      }
+      // Gone while the first listing is held: start() rejects instead of resolving.
+      {
+        const {page, errors} = await open(layout, `routes['/api/sessions'] = () => new Promise(() => {});\nreturn {routes};`);
+        await page.waitForFunction(() => testTransport.requests.some(request => request.path.startsWith('/api/sessions')));
+        await page.evaluate(() => testTransport.becomeUnavailable('gone'));
+        assert.equal(await page.evaluate(() => startOutcome), 'TransportUnavailableError');
+        await page.locator('#transport-unavailable').waitFor();
+        assert.deepEqual((await page.evaluate(() => testTransport.events)).slice(-3), ['unavailable', 'unsubscribe', 'dispose']);
+        assert.deepEqual(errors, []);
+        await page.context().close();
+      }
+      assertNoBypass(from);
+    });
+
+    test(`${layout.name}: update notes, the Projects document panel and new tabs load nothing from the page's origin`, {timeout: 60_000}, async () => {
+      const from = reached.length;
+      const {page, errors} = await open(layout, `routes['/api/sessions'] = () => new Response(JSON.stringify({...listing(), update: UPDATE}), {headers: {'Content-Type': 'application/json'}});
+return {routes, documents: 'unsupported'};`);
+      const popups: string[] = [];
+      page.context().on('page', popup => popups.push(popup.url()));
+      assert.equal(await page.evaluate(() => startOutcome), 'started');
+
+      // A mesh document in a new tab: refused with the message, no tab.
+      await page.evaluate(() => openMeshDocumentTab('/view/v2.f.capability/tmp/notes.md'));
+      await page.waitForFunction(text => document.querySelector('#flash')?.textContent === text, en['transport.documentsUnsupported']);
+
+      // The update notice: shown, with the release link but without "What's new" (its dialog loads the
+      // Markdown libraries and the notes' images from the page's origin).
+      const notice = page.locator('#update-notice');
+      await notice.waitFor({state: 'visible'});
+      for (const button of await page.locator('#update-notice .update-notice-whatsnew').all()) await button.click();
+      assert.equal(await page.locator('#update-notice .update-notice-whatsnew').count(), 0, 'no "What\'s new" under documents unsupported');
+      assert.equal(await page.locator('dialog.update-notes').count(), 0);
+      // Even a notice drawn as if documents were supported never loads the Markdown libraries: the notes
+      // are read through the adapter, and the dialog reports that it cannot show them.
+      await page.evaluate(() => {
+        const root = document.createElement('div');
+        root.id = 'forced-notice';
+        document.body.append(root);
+        MeshUpdateNotice.render(root, {status: 'available', latest: 'v9.9.9', security: false, notes: true, upgrade_command: 'x',
+          notes_url: 'https://github.com/example/mesh/releases/tag/v9.9.9'}, t, null, 'en', requestLocal, true);
+      });
+      await page.locator('#forced-notice .update-notice-whatsnew').click();
+      await page.locator('dialog.update-notes .update-notes-status[role=alert]').waitFor();
+      assert.ok((await requests(page)).some(request => request.path === '/api/update/notes' && request.outcome === 'response'));
+      assert.equal(await page.locator('dialog.update-notes img').count(), 0);
+      await page.keyboard.press('Escape');
+
+      // The Projects view's document panel: a document reference shows the notice; no /view request, frame,
+      // image or new-tab link.
+      await page.evaluate(() => setProjects(true));
+      await page.waitForFunction(() => workController);
+      const viewsBefore = (await requests(page)).filter(request => request.path === '/api/view').length;
+      for (const target of ['/tmp/notes.md', '/tmp/pic.png']) {
+        await page.evaluate(target => {
+          const link = document.createElement('a');
+          link.href = '#';
+          link.dataset.docPath = target;
+          link.className = 'test-doc-link';
+          link.textContent = target;
+          document.querySelector('#work-root')!.append(link);
+        }, target);
+        await page.locator(`a.test-doc-link[data-doc-path="${target}"]`).click();
+        const panel = page.locator('.work-doc-panel');
+        await panel.locator('.transport-unsupported').waitFor();
+        assert.equal(await panel.locator('.transport-unsupported').textContent(), en['transport.documentsUnsupported']);
+        assert.equal(await panel.locator('iframe, img').count(), 0);
+        assert.equal(await panel.locator('.work-doc-newtab').getAttribute('href'), null);
+        assert.equal(await panel.locator('.work-doc-newtab').isVisible(), false);
+        await panel.locator('.work-doc-close').click();
+      }
+      assert.equal((await requests(page)).filter(request => request.path === '/api/view').length, viewsBefore);
+      await page.waitForTimeout(500);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('iframe, img')]
+        .map(node => node.getAttribute('src')).filter(src => src && !src.startsWith('data:'))), []);
+      assert.deepEqual(popups, [], 'no new tab');
+      assertNoBypass(from);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
+
+    test(`${layout.name}: no listing data is kept in this browser; pins use the storage prefix`, {timeout: 30_000}, async () => {
+      const from = reached.length;
+      const {page, errors} = await open(layout, `return {routes};`);
+      assert.equal(await page.evaluate(() => startOutcome), 'started');
+      await page.evaluate(() => openSession('alpha'));
+      await page.evaluate(() => started.then(control => control.refresh()));
+      await page.evaluate(() => togglePin('claude', 'pinned-session-0001', 'my pin'));
+      const stored = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).map(key => [key, localStorage.getItem(key)])));
+      assert.equal(stored['adapter.knownSessions'], undefined, 'the listing is not cached');
+      for (const [key, value] of Object.entries(stored)) {
+        assert.ok(!/Été|\/tmp\/alpha|"pid"/.test(value ?? ''), `no listing data in ${key}`);
+      }
+      assert.equal(stored['mesh.pinnedSessions'], undefined);
+      assert.deepEqual(JSON.parse(stored['adapter.pinnedSessions']!), [{agent: 'claude', id: 'pinned-session-0001', label: 'my pin'}]);
       assertNoBypass(from);
       assert.deepEqual(errors, []);
       await page.context().close();
@@ -252,7 +413,7 @@ describe('transport adapter requests', {skip}, () => {
     await page.locator('#transport-unavailable').waitFor();
     assert.equal(await page.evaluate(() => localMeshEffectsAllowed()), false);
     const events = await page.evaluate(() => testTransport.events);
-    assert.deepEqual(events.slice(-2), ['unavailable', 'dispose']);
+    assert.deepEqual(events.slice(-3), ['unavailable', 'unsubscribe', 'dispose']);
     const count = (await requests(page)).length;
     await page.waitForTimeout(4_500);   // past the 4000 ms listing cadence
     assert.equal((await requests(page)).length, count, 'no request after the transport became unavailable');

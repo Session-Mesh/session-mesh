@@ -33,6 +33,10 @@ export interface TestTransportOptions {
   push?: boolean;
   /** open() rejects: the UI must stay unavailable and send nothing. */
   openFails?: boolean;
+  /** open() stays pending until the test calls releaseOpen(): nothing may happen before. */
+  openHeld?: boolean;
+  /** onUnavailable calls the listener before it returns (the far end was already gone). */
+  unavailableOnSubscribe?: boolean;
   /** By path name; a missing route answers 404. */
   routes?: Record<string, Route>;
 }
@@ -96,14 +100,18 @@ export function createTestTransport(options: TestTransportOptions = {}) {
   const pending = new Set<(error: Error) => void>();
   let state: 'new' | 'open' | 'unavailable' | 'disposed' = 'new';
   const routes = options.routes ?? {};
+  let releaseOpen = () => {};
+  const openGate = options.openHeld ? new Promise<void>(resolve => { releaseOpen = resolve; }) : null;
 
   const transport: MeshTransport = {
     version: 1,
     capabilities: Object.freeze({documents: options.documents ?? 'unsupported', push: options.push ?? false}),
     async open() {
       events.push('open');
+      if (openGate) await openGate;
       if (options.openFails) { state = 'unavailable'; throw new Error('open refused by the test'); }
       if (state === 'new') state = 'open';
+      events.push('opened');
     },
     async request(input: string, init: TransportRequestInit = {}) {
       if (state !== 'open') {
@@ -150,8 +158,14 @@ export function createTestTransport(options: TestTransportOptions = {}) {
       throw new Error('openTerminal is not used by this UI version');
     },
     onUnavailable(listener) {
+      events.push('subscribe');
       listeners.add(listener);
-      return () => { listeners.delete(listener); };
+      if (options.unavailableOnSubscribe) {
+        state = 'unavailable';
+        events.push('unavailable');
+        listener('gone before subscribe returned');
+      }
+      return () => { events.push('unsubscribe'); listeners.delete(listener); };
     },
     dispose() {
       events.push('dispose');
@@ -164,6 +178,8 @@ export function createTestTransport(options: TestTransportOptions = {}) {
     transport,
     requests,
     events,
+    /** Lets a held open() (openHeld) resolve. */
+    releaseOpen: () => releaseOpen(),
     /** The far end is gone: every listener hears it once, and later requests reject. */
     becomeUnavailable(reason = 'test') {
       if (state !== 'open') return;
