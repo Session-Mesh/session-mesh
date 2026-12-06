@@ -3,13 +3,11 @@
 
 // The OCaml front server (mesh-web) for Node tests: started on a free port with its own runtime
 // directory, and raw HTTP exchanges with it, byte for byte.
-import assert from 'node:assert/strict';
 import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import {harnessBackend} from './helpers/harness-backend.ts';
-import {REPO, type Scratch} from './mesh-server-lib.ts';
+import {REPO} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 
 export const MESH_WEB = nativeProbe('MESH_WEB_CMD');
@@ -17,7 +15,7 @@ export const MESH_FORWARD_WEB = nativeProbe('MESH_FRONT_FORWARD_WEB');
 
 export const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Where server.py listens with MESH_FRONT=1, and where mesh-web connects: <runtime>/session-mesh/web-<port>.sock. */
+/** Where a forwarding mesh-web connects to its backend: <runtime>/session-mesh/web-<port>.sock. */
 export function backendSocket(runtime: string, port: number): string {
   return path.join(runtime, 'session-mesh', `web-${port}.sock`);
 }
@@ -33,7 +31,7 @@ export type Front = {child: ChildProcess; output: () => string; stop: () => Prom
 
 /** mesh-web with `env` (MESH_PORT and the runtime directory set by the caller), once it accepts on `port`. [program]: mesh-web
  * itself by default; MESH_FORWARD_WEB, the same front without the store's owner, forwards the listing and the lifecycle
- * routes (the tests of the forwarding, whose backend is a double or a server.py on its own). */
+ * routes (the tests of the forwarding, whose backend is a double). */
 export async function startFront(env: NodeJS.ProcessEnv, port: number, host = '127.0.0.1', wrap: string[] = [],
   staticDir = path.join(REPO, 'static'), program = MESH_WEB): Promise<Front> {
   let output = '';
@@ -136,37 +134,6 @@ export function runtimeDir(scratch: string): string {
   fs.mkdirSync(path.join(runtime, 'session-mesh'), {recursive: true, mode: 0o700});
   fs.chmodSync(runtime, 0o700);
   return runtime;
-}
-
-const PYTHON = process.env.MESH_PYTHON || 'python3';
-
-/** server.py with MESH_FRONT=1, once its Unix socket accepts. [frontOwnsState] (by default): also
- * MESH_FRONT_OWNS_STATE=1, as behind mesh-web, which owns the session-request store and the listing's state; false
- * behind a front that forwards them (MESH_FRONT_FORWARD_WEB): server.py then owns them itself. */
-export async function startBackendPython(where: Scratch, {frontOwnsState = true}: {frontOwnsState?: boolean} = {}): Promise<ChildProcess> {
-  // The pair mesh-web + server.py has no native form: mesh-web alone is what the native backend runs.
-  if (harnessBackend() === 'native') {
-    throw new Error('MESH_HARNESS_BACKEND=native: this test starts server.py behind mesh-web (MESH_FRONT=1), '
-      + 'a Python backend; it needs the python backend');
-  }
-  const socketPath = backendSocket(where.env.XDG_RUNTIME_DIR!, where.port);
-  let output = '';
-  const child = spawn(PYTHON, ['server.py'], {cwd: REPO, env: {...where.env, MESH_FRONT: '1', MESH_FRONT_OWNS_STATE: frontOwnsState ? '1' : undefined}, stdio: ['ignore', 'pipe', 'pipe']});
-  child.stdout!.on('data', chunk => { output += chunk; });
-  child.stderr!.on('data', chunk => { output += chunk; });
-  const connects = (): Promise<boolean> => new Promise(resolve => {
-    const s = net.connect(socketPath, () => { s.destroy(); resolve(true); });
-    s.on('error', () => resolve(false));
-  });
-  for (let attempt = 0; attempt < 400 && child.exitCode === null; attempt += 1) {
-    if (fs.existsSync(socketPath) && await connects()) {
-      assert.equal(fs.statSync(socketPath).mode & 0o777, 0o600, 'the backend socket is 0600');
-      return child;
-    }
-    await sleep(50);
-  }
-  child.kill('SIGKILL');
-  throw new Error(`server.py (MESH_FRONT=1) did not listen on ${socketPath}:\n${output}`);
 }
 
 const frame = (kind: string, payload: string): Buffer => {

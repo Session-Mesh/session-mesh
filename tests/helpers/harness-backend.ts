@@ -3,10 +3,10 @@
 
 // Which web server the Node test harness starts: MESH_HARNESS_BACKEND=native (the default) runs the OCaml
 // front server mesh-web (MESH_WEB_CMD, tests/native-probe.ts) on its own, with no server.py behind it: the
-// routes it still forwards are then answered 502. MESH_HARNESS_BACKEND=python runs
-// `${MESH_PYTHON:-python3} server.py`, while server.py exists. The libraries that start a server (mesh-server-lib.ts,
-// terminal-browser-lib.ts, http-harness.ts, web-front-lib.ts) read it here, so a test file runs on either
-// backend without a change. A missing mesh-web fails the run, as every native probe does.
+// routes it still forwards are then answered 502. A missing mesh-web fails the run, as every native probe does.
+// Recording only, removed with server.py: MESH_HARNESS_BACKEND=python runs `${MESH_PYTHON:-python3} server.py`
+// from runServer (tests/mesh-server-lib.ts), to record the answers of tests/fixtures/golden/ with
+// MESH_WRITE_VECTORS=1. terminal-browser-lib.ts and http-harness.ts always start mesh-web.
 import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

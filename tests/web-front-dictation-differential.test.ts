@@ -9,9 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {fixture, identityHeaders, request, until} from '../checks/dictation-fixture.ts';
-import {removeScratch, scratchHome, stopServer} from './mesh-server-lib.ts';
+import {removeScratch, scratchHome} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
-import {backendSocket, parseResponse, startBackendPython, startFront} from './web-front-lib.ts';
+import {parseResponse, startFront} from './web-front-lib.ts';
 
 const FRONT = nativeProbe('MESH_FRONT_DICTATION_WEB');
 const FRONT_ALL = nativeProbe('MESH_FRONT_ALL_WEB');
@@ -51,8 +51,8 @@ function writeGeneration(f: Fixture, number: number): void {
   fs.renameSync(`${generation}.next`, generation);
 }
 
-test('mesh-web alone starts the worker when Python runs behind it', {timeout: 90_000}, async () => {
-  const where = await scratchHome('front-dictation-paired-', {MESH_WHISPER_URL: 'http://127.0.0.1:1/fixed'});
+test('mesh-web starts the dictation worker itself, once', {timeout: 90_000}, async () => {
+  const where = await scratchHome('front-dictation-worker-', {MESH_WHISPER_URL: 'http://127.0.0.1:1/fixed'});
   try {
     const launches = path.join(where.scratch, 'worker-launches');
     const node = path.join(where.scratch, 'worker-node');
@@ -62,22 +62,14 @@ test('mesh-web alone starts the worker when Python runs behind it', {timeout: 90
     const token = randomUUID();
     fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
     fs.writeFileSync(path.join(where.confDir, 'token'), `${token}\n`, {mode: 0o600});
-    const backend = await startBackendPython(where);
+    const front = await startFront(where.env, where.port);
     try {
-      assert.equal(fs.existsSync(launches), false, 'the Python backend did not start a worker');
       const auth = {Authorization: `Bearer ${token}`};
-      const behind = await request({socketPath: backendSocket(where.env.XDG_RUNTIME_DIR!, where.port), path: config,
-        headers: {...auth, Host: '127.0.0.1'}});
-      assert.equal(behind.status, 200);
-      assert.deepEqual(behind.body, {enabled: false, disabled_reason: 'not_configured'});
-      const front = await startFront(where.env, where.port);
-      try {
-        const reply = await request({hostname: '127.0.0.1', port: where.port, path: config, headers: auth});
-        assert.equal(reply.status, 200, JSON.stringify(reply.body));
-        assert.equal(reply.body.enabled, true);
-        assert.equal(fs.readFileSync(launches, 'utf8'), `${front.child.pid}\n`);
-      } finally { await front.stop(); }
-    } finally { await stopServer(backend); }
+      const reply = await request({hostname: '127.0.0.1', port: where.port, path: config, headers: auth});
+      assert.equal(reply.status, 200, JSON.stringify(reply.body));
+      assert.equal(reply.body.enabled, true);
+      assert.equal(fs.readFileSync(launches, 'utf8'), `${front.child.pid}\n`);
+    } finally { await front.stop(); }
   } finally { removeScratch(where.scratch); }
 });
 

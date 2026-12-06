@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {harnessBackend, lostPort, prepareStart, serverArgv, serverName} from './helpers/harness-backend.ts';
+import {lostPort, prepareStart, serverArgv, serverName} from './helpers/harness-backend.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {removeScratch} from './mesh-server-lib.ts';
 import {chromium, type Browser, type Page} from 'playwright-core';
@@ -73,13 +73,10 @@ export class TerminalMesh {
     this.hostEnv = env;
     this.spawn(nativePtyhost(), env);
     await this.waitUntil('the PTY host', () => accepts({path: this.socketPath}));
-    // The port is free when probed and released before server.py binds it: another process can take it in
-    // between. Something else then answers on that port while this server exits ("address already in use") and
-    // never writes its token, so readiness is this server alive, listening and having written its token; when it
-    // exited, it starts again on another port.
-    // MESH_HARNESS_BACKEND=native: mesh-web, which reads the token file written here before it starts; its
-    // readiness is then its "mesh-web on" line and the port accepting.
-    const backend = harnessBackend();
+    // mesh-web, which reads the token file written here before it starts; its readiness is its "mesh-web on" line
+    // and the port accepting. The port is free when probed and released before mesh-web binds it: another process can
+    // take it in between, and mesh-web then exits with a bind error; it starts again on another port.
+    const backend = 'native';
     prepareStart(this.confDir, backend);
     for (let attempt = 1; ; attempt++) {
       env.MESH_PORT = String(port);
@@ -88,8 +85,7 @@ export class TerminalMesh {
       this.spawn(serverArgv(backend), env);
       const server = this.children[first];
       const exited = (): boolean => server.exitCode !== null || server.signalCode !== null;
-      const started = (): boolean => backend === 'python' ? fs.existsSync(path.join(this.confDir, 'token'))
-        : this.output.slice(outputBefore).includes('mesh-web on');
+      const started = (): boolean => this.output.slice(outputBefore).includes('mesh-web on');
       const deadline = performance.now() + 30000;
       while (!exited() && !(started() && await accepts({host: '127.0.0.1', port}))) {
         if (performance.now() >= deadline) throw new Error(`${serverName(backend)} did not start:\n${this.output}`);
@@ -129,11 +125,11 @@ export class TerminalMesh {
     await closed;
     await new Promise(resolve => setTimeout(resolve, downMs));
     const index = this.children.length;
-    this.spawn(serverArgv(), this.hostEnv);
+    this.spawn(serverArgv('native'), this.hostEnv);
     const [fresh] = this.children.splice(index, 1);
     this.children[1] = fresh;
     const port = Number(new URL(this.base).port);
-    await this.waitUntil(`${serverName()} again`, () => accepts({host: '127.0.0.1', port}));
+    await this.waitUntil(`${serverName('native')} again`, () => accepts({host: '127.0.0.1', port}));
   }
 
   async stop(): Promise<void> {

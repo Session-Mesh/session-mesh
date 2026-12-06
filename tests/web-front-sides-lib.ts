@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The two sides of the lifecycle differentials (tests/web-front-lifecycle-*.test.ts): server.py, or the test server
-// with every native group (ocaml/web/lifecycle/test/front_all_web.exe, or another native probe given to the side)
-// with no server.py behind it, each with its own home, configuration directory and real native PTY host.
+// A side of the web-front tests: the test server with every native group (ocaml/web/lifecycle/test/front_all_web.exe,
+// or another native probe given to the side), with its own home, configuration directory and real native PTY host.
 import assert from 'node:assert/strict';
 import {spawn, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
-import {REPO, runServer, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {REPO, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
@@ -30,7 +29,7 @@ export const normalise = (response: Parsed): Normal => ({
 
 export type Snapshot = {live: {name: string}[]; lost: {name: string}[]};
 
-/** One side: its home, its PTY host, its web server (server.py or the front). */
+/** One side: its home, its PTY host, its web server (a native probe). */
 export class Side {
   readonly label: string;
   readonly where: Scratch;
@@ -38,10 +37,10 @@ export class Side {
   host: ChildProcess | null = null;
   server: {stop: () => Promise<void>; kill: () => Promise<void>} | null = null;
   output: () => string = () => '';
-  /** The native server's process, while it runs (not for ``python``). */
+  /** The native server's process, while it runs. */
   child: ChildProcess | null = null;
   readonly probe: string;
-  /** probe: the native probe a side other than ``python`` runs (tests/native-probes.txt). */
+  /** probe: the native probe the side runs (tests/native-probes.txt). */
   constructor(label: string, where: Scratch, probe = 'MESH_FRONT_ALL_WEB') {
     this.label = label; this.where = where; this.probe = probe;
   }
@@ -124,15 +123,6 @@ export class Side {
   }
 
   async startServer(): Promise<void> {
-    if (this.label === 'python') {
-      const started = await runServer(this.where);
-      assert.equal(started.result.listened, true, started.result.output);
-      const child = started.child;
-      this.output = started.output;
-      this.server = {stop: () => stopServer(child), kill: () => killed(child)};
-      this.token = fs.readFileSync(path.join(this.where.confDir, 'token'), 'utf8').trim();
-      return;
-    }
     let output = '';
     const child = spawn(nativeProbe(this.probe), [path.join(REPO, 'static')], {env: this.where.env, stdio: ['ignore', 'pipe', 'pipe']});
     child.stdout!.on('data', chunk => { output += chunk; });
