@@ -59,6 +59,9 @@ module Bounds : sig
   val writer_stall_seconds : float
   (** 10 s without write progress. *)
 
+  val stop_drain_seconds : float
+  (** 3 s, on a stop, for the last frames to be written. *)
+
   val hello_seconds : float
   (** 5 s for the first request, [hello]. *)
 

@@ -13,6 +13,7 @@
   eio.unix
   eio.mock
   eio_main
+  base64
   str
   alcotest
   yojson
