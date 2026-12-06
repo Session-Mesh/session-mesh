@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The agent mail wakes that reach an agent without the PTY host's typed notice, answered by the front's wake
-// owner (ocaml/web/mail_wake.ml with claude_poster.ml and codex_wake.ml) against server.py:
+// The agent mail wakes that reach an agent without the PTY host's typed notice, answered by mesh-web's wake owner
+// (ocaml/web/mail_wake.ml with claude_poster.ml and codex_wake.ml):
 // - a terminal's clean human-input lease release triggers a dispatcher pass (websocket_handler);
 // - a typed notice whose turn changed before the PTY host answered has its Enter withdrawn (cancel_submit);
 // - a Claude session with Mesh's messaging socket gets one fixed line on it, confirmed by a look at its inbox or
@@ -12,11 +12,13 @@
 //   rollout open) is woken by `codex queue --thread <uuid>` with MESH_CODEX_QUEUE_WAKE unset (on by default): exit 0 delivers, a
 //   failure or a timeout leaves it unconfirmed until the inbox is read.
 //
-// Each server has its own configuration directory (the same master token), its own scripted PTY host, fake
-// Claude sockets and fake Codex processes, and both get the same steps. After each step the test waits until
-// the side is quiet, then compares: the response, the mailbox, the remembered wake lines, the Codex queue
-// state, the notices its PTY host received, the lines its Claude sockets received and the `codex queue` calls.
-// Identifiers are numbered by appearance on each side and dates of the last day replaced by <t>.
+// The server runs on a scripted PTY host, a fake Claude socket and a fake Codex process, and gets a fixed sequence of
+// steps. After each step the test waits until it is quiet, then observes: the response, the mailbox, the remembered
+// wake lines, the Codex queue state, the notices its PTY host received, the lines its Claude socket received and the
+// `codex queue` calls. Each observation must equal the one recorded in tests/fixtures/golden/web-front-wake-gaps.json,
+// which holds server.py's. Identifiers are numbered by appearance, dates of the last day replaced by <t> and the
+// scratch directory by <scratch>. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
+// (MESH_HARNESS_BACKEND=python records server.py's observations while it exists).
 import assert from 'node:assert/strict';
 import {spawn, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -24,11 +26,13 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
-import {removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {nativeProbe} from './native-probe.ts';
-import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
+import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
 
-const FRONT_WAKE_WEB = nativeProbe('MESH_FRONT_WAKE_WEB');
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-wake-gaps.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
 const CAPABLE = ['agent_wake_v1', 'human_input_lease_v1'];
@@ -200,7 +204,7 @@ class Side {
   get port(): number { return this.rig.where.port; }
   canon(text: string): string {
     const now = Date.now() / 1000;
-    return text.replace(/[0-9a-f]{32}/g, id => {
+    return text.replaceAll(this.rig.where.scratch, '<scratch>').replace(/[0-9a-f]{32}/g, id => {
       if (!this.ids.has(id)) this.ids.set(id, `<id${this.ids.size}>`);
       return this.ids.get(id)!;
     }).replace(/-?\d+(\.\d+)?(e[+-]?\d+)?/g, n =>
@@ -211,7 +215,7 @@ class Side {
   }
   calls(): unknown[] {
     const log = path.join(this.rig.control, 'queue.log');
-    return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
+    return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(this.canon(line))) : [];
   }
   /** Everything a step may change, comparable between the sides. */
   state(): Record<string, unknown> {
@@ -233,26 +237,6 @@ const normalise = (side: Side, response: Parsed): Normal => ({
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   body: side.canon(response.body.toString('utf8')),
 });
-
-async function startWakeFront(env: NodeJS.ProcessEnv, port: number): Promise<{stop: () => Promise<void>; output: () => string}> {
-  let output = '';
-  const child: ChildProcess = spawn(FRONT_WAKE_WEB, [path.join(REPO, 'static')], {env, stdio: ['ignore', 'pipe', 'pipe']});
-  child.stdout!.on('data', chunk => { output += chunk; });
-  child.stderr!.on('data', chunk => { output += chunk; });
-  const stop = async (): Promise<void> => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    const closed = new Promise(resolve => child.on('close', resolve));
-    child.kill('SIGTERM');
-    await closed;
-  };
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (child.exitCode !== null) break;
-    if (output.includes('mesh-web on') && await accepts(port)) return {stop, output: () => output};
-    await sleep(25);
-  }
-  await stop();
-  throw new Error(`front_wake_web did not listen:\n${output}`);
-}
 
 /** Until nothing a step can change has changed for 2.5 s (longer than the confirmation window and a readiness retry).
  * That 2.5 s is shorter than the 5 s per-conversation throttle of the Codex queue wake, so this wait does not exercise it. */
@@ -292,15 +276,13 @@ async function leaseRelease(port: number, token: string, name: string, text: str
   return status;
 }
 
-test('the front wakes Claude sockets, Codex queues, lease releases and withdraws a raced Enter as server.py does',
-  {timeout: 900_000, skip: !LINUX && 'a Codex in a real terminal is found through /proc'}, async () => {
-    const sides: Side[] = [];
-    let python: ChildProcess | undefined;
-    let front: {stop: () => Promise<void>; output: () => string} | undefined;
+test('mesh-web wakes Claude sockets, Codex queues, lease releases and withdraws a raced Enter as recorded',
+  {timeout: 900_000, skip: !LINUX && 'a Codex in a real terminal is found through /proc'}, async t => {
+    let server: ChildProcess | undefined;
     const rigs: Rig[] = [];
     let token = '';
     try {
-      for (const prefix of ['fwg-py-', 'fwg-ml-']) {
+      for (const prefix of ['fwg-']) {
         const where = await scratchHome(prefix);
         const bin = path.join(where.scratch, 'bin');
         const control = path.join(where.scratch, 'control');
@@ -338,25 +320,19 @@ test('the front wakes Claude sockets, Codex queues, lease releases and withdraws
         await new Promise<void>(resolve => socket.listen(path.join(wakeDir, socketName(NONCES.claude1!)), () => resolve()));
         rigs.push({where, host, wakeDir, lines, control, codex, socket});
       }
-      const [py, fr] = rigs as [Rig, Rig];
-      const started = await runServer(py.where);
-      python = started.child;
+      const [rig] = rigs as [Rig];
+      const started = await runServer(rig.where);
+      server = started.child;
       assert.equal(started.result.listened, true, started.result.output);
-      token = fs.readFileSync(path.join(py.where.confDir, 'token'), 'utf8').trim();
-      fs.mkdirSync(fr.where.confDir, {recursive: true, mode: 0o700});
-      fs.writeFileSync(path.join(fr.where.confDir, 'token'), `${token}\n`, {mode: 0o600});
-      for (const rig of rigs) {
-        const generation = path.join(rig.where.confDir, 'cookie-generation');
-        if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
-      }
-      front = await startWakeFront(fr.where.env, fr.where.port);
-      sides.push(new Side('python', py), new Side('front', fr));
-      const [P, F] = sides as [Side, Side];
+      token = fs.readFileSync(path.join(rig.where.confDir, 'token'), 'utf8').trim();
+      const generation = path.join(rig.where.confDir, 'cookie-generation');
+      if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
+      const P = new Side('server', rig);
+      const recorded = (WRITE ? {} : JSON.parse(fs.readFileSync(GOLDEN, 'utf8'))) as Record<string, unknown>;
+      const observed: Record<string, unknown> = {};
 
-      // race1's turn starts while its notice is typed: the host posts the `working` event before answering
-      for (const side of sides) {
-        side.rig.host.notifyAnswers.set('lease1', ['unconfirmed']);
-      }
+      // the host leaves lease1's first notice unconfirmed
+      P.rig.host.notifyAnswers.set('lease1', ['unconfirmed']);
       const json = (value: unknown): string => JSON.stringify(value);
       const ev = (type: string, id: string): string => json({v: 0, type, id, detail: {source: 'claude'}});
       const send = (to: string, text: string): Step => ({name: `send gem0 -> ${to}: ${text}`, auth: 'gem0',
@@ -416,8 +392,7 @@ test('the front wakes Claude sockets, Codex queues, lease releases and withdraws
         overview,
       ];
 
-      const known: Record<string, Known> = {python: {}, front: {}};
-      const failures: string[] = [];
+      const known: Record<string, Known> = {server: {}};
       const observe = async (side: Side, step: Step): Promise<Record<string, unknown>> => {
         const k = known[side.name]!;
         const rig = side.rig;
@@ -447,17 +422,9 @@ test('the front wakes Claude sockets, Codex queues, lease releases and withdraws
         await quiet(side);
         return {response, ...side.state()};
       };
-      for (const step of steps) {
-        const p = await observe(P, step);
-        const f = await observe(F, step);
-        try { assert.deepEqual(f, p); }
-        catch {
-          const keys = Object.keys(p).filter(key => JSON.stringify(p[key]) !== JSON.stringify(f[key]));
-          failures.push(`${step.name}: ${keys.map(key => `${key}\n  python ${JSON.stringify(p[key]).slice(0, 900)}\n  front  ${JSON.stringify(f[key]).slice(0, 900)}`).join('\n')}`);
-        }
-      }
-      assert.deepEqual(failures, [], failures.join('\n'));
-      // what the scenario is about, on python's side (the front's is equal)
+      // steps repeat: each observation is named by its place in the sequence
+      for (const [i, step] of steps.entries()) observed[`${String(i).padStart(2, '0')} ${step.name}`] = await observe(P, step);
+      // what the scenario is about
       const end = P.state();
       if (process.env.MESH_WAKE_GAPS_DEBUG) console.log(JSON.stringify(end, null, 1));
       assert.ok((end.notices as string[]).filter(n => n.includes('"lease1"')).length === 2, 'the lease release typed the waiting notice');
@@ -468,35 +435,35 @@ test('the front wakes Claude sockets, Codex queues, lease releases and withdraws
       assert.equal((end.socketLines as string[]).length, 3, 'one line per batch on the Claude socket');
       assert.ok(!(end.notices as string[]).some(n => n.includes('claude1')), 'nothing typed for the Claude session');
       assert.ok((end.codexCalls as unknown[]).length >= 3, 'codex queue runs');
-      assert.deepEqual(failures, [], failures.join('\n'));
 
       // A lost state file: after a restart every live incarnation is in doubt, gets no line and no typed notice.
-      await front.stop();
-      front = undefined;
-      await stopServer(python);
-      python = undefined;
-      for (const rig of rigs) fs.rmSync(path.join(rig.wakeDir, 'wake-lines.json'));
-      const again = await runServer(py.where);
-      python = again.child;
+      await stopServer(server);
+      server = undefined;
+      fs.rmSync(path.join(rig.wakeDir, 'wake-lines.json'));
+      const again = await runServer(rig.where);
+      server = again.child;
       assert.equal(again.result.listened, true, again.result.output);
-      front = await startWakeFront(fr.where.env, fr.where.port);
       const doubt: Step[] = [send('claude1', 'in doubt'), send('race1', 'in doubt too'), overview];
-      for (const step of doubt) {
-        const p = await observe(P, step);
-        const f = await observe(F, step);
-        try { assert.deepEqual(f, p); }
-        catch {
-          const keys = Object.keys(p).filter(key => JSON.stringify(p[key]) !== JSON.stringify(f[key]));
-          failures.push(`${step.name}: ${keys.map(key => `${key}\n  python ${JSON.stringify(p[key]).slice(0, 900)}\n  front  ${JSON.stringify(f[key]).slice(0, 900)}`).join('\n')}`);
-        }
-      }
-      assert.deepEqual(failures, [], failures.join('\n'));
+      for (const [i, step] of doubt.entries()) observed[`after the restart ${i} ${step.name}`] = await observe(P, step);
       const last = P.state();
       assert.equal((last.socketLines as string[]).length, 3, 'no line in doubt');
       assert.match(String(last.wakeLines), /doubt_before/);
+
+      if (WRITE) {
+        fs.writeFileSync(GOLDEN, `${JSON.stringify(observed, null, 1)}\n`);
+        return;
+      }
+      const seen = JSON.parse(JSON.stringify(observed)) as Record<string, Record<string, unknown>>;
+      assert.deepEqual(Object.keys(seen), Object.keys(recorded), 'the steps are the recorded ones');
+      const failures = Object.keys(recorded).filter(name => !isDeepStrictEqual(seen[name], recorded[name])).map(name => {
+        const e = recorded[name] as Record<string, unknown>, a = seen[name]!;
+        const keys = Object.keys(e).filter(key => JSON.stringify(e[key]) !== JSON.stringify(a[key]));
+        return `${name}: ${keys.map(key => `${key}\n  recorded ${JSON.stringify(e[key]).slice(0, 900)}\n  mesh-web ${JSON.stringify(a[key]).slice(0, 900)}`).join('\n')}`;
+      });
+      t.diagnostic(`${Object.keys(recorded).length} observations checked`);
+      assert.deepEqual(failures, [], failures.join('\n'));
     } finally {
-      await front?.stop();
-      if (python) await stopServer(python);
+      if (server) await stopServer(server);
       for (const rig of rigs) {
         rig.host.server.close();
         rig.socket?.close();

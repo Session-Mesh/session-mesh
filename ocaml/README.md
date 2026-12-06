@@ -964,7 +964,8 @@ Three more owners of `server.py`'s in-process state, for the step where the fron
   the mailbox or hold a stream. `Claude_poster` is the Claude socket wake (`claudewake.Poster` with
   `wakestate.LineStore`'s `wake-lines.json`), `Codex_wake` the Codex `queue` wake (on unless `MESH_CODEX_QUEUE_WAKE=0`; the
   exact conversation from `/proc`, the process in a session of its own), and `Front_terminal` calls the trigger on a
-  clean human-input lease release. `tests/web-front-wake-gaps-differential.test.ts` compares them with `server.py`.
+  clean human-input lease release. `tests/web-front-wake-gaps.test.ts` checks them on mesh-web against `server.py`'s
+  observations, recorded in `tests/fixtures/golden/web-front-wake-gaps.json`.
 - `Push_owner`: `vapid.pem`, `push.json` under one lock, the answer tokens (`ACTIONS`). `Push_routes` answers the
   five `/api/push/*` routes; `/api/push/act` checks a redeemed token against the listing and types the choice
   (`Push_keystroke`, `type_into`). `Push_watcher` is the notifier loop (`push_watcher`, `deliveries`: every 5 s,
