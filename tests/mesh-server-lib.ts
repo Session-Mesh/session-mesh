@@ -112,7 +112,7 @@ function serverCommand(where: Scratch, source: string, args: string[]): string[]
     throw new Error(`MESH_HARNESS_BACKEND=native: this test starts ${args.join(' ')} from ${source}, `
       + 'a Python program; it needs the python backend');
   }
-  prepareStart(where.confDir, 'native');
+  prepareStart(where.env.MESH_CONF_DIR || where.confDir, 'native');   // the directory mesh-web is given
   return serverArgv('native', source);
 }
 

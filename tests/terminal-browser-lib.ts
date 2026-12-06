@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {harnessBackend, prepareStart, serverArgv, serverName} from './helpers/harness-backend.ts';
+import {harnessBackend, lostPort, prepareStart, serverArgv, serverName} from './helpers/harness-backend.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {removeScratch} from './mesh-server-lib.ts';
 import {chromium, type Browser, type Page} from 'playwright-core';
@@ -96,7 +96,7 @@ export class TerminalMesh {
         await new Promise(resolve => setTimeout(resolve, 50));
       }
       if (!exited()) break;
-      assert.ok(attempt < 4 && /address already in use/i.test(this.output), `${serverName(backend)} exited:\n${this.output}`);
+      assert.ok(attempt < 4 && lostPort(this.output, backend),`${serverName(backend)} exited:\n${this.output}`);
       this.children.splice(first, 1);
       this.output = '';
       port = await freePort();

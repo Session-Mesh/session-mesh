@@ -73,6 +73,10 @@ test('only Linux and macOS server bind collisions match', () => {
   // mesh-web, under MESH_HARNESS_BACKEND=native
   assert.equal(isBindCollision('Fatal error: exception Eio.Io Unix_error (Address already in use, "bind", "")'), true);
   assert.equal(isBindCollision('Fatal error: exception Eio.Io Unix_error (Permission denied, "bind", "")'), false);
+  // mesh-web on Eio's POSIX backend (macOS, EIO_BACKEND=posix)
+  assert.equal(isBindCollision('Fatal error: exception Unix.Unix_error(Unix.EADDRINUSE, "bind", "")'), true);
+  assert.equal(isBindCollision('Fatal error: exception Unix.Unix_error(Unix.EACCES, "bind", "")'), false);
+  assert.equal(isBindCollision('Fatal error: exception Unix.Unix_error(Unix.EADDRINUSE, "connect", "")'), false);
 });
 
 test('a collision retries with a fresh scratch and cleans both attempts', async () => {

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {ensureMasterToken, harnessBackend, serverArgv, serverName} from './helpers/harness-backend.ts';
+import {ensureMasterToken, harnessBackend, lostPort, serverArgv, serverName} from './helpers/harness-backend.ts';
 import {REPO, removeScratch, runServer, scratchHome, startMesh} from './mesh-server-lib.ts';
 
 /** Run `body` with MESH_HARNESS_BACKEND set to `value` in this process, then restore it. */
@@ -95,6 +95,35 @@ test('with MESH_HARNESS_BACKEND=native, a test that starts another Python progra
       await assert.rejects(runServer(where, REPO, undefined, ['other.py']), /needs the python backend/);
     } finally {
       removeScratch(where.scratch);
+    }
+  });
+});
+
+test('a server that lost its port is told apart from one that failed otherwise, on each backend', () => {
+  // python keeps the loose test it always had
+  assert.equal(lostPort('OSError: [Errno 98] Address already in use', 'python'), true);
+  assert.equal(lostPort('PermissionError: [Errno 13] Permission denied', 'python'), false);
+  // mesh-web on Eio's io_uring backend, then on its POSIX backend (macOS, EIO_BACKEND=posix)
+  assert.equal(lostPort('Fatal error: exception Eio.Io Unix_error (Address already in use, "bind", "")', 'native'), true);
+  assert.equal(lostPort('Fatal error: exception Unix.Unix_error(Unix.EADDRINUSE, "bind", "")', 'native'), true);
+  assert.equal(lostPort('Fatal error: exception Unix.Unix_error(Unix.EACCES, "bind", "")', 'native'), false);
+});
+
+test('with MESH_HARNESS_BACKEND=native, the token is written in the MESH_CONF_DIR the scratch environment names', async () => {
+  await withBackend('native', async () => {
+    const holder = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-native-conf-'));
+    const custom = path.join(holder, 'conf');
+    try {
+      const mesh = await startMesh('harness-native-', {MESH_CONF_DIR: custom});
+      try {
+        assert.ok(fs.existsSync(path.join(custom, 'token')));
+        assert.ok(!fs.existsSync(path.join(mesh.confDir, 'token')));
+        assert.equal(fs.statSync(custom).mode & 0o777, 0o700);
+      } finally {
+        await mesh.stop();
+      }
+    } finally {
+      fs.rmSync(holder, {recursive: true, force: true});
     }
   });
 });
