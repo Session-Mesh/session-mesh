@@ -71,20 +71,16 @@ module Respawn = Respawn_snapshot.Make (Respawn_store)
 
 type conversation = Result of json | Registry_unreadable
 
+(* fsutil.conversation_request: in process, or the MESH_MESH_HISTORY_CMD helper *)
 let conversation dir ~op fields =
   let request = `Assoc ((("version", `Int 1) :: ("op", `String op) :: fields) : (string * json) list) in
-  match Py_json.dumps ~ensure_ascii:false ~compact:true request with
-  | exception e -> Error (Printexc.to_string e)
-  | text -> (
-      match
-        Yojson.Safe.from_string
-          (Conversation_protocol.handle ~path:(Filename.concat dir "conversation-names.json") text)
-      with
-      | exception (Yojson.Json_error _ | Unix.Unix_error _ | Sys_error _ | Invalid_argument _ | Failure _) ->
-          Error "mesh-history conversation-name operation failed or helper is incompatible"
+  match Mesh_native_frame.conversation ~conf_dir:dir request with
+  | Error e -> Error e
+  | Ok reply -> (
+      match reply with
       | `Assoc [ ("version", `Int 1); ("error", `String "registry_unreadable") ]
       | `Assoc [ ("error", `String "registry_unreadable"); ("version", `Int 1) ] ->
           log (Printf.sprintf "conversation names: registry unreadable; %s skipped, file preserved" op);
           Ok Registry_unreadable
       | `Assoc [ ("version", _); ("result", result) ] | `Assoc [ ("result", result); ("version", _) ] -> Ok (Result result)
-      | _ -> Error "mesh-history conversation-name operation failed or helper is incompatible")
+      | _ -> Error Mesh_native_frame.conversation_failed)

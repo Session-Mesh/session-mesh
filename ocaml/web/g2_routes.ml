@@ -923,16 +923,21 @@ let real_backends ~net ~clock ~conf_dir ~static_dir ~pty_socket =
           host = (fun request -> Host_request.request pty ~clock request);
           board =
             (fun frame ->
-              match
-                private_lock (Board_ids.Store_path.lock_file board_path);
-                Board_protocol.handle_file ~path:board_path frame
-              with
-              | Ok reply -> Some reply
-              | Error Board_protocol.Malformed_frame -> None
-              | exception
-                  ( Unix.Unix_error _ | Sys_error _ | Invalid_argument _
-                  | Failure _ ) ->
-                  None);
+              Mesh_native_frame.board
+                ~conf_dir:
+                  (Filename.dirname (Board_ids.Store_path.to_string board_path))
+                ~in_process:(fun frame ->
+                  match
+                    private_lock (Board_ids.Store_path.lock_file board_path);
+                    Board_protocol.handle_file ~path:board_path frame
+                  with
+                  | Ok reply -> Some reply
+                  | Error Board_protocol.Malformed_frame -> None
+                  | exception
+                      ( Unix.Unix_error _ | Sys_error _ | Invalid_argument _
+                      | Failure _ ) ->
+                      None)
+                frame);
           demo = Demo_file_backend.of_scenes_path scenes;
           assets;
           new_id = Demo_state.Demo_id.random;

@@ -18,9 +18,9 @@
     front's umask is not changed), so its journal files take the same mode.
 
     When it is used ([_db_command]): never with [MESH_HISTORY_DB_DISABLE] set;
-    not when [MESH_HISTORY_CMD] names a file that is not executable. Otherwise
-    always: the front carries the store, where [server.py] looks for the
-    [mesh-history] executable (a bundle carries both). *)
+    not when [MESH_HISTORY_CMD] is set, which {!History_db_process} serves.
+    Otherwise always: the front carries the store, where [server.py] looks for
+    the [mesh-history] executable (a bundle carries both). *)
 
 type config = {
   database : string;  (** the [history.sqlite] path *)

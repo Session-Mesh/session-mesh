@@ -263,6 +263,61 @@ let local_database_switch () =
     "beside the cache" "/c/history.sqlite"
     (History_db_local.database_of_cache_file "/c/history.json")
 
+(* History_db_process: the MESH_HISTORY_CMD helper as a child process, one
+   line per request; a late reply of an abandoned read is dropped *)
+let process_transport () =
+  let dir = Filename.temp_dir "history-process-" "" in
+  let helper = Filename.concat dir "helper" in
+  let seen = Filename.concat dir "seen" in
+  Out_channel.with_open_bin helper (fun oc ->
+      Printf.fprintf oc
+        {|#!/bin/sh
+echo "$MESH_HISTORY_DB" > '%s'
+n=0
+while read -r line; do
+  n=$((n + 1))
+  case "$line" in *slow*) sleep 1;; esac
+  case "$line" in *bye*) exit 0;; esac
+  printf '{"ok":true,"n":%%d}\n' "$n"
+done
+|}
+        seen);
+  Unix.chmod helper 0o700;
+  let module T = History_db_process.Make (struct
+    let command = helper
+
+    let config =
+      {
+        History_db_local.database = Filename.concat dir "history.sqlite";
+        getenv = (fun _ -> None);
+      }
+  end) in
+  let n = function
+    | Ok (`Assoc l) -> (match List.assoc_opt "n" l with Some (`Int n) -> n | _ -> -1)
+    | Ok _ -> -2
+    | Error T.Read_timeout -> -3
+    | Error T.Timeout -> -4
+    | Error T.Eof -> -5
+    | Error (T.Io _ | T.Bad_reply) -> -6
+  in
+  match T.start () with
+  | `No_helper | `Cannot_start _ -> Alcotest.fail "the helper starts"
+  | `Started p ->
+      Alcotest.(check int) "first" 1 (n (T.exchange p ~timeout:5. ~read:false (`Assoc [])));
+      Alcotest.(check string) "the database it is given"
+        (Filename.concat dir "history.sqlite\n")
+        (In_channel.with_open_bin seen In_channel.input_all);
+      Alcotest.(check int) "a read not answered in time" (-3)
+        (n (T.exchange p ~timeout:0.2 ~read:true (`Assoc [ ("q", `String "slow") ])));
+      Alcotest.(check bool) "still running" true (T.alive p);
+      Alcotest.(check int) "its late reply is dropped" 3
+        (n (T.exchange p ~timeout:5. ~read:false (`Assoc [])));
+      Alcotest.(check int) "a helper that exits" (-5)
+        (n (T.exchange p ~timeout:5. ~read:false (`Assoc [ ("q", `String "bye") ])));
+      T.stop p;
+      Alcotest.(check bool) "stopped" false (T.alive p);
+      Alcotest.(check int) "nothing after stop" (-5) (n (T.exchange p ~timeout:1. ~read:false (`Assoc [])))
+
 let () =
   Alcotest.run "front_history"
     [
@@ -276,5 +331,6 @@ let () =
           Alcotest.test_case "nothing before start" `Quick not_started;
           Alcotest.test_case "literal search" `Quick literal_search;
           Alcotest.test_case "database switch" `Quick local_database_switch;
+          Alcotest.test_case "MESH_HISTORY_CMD helper" `Quick process_transport;
         ] );
     ]
