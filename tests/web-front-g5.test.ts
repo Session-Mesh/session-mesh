@@ -1,25 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Group G5's account routes answered by mesh-web itself (ocaml/web/g5_accounts_front.ml) against server.py:
-// every request goes to server.py on its port and to mesh-web, and must get the same status, fields and body,
-// byte for byte, and the profile helper must be run with the same arguments, environment and input. mesh-web is
-// the deployed pair's (MESH_WEB_CMD, the production composition), with server.py behind it (MESH_FRONT=1,
-// MESH_FRONT_OWNS_STATE=1) binding only the routes mesh-web forwards: a request mesh-web forwarded by mistake would
-// get a 404 there, so an equal answer to an admitted request proves the front answered it (an admission refusal
-// would read the same from either process). Each side has the same fake helper (its answer chosen by a
-// mode file) and its own fake PTY host listing the same sessions.
+// Group G5's account routes answered by mesh-web (ocaml/web/g5_accounts_front.ml): every answer (status,
+// fields and body, byte for byte) and the profile helper's run (its arguments, environment and input) must equal
+// the ones recorded in tests/fixtures/golden/web-front-g5.json, which holds server.py's answers to the same
+// requests. The fake helper's answer is chosen by a mode file; a fake PTY host lists the sessions. The scratch
+// folder is recorded as <scratch>, and the helper's environment is reduced to the variables the server chose to
+// pass (not those of the machine the answers were recorded on). MESH_WRITE_VECTORS=1 rewrites the file from the
+// server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
 import assert from 'node:assert/strict';
-import {type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {exchange, fakePtyHost, parseResponse, startFront, type Front} from './web-front-lib.ts';
-import {assertBackendBehind, startRealPair} from './web-front-real-pair-lib.ts';
+import {exchange, fakePtyHost, parseResponse} from './web-front-lib.ts';
 
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-g5.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
 const NONCE = 'ab'.repeat(16);
@@ -189,7 +190,6 @@ function vectors(): Vector[] {
     {...get('list, PUT', '/api/accounts/profiles', 'list'), method: 'PUT'},
   ];
 }
-
 type Observed = {response: unknown; helper: unknown};
 
 async function observe(where: Scratch, helperDir: string, token: string, v: Vector): Promise<Observed> {
@@ -207,52 +207,50 @@ async function observe(where: Scratch, helperDir: string, token: string, v: Vect
     try { return fs.readFileSync(path.join(helperDir, name), 'latin1').replaceAll(where.scratch, '<scratch>'); }
     catch { return null; }
   };
-  return {response, helper: {argv: read('argv'), env: read('env'), stdin: read('stdin')}};
+  const env = read('env');
+  return {response, helper: {argv: read('argv'), env: env === null ? null : stableEnv(env), stdin: read('stdin')}};
 }
 
-test('mesh-web answers the G5 account routes as server.py does', {timeout: 300_000}, async () => {
-  const direct = await scratchHome('front-g5-direct-');
-  const front = await scratchHome('front-g5-native-');
-  let python: ChildProcess | undefined;
-  let mesh: Front | undefined;
-  const hosts: net.Server[] = [];
+/** The helper's environment, one `NAME=value` a line: a value inherited from the test run (the machine's, the
+ * folder it runs in) is recorded as `<run>`. */
+function stableEnv(env: string): string {
+  return env.split('\n').map(line => {
+    const at = line.indexOf('=');
+    const name = line.slice(0, at);
+    return at > 0 && !line.includes('<scratch>') && process.env[name] === line.slice(at + 1) ? `${name}=<run>` : line;
+  }).join('\n');
+}
+
+test('mesh-web answers the G5 account routes as recorded', {timeout: 300_000}, async () => {
+  const where = await scratchHome('front-g5-');
+  let host: net.Server | undefined;
+  let server: Awaited<ReturnType<typeof runServer>> | undefined;
   try {
-    const helpers = new Map<Scratch, string>();
-    for (const where of [direct, front]) {
-      const dir = path.join(where.scratch, 'helper');
-      where.env.MESH_MESH_PROFILE_CMD = fakeHelper(dir);
-      where.env.MESH_MESH_PLATFORM_CMD = '/nonexistent/mesh-platform';
-      helpers.set(where, dir);
-      fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
-      // the native profile mode: a session's account can be switched natively
-      fs.writeFileSync(path.join(where.confDir, 'backend-profiles.json'), '{"version": 1, "profiles": []}');
-      hosts.push(await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => LISTING));
-    }
-    const started = await runServer(direct);
-    python = started.child;
-    assert.equal(started.result.listened, true, started.result.output);
-    const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
-    fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startRealPair(front);
+    const helperDir = path.join(where.scratch, 'helper');
+    where.env.MESH_MESH_PROFILE_CMD = fakeHelper(helperDir);
+    where.env.MESH_MESH_PLATFORM_CMD = '/nonexistent/mesh-platform';
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    // the native profile mode: a session's account can be switched natively
+    fs.writeFileSync(path.join(where.confDir, 'backend-profiles.json'), '{"version": 1, "profiles": []}');
+    host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => LISTING);
+    server = await runServer(where);
+    assert.equal(server.result.listened, true, server.result.output);
+    const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
 
-    await assertBackendBehind(front, token);
-
-    const failures: string[] = [];
+    const observed: Record<string, unknown> = {};
     const all = vectors();
     const statuses = new Map<number, number>();
     let ran = 0;
     for (const v of all) {
-      const expected = await observe(direct, helpers.get(direct)!, token, v);
-      const actual = await observe(front, helpers.get(front)!, token, v);
+      const key = `${v.method} ${v.name}`;
+      assert.ok(!Object.hasOwn(observed, key), `two vectors named ${key}`);
+      const actual = await observe(where, helperDir, token, v);
       const status = (actual.response as {status?: number}).status ?? 0;
       statuses.set(status, (statuses.get(status) ?? 0) + 1);
       if ((actual.helper as {argv: string | null}).argv !== null) ran += 1;
-      try { assert.deepEqual(actual, expected); }
-      catch { failures.push(`${v.name}:\n  python ${JSON.stringify(expected).slice(0, 1200)}\n  front  ${JSON.stringify(actual).slice(0, 1200)}`); }
+      observed[key] = actual;
     }
-    assert.deepEqual(failures, [], failures.join('\n'));
-    const listed = await observe(front, helpers.get(front)!, token, all[0]!);
+    const listed = await observe(where, helperDir, token, all[0]!);
     assert.match(JSON.stringify(listed.response), /\\"switch_qualified\\": true/, 'a profile is qualified');
     // several requests on one connection, refusals before the body is read among them
     const keepAlive = (request: Buffer): Buffer =>
@@ -261,56 +259,57 @@ test('mesh-web answers the G5 account routes as server.py does', {timeout: 300_0
     const sequence = ['reset, foreign origin', 'consent', 'reset, text content type', 'set global', 'reset, 16385 bytes',
       'list, qualified', 'reset, query'].map(byName);
     for (const pipelined of [false, true]) {
-      const run = async (where: Scratch): Promise<unknown> => {
-        fs.writeFileSync(path.join(helpers.get(where)!, 'mode'), 'policy');
-        const requests = sequence.map((v, i) => i === sequence.length - 1 ? requestOf(v, token) : keepAlive(requestOf(v, token)));
-        const out: unknown[] = [];
-        if (pipelined) {
-          let rest = (await exchange(where.port, Buffer.concat(requests), {quiet: 3000})).data;
-          while (rest.length > 0) {
-            const parsed = parseResponse(rest);
-            out.push([parsed.status, parsed.body.toString('latin1')]);
-            rest = parsed.rest;
-          }
-        } else {
-          // one socket, each request written once the previous response is complete
-          const socket = net.connect({host: '127.0.0.1', port: where.port});
-          const replies: unknown[] = [];
-          let data = Buffer.alloc(0);
-          await new Promise<void>((resolve, reject) => {
-            let next = 0;
-            socket.on('connect', () => socket.write(requests[next++]!));
-            socket.on('data', chunk => {
-              data = Buffer.concat([data, chunk]);
-              for (;;) {
-                let parsed;
-                try { parsed = parseResponse(data); } catch { return; }
-                replies.push([parsed.status, parsed.body.toString('latin1')]);
-                data = parsed.rest;
-                if (next < requests.length) socket.write(requests[next++]!);
-                else { socket.end(); resolve(); return; }
-              }
-            });
-            socket.on('error', reject);
-            setTimeout(() => { socket.destroy(); resolve(); }, 15_000);
-          });
-          return replies;
+      fs.writeFileSync(path.join(helperDir, 'mode'), 'policy');
+      const requests = sequence.map((v, i) => i === sequence.length - 1 ? requestOf(v, token) : keepAlive(requestOf(v, token)));
+      const replies: unknown[] = [];
+      if (pipelined) {
+        let rest = (await exchange(where.port, Buffer.concat(requests), {quiet: 3000})).data;
+        while (rest.length > 0) {
+          const parsed = parseResponse(rest);
+          replies.push([parsed.status, parsed.body.toString('latin1')]);
+          rest = parsed.rest;
         }
-        return out;
-      };
-      const expected = await run(direct);
-      const actual = await run(front);
-      assert.equal((expected as unknown[]).length, sequence.length, 'every request answered by server.py');
-      assert.deepEqual(actual, expected, pipelined ? 'pipelined' : 'in turn');
+      } else {
+        // one socket, each request written once the previous response is complete
+        const socket = net.connect({host: '127.0.0.1', port: where.port});
+        let data = Buffer.alloc(0);
+        await new Promise<void>((resolve, reject) => {
+          let next = 0;
+          socket.on('connect', () => socket.write(requests[next++]!));
+          socket.on('data', chunk => {
+            data = Buffer.concat([data, chunk]);
+            for (;;) {
+              let parsed;
+              try { parsed = parseResponse(data); } catch { return; }
+              replies.push([parsed.status, parsed.body.toString('latin1')]);
+              data = parsed.rest;
+              if (next < requests.length) socket.write(requests[next++]!);
+              else { socket.end(); resolve(); return; }
+            }
+          });
+          socket.on('error', reject);
+          setTimeout(() => { socket.destroy(); resolve(); }, 15_000);
+        });
+      }
+      assert.equal(replies.length, sequence.length, 'every request answered');
+      observed[pipelined ? 'one connection, pipelined' : 'one connection, in turn'] = replies;
     }
     assert.ok(ran >= 40, `the helper ran for ${ran} vectors`);
-    for (const status of [200, 400, 401, 403, 404, 405, 409, 413, 415, 503]) assert.ok(statuses.has(status), `a ${status} was compared`);
-    console.log(`G5 accounts: ${all.length} vectors (${ran} ran the helper), 0 differ`);
+    for (const status of [200, 400, 401, 403, 404, 405, 409, 413, 415, 503]) assert.ok(statuses.has(status), `a ${status} was given`);
+
+    if (WRITE) {
+      fs.writeFileSync(GOLDEN, `${JSON.stringify(observed, null, 1)}\n`);
+      return;
+    }
+    const recorded = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
+    const failures = Object.keys(recorded).filter(key => !isDeepStrictEqual(observed[key], recorded[key]))
+      .map(key => `${key}:\n  recorded ${JSON.stringify(recorded[key]).slice(0, 1200)}\n  mesh-web ${JSON.stringify(observed[key]).slice(0, 1200)}`);
+    assert.deepEqual(failures, [], failures.join('\n'));
+    console.log(`G5 accounts: ${all.length} vectors (${ran} ran the helper) as recorded`);
   } finally {
-    await mesh?.stop();
-    if (python) await stopServer(python);
-    for (const h of hosts) h.close();
-    removeScratch(direct.scratch);
-    removeScratch(front.scratch);
+    if (server) await stopServer(server.child);
+    host?.close();
+    removeScratch(where.scratch);
   }
 });

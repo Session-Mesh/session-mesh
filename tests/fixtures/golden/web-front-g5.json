@@ -1,0 +1,1668 @@
+{
+ "GET list, qualified": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "1315"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 200, \"version\": 1, \"ok\": true, \"data\": {\"configured\": true, \"registry_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"profiles\": [{\"id\": \"alpha\", \"label\": \"ALPHA\", \"backend\": \"claude\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": true}, {\"id\": \"beta\", \"label\": \"BETA\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"gamma\", \"label\": \"GAMMA\", \"backend\": \"claude\", \"enabled\": false, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"delta\", \"label\": \"DELTA\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false, \"managed\": true}, {\"id\": \"eps\", \"label\": \"EPS\", \"backend\": \"opencode-v2\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"zeta\", \"label\": \"ZETA\", \"backend\": \"pi\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}]}}"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.list\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET list, empty": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "120"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 200, \"version\": 1, \"ok\": true, \"data\": {\"configured\": false, \"registry_revision\": null, \"profiles\": []}}"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.list\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET list, HEAD": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "1315"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 200, \"version\": 1, \"ok\": true, \"data\": {\"configured\": true, \"registry_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"profiles\": [{\"id\": \"alpha\", \"label\": \"ALPHA\", \"backend\": \"claude\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": true}, {\"id\": \"beta\", \"label\": \"BETA\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"gamma\", \"label\": \"GAMMA\", \"backend\": \"claude\", \"enabled\": false, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"delta\", \"label\": \"DELTA\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false, \"managed\": true}, {\"id\": \"eps\", \"label\": \"EPS\", \"backend\": \"opencode-v2\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"zeta\", \"label\": \"ZETA\", \"backend\": \"pi\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}]}}"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.list\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "HEAD list, HEAD": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "1315"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": ""
+  },
+  "helper": {
+   "argv": "--http\nprofiles.list\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET list, helper conflict": {
+  "response": {
+   "status": 409,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "78"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":409,\"version\":1,\"ok\":false,\"code\":\"consent-revision-conflict\"}\n"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.list\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET list, wrong shape": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.list\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET list, query": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "74"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 400, \"version\": 1, \"ok\": false, \"code\": \"invalid-request\"}"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "GET list, empty query": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "1315"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 200, \"version\": 1, \"ok\": true, \"data\": {\"configured\": true, \"registry_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"profiles\": [{\"id\": \"alpha\", \"label\": \"ALPHA\", \"backend\": \"claude\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": true}, {\"id\": \"beta\", \"label\": \"BETA\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"gamma\", \"label\": \"GAMMA\", \"backend\": \"claude\", \"enabled\": false, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"delta\", \"label\": \"DELTA\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false, \"managed\": true}, {\"id\": \"eps\", \"label\": \"EPS\", \"backend\": \"opencode-v2\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"zeta\", \"label\": \"ZETA\", \"backend\": \"pi\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}]}}"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.list\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET list, query of separators": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "1315"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 200, \"version\": 1, \"ok\": true, \"data\": {\"configured\": true, \"registry_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"profiles\": [{\"id\": \"alpha\", \"label\": \"ALPHA\", \"backend\": \"claude\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": true}, {\"id\": \"beta\", \"label\": \"BETA\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"gamma\", \"label\": \"GAMMA\", \"backend\": \"claude\", \"enabled\": false, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"delta\", \"label\": \"DELTA\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false, \"managed\": true}, {\"id\": \"eps\", \"label\": \"EPS\", \"backend\": \"opencode-v2\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"zeta\", \"label\": \"ZETA\", \"backend\": \"pi\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}]}}"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.list\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET list, query with an empty key": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "74"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 400, \"version\": 1, \"ok\": false, \"code\": \"invalid-request\"}"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "GET list, bearer": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "GET list, no credential": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "GET list, forged cookie": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "GET list, session token": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "GET list, cookie and empty Authorization": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "GET list, foreign origin": {
+  "response": {
+   "status": 403,
+   "headers": [
+    [
+     "content-length",
+     "14"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "403: Forbidden"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "GET list, same origin": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "1315"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 200, \"version\": 1, \"ok\": true, \"data\": {\"configured\": true, \"registry_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"profiles\": [{\"id\": \"alpha\", \"label\": \"ALPHA\", \"backend\": \"claude\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": true}, {\"id\": \"beta\", \"label\": \"BETA\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"gamma\", \"label\": \"GAMMA\", \"backend\": \"claude\", \"enabled\": false, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"delta\", \"label\": \"DELTA\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false, \"managed\": true}, {\"id\": \"eps\", \"label\": \"EPS\", \"backend\": \"opencode-v2\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"zeta\", \"label\": \"ZETA\", \"backend\": \"pi\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}]}}"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.list\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET list, cross-site fetch": {
+  "response": {
+   "status": 403,
+   "headers": [
+    [
+     "content-length",
+     "14"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "403: Forbidden"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "GET list, same-site fetch": {
+  "response": {
+   "status": 403,
+   "headers": [
+    [
+     "content-length",
+     "14"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "403: Forbidden"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "GET list, typed address": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "1315"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 200, \"version\": 1, \"ok\": true, \"data\": {\"configured\": true, \"registry_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"profiles\": [{\"id\": \"alpha\", \"label\": \"ALPHA\", \"backend\": \"claude\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": true}, {\"id\": \"beta\", \"label\": \"BETA\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"gamma\", \"label\": \"GAMMA\", \"backend\": \"claude\", \"enabled\": false, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"delta\", \"label\": \"DELTA\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false, \"managed\": true}, {\"id\": \"eps\", \"label\": \"EPS\", \"backend\": \"opencode-v2\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}, {\"id\": \"zeta\", \"label\": \"ZETA\", \"backend\": \"pi\", \"enabled\": true, \"context_revision\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"switch_qualified\": false}]}}"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.list\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "372"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, garbage": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, no newline": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, duplicate data": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, a second line": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "372"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, standard error": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "372"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, killed": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, a line over 1 MiB": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, padded line": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "1372"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        \n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, exit code disagrees": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, unknown status": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, extra key": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, a folder": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, store busy": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "71"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":503,\"version\":1,\"ok\":false,\"code\":\"backend-store-busy\"}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET consent, slower than the deadline": {
+  "response": "unparsed (no complete head in \"\"): \"\"",
+  "helper": {
+   "argv": "--http\nconsent.get\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET receipts": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "65"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"receipts\":[]}}\n"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.provision-receipts\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET inspect": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "203"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"proof\":\"1:2:3:4:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"outcome\":\"published\",\"operation\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}\n"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.provision-inspect\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "GET inspect, wrong shape": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.provision-inspect\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "POST create": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "324"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"registry_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"profile\":{\"id\":\"alpha\",\"label\":\"ALPHA\",\"backend\":\"claude\",\"enabled\":true,\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"switch_qualified\":false}}}\n"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.create\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{\"version\":1,\"op\":\"profiles.create\",\"backend\":\"claude\",\"label\":\"A\"}"
+  }
+ },
+ "POST create, unknown": {
+  "response": {
+   "status": 404,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "68"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":404,\"version\":1,\"ok\":false,\"code\":\"unknown-profile\"}\n"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.create\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{\"version\": 1}"
+  }
+ },
+ "POST provision": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "324"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"registry_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"profile\":{\"id\":\"alpha\",\"label\":\"ALPHA\",\"backend\":\"claude\",\"enabled\":true,\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"switch_qualified\":false}}}\n"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.provision\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{\"version\": 1}"
+  }
+ },
+ "POST acknowledge": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "75"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"outcome\":\"unpublished\"}}\n"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.provision-acknowledge\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{\"version\": 1}"
+  }
+ },
+ "POST forget receipt": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "68"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"forgotten\":true}}\n"
+  },
+  "helper": {
+   "argv": "--http\nprofiles.provision-forget-receipt\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{\"version\": 1}"
+  }
+ },
+ "POST set global": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "372"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.set_global\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{\"version\":1,\"global\":\"skip\",\"revision\":2}"
+  }
+ },
+ "POST set pair": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "372"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.set_pair\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{\"version\": 1}"
+  }
+ },
+ "POST remove pair": {
+  "response": {
+   "status": 409,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "78"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":409,\"version\":1,\"ok\":false,\"code\":\"consent-revision-conflict\"}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.remove_pair\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{\"version\": 1}"
+  }
+ },
+ "POST reset": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "372"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.reset\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{\"version\": 1}"
+  }
+ },
+ "POST reset, leading white space": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "372"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.reset\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": " \t\n{\"version\":1}"
+  }
+ },
+ "POST reset, not an object": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "74"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 400, \"version\": 1, \"ok\": false, \"code\": \"invalid-request\"}"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "POST reset, empty body": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "74"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 400, \"version\": 1, \"ok\": false, \"code\": \"invalid-request\"}"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "POST reset, 16384 bytes": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "372"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.reset\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              }"
+  }
+ },
+ "POST reset, 16385 bytes": {
+  "response": {
+   "status": 413,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "76"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 413, \"version\": 1, \"ok\": false, \"code\": \"request-too-large\"}"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "POST reset, not UTF-8 text": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "372"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.reset\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{\"a\": \"Ã©\"}"
+  }
+ },
+ "POST reset, no content type": {
+  "response": {
+   "status": 415,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "81"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 415, \"version\": 1, \"ok\": false, \"code\": \"unsupported-media-type\"}"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "POST reset, text content type": {
+  "response": {
+   "status": 415,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "81"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 415, \"version\": 1, \"ok\": false, \"code\": \"unsupported-media-type\"}"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "POST reset, JSON with charset": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "372"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.reset\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "POST reset, query": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "74"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 400, \"version\": 1, \"ok\": false, \"code\": \"invalid-request\"}"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "POST reset, query and no content type": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "74"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"http_status\": 400, \"version\": 1, \"ok\": false, \"code\": \"invalid-request\"}"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "POST reset, foreign origin": {
+  "response": {
+   "status": 403,
+   "headers": [
+    [
+     "content-length",
+     "14"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "403: Forbidden"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "POST reset, same origin": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "372"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  },
+  "helper": {
+   "argv": "--http\nconsent.reset\n",
+   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "stdin": "{}"
+  }
+ },
+ "POST reset, bearer": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "POST reset, session token": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "POST reset, no credential": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "POST reset, cross-site fetch": {
+  "response": {
+   "status": 403,
+   "headers": [
+    [
+     "content-length",
+     "14"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "403: Forbidden"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "GET reset, GET": {
+  "response": {
+   "status": 405,
+   "headers": [
+    [
+     "allow",
+     "POST"
+    ],
+    [
+     "content-length",
+     "23"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "405: Method Not Allowed"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "POST list, POST": {
+  "response": {
+   "status": 405,
+   "headers": [
+    [
+     "allow",
+     "GET,HEAD"
+    ],
+    [
+     "content-length",
+     "23"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "405: Method Not Allowed"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "PUT list, PUT": {
+  "response": {
+   "status": 405,
+   "headers": [
+    [
+     "allow",
+     "GET,HEAD"
+    ],
+    [
+     "content-length",
+     "23"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "405: Method Not Allowed"
+  },
+  "helper": {
+   "argv": null,
+   "env": null,
+   "stdin": null
+  }
+ },
+ "one connection, in turn": [
+  [
+   403,
+   "403: Forbidden"
+  ],
+  [
+   200,
+   "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  ],
+  [
+   415,
+   "{\"http_status\": 415, \"version\": 1, \"ok\": false, \"code\": \"unsupported-media-type\"}"
+  ],
+  [
+   200,
+   "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  ],
+  [
+   413,
+   "{\"http_status\": 413, \"version\": 1, \"ok\": false, \"code\": \"request-too-large\"}"
+  ],
+  [
+   503,
+   "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  ],
+  [
+   400,
+   "{\"http_status\": 400, \"version\": 1, \"ok\": false, \"code\": \"invalid-request\"}"
+  ]
+ ],
+ "one connection, pipelined": [
+  [
+   403,
+   "403: Forbidden"
+  ],
+  [
+   200,
+   "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  ],
+  [
+   415,
+   "{\"http_status\": 415, \"version\": 1, \"ok\": false, \"code\": \"unsupported-media-type\"}"
+  ],
+  [
+   200,
+   "{\"http_status\":200,\"version\":1,\"ok\":true,\"data\":{\"version\":1,\"revision\":3,\"global\":\"ask\",\"pairs\":[{\"a\":{\"backend\":\"claude\",\"id\":\"alpha\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"b\":{\"backend\":\"claude\",\"id\":\"beta\",\"context_revision\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"confirmation\":\"skip\"}]}}\n"
+  ],
+  [
+   413,
+   "{\"http_status\": 413, \"version\": 1, \"ok\": false, \"code\": \"request-too-large\"}"
+  ],
+  [
+   503,
+   "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  ],
+  [
+   400,
+   "{\"http_status\": 400, \"version\": 1, \"ok\": false, \"code\": \"invalid-request\"}"
+  ]
+ ]
+}
