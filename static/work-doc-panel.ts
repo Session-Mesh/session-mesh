@@ -13,14 +13,16 @@
  * nonce. The panel keeps nothing: closing it removes the frame, and no path or URL is stored.
  */
 
+import type { DocumentMode } from './transport-contract.ts';
 import type { Translate } from './work-dom.ts';
 
 export type DocRequest = (input: string, init: RequestInit) => Promise<Response>;
 /** `documents`: the transport adapter's document mode (static/transport-contract.ts), 'same-origin' by default. A
  *  signed /view URL is loaded by the browser from the page's origin, outside the adapter: under 'unsupported' the
- *  panel says so and asks for no document, sets no frame or image source and offers no new tab. */
+ *  panel says so and asks for no document, sets no frame or image source and offers no new tab. Only 'same-origin' loads
+ *  from the origin: a mode this panel does not handle reads as 'unsupported'. */
 export type DocPanelOptions = Readonly<{ root: HTMLElement; request: DocRequest; translate: Translate; origin?: string;
-  documents?: 'same-origin' | 'unsupported' }>;
+  documents?: DocumentMode }>;
 export type DocPanel = Readonly<{ open: (path: string, opener?: HTMLElement | null) => Promise<void>; close: () => void; destroy: () => void }>;
 export type Viewer = Readonly<{ kind: 'frame'; sandbox: string | null; static: boolean }> | Readonly<{ kind: 'image' }>;
 
@@ -111,7 +113,7 @@ class Panel implements DocPanel {
     this.opener = opener;
     const name = path.slice(path.lastIndexOf('/') + 1);
     this.show(name);
-    if (this.options.documents === 'unsupported') {
+    if ((this.options.documents ?? 'same-origin') !== 'same-origin') {
       this.body.replaceChildren(element('p', 'work-doc-status work-doc-unavailable transport-unsupported', this.t('transport.documentsUnsupported')));
       return;
     }
