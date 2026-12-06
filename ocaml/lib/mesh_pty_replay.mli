@@ -31,6 +31,17 @@ val replay : t -> string
     trimmed, so that the client parses the window in the modes it was written
     in. Exactly [snapshot] while nothing was trimmed. *)
 
+val position : t -> int
+(** The number of bytes fed since creation: a mark for {!replay_from}. *)
+
+val replay_from : t -> int -> string
+(** [replay_from t mark]: the replay of the bytes fed at or after [mark] (a
+    {!position}), none fed before it. While [mark] is inside the retained
+    window, exactly those bytes, with no mode prefix (a prefix would come
+    from the bytes before [mark]). Once the window has moved past [mark],
+    every retained byte follows it and this is {!replay}, whose prefix
+    restates terminal modes, not output. *)
+
 module Raw : sig
   type t
   (** Exact-byte cursor storage; offsets are routing data, not authority. Fixed

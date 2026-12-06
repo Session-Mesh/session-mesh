@@ -123,3 +123,30 @@ let signal_code value =
   | Some number -> -number
   | None when value > 0 -> -value
   | None -> invalid_arg "unknown signal encoding"
+
+type observe_request = { name : string; created : float; replay : bool }
+
+let observe_request fields =
+  let created = function
+    | `Float value when Float.is_finite value && value > 0. -> Some value
+    | `Int value when value > 0 ->
+        let converted = float_of_int value in
+        if Int64.of_float converted = Int64.of_int value then Some converted
+        else None
+    | _ -> None
+  in
+  if
+    List.sort String.compare (List.map fst fields)
+    <> [ "created"; "name"; "op"; "replay" ]
+    || List.assoc_opt "op" fields <> Some (`String "observe")
+  then None
+  else
+    match
+      ( List.assoc_opt "name" fields,
+        Option.bind (List.assoc_opt "created" fields) created,
+        List.assoc_opt "replay" fields )
+    with
+    | Some (`String name), Some created, Some (`String replay)
+      when name <> "" && (replay = "snapshot" || replay = "none") ->
+        Some { name; created; replay = replay = "snapshot" }
+    | _ -> None

@@ -1,9 +1,9 @@
 # The local session extension, version 1
 
-> **Not served yet.** This page is the contract and its conformance examples. No program listens for
-> it in this release, and nothing below changes how session-mesh behaves today. The listener, the
-> pairing panel and the operator's grant controls come in later changes; this page will say so
-> when they ship.
+> **Not served yet.** This page is the contract and its conformance examples. Nothing listens on
+> the extension socket in this release. The listener, the pairing panel and the operator's grant
+> controls come in later changes; this page will say so when they ship. Only the PTY host
+> operation `observe` ([below](#the-pty-host-observe-operation)) exists already.
 
 The local session extension lets a program on the same machine (a test client, another terminal
 viewer) list some sessions and read their output, with operator-approved permissions. It is
@@ -171,6 +171,33 @@ recovers by opening a new stream with `"replay": "snapshot"`.
 - The web server stops: open requests end with `shutting_down`, and the socket is removed.
 - The web server restarts: the client reconnects and presents its credential.
 - The PTY host is gone, or the extension is disabled: `unavailable`.
+
+## The PTY host `observe` operation
+
+Output streams will be served from a read-only operation of the PTY host, which exists already
+and which the extension server will use on the client's behalf. It adds no authority: it is served on
+the same socket as `attach` (`ptyhost.sock`), to the same peers, and `attach`, which needs only a
+session name, already gives a connection the same output, with input besides.
+
+A connection sends one C frame
+`{"op": "observe", "name": N, "created": T, "replay": "snapshot" | "none"}`, with exactly these
+keys. The host refuses with `{"ok": false, "outcome": "denied"}` and closes, unless `name` and
+`created` match a live incarnation that is not exiting, being killed, or having its agent stopped.
+Otherwise it answers `{"ok": true, "created": T, "replay_bytes": n}`, then, when `n` is above 0,
+the replay as one D frame of `n` bytes, then live output as D frames, and X with the exit code
+when the incarnation exits. The replay and the live stream hold the output the host has read from
+the session's terminal since this incarnation began, that is since the `stop_agent_if` that
+started it, whatever process wrote it; the replay holds nothing the host read before that point.
+This is not a guarantee that no output of the previous agent appears: a process the previous
+agent left behind that still holds the terminal (a child that started its own session with
+`setsid`, for instance) can keep writing to it, and that output reaches the observers of the new
+incarnation. `attach` is unchanged and still replays the whole retained terminal.
+
+An observer is not an attachment: it is not counted in `attached`, takes no input lease, never
+owns or watches the terminal size, and never makes `switch_input_acquire` refuse. It has its own
+8 MiB output queue; when that overflows, only this observer is closed. It sends nothing: any byte
+it writes, or the end of its stream, closes it, and nothing it writes reaches the terminal. When
+`stop_agent_if` moves the session to a new incarnation, its observers are closed without X.
 
 ## Conformance examples
 

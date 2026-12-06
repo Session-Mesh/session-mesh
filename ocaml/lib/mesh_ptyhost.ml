@@ -338,9 +338,19 @@ type session = {
   mutable switch_input_fence : string option;
   retired_switch_fences : (string, unit) Hashtbl.t;
   replay : Mesh_pty_replay.t;
+  mutable incarnation_replay : int;
+      (** The {!Mesh_pty_replay.position} where [created] last moved on. An
+          [observe] replay starts there: no byte read before that point
+          (bytes read after it, from whatever process, are included).
+          [attach] still replays the whole terminal. *)
   mutable last_output_geometry : (int * int) option;
   mutable clients : Mesh_pty_output.t list;
   mutable conditional_clients : (Mesh_pty_output.t * (unit -> unit)) list;
+  mutable output_observers : Mesh_pty_output.t list;
+      (** Read-only [observe] streams of this incarnation. Kept outside
+          [clients]: never counted in [attached], never a size owner, a size
+          watcher or a lease holder, and never a reason for
+          [switch_input_acquire] to refuse. *)
   mutable size_owner : Mesh_pty_output.t option;
       (** The attachment that owns the PTY size (Mesh_pty_size). *)
   mutable size_watchers : Mesh_pty_output.t list;
@@ -613,6 +623,7 @@ let end_failed_session sessions owned s finish failure =
   sessions := List.filter (fun other -> other != s) !sessions;
   owned := List.filter (fun other -> other != s) !owned;
   List.iter Mesh_pty_output.close s.clients;
+  List.iter Mesh_pty_output.close s.output_observers;
   ignore (Eio.Promise.try_resolve finish ())
 
 (* Seconds after a line was typed during which an idle shell is not taken
@@ -749,6 +760,9 @@ let stop_agent env s agent expected =
             agent_refusal "stale_incarnation"
           else (
             List.iter (fun (_, retire) -> retire ()) s.conditional_clients;
+            (* An observer follows one incarnation: it ends with it. *)
+            List.iter Mesh_pty_output.close s.output_observers;
+            s.output_observers <- [];
             let legacy (incarnation, _) value =
               if Option.is_none incarnation then Some value else None
             in
@@ -757,6 +771,11 @@ let stop_agent env s agent expected =
             Hashtbl.filter_map_inplace legacy s.lease_expires;
             let now = Eio.Time.now clock in
             s.created <- (if now > s.created then now else Float.succ s.created);
+            (* An [observe] replay of this incarnation holds no byte read
+               before this point. Bytes read after it are this incarnation's
+               output, whatever wrote them: a leftover process of the
+               previous agent that still holds the terminal included. *)
+            s.incarnation_replay <- Mesh_pty_replay.position s.replay;
             (* Retire payloads while retaining actor identities for replay protection. *)
             Mesh_pty_receipts.retire_v1 s.input_ack_history;
             Hashtbl.clear s.input_ack_v1_pending;
@@ -1754,9 +1773,11 @@ let dispatch ?project_store_hook ?project_observation_hook ?(preset = None)
                           switch_input_fence = None;
                           retired_switch_fences = Hashtbl.create 16;
                           replay = Mesh_pty_replay.create ();
+                          incarnation_replay = 0;
                           last_output_geometry = None;
                           clients = [];
                           conditional_clients = [];
+                          output_observers = [];
                           size_owner = None;
                           size_watchers = [];
                           geometry;
@@ -1813,6 +1834,12 @@ let dispatch ?project_store_hook ?project_observation_hook ?(preset = None)
                                          (Mesh_pty_output.enqueue_output client
                                             data))
                                      s.clients;
+                                   List.iter
+                                     (fun observer ->
+                                       ignore
+                                         (Mesh_pty_output.enqueue_output
+                                            observer data))
+                                     s.output_observers;
                                    s.activity <-
                                      Eio.Time.now (Eio.Stdenv.clock env);
                                    (* A hot PTY must give healthy writers a turn, without
@@ -1883,7 +1910,7 @@ let dispatch ?project_store_hook ?project_observation_hook ?(preset = None)
                               Yojson.Basic.to_string (`Assoc [ ("code", code) ]);
                           }
                       in
-                      let clients = s.clients in
+                      let clients = s.clients @ s.output_observers in
                       List.iter
                         (fun client ->
                           ignore (Mesh_pty_output.enqueue client ending);
@@ -2684,6 +2711,81 @@ let conditional_attach env observer sessions fields flow =
            never append a contradictory second control outcome. *)
         if not !streaming then refusal "indeterminate")
 
+(* [observe]: a read-only stream of one live incarnation's output. The
+   observer is not an attachment: it stays out of [s.clients] (not counted in
+   [attached], no lease, no size, no input path), has its own bounded queue
+   (an overflow ends this observer only), and receives C, the optional replay
+   as one D frame, live D frames, then X at exit. The replay starts where
+   this incarnation began ([incarnation_replay]); [attach] keeps the whole
+   terminal's replay. It sends nothing: any byte,
+   or the end of its stream, closes it, and nothing it sends is read into the
+   terminal. *)
+let observe_output sessions fields flow =
+  let refusal () =
+    write_reply flow
+      (`Assoc [ ("ok", `Bool false); ("outcome", `String "denied") ])
+  in
+  match Mesh_pty_protocol.observe_request fields with
+  | None -> refusal ()
+  | Some request -> (
+      match
+        List.find_opt
+          (fun s ->
+            s.name = request.name && s.created = request.created && s.alive
+            && (not s.finishing) && (not s.kill_requested)
+            && not s.agent_stopping)
+          !sessions
+      with
+      | None -> refusal ()
+      | Some s ->
+          let observer = Mesh_pty_output.create () in
+          let snapshot =
+            if request.replay then
+              Mesh_pty_replay.replay_from s.replay s.incarnation_replay
+            else ""
+          in
+          let success =
+            `Assoc
+              [
+                ("ok", `Bool true);
+                ("created", `Float s.created);
+                ("replay_bytes", `Int (String.length snapshot));
+              ]
+          in
+          ignore
+            (Mesh_pty_output.enqueue observer
+               (Mesh_wire.encode
+                  { kind = 'C'; payload = Yojson.Basic.to_string success }));
+          if snapshot <> "" then
+            ignore
+              (Mesh_pty_output.enqueue observer
+                 (Mesh_wire.encode { kind = 'D'; payload = snapshot }));
+          (* No yield between the replay capture and the registration. *)
+          s.output_observers <- observer :: s.output_observers;
+          let release () =
+            s.output_observers <-
+              List.filter (fun other -> other != observer) s.output_observers;
+            Mesh_pty_output.detached observer
+          in
+          Fun.protect ~finally:release (fun () ->
+              let rec output () =
+                match Mesh_pty_output.next observer with
+                | None -> ()
+                | Some bytes ->
+                    Eio.Flow.write flow [ Cstruct.of_string bytes ];
+                    Mesh_pty_output.sent observer bytes;
+                    output ()
+              in
+              let inbound () =
+                (try ignore (Eio.Flow.single_read flow (Cstruct.create 1))
+                 with End_of_file | Eio.Io _ -> ());
+                Mesh_pty_output.close observer
+              in
+              Eio.Fiber.first
+                (fun () -> Eio.Fiber.first output inbound)
+                (fun () ->
+                  Eio.Promise.await (Mesh_pty_output.aborted observer))))
+
 (* Python's json keeps the last value of a repeated key, at every depth, in
    the position of its first occurrence. *)
 let rec last_wins = function
@@ -2780,6 +2882,10 @@ let handle env observer dispatch sessions flow =
                  || value = `String "attach_origin_bound"))
             fields
         then conditional_attach env observer sessions fields flow
+        else if
+          List.exists (fun (key, value) -> key = "op" && value = `String "observe")
+            fields
+        then observe_output sessions fields flow
         else if List.assoc_opt "op" fields = Some (`String "attach") then
           match prepare_attach env observer sessions fields with
           | None -> write_reply flow error

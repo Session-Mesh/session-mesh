@@ -24,3 +24,12 @@ val size : (string * Yojson.Basic.t) list -> int * int
 
 val signal_code : int -> int
 (** Translate OCaml wait-status signal encoding to negative Linux wire code. *)
+
+type observe_request = { name : string; created : float; replay : bool }
+(** A read-only [observe] request:
+    [{"op":"observe","name":N,"created":T,"replay":"snapshot"|"none"}]. *)
+
+val observe_request : (string * Yojson.Basic.t) list -> observe_request option
+(** Exactly the four keys above, each once; a non-empty [name]; [created] a
+    finite positive number (an integer only when it converts exactly); [None]
+    otherwise. *)
