@@ -2,7 +2,7 @@
  (name front_env_test)
  (modules front_env_test)
  (build_if %{lib-available:cohttp-eio})
- (libraries mesh_web_front mesh_server_auth alcotest eio))
+ (libraries mesh_web_front mesh_server_auth alcotest eio unix))
 
 (test
  (name claude_poster_state_test)

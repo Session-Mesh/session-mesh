@@ -1,0 +1,23 @@
+; The listener of the local session extension (docs/local-extension.md): the
+; Unix socket the web server serves when the extension is enabled, the paired
+; clients' store, and the peer credentials read from the kernel.
+
+(library
+ (name mesh_local_extension_server)
+ (wrapped false)
+ (modules lx_store lx_server)
+ (foreign_stubs
+  (language c)
+  (names lx_peer_stubs))
+ (libraries
+  mesh_local_extension
+  mesh_jsonl_rpc
+  mesh_jsonl
+  mesh_platform
+  eio
+  eio.unix
+  base64
+  digestif
+  eqaf
+  yojson
+  unix))

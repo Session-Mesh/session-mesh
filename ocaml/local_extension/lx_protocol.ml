@@ -1,0 +1,647 @@
+(******************************************************************************)
+(*                                                                            *)
+(* SPDX-License-Identifier: AGPL-3.0-or-later                                 *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech>                          *)
+(*                                                                            *)
+(******************************************************************************)
+
+module Envelope = Mesh_jsonl_rpc_envelope
+
+let version = Envelope.version
+
+module Bounds = struct
+  let request_line_bytes = 16 * 1024
+  let response_line_bytes = 128 * 1024
+  let chunk_bytes = 32 * 1024
+  let streams_per_connection = 4
+  let streams_per_client = 8
+  let connections_per_client = 4
+  let connections_total = 16
+  let connections_unpaired = 4
+  let in_flight_per_connection = 8
+  let list_rows = 256
+  let stream_queue_bytes = 1024 * 1024
+  let connection_queue_bytes = 4 * 1024 * 1024
+  let writer_stall_seconds = 10.
+  let hello_seconds = 5.
+  let clients = 16
+  let grants_per_client = 64
+  let pending_pairings = 4
+  let pairing_seconds = 120
+  let pairing_code_length = 8
+  let label_bytes = 64
+  let session_name_bytes = 256
+  let client_id_bytes = 64
+  let secret_length = 43
+end
+
+type session = { name : string; created : float }
+type right = List | Output | Replay
+
+let right_to_string = function
+  | List -> "list"
+  | Output -> "output"
+  | Replay -> "replay"
+
+let right_of_string = function
+  | "list" -> Some List
+  | "output" -> Some Output
+  | "replay" -> Some Replay
+  | _ -> None
+
+type replay = Snapshot | No_replay
+type credential = { client_id : string; secret : string }
+
+type request =
+  | Hello of {
+      versions : int list;
+      client : string;
+      credential : credential option;
+    }
+  | Ping
+  | Pair_request of { label : string }
+  | Sessions_list
+  | Output_open of { session : session; replay : replay }
+  | Cancel of { target : Yojson.Safe.t }
+
+let op_name = function
+  | Hello _ -> "hello"
+  | Ping -> "ping"
+  | Pair_request _ -> "pair.request"
+  | Sessions_list -> "sessions.list"
+  | Output_open _ -> "output.open"
+  | Cancel _ -> "cancel"
+
+type code =
+  | Bad_request
+  | Unsupported_version
+  | Unknown_op
+  | Too_large
+  | Internal
+  | Unauthenticated
+  | Not_paired
+  | Not_found
+  | Forbidden
+  | Revoked
+  | Slow_consumer
+  | Limit
+  | Pair_refused
+  | Pair_expired
+  | Unavailable
+  | Shutting_down
+  | Timeout
+
+let all_codes =
+  [
+    Bad_request;
+    Unsupported_version;
+    Unknown_op;
+    Too_large;
+    Internal;
+    Unauthenticated;
+    Not_paired;
+    Not_found;
+    Forbidden;
+    Revoked;
+    Slow_consumer;
+    Limit;
+    Pair_refused;
+    Pair_expired;
+    Unavailable;
+    Shutting_down;
+    Timeout;
+  ]
+
+let code_to_string = function
+  | Bad_request -> "bad_request"
+  | Unsupported_version -> "unsupported_version"
+  | Unknown_op -> "unknown_op"
+  | Too_large -> "too_large"
+  | Internal -> "internal"
+  | Unauthenticated -> "unauthenticated"
+  | Not_paired -> "not_paired"
+  | Not_found -> "not_found"
+  | Forbidden -> "forbidden"
+  | Revoked -> "revoked"
+  | Slow_consumer -> "slow_consumer"
+  | Limit -> "limit"
+  | Pair_refused -> "pair_refused"
+  | Pair_expired -> "pair_expired"
+  | Unavailable -> "unavailable"
+  | Shutting_down -> "shutting_down"
+  | Timeout -> "timeout"
+
+let code_of_string text =
+  List.find_opt (fun code -> String.equal (code_to_string code) text) all_codes
+
+let envelope_code = function
+  | Bad_request -> Envelope.Bad_request
+  | Unsupported_version -> Envelope.Unsupported_version
+  | Unknown_op -> Envelope.Unknown_op
+  | Too_large -> Envelope.Too_large
+  | Internal -> Envelope.Internal
+  | other -> Envelope.Code (code_to_string other)
+
+let error code message = { Envelope.code = envelope_code code; message }
+
+(* Field validation. *)
+
+exception Invalid of string
+exception Unknown of string
+
+let invalid format = Printf.ksprintf (fun text -> raise (Invalid text)) format
+
+(* A label or a name is shown to the operator. Refused: C0 and C1 controls
+   (U+0085 included) and DEL; every Bidi_Control character of Unicode
+   (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), which could
+   reorder what the operator reads; the line and paragraph separators
+   (U+2028, U+2029), which break a line; and U+FEFF (byte order mark,
+   zero-width no-break space). Other invisible or combining characters (a
+   zero-width space, a decomposed accent) are accepted. *)
+let shown_uchar u =
+  let c = Uchar.to_int u in
+  not
+    (c < 0x20
+    || (c >= 0x7f && c <= 0x9f)
+    || c = 0x061c || c = 0x200e || c = 0x200f
+    || (c >= 0x202a && c <= 0x202e)
+    || (c >= 0x2066 && c <= 0x2069)
+    || c = 0x2028 || c = 0x2029 || c = 0xfeff)
+
+let shown_text value =
+  String.is_valid_utf_8 value
+  &&
+  let rec from i =
+    i >= String.length value
+    ||
+    let decoded = String.get_utf_8_uchar value i in
+    shown_uchar (Uchar.utf_decode_uchar decoded)
+    && from (i + Uchar.utf_decode_length decoded)
+  in
+  from 0
+
+let utf8_text ~maximum value =
+  let length = String.length value in
+  length > 0 && length <= maximum && shown_text value
+
+let valid_name name = utf8_text ~maximum:Bounds.session_name_bytes name
+
+let valid_session { name; created } =
+  valid_name name && Float.is_finite created && created > 0.
+
+let base64url_char = function
+  | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' -> true
+  | _ -> false
+
+let valid_client_id value =
+  let length = String.length value in
+  length > 0
+  && length <= Bounds.client_id_bytes
+  && String.for_all base64url_char value
+
+let valid_secret value =
+  String.length value = Bounds.secret_length
+  && String.for_all base64url_char value
+
+let reserved = [ "v"; "req"; "op"; "ok"; "error"; "event" ]
+
+(* The fields of an object other than the envelope's, with exactly the
+   [required] keys and any of the [optional] ones. *)
+let exact ?(optional = []) ~required where fields =
+  let own = List.filter (fun (key, _) -> not (List.mem key reserved)) fields in
+  List.iter
+    (fun (key, _) ->
+      if not (List.mem key required || List.mem key optional) then
+        invalid "%s: unexpected field %S" where key)
+    own;
+  List.iter
+    (fun key ->
+      if not (List.mem_assoc key own) then
+        invalid "%s: missing field %S" where key)
+    required;
+  own
+
+let object_fields where = function
+  | `Assoc fields -> fields
+  | _ -> invalid "%s must be an object" where
+
+let get key fields = List.assoc key fields
+
+let text ~maximum where = function
+  | `String value when utf8_text ~maximum value -> value
+  | _ ->
+      invalid "%s must be non-empty printable text of at most %d bytes" where
+        maximum
+
+let created where = function
+  | `Float value when Float.is_finite value && value > 0. -> value
+  | `Int value
+    when value > 0 && Int64.of_float (float_of_int value) = Int64.of_int value
+    ->
+      (* An integer the float cannot hold exactly would name another
+         incarnation (above 2^53). *)
+      float_of_int value
+  | _ -> invalid "%s must be a positive number" where
+
+let session_of_json json =
+  let fields =
+    exact ~required:[ "name"; "created" ] "session"
+      (object_fields "session" json)
+  in
+  let name =
+    match get "name" fields with
+    | `String name when valid_name name -> name
+    | _ ->
+        invalid
+          "session.name must be a non-empty printable name of at most %d bytes"
+          Bounds.session_name_bytes
+  in
+  { name; created = created "session.created" (get "created" fields) }
+
+let session_to_json { name; created } =
+  `Assoc [ ("name", `String name); ("created", `Float created) ]
+
+let credential_of_json json =
+  let fields =
+    exact ~required:[ "client_id"; "secret" ] "credential"
+      (object_fields "credential" json)
+  in
+  match (get "client_id" fields, get "secret" fields) with
+  | `String client_id, `String secret
+    when valid_client_id client_id && valid_secret secret ->
+      { client_id; secret }
+  | _ -> invalid "credential: client_id or secret is malformed"
+
+let credential_to_json { client_id; secret } =
+  `Assoc [ ("client_id", `String client_id); ("secret", `String secret) ]
+
+let decode_fields (request : Envelope.request) =
+  let fields = request.fields in
+  match request.op with
+  | "hello" ->
+      let fields =
+        exact ~required:[ "versions"; "client" ] ~optional:[ "credential" ]
+          "hello" fields
+      in
+      let versions =
+        match get "versions" fields with
+        | `List (_ :: _ as items) when List.length items <= 16 ->
+            List.map
+              (function
+                | `Int v when v >= 1 -> v
+                | _ -> invalid "hello.versions must hold positive integers")
+              items
+        | _ -> invalid "hello.versions must be a list of 1 to 16 versions"
+      in
+      let client =
+        text ~maximum:Bounds.label_bytes "hello.client" (get "client" fields)
+      in
+      let credential =
+        Option.map credential_of_json (List.assoc_opt "credential" fields)
+      in
+      Hello { versions; client; credential }
+  | "ping" ->
+      ignore (exact ~required:[] "ping" fields);
+      Ping
+  | "pair.request" ->
+      let fields = exact ~required:[ "label" ] "pair.request" fields in
+      Pair_request
+        {
+          label =
+            text ~maximum:Bounds.label_bytes "pair.request.label"
+              (get "label" fields);
+        }
+  | "sessions.list" ->
+      ignore (exact ~required:[] "sessions.list" fields);
+      Sessions_list
+  | "output.open" ->
+      let fields =
+        exact ~required:[ "session"; "replay" ] "output.open" fields
+      in
+      let replay =
+        match get "replay" fields with
+        | `String "snapshot" -> Snapshot
+        | `String "none" -> No_replay
+        | _ -> invalid "output.open.replay must be \"snapshot\" or \"none\""
+      in
+      Output_open { session = session_of_json (get "session" fields); replay }
+  | "cancel" ->
+      let fields = exact ~required:[ "target" ] "cancel" fields in
+      let target =
+        match get "target" fields with
+        | (`String _ | `Int _) as target -> target
+        | _ -> invalid "cancel.target must be the req of a stream"
+      in
+      Cancel { target }
+  | op -> raise (Unknown op)
+
+let decode_request (request : Envelope.request) =
+  match decode_fields request with
+  | value -> Ok value
+  | exception Unknown op ->
+      Error (error Unknown_op (Printf.sprintf "unknown operation %S" op))
+  | exception Invalid text -> Error (error Bad_request text)
+
+(* The shared envelope keeps the last of repeated keys, as the other JSONL
+   peers expect. This contract refuses them instead, at any depth and
+   envelope keys included: [{"op":"ping","op":"output.open"}] names no
+   operation. *)
+(* The significant digits of a JSON number literal, without leading or
+   trailing zeros, and the decimal exponent of the first one: "0.0125" is
+   ("125", -2), "9.0e15" is ("9", 15). None when every digit is zero. *)
+let significant literal =
+  let mantissa, exponent =
+    match String.index_from_opt (String.lowercase_ascii literal) 0 'e' with
+    | Some i ->
+        ( String.sub literal 0 i,
+          int_of_string_opt
+            (let e =
+               String.sub literal (i + 1) (String.length literal - i - 1)
+             in
+             if String.length e > 0 && e.[0] = '+' then
+               String.sub e 1 (String.length e - 1)
+             else e) )
+    | None -> (literal, Some 0)
+  in
+  match exponent with
+  | None -> None
+  | Some exponent ->
+      let mantissa =
+        if String.length mantissa > 0 && mantissa.[0] = '-' then
+          String.sub mantissa 1 (String.length mantissa - 1)
+        else mantissa
+      in
+      let point =
+        Option.value
+          (String.index_opt mantissa '.')
+          ~default:(String.length mantissa)
+      in
+      let digits = String.concat "" (String.split_on_char '.' mantissa) in
+      let length = String.length digits in
+      let rec first i =
+        if i < length && digits.[i] = '0' then first (i + 1) else i
+      in
+      let rec last i =
+        if i > 0 && digits.[i - 1] = '0' then last (i - 1) else i
+      in
+      let start = first 0 in
+      if start = length then None
+      else
+        let stop = last length in
+        Some
+          (String.sub digits start (stop - start), exponent + point - start - 1)
+
+(* A number with a fraction or an exponent is read as the nearest double, so
+   a literal the double does not hold (9007199254740993.0) would name another
+   incarnation, as an integer above 2^53 would. It is accepted only when it
+   has at most 17 significant digits and is that double rounded to as many
+   digits as it has: what Python, JavaScript and Yojson write for a double,
+   shortest form or 17 digits, is. *)
+let exact_float_literal literal =
+  match (significant literal, float_of_string_opt literal) with
+  | Some ((digits, _) as written), Some value
+    when String.length digits <= 17 && Float.is_finite value ->
+      significant
+        (Printf.sprintf "%.*e" (String.length digits - 1) (Float.abs value))
+      = Some written
+  | _ -> false
+
+let exact_created line =
+  match
+    Yojson.Raw.from_string (Mesh_jsonl_value.replace_lone_surrogates line)
+  with
+  | `Assoc fields -> (
+      match List.assoc_opt "session" fields with
+      | Some (`Assoc session) -> (
+          match List.assoc_opt "created" session with
+          | Some (`Floatlit literal) -> exact_float_literal literal
+          | _ -> true)
+      | _ -> true)
+  | _ -> true
+  | exception _ -> false
+
+(* The shared envelope keeps the last of repeated keys, as the other JSONL
+   peers expect. This contract refuses them instead, at any depth and
+   envelope keys included: [{"op":"ping","op":"output.open"}] names no
+   operation. Text that is not UTF-8 is refused whatever [limits] says: with
+   [Drop], a name holding a stray byte would be read as another name. *)
+let decode_request_line limits line =
+  let limits = { limits with Mesh_jsonl_value.invalid_utf8 = Reject } in
+  match Envelope.decode_request limits line with
+  | Error _ as refused -> refused
+  | Ok request -> (
+      match Mesh_jsonl_value.decode_no_duplicates limits line with
+      | Error _ -> Error (request.req, error Bad_request "a key is given twice")
+      | Ok _ -> (
+          match decode_request request with
+          | Ok (Output_open _) when not (exact_created line) ->
+              Error
+                ( request.req,
+                  error Bad_request
+                    "session.created is not a number a double holds exactly" )
+          | Ok value -> Ok (request, value)
+          | Error problem -> Error (request.req, problem)))
+
+let request_fields = function
+  | Hello { versions; client; credential } ->
+      [
+        ("versions", `List (List.map (fun v -> `Int v) versions));
+        ("client", `String client);
+      ]
+      @ Option.fold ~none:[]
+          ~some:(fun c -> [ ("credential", credential_to_json c) ])
+          credential
+  | Ping | Sessions_list -> []
+  | Pair_request { label } -> [ ("label", `String label) ]
+  | Output_open { session; replay } ->
+      [
+        ("session", session_to_json session);
+        ( "replay",
+          `String
+            (match replay with Snapshot -> "snapshot" | No_replay -> "none") );
+      ]
+  | Cancel { target } -> [ ("target", target) ]
+
+let encode_request ?req request =
+  Envelope.request ?req (op_name request) (request_fields request)
+
+type row = { session : session; agent : string option; rights : right list }
+type end_reason = Ended | Cancelled
+
+type event =
+  | Pair_pending of { code : string; expires_in : int }
+  | Output_data of { seq : int; replay : bool; data : string }
+
+type reply =
+  | Hello_ok of { version : int; paired : bool }
+  | Pong
+  | Paired of credential
+  | Sessions of row list
+  | Output_end of end_reason
+  | Cancel_ok
+
+let event_name = function
+  | Pair_pending _ -> "pair.pending"
+  | Output_data _ -> "output.data"
+
+let event_fields = function
+  | Pair_pending { code; expires_in } ->
+      [ ("code", `String code); ("expires_in", `Int expires_in) ]
+  | Output_data { seq; replay; data } ->
+      [
+        ("seq", `Int seq);
+        ("replay", `Bool replay);
+        ("data", `String (Base64.encode_string data));
+      ]
+
+let encode_event req event =
+  Envelope.event req (event_name event) (event_fields event)
+
+let row_to_json { session; agent; rights } =
+  `Assoc
+    [
+      ("name", `String session.name);
+      ("created", `Float session.created);
+      ("agent", match agent with Some a -> `String a | None -> `Null);
+      ("rights", `List (List.map (fun r -> `String (right_to_string r)) rights));
+    ]
+
+let reply_fields = function
+  | Hello_ok { version; paired } ->
+      [ ("version", `Int version); ("paired", `Bool paired) ]
+  | Pong | Cancel_ok -> []
+  | Paired credential -> [ ("credential", credential_to_json credential) ]
+  | Sessions rows -> [ ("sessions", `List (List.map row_to_json rows)) ]
+  | Output_end reason ->
+      [
+        ( "reason",
+          `String
+            (match reason with Ended -> "ended" | Cancelled -> "cancelled") );
+      ]
+
+let encode_reply req reply = Envelope.ok req (reply_fields reply)
+let encode_error req code message = Envelope.error req (error code message)
+
+type frame = Event of event | Reply of reply | Failure of code * string
+
+let pairing_code_char = function 'A' .. 'Z' | '2' .. '9' -> true | _ -> false
+
+let decode_event ~op name fields =
+  match (op, name) with
+  | "pair.request", "pair.pending" -> (
+      let fields =
+        exact ~required:[ "code"; "expires_in" ] "pair.pending" fields
+      in
+      match (get "code" fields, get "expires_in" fields) with
+      | `String code, `Int expires_in
+        when String.length code = Bounds.pairing_code_length
+             && String.for_all pairing_code_char code
+             && expires_in > 0
+             && expires_in <= Bounds.pairing_seconds ->
+          Pair_pending { code; expires_in }
+      | _ -> invalid "pair.pending: malformed code or expiry")
+  | "output.open", "output.data" -> (
+      let fields =
+        exact ~required:[ "seq"; "replay"; "data" ] "output.data" fields
+      in
+      match (get "seq" fields, get "replay" fields, get "data" fields) with
+      | `Int seq, `Bool replay, `String encoded when seq >= 0 -> (
+          match Base64.decode encoded with
+          | Ok data
+            when data <> ""
+                 && String.length data <= Bounds.chunk_bytes
+                 && String.equal (Base64.encode_string data) encoded ->
+              Output_data { seq; replay; data }
+          | _ ->
+              invalid "output.data: data must be 1 to %d bytes in base64"
+                Bounds.chunk_bytes)
+      | _ -> invalid "output.data: malformed")
+  | _ -> invalid "operation %S sends no event %S" op name
+
+let row_of_json json =
+  let fields =
+    exact
+      ~required:[ "name"; "created"; "agent"; "rights" ]
+      "row" (object_fields "row" json)
+  in
+  let session =
+    session_of_json
+      (`Assoc [ ("name", get "name" fields); ("created", get "created" fields) ])
+  in
+  let agent =
+    match get "agent" fields with
+    | `Null -> None
+    | `String a when utf8_text ~maximum:Bounds.label_bytes a -> Some a
+    | _ -> invalid "row.agent must be null or a short name"
+  in
+  let rights =
+    match get "rights" fields with
+    | `List items ->
+        List.map
+          (function
+            | `String r -> (
+                match right_of_string r with
+                | Some right -> right
+                | None -> invalid "row.rights: unknown right %S" r)
+            | _ -> invalid "row.rights must hold strings")
+          items
+    | _ -> invalid "row.rights must be a list"
+  in
+  if not (List.mem List rights) then invalid "row.rights must include list";
+  { session; agent; rights }
+
+let decode_reply ~op fields =
+  match op with
+  | "hello" -> (
+      let fields =
+        exact ~required:[ "version"; "paired" ] "hello reply" fields
+      in
+      match (get "version" fields, get "paired" fields) with
+      | `Int version, `Bool paired when version >= 1 ->
+          Hello_ok { version; paired }
+      | _ -> invalid "hello reply: malformed")
+  | "ping" ->
+      ignore (exact ~required:[] "ping reply" fields);
+      Pong
+  | "cancel" ->
+      ignore (exact ~required:[] "cancel reply" fields);
+      Cancel_ok
+  | "pair.request" ->
+      let fields =
+        exact ~required:[ "credential" ] "pair.request reply" fields
+      in
+      Paired (credential_of_json (get "credential" fields))
+  | "sessions.list" -> (
+      let fields =
+        exact ~required:[ "sessions" ] "sessions.list reply" fields
+      in
+      match get "sessions" fields with
+      | `List rows when List.length rows <= Bounds.list_rows ->
+          Sessions (List.map row_of_json rows)
+      | _ ->
+          invalid
+            "sessions.list reply: sessions must be a list of at most %d rows"
+            Bounds.list_rows)
+  | "output.open" -> (
+      let fields = exact ~required:[ "reason" ] "output.open reply" fields in
+      match get "reason" fields with
+      | `String "ended" -> Output_end Ended
+      | `String "cancelled" -> Output_end Cancelled
+      | _ -> invalid "output.open reply: unknown reason")
+  | op -> invalid "unknown operation %S" op
+
+let decode_frame ~op (frame : Envelope.frame) =
+  try
+    match frame with
+    | Envelope.Event { name; fields; _ } ->
+        Ok (Event (decode_event ~op name fields))
+    | Envelope.Final { result = Ok fields; _ } ->
+        Ok (Reply (decode_reply ~op fields))
+    | Envelope.Final { result = Error { code; message }; _ } -> (
+        match code_of_string (Envelope.code_to_string code) with
+        | Some code -> Ok (Failure (code, message))
+        | None ->
+            Error
+              ("error code outside the contract: "
+              ^ Envelope.code_to_string code))
+  with Invalid text -> Error text

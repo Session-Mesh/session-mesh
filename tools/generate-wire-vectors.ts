@@ -74,6 +74,8 @@ export function vectors(): Json {
       frame('D', Buffer.from([...Buffer.from('terminal bytes'), 0x00, 0xff])),
       frame('R', Buffer.from('{"rows":24,"cols":80}')),
       frame('X', Buffer.from('{"code":0}')),
+      // The read-only observe request of a PTY host client (one live incarnation, with its replay).
+      frame('C', Buffer.from('{"op":"observe","name":"alpha","created":1764950400.25,"replay":"snapshot"}')),
     ],
     length_limits: [
       {kind: 'C', length: MAX_SMALL_FRAME, accepted: true, header_hex: header('C', MAX_SMALL_FRAME)},

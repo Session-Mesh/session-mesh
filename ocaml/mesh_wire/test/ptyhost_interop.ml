@@ -20,6 +20,7 @@ type read_phase =
   | Kill
   | Absent
   | Malformed
+  | Observe
 
 let phase_number = function
   | Startup -> 1
@@ -31,6 +32,7 @@ let phase_number = function
   | Kill -> 7
   | Absent -> 8
   | Malformed -> 9
+  | Observe -> 10
 
 let with_read_phase phase f =
   try f ()
@@ -146,6 +148,43 @@ let attach socket =
         failwith
           "attach did not follow its acknowledgement with the empty replay")
 
+(* A read-only observer of the session, opened before the kill: it must not be
+   counted as attached, and it receives the exit frame X. *)
+let open_observer socket created =
+  let fd = connect socket in
+  let wire =
+    Mesh_wire.encode
+      {
+        kind = 'C';
+        payload =
+          Yojson.Safe.to_string
+            (`Assoc
+               [
+                 ("op", `String "observe");
+                 ("name", `String "ocaml-interop");
+                 ("created", created);
+                 ("replay", `String "none");
+               ]);
+      }
+  in
+  write_all fd (Bytes.unsafe_of_string wire) 0 (String.length wire);
+  let reply = with_read_phase Observe (fun () -> read_frame fd) in
+  if reply.kind <> 'C' then failwith "observe reply was not a C frame";
+  (match
+     Yojson.Safe.Util.member "ok" (Yojson.Safe.from_string reply.payload)
+   with
+  | `Bool true -> ()
+  | _ -> failwith "observe was refused");
+  fd
+
+let rec expect_exit_frame fd remaining =
+  if remaining = 0 then failwith "observer received no exit frame";
+  let frame = with_read_phase Observe (fun () -> read_frame fd) in
+  match frame.kind with
+  | 'D' -> expect_exit_frame fd (remaining - 1)
+  | 'X' -> ()
+  | _ -> failwith "observer received a frame other than D or X"
+
 let member_string name json =
   match Yojson.Safe.Util.member name json with
   | `String value -> value
@@ -193,10 +232,32 @@ let status_string = function
   | Unix.WSIGNALED signal -> Printf.sprintf "signalled %d" signal
   | Unix.WSTOPPED signal -> Printf.sprintf "stopped %d" signal
 
+(* Without MESH_PTYHOST_CMD, the host this build made (a dependency of the
+   test), never a mesh-ptyhost found on PATH, which may predate [observe]. *)
+let harness_environment () =
+  match Sys.getenv_opt "MESH_PTYHOST_CMD" with
+  | Some path when path <> "" -> Unix.environment ()
+  | _ ->
+      let built =
+        Filename.concat
+          (Filename.dirname Sys.executable_name)
+          "../../bin/mesh_ptyhost_main.exe"
+      in
+      let built =
+        try Unix.realpath built
+        with Unix.Unix_error _ ->
+          failf "the built PTY host %s is missing: set MESH_PTYHOST_CMD" built
+      in
+      Unix.environment () |> Array.to_list
+      |> List.filter (fun entry ->
+          not (String.starts_with ~prefix:"MESH_PTYHOST_CMD=" entry))
+      |> List.cons ("MESH_PTYHOST_CMD=" ^ built)
+      |> Array.of_list
+
 let run harness =
   let input, output, errors =
     Unix.open_process_args_full harness [| harness; "--interop" |]
-      (Unix.environment ())
+      (harness_environment ())
   in
   Fun.protect
     ~finally:(fun () ->
@@ -226,6 +287,30 @@ let run harness =
       expect_listed "ocaml-interop"
         (with_read_phase Listed (fun () -> request socket "{\"op\":\"list\"}"));
       attach socket;
+      let created =
+        match
+          with_read_phase Listed (fun () -> request socket "{\"op\":\"list\"}")
+        with
+        | `List [ session ] -> Yojson.Safe.Util.member "created" session
+        | _ -> failwith "expected one session"
+      in
+      let observer = open_observer socket created in
+      Fun.protect ~finally:(fun () -> Unix.close observer) @@ fun () ->
+      (* The earlier attachment is released asynchronously; the observer stays
+         open throughout, so a count that reaches 0 excludes it. *)
+      let rec unattached remaining =
+        match
+          with_read_phase Listed (fun () -> request socket "{\"op\":\"list\"}")
+        with
+        | `List [ session ]
+          when Yojson.Safe.Util.member "attached" session = `Int 0 ->
+            ()
+        | _ when remaining > 0 ->
+            Unix.sleepf 0.05;
+            unattached (remaining - 1)
+        | _ -> failwith "an observer was counted as attached"
+      in
+      unattached 100;
       (match
          with_read_phase Kill (fun () ->
              request socket "{\"op\":\"kill\",\"name\":\"ocaml-interop\"}")
@@ -235,6 +320,7 @@ let run harness =
           | `Bool true -> ()
           | _ -> failwith "kill was refused")
       | _ -> failwith "kill did not reply with an object");
+      expect_exit_frame observer 1000;
       with_read_phase Absent (fun () -> wait_absent socket "ocaml-interop" 100);
       expect_error_object
         (with_read_phase Malformed (fun () -> request socket "{")))
@@ -263,6 +349,7 @@ let diagnostic_tests () =
       (Kill, 7);
       (Absent, 8);
       (Malformed, 9);
+      (Observe, 10);
     ];
   List.iter
     (fun original ->
@@ -300,7 +387,7 @@ let diagnostic_tests () =
         when message = "interop read phase 1: socket read timed out" ->
           ()
       | exception _ -> failwith "real timeout control lost its fixed phase");
-  Printf.printf "interop diagnostics: 13 controls passed\n%!"
+  Printf.printf "interop diagnostics: 14 controls passed\n%!"
 
 let normal_interop () =
   let harness =

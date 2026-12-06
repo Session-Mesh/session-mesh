@@ -1,0 +1,9 @@
+; The local session extension (docs/local-extension.md): the closed messages of
+; its JSON-lines contract, on the frames of Mesh_jsonl_rpc_envelope, and the
+; pure grant policy. No input or output here, and nothing serves it yet.
+
+(library
+ (name mesh_local_extension)
+ (wrapped false)
+ (modules lx_protocol lx_grants)
+ (libraries mesh_jsonl_rpc mesh_jsonl base64 yojson))

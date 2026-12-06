@@ -608,6 +608,37 @@ plist in pair mode, which launchd would otherwise load beside the pair at the ne
 `mesh-web` refused on the store is retried after `ThrottleInterval` (30 s). Pair mode is
 available for launchd agents only, not for boot-time daemons (`--at-boot`).
 
+## The local session extension
+
+**Off by default.** The local session extension lets a program of your user on this machine (a
+test client, another terminal viewer) pair with the mesh once you approve it, then list the
+sessions you grant it and read their output ([contract](local-extension.md)). It is served by
+`mesh-web` only, so it needs pair mode. To turn it on, set `MESH_LOCAL_EXTENSION=1` in the
+front's environment and restart it:
+
+```sh
+systemctl --user edit session-mesh-web    # add under [Service]: Environment=MESH_LOCAL_EXTENSION=1
+systemctl --user restart session-mesh-web
+```
+
+Only the value `1` turns it on. `mesh-web` then prints `mesh-web: local extension on <path>` and
+listens on `<runtime dir>/session-mesh/extension-<port>.sock`, mode `0600`. If the socket cannot
+be made (its directory is not yours, another `mesh-web` of the same port holds it), `mesh-web`
+prints `mesh-web: local extension not started: <reason>` and serves the page without it. To turn
+it off, remove the line, then `systemctl --user daemon-reload` and restart the unit; `mesh-web`
+removes the socket when it stops. A drop-in makes a later `--upgrade` refuse, as any drop-in does
+(see "Refusals" in [Upgrading a release install](#upgrading-a-release-install)). On macOS the
+installer writes the agents' environment itself and has no setting for this yet: set the variable
+when you start `mesh-web` by hand.
+
+Pairings and grants are answered through the page's API for now (`/api/local-clients`, cookie
+only; [routes](local-extension.md#the-operators-routes)). Paired clients are kept in
+`~/.config/session-mesh/local-clients.json` (mode `0600`, hashes of their secrets only). A logout
+of every device, or a replacement of the token
+([Logging out devices](#logging-out-devices-and-replacing-the-token)), forgets every paired client:
+each must pair again. Deleting the file while `mesh-web` is stopped does the same. The extension is
+not a sandbox: what it does not protect against is in [SECURITY.md](../SECURITY.md#the-local-session-extension).
+
 ## Restoring sessions after a PTY host restart
 
 While it runs, the web server keeps a snapshot of the sessions in
@@ -1344,7 +1375,9 @@ systemctl --user restart session-mesh
 cat ~/.config/session-mesh/token
 ```
 
-The login cookies are derived from the token, so every browser must log in again. The session
+The login cookies are derived from the token, so every browser must log in again, and every
+client paired with the [local session extension](#the-local-session-extension) must pair again (a
+logout of every device forgets them too). The session
 tokens (`MESH_SESSION_TOKEN`) that running sessions received at their start are derived from it
 too, and stop being accepted. Until each session is restarted, inside it:
 

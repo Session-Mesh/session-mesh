@@ -53,6 +53,11 @@ type t = {
   pty_socket : string;  (** the PTY host's socket, for its [list] *)
   conf_dir : string;  (** [MESH_CONF_DIR], as [meshpaths.py] reads it *)
   trust_proxy : bool;  (** [MESH_TRUST_PROXY=1] *)
+  local_extension : string option;
+      (** [MESH_LOCAL_EXTENSION=1] (off otherwise, whatever the value): the
+          socket of the local session extension,
+          [<runtime dir>/session-mesh/extension-<port>.sock]. Only [mesh-web]'s
+          composition serves it (docs/local-extension.md). *)
 }
 
 type error =

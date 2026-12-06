@@ -239,7 +239,7 @@ let run ?(extra_native : extra_native option)
     ?native_history ?native_history_resume ?(native_wake = false) ?(native_push = false)
     ?push_listing
     ?(native_config = false) ?(native_signin = false) ?(native_dictation = false)
-    ?(native_vibe_sweeper = false)
+    ?(native_vibe_sweeper = false) ?(native_local_extension = false)
     ~native_events () =
   let static =
     match Sys.argv with
@@ -576,9 +576,30 @@ let run ?(extra_native : extra_native option)
                 | exception (Eio.Cancel.Cancelled _ as e) -> raise e
                 | exception _ -> None)
       in
+      (* the local session extension (Local_extension_wiring): served only by
+         the composition that asks for it, and only with MESH_LOCAL_EXTENSION=1 *)
+      let local_extension =
+        match (native_local_extension, config.local_extension) with
+        | true, Some socket_path -> (
+            match
+              Local_extension_wiring.start ~sw ~net
+                ~clock:(clock :> float Eio.Time.clock_ty Eio.Resource.t)
+                config ~socket_path
+            with
+            | Ok server ->
+                Printf.printf "mesh-web: local extension on %s\n%!" socket_path;
+                Some server
+            | Error message ->
+                prerr_endline ("mesh-web: local extension not started: " ^ message);
+                None)
+        | true, None | false, _ -> None
+      in
       let dictation = ref None in
       let native =
         signin @ state @ extra @ history_routes
+        @ (if native_local_extension then
+             Local_extension_routes.routes ~proxy_trust (fun () -> local_extension)
+           else [])
         @ (if native_push then push_routes ~sw ~net ~clock ?push_listing config
            else [])
         @ G1_routes.routes
@@ -636,6 +657,9 @@ let run ?(extra_native : extra_native option)
       in
       let after_logout_all () =
         Front_terminal.revoke_all terminals Term_session.Logout;
+        (* an owner decision: a logout of every device forgets the paired
+           local clients too (Lx_server.check_binding) *)
+        Option.iter Lx_server.check_binding local_extension;
         Option.iter Config_routes.clear_elevations configuration;
         Option.iter
           (fun (_, worker) -> Dictation_worker.confirm_current worker)
@@ -740,6 +764,7 @@ let run ?(extra_native : extra_native option)
           Eio.Condition.loop_no_mutex stopping (fun () ->
               if Atomic.get stop_requested then Some () else None);
           Front_terminal.revoke_all terminals Term_session.Restart;
+          Option.iter Lx_server.stop local_extension;
           Option.iter Mail_wake.shutdown !wake;
           Option.iter Front_state.shutdown !hub;
           Front_config.shutdown config_hub;
