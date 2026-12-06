@@ -40,8 +40,22 @@ let () =
   Unix.symlink away link;
   check "a link leaving the folder" false (selected link);
   Unix.unlink link;
-  check "a folder named like a prefix of the profile" false
-    (Restore_launch.selected_pi_transcript ~environ:[] ~home:base transcript (sessions ^ "-other"));
+  (* A link in the profile's folder to a transcript in a sibling folder whose
+     name starts with the profile's: the folder comparison is by component, so
+     neither the link nor the transcript is admitted. A string-prefix
+     comparison would admit both. The containment check of
+     selected_pi_transcript is never the only refusal: pi_session_path lists
+     only the files of the folder whose real path stays inside it (server.py
+     also keeps both checks). *)
+  let sibling = sessions ^ "-other" in
+  Unix.mkdir sibling 0o700;
+  let beside = Filename.concat sibling "three.jsonl" in
+  write beside (header "0193f5c2-6d1e-7a8b-9c0d-1e2f3a4b5c6f");
+  let to_sibling = Filename.concat sessions "sibling.jsonl" in
+  Unix.symlink beside to_sibling;
+  check "a link to a sibling folder named like the profile" false (selected to_sibling);
+  check "a transcript in a sibling folder named like the profile" false (selected beside);
+  Unix.unlink to_sibling;
   let bad = Filename.concat sessions "bad.jsonl" in
   write bad "{\"type\":\"session\",\"version\":2,\"id\":\"x\",\"cwd\":\"/\"}\n";
   check "not a v3 header" false (selected bad);
