@@ -258,7 +258,10 @@ export async function play(vector: Vector, driver: Driver, frameMs = 15_000): Pr
         const marker = `conformance-line-${++line}`;
         driver.print(name, marker);
         let got = '';
+        // the short retries cover the stream's admission; past the deadline, the expected frame never came
+        const deadline = Date.now() + frameMs;
         while (!got.includes(marker)) {
+          assert.ok(Date.now() < deadline, `${where(at)}: no live data frame with ${marker} within ${frameMs} ms`);
           let frame: Frame | null;
           try { frame = await next(at, 500); } catch { driver.print(name, marker); continue; }
           assert.equal(frame?.req, expected.req, `${where(at)}: ${JSON.stringify(frame)}`);
