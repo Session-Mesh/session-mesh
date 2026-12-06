@@ -37,22 +37,20 @@ function requestLocal(...args) {
   return meshContext.transport.request(...args);
 }
 // The local transport adapter (static/transport-contract.ts), the default: requests go to this
-// page's origin with fetch. With localTerminalSocket below, it is the only code of static/ that
-// calls fetch or opens a WebSocket (tests/transport-ratchet.test.ts). Terminal sockets still open in
-// localTerminalSocket, not through openTerminal: under another adapter, terminals are reported as
-// unsupported (terminalsSupported) and no socket is opened.
+// page's origin with fetch, terminals over a WebSocket to it (localOpenTerminal). With
+// localTerminalSocket below, it is the only code of static/ that calls fetch or opens a WebSocket
+// (tests/transport-ratchet.test.ts).
 function localRequest(...args) {
   return fetch(...args);
 }
 const localTransport = Object.freeze({
   version: 1, capabilities: Object.freeze({ documents: "same-origin", push: true }),
   open: () => Promise.resolve(), request: localRequest,
-  openTerminal: () => { throw new Error("transport-local:openTerminal"); },   // terminals: openLocalTerminal
-  onUnavailable: () => () => {}, dispose: () => {},
+  openTerminal: (spec, events) => localOpenTerminal(spec, events),
+  onUnavailable: () => () => {}, dispose: () => localTerminalsDispose(),
 });
-// Under another adapter, the parts it does not carry yet are refused with a message, never sent to
-// this page's origin instead: terminals, and documents when the adapter declares them unsupported.
-const terminalsSupported = () => meshContext?.transport === localTransport;
+// Under another adapter, documents it declares unsupported are refused with a message, never loaded from
+// this page's origin instead.
 const documentsSupported = () => meshContext?.capabilities.documents === "same-origin";
 // The adapter's capabilities, read once at start into a frozen copy that every guard reads: a value the
 // adapter changes afterwards has no effect. A value other than the v1 ones reads as the closed one.
@@ -449,8 +447,9 @@ function initializeLocalInputTab() {
   } catch { inputLeaseTab = crypto.randomUUID().replaceAll("-", ""); }
 }
 
-// Local adapter. The UI holds the terminal handle openLocalTerminal returns, never its socket: paste
-// identity is the handle, readiness its state (localTerminalSockets below).
+// Local adapter, terminals: a TerminalChannel over a WebSocket to this page's origin. The UI holds the
+// terminal handle openTerminalHandle returns, never a channel's socket: paste identity is the handle,
+// readiness its state (localTerminalSockets below).
 function localTerminalSocketReady(socket) {
   return socket?.readyState === WebSocket.OPEN;
 }
@@ -491,23 +490,70 @@ function prefixedBytes(prefix, bytes) {
   return joined;
 }
 
-function localTerminalSocket(name, { rows, cols, created }, inputBinding = null) {
+function localTerminalSocket({ name, rows, cols, created, inputAck }) {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   // replay_geometry=1: retained output geometry when the PTY host can establish it,
   // not historical per-byte geometry of a replay spanning several resize epochs.
   // pty_size=1: this pane follows the PTY size another device owns ({t:"s"}, Pane.applyPtySize).
-  const conditional = typeof created === "number" && Number.isFinite(created) && created > 0;
-  if (created != null && !conditional) throw new TypeError(t("dictation.inline.invalidIncarnation"));
-  const incarnation = conditional ? `&created=${encodeURIComponent(created)}` : "";
-  const inputQuery = inputBinding
-    ? inputBinding.version === 2
-      ? `&input_ack=2&input_ack_mode=${inputBinding.mode}&input_ack_created=${encodeURIComponent(inputBinding.created)}` +
-        (inputBinding.mode === "resume" ? `&input_ack_slot=${inputBinding.slot}&input_ack_generation=${inputBinding.generation}&input_ack_nonce=${inputBinding.actorNonce}` : "")
-      : `&input_ack=1&input_ack_created=${encodeURIComponent(inputBinding.created)}&input_ack_id=${encodeURIComponent(inputBinding.id)}`
+  const incarnation = created !== null ? `&created=${encodeURIComponent(created)}` : "";
+  const inputQuery = inputAck
+    ? inputAck.version === 2
+      ? `&input_ack=2&input_ack_mode=${inputAck.mode}&input_ack_created=${encodeURIComponent(inputAck.created)}` +
+        (inputAck.mode === "resume" ? `&input_ack_slot=${inputAck.slot}&input_ack_generation=${inputAck.generation}&input_ack_nonce=${inputAck.actorNonce}` : "")
+      : `&input_ack=1&input_ack_created=${encodeURIComponent(inputAck.created)}&input_ack_id=${encodeURIComponent(inputAck.id)}`
     : "";
   const socket = new WebSocket(`${proto}://${location.host}/ws/${encodeURIComponent(name)}?rows=${rows}&cols=${cols}&replay_geometry=1&pty_size=1${incarnation}${inputQuery}`);
   socket.binaryType = "arraybuffer";
   return socket;
+}
+// The local adapter's openTerminal (TerminalChannel, static/transport-contract.ts): each socket event is
+// one channel event, in the socket's order. Close code 1012 means the server is restarting.
+function localOpenTerminal(spec, events) {
+  const socket = localTerminalSocket(spec);
+  let opened = false, closed = false;
+  const channel = Object.freeze({
+    get state() { return LOCAL_TERMINAL_STATES[socket.readyState] ?? "closed"; },
+    send(frame) {
+      if (!localTerminalSocketReady(socket)) throw new Error("terminal-channel:not-open");
+      socket.send(frame); // queued locally; this is not a PTY delivery receipt
+    },
+    close() { socket.close(); },
+  });
+  socket.onopen = () => { opened = true; return events.opened(); };
+  socket.onmessage = (event) => events.frame(event.data);
+  socket.onclose = (event) => {
+    if (closed) return;
+    closed = true; localTerminalChannels.delete(channel);
+    const code = typeof event?.code === "number" ? event.code : 1006;
+    return events.closed({ opened, code, reason: code === 1012 ? "restarting" : "closed" });
+  };
+  // dispose(): the socket closes and no event follows (localTerminalsDispose).
+  localTerminalChannels.set(channel, () => {
+    closed = true; socket.onopen = socket.onmessage = socket.onclose = null; socket.close();
+  });
+  localTerminalSockets.set(channel, socket);
+  return channel;
+}
+function localTerminalsDispose() {
+  const silence = [...localTerminalChannels.values()];
+  localTerminalChannels.clear();
+  for (const close of silence) try { close(); } catch {}
+}
+// The local diagnostics registry also maps the UI's handle to its channel's socket (tests reach it).
+function localTerminalSocketAlias(handle, channel) {
+  const socket = localTerminalSockets.get(channel);
+  if (socket) localTerminalSockets.set(handle, socket);
+}
+const localTerminalChannels = new Map();
+
+// The TerminalOpen of static/transport-contract.ts: plain, frozen data, without the UI's callbacks.
+function terminalOpenSpec(name, rows, cols, created, inputBinding) {
+  const inputAck = !inputBinding ? null : inputBinding.version === 2
+    ? Object.freeze({ version: 2, mode: inputBinding.mode, created: inputBinding.created,
+      ...(inputBinding.mode === "resume" ? { slot: inputBinding.slot, generation: inputBinding.generation,
+        actorNonce: inputBinding.actorNonce } : {}) })
+    : Object.freeze({ version: 1, created: inputBinding.created, id: inputBinding.id });
+  return Object.freeze({ name, rows, cols, created, inputAck });
 }
 
 // Original-socket binding with admitted control frames, not replay confidence.
@@ -553,30 +599,46 @@ function localTerminalBinding(name, created, bytes, geometry, ptySize = () => {}
   };
 }
 
-function openLocalTerminal(name, size, observer, inputBinding = null) {
+// A terminal through the transport's openTerminal: the handle the UI holds. Binding checks, replay handling
+// and input acknowledgment stay here; the channel carries frames only, and reconnection is the observer's
+// (Pane.attach). Events the adapter fires before openTerminal has returned are delivered, in order, once the
+// caller holds the handle.
+function openTerminalHandle(name, size, observer, inputBinding = null) {
   requireLocalMesh();
-  const socket = localTerminalSocket(name, size, inputBinding), {created} = size;
+  const { rows, cols, created } = size;
+  const conditional = typeof created === "number" && Number.isFinite(created) && created > 0;
+  if (created != null && !conditional) throw new TypeError(t("dictation.inline.invalidIncarnation"));
   let disposed = false;
   let attached = true;
   let limited = false;
+  let closedOnce = false;
+  let channel = null;
+  let early = [];
+  const event = (run) => (...args) => {
+    if (!early) return run(...args);
+    early.push(() => run(...args));
+  };
   let dictationMode = MeshPaneActions.createDictationModeObserver(observer.modeSource?.modes?.bracketedPasteMode === true, observer.modeSource);
   const lifetime = MeshPaneActions.createRetainedLifetime(() => {
-    disposed = true; dictationMode.dispose(); localTerminalHandles.delete(handle); socket.close();
+    disposed = true; dictationMode.dispose(); terminalHandles.delete(handle); channel?.close();
   });
   const send = (payload) => {
     if (!handle.isOpen()) throw new Error("terminal disconnected");
-    socket.send(payload); // queued locally; this is not a PTY delivery receipt
+    channel.send(payload); // queued locally; this is not a PTY delivery receipt
   };
   const handle = {
-    // The socket's state, as TerminalChannel names it (static/transport-contract.ts).
-    get state() { return LOCAL_TERMINAL_STATES[socket.readyState]; },
+    // The channel's state (TerminalChannel, static/transport-contract.ts).
+    get state() {
+      const state = channel?.state;
+      return LOCAL_TERMINAL_STATES.includes(state) ? state : channel ? "closed" : "connecting";
+    },
     get dictationMode() { return dictationMode; },
     replayMode: (prefix, bytes) => {
       dictationMode.dispose();
       dictationMode = MeshPaneActions.createDictationModeObserver(false, observer.modeSource);
       dictationMode.bytes(prefixedBytes(prefix, bytes));
     },
-    isOpen: () => !disposed && localTerminalSocketReady(socket),
+    isOpen: () => !disposed && channel !== null && channel.state === "open",
     get limited() { return limited; },
     isBound: (expectedName, expectedCreated) => handle.isOpen() && binding.isBound()
       && expectedName === name && expectedCreated === created,
@@ -608,12 +670,10 @@ function openLocalTerminal(name, size, observer, inputBinding = null) {
     retain: () => binding.isBound() ? lifetime.retain() : null,
     // Ends the connection and leaves the pane attached: its closed observer runs and decides whether
     // to reconnect. close() below detaches the pane instead, and a retained handle stays connected.
-    closeConnection: () => { socket.close(); },
+    closeConnection: () => { channel?.close(); },
     close: () => { attached = false; lifetime.detach(); },
     dispose: () => lifetime.dispose(),
   };
-  localTerminalHandles.add(handle);
-  localTerminalSockets.set(handle, socket);
   const current = () => !disposed && attached && observer.current(handle);
   const binding = localTerminalBinding(name, created, (bytes) => {
     dictationMode.bytes(bytes);
@@ -624,36 +684,64 @@ function openLocalTerminal(name, size, observer, inputBinding = null) {
     limited = isLimited;
     if (current()) observer.protocol?.(handle, isLimited);
   });
-  socket.onopen = () => {
-    if (!current()) { try { handle.close(); } catch {} return; }
-    observer.opened(handle);
-  };
-  socket.onmessage = (event) => {
-    if (disposed) return;
-    if (inputBinding && typeof event.data === "string") {
-      let message;
-      try { message = JSON.parse(event.data); } catch {}
-      if (message?.t === "input_capability") { if (current()) observer.inputCapability?.(handle, message); return; }
-      if (message?.t === "input_ack") {
-        if (current() || observer.retainedInput?.(handle)) observer.inputAck?.(handle, message);
-        return;
+  const events = Object.freeze({
+    opened: event(() => {
+      if (!current()) { try { handle.close(); } catch {} return; }
+      observer.opened(handle);
+    }),
+    frame: event((data) => {
+      if (disposed) return;
+      if (inputBinding && typeof data === "string") {
+        let message;
+        try { message = JSON.parse(data); } catch {}
+        if (message?.t === "input_capability") { if (current()) observer.inputCapability?.(handle, message); return; }
+        if (message?.t === "input_ack") {
+          if (current() || observer.retainedInput?.(handle)) observer.inputAck?.(handle, message);
+          return;
+        }
+        if (message?.t === "input_rejected") { if (current()) observer.inputRejected?.(handle); return; }
       }
-      if (message?.t === "input_rejected") { if (current()) observer.inputRejected?.(handle); return; }
-    }
-    binding.receive(event.data);
-  };
-  socket.onclose = (event) => {
-    if (event?.code === 1012) inventoryPoller?.noteRestart();   // the server closes its sockets as it restarts
-    const notify = current();
-    observer.abandonRetainedInput?.(handle);
-    lifetime.dispose();
-    if (notify) return observer.closed(handle);
-  };
+      binding.receive(data);
+    }),
+    // info: {opened, code, reason}. "restarting" is the server closing its terminals as it restarts.
+    closed: event((info) => {
+      if (closedOnce) return;
+      closedOnce = true;
+      const closeInfo = Object.freeze({ opened: info?.opened === true, code: info?.code,
+        reason: TERMINAL_CLOSE_REASONS.includes(info?.reason) ? info.reason : "closed" });
+      if (closeInfo.reason === "restarting") inventoryPoller?.noteRestart();
+      const notify = current();
+      observer.abandonRetainedInput?.(handle);
+      lifetime.dispose();
+      if (notify) return observer.closed(handle, closeInfo);
+    }),
+  });
+  terminalHandles.add(handle);
+  try {
+    channel = meshContext.transport.openTerminal(
+      terminalOpenSpec(name, rows, cols, conditional ? created : null, inputBinding), events);
+  } catch (error) {
+    early = null; disposed = true; dictationMode.dispose(); terminalHandles.delete(handle);
+    throw error;
+  }
+  localTerminalSocketAlias(handle, channel);
+  if (early.length) {
+    void Promise.resolve().then(() => {
+      // An event that throws is reported and holds back neither the ones after it nor later events.
+      while (early.length) {
+        try { early.shift()(); } catch (error) { console.error("session-mesh: terminal event", error); }
+      }
+      early = null;
+    });
+  } else early = null;
   return handle;
 }
-const localTerminalHandles = new Set();
-// The socket of each local handle, for local browser diagnostics only (tests reach it from the page).
-// Nothing outside the local adapter reads it, nor a socket's fields (tests/transport-ratchet.test.ts).
+// Every open handle, disposed with the page (disposeLocalPage) or when it enters the back/forward cache.
+const terminalHandles = new Set();
+const TERMINAL_CLOSE_REASONS = ["closed", "restarting", "unavailable", "disposed"];
+// The socket of each local channel and of the handle over it, for local browser diagnostics only (tests
+// reach it from the page). Nothing outside the local adapter reads it, nor a socket's fields
+// (tests/transport-ratchet.test.ts).
 const localTerminalSockets = new WeakMap();
 const LOCAL_TERMINAL_STATES = ["connecting", "open", "closing", "closed"];
 
@@ -2973,7 +3061,7 @@ class Pane {
     this.queuedOutput = []; this.queuedBytes = 0;
     const c = { name, created: session?.created, cachedAck: !!session?.provisional && !!this.inputAck,
       piFullscreenScroll: false, retry: 0, closed: false,
-      terminal: null,   // the terminal handle: paste and input identity (openLocalTerminal)
+      terminal: null,   // the terminal handle: paste and input identity (openTerminalHandle)
       initializing: true, cacheRestore: opts.cacheRestore === true, waitingListing: !this.inputLease,
       followOutput: true, followCandidate: false, followFrame: 0, preserveViewport: null, bottomSync: false,
       focusRequested: opts.focusTerminal === true, draining: true };
@@ -3006,8 +3094,6 @@ class Pane {
       // A positive cached hint opens only an ACK-bound socket. Neither an absent
       // hint nor a failed handshake can open a raw socket before the listing.
       if (c.waitingListing) return;
-      // Fail closed: a terminal never falls back to this page's origin under another adapter.
-      if (!terminalsSupported()) return this.setConn(t("transport.terminalUnsupported"), true);
       this.setConn(c.retry ? t("conn.reconnecting") : t("conn.connecting"));
       if (this.inputAck) {
         ackAttempted.add(`${name}\0${c.created}`);
@@ -3018,8 +3104,7 @@ class Pane {
       const socketInput = this.inputAck, socketLease = this.inputLease;
       const knownBinding = version === 2 ? this.inputAck.binding : null;
       c.v2AwaitingCapability = version === 2;
-      let openedThisAttempt = false;
-      const terminal = openLocalTerminal(name, { ...this.ownSize(), created: c.created }, {
+      const terminal = openTerminalHandle(name, { ...this.ownSize(), created: c.created }, {
         modeSource: this.term,
         current,
         retainedInput: (handle) => socketInput?.retainedConnection === c && c.terminal === handle,
@@ -3095,7 +3180,6 @@ class Pane {
         },
         opened: () => {
           this.cancelReplayInput(c);
-          openedThisAttempt = true;
           if (version === 2) c.v2AwaitTimer = setTimeout(() => {
             if (!current(terminal) || !c.v2AwaitingCapability) return;
             c.v2Refused = true;
@@ -3159,7 +3243,10 @@ class Pane {
           const nativeMode = terminal.dictationMode.valid && terminal.dictationMode.value;
           if (c.inlineMode !== nativeMode) {c.inlineMode = nativeMode; renderInlineDictation();}
         },
-        closed: async (terminal) => {
+        // info.opened: the channel opened before it closed. It is false when the attachment was refused
+        // (or the server was away). The handle reports a close only while this pane holds it, so a channel
+        // that opened did so while it was current, and opened() above ran.
+        closed: async (terminal, info) => {
           c.forgetRetainedInput?.();
           clearTimeout(c.v2AwaitTimer);
           // Settle only this socket's replay queue before the inventory refresh
@@ -3169,7 +3256,7 @@ class Pane {
           // A socket that opened but never confirmed its actor has refused the
           // attachment. A failed upgrade can also mean the server is restarting;
           // distinguish that case after the inventory read below.
-          if (missingV2Capability && openedThisAttempt) {
+          if (missingV2Capability && info.opened) {
             c.v2Refused = true;
             this.inputAck?.reject();
           }
@@ -3179,12 +3266,18 @@ class Pane {
           if (lineDirect?.conn === c) endDirectLine("line.directConnection");
           if (c.autoRedraw) { clearTimeout(c.autoRedraw.timer); c.autoRedraw = null; }
           if (c.initialFollow) { clearTimeout(c.initialFollow.timer); c.initialFollow = null; }
+          // The transport is gone (or disposed): the pane shows it is disconnected and does not retry.
+          // The page reports the transport unavailable (transportUnavailable) once onUnavailable fires.
+          if (info.reason === "unavailable" || info.reason === "disposed") {
+            if (current(terminal)) this.setConn(t("conn.disconnected"), true);
+            return;
+          }
           await refresh();
           // refresh yields to the browser. The pane may have been detached or
           // reattached while it was in flight; recheck before changing or retrying.
           if (!current(terminal)) return;
           if (c.cacheRestore) { this.cancelCachedRestore(c); return; }
-          if (missingV2Capability && !openedThisAttempt && !c.v2Refused &&
+          if (missingV2Capability && !info.opened && !c.v2Refused &&
               (inventoryPoller?.state().failures ?? 0) === 0) {
             // One extra attempt after a healthy listing permits a server that
             // returned during the failed upgrade. A persistent refusal stops.
@@ -10825,7 +10918,7 @@ function disposeLocalPage() {
     inventoryPoller?.stop(); listBatch.cancel(); sessionsStatus.dispose(); pageSignals?.dispose();
     navigator.serviceWorker?.removeEventListener("message", handleLocalServiceWorkerMessage);
     for (const pane of panes) {pane.invalidateActionView(); pane.detach();}
-    for (const handle of localTerminalHandles) handle.dispose();
+    for (const handle of terminalHandles) handle.dispose();
     disposeLocalInputScopes();
   } finally {
     disposeTransport();
@@ -10863,7 +10956,7 @@ function suspendLocalPage() {
       pane.cachedTerminalMoveBlockedId = binding.id;
     }
   }
-  for (const handle of localTerminalHandles) handle.dispose();
+  for (const handle of terminalHandles) handle.dispose();
   // Keep native lease history viable for fresh, inventory-validated sockets.
 }
 async function resumeLocalPage() {

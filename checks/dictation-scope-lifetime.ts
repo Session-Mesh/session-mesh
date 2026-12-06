@@ -46,6 +46,6 @@ test('forty clean closed views remove their observations and clean context dispo
     await page.evaluate(() => ((async()=>{const ui=await localMesh;ui.dispose();window.scopeReads=0;window.observedScope.dirty;})()));
     assert.equal(await page.evaluate(() => (window.scopeReads)), 0);
     assert.equal(await page.evaluate(() => (humanInputScopes.size)), 0);
-    assert.equal(await page.evaluate(() => (localTerminalHandles.size)), 0);
+    assert.equal(await page.evaluate(() => (terminalHandles.size)), 0);
   });
 });

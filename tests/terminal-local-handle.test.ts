@@ -34,7 +34,7 @@ test('local terminal reconnect, lease and stale callbacks', async () => {
     bytes(text) { this.onmessage({data: new TextEncoder().encode(text).buffer}); }
   }
   const context = vm.createContext({WebSocket: Socket, Uint8Array, TextEncoder, crypto,
-    requireLocalMesh: () => {}, localMeshEffectsAllowed: () => true, terminalsSupported: () => true,
+    requireLocalMesh: () => {}, localMeshEffectsAllowed: () => true,
     localActionUnavailable: () => false, t: key => key, recoveredLineTarget: null,
     location: {protocol: 'https:', host: 'mesh.example'}, touch: false,
     inputLeaseTab: 'a'.repeat(32), humanInputScopes: new Map(), enc: new TextEncoder(), active: null, inventoryLoaded: true,
@@ -57,7 +57,8 @@ test('local terminal reconnect, lease and stale callbacks', async () => {
   const start = app.indexOf('function localTerminalSocketReady(');
   const end = app.indexOf('function webLabel(s) {', start);
   assert.ok(start > 0 && end > start);
-  vm.runInContext(app.slice(start, end) + '\nglobalThis.TestPane = Pane; globalThis.TestSockets = localTerminalSockets;', context);
+  vm.runInContext(app.slice(start, end) + '\nglobalThis.TestPane = Pane; globalThis.TestSockets = localTerminalSockets;' +
+    '\nglobalThis.meshContext = {transport: {openTerminal: localOpenTerminal}};', context);
   const pane = Object.assign(Object.create(context.TestPane.prototype), {
     id: 'shell/name', conn: null, inputLeases: new Map(), inputAcks: new Map(), inputLeaseSlot: 7,
     recoveredLineDrafts: new Map(),

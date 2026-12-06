@@ -8,15 +8,15 @@ import {test, harness} from '../checks/dictation-browser-fixture.ts';
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
 declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any;
-declare function openLocalTerminal(...args: any[]): any;
+declare function openTerminalHandle(...args: any[]): any;
 
 for (const choice of ['unchanged', 'filter', 'filter-then-body']) test(`cached terminal focus respects ${choice}`, async () => {
   await harness(async page => {
     await page.locator('.pane.active .xterm-helper-textarea').focus();
     await page.evaluate(() => {
       const w = window as any;
-      w.heldOpen = []; w.originalOpen = openLocalTerminal;
-      openLocalTerminal = (name: any, size: any, observer: any) => {
+      w.heldOpen = []; w.originalOpen = openTerminalHandle;
+      openTerminalHandle = (name: any, size: any, observer: any) => {
         const wrapped = {...observer};
         for (const key of ['opened', 'bytes', 'replayGeometry', 'ptySize'])
           wrapped[key] = (...args: any[]) => w.heldOpen.push(() => observer[key]?.(...args));
@@ -30,7 +30,7 @@ for (const choice of ['unchanged', 'filter', 'filter-then-body']) test(`cached t
     if (choice === 'filter-then-body') await page.locator('#filter').blur();
     await page.evaluate(() => {
       const w = window as any;
-      openLocalTerminal = w.originalOpen;
+      openTerminalHandle = w.originalOpen;
       for (const run of w.heldOpen.splice(0)) run();
     });
     await page.waitForFunction(() => !active.conn.replayPending && !active.conn.replaying && !active.conn.draining);

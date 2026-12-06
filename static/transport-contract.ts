@@ -3,7 +3,7 @@
 
 // Transport contract, version 1: the interface through which the UI (static/app.js and the bundles
 // it injects a `request` into) reaches the mesh. The local adapter in static/app.js
-// (localRequest, localTerminalSocket) is the default; a different adapter lets a test or another
+// (localRequest, localOpenTerminal) is the default; a different adapter lets a test or another
 // client integration drive the same UI. tests/transport-ratchet.test.ts keeps every request and
 // terminal socket of static/ behind that adapter.
 //
@@ -19,8 +19,14 @@
 // The UI calls open() before any effect, shows that the transport is unavailable when open() rejects or
 // onUnavailable fires, and calls dispose() last when the page is disposed, even when an
 // earlier step of the disposal throws (it calls onUnavailable's return value first, when that is a
-// function). It does not call openTerminal yet: terminal sockets still open in localTerminalSocket, so
-// under another adapter a terminal pane says it is not available and opens nothing.
+// function). The handles of its terminals are disposed before that dispose() call.
+//
+// Terminals: the UI opens one channel per attachment with openTerminal and keeps binding checks, replay
+// handling and input acknowledgment itself; the channel carries frames. After a close, the UI decides
+// whether to open another channel, through the same adapter: it retries "closed" and "restarting" with a
+// backoff, and stops on "unavailable" and "disposed". A send that throws leaves acknowledged input
+// uncertain, and the UI never resends it by itself. An adapter calls no event during openTerminal itself;
+// one that does is not lost: the UI delivers it, in order, once openTerminal has returned.
 //
 // What the browser loads from the page's origin under any adapter: the application's own code, which
 // does not change while the page lives and carries no session content. That is the page, the scripts,
@@ -76,11 +82,17 @@ export interface TerminalOpen {
   readonly inputAck: TerminalInputAck | null;
 }
 
+/**
+ * Why a channel closed. "closed": either end closed it, and the UI may open another; "restarting": the
+ * server is restarting (the local socket's close code 1012), and the UI may open another; "unavailable":
+ * the transport is gone, and the UI opens none; "disposed": dispose() closed it before returning.
+ */
 export type TerminalCloseReason = "closed" | "restarting" | "unavailable" | "disposed";
 
 export interface TerminalCloseInfo {
   /** False when the channel never opened: the UI reads this as a refused attachment. */
   readonly opened: boolean;
+  /** The close code, when the channel has one (a WebSocket's); informational. */
   readonly code: number;
   readonly reason: TerminalCloseReason;
 }

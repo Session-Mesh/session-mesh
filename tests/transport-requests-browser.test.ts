@@ -5,8 +5,9 @@
 // in-memory adapter of tests/helpers/test-transport.ts, on a desktop and a phone layout:
 //   - the listing, an upload of binary bytes and a document description go through the adapter, the
 //     listing's body streamed in small chunks; a request the adapter fails shows the existing message;
-//   - terminals and documents, which this adapter does not carry, are reported in the pane and never
-//     opened from the page's origin;
+//   - a terminal opens through the adapter's openTerminal, never as a socket to the page's origin (its
+//     channel stays connecting here: tests/transport-terminal-browser.test.ts drives one); documents, which
+//     this adapter does not carry, are reported in the pane and never opened from the page's origin;
 //   - a 401 calls the unauthenticated hook and never leaves for /login;
 //   - "What's new" of the update notice, the Projects view's document panel and "open in a new tab" load
 //     nothing from the page's origin when the adapter declares documents unsupported, and the Markdown
@@ -267,7 +268,7 @@ describe('transport adapter requests', {skip}, () => {
   };
 
   for (const layout of LAYOUTS) {
-    test(`${layout.name}: workflows use the adapter; terminals and documents are reported, not opened`, {timeout: 60_000}, async () => {
+    test(`${layout.name}: workflows use the adapter; terminals open through it; documents are reported, not opened`, {timeout: 60_000}, async () => {
       const from = reached.length;
       const {page, errors, sockets} = await open(layout, `return {routes, documents: 'unsupported'};`);
       assert.equal(await page.evaluate(() => startOutcome), 'started');
@@ -276,19 +277,21 @@ describe('transport adapter requests', {skip}, () => {
       const listed = (await requests(page)).filter(request => request.path.startsWith('/api/sessions'));
       assert.ok(listed.length >= 1 && listed.every(request => request.outcome === 'response' && request.status === 200));
 
-      // A terminal: the pane says the adapter does not carry it; no socket is opened anywhere.
+      // A terminal: the pane opens it through the adapter (the channel stays connecting); no socket anywhere.
       await page.evaluate(() => openSession('alpha'));
       // Once the pane tried to connect, no socket opened, in the page or at the fixture.
       await page.waitForFunction(() => active?.conn && !active.conn.initializing);
       await page.waitForTimeout(500);
       assert.deepEqual(sockets, [], 'no WebSocket in the page');
       assert.deepEqual(upgrades, [], 'no WebSocket reaches the page origin');
-      const connection = page.locator('.conn.bad', {hasText: en['transport.terminalUnsupported']!});
-      await connection.first().waitFor({state: 'visible'});
-      assert.deepEqual(await page.evaluate(() => testTransport.events.filter(event => event === 'openTerminal')), []);
+      const specs = await page.evaluate(() => testTransport.terminals.map(terminal => JSON.parse(JSON.stringify(terminal.spec))));
+      assert.equal(specs.length, 1, 'one channel, through the adapter');
+      assert.deepEqual({...specs[0], rows: undefined, cols: undefined, inputAck: {...specs[0].inputAck, id: undefined}},
+        {name: 'alpha', rows: undefined, cols: undefined, created: 1234, inputAck: {version: 1, created: 1234, id: undefined}});
+      assert.ok(specs[0].rows > 0 && specs[0].cols > 0 && /^\S+$/.test(specs[0].inputAck.id));
 
-      // A binary upload: the adapter receives the File's bytes unchanged. Without a terminal no pane offers an
-      // upload destination yet, so the UI's upload (beginUpload) is started for a destination that inserts nothing.
+      // A binary upload: the adapter receives the File's bytes unchanged. The terminal never opened and no pane offers an
+      // upload destination, so the UI's upload (beginUpload) is started for a destination that inserts nothing.
       await page.evaluate(bytes => beginUpload([new File([new Uint8Array(bytes)], 'payload.bin')], NO_DESTINATION()), BINARY);
       await page.waitForFunction(() => testTransport.requests.some(request => request.path.startsWith('/api/upload') && request.outcome === 'response'));
       const upload = (await requests(page)).find(request => request.path.startsWith('/api/upload'))!;

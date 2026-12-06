@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+// A terminal through another transport adapter (MeshUI.start, static/transport-contract.ts), here the
+// in-memory adapter of tests/helpers/test-transport.ts playing the far end, on a desktop and a phone layout:
+// the pane attaches through openTerminal and shows the adapter's output, keys typed in it reach the
+// channel, and after the far end closes the channel the pane opens another through the same adapter,
+// where typing goes on. No WebSocket opens, in the page or to the page's origin, and nothing of the session
+// (its name, output or input) is kept in the browser's storage or URL.
+// Needs MESH_CHROMIUM (skipped without it; MESH_REQUIRE_BROWSER=1 makes the absence a failure).
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
+import path from 'node:path';
+import {after, before, describe, test} from 'node:test';
+import {build} from 'esbuild';
+import {chromium, type Browser, type Page} from 'playwright-core';
+import {BROWSER_LOCALE, READY_TIMEOUT_MS, chromiumLaunchOptions} from './helpers/browser-launch.ts';
+import type {createTestTransport} from './helpers/test-transport.ts';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const STATIC = path.join(ROOT, 'static');
+const CHROMIUM = process.env.MESH_CHROMIUM ?? '';
+const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
+
+const LAYOUTS = [
+  {name: 'desktop', options: {viewport: {width: 1000, height: 700}}},
+  {name: 'phone', options: {viewport: {width: 390, height: 800}, hasTouch: true, isMobile: true}},
+] as const;
+
+// The page's entry, in place of static/local-entry.js: one live session whose host takes raw input.
+const ENTRY = `
+const json = (value) => new Response(JSON.stringify(value), {headers: {'Content-Type': 'application/json'}});
+const routes = {
+  '/api/sessions': () => json({mesh: [{id: 'zqtermsess', name: 'zqtermsess', kind: 'mesh', created: 1234, pty_capabilities: [],
+    cwd: '/tmp/zqtermsess', pid: 7}], external: [], home: '/tmp', now: Date.now() / 1000, management: {state: 'observed', sessions: []}}),
+  '/api/dirs': () => json([]),
+  '/api/history': () => json({sessions: [], full: true, gen: 't'}),
+};
+globalThis.testTransport = MeshTestTransport.createTestTransport({routes, documents: 'unsupported'});
+globalThis.started = MeshUI.start({transport: testTransport.transport, storagePrefix: 'adapter'});
+globalThis.startOutcome = started.then(() => 'started', error => error?.name ?? String(error));
+`;
+
+declare const testTransport: ReturnType<typeof createTestTransport>;
+declare const startOutcome: Promise<string>;
+declare const active: {term: {buffer: {active: {length: number; getLine(y: number): {translateToString(trim: boolean): string} | undefined}}};
+  conn?: {terminal?: {state: string}}} | null;
+declare function openSession(id: string): void;
+
+describe('a terminal through a transport adapter', {skip}, () => {
+  let server: http.Server;
+  let origin = '';
+  let browser: Browser;
+  let transportScript = '';
+  const upgrades: string[] = [];
+
+  before(async () => {
+    const bundle = await build({entryPoints: [path.join(ROOT, 'tests/helpers/test-transport.ts')], bundle: true,
+      format: 'iife', target: 'es2022', write: false});
+    transportScript = bundle.outputFiles[0]!.text;
+    server = http.createServer((request, response) => {
+      const pathname = new URL(request.url ?? '/', 'http://fixture').pathname;
+      if (pathname === '/test/transport.js' || pathname === '/test/entry.js') {
+        response.setHeader('Content-Type', 'text/javascript');
+        response.end(pathname === '/test/entry.js' ? ENTRY : transportScript);
+        return;
+      }
+      const file = pathname === '/' ? path.join(STATIC, 'index.html')
+        : pathname.startsWith('/static/') ? path.resolve(STATIC, decodeURIComponent(pathname.slice('/static/'.length))) : null;
+      if (!file || !file.startsWith(STATIC) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+        response.writeHead(404); response.end(); return;
+      }
+      let body: string | Buffer = fs.readFileSync(file);
+      if (pathname === '/') {
+        body = body.toString('utf8').replace(/<!-- mesh:local-entry:start -->[^]*<!-- mesh:local-entry:end -->/,
+          '<script src="/test/transport.js"></script><script src="/test/entry.js"></script>');
+      }
+      response.setHeader('Content-Type', file.endsWith('.html') ? 'text/html; charset=utf-8' : file.endsWith('.css') ? 'text/css'
+        : file.endsWith('.json') ? 'application/json' : file.endsWith('.svg') ? 'image/svg+xml'
+          : /\.(?:m?js)$/.test(file) ? 'text/javascript' : 'application/octet-stream');
+      response.end(body);
+    });
+    server.on('upgrade', (request, socket) => { upgrades.push(request.url ?? ''); socket.destroy(); });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--mute-audio', '--disable-gpu']));
+  });
+  after(async () => {
+    await browser?.close();
+    server?.close();
+  });
+
+  // The far end of channel `index`: it accepts, binds the session and sends a replay with `banner`.
+  const accept = (page: Page, index: number, banner: string) => page.evaluate(([index, banner]) => {
+    const terminal = testTransport.terminals[index as number]!;
+    terminal.open();
+    terminal.frame(JSON.stringify({t: 'bound', name: 'zqtermsess', created: 1234}));
+    terminal.frame([...new TextEncoder().encode(`${banner}\r\n`)]);
+  }, [index, banner] as const);
+  // Waits until the active terminal's screen shows `text`.
+  const shows = (page: Page, text: string) => page.waitForFunction(text => {
+    const buffer = active!.term.buffer.active;
+    for (let y = 0; y < buffer.length; y++) if (buffer.getLine(y)?.translateToString(true).includes(text)) return true;
+    return false;
+  }, text);
+  // The raw input bytes channel `index` received, as text.
+  const typed = (page: Page, index: number) => page.evaluate(index => testTransport.terminals[index]!.sent
+    .filter(frame => typeof frame !== 'string').map(frame => new TextDecoder().decode(new Uint8Array(frame as number[]))).join(''), index);
+  const type = async (page: Page, text: string) => {
+    await page.locator('.pane.active .xterm-helper-textarea').focus();
+    await page.keyboard.type(text);
+  };
+
+  for (const layout of LAYOUTS) {
+    test(`${layout.name}: attach, type and reconnect through the adapter`, {timeout: 60_000}, async () => {
+      const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
+      const page = await context.newPage();
+      const errors: string[] = [], sockets: string[] = [];
+      page.on('pageerror', error => errors.push(String(error)));
+      page.on('websocket', socket => sockets.push(socket.url()));
+      try {
+        await page.goto(origin);
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        await page.evaluate(() => openSession('zqtermsess'));
+        await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: READY_TIMEOUT_MS});
+        const spec = await page.evaluate(() => JSON.parse(JSON.stringify(testTransport.terminals[0]!.spec)));
+        assert.equal(spec.name, 'zqtermsess');
+        assert.equal(spec.created, 1234);
+        assert.equal(spec.inputAck, null);
+        assert.ok(spec.rows > 0 && spec.cols > 0);
+
+        await accept(page, 0, 'ZQBANNERONE');
+        await page.waitForFunction(() => active?.conn?.terminal?.state === 'open');
+        await shows(page, 'ZQBANNERONE');
+        await type(page, 'echo zqone');
+        await page.waitForFunction(() => testTransport.terminals[0]!.sent.filter(frame => typeof frame !== 'string').length >= 10);
+        assert.equal(await typed(page, 0), 'echo zqone');
+        // The pane's own text frames: the input lease and its size, as on a local socket.
+        const control = await page.evaluate(() => testTransport.terminals[0]!.sent.filter(frame => typeof frame === 'string')
+          .map(frame => JSON.parse(frame as string).t));
+        assert.ok(control.includes('h') && control.includes('r'), `lease and resize frames: ${control}`);
+
+        // The far end drops the channel: the pane says so, then opens another through the same adapter.
+        await page.evaluate(() => testTransport.terminals[0]!.close('closed'));
+        await page.waitForFunction(() => testTransport.terminals.length === 2, null, {timeout: READY_TIMEOUT_MS});
+        assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(testTransport.terminals[1]!.spec))), spec);
+        await accept(page, 1, 'ZQBANNERTWO');
+        await page.waitForFunction(() => active?.conn?.terminal?.state === 'open');
+        await shows(page, 'ZQBANNERTWO');
+        await type(page, 'zqtwo');
+        await page.waitForFunction(() => testTransport.terminals[1]!.sent.filter(frame => typeof frame !== 'string').length >= 5);
+        assert.equal(await typed(page, 1), 'zqtwo');
+        assert.equal(await typed(page, 0), 'echo zqone', 'nothing more on the closed channel');
+
+        // Under another adapter nothing the session gives is kept in this browser: not its name, output or input.
+        const kept = await page.evaluate(() => JSON.stringify({href: location.href, history: history.state,
+          local: Object.entries(localStorage), session: Object.entries(sessionStorage)}));
+        for (const secret of ['zqtermsess', 'ZQBANNER', 'zqone', 'zqtwo']) assert.ok(!kept.includes(secret), `${secret} kept: ${kept}`);
+        assert.deepEqual(sockets, [], 'no WebSocket in the page');
+        assert.deepEqual(upgrades, [], 'no WebSocket reaches the page origin');
+        assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+});
