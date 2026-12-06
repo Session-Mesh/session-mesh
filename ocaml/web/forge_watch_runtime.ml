@@ -1,4 +1,5 @@
 (* SPDX-License-Identifier: AGPL-3.0-or-later *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech> *)
 
 module Store = Mesh_watch_store
 module Watch = Mesh_watch_dispatch
