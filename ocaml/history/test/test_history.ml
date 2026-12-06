@@ -1083,6 +1083,117 @@ let test_db_mirrors_the_index () =
       | Some [ hit ] -> Alcotest.(check string) "found" ("claude:" ^ sid) hit
       | _ -> Alcotest.fail "appended text is searchable")
 
+(* The text of a Gemini CLI, Copilot CLI, Antigravity (agy) or Mistral Vibe
+   transcript reaches the full-text database, not only its title and prompts:
+   a reply in the middle is found, lines appended later are found from the
+   stored cursor, a rewritten agy transcript replaces what was stored, and a
+   Vibe checkpoint that drops a chunk drops its text. *)
+let test_db_carries_every_agent () =
+  with_db (fun h idx _db ->
+      let at p = Filename.concat h.dir p in
+      let mtime = ref 1_790_000_000. in
+      let put path text =
+        write path text;
+        mtime := !mtime +. 10.;
+        set_mtime path !mtime
+      in
+      let add path text =
+        append path text;
+        mtime := !mtime +. 10.;
+        set_mtime path !mtime
+      in
+      let found q =
+        ignore (I.refresh idx);
+        match I.db_search idx q with Some hits -> List.sort compare hits | None -> Alcotest.failf "%s: no database answer" q
+      in
+      let o l = `Assoc l and s v = `String v in
+      (* Gemini *)
+      let gemini_id = "c0ffee00-1111-4222-8333-444455556666" in
+      let gemini = at ".gemini/tmp/proj/chats/session-2026-11-01T10-00-c0ffee00.jsonl" in
+      let msg id ts kind content = o [ ("id", s id); ("timestamp", s ts); ("type", s kind); ("content", content) ] in
+      put gemini
+        (lines
+           [
+             o [ ("sessionId", s gemini_id); ("startTime", s "2026-11-01T10:00:00.000Z");
+                 ("lastUpdated", s "2026-11-01T10:00:00.000Z"); ("kind", s "main") ];
+             msg "m1" "2026-11-01T10:00:01.000Z" "user" (`List [ o [ ("text", s "first gemini question") ] ]);
+             msg "m2" "2026-11-01T10:00:02.000Z" "gemini" (s "a middle gemini answer with gazelle inside");
+             msg "m3" "2026-11-01T10:00:03.000Z" "user" (s "second gemini question");
+             msg "m4" "2026-11-01T10:00:04.000Z" "gemini" (s "last gemini answer");
+           ]);
+      Alcotest.(check (list string)) "gemini: a middle reply" [ "gemini:" ^ gemini_id ] (found "gazelle");
+      Alcotest.(check (list string)) "gemini: not there yet" [] (found "wildebeest");
+      add gemini (lines [ msg "m5" "2026-11-01T10:05:00.000Z" "gemini" (s "appended wildebeest") ]);
+      Alcotest.(check (list string)) "gemini: an appended line" [ "gemini:" ^ gemini_id ] (found "wildebeest");
+      Alcotest.(check (list string)) "gemini: the earlier text kept" [ "gemini:" ^ gemini_id ] (found "gazelle");
+      (* Copilot *)
+      let copilot_id = "5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22" in
+      let copilot = at (".copilot/session-state/" ^ copilot_id ^ "/events.jsonl") in
+      let ev id kind ts data = o [ ("id", s id); ("type", s kind); ("timestamp", s ts); ("data", o data) ] in
+      put copilot
+        (lines
+           [
+             ev "e1" "session.start" "2026-11-02T09:00:00.000Z"
+               [ ("sessionId", s copilot_id); ("context", o [ ("cwd", s h.dir) ]) ];
+             ev "e2" "user.message" "2026-11-02T09:00:05.000Z" [ ("content", s "first copilot prompt") ];
+             ev "e3" "assistant.message" "2026-11-02T09:00:09.000Z" [ ("content", s "a middle copilot reply about heron") ];
+             ev "e4" "user.message" "2026-11-02T09:00:10.000Z" [ ("content", s "second copilot prompt") ];
+             ev "e5" "assistant.message" "2026-11-02T09:00:11.000Z" [ ("content", s "last copilot reply") ];
+           ]);
+      Alcotest.(check (list string)) "copilot: a middle reply" [ "copilot:" ^ copilot_id ] (found "heron");
+      add copilot (lines [ ev "e6" "user.message" "2026-11-02T09:10:00.000Z" [ ("content", s "appended ibis") ] ]);
+      Alcotest.(check (list string)) "copilot: an appended event" [ "copilot:" ^ copilot_id ] (found "ibis");
+      Alcotest.(check (list string)) "copilot: the earlier text kept" [ "copilot:" ^ copilot_id ] (found "heron");
+      (* Antigravity *)
+      let agy_id = "9a8b7c6d-1111-4222-8333-444455556666" in
+      let agy = at (".gemini/antigravity-cli/brain/" ^ agy_id ^ "/.system_generated/logs/transcript.jsonl") in
+      let step kind ts text = o [ ("type", s kind); ("created_at", s ts); ("content", s text) ] in
+      put agy
+        (lines
+           [
+             step "USER_INPUT" "2026-11-03T08:00:00Z" "first agy request";
+             step "PLANNER_RESPONSE" "2026-11-03T08:00:04Z" "a middle agy plan about okapi";
+             step "USER_INPUT" "2026-11-03T08:00:05Z" "second agy request";
+             step "PLANNER_RESPONSE" "2026-11-03T08:00:06Z" "last agy plan";
+           ]);
+      Alcotest.(check (list string)) "agy: a middle plan" [ "agy:" ^ agy_id ] (found "okapi");
+      put agy
+        (lines
+           [
+             step "USER_INPUT" "2026-11-03T08:00:00Z" "rewritten agy request";
+             step "PLANNER_RESPONSE" "2026-11-03T08:00:04Z" "rewritten plan about quokka";
+           ]);
+      Alcotest.(check (list string)) "agy: the rewritten text" [ "agy:" ^ agy_id ] (found "quokka");
+      Alcotest.(check (list string)) "agy: the old text gone" [] (found "okapi");
+      (* Vibe *)
+      let vibe_id = "0a1b2c3d-1111-4222-8333-aaaabbbbcccc" in
+      let vibe = at (".vibe/logs/session/unified/" ^ vibe_id) in
+      put (Filename.concat vibe "meta.json")
+        (Yojson.Safe.to_string
+           (o [ ("session_id", s vibe_id); ("start_time", s "2026-11-04T07:00:00Z"); ("title", s "T1") ]));
+      let chunk c texts =
+        put
+          (Filename.concat vibe ("chunks/" ^ String.make 64 c ^ ".json"))
+          (Yojson.Safe.to_string
+             (`List (List.map (fun t -> o [ ("message", o [ ("role", s "user"); ("content", s t) ]) ]) texts)))
+      in
+      let generation n chunks =
+        put
+          (Filename.concat vibe (Printf.sprintf "generations/%016d/manifest.json" n))
+          (Yojson.Safe.to_string
+             (o [ ("checkpoint", o [ ("chunks", `List (List.map (fun c -> s (String.make 64 c)) chunks)) ]) ]))
+      in
+      chunk 'a' [ "vibe one"; "a vibe line about tapir" ];
+      generation 1 [ 'a' ];
+      Alcotest.(check (list string)) "vibe: a chunk's text" [ "vibe:" ^ vibe_id ] (found "tapir");
+      chunk 'b' [ "a later vibe line about pangolin" ];
+      generation 2 [ 'a'; 'b' ];
+      Alcotest.(check (list string)) "vibe: a new chunk" [ "vibe:" ^ vibe_id ] (found "pangolin");
+      chunk 'd' [ "vibe rewritten about narwhal" ];
+      generation 3 [ 'd' ];
+      Alcotest.(check (list string)) "vibe: the new checkpoint" [ "vibe:" ^ vibe_id ] (found "narwhal");
+      Alcotest.(check (list string)) "vibe: a dropped chunk's text gone" [] (found "pangolin"))
+
 let test_db_failure_stops_the_helper_and_the_index_answers () =
   with_db (fun h idx db ->
       ignore (put_claude h);
@@ -1310,6 +1421,8 @@ let () =
         [
           Alcotest.test_case "mirrors the index" `Quick
             test_db_mirrors_the_index;
+          Alcotest.test_case "carries the text of every agent" `Quick
+            test_db_carries_every_agent;
           Alcotest.test_case "failure and retry" `Quick
             test_db_failure_stops_the_helper_and_the_index_answers;
           Alcotest.test_case "no helper" `Quick
