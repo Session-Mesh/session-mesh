@@ -278,8 +278,10 @@ describe('server: a fake Claude is woken only once it reports a finished turn', 
   }
 
   async function event(agent: Agent, type: string, at?: number): Promise<void> {
+    // Bounded: an event must be answered while another process holds the mailbox lock.
     const response = await fetch(`${mesh!.base}/api/event`, {method: 'POST', headers: agentHeaders(agent),
-      body: JSON.stringify({type, detail: {source: 'claude'}, ...(at === undefined ? {} : {at})})});
+      body: JSON.stringify({type, detail: {source: 'claude'}, ...(at === undefined ? {} : {at})}),
+      signal: AbortSignal.timeout(10000)});
     assert.equal(response.status, 200, await response.clone().text());
     assert.equal((await response.json() as {applied: boolean}).applied, true);
   }
@@ -395,13 +397,17 @@ describe('server: a fake Claude is woken only once it reports a finished turn', 
       {stdio: ['pipe', 'pipe', 'inherit']});
     let held = '';
     holder.stdout!.on('data', chunk => { held += chunk; });
-    await waitFor('the lock held', 5000, () => held.includes('held'));
-    await event(target, 'done');
-    await pause(300);
-    await event(target, 'working');
-    await pause(1700);
-    holder.stdin!.end('\n');
-    await new Promise(resolve => holder.once('exit', resolve));
+    const released = new Promise(resolve => holder.once('exit', resolve));
+    try {
+      await waitFor('the lock held', 5000, () => held.includes('held'));
+      await event(target, 'done');
+      await pause(300);
+      await event(target, 'working');
+      await pause(1700);
+    } finally {
+      holder.stdin!.end('\n');
+      await released;
+    }
     await waitFor('the notice text', 10000, () => shown() > before);
     await pause(1000);
     assert.equal(notices(target), submitted, 'the notice was submitted during the new turn');

@@ -335,7 +335,9 @@ let pass t =
       | Error `Malformed -> Wake.Transport_deferred
       | Ok targets -> (
           match
-            Wake.Dispatcher.dispatch_once t.deps.mail ~notify:(notify t) targets
+            Wake.Dispatcher.dispatch_once
+              ~mailbox:{ Wake.Dispatcher.run = t.deps.blocking }
+              t.deps.mail ~notify:(notify t) targets
           with
           | Ok outcome -> outcome
           | Error _ -> Wake.Transport_deferred))

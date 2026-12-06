@@ -25,9 +25,10 @@
     wait, or the next trigger). A pass reads the host's list and builds the
     targets as [_agent_wake_live] does, with the idle facts of the hub's event
     state ({!Front_state.Idle_facts}); a failure of the read or of the mailbox
-    is a transport deferral. The mailbox calls of a pass run in the owner's
-    fiber (Python runs them in a worker thread): a pass holds the domain while
-    it waits for the mailbox's [flock].
+    is a transport deferral. The mailbox calls of a pass (claim, mark) run
+    through [blocking], in a thread as Python's [asyncio.to_thread]: while
+    another process holds the mailbox's [flock], the pass waits there and the
+    routes keep answering.
 
     {b Notices.} [wake_notify]: a Pi notice goes to its stream; a notice for an
     agent of [AGENT_WAKE_PRESETS] is deferred ([not_idle]) without a finished

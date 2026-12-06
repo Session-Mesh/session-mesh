@@ -277,6 +277,20 @@ let wait_json = function
   | Wait_trigger_up_to d -> `List [ `String "trigger_up_to"; `Float d ]
   | Wait_trigger -> `List [ `String "trigger" ]
 
+(* every mailbox call of a pass goes through its runner (a thread in the
+   front), and the notice is sent outside it *)
+let mailbox_runs = ref 0
+let in_mailbox = ref false
+
+let mailbox =
+  {
+    Wake.Dispatcher.run =
+      (fun f ->
+        incr mailbox_runs;
+        in_mailbox := true;
+        Fun.protect ~finally:(fun () -> in_mailbox := false) f);
+  }
+
 let run_dispatch ops =
   let ((mail, _, _, _) as m) = make_mail (tmpdir ()) in
   List.map
@@ -287,6 +301,7 @@ let run_dispatch ops =
           let replies = ref (to_list (member "replies" op)) in
           let requests = ref [] in
           let notify req =
+            if !in_mailbox then failwith "notify ran inside a mailbox call";
             requests := Wake.request_to_json req :: !requests;
             let r =
               match !replies with
@@ -307,7 +322,11 @@ let run_dispatch ops =
             | Error `Malformed -> failwith "targets"
           in
           let outcome =
-            match Wake.Dispatcher.dispatch_once mail ~notify targets with
+            let before = !mailbox_runs in
+            let outcome = Wake.Dispatcher.dispatch_once ~mailbox mail ~notify targets in
+            if !requests <> [] && !mailbox_runs = before then
+              failwith "a notice was claimed outside the mailbox runner";
+            match outcome with
             | Ok o -> outcome_string o
             | Error _ -> "error"
           in
