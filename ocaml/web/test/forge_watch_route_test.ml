@@ -90,29 +90,13 @@ let serve_http ~sw ~net ~clock auth =
               | _ -> Alcotest.fail "Forge watch route was not bound")));
   Eio.Net.listening_addr socket
 
-let request ~sw ~net ~clock sockaddr authorization fields =
+let http ~sw ~net ~clock sockaddr message =
   Eio.Time.with_timeout_exn clock 10. @@ fun () ->
   let flow = Eio.Net.connect ~sw net sockaddr in
   Fun.protect
     ~finally:(fun () -> Eio.Flow.close flow)
     (fun () ->
-      let body = J.to_string (`Assoc fields) in
-      let authorization =
-        match authorization with
-        | None -> ""
-        | Some value -> "Authorization: " ^ value ^ "\r\n"
-      in
-      Eio.Flow.copy_string
-        (Printf.sprintf
-           "POST /api/forge-watch/@self HTTP/1.1\r\n\
-            Host: localhost\r\n\
-            %sConnection: close\r\n\
-            Content-Type: application/json\r\n\
-            Content-Length: %d\r\n\
-            \r\n\
-            %s"
-           authorization (String.length body) body)
-        flow;
+      Eio.Flow.copy_string message flow;
       let buf = Eio.Buf_read.of_flow ~max_size:65536 flow in
       let status = Eio.Buf_read.line buf in
       let rec skip_headers () =
@@ -123,6 +107,18 @@ let request ~sw ~net ~clock sockaddr authorization fields =
         List.nth (String.split_on_char ' ' status) 1 |> int_of_string
       in
       (code, Eio.Buf_read.take_all buf))
+
+let request ~sw ~net ~clock sockaddr authorization fields =
+  let body = J.to_string (`Assoc fields) in
+  let authorization =
+    match authorization with
+    | None -> ""
+    | Some value -> "Authorization: " ^ value ^ "\r\n"
+  in
+  http ~sw ~net ~clock sockaddr
+    (Printf.sprintf
+       "POST /api/forge-watch/@self HTTP/1.1\r\nHost: localhost\r\n%sConnection: close\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s"
+       authorization (String.length body) body)
 
 let with_directory f =
   let dir = Test_scratch.private_directory "fw-" in
@@ -187,9 +183,12 @@ let with_front f =
 let serve_backend ~env ~sw config backend =
   let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
   let static = Static_policy.root config.Front_env.conf_dir |> ok_string in
+  let module Info = Mesh_connector_host.Session_info in
+  let providers = Info.register Info.empty (Forge_watch_runtime.session_info backend) in
+  let info = Session_info_route.route ~host:backend.Forge_watch_route.identity.host providers in
   let auth =
     Front_auth.create ~net ~clock ~static
-      ~native:[ Forge_watch_route.route backend ]
+      ~native:[ info; Forge_watch_route.route backend ]
       config
     |> ok_string
   in
@@ -262,6 +261,7 @@ let route_contract () =
         (fun ~recipient:_ ~binding ->
           Some (!allow_notice && (binding <> "approved:17" || not !revoke_first)));
       available = (fun r -> Identity.equal r recipient);
+      session_info = (fun _ () -> []);
     }
   in
   let addr = serve_backend ~env ~sw config backend in
@@ -659,6 +659,7 @@ let downstream_fixture forge ~phase ~withdraw =
     called := url :: !called;
     Alcotest.(check string) "only GET leaves the connector" "GET" meth;
     let merged = !phase <> Baseline in
+    let title = `String (if merged then "Reviewed <change>" else "Initial title") in
     let data =
       if url = details then
         Ok
@@ -667,11 +668,11 @@ let downstream_fixture forge ~phase ~withdraw =
               `Assoc
                 [
                   ("state", `String (if merged then "closed" else "open"));
-                  ("merged", `Bool merged);
+                  ("merged", `Bool merged); ("title", title);
                 ]
           | Gitlab ->
               `Assoc
-                [ ("state", `String (if merged then "merged" else "opened")) ])
+                [ ("state", `String (if merged then "merged" else "opened")); ("title", title) ])
       else if url = comments ^ page 1 then
         Ok (`List (List.init 100 (fun i -> comment (i + 1))))
       else if url = comments ^ page 2 then (
@@ -706,7 +707,7 @@ let mcp_forge_watch binary forge () =
     ~master
     ~config
     ~env
-    ~sw:_
+    ~sw
     ~listing:_
     ~backend_identity
   ->
@@ -718,15 +719,15 @@ let mcp_forge_watch binary forge () =
     downstream_fixture forge ~phase ~withdraw:(fun () ->
         private_write grant "[]")
   in
-  let set_grant () =
+  let set_grant ?(credential = token_file) ?(allow_notices = true) () =
     let value =
       `List
         [
           `Assoc
             [
               ("request", `String request);
-              ("token_file", `String token_file);
-              ("allow_notices", `Bool true);
+              ("token_file", `String credential);
+              ("allow_notices", `Bool allow_notices);
               ("recipient", Identity.to_json (identity 1));
             ];
         ]
@@ -763,12 +764,53 @@ let mcp_forge_watch binary forge () =
   let later =
     [ "New comment: " ^ comment_link; "Request merged: " ^ request ]
   in
+  let info backend owner =
+    let previous = !calls in
+    let rows = Forge_watch_runtime.session_info backend owner () in
+    Alcotest.(check (list string)) "session info caused no forge read" previous !calls;
+    List.map (fun (r : Mesh_connector_host.Session_info.row) ->
+      (r.label, r.url, r.tooltip)) rows
+  in
+  let check_info message backend owner expected =
+    Alcotest.(check (list (triple string string (option string))))
+      message expected (info backend owner)
+  in
+  let row title =
+    ((match forge with Github -> "team/repo #17" | Gitlab -> "group/sub/repo #3"),
+     request, title)
+  in
+  let owner = identity 1 in
+  let check_browser address expected =
+    let cookie = Mesh_server_auth.Master_token.cookie_value master
+        (Option.get (Mesh_generation.parse "0")) in
+    let before = !calls in
+    let status, body = http ~sw ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env)
+      address ("GET /api/session-info?session=agent&created=1 HTTP/1.1\r\nHost: localhost\r\nCookie: mesh_auth=" ^ cookie ^ "\r\nConnection: close\r\n\r\n") in
+    Alcotest.(check int) "owner route status" 200 status;
+    let json_row (label, url, tooltip) =
+      `Assoc ([("label", `String label); ("url", `String url)]
+        @ Option.to_list (Option.map (fun s -> ("tooltip", `String s)) tooltip))
+    in
+    Alcotest.(check bool) "only public fields for authorized watch" true
+      (J.from_string body = `Assoc [("rows", `List (List.map json_row expected))]);
+    Alcotest.(check (list string)) "owner route never contacts forge" before !calls
+  in
   let watch =
-    with_server (fun _ poll address ->
+    with_server (fun backend poll address ->
+        check_info "a configured grant is not an active watch" backend owner [];
         client address (fun rpc ->
             Alcotest.(check bool)
               "the public binary discovers watch" true (discover_watch rpc);
             let watch = register rpc in
+            check_browser address [row (Some "Initial title")];
+            check_info "authorized baseline" backend owner [row (Some "Initial title")];
+            let prepared = Forge_watch_runtime.session_info backend owner in
+            private_write grant "[]";
+            Alcotest.(check bool) "grant revoked after prepare" true (prepared () = []);
+            set_grant ~allow_notices:false ();
+            check_info "display permission is independent of notice approval" backend owner [row (Some "Initial title")];
+            set_grant ();
+            check_info "old grant cannot match another incarnation" backend (identity 2) [];
             check_messages "existing comments form a quiet baseline" [] rpc;
             phase := Dropped_page;
             let previous_calls = List.length !calls in
@@ -778,15 +820,18 @@ let mcp_forge_watch binary forge () =
               "retry did not touch the forge" previous_calls
               (List.length !calls);
             poll ();
+            check_info "incomplete poll retained previous title" backend owner [row (Some "Initial title")];
             check_messages "failed second page delivers nothing" [] rpc;
             phase := New_events;
             poll ();
             poll ();
+            check_info "updated title" backend owner [row (Some "Reviewed <change>")];
             check_messages "both later events exactly once" later rpc;
             watch))
   in
   with_server (fun backend poll address ->
       client address (fun rpc ->
+          check_info "title persists across restart" backend owner [row (Some "Reviewed <change>")];
           check_messages "after restart, unread receipts return once" later rpc;
           poll ();
           check_messages "poll after restart does not duplicate receipts" later
@@ -817,6 +862,8 @@ let mcp_forge_watch binary forge () =
             "revoked page committed no deliveries" 0
             (List.length
                (ok (Store.notices backend.store ~recipient:sub.recipient)));
+          check_browser address [];
+          check_info "withdrawn grant hides a still-active stored watch" backend owner [];
           check_messages "current grant cannot expose old content" [] rpc);
       client address (fun rpc ->
           Alcotest.(check bool)
@@ -829,7 +876,13 @@ let mcp_forge_watch binary forge () =
             "same watch survives a restart and does not reset" watch
             (register rpc);
           poll ();
-          check_messages "old acknowledged notices stay hidden" [] rpc))
+          check_messages "old acknowledged notices stay hidden" [] rpc);
+      set_grant ~credential:(token_file ^ "-rotated") ();
+      check_info "replacing a configured credential withdraws the running grant" backend owner []);
+  with_server (fun backend _ address ->
+      check_browser address [row None];
+      check_info "newly enabled grant cannot display previous grant title"
+        backend owner [row None])
 
 let () =
   let binary = Sys.argv.(1) in

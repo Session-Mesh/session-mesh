@@ -200,7 +200,7 @@ let find t ~recipient ~binding =
       existing db (watch_key ~recipient_key:(recipient_key recipient) ~binding))
 
 let save_title db watch = function
-  | None -> ()
+  | None -> exec db "DELETE FROM watch_titles WHERE watch=?" [text watch]
   | Some { grant; title } ->
       if not (bounded 1024 title && String.is_valid_utf_8 title && bounded 64 grant)
       then raise (Failure Invalid);
@@ -238,18 +238,31 @@ let observe ?display_title t watch events =
       insert_events db watch ~state:0L events;
       save_title db watch display_title)
 
+let display_query db ~recipient =
+  query db
+    "SELECT w.binding,t.grant_key,t.title FROM watches w \
+     LEFT JOIN watch_titles t ON t.watch=w.id \
+     WHERE w.active=1 AND w.recipient_key=? ORDER BY w.binding"
+    [ text (recipient_key recipient) ]
+  |> List.map (function
+    | [| Db.Data.TEXT binding; Db.Data.NULL; Db.Data.NULL |] -> (binding, None)
+    | [| Db.Data.TEXT binding; Db.Data.TEXT grant; Db.Data.TEXT title |] ->
+        (binding, Some { grant; title })
+    | _ -> raise (Failure Storage))
+
 let active_displays t ~recipient =
-  transaction t (fun db ->
-      query db
-        "SELECT w.binding,t.grant_key,t.title FROM watches w \
-         LEFT JOIN watch_titles t ON t.watch=w.id \
-         WHERE w.active=1 AND w.recipient_key=? ORDER BY w.binding"
-        [ text (recipient_key recipient) ]
-      |> List.map (function
-        | [| Db.Data.TEXT binding; Db.Data.NULL; Db.Data.NULL |] -> (binding, None)
-        | [| Db.Data.TEXT binding; Db.Data.TEXT grant; Db.Data.TEXT title |] ->
-            (binding, Some { grant; title })
-        | _ -> raise (Failure Storage)))
+  protected (fun () -> Mutex.protect t.lock (fun () -> display_query t.db ~recipient))
+
+let displays_current t ~recipient prepared =
+  (* Publication runs without yielding to another fiber. If another transaction
+     owns the connection or SQLite is busy, the next refresh can try again. *)
+  if not (Mutex.try_lock t.lock) then false
+  else
+    Fun.protect ~finally:(fun () -> Mutex.unlock t.lock) (fun () ->
+      protected (fun () ->
+        Db.busy_timeout t.db 0;
+        Fun.protect ~finally:(fun () -> Db.busy_timeout t.db 1000)
+          (fun () -> display_query t.db ~recipient)) = Ok prepared)
 
 let delivery watch event =
   { id = digest [ `String watch; `String event.key ]; event }

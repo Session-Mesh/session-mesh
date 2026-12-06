@@ -45,6 +45,10 @@ val active_displays :
   t -> recipient:Mesh_mail_ids.Identity.t -> ((string * display_title option) list, error) result
 (** Active bindings for this exact recipient, including watches created before title storage. *)
 
+val displays_current :
+  t -> recipient:Mesh_mail_ids.Identity.t -> (string * display_title option) list -> bool
+(** Recheck prepared rows without waiting for another transaction. *)
+
 val subscriptions : t -> (subscription list, error) result
 
 val pending : t -> watch -> (delivery list, error) result

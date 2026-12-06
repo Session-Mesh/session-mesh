@@ -93,6 +93,11 @@ let display_metadata () =
       let update = { display_title with title = "Partial title" } in
       Alcotest.(check bool) "invalid events roll back metadata and deliveries" true
         (observe ~display_title:update store watch [ occurrence "" ] = Error Invalid);
+      let invalid_title = { display_title with title = "" } in
+      Alcotest.(check bool) "invalid metadata rejects an entire observation" true
+        (observe ~display_title:invalid_title store watch [occurrence "rolled-back"] = Error Invalid);
+      Alcotest.(check (list string)) "previous event insertion is rolled back" ["new"]
+        (List.map (fun d -> d.event.key) (ok (pending store watch)));
       close store;
       let store = ok (open_store path) in
       Fun.protect ~finally:(fun () -> close store) (fun () ->
@@ -100,7 +105,15 @@ let display_metadata () =
           (rows store owner = [ (binding, Some display_title) ]);
         Alcotest.(check bool) "same name, different incarnation" true
           (rows store (recipient 2.) = []);
-        ok (revoke store watch);
+        ok (observe store watch []);
+        Alcotest.(check bool) "completed read without a usable title keeps the link alone"
+          true (rows store owner = [ (binding, None) ]);
+        let prepared = rows store owner in
+        let other_handle = ok (open_store path) in
+        Fun.protect ~finally:(fun () -> close other_handle)
+          (fun () -> ok (revoke other_handle watch));
+        Alcotest.(check bool) "cannot publish after a concurrent revocation" false
+          (displays_current store ~recipient:owner prepared);
         Alcotest.(check bool) "revoked watch is immediately absent" true
           (rows store owner = [])))
 

@@ -128,6 +128,11 @@ let find entries ~recipient ~binding =
     (fun e -> e.request = binding && Identity.equal e.recipient recipient)
     entries
 
+let current_grant entries entry =
+  match find entries ~recipient:entry.recipient ~binding:entry.request with
+  | Some grant when grant.token_file = entry.token_file -> Some grant
+  | _ -> None
+
 let token entry =
   match private_read ~max_size:4096 entry.token_file with
   | Error () -> Error ()
@@ -430,6 +435,8 @@ let poll_reporter ~log =
         log ("mesh-web: forge watch " ^ watch ^ ": " ^ warning)
     | Some _ -> ()
 
+let session_info (backend : Forge_watch_route.backend) = backend.session_info
+
 let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
     path =
   let ( let* ) = Result.bind in
@@ -437,11 +444,7 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
   let current entry =
     match identity.blocking (fun () -> load path) with
     | Error _ -> None
-    | Ok entries ->
-        Option.bind
-          (find entries ~recipient:entry.recipient ~binding:entry.request)
-          (fun live ->
-            if live.token_file = entry.token_file then Some live else None)
+    | Ok entries -> current_grant entries entry
   in
   let* connector =
     connector ~entries ~current ~identity ~execute
@@ -565,6 +568,32 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
       entries
   in
   let poll_cursor = ref 0 in
+  let session_info recipient =
+    match identity.blocking (fun () -> Store.active_displays store ~recipient) with
+    | Error _ | Ok [] -> (fun () -> [])
+    | Ok prepared ->
+        (* The host revalidates the live identity between prepare and publish.
+           Confirm both local authorities without yielding at publication. *)
+        fun () ->
+          match load path with
+          | Ok latest when Store.displays_current store ~recipient prepared ->
+              let row (binding, cached) =
+                let ( let* ) = Option.bind in
+                let* initial = find entries ~recipient ~binding in
+                let* grant = current_grant latest initial in
+                let* target = Forge_watch_provider.target (Uri.of_string binding) in
+                let label, url = Mesh_forge_reads.display target in
+                let tooltip =
+                  match cached with
+                  | Some (saved : Store.display_title)
+                    when saved.grant = digest grant.token_file -> Some saved.title
+                  | _ -> None
+                in
+                Some { Host.Session_info.label; url; tooltip }
+              in
+              List.filter_map row prepared
+          | Ok _ | Error _ -> []
+  in
   let poll_once () =
     match load_subscriptions () with
     | Ok active ->
@@ -580,6 +609,7 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
         hooks;
         notice_consent;
         available;
+        session_info;
         wake;
       },
       poll_once )
