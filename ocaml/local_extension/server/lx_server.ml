@@ -424,7 +424,7 @@ let close_client_connections t client_id =
 
 (* Forget every paired client: an owner decision (logout of every device or a
    new token revokes local clients), kept in this one function. *)
-let forget_all t ~binding =
+let forget_all t ~binding ~reason =
   let n = List.length t.store.clients in
   let store = Lx_store.empty ~binding in
   (match Lx_store.save ~path:t.config.store_path store with
@@ -446,8 +446,8 @@ let forget_all t ~binding =
   if n > 0 then
     t.config.log
       (Printf.sprintf
-         "local extension: %d paired client(s) forgotten: the sign-in changed"
-         n)
+         "local extension: %d paired client(s) forgotten: %s"
+         n reason)
 
 (* A failed read of the sign-in (a transient EMFILE or EINTR, a permission) is
    not a change of it: the store is kept, credentials and pairings wait for
@@ -462,7 +462,22 @@ let check_binding t =
       t.binding_unknown <- true
   | Some binding ->
       t.binding_unknown <- false;
-      if not (String.equal binding t.store.binding) then forget_all t ~binding
+      if not (String.equal binding t.store.binding) then forget_all t ~binding ~reason:"the sign-in changed"
+
+(* The owner's logout of every device (the page's "All devices…"), once
+   it succeeded: every paired client is forgotten at once, its streams ended
+   with [revoked] and its connections closed, whatever the read of the
+   sign-in says. A read that fails does not delay an owner decision: the
+   store is emptied under its current binding, and credentials and pairings
+   wait, as after any failed read, for a read that succeeds. *)
+let logout_all t =
+  match t.config.binding () with
+  | Some binding ->
+      t.binding_unknown <- false;
+      forget_all t ~binding ~reason:"a logout of every device"
+  | None ->
+      t.binding_unknown <- true;
+      forget_all t ~binding:t.store.binding ~reason:"a logout of every device"
 
 let msg_no_session = "no such session"
 let msg_forbidden = "output is not granted for this session"
@@ -1094,7 +1109,7 @@ let start ~sw config =
             }
           in
           (match read with
-          | Some _ -> if not (String.equal loaded.binding binding) then forget_all t ~binding
+          | Some _ -> if not (String.equal loaded.binding binding) then forget_all t ~binding ~reason:"the sign-in changed"
           | None -> check_binding t);
           let listening = Eio_unix.Net.import_socket_listening ~sw ~close_unix:true fd in
           Eio.Fiber.fork_daemon ~sw (fun () ->

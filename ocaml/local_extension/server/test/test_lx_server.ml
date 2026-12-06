@@ -1220,6 +1220,38 @@ let replay_withdrawn_then_retired () =
   check_code "revoked" "revoked" (final_of final);
   S.stop t
 
+(* A logout of every device ends the streams of every paired client before
+   it is acknowledged, even when the sign-in cannot be read at that moment:
+   an owner decision does not depend on the read. *)
+let logout_all_fails_closed () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  output_open c ~req:2 alpha;
+  settle ();
+  emit w alpha "before";
+  ignore (frame c);
+  flood w alpha ~total:(700 * 1024) ~piece:(10 * 1024);
+  w.binding_fails := true;
+  S.logout_all t;
+  emit w alpha "AFTER-LOGOUT";
+  settle ();
+  let chunks, final = collect c ~req:2 in
+  Alcotest.(check bool) "the marker never arrives" false (contains (bytes_of chunks) "AFTER-LOGOUT");
+  check_code "revoked" "revoked" (final_of final);
+  Alcotest.(check bool) "then the connection closes" true (closed c);
+  (match Lx_store.load ~path:w.store_path ~binding:"x" with
+  | Ok s -> Alcotest.(check int) "forgotten on disk" 0 (List.length s.clients)
+  | Error m -> Alcotest.fail m);
+  w.binding_fails := false;
+  advance w 1.;
+  let d = connect ~sw w in
+  send d (hello ~credential:Lx_vectors.credential ());
+  check_code "the credential is gone" "unauthenticated" (frame d);
+  S.stop t
+
 (* A client that stops reading loses its stream with slow_consumer; the
    same client's other connection, reading, receives every byte; the host
    double is never held up (its queue is unbounded and read at once). *)
@@ -1937,6 +1969,7 @@ let () =
           Alcotest.test_case "replay withdrawn mid-history" `Quick replay_withdrawn_mid_history;
           Alcotest.test_case "replay withdrawn, then granted again" `Quick replay_withdrawn_then_restored;
           Alcotest.test_case "replay withdrawn, then retired" `Quick replay_withdrawn_then_retired;
+          Alcotest.test_case "logout of every device, sign-in unreadable" `Quick logout_all_fails_closed;
           Alcotest.test_case "slow consumer, isolated" `Quick slow_consumer_isolated;
           Alcotest.test_case "endings from the host" `Quick host_endings;
           Alcotest.test_case "retired while draining" `Quick retired_while_draining;

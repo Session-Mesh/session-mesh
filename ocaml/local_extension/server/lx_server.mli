@@ -24,7 +24,7 @@
     [observe] ([config.observe]). Its grant is checked when the request
     arrives, when the stream is admitted (after the host answered) and right
     before each chunk is written, under the connection's write lock: a
-    revocation acknowledged by {!set_grant}, {!unpair} or {!check_binding}
+    revocation acknowledged by {!set_grant}, {!unpair}, {!logout_all} or {!check_binding}
     has already ended the stream, and no data frame is begun after it. The
     host's bytes are read as they come: live output past a stream's bound
     (1 MiB, 4 MiB for the connection) ends that stream with
@@ -120,7 +120,15 @@ val check_binding : t -> unit
     closed, waiting pairings refused. A binding that cannot be read is not a
     move: the clients are kept, and a credential or a pairing is answered
     [unavailable] until a read succeeds. Run each
-    second by {!start}, and at once after a logout of every device. *)
+    second by {!start}. *)
+
+val logout_all : t -> unit
+(** The owner's logout of every device succeeded: every paired client is
+    forgotten, its streams end with [revoked] (no data frame begins after
+    this returns) and its connections close, waiting pairings are refused,
+    whatever the read of the sign-in returns. When that read fails, the
+    store is emptied under its current binding, and a credential or a
+    pairing is answered [unavailable] until a read succeeds. *)
 
 val connections : t -> int
 
