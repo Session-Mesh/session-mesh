@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// A throwaway server.py for Node tests: its own HOME, config dir and port, driven over HTTP
+// A throwaway mesh-web for Node tests: its own HOME, config dir and port, driven over HTTP
 // like a browser or a CLI would. Nothing here touches the caller's real home.
-// MESH_HARNESS_BACKEND=native starts mesh-web instead (tests/helpers/harness-backend.ts).
+// MESH_HARNESS_BACKEND=python starts server.py instead (tests/helpers/harness-backend.ts).
 import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -103,12 +103,12 @@ export async function scratchHome(prefix: string, extraEnv: NodeJS.ProcessEnv = 
 
 export type Exit = {code: number | null; output: string; listened: boolean};
 
-/** The command runServer starts: server.py, or mesh-web alone with MESH_HARNESS_BACKEND=native
- * (tests/helpers/harness-backend.ts), which then also writes the master token file mesh-web only reads.
- * Another `source` or `args` names a Python program: the native backend refuses it rather than run Python. */
+/** The command runServer starts: mesh-web serving `source`/static (tests/helpers/harness-backend.ts), which then
+ * also writes the master token file mesh-web only reads, or server.py with MESH_HARNESS_BACKEND=python.
+ * Other `args` name a Python program: the native backend refuses it rather than run Python. */
 function serverCommand(where: Scratch, source: string, args: string[]): string[] {
   if (harnessBackend() === 'python') return [PYTHON, ...args];
-  if (source !== REPO || args.length !== 1 || args[0] !== 'server.py') {
+  if (args.length !== 1 || args[0] !== 'server.py') {
     throw new Error(`MESH_HARNESS_BACKEND=native: this test starts ${args.join(' ')} from ${source}, `
       + 'a Python program; it needs the python backend');
   }
