@@ -272,6 +272,49 @@ let test_numbered_events () =
   check "older is stale, newer wins" [ true; false; true ] (applied [ Some 5; Some 4; Some 6 ] [ "done"; "working"; "working" ]);
   check "without numbers the dates decide" [ true; true ] (applied [ None; None ] [ "done"; "working" ])
 
+(* What a Copilot's hooks report wins over the conversation read from its arguments, after a /new and
+   a /resume too, with the identity source copilot_hooks; a bare Copilot (no conversation in its
+   arguments) takes it from the hooks; a reported conversation that is not a UUID is never taken. *)
+let test_copilot_hooks_win_over_argv () =
+  let argv_sid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+  and fresh = "11111111-2222-4333-8444-555555555555"
+  and resumed = "99999999-8888-4777-8666-555555555555" in
+  let entry argv_session reported =
+    let agent =
+      [ ("type", `String "copilot"); ("status", `String "idle"); ("pid", `Int 4242); ("started", `Float 1000.) ]
+      @
+      match argv_session with
+      | Some s -> [ ("session_id", `String s); ("identity_source", `String "argv_session") ]
+      | None -> [ ("session_id", `Null); ("identity_source", `Null) ]
+    in
+    `Assoc
+      [
+        ("name", `String "a");
+        ("agent", `Assoc agent);
+        ( "hook",
+          `Assoc
+            [
+              ("type", `String "done");
+              ("at", `Float 1010.);
+              ("received", `Float 1010.);
+              ("detail", `Assoc [ ("source", `String "copilot"); ("session", `String reported) ]);
+            ] );
+      ]
+  in
+  let identity argv_session reported =
+    match Reported_state.apply_copilot_hooks [ entry argv_session reported ] with
+    | [ e ] ->
+        let agent = member "agent" e in
+        (Y.to_string (member "session_id" agent), Y.to_string (member "identity_source" agent))
+    | _ -> Alcotest.fail "one entry expected"
+  in
+  let q s = "\"" ^ s ^ "\"" in
+  let check name expected actual = Alcotest.(check (pair string string)) name expected actual in
+  check "/new: the hook's conversation, not argv's" (q fresh, q "copilot_hooks") (identity (Some argv_sid) fresh);
+  check "/resume: the conversation resumed" (q resumed, q "copilot_hooks") (identity (Some argv_sid) resumed);
+  check "a bare Copilot takes it from the hooks" (q fresh, q "copilot_hooks") (identity None fresh);
+  check "not a UUID: argv's stays" (q argv_sid, q "argv_session") (identity (Some argv_sid) "not-a-uuid-but-long-enough")
+
 let () =
   Alcotest.run "session_state"
     [ ( "differential",
@@ -280,4 +323,5 @@ let () =
           Alcotest.test_case "event state" `Quick test_event_state;
           Alcotest.test_case "reported state" `Quick test_reported;
           Alcotest.test_case "sessions state" `Quick test_sessions ] );
-      ("event state", [ Alcotest.test_case "numbered events" `Quick test_numbered_events ]) ]
+      ("event state", [ Alcotest.test_case "numbered events" `Quick test_numbered_events ]);
+      ("copilot hooks", [ Alcotest.test_case "the hooks win over argv" `Quick test_copilot_hooks_win_over_argv ]) ]

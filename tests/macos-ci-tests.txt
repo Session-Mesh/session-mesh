@@ -62,7 +62,6 @@ tests/conversation-registry-override.test.ts
 tests/conversation-registry-permissions.test.ts
 tests/conversation-registry-wrappers.test.ts
 tests/conversation-registry.test.ts
-tests/copilot-hook-state.test.ts
 tests/copilot-real.test.ts
 tests/default-config-lifecycle.test.ts
 tests/direct-line.test.ts
