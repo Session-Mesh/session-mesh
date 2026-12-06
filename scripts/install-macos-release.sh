@@ -137,6 +137,7 @@ mac_board_warning() {
   [[ -z $RUN_ROOT$MESH_RELEASE_TAG ]] || return 0
   [[ -n $MAC_SWITCH_BIN && -x $MAC_SWITCH_BIN/mesh-board-mcp ]] \
     || warn "mesh-board-mcp is not in an opam switch: agents get no board MCP server (messages, requests, whiteboard). Build it with bash scripts/bootstrap.sh --install-only, then rerun with MESH_OPAM_SWITCH set"
+  event_hook_warning "$MAC_SWITCH_BIN"
 }
 
 mac_activate() {

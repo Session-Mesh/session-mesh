@@ -54,7 +54,9 @@ val load :
     [agentmcp.mesh_executable] and [_is_executable] do. *)
 
 val event_helper : t -> string
-(** [resumeargs.MESH_EVENT]: [runtime_bin()/mesh-event], absolute. *)
+(** The state hook program, absolute: [runtime_bin/mesh-event] when
+    [MESH_BIN_DIR] is set or that file exists, else the native [mesh-event]
+    of the opam switch (a source checkout without bin/mesh-event). *)
 
 val claude_tui : t -> string
 (** [resumeargs._claude_tui()]: the [tui] value a Mesh-built Claude command

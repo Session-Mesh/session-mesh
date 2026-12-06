@@ -265,3 +265,14 @@ relink_native_command() {
   fi
   place_native_command "$name" "$2" "$program"
 }
+
+# A source install: the agents' state hook is the checkout's bin/mesh-event when it is there, else the
+# native mesh-event in the opam switch whose bin directory is $1 (where the web server looks next,
+# ocaml/launch/launch_install.ml). With neither, the sessions report no agent state: say how to build it.
+event_hook_warning() {
+  local switch_bin=${1:-}
+  [[ -z $RUN_ROOT$MESH_RELEASE_TAG ]] || return 0
+  if [[ -f $HERE/bin/mesh-event && -x $HERE/bin/mesh-event ]]; then return 0; fi
+  [[ -n $switch_bin && -f $switch_bin/mesh-event && -x $switch_bin/mesh-event ]] \
+    || warn "mesh-event is in neither $HERE/bin nor an opam switch: the agents' state hook (working, waiting, done) cannot run. Build it with bash scripts/bootstrap.sh --install-only, then rerun with MESH_OPAM_SWITCH set"
+}

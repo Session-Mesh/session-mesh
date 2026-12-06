@@ -232,7 +232,9 @@ let load ~env ~source_dir ~hooks =
         and work = mesh_executable "work-mcp" in
         Ok
           {
-            event_helper = join runtime_bin "mesh-event";
+            (* the checkout's bin/mesh-event, else the opam switch's native one:
+               a source checkout need not carry bin/mesh-event *)
+            event_helper = mesh_executable "mesh-event";
             claude_tui =
               (match env "MESH_CLAUDE_TUI" with
               | Some "default" -> "default"

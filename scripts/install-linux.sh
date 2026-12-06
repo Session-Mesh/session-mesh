@@ -316,7 +316,8 @@ render_unit() {
   done < "$1"
 }
 
-# A source install without mesh-board-mcp in its opam switch gives agents no board.
+# A source install without mesh-board-mcp in its opam switch gives agents no board; without
+# mesh-event (checkout or switch), no state hook.
 board_warning() {
   local switch_bin=''
   [[ -z $RUN_ROOT$MESH_RELEASE_TAG ]] || return 0
@@ -325,6 +326,7 @@ board_warning() {
   fi
   [[ -n $switch_bin && -f $switch_bin/mesh-board-mcp && -x $switch_bin/mesh-board-mcp ]] \
     || warn "mesh-board-mcp is not in an opam switch: agents get no board MCP server (messages, requests, whiteboard). Build it with bash scripts/bootstrap.sh --install-only, then rerun with MESH_OPAM_SWITCH set"
+  event_hook_warning "$switch_bin"
 }
 
 step "systemd user service"
