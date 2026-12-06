@@ -89,6 +89,16 @@ val unconfirmed : t -> (string * float) list
 val note_inbox_read : t -> name:string -> created:float -> unit
 (** [note_inbox_read] of both: the agent looked at its inbox. *)
 
+val connector_notice :
+  t ->
+  recipient:Mesh_mail_ids.Identity.t ->
+  reserve:(unit -> (string * string list) option) ->
+  defer:(string list -> unit) ->
+  unit
+(** Reserve an approved connector batch under the wake lock and send the usual
+    fixed inbox notice to the current incarnation. Only a definite readiness
+    refusal releases its durable reservation. *)
+
 (** {1 Pi streams} *)
 
 type stream_refusal = Closing | Already_connected

@@ -76,7 +76,7 @@ let new_session ~socket ~home =
       let reply = request [
         "op", `String "new"; "name", `String name; "cwd", `String home;
         (* Keep a real descendant of the shell for the teardown assertion. *)
-        "command", `String "sleep 600 & wait";
+        "command", `String "/bin/sleep 600 & printf '%s\\n' \"$!\" > cleanup-child.pid; wait";
       ] in
       require "PTY host refused the test session"
         (reply |> member "ok" |> to_bool);
@@ -152,6 +152,37 @@ let session_members sid =
   table ()
   |> List.filter (fun (proc : Mesh_platform.process) ->
       proc.sid = sid && proc.state <> 'Z')
+
+let sleep_child ~home ~session_id =
+  let marker = Filename.concat home "cleanup-child.pid" in
+  let sleep = Unix.realpath "/bin/sleep" in
+  let child = ref None in
+  let missing f =
+    try Some (f ()) with Unix.Unix_error (Unix.ENOENT, _, _) -> None
+  in
+  let ready () =
+    match missing (fun () -> Unix.openfile marker [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0) with
+    | None -> false
+    | Some fd ->
+        let channel = Unix.in_channel_of_descr fd in
+        let contents = Fun.protect ~finally:(fun () -> close_in channel)
+            (fun () -> In_channel.input_all channel) in
+        if not (String.ends_with ~suffix:"\n" contents) then false
+        else
+          let pid = int_of_string (String.trim contents) in
+          match Mesh_platform.process pid with
+          | Error Mesh_platform.Not_found -> false
+          | Error error -> failwith (Mesh_platform.error_to_string error)
+          | Ok proc ->
+              require "sleep is not a child of the fixture session"
+                (proc.ppid = session_id && proc.sid = session_id);
+              require "fixture sleep child exited before the cleanup test" (proc.state <> 'Z');
+              match missing (fun () -> Unix.readlink (Printf.sprintf "/proc/%d/exe" pid)) with
+              | Some exe when exe = sleep -> child := Some proc; true
+              | _ -> false
+  in
+  require "test session did not start its sleep child" (eventually 5. ready);
+  Option.get !child
 
 let fd_flags file =
   let fd = Unix.openfile file [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
@@ -251,14 +282,11 @@ let run ~harness ~host mode =
             (session_process.ppid = pid daemon && session_process.sid = session_process.pid);
           let session = own session_process in
           let session_id = pid session in
-          let descendants () =
-            List.filter (fun (proc : Mesh_platform.process) -> proc.pid <> session_id)
-              (session_members session_id)
-          in
-          require "test session did not start a child" (eventually 5. (fun () -> descendants () <> []));
-          let descendants = List.map own (descendants ()) in
+          (* Shell setup can create short-lived helpers before it starts sleep. *)
+          let descendant = own (sleep_child ~home ~session_id) in
           List.iter (fun proc -> lifetime_readers_only (pid adapter) (pid proc))
-            (daemon :: session :: descendants);
+            [ daemon; session; descendant ];
+          require "fixture sleep child exited before the cleanup test" (live descendant);
           (match mode with
           | Eof -> finish_client ()
           | Parent_term -> signal (-child) Sys.sigterm
@@ -272,7 +300,7 @@ let run ~harness ~host mode =
           require "owned daemon is still runnable" (not (live daemon));
           require "owned session is still runnable" (not (live session));
           require "owned session descendants remain"
-            (session_members session_id = [] && List.for_all (fun proc -> not (live proc)) descendants);
+            (session_members session_id = [] && not (live descendant));
           require "harness private home remains" (not (Sys.file_exists home));
           (* For adapter signals, holding the client pipe open until cleanup
              distinguishes successful signal handling from a fallback to EOF. *)

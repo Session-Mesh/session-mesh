@@ -5,7 +5,7 @@
 (*                                                                            *)
 (******************************************************************************)
 
-type config = { token : string; port : int; timeout : float }
+type config = { token : string; port : int; timeout : float; discover_watch : bool }
 
 open Lwt.Infix
 
@@ -18,17 +18,21 @@ module Config = struct
     if token = "" then Error "MESH_SESSION_TOKEN is required"
     else if port < 1 || port > 65535 then Error "MESH_PORT must be a TCP port"
     else if not (timeout > 0.) then Error "the request timeout must be positive"
-    else Ok { token; port; timeout }
+    else Ok { token; port; timeout; discover_watch = false }
 
   let from_env () =
+    let make ~token ~port =
+      Result.map (fun config -> { config with discover_watch = true })
+        (make_for_test ~token ~port ())
+    in
     match Sys.getenv_opt "MESH_SESSION_TOKEN" with
     | None | Some "" -> Error "MESH_SESSION_TOKEN is required"
     | Some token -> (
         match Sys.getenv_opt "MESH_PORT" with
-        | None -> make_for_test ~token ~port:7690 ()
+        | None -> make ~token ~port:7690
         | Some raw -> (
             match int_of_string_opt raw with
-            | Some port -> make_for_test ~token ~port ()
+            | Some port -> make ~token ~port
             | None -> Error "MESH_PORT must be a TCP port"))
 end
 
@@ -315,6 +319,18 @@ module Client = struct
     request config
       (agent_mail_endpoint config "inbox")
       `GET Cohttp_lwt.Body.empty
+
+  let forge_watch config fields =
+    request config
+      (demo_endpoint config "/api/forge-watch/@self")
+      `POST
+      (Cohttp_lwt.Body.of_string (Yojson.Safe.to_string (`Assoc fields)))
+
+  let has_forge_watch config =
+    let config = { config with timeout = Float.min 1. config.timeout } in
+    match forge_watch config [ ("op", `String "status") ] with
+    | Ok (`Assoc fields) -> List.assoc_opt "available" fields = Some (`Bool true)
+    | _ -> false
 
   let agent_read config message_id =
     Result.bind
@@ -1600,7 +1616,7 @@ let agent_peers_tool client =
         (Client.agent_peers client)
         (agent_output "Live agent peers listed."))
 
-let agent_inbox_tool client =
+let agent_inbox_tool ~watch_enabled client =
   Mcp_kit.Tool.make
     ~description:
       "List this agent's incoming message metadata. The user has already \
@@ -1610,10 +1626,24 @@ let agent_inbox_tool client =
        An entry without authorization is not approved for reading."
     ~input_schema:(Mcp_kit.Schema.object_ ~additional_properties:false ())
     ~output_schema:agent_output_schema "inbox" (fun _ ->
-      Result.bind
-        (Client.agent_inbox client)
-        (agent_output
-           "Incoming agent message metadata listed; text remains unopened."))
+      Result.bind (Client.agent_inbox client) (fun inbox ->
+          let inbox =
+            match inbox with
+            | `Assoc fields when watch_enabled -> (
+                match Client.forge_watch client [ ("op", `String "inbox") ] with
+                | Ok (`Assoc notices) -> (
+                    match List.assoc_opt "messages" notices with
+                    | Some (`List (_ :: _) as messages) ->
+                        `Assoc (("forge_notifications", messages) :: fields)
+                    | _ -> inbox)
+                | _ -> inbox)
+            | _ -> inbox
+          in
+          agent_output
+            (if watch_enabled then
+               "Incoming inbox listed. Use watch.ack for approved forge notifications."
+             else "Incoming agent message metadata listed; text remains unopened.")
+            inbox))
 
 let agent_read_input_schema =
   Mcp_kit.Schema.object_
@@ -1966,13 +1996,13 @@ let demo_group client =
       demo_open_named_tool client;
     ]
 
-let mail_group client =
+let mail_group ~watch_enabled client =
   Mcp_kit.Tool.group
     ~description:"Find live peers and use this session's private agent mailbox."
     "mail"
     [
       agent_peers_tool client;
-      agent_inbox_tool client;
+      agent_inbox_tool ~watch_enabled client;
       agent_read_tool client;
       agent_send_tool client;
       agent_reply_tool client;
@@ -2051,8 +2081,49 @@ let control_group client =
   Mcp_kit.Tool.group ~description:"Inspect this session and request execution settings."
     "control" [ status; settings_request ]
 
-let server config =
+let watch_group client =
+  let command ~description name field summary =
+    let input_schema =
+      match field with
+      | None -> Mcp_kit.Schema.object_ ~additional_properties:false ()
+      | Some key ->
+          Mcp_kit.Schema.object_ ~additional_properties:false
+            ~properties:[ (key, Mcp_kit.Schema.string ()) ] ~required:[ key ] ()
+    in
+    Mcp_kit.Tool.make ~description ~input_schema
+      ~output_schema:agent_output_schema name (fun arguments ->
+        let parameters =
+          match (field, arguments) with
+          | None, _ -> Ok []
+          | Some key, `Assoc fields -> (
+              match List.assoc_opt key fields with
+              | Some (`String _ as value) -> Ok [ (key, value) ]
+              | _ -> Error "Expected a string argument")
+          | _, _ -> Error "Expected arguments"
+        in
+        Result.bind parameters (fun fields ->
+            Result.bind
+              (Client.forge_watch client (("op", `String name) :: fields))
+              (agent_output summary)))
+  in
+  Mcp_kit.Tool.group ~description:"Watch approved pull and merge requests."
+    "watch"
+    [
+      command ~description:"Watch the specified, configured request."
+        "register" (Some "request") "Watch registered.";
+      command ~description:"Read approved forge notifications for this session."
+        "inbox" None "Forge notifications.";
+      command ~description:"Acknowledge this session's forge notification."
+        "ack" (Some "delivery_id") "Forge notification acknowledged.";
+    ]
+
+let server ?watch_enabled config =
   let client = Client.create config in
+  let watch_enabled =
+    match watch_enabled with
+    | Some enabled -> enabled
+    | None -> config.discover_watch && Client.has_forge_watch client
+  in
   let server =
     Mcp_kit.Server.create ~name:"mesh-board-mcp" ~version:"0.1.0"
       ~legacy_response_policy
@@ -2072,14 +2143,14 @@ let server config =
   match
     Result.bind
       (Mcp_kit.Server.add_tools server
-         [
+         ([
            whiteboard_group client;
            demo_group client;
-           mail_group client;
+           mail_group ~watch_enabled client;
            session_group client;
            control_group client;
            Mesh_agent_guide.tool;
-         ])
+         ] @ if watch_enabled then [ watch_group client ] else []))
       (fun server -> Mcp_kit.Server.add_resource server compatibility_resource)
   with
   | Ok server -> server
