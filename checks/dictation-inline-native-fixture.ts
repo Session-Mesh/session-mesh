@@ -81,7 +81,7 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
     });
     where = await scratchHome('inline-native-', {
       SHELL: '/bin/sh', MESH_WHISPER_URL: `http://127.0.0.1:${(http.address() as {port: number}).port}/transcriptions`,
-      MESH_NODE: process.execPath, MESH_PTYHOST_CMD: argv[0]!, PYTHONDONTWRITEBYTECODE: '1',
+      MESH_NODE: process.execPath, MESH_PTYHOST_CMD: argv[0]!,
     });
     fs.chmodSync(where.scratch, 0o700);
     socket = path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock');

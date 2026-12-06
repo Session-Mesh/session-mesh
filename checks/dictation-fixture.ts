@@ -9,6 +9,7 @@ import http from 'node:http';
 import net from 'node:net';
 import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {nativeProbe} from '../tests/native-probe.ts';
 import {setTimeout as delay} from 'node:timers/promises';
 
 // Readiness is a condition, not a delay: poll it until a deadline that a loaded CI machine meets
@@ -41,8 +42,6 @@ export async function untilAvailable(send:()=>Promise<{status:number;body:any}>)
   }
 }
 export const identityHeaders=()=>({'X-Mesh-Dictation-Client':randomUUID(),'X-Mesh-Request-Id':randomUUID(),'X-Mesh-Session':'alpha','X-Mesh-Created':'1','Content-Type':'audio/webm'});
-export const python=()=>process.env.MESH_PYTHON??(fs.existsSync('.venv/bin/python')?path.resolve('.venv/bin/python'):
-  (process.env.PATH??'').split(path.delimiter).map(dir=>path.resolve(dir,'python3')).find(file=>{try{fs.accessSync(file,fs.constants.X_OK);return true;}catch{return false;}})??'python3');
 export function processBirth(pid:number):string|null {
   if(process.platform==='linux'){
     try{const stat=fs.readFileSync(`/proc/${pid}/stat`,'utf8');return stat.slice(stat.lastIndexOf(') ')+2).split(' ')[19]!;}catch{return null;}
@@ -111,7 +110,7 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
     activeUpstream--;res.setHeader('Content-Type',response.type);res.end(response.body);
   });
   await new Promise<void>(r=>upstream.listen(0,'127.0.0.1',r));
-  // The server port is free when probed but released before server.py binds it. Taken below the ephemeral range,
+  // The server port is free when probed but released before the web server binds it. Taken below the ephemeral range,
   // no listen(0) (such as another fixture's upstream) or outgoing connection can be given it meanwhile; startup still
   // retries on another port when the address is in use.
   const freePort=async()=>{
@@ -127,7 +126,7 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
     throw Error('server fixture found no free loopback port');
   };
   let port=0;
-  const env:NodeJS.ProcessEnv={PATH:noNode?'/nonexistent':process.env.PATH,HOME:home,MESH_CONF_DIR:config,MESH_CACHE_DIR:path.join(directory,'cache'),XDG_CONFIG_HOME:path.join(home,'.config'),XDG_CACHE_HOME:path.join(home,'.cache'),XDG_DATA_HOME:path.join(home,'.local','share'),XDG_RUNTIME_DIR:run,TMPDIR:directory,MESH_HOST:'127.0.0.1',MESH_PORT:'',PYTHONDONTWRITEBYTECODE:'1'};
+  const env:NodeJS.ProcessEnv={PATH:noNode?'/nonexistent':process.env.PATH,HOME:home,MESH_CONF_DIR:config,MESH_CACHE_DIR:path.join(directory,'cache'),XDG_CONFIG_HOME:path.join(home,'.config'),XDG_CACHE_HOME:path.join(home,'.cache'),XDG_DATA_HOME:path.join(home,'.local','share'),XDG_RUNTIME_DIR:run,TMPDIR:directory,MESH_HOST:'127.0.0.1',MESH_PORT:''};
   if(enabled)env.MESH_WHISPER_URL=`http://127.0.0.1:${(upstream.address() as net.AddressInfo).port}/fixed`;
   Object.assign(env,options.whisperEnv);
   if(options.childTempDepth){
@@ -162,18 +161,19 @@ export async function fixture(enabled=true,noNode=false,nodePath?:string,options
   let errors = '';
   try{
     port=await freePort();
-    if(options.frontExecutable)fs.writeFileSync(path.join(config,'token'),randomUUID()+'\n',{mode:0o600});
+    // The web server reads the master token but does not create it.
+    fs.writeFileSync(path.join(config,'token'),randomUUID()+'\n',{mode:0o600});
     options.beforeSpawn?.(config);
     let child!: ChildProcess, stderrClosed!: Promise<void>;
     let spawnError: Error | undefined;
     let deadline = 0;
+    // The production web server unless a test names another build of it (a native test probe).
+    const executable = options.frontExecutable ?? nativeProbe('MESH_WEB_CMD');
     const start = () => {
       spawnError = undefined;
       errors = '';
       env.MESH_PORT = String(port);
-      const executable = options.frontExecutable ?? python();
-      const args = options.frontExecutable ? [path.join(root, 'static')] : ['-B', path.join(root, 'server.py')];
-      const spawned = spawn(executable, args,
+      const spawned = spawn(executable, [path.join(root, 'static')],
         {cwd: root, env, stdio: ['ignore', 'ignore', 'pipe']});
       child = spawned;
       startedChild = spawned;

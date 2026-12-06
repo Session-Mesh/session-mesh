@@ -304,29 +304,17 @@ http.createServer=function(options,listener){return create.call(this,options,(re
   }finally{await f.close();}
 });
 
-function physicalLength(file:string,name:string,language:'python'|'typescript'):number {
+function physicalLength(file:string,name:string):number {
   const lines=fs.readFileSync(file,'utf8').split('\n');
-  const pattern=language==='python'
-    ?new RegExp(`^(?:async )?def ${name}\\(`)
-    :new RegExp(`^(?:export )?(?:async )?function ${name}\\(`);
+  const pattern=new RegExp(`^(?:export )?(?:async )?function ${name}\\(`);
   const start=lines.findIndex(line=>pattern.test(line));
   assert.notEqual(start,-1,`${file}: missing ${name}`);
   let end=start+1;
-  if(language==='typescript') {
-    while(end<lines.length&&!/^}/.test(lines[end]!))end++;
-    assert.ok(end<lines.length,`${file}: missing top-level function end`);
-  } else {
-    while(end<lines.length&&!/^[^\s#]/.test(lines[end]!))end++;
-    while(end>start&&!/^\s+\S/.test(lines[end-1]!))end--;
-    end--;
-  }
+  while(end<lines.length&&!/^}/.test(lines[end]!))end++;
+  assert.ok(end<lines.length,`${file}: missing top-level function end`);
   return end-start+1;
 }
-test('dictation compatibility boundary functions stay within 50 physical lines',()=>{
-  for(const name of ['api_dictation','_dictation_exchange','_dictation_relay_claim','_dictation_relay_transfer','_dictation_transfer'])
-    assert.ok(physicalLength('server.py',name,'python')<=50,`${name} exceeds 50 lines`);
-});
 test('typed dictation service functions stay within 50 physical lines',()=>{
   for(const name of ['startService','listenerLifecycle','dispatch','dispatchRelay','createRelayClaims'])
-    assert.ok(physicalLength('backend/dictation-service.ts',name,'typescript')<=50,`${name} exceeds 50 lines`);
+    assert.ok(physicalLength('backend/dictation-service.ts',name)<=50,`${name} exceeds 50 lines`);
 });

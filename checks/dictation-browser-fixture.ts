@@ -37,7 +37,7 @@ export type Sockets = Map<string, WebSocketRoute[]>;
 export type ReplayGeometry = {rows: number; cols: number};
 export function sendReplay(socket: Pick<WebSocketRoute, 'send'>, geometry: ReplayGeometry | null = null,
   replay = Buffer.alloc(0)): void {
-  // server.py sends optional {t:"g"} before the host's first D frame. Even an
+  // The web server sends optional {t:"g"} before the host's first D frame. Even an
   // empty native replay is a binary frame, not an absent replay acknowledgement.
   if (geometry) socket.send(JSON.stringify({t: 'g', ...geometry}));
   socket.send(replay);
@@ -46,11 +46,14 @@ function json(res: ServerResponse, value: unknown, status = 200): void {
   res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}).end(JSON.stringify(value));
 }
 async function indexPolicy(): Promise<string> {
-  // Read the real public policy as data, without importing/running the backend.
-  const server = await readFile(resolve(root, 'server.py'), 'utf8');
-  const declaration = server.match(/^INDEX_CSP = \(([\s\S]*?)\)/m);
-  assert.ok(declaration, 'public INDEX_CSP declaration must be present');
-  return [...declaration[1]!.matchAll(/"(?:[^"\\]|\\.)*"/g)].map(match => JSON.parse(match[0])).join('');
+  // Read the real public policy as data, without running the web server: the OCaml string literal of
+  // index_csp, whose only escapes are line continuations (a backslash, a newline and the next line's blanks).
+  const source = await readFile(resolve(root, 'ocaml', 'web', 'static_policy.ml'), 'utf8');
+  const declaration = source.match(/^let index_csp =\s*"((?:[^"\\]|\\\n)*)"/m);
+  assert.ok(declaration, 'public index_csp declaration must be present');
+  const policy = declaration[1]!.replace(/\\\n[ \t]*/g, '');
+  assert.doesNotMatch(policy, /\\/, 'index_csp holds only line continuations');
+  return policy;
 }
 async function serveStatic(path: string, res: ServerResponse, skipEntry: boolean): Promise<void> {
   try {
