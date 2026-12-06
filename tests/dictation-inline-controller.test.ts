@@ -337,15 +337,18 @@ test('controller uses production insertion channel revision semantics, preservin
     data(value: Uint8Array) {bytes.push(new TextDecoder().decode(value));}};
   const lease = createHumanInputLease({clientId: 'input-client', scope, ...transport});
   lease.write(new TextEncoder().encode('existing'), false);
+  const before = lease.revision;
   f.ports.retain = () => {
     let onData: (frame: string) => void = () => {};
-    return createDictationChannel({insertionOnly: true, target: {} as never, socket: {send() {assert.fail('use owned transport');}},
+    return createDictationChannel({insertionOnly: true, target: {} as never,
       lease, transport, valid: () => true, release() {}, mode: {value: true, valid: true, bytes() {}, dispose() {}},
       encoder: () => ({write(_text, done) {done();}, paste(text) {onData('\x1b[200~'); onData(text); onData('\x1b[201~');},
         onData(callback) {onData = callback; return {dispose() {}};}, dispose() {}})});
   };
   await f.controller.start(); await record(f);
   assert.deepEqual(bytes, ['existing', '\x1b[200~bonjour A\x1b[201~']);
+  // The insertion is the lease's own write (one revision), never bytes handed straight to the transport.
+  assert.equal(lease.revision, before + 1);
   assert.equal(f.session.outstanding, false); assert.equal(f.counts().inserted, 1);
   lease.write(new TextEncoder().encode('\x7f'), false); await record(f);
   assert.equal(f.counts().inserted, 2); assert.equal(lease.dirty, true); assert.deepEqual(controls, [true]);

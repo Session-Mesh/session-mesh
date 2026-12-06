@@ -14,11 +14,13 @@ const config = {enabled: true, max_bytes: 1024, capture_seconds: 2};
 
 for (const insertionOnly of [false, true]) for (const failure of ['retain', 'encoder', 'listener', 'dispose'] as const) {
   test(`${insertionOnly ? 'insertion' : 'compose'} channel rolls back ${failure} failure exactly once`, () => {
-    let retained = 0, leaseReleased = 0, released = 0, disposed = 0, listenerDisposed = 0;
-    const lease = createHumanInputLease({clientId: 'test-client', control() {}, data() {}});
+    let retained = 0, leaseReleased = 0, released = 0, disposed = 0, listenerDisposed = 0, writes = 0;
+    // Building and rolling back a channel writes nothing, through the lease or straight to the transport.
+    const transport = {control() {writes++;}, data() {writes++;}};
+    const lease = createHumanInputLease({clientId: 'test-client', ...transport});
     lease.retain = () => {retained++; if (failure === 'retain') throw Error('retain'); return () => {leaseReleased++;};};
-    const make = () => createDictationChannel({insertionOnly, lease, target: {} as never, socket: {send() {}},
-      mode: {value: true, valid: true, bytes() {}, dispose() {}}, transport: {control() {}, data() {}}, valid: () => true,
+    const make = () => createDictationChannel({insertionOnly, lease, target: {} as never,
+      mode: {value: true, valid: true, bytes() {}, dispose() {}}, transport, valid: () => true,
       release() {released++; if (failure === 'dispose') throw Error('target release');},
       encoder() {
         if (failure === 'encoder') throw Error('encoder');
@@ -31,6 +33,7 @@ for (const insertionOnly of [false, true]) for (const failure of ['retain', 'enc
     assert.equal(retained, 1); assert.equal(leaseReleased, failure === 'retain' ? 0 : 1);
     assert.equal(released, 1); assert.equal(disposed, ['listener', 'dispose'].includes(failure) ? 1 : 0);
     assert.equal(listenerDisposed, failure === 'dispose' ? 1 : 0);
+    assert.equal(writes, 0);
   });
 }
 

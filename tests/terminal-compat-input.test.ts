@@ -29,7 +29,7 @@ test('wire lease ids isolate adjacent IEEE-754 incarnations without losing tab e
 
 const app = fs.readFileSync('static/app.js', 'utf8');
 for (const synchronous of [true, false]) test(`positive ${synchronous ? 'synchronous' : 'deferred'} paste ACK followed by a refused Enter is uncertain`, () => {
-  const pane = {}, socket = {}, connection = {ws: socket, closed: false, initializing: false};
+  const pane = {}, terminal = {}, connection = {terminal, closed: false, initializing: false};
   const attempts: [string, boolean][] = [], results: PasteResult[] = [];
   let acknowledge: (() => void) | undefined;
   const delivery = createPasteDelivery({
@@ -71,8 +71,8 @@ test('two reserved pastes keep their FIFO and original lease after pane.inputLea
   vm.runInContext(app.slice(app.indexOf('const paneInput = '), app.indexOf('const paneMenuHolds = '))
     + ';globalThis.paneInput = paneInput;', context);
   const pane = context.pane;
-  const c = pane.conn = {ws: {}, name: 'alpha', created: 1, replaying: true,
-    terminal: {isBound: () => true}};
+  const c = pane.conn = {name: 'alpha', created: 1, replaying: true,
+    terminal: {state: 'open', isBound: () => true}};
   const lease = createHumanInputLease({clientId: 'original',
     control(_id, dirty) {controls.push(dirty);},
     data(bytes) {original.push(new TextDecoder().decode(bytes));}});
@@ -109,8 +109,8 @@ test('two reserved pastes keep their FIFO and original lease after pane.inputLea
 test('all captured paste destinations reject an unverified transport, including delayed Enter after revocation', () => {
   const callbacks: (() => void)[] = [], wire: Uint8Array[] = [];
   let bound = false;
-  const socket = {readyState: 1}, connection = {ws: socket, name: 'alpha', created: 1,
-    terminal: {isBound: () => bound}};
+  const connection = {name: 'alpha', created: 1,
+    terminal: {state: 'open', isBound: () => bound}};
   const pane = {conn: connection, inputLease: {write: (bytes: Uint8Array) => {wire.push(bytes); return true;}},
     deferReplayPaste: (_binding: unknown, _text: string, resume: () => void) => ({start: resume, settle() {}}),
     term: {paste: (text: string) => context.paneInput.onData(pane, text, () => {})}};
@@ -156,14 +156,14 @@ test('unverified live keyboard I/O is immediate only; queued input is cancelled 
   const flush = app.slice(app.indexOf('  flushReplayInput(c)'), app.indexOf('  deferReplayPaste('));
   vm.runInContext(`class Pane {${methods}\n${flush}};globalThis.pane = new Pane();`, context);
   const pane = context.pane;
-  const c: any = {ws: {}, terminal: {isOpen: () => true, isBound: () => false}, replaying: false};
+  const c: any = {terminal: {isOpen: () => true, isBound: () => false}, replaying: false};
   pane.conn = c; pane.inputLease = {write: (bytes: Uint8Array) => {sent.push([...bytes]); return true;},
     defer() {throw Error('unverified transport must not reserve a deferred operation');}};
   assert.equal(pane.sendRaw(Uint8Array.of(97)), true);
   c.replaying = true;
   assert.equal(pane.sendRaw(Uint8Array.of(98)), false);
   let cancelled = false;
-  c.queuedHumanInput = [{socket: c.ws, input: {cancel: () => {cancelled = true;}, flush() {throw Error('unsafe flush');}}}];
+  c.queuedHumanInput = [{terminal: c.terminal, input: {cancel: () => {cancelled = true;}, flush() {throw Error('unsafe flush');}}}];
   c.replaying = false; pane.flushReplayInput(c);
   assert.equal(cancelled, true); assert.deepEqual(sent, [[97]]);
   assert.deepEqual(notices, ['terminal.limitedInput']);
@@ -232,7 +232,7 @@ test("acknowledged keys wait for replay, keep FIFO, and never migrate to a repla
   const send = app.slice(app.indexOf("  sendRaw(bytes, complete"), app.indexOf("  renderRetainedInput()"));
   vm.runInContext(`class Pane {${flush}${send}}; globalThis.pane = new Pane();`, context);
   const pane = context.pane;
-  const c = pane.conn = {ws: {}, name: "alpha", created: 1, replaying: true,
+  const c = pane.conn = {name: "alpha", created: 1, replaying: true,
     terminal: {isOpen: () => true, isBound: () => true}};
   const ack = pane.inputAck = {state: "ready", version: 1, pendingBytes: 0,
     write(bytes: Uint8Array) { events.push(bytes[0]!); return true; }};
@@ -249,7 +249,7 @@ test("acknowledged keys wait for replay, keep FIFO, and never migrate to a repla
   assert.deepEqual(events, [1, 2]);
   assert.deepEqual(pending, []);
   c.replaying = true; assert.equal(pane.sendRaw(Uint8Array.of(3)), true);
-  pane.conn = {ws: {}, terminal: {isOpen: () => true}};
+  pane.conn = {terminal: {isOpen: () => true}};
   c.replaying = false; pane.flushReplayInput(c);
   assert.deepEqual(events, [1, 2]);
   assert.deepEqual(pending, []);
@@ -263,7 +263,7 @@ test("an acknowledged paste cannot consume capacity reserved for a later key", (
   const send = app.slice(app.indexOf("  sendRaw(bytes, complete"), app.indexOf("  renderRetainedInput()"));
   vm.runInContext(`class Pane {${flush}${send}}; globalThis.pane = new Pane();`, context);
   const pane = context.pane;
-  const c = pane.conn = {ws: {}, name: "alpha", created: 1, replaying: true,
+  const c = pane.conn = {name: "alpha", created: 1, replaying: true,
     terminal: {isOpen: () => true, isBound: () => true}};
   const ack = pane.inputAck = {state: "ready", version: 1, pendingBytes: 1024 * 1024 - 1,
     write(bytes: Uint8Array) { sent.push(bytes[0]!); this.pendingBytes += bytes.length; return true; }};
@@ -305,11 +305,11 @@ test("input during terminal initialization is retained only for the exact acknow
   assert.equal(pane.sendRaw(Uint8Array.of(8)), false, 'a different incarnation cannot reuse the actor');
   c.created = 1; c.initializing = false;
   assert.equal(pane.sendRaw(Uint8Array.of(9)), false, 'a closed terminal is not an initialization');
-  c.ws = {readyState: 0};
+  c.terminal = {state: 'connecting', isOpen: () => false};
   assert.equal(pane.sendRaw(Uint8Array.of(10)), true, 'a connecting socket retains locally');
-  c.ws.readyState = 2;
+  c.terminal.state = 'closing';
   assert.equal(pane.sendRaw(Uint8Array.of(12)), true, 'a closing socket retains locally');
-  c.ws.readyState = 3;
+  c.terminal.state = 'closed';
   assert.equal(pane.sendRaw(Uint8Array.of(13)), true, 'a closed socket retains locally');
   c.waitingListing = true;
   assert.equal(pane.sendRaw(Uint8Array.of(11)), false, 'unknown listing never accepts input');

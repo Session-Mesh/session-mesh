@@ -147,10 +147,10 @@ const paneInput = MeshPaneActions.createPasteDelivery({
     && (target.kind !== "mesh" || target.pane.conn?.terminal?.isBound(target.name, target.created))
     && !(composeOwner?.target === target && (!composeOwner.open || !cdlg.open)),
   connection: (pane) => pane.conn,
-  open: (socket) => localTerminalSocketReady(socket),
+  open: (terminal) => terminal.state === "open",
   paste: (pane, text) => pane.term.paste(text),
   encode: (text) => enc.encode(text),
-  send: (pane, socket, bytes, complete) => pane.conn?.ws === socket
+  send: (pane, terminal, bytes, complete) => pane.conn?.terminal === terminal
     && !pane.conn.replaying && !pane.conn.draining && !pane.conn.replayPending
     && (pane.conn.activeHumanInput?.write
       ? pane.conn.activeHumanInput.write(bytes, complete) : (pane.inputLease?.write(bytes, complete) ?? false)),
@@ -446,8 +446,8 @@ function initializeLocalInputTab() {
   } catch { inputLeaseTab = crypto.randomUUID().replaceAll("-", ""); }
 }
 
-// Local-only adapter. The socket remains exposed solely for the existing paste
-// identity port and local browser diagnostics; it is not a remote handle API.
+// Local adapter. The UI holds the terminal handle openLocalTerminal returns, never its socket: paste
+// identity is the handle, readiness its state (localTerminalSockets below).
 function localTerminalSocketReady(socket) {
   return socket?.readyState === WebSocket.OPEN;
 }
@@ -565,7 +565,8 @@ function openLocalTerminal(name, size, observer, inputBinding = null) {
     socket.send(payload); // queued locally; this is not a PTY delivery receipt
   };
   const handle = {
-    socket,
+    // The socket's state, as TerminalChannel names it (static/transport-contract.ts).
+    get state() { return LOCAL_TERMINAL_STATES[socket.readyState]; },
     get dictationMode() { return dictationMode; },
     replayMode: (prefix, bytes) => {
       dictationMode.dispose();
@@ -580,6 +581,8 @@ function openLocalTerminal(name, size, observer, inputBinding = null) {
       if (inputBinding) throw new Error("input_ack_raw_disabled");
       send(bytes);
     },
+    // The paste ports' raw input ({send, isOpen}, static/pane-actions.ts): queueInput's guards.
+    send: (bytes) => handle.queueInput(bytes),
     acknowledgedInput: (bytes) => {
       if (!inputBinding) throw new Error("input_ack_not_negotiated");
       if (inputBinding.version === 2 && !inputBinding.current())
@@ -600,10 +603,14 @@ function openLocalTerminal(name, size, observer, inputBinding = null) {
         send(JSON.stringify(mode === "claim" ? { t: "r", rows, cols } : { t: "r", rows, cols, size: mode }));
     },
     retain: () => binding.isBound() ? lifetime.retain() : null,
+    // Ends the connection and leaves the pane attached: its closed observer runs and decides whether
+    // to reconnect. close() below detaches the pane instead, and a retained handle stays connected.
+    closeConnection: () => { socket.close(); },
     close: () => { attached = false; lifetime.detach(); },
     dispose: () => lifetime.dispose(),
   };
   localTerminalHandles.add(handle);
+  localTerminalSockets.set(handle, socket);
   const current = () => !disposed && attached && observer.current(handle);
   const binding = localTerminalBinding(name, created, (bytes) => {
     dictationMode.bytes(bytes);
@@ -642,6 +649,10 @@ function openLocalTerminal(name, size, observer, inputBinding = null) {
   return handle;
 }
 const localTerminalHandles = new Set();
+// The socket of each local handle, for local browser diagnostics only (tests reach it from the page).
+// Nothing outside the local adapter reads it, nor a socket's fields (tests/transport-ratchet.test.ts).
+const localTerminalSockets = new WeakMap();
+const LOCAL_TERMINAL_STATES = ["connecting", "open", "closing", "closed"];
 
 // {t:"g", rows, cols}: the current pre-attach geometry, not per-byte replay
 // history. Initial unrenderable geometry deliberately revokes automation binding.
@@ -681,7 +692,7 @@ function canRebindRetainedAck(entry) {
   // A CLOSING socket can still hold the native actor.
   return entry.input.version === 2 && !!entry.input.binding && !entry.input.blocked &&
     !entry.input.pendingBytes && !entry.input.retainedConnection &&
-    entry.retainedSocket?.socket.readyState === WebSocket.CLOSED;
+    entry.retainedTerminal?.state === "closed";
 }
 
 class Pane {
@@ -1053,7 +1064,7 @@ class Pane {
       c.activeHumanInput?.resume?.();
       while (!c.activeHumanInput && !c.replaying && !c.draining && !c.replayPending && c.queuedHumanInput?.length) {
         const entry = c.queuedHumanInput.shift();
-        if (localMeshEffectsAllowed() && this.conn === c && !c.closed && c.ws === entry.socket
+        if (localMeshEffectsAllowed() && this.conn === c && !c.closed && c.terminal === entry.terminal
             && c.terminal?.isBound(c.name, c.created)) entry.input.flush();
         else entry.input.cancel();
       }
@@ -1086,7 +1097,7 @@ class Pane {
       },
       cancel: () => {if (!held) return; try {cancel();} finally {settle();}},
     };
-    (c.queuedHumanInput ||= []).push({socket: binding.socket, input});
+    (c.queuedHumanInput ||= []).push({terminal: binding.terminal, input});
     return {start: () => this.flushReplayInput(c), settle};
   }
   send(str, complete = completesInput(str)) {
@@ -1098,7 +1109,7 @@ class Pane {
     if (!c || c.closed || c.ended) return false;
     if (!c.terminal?.isOpen()) {
       const entry = this.inputAcks.get(`${c.name}\0${c.created}`);
-      const offline = c.initializing || [WebSocket.CONNECTING, WebSocket.CLOSING, WebSocket.CLOSED].includes(c.ws?.readyState);
+      const offline = c.initializing || ["connecting", "closing", "closed"].includes(c.terminal?.state);
       if (!offline || c.waitingListing || !Number.isFinite(c.created) || c.created <= 0 ||
           !this.inputAck || entry?.input !== this.inputAck || entry?.lease !== this.inputLease ||
           MeshPaneActions.terminalReportsOnly(bytes)) return false;
@@ -1134,10 +1145,10 @@ class Pane {
           // The FIFO is already being flushed; send directly, without requeueing.
           return this.sendAcknowledgedInput(payload, complete);
         }};
-        (c.queuedHumanInput ||= []).push({socket: c.ws, input});
+        (c.queuedHumanInput ||= []).push({terminal: c.terminal, input});
       } else {
         const input = this.inputLease.defer(bytes, complete);
-        (c.queuedHumanInput ||= []).push({socket: c.ws, input});
+        (c.queuedHumanInput ||= []).push({terminal: c.terminal, input});
       }
       return true;
     }
@@ -1432,7 +1443,7 @@ class Pane {
         // The native host cannot bind one ACK actor to two simultaneous sockets.
         // Keep this actor for its retained socket while a reopened pane gets its own.
         const retained = `${old}\0${entry.id}`;
-        entry.retainedSocket = entry.input.retainedConnection.terminal;
+        entry.retainedTerminal = entry.input.retainedConnection.terminal;
         this.inputAcks.delete(old); this.inputLeases.delete(old);
         this.inputAcks.set(retained, entry); this.inputLeases.set(retained, entry.lease);
       }
@@ -2130,10 +2141,10 @@ class Pane {
     return ok;
   }
   async pasteClipboard() {
-    const c = this.conn, terminal = c?.terminal, socket = c?.ws, view = this.actionView;
+    const c = this.conn, terminal = c?.terminal, view = this.actionView;
     const term = this.term, name = c?.name, created = c?.created;
     const current = () => c && !c.closed && !c.ended && this.conn === c && c.terminal === terminal
-      && c.ws === socket && c.name === name && c.created === created && this.id === name
+      && c.name === name && c.created === created && this.id === name
       && this.term === term && this.actionView === view && !this.actionDisposed
       && !this.termEl.hidden && this.termEl.getClientRects().length > 0
       && localMeshEffectsAllowed() && terminal?.isBound(name, created);
@@ -2957,8 +2968,8 @@ class Pane {
     // parsed after the draining below and its queries answered to this session.
     this.queuedOutput = []; this.queuedBytes = 0;
     const c = { name, created: session?.created, cachedAck: !!session?.provisional && !!this.inputAck,
-      piFullscreenScroll: false, retry: 0, closed: false, terminal: null,
-      ws: null, // real local socket: legacy paste identity/diagnostic compatibility only
+      piFullscreenScroll: false, retry: 0, closed: false,
+      terminal: null,   // the terminal handle: paste and input identity (openLocalTerminal)
       initializing: true, cacheRestore: opts.cacheRestore === true, waitingListing: !this.inputLease,
       followOutput: true, followCandidate: false, followFrame: 0, preserveViewport: null, bottomSync: false,
       focusRequested: opts.focusTerminal === true, draining: true };
@@ -3026,7 +3037,7 @@ class Pane {
               message.actor_nonce, true)) {
               c.v2Refused = true;
               this.inputAck?.reject();
-              _terminal.socket.close();
+              _terminal.closeConnection();
             } else {
               c.v2AwaitingCapability = false;
               c.v2HealthyFailures = 0;
@@ -3052,7 +3063,7 @@ class Pane {
                 !Number.isSafeInteger(message.seq)) {
               c.v2Refused = true;
               ackInput?.reject();
-              _terminal.socket.close();
+              _terminal.closeConnection();
             } else ackInput?.ackV2(message.created, message.slot, message.generation,
               message.seq, message.input_ack, message.reason);
             if (ackInput?.completed && ackInput.pendingHumanBytes === 0)
@@ -3073,7 +3084,7 @@ class Pane {
           if (version === 2) {
             c.v2Refused = true;
             this.inputAck?.reject();
-            terminal.socket.close();
+            terminal.closeConnection();
           }
           else this.inputAck?.disconnect();
           this.renderRetainedInput();
@@ -3086,7 +3097,7 @@ class Pane {
             c.v2Refused = true;
             this.inputAck?.reject();
             this.renderRetainedInput();
-            terminal.socket.close();
+            terminal.closeConnection();
           }, 5000);
           this.queuedOutput = []; this.queuedBytes = 0;   // the old connection's output is wiped with the screen
           c.replayPending = true;   // the host's first frame is the replay (see onData)
@@ -3218,7 +3229,6 @@ class Pane {
         version: 1, id: this.inputAcks.get(`${name}\0${c.created}`).id, created: c.created,
       } : null);
       c.terminal = terminal;
-      c.ws = terminal.socket;
     };
   }
 
@@ -8574,10 +8584,10 @@ function dictationCaptureEligible(session) {
 }
 function retainDictationChannel(session) {
   const owner = composeOwner, pane = owner?.target.pane, connection = pane?.conn;
-  const terminal = connection?.terminal, socket = connection?.ws, lease = pane?.inputLease;
+  const terminal = connection?.terminal, lease = pane?.inputLease;
   const originalBound = () => connection?.terminal === terminal && terminal?.isBound(session.name, session.created);
   if (!owner || owner.target.name !== session.name || owner.target.created !== session.created
-      || !socket || !terminal?.isOpen() || !originalBound() || !lease || lease.inputDirty) return null;
+      || !terminal?.isOpen() || !originalBound() || !lease || lease.inputDirty) return null;
   const inputAck = pane.inputAck;
   if (inputAck && (pane.inputAcks.get(`${session.name}\0${session.created}`)?.input !== inputAck ||
       inputAck.retainedConnection)) return null;
@@ -8608,7 +8618,7 @@ function retainDictationChannel(session) {
       writeAcknowledged: inputAck ? (bytes, complete, settled) => ackBound() &&
         inputAck.writeTracked(bytes, complete, accepted => queueMicrotask(() => settled(accepted)),
           frame => terminal.acknowledgedInput(frame)) : undefined,
-      target: owner.target, socket, lease, release,
+      target: owner.target, lease, release,
       encoder: createDictationEncoder,
       mode: terminal.dictationMode,
       transport: {control: (id, dirty) => terminal.lease(id, dirty), data: (bytes) => terminal.queueInput(bytes)},
@@ -8616,7 +8626,7 @@ function retainDictationChannel(session) {
         const identity = paneTargets.identity(owner.target.sessionId);
         if (!localMeshEffectsAllowed() || !dictationInventoryReady || !terminal.isOpen() || !originalBound()
             || !rowAuthoritative(find(owner.target.sessionId))
-            || connection.ended || connection.ws !== socket || identity?.created !== session.created
+            || connection.ended || connection.terminal !== terminal || identity?.created !== session.created
             || identity?.name !== session.name || session.discard
             || session.sent && session.state !== "delivering") return false;
         if (session.state === "delivering") {
@@ -8755,7 +8765,7 @@ function retainInlineChannel(session) {
       connection.terminal === terminal && !connection.v2AwaitingCapability &&
       terminal.isBound(context.name, context.created);
     return MeshPaneActions.createDictationChannel({
-      target, socket: connection.ws, lease, encoder: createDictationEncoder, mode: terminal.dictationMode,
+      target, lease, encoder: createDictationEncoder, mode: terminal.dictationMode,
       insertionOnly: true,
       valid: () => !inlineContextReason(context),
       release: releaseTarget,
@@ -9000,7 +9010,7 @@ function openCompose(preset = "", fromRecovery = false, automatic = false) {
     if (automatic) { paneTargets.release(target); return false; }
     if (!confirm(t("compose.recovery.replaceDraftConfirm", {target: target.displayName}))
         || !localMeshEffectsAllowed() || active !== pane || !paneTargets.valid(target)
-        || pane.conn !== binding.connection || pane.conn?.ws !== binding.socket) {
+        || pane.conn !== binding.connection || pane.conn?.terminal !== binding.terminal) {
       paneTargets.release(target); return false;
     }
   }

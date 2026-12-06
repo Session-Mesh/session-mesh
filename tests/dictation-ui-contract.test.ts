@@ -166,7 +166,7 @@ function channelFixture() {
   const transport = {control: (id: string, dirty: boolean) => controls.push([id, dirty]),
     data: (bytes: Uint8Array) => frames.push(new TextDecoder().decode(bytes))};
   const scope = createHumanInputScope(), lease = createHumanInputLease({clientId: 'original-client', scope, ...transport});
-  const channel = createDictationChannel({target: {} as CapturedTarget, socket: {send() {throw Error('not the original transport');}},
+  const channel = createDictationChannel({target: {} as CapturedTarget,
     lease, mode, valid: () => live, release: () => {released++;}, transport,
     encoder: () => ({write: (_text, done) => {preparations.push(done);},
       paste: text => listener(`\x1b[200~${text}\x1b[201~`), onData: fn => {listener = fn; return {dispose() {}};}, dispose() {}})});

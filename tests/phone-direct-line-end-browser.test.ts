@@ -13,6 +13,8 @@ import {
   direct, field, flashed, foreground, forget, frames, keyboardOpen, leaseDirty, screenRows, useMesh,
   waitForFlash, waitForShellLine,
 } from './phone-direct-line-lib.ts';
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 
 describe('phone direct writing: how it ends', {skip}, () => {
   const {mesh, phone} = useMesh();
@@ -154,7 +156,7 @@ describe('phone direct writing: how it ends', {skip}, () => {
     // A second pane with a live connection, so that the key bar stays visible when it takes over
     // and only setActive can end the mode.
     await page.evaluate(() => { addPane('pane-b'); });
-    await page.waitForFunction(() => panes.length === 2 && panes.every(p => p.conn?.ws?.readyState === 1));
+    await page.waitForFunction(() => panes.length === 2 && panes.every(p => localTerminalSockets.get(p.conn?.terminal)?.readyState === 1));
     await page.evaluate(() => setActive(panes[0]!));
     await page.locator('#line-text').focus();
     await page.keyboard.type('/a');
@@ -273,7 +275,7 @@ describe('phone direct writing: how it ends', {skip}, () => {
   test('a lost connection ends the mode with a message', async () => {
     const page = await phone('lost', 'claude');
     await page.keyboard.type('/a');
-    await page.evaluate(() => { active.conn!.ws!.close(); });
+    await page.evaluate(() => { localTerminalSockets.get(active.conn!.terminal)!.close(); });
     await waitForFlash(page, 'connection lost');
     assert.equal(await direct(page), false);
     await forget(page);

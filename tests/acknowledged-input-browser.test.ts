@@ -12,9 +12,11 @@ type InputPane = {
   inputLease?: {dirty: boolean};
   inputAck?: {state: string; pendingBytes: number; pendingHumanBytes: number; blocked?: boolean; retry(): boolean;
     binding?: {slot: number; generation: number; actorNonce: string}};
-  conn?: {ws: WebSocket; v2AwaitingCapability?: boolean};
+  conn?: {terminal: object; v2AwaitingCapability?: boolean};
   el: HTMLElement;
 };
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: InputPane;
 declare global {
   // eslint-disable-next-line no-var
@@ -40,7 +42,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       await page.evaluate(() => active.term.focus());
       await settle(page);
       await page.evaluate(() => {
-        const socket = active.conn!.ws, original = socket.onmessage!;
+        const socket = localTerminalSockets.get(active.conn!.terminal), original = socket.onmessage!;
         window.__sent.length = 0;
         window.__heldTypingAcks = [];
         window.__releaseTypingAck = () => original.call(socket, window.__heldTypingAcks.shift()!);
@@ -141,7 +143,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     page.on('websocket', socket => sockets.push(socket.url()));
     await page.waitForFunction(() => active?.inputAck?.state === 'ready');
     const initial = await page.evaluate(() => ({
-      url: active.conn!.ws.url, binding: active.inputAck!.binding,
+      url: localTerminalSockets.get(active.conn!.terminal).url, binding: active.inputAck!.binding,
     }));
     const opened = new URL(initial.url).searchParams;
     assert.equal(opened.get('input_ack'), '2');
@@ -149,7 +151,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     assert.equal(opened.has('input_ack_nonce'), false);
     assert.ok(initial.binding);
     await page.evaluate(() => {
-      const socket = active.conn!.ws as WebSocket & {closedByTest?: boolean};
+      const socket = localTerminalSockets.get(active.conn!.terminal) as WebSocket & {closedByTest?: boolean};
       const handler = socket.onmessage!;
       socket.onmessage = event => {
         if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
@@ -159,7 +161,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       socket.closedByTest = true;
       socket.close();
     });
-    await page.waitForFunction(() => active.conn?.ws?.readyState === 3);
+    await page.waitForFunction(() => localTerminalSockets.get(active.conn?.terminal)?.readyState === 3);
     const beforeReconnect = await page.evaluate(() => active.inputAck?.pendingBytes);
     await page.evaluate(() => active.send('OFFLINE-NO-ADMISSION'));
     assert.equal(await page.evaluate(() => active.inputAck?.pendingBytes), beforeReconnect! + 20,
@@ -177,7 +179,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     // dropped by itself and input continues on a fresh actor, with nothing replayed.
     await page.waitForFunction(id => {
       const pane = active as InputPane & {inputAcks: Map<string, {id: string}>};
-      return active.conn?.ws?.readyState === 1 && active.inputAck?.state === 'ready' &&
+      return localTerminalSockets.get(active.conn?.terminal)?.readyState === 1 && active.inputAck?.state === 'ready' &&
         active.inputAck.pendingBytes === 0 && pane.inputAcks.get(`ack-uncertain\0${pane.conn!.created}`)?.id !== id;
     }, previous);
     assert.equal(await page.evaluate(() => {
@@ -238,7 +240,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     const page = await mesh.openPage('ack-rejected', VIEWPORT);
     await page.waitForFunction(() => active?.inputAck?.state === 'ready');
     await page.evaluate(() => {
-      const socket = active.conn!.ws;
+      const socket = localTerminalSockets.get(active.conn!.terminal);
       const original = socket.onmessage!;
       socket.onmessage = function (event) {
         if (typeof event.data === 'string') {
@@ -259,7 +261,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     const dialogs: string[] = [];
     page.on('dialog', dialog => { dialogs.push(dialog.message()); void dialog.dismiss(); });
     // The halted actor's copy is dropped and a fresh attachment opens by itself.
-    await page.waitForFunction(() => active.conn?.ws?.readyState === 1 &&
+    await page.waitForFunction(() => localTerminalSockets.get(active.conn?.terminal)?.readyState === 1 &&
       active.inputAck !== (window as typeof window & {__firstInput?: unknown}).__firstInput &&
       active.inputAck?.state === 'ready' && active.inputAck.pendingBytes === 0);
     assert.deepEqual(dialogs, []);
@@ -279,7 +281,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     page.on('pageerror', error => errors.push(error));
     await page.waitForFunction(() => active?.inputAck?.state === 'ready');
     await page.evaluate(() => {
-      const socket = active.conn!.ws;
+      const socket = localTerminalSockets.get(active.conn!.terminal);
       (window as typeof window & {__rejectedSocket?: WebSocket}).__rejectedSocket = socket;
       (window as typeof window & {__rejectedInput?: unknown}).__rejectedInput = active.inputAck;
       const original = socket.onmessage!;
@@ -295,7 +297,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.waitForFunction(() => {
       const w = window as typeof window & {__rejectedSocket?: WebSocket; __rejectedInput?: unknown};
       return w.__rejectedSocket?.readyState === WebSocket.CLOSED && active.inputAck !== w.__rejectedInput &&
-        active.inputAck?.state === 'ready' && active.inputAck.pendingBytes === 0 && active.conn?.ws?.readyState === 1;
+        active.inputAck?.state === 'ready' && active.inputAck.pendingBytes === 0 && localTerminalSockets.get(active.conn?.terminal)?.readyState === 1;
     });
     assert.deepEqual(await page.evaluate(() => {
       const old = (window as typeof window & {__rejectedInput?: {state: string; blocked: boolean; pendingBytes: number}}).__rejectedInput!;
@@ -303,7 +305,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     }), ['halted', true, 0]);
     assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     assert.deepEqual(errors, []);
-    assert.equal(await page.evaluate(() => new URL(active.conn!.ws.url).searchParams.get('input_ack')), '2');
+    assert.equal(await page.evaluate(() => new URL(localTerminalSockets.get(active.conn!.terminal).url).searchParams.get('input_ack')), '2');
     await page.context().close();
   });
 
@@ -322,7 +324,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.evaluate(() => {
       const pane = active as InputPane & {inputAcks: Map<string, {lease: {reconnect(): void; release(): void}}>;
         oldLease?: {reconnect(): void; release(): void}};
-      const socket = pane.conn!.ws, original = socket.onmessage!;
+      const socket = localTerminalSockets.get(pane.conn!.terminal), original = socket.onmessage!;
       socket.onmessage = event => {
         if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
         original.call(socket, event);
@@ -334,7 +336,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     // The rejected actor is dropped and replaced without any action.
     await page.waitForFunction(() => {
       const pane = active as InputPane & {inputAcks: Map<string, {lease: unknown}>; oldLease?: unknown};
-      return active.inputAck?.state === 'ready' && active.conn?.ws?.readyState === WebSocket.OPEN &&
+      return active.inputAck?.state === 'ready' && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN &&
         [...pane.inputAcks.values()].every(entry => entry.lease !== pane.oldLease);
     });
     const controls = await page.evaluate(() => {
@@ -387,7 +389,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.evaluate(() => refresh());
     await page.waitForFunction(previous => active.conn?.created !== previous &&
       active.inputAck?.state === 'ready' && active.inputAck?.binding &&
-      !active.conn?.v2AwaitingCapability && active.conn?.ws?.readyState === WebSocket.OPEN, old.created);
+      !active.conn?.v2AwaitingCapability && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN, old.created);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mesh-obsolete-input-log') || '[]')
       .some((entry: {name: string}) => entry.name === 'ack-old-draft')), true);
     await page.evaluate(() => active.send('CURRENT-DRAFT'));
@@ -466,7 +468,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.waitForFunction(() =>
       active.inputAck?.pendingBytes === 0 && active.inputLease?.dirty === true);
     await page.evaluate(() => {
-      const socket = active.conn!.ws, original = socket.onmessage!;
+      const socket = localTerminalSockets.get(active.conn!.terminal), original = socket.onmessage!;
       socket.onmessage = event => {
         if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') {
           const ack = JSON.parse(event.data);
@@ -503,7 +505,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.waitForFunction(() => active?.inputAck?.state === 'ready');
     const old = await page.evaluate(() => active.conn!.created);
     await page.evaluate(() => {
-      const socket = active.conn!.ws;
+      const socket = localTerminalSockets.get(active.conn!.terminal);
       const original = socket.onmessage!;
       socket.onmessage = event => {
         if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
@@ -536,7 +538,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     const page = await mesh.openPage('ack-close', VIEWPORT);
     await page.waitForFunction(() => active?.inputAck?.state === 'ready');
     await page.evaluate(() => {
-      const socket = active.conn!.ws, original = socket.onmessage!;
+      const socket = localTerminalSockets.get(active.conn!.terminal), original = socket.onmessage!;
       socket.onmessage = event => {
         if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
         original.call(socket, event);
@@ -593,7 +595,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.evaluate(() => requestReload());
     assert.match(reloadWarning, /already[- ]sent/i);
     await page.evaluate(() => {
-      const socket = active.conn!.ws, original = socket.onmessage!;
+      const socket = localTerminalSockets.get(active.conn!.terminal), original = socket.onmessage!;
       socket.onmessage = event => {
         if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
         original.call(socket, event);
@@ -626,7 +628,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       syncPanesWithListing(true);
     });
     await page.waitForFunction(() =>
-      active.conn?.ws?.readyState === WebSocket.OPEN && active.conn?.focusRequested === false &&
+      localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN && active.conn?.focusRequested === false &&
       document.activeElement === active.term.textarea);
     // A passive pane may wait for the same listing, but must not take focus
     // away from a different pane the person selected in the meantime.
@@ -653,13 +655,13 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       });
     }});
     await page.locator('#list .item[data-id="legacy-reconnect"]').click();
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
     assert.equal(await page.evaluate(() => active.inputAck), null);
-    assert.equal(new URL(await page.evaluate(() => active.conn!.ws.url)).searchParams.has('input_ack'), false);
+    assert.equal(new URL(await page.evaluate(() => localTerminalSockets.get(active.conn!.terminal).url)).searchParams.has('input_ack'), false);
     await page.evaluate(() => active.send("printf 'LEGACY-FIRST\\n'\r"));
     await waitForRow(page, 'LEGACY-FIRST');
-    await page.evaluate(() => active.conn!.ws.close());
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
+    await page.evaluate(() => localTerminalSockets.get(active.conn!.terminal).close());
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
     await page.evaluate(() => active.send("printf 'LEGACY-SECOND\\n'\r"));
     await waitForRow(page, 'LEGACY-SECOND');
     await page.context().close();
@@ -762,7 +764,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       const dialogs: string[] = [];
       page.on('dialog', dialog => { dialogs.push(dialog.message()); void dialog.dismiss(); });
       await page.evaluate(() => {
-        const socket = active.conn!.ws, original = socket.onmessage!;
+        const socket = localTerminalSockets.get(active.conn!.terminal), original = socket.onmessage!;
         socket.onmessage = event => {
           if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
           original.call(socket, event);
@@ -795,7 +797,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       await page.waitForFunction(() => {
         const lost = (window as typeof window & {__lostInput?: {state: string; pendingBytes: number}}).__lostInput!;
         return lost.state === 'halted' && lost.pendingBytes === 0 && active.inputAck !== lost &&
-          active.inputAck?.state === 'ready' && active.conn?.ws?.readyState === WebSocket.OPEN;
+          active.inputAck?.state === 'ready' && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN;
       }, undefined, {timeout: 20000});
       await waitForRow(page, 'RESTART-once');
       assert.equal(await page.locator('.pane.active .p-input-review').count(), 0, 'no retained-input panel');

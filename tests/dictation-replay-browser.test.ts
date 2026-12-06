@@ -4,6 +4,8 @@
 // Actual shipped frontend, fake sockets/media/API only; no running PTY host.
 import assert from 'node:assert/strict';
 import {test, harness, wire, select, closeCompose} from '../checks/dictation-browser-fixture.ts';
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, dictation: any, inlineDictation: any;
 declare function openCompose(): void;
 declare function refresh(): Promise<unknown>;
@@ -44,7 +46,7 @@ test('physical keys during a reconnection replay queue once and revoke native au
       w.originalWrite = active.term.write;
       w.heldWrites = [];
       active.term.write = (data: unknown, done: unknown) => w.heldWrites.push([data, done]);
-      active.conn.ws.close();
+      localTerminalSockets.get(active.conn.terminal).close();
     });
     await page.waitForFunction(() => active.conn?.terminal?.isOpen() && active.conn.replaying);
     await page.locator('.pane.active .xterm-helper-textarea').focus();
@@ -76,7 +78,7 @@ test('alternate-screen reconnect preserves the original bracketed mode without a
   await harness(async (page, _api, sockets) => {
     await page.evaluate(async () => {
       await new Promise<void>(resolve => active.term.write('\x1b[?2004h\x1b[?1049h', resolve));
-      active.conn.ws.close();
+      localTerminalSockets.get(active.conn.terminal).close();
     });
     await page.waitForFunction(() => active.conn?.terminal?.isOpen() && !active.conn.replayPending
       && !active.conn.replaying && !active.conn.draining);

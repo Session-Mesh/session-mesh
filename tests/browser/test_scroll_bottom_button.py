@@ -193,7 +193,7 @@ async def test_reopening_a_session_anchors_its_replayed_output_at_the_bottom(mes
     # an arbitrary browser scroll position from the prior page.
     await tab.reload()
     await tab.wait_for_function("data?.mesh?.some((s) => s.id === 'stb')", timeout=10000)
-    await tab.wait_for_function("active?.conn?.name === 'stb' && active?.conn?.ws?.readyState === 1", timeout=10000)
+    await tab.wait_for_function("active?.conn?.name === 'stb' && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1", timeout=10000)
     await tab.wait_for_function(READY, timeout=10000)
     await tab.wait_for_timeout(400)  # replay and its automatic redraw have settled
     assert await tab.evaluate(AT_BOTTOM)
@@ -213,7 +213,7 @@ async def test_an_attach_explicitly_follows_the_end_after_its_replay_is_quiet(me
       active.detach();
       active.show('stb');
     }""")
-    await tab.wait_for_function("active?.conn?.name === 'stb' && active?.conn?.ws?.readyState === 1", timeout=10000)
+    await tab.wait_for_function("active?.conn?.name === 'stb' && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1", timeout=10000)
     await tab.wait_for_function(READY, timeout=10000)
     await tab.wait_for_function("window.initialFollowCalls > 0", timeout=3000)
     assert await tab.evaluate(AT_BOTTOM)
@@ -230,7 +230,7 @@ async def test_a_phone_tap_does_not_cancel_a_fresh_attachment_anchor(mesh_page):
       active.detach();
       active.show('stb');
     }""")
-    await tab.wait_for_function("active?.conn?.ws?.readyState === 1", timeout=10000)
+    await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1", timeout=10000)
     await tab.wait_for_function("active?.conn?.initialFollow != null", timeout=3000)
     screen = await box(tab, ".pane.active .xterm-screen")
     x, y = (screen["left"] + screen["right"]) / 2, (screen["top"] + screen["bottom"]) / 2
@@ -250,7 +250,7 @@ async def test_a_phone_touch_jitter_does_not_cancel_a_fresh_attachment_anchor(me
       active.detach();
       active.show('stb');
     }""")
-    await tab.wait_for_function("active?.conn?.ws?.readyState === 1", timeout=10000)
+    await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1", timeout=10000)
     await tab.wait_for_function("active?.conn?.initialFollow != null", timeout=3000)
     screen = await box(tab, ".pane.active .xterm-screen")
     x, y = (screen["left"] + screen["right"]) / 2, (screen["top"] + screen["bottom"]) / 2
@@ -275,7 +275,7 @@ async def test_new_output_recovers_from_an_attachment_viewport_drift_when_no_one
     await tab.wait_for_function(INITIALIZED_AT_BOTTOM, timeout=10000)
     await tab.evaluate("active.term.scrollLines(-40)")  # model the xterm race, not a user gesture
     assert not await tab.evaluate(AT_BOTTOM)
-    await tab.evaluate("""() => active.conn.ws.onmessage({
+    await tab.evaluate("""() => localTerminalSockets.get(active.conn.terminal).onmessage({
       data: new TextEncoder().encode('late-replay-byte\\r\\n').buffer,
     })""")
     await tab.wait_for_function(AT_BOTTOM, timeout=3000)
@@ -313,7 +313,7 @@ async def test_a_programmatic_live_follow_clears_the_bottom_indicator_in_the_sam
         });
         return followed;
       };
-      active.conn.ws.onmessage({
+      localTerminalSockets.get(active.conn.terminal).onmessage({
         data: new TextEncoder().encode('same-task-follow\\r\\n').buffer,
       });
     }""")
@@ -354,14 +354,14 @@ async def test_phone_fit_reset_replay_and_queued_refit_keep_a_finite_viewport(me
 async def test_a_detached_socket_cannot_append_its_stale_replay(mesh_page):
     tab = await mesh_page(FLOOD, DESKTOP)
     await tab.evaluate("""() => {
-      const stale = active.conn.ws;
+      const stale = localTerminalSockets.get(active.conn.terminal);
       active.detach();
       active.show('stb');
       window.deliverStaleTerminalBytes = () => stale.onmessage({
         data: new TextEncoder().encode('STALE-TERMINAL-REPLAY\\r\\n').buffer,
       });
     }""")
-    await tab.wait_for_function("active?.conn?.name === 'stb' && active?.conn?.ws?.readyState === 1", timeout=10000)
+    await tab.wait_for_function("active?.conn?.name === 'stb' && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1", timeout=10000)
     await tab.evaluate("deliverStaleTerminalBytes()")
     await tab.wait_for_timeout(100)
     assert not await tab.evaluate("""() => {
@@ -377,7 +377,7 @@ async def test_a_close_that_yields_to_refresh_cannot_retry_a_replaced_socket(mes
     # old handler mark the replacement socket disconnected and schedule its
     # retry.  The synchronous detach runs while refresh's promise is pending.
     await tab.evaluate("""() => {
-      const stale = active.conn.ws, old = active.conn;
+      const stale = localTerminalSockets.get(active.conn.terminal), old = active.conn;
       const done = stale.onclose();
       active.detach();
       active.show('stb');
@@ -386,7 +386,7 @@ async def test_a_close_that_yields_to_refresh_cannot_retry_a_replaced_socket(mes
     await tab.wait_for_function("active?.conn?.name === 'stb' && active.conn !== window.staleClose.old", timeout=10000)
     state = await tab.evaluate("""async () => {
       const held = window.staleClose;
-      const before = { closed: held.old.closed, same: active.conn === held.old, wsSame: held.old.ws === active.conn?.ws };
+      const before = { closed: held.old.closed, same: active.conn === held.old, wsSame: localTerminalSockets.get(held.old.terminal) === localTerminalSockets.get(active.conn?.terminal) };
       await held.done;
       return { before, retry: held.old.retry, current: active.conn?.name };
     }""")
@@ -564,7 +564,7 @@ async def test_returning_to_the_bottom_reenables_following_after_reading_history
     # A later xterm viewport race must not erase the user's deliberate return
     # to the live end. The following packet is ordinary terminal output.
     await tab.evaluate("active.term.scrollLines(-40)")
-    await tab.evaluate("""() => active.conn.ws.onmessage({
+    await tab.evaluate("""() => localTerminalSockets.get(active.conn.terminal).onmessage({
       data: new TextEncoder().encode('after-manual-bottom\\r\\n').buffer,
     })""")
     await tab.wait_for_function(AT_BOTTOM, timeout=3000)

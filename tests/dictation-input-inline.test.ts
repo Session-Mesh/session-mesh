@@ -83,10 +83,9 @@ function channelFixture(options: {scope?: HumanInputScope; insertionOnly?: boole
     seeds.push(text); if (options.held) callbacks.push(done); else done();
   }, paste(text: string) {pasteCalls++; paste(text);},
   onData(callback: (frame: string) => void) {listener = callback; return {dispose() {}};}, dispose() {}};
-  const socket = {send(_bytes: Uint8Array) {throw Error('must use retained lease transport');}};
   const pane = {}, target = {pane, id: 'A', name: 'A', sessionId: 'A', displayName: 'A', created: 1,
     view: 1, kind: 'mesh' as const, available: true, activeSensitive: false};
-  const make = () => createDictationChannel({target, socket, lease: f.lease, encoder: () => encoder,
+  const make = () => createDictationChannel({target, lease: f.lease, encoder: () => encoder,
     valid: () => live, release: () => releases++, transport: f.transport, mode,
     canWriteAcknowledged: options.canWriteAcknowledged,
     writeAcknowledged: options.writeAcknowledged,
@@ -382,7 +381,7 @@ test('inline handoff: new ordinary input revokes both claimed and unclaimed orig
 });
 
 test('inline handoff: adoption does not replace original mode or revive revoked original transport', () => {
-  for (const revoke of ['mode', 'socket'] as const) {
+  for (const revoke of ['mode', 'terminal'] as const) {
     const f = channelFixture({held: true}), reopened = reopenedInput(), original = f.make();
     f.lease.retire();
     const adopted = f.scope.adopt(reopened.transport, {retained: true});
@@ -524,7 +523,7 @@ test('inline channel: real xterm paste emits exactly one validated D frame', asy
   term._core.textarea = {value: ''}; // xterm clears its browser textarea after emitting paste data.
   const f = input(), pane = {}, target = {pane, id: 'A', name: 'A', sessionId: 'A', displayName: 'A',
     created: 1, view: 1, kind: 'mesh' as const, available: true, activeSensitive: false};
-  const channel = createDictationChannel({target, socket: {send() {throw Error('no direct socket write');}},
+  const channel = createDictationChannel({target,
     lease: f.lease, encoder: () => term, valid: () => true, release() {}, mode: {
       value: true, valid: true, bytes() {}, dispose() {},
     }, transport: f.transport, insertionOnly: true});

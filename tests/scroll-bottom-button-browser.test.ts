@@ -15,6 +15,8 @@ import {ALTERNATE, Finger, FLOOD, PHONE, DESKTOP, PRINTING, box, plainShell, uni
 const skip = !process.env.MESH_CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
 // Script-scope bindings of static/app.js and the helpers installed by `installHelpers`.
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any;
 declare const data: any;
 declare const sbAtBottom: () => boolean;
@@ -175,7 +177,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
     // pty replay at the latest visible output, not retain a browser scroll position from the prior page.
     await page.reload();
     await page.waitForFunction(name => data?.mesh?.some((s: {id: string}) => s.id === name), name, {timeout: 10000});
-    await page.waitForFunction(name => active?.conn?.name === name && active?.conn?.ws?.readyState === 1, name, {timeout: 10000});
+    await page.waitForFunction(name => active?.conn?.name === name && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, name, {timeout: 10000});
     await page.waitForFunction(() => sbReady(), undefined, {timeout: 10000});
     await page.waitForTimeout(400);   // replay and its automatic redraw have settled
     assert.ok(await atBottom(page));
@@ -187,7 +189,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
     // retained intermediate row. The Mesh owns that initial navigation decision, so assert the explicit
     // final anchor rather than relying on xterm's incidental write behaviour.
     await reattachCountingFollows(page, name);
-    await page.waitForFunction(name => active?.conn?.name === name && active?.conn?.ws?.readyState === 1, name, {timeout: 10000});
+    await page.waitForFunction(name => active?.conn?.name === name && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, name, {timeout: 10000});
     await page.waitForFunction(() => sbReady(), undefined, {timeout: 10000});
     await page.waitForFunction(() => (window as any).initialFollowCalls > 0, undefined, {timeout: 3000});
     assert.ok(await atBottom(page));
@@ -197,7 +199,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
   test('a phone tap does not cancel a fresh attachment anchor', scenario(FLOOD, true, async ({page, finger, name}) => {
     // Focusing the phone input is not a request to read terminal history.
     await reattachCountingFollows(page, name);
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 10000});
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
     await page.waitForFunction(() => active?.conn?.initialFollow != null, undefined, {timeout: 3000});
     const [x, y] = centre(await box(page, '.pane.active .xterm-screen'));
     await finger.touch('touchStart', x, y);
@@ -209,7 +211,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
   test('a phone touch jitter does not cancel a fresh attachment anchor', scenario(FLOOD, true, async ({page, finger, name}) => {
     // Sub-slop touch settling is still a tap, not a history gesture.
     await reattachCountingFollows(page, name);
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 10000});
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
     await page.waitForFunction(() => active?.conn?.initialFollow != null, undefined, {timeout: 3000});
     const [x, y] = centre(await box(page, '.pane.active .xterm-screen'));
     await finger.touch('touchStart', x, y);
@@ -228,7 +230,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
         await waitInitialized(page);
         await page.evaluate(() => active.term.scrollLines(-40));   // model the xterm race, not a user gesture
         assert.ok(!await atBottom(page));
-        await page.evaluate(() => active.conn.ws.onmessage({data: new TextEncoder().encode('late-replay-byte\r\n').buffer}));
+        await page.evaluate(() => localTerminalSockets.get(active.conn.terminal).onmessage({data: new TextEncoder().encode('late-replay-byte\r\n').buffer}));
         await page.waitForFunction(() => sbAtBottom(), undefined, {timeout: 3000});
         assert.ok(!await shown(page));
       }));
@@ -257,7 +259,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
             });
             return followed;
           };
-          active.conn.ws.onmessage({data: new TextEncoder().encode('same-task-follow\r\n').buffer});
+          localTerminalSockets.get(active.conn.terminal).onmessage({data: new TextEncoder().encode('same-task-follow\r\n').buffer});
         });
         await page.waitForFunction(() => (window as any).sameTaskFollowState != null, undefined, {timeout: 3000});
         const state = await page.evaluate(() => (window as any).sameTaskFollowState);
@@ -290,13 +292,13 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
 
   test('a detached socket cannot append its stale replay', scenario(FLOOD, false, async ({page, name}) => {
     await page.evaluate(name => {
-      const stale = active.conn.ws;
+      const stale = localTerminalSockets.get(active.conn.terminal);
       active.detach();
       active.show(name);
       (window as any).deliverStaleTerminalBytes = () => stale.onmessage({
         data: new TextEncoder().encode('STALE-TERMINAL-REPLAY\r\n').buffer});
     }, name);
-    await page.waitForFunction(name => active?.conn?.name === name && active?.conn?.ws?.readyState === 1, name, {timeout: 10000});
+    await page.waitForFunction(name => active?.conn?.name === name && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, name, {timeout: 10000});
     await page.evaluate(() => (window as any).deliverStaleTerminalBytes());
     await page.waitForTimeout(100);
     assert.ok(!await page.evaluate(() => {
@@ -310,7 +312,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
     // replacement socket disconnected and schedule its retry. The synchronous detach runs while
     // refresh's promise is pending.
     await page.evaluate(name => {
-      const stale = active.conn.ws, old = active.conn;
+      const stale = localTerminalSockets.get(active.conn.terminal), old = active.conn;
       const done = stale.onclose();
       active.detach();
       active.show(name);
@@ -319,7 +321,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
     await page.waitForFunction(name => active?.conn?.name === name && active.conn !== (window as any).staleClose.old, name, {timeout: 10000});
     const state = await page.evaluate(async () => {
       const held = (window as any).staleClose;
-      const before = {closed: held.old.closed, same: active.conn === held.old, wsSame: held.old.ws === active.conn?.ws};
+      const before = {closed: held.old.closed, same: active.conn === held.old, wsSame: localTerminalSockets.get(held.old.terminal) === localTerminalSockets.get(active.conn?.terminal)};
       await held.done;
       return {before, retry: held.old.retry, current: active.conn?.name};
     });
@@ -482,7 +484,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
     // A later xterm viewport race must not erase the user's deliberate return to the live end. The
     // following packet is ordinary terminal output.
     await page.evaluate(() => active.term.scrollLines(-40));
-    await page.evaluate(() => active.conn.ws.onmessage({data: new TextEncoder().encode('after-manual-bottom\r\n').buffer}));
+    await page.evaluate(() => localTerminalSockets.get(active.conn.terminal).onmessage({data: new TextEncoder().encode('after-manual-bottom\r\n').buffer}));
     await page.waitForFunction(() => sbAtBottom(), undefined, {timeout: 3000});
     assert.ok(!await shown(page));
   }));

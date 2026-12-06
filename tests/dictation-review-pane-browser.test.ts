@@ -3,6 +3,8 @@
 // MESH_CHROMIUM: actual app with test-owned sockets, no native terminal or microphone.
 import assert from 'node:assert/strict';
 import {test, harness, wire, open, select, closeCompose} from '../checks/dictation-browser-fixture.ts';
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, composeOwner: any, composeRecovery: any[], dictation: any, dictationInventoryReady: boolean, meshPageCache: any;
 declare function refresh(): Promise<unknown>;
 declare function openSession(name: string): void;
@@ -60,7 +62,7 @@ for (const delayed of [false, true]) test(`ordinary replay paste failure never w
     await open(page); await page.locator('#compose-text').fill('must not submit');
     await page.evaluate(() => {
       active.conn.replaying = true;
-      const socket = active.conn.ws, send = socket.send.bind(socket);
+      const socket = localTerminalSockets.get(active.conn.terminal), send = socket.send.bind(socket);
       let fail = true;
       socket.send = (bytes: unknown) => {
         if (fail && bytes instanceof Uint8Array) {fail = false; throw Error('one-shot paste D failure');}

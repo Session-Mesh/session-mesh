@@ -3,6 +3,8 @@
 
 import assert from 'node:assert/strict';
 import {test, harness} from '../checks/dictation-browser-fixture.ts';
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, linePending: any, lineRecovery: any;
 declare function sendLine(): Promise<void>;
 
@@ -16,7 +18,7 @@ test('ended replay delivery settles into original-target recovery until explicit
     assert.equal(await page.evaluate(() => !!linePending?.operation && active.conn.queuedHumanInput.length === 1), true);
     api.inventory.mesh = api.inventory.mesh.filter(s => s.name !== 'A');
     api.inventory.management.state = 'unavailable';
-    await page.evaluate(() => active.conn.ws.close());
+    await page.evaluate(() => localTerminalSockets.get(active.conn.terminal).close());
     await page.waitForFunction(() => active.conn?.ended === true);
     assert.deepEqual(await page.evaluate(() => ({pending: linePending, text: lineRecovery?.text,
       id: lineRecovery?.target.id, created: lineRecovery?.target.created, kind: lineRecovery?.result.kind,
