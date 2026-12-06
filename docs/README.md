@@ -16,6 +16,7 @@
 | [agent-integration.md](agent-integration.md) | Adding support for another agent |
 | [agent-hooks.md](agent-hooks.md) | The agent hook model: generic events, consumers, one source per agent, and what each agent receives |
 | [sessions-protocol.md](sessions-protocol.md) | `mesh-sessions`, the native program that describes sessions for the session list, and its protocol (not wired into the web server yet) |
+| [local-extension.md](local-extension.md) | The local session extension: a read-only, permission-scoped interface for local clients to list sessions and read their output (contract and examples; not served yet) |
 | [agent-wake-mechanisms.md](agent-wake-mechanisms.md) | What each agent offers natively for receiving an external message, and what the mesh does with it |
 | [demo-scene-v0.md](demo-scene-v0.md), [demo-scene-v1.md](demo-scene-v1.md), [demo-scene-v2.md](demo-scene-v2.md) | The declarative demo formats `mesh-scene-v0` (static scene), `v1` (states and choices) and `v2` (adds gears) |
 | [agent-guide.md](agent-guide.md) | The guide that agents in a mesh session read through `mesh-board` |

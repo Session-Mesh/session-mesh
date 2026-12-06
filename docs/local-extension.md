@@ -1,0 +1,188 @@
+# The local session extension, version 1
+
+> **Not served yet.** This page is the contract and its conformance examples. No program listens for
+> it in this release, and nothing below changes how session-mesh behaves today. The listener, the
+> pairing panel and the operator's grant controls come in later changes; this page will say so
+> when they ship.
+
+The local session extension lets a program on the same machine (a test client, another terminal
+viewer) list some sessions and read their output, with operator-approved permissions. It is
+read-only: no operation writes to a terminal, resizes it, starts, stops or renames a session. A
+session-mesh without the extension enabled works exactly as before.
+
+The contract has two parts that change together: this page, and the examples in
+[local-extension/vectors-v1.jsonl](local-extension/vectors-v1.jsonl). The OCaml codec
+(`ocaml/local_extension/lx_protocol.ml`) and the grant policy (`ocaml/local_extension/lx_grants.ml`)
+implement it; their tests decode and re-encode every example frame.
+
+## What it does not protect against
+
+The extension decides what a paired client may ask the mesh. It is not a sandbox. Any process that
+runs as the same operating-system user can read the mesh's master token and connect to the PTY host
+socket, which give it full control of every session. Permissions here constrain clients that use
+this interface; they make no claim about other access the same user already has.
+
+## Transport
+
+- A Unix stream socket, `<runtime>/session-mesh/extension-<port>.sock`, mode `0600`, created by the
+  web server only when the extension is enabled, and removed when it stops. `<runtime>` is the
+  runtime directory of the other mesh sockets.
+- The server checks the peer's user id; a peer of another user is closed at once.
+- JSON lines: each line is one frame of the `Mesh_jsonl_rpc` envelope (the framing of
+  [sessions-protocol.md](sessions-protocol.md#framing)). A request is
+  `{"v": 1, "req": <echoed>, "op": "<name>", ...}`; a final frame is `{"v": 1, "req": ..., "ok": true, ...}`
+  or `{"v": 1, "req": ..., "ok": false, "error": {"code": ..., "message": ...}}`; an event is
+  `{"v": 1, "req": ..., "event": "<name>", ...}` and never ends its request.
+- A client should give every request a distinct `req`: `cancel` names a stream by its `req`.
+
+## Operations
+
+The set is closed. Any other `op` is refused with `unknown_op`. A known operation with a missing,
+unexpected or malformed field is refused with `bad_request`, and so is a line that gives a key twice,
+at any depth (`{"op": "ping", "op": "output.open"}` included), although the envelope elsewhere
+keeps the last one.
+
+A request line is UTF-8; a line holding an invalid byte is refused with `bad_request`, never read
+with the byte removed.
+
+A label (`client`, `label`) or a session `name` holds no C0 or C1 control character (U+0085
+included), no DEL, no bidirectional control (every Unicode Bidi_Control character: U+061C, U+200E,
+U+200F, U+202A to U+202E, U+2066 to U+2069), no line or paragraph separator (U+2028, U+2029) and no
+U+FEFF: the page shows them to the operator. Other invisible or combining characters are accepted,
+such as a zero-width space (U+200B) or a decomposed accent (`e` followed by U+0301); names are
+compared byte for byte, without normalisation.
+
+`created` is a positive number that a double holds exactly. Given as an integer, it is at most 2^53.
+Given with a fraction or an exponent, it has at most 17 significant digits and is the double it
+reads as, rounded to that many digits: `1764950400.123456`, as JavaScript, Python or the server
+write it, is accepted; `9007199254740993.0` or `9.007199254740993e15`, which a double rounds to
+2^53, is refused.
+
+| `op` | Fields | Answer |
+|---|---|---|
+| `hello` | `versions` (list of 1 to 16 integers), `client` (label, 1 to 64 printable bytes), `credential` (optional: `{client_id, secret}`) | `{version, paired}`. Must be the first request, within 5 s. |
+| `ping` | none | `{}` |
+| `pair.request` | `label` (1 to 64 printable bytes) | event `pair.pending {code, expires_in}`, then `{credential}` once the operator approves |
+| `sessions.list` | none | `{sessions: [{name, created, agent, rights}]}`, at most 256 rows |
+| `output.open` | `session: {name, created}`, `replay`: `"snapshot"` or `"none"` | events `output.data {seq, replay, data}`, then `{reason: "ended" \| "cancelled"}` or an error |
+| `cancel` | `target`: the `req` of a stream | `{}`, after the stream's final frame |
+
+A row of `sessions.list` holds the incarnation (`name` and `created`), the agent kind (`agent`, or
+`null`) and the client's rights. It holds nothing else of the session: no title, working directory,
+command line, process id or last message.
+
+### Pairing
+
+A client without a credential sends `pair.request`. The server keeps at most 4 requests waiting,
+each for 120 s, and shows each in the page with an 8-character code, the label, and what it knows
+of the requesting process. The client shows the same code (`pair.pending`) so the operator can
+match them. On approval the final frame carries the credential: a client id and a 256-bit secret
+(43 characters of unpadded base64url), sent once; the server stores only a hash of the secret. A
+refusal ends the request with `pair_refused`, an expiry with `pair_expired`.
+
+A paired client presents its credential in `hello` on every later connection, including after a
+restart of the web server.
+
+### Output streams
+
+`output.open` delivers the bytes the terminal writes, in `output.data` events:
+
+- `data` holds 1 to 32 KiB of raw bytes, in base64;
+- `seq` starts at 0 for each stream and grows by one, without gaps;
+- with `"replay": "snapshot"` (which needs the `replay` right), the retained history comes first,
+  in events with `"replay": true`;
+  live output follows with `"replay": false`. Nothing is dropped or truncated: a stream either
+  delivers every byte in order or ends with an error;
+- the stream ends with `{reason: "ended"}` when the incarnation exits, `{reason: "cancelled"}` after
+  `cancel`, or an error (`revoked`, `slow_consumer`, `unavailable`, `shutting_down`).
+
+## Permissions
+
+A grant is given by the operator, in the page, to one paired client for one **incarnation** of a
+session: its name and its `created` time. There are no patterns and no wildcards, and a grant never
+carries to a later incarnation of the same name: a session that is restarted, or whose agent is
+replaced, must be granted again.
+
+| Right | Allows |
+|---|---|
+| `list` | The incarnation appears in `sessions.list`. |
+| `output` | `output.open` on it with `"replay": "none"`: live output only. Requires `list`. |
+| `replay` | `output.open` with `"replay": "snapshot"`: the history the PTY host retains for this incarnation (at most its replay buffer) before live output. Requires `output`. |
+
+The history is a right of its own because it holds what the terminal showed before the grant:
+`output` alone never gives it.
+
+The server checks the grant when the request arrives, when the stream is admitted, and before it
+sends each chunk. Revoking a grant, removing `output`, or unpairing the client ends its streams with
+`revoked`; no data frame for that grant is sent after the operator's revocation is acknowledged.
+Granting the same rights again does not revive an ended stream.
+
+`not_found` answers both "no such incarnation" and "not granted to list": a client cannot learn of
+a session it may not list. `forbidden` answers an `output.open` on an incarnation the client may
+list but not read, and a snapshot asked without `replay`.
+
+Read access grants nothing else: there is no operation that sends input, resizes, or acts on a
+session, whatever the rights.
+
+## Errors
+
+| Code | Meaning |
+|---|---|
+| `bad_request` | Not a JSON object, a missing or malformed field, a line over 16 KiB. |
+| `unsupported_version` | A frame with a `v` above 1, or a `hello` whose `versions` lack 1. |
+| `unknown_op` | An operation outside the set above, including any attempt to write or resize. |
+| `too_large` | A response that would exceed 128 KiB. |
+| `internal` | The server failed; the message names no local path. |
+| `unauthenticated` | No `hello` yet, or a wrong credential. |
+| `not_paired` | The operation needs a paired client. |
+| `not_found` | No such incarnation, or one the client may not list. |
+| `forbidden` | The client may list the incarnation, not read its output (or its history). |
+| `revoked` | A grant the stream relied on was withdrawn. |
+| `slow_consumer` | The client did not read its stream fast enough. |
+| `limit` | A count bound below was reached. |
+| `pair_refused`, `pair_expired` | The pairing request was refused, or not answered in time. |
+| `unavailable` | The extension was disabled, or the PTY host is gone. |
+| `shutting_down` | The web server is stopping. |
+| `timeout` | No `hello` within 5 s. |
+
+## Bounds
+
+| Bound | Value |
+|---|---|
+| Request line / response line | 16 KiB / 128 KiB |
+| Bytes in one `output.data` | 32 KiB |
+| Streams | 4 per connection, 8 per client |
+| Connections | 4 per client, 16 in all, 4 not yet paired |
+| Requests in progress | 8 per connection |
+| Rows in `sessions.list` | 256 |
+| Pending output | 1 MiB per stream, 4 MiB per connection |
+| Writer stall | 10 s without progress |
+| Paired clients / grants per client | 16 / 64 |
+| Pairing requests waiting / their lifetime | 4 / 120 s |
+
+A stream whose pending output passes its bound ends with `slow_consumer`; other streams and the
+terminal itself are never slowed down by it. Control frames are sent before pending data. A client
+recovers by opening a new stream with `"replay": "snapshot"`.
+
+## Lifecycle
+
+- The incarnation exits: its streams end with `ended`, and it leaves `sessions.list`.
+- The client disconnects: its streams are released within one second.
+- The web server stops: open requests end with `shutting_down`, and the socket is removed.
+- The web server restarts: the client reconnects and presents its credential.
+- The PTY host is gone, or the extension is disabled: `unavailable`.
+
+## Conformance examples
+
+[local-extension/vectors-v1.jsonl](local-extension/vectors-v1.jsonl) holds twelve examples, one per
+line. Each is `{id, title, generated, steps}`; a step is either a frame
+(`{"from": "client" | "server", "frame": {...}}`) or an event outside the protocol
+(`{"from": "host" | "operator" | "client", "action": "..."}`), such as a revocation in the page.
+
+`generated` lists the values the server makes up and a client must not expect literally: the
+credential, the pairing code, `created` times and the terminal bytes. The examples cover listing
+only granted incarnations, `not_found` and `forbidden`, a snapshot refused without `replay`,
+refused input, malformed fields, stream ordering and cancellation, revocation during a stream, a
+slow consumer, the end of a session, a
+version mismatch, pairing (approved, refused and expired), and a restart after which a new
+incarnation of a granted name is not listed.
