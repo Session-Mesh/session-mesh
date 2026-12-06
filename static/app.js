@@ -5816,7 +5816,9 @@ const pinReorder = Progress.createPinReorder({
   render: force => { listPointerHeld = false; renderList(force); },
   commit: savePinOrder,
   onPhase: (phase, key, position, total) => {
-    if (phase === "error") return; // savePinOrder already reports storage failure
+    // A held active-order update can flash during redraw, after commit fails.
+    // Report the failure last so that the attempted reorder's outcome stays visible.
+    if (phase === "error") return flash(t("pins.storageUnavailable"));
     const pin = pinnedSessions().find(p => Progress.pinKey(p) === key);
     const live = pin && liveOf(pin.id, pin.agent);
     const name = live?.kind === "mesh" ? label(live) : pin ? pinLabel(pin) : "";

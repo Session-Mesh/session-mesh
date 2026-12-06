@@ -63,6 +63,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
   const doc = list.ownerDocument;
   const win = doc.defaultView!;
   let state: Gesture | null = null;
+  let keyboardActivation: {key: string} | null = null;
   let frame = 0;
   let lastFrame = 0;
   const handle = (target: EventTarget | null): HTMLElement | null =>
@@ -94,7 +95,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     return latest.query === gesture.base.query && same(latest.order, gesture.base.order)
       && same(latest.visible, gesture.base.visible) && win.innerWidth === gesture.width;
   }
-  function focusAfter(gesture: Gesture) {
+  function focusAfter(key: string, previousVisible: readonly string[]) {
     // Closed/inert panels must never receive focus through cancellation recovery.
     if (!options.canStart() || !list.isConnected || list.closest('[inert]') || list.getClientRects().length === 0) return;
     const latest = options.snapshot();
@@ -102,10 +103,10 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
       if (filter.getClientRects().length) filter.focus();
       return;
     }
-    const index = gesture.base.visible.indexOf(gesture.key);
+    const index = previousVisible.indexOf(key);
     const next = latest.visible.slice(Math.max(0, index));
     const previous = latest.visible.slice(0, Math.max(0, index)).reverse();
-    const keys = [gesture.key, ...next, ...previous];
+    const keys = [key, ...next, ...previous];
     const destination = keys.map(gripFor).find(grip => grip && grip.getClientRects().length);
     if (destination) destination.focus({preventScroll: true});
     else {
@@ -144,7 +145,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
       // Deliberate navigation uses the app's normal focus hold: replacing its
       // newly focused control would discard the browser's Tab destination.
       options.render(restoreFocus && focused);
-      if (restoreFocus && focused) focusAfter(gesture);
+      if (restoreFocus && focused) focusAfter(gesture.key, gesture.base.visible);
     };
     if (deferRender) win.setTimeout(redraw, 0);
     else redraw();
@@ -157,6 +158,16 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     if (state || !options.canStart()) return;
     const base = options.snapshot();
     const key = grip.dataset.pinKey!;
+    const displayed = rows().map(row => row.dataset.pinKey!);
+    if (!same(displayed, base.visible)) {
+      // Focus can hold an older render while another tab changes the order.
+      // Show the current order before allowing a new, explicit pickup.
+      grip.focus({preventScroll: true});
+      grip.blur();
+      options.render(true);
+      focusAfter(key, displayed);
+      return;
+    }
     if (!base.visible.includes(key)) return;
     state = {key, grip, base: {order: [...base.order], visible: [...base.visible], query: base.query},
       preview: [...base.order], kind, pointer: event?.pointerId ?? -1,
@@ -248,8 +259,21 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
       if (state?.kind === 'pointer' && event.pointerId === state.pointer) finish(false, true);
     }, true);
   }
-  // A click is never an activation when it came from the grip (including below threshold).
-  for (const type of ['click', 'dblclick', 'contextmenu', 'dragstart'] as const) {
+  function activate(grip: HTMLElement) {
+    if (!state) begin(grip, 'keyboard');
+    else if (state.kind === 'keyboard' && state.key === grip.dataset.pinKey) finish(true, true);
+  }
+  doc.addEventListener('click', event => {
+    const grip = handle(event.target);
+    if (!grip || !list.contains(grip)) return;
+    consume(event);
+    // Assistive activation can arrive as a click without keyboard events.
+    // Pointer tails and a key's own synthesized click were already handled.
+    if (event.detail !== 0 || ('pointerType' in event && event.pointerType)
+      || state?.kind === 'pointer' || keyboardActivation?.key === grip.dataset.pinKey) return;
+    activate(grip);
+  }, true);
+  for (const type of ['dblclick', 'contextmenu', 'dragstart'] as const) {
     doc.addEventListener(type, event => { if (handle(event.target) && list.contains(event.target as Node)) consume(event); }, true);
   }
   doc.addEventListener('keydown', event => {
@@ -263,9 +287,9 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     if (!grip || !list.contains(grip)) return;
     if (event.key === ' ' || event.key === 'Enter') {
       consume(event);
+      keyboardActivation = {key: grip.dataset.pinKey!};
       if (event.repeat) return;
-      if (!state) begin(grip, 'keyboard');
-      else if (state.kind === 'keyboard') finish(true, true);
+      activate(grip);
       return;
     }
     const gesture = state;
@@ -280,9 +304,17 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     mark(gesture, target, step === 1);
     emitPhase('move', gesture);
   }, true);
+  doc.addEventListener('keyup', event => {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    const activation = keyboardActivation;
+    // Space's default click follows keyup; keep the guard through that task.
+    win.setTimeout(() => { if (keyboardActivation === activation) keyboardActivation = null; }, 0);
+  }, true);
   doc.addEventListener('focusin', event => {
+    if (handle(event.target)?.dataset.pinKey !== keyboardActivation?.key) keyboardActivation = null;
     if (state?.kind === 'keyboard' && event.target !== state.grip) finish(false, false);
   }, true);
+  win.addEventListener('blur', () => { keyboardActivation = null; });
   filter.addEventListener('input', refresh);
   win.addEventListener('resize', refresh);
   return {refresh, cancel: () => finish(false, true), active: () => state !== null};
