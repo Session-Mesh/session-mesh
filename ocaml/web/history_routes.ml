@@ -74,8 +74,7 @@ let registry_request b op fields =
   | Error message -> raise (Registry_failed message)
   | Ok response -> (
   match response with
-  | `Assoc [ ("version", `Int 1); ("error", `String "registry_unreadable") ] ->
-      `Unreadable
+  | reply when Mesh_native_frame.registry_unreadable reply -> `Unreadable
   | `Assoc fields -> (
       match
         ( List.sort compare (List.map fst fields),

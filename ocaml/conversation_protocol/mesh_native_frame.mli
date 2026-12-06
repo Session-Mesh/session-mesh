@@ -50,6 +50,10 @@ val conversation_failed : string
 (** ["mesh-history conversation-name operation failed or helper is
     incompatible"] *)
 
+val registry_unreadable : Yojson.Safe.t -> bool
+(** The reply is [{"version": 1, "error": "registry_unreadable"}], its two
+    members in either order, as Python's dict comparison accepts it. *)
+
 val conversation :
   ?getenv:(string -> string option) ->
   conf_dir:string ->

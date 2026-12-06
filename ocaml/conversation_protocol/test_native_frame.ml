@@ -100,6 +100,17 @@ let test_board () =
   Alcotest.(check (option string)) "in process without the override" (Some "{}")
     (Mesh_native_frame.board ~getenv:(fun _ -> None) ~conf_dir:dir ~in_process:(fun f -> Some f) "{}")
 
+(* a helper may write the members of the unreadable reply in either order *)
+let test_registry_unreadable () =
+  let unreadable text = Mesh_native_frame.registry_unreadable (Yojson.Safe.from_string text) in
+  Alcotest.(check bool) "version first" true (unreadable {|{"version":1,"error":"registry_unreadable"}|});
+  Alcotest.(check bool) "error first" true (unreadable {|{"error":"registry_unreadable","version":1}|});
+  Alcotest.(check bool) "another error" false (unreadable {|{"error":"other","version":1}|});
+  Alcotest.(check bool) "another version" false (unreadable {|{"error":"registry_unreadable","version":2}|});
+  Alcotest.(check bool) "a member more" false
+    (unreadable {|{"error":"registry_unreadable","version":1,"result":[]}|});
+  Alcotest.(check bool) "a result" false (unreadable {|{"version":1,"result":[]}|})
+
 let () =
   Alcotest.run "native_frame"
     [
@@ -110,5 +121,6 @@ let () =
           Alcotest.test_case "refusals" `Quick test_refusals;
           Alcotest.test_case "missing override" `Quick test_missing_override;
           Alcotest.test_case "whiteboard" `Quick test_board;
+          Alcotest.test_case "unreadable registry" `Quick test_registry_unreadable;
         ] );
     ]
