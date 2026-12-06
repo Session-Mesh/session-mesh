@@ -144,32 +144,32 @@ async def test_attach_without_human_lease_keeps_input_across_reconnect_and_reloa
         if phone:
             await tab.get_by_role("button", name=ui("bar.sessions"), exact=True).click()
         await tab.locator('#list .item[data-id="old-input"]').click()
-        await tab.wait_for_function("active?.id === 'old-input' && active.conn?.ws?.readyState === WebSocket.OPEN")
-        assert "input_ack=1" not in await tab.evaluate("active.conn.ws.url")
+        await tab.wait_for_function("active?.id === 'old-input' && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN")
+        assert "input_ack=1" not in await tab.evaluate("localTerminalSockets.get(active.conn.terminal).url")
 
         for round_, marker in enumerate(("oldone", "oldtwo", "oldthree")):
             if round_ == 1:
                 previous = len(fake.attachments)
-                await tab.evaluate("active.conn.ws.close()")
+                await tab.evaluate("localTerminalSockets.get(active.conn.terminal).close()")
                 for _ in range(100):
                     if len(fake.attachments) > previous:
                         break
                     await asyncio.sleep(0.05)
                 assert len(fake.attachments) > previous
-                await tab.wait_for_function("active?.conn?.ws?.readyState === WebSocket.OPEN")
+                await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN")
             elif round_ == 2:
                 await tab.reload(wait_until="domcontentloaded")
                 await tab.wait_for_function(
-                    "active?.id === 'old-input' && active.conn?.ws?.readyState === WebSocket.OPEN")
+                    "active?.id === 'old-input' && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN")
             # A limited host accepts immediate xterm keys on both form factors.
             await tab.wait_for_function("""() => {
               const c = active?.conn;
-              return active?.id === 'old-input' && c?.ws?.readyState === WebSocket.OPEN
-                && c.terminal?.socket === c.ws && c.terminal.limited && !c.closed && !c.ended
+              return active?.id === 'old-input' && localTerminalSockets.get(c?.terminal)?.readyState === WebSocket.OPEN
+                && c.terminal.limited && !c.closed && !c.ended
                 && !c.replayPending && !c.replaying && !c.draining;
             }""")
             await _type_terminal(tab, False, marker)
-            assert "input_ack=1" not in await tab.evaluate("active.conn.ws.url")
+            assert "input_ack=1" not in await tab.evaluate("localTerminalSockets.get(active.conn.terminal).url")
             script, argument = _terminal_text_script(marker)
             await tab.wait_for_function(script, arg=argument)
 
@@ -205,8 +205,8 @@ async def test_current_attach_orders_advisory_lease_around_input(browser, mesh, 
         await goto(tab, mesh.origin + "/")
         await tab.wait_for_function("data?.mesh?.some((session) => session.id === 'leased-input')")
         await tab.locator('#list .item[data-id="leased-input"]').click()
-        await tab.wait_for_function("active?.conn?.ws?.readyState === WebSocket.OPEN")
-        assert "input_ack=1" in await tab.evaluate("active.conn.ws.url")
+        await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN")
+        assert "input_ack=1" in await tab.evaluate("localTerminalSockets.get(active.conn.terminal).url")
         await _type_terminal(tab, False, "ordered")
         script, argument = _terminal_text_script("ordered")
         await tab.wait_for_function(script, arg=argument)
@@ -221,8 +221,8 @@ async def test_current_attach_orders_advisory_lease_around_input(browser, mesh, 
         assert enclosed and all(kind == b"I" for kind, _payload in enclosed), relevant
         await tab.reload(wait_until="domcontentloaded")
         await tab.wait_for_function(
-            "active?.id === 'leased-input' && active.conn?.ws?.readyState === WebSocket.OPEN")
-        assert "input_ack=1" in await tab.evaluate("active.conn.ws.url")
+            "active?.id === 'leased-input' && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN")
+        assert "input_ack=1" in await tab.evaluate("localTerminalSockets.get(active.conn.terminal).url")
         await _type_terminal(tab, False, "again")
         script, argument = _terminal_text_script("again")
         await tab.wait_for_function(script, arg=argument)
@@ -258,7 +258,7 @@ async def test_unannounced_ack_never_sends_legacy_input_or_claims_a_lease(
         await tab.wait_for_function("data?.mesh?.some((session) => session.id === 'no-ack')")
         await tab.locator('#list .item[data-id="no-ack"]').click()
         await tab.wait_for_function("active?.inputAck?.state === 'halted'")
-        assert "input_ack=1" in await tab.evaluate("active.conn.ws.url")
+        assert "input_ack=1" in await tab.evaluate("localTerminalSockets.get(active.conn.terminal).url")
         await tab.evaluate("active.send('must-not-downgrade')")
         assert await tab.evaluate("active.inputAck.pendingBytes === 0 && !active.inputLease.dirty")
         wire = [(kind, payload) for record in fake.attachments for kind, payload in record
@@ -270,7 +270,7 @@ async def test_unannounced_ack_never_sends_legacy_input_or_claims_a_lease(
               data.mesh.find(session => session.id === 'no-ack').pty_capabilities = value;
             }""", capabilities)
             await tab.evaluate("active.reconnectHaltedInput()")
-            assert "input_ack=1" in await tab.evaluate("active.conn.ws.url")
+            assert "input_ack=1" in await tab.evaluate("localTerminalSockets.get(active.conn.terminal).url")
             assert len(fake.attachments) == 1
     finally:
         await context.close()
@@ -400,7 +400,7 @@ async def test_emulated_phone_media_permission_cancel_reopen_keeps_new_owner(bro
         await tab.wait_for_function("data?.mesh?.some((session) => session.id === 'media-a')")
         await tab.get_by_role("button", name=ui("bar.sessions"), exact=True).click()
         await tab.locator('#list .item[data-id="media-a"]').click()
-        await tab.wait_for_function("active?.id === 'media-a' && active.conn?.ws?.readyState === WebSocket.OPEN")
+        await tab.wait_for_function("active?.id === 'media-a' && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN")
         await tab.evaluate("""() => {
           window.__mediaRequests=[];
           Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{
@@ -425,7 +425,7 @@ async def test_emulated_phone_media_permission_cancel_reopen_keeps_new_owner(bro
         await tab.locator("#cap-cancel").click()
         assert await tab.evaluate("capActive === null && !adlg.open")
         await tab.evaluate("active.show('media-b')")
-        await tab.wait_for_function("active?.id === 'media-b' && active.conn?.ws?.readyState === WebSocket.OPEN")
+        await tab.wait_for_function("active?.id === 'media-b' && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN")
         await start_microphone()
         await tab.evaluate("__mediaRequests[0].resolve(__oldStream)")
         await tab.wait_for_function("__oldStream.stopped === 1")
@@ -446,12 +446,12 @@ async def test_unfinished_input_lease_stays_with_its_session_incarnation(browser
         await goto(tab, mesh.origin + "/")
         await tab.wait_for_function("data?.mesh?.some((session) => session.id === 'lease-a')")
         await tab.locator('#list .item[data-id="lease-a"]').click()
-        await tab.wait_for_function("active?.id === 'lease-a' && active.conn?.ws?.readyState === WebSocket.OPEN")
+        await tab.wait_for_function("active?.id === 'lease-a' && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN")
         await tab.wait_for_function("active.conn.terminal.isBound(active.conn.name, active.conn.created) && !active.conn.replayPending && !active.conn.replaying && !active.conn.draining")
         await tab.evaluate("active.send('partial')")
         await tab.wait_for_function("active.inputAck.pendingBytes === 0 && active.inputLease.dirty")
         await tab.evaluate("active.show('lease-b')")
-        await tab.wait_for_function("active?.id === 'lease-b' && active.conn?.ws?.readyState === WebSocket.OPEN")
+        await tab.wait_for_function("active?.id === 'lease-b' && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN")
         await tab.wait_for_function("active.conn.terminal.isBound(active.conn.name, active.conn.created) && !active.conn.replayPending && !active.conn.replaying && !active.conn.draining")
         state = await tab.evaluate("""() => ({
           currentDirty: active.inputLease.dirty,
@@ -478,13 +478,13 @@ async def test_compact_phone_zoomed_menu_is_scrollable_without_resizing_pty(brow
         await tab.wait_for_function("data?.mesh?.some((session) => session.id === 'zoomed-menu-a')")
         await tab.get_by_role("button", name=ui("bar.sessions"), exact=True).click()
         await tab.locator('#list .item[data-id="zoomed-menu-a"]').click()
-        await tab.wait_for_function("active?.conn?.ws?.readyState === WebSocket.OPEN")
+        await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN")
         await tab.evaluate("document.body.style.fontSize = '26px'")
         await tab.wait_for_function("active.conn.autoRedraw === null && active.conn.initialFollow === null")
         await tab.wait_for_timeout(150)
         await tab.evaluate("""() => {
           window.__menuSizes=[];
-          const ws=active.conn.ws, send=ws.send.bind(ws);
+          const ws=localTerminalSockets.get(active.conn.terminal), send=ws.send.bind(ws);
           ws.send=(value)=>{try{const message=JSON.parse(value);if(message.t==='r')__menuSizes.push(message)}catch{};send(value)};
           window.__rowsBeforeMenu=active.term.rows;
         }""")

@@ -33,7 +33,7 @@ async def open_mesh(browser, mesh, home_dir, name, options):
 
 async def wait_for_terminal(tab, name):
     await tab.wait_for_function(
-        f"active?.id === {name!r} && active?.conn?.ws?.readyState === WebSocket.OPEN", timeout=10000)
+        f"active?.id === {name!r} && localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN", timeout=10000)
 
 
 async def test_sidebar_selection_focuses_the_desktop_terminal(browser, mesh, home_dir):

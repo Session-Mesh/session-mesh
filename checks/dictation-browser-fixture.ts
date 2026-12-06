@@ -12,6 +12,8 @@ import {chromium, type Browser, type Page, type WebSocketRoute} from 'playwright
 import {chromiumLaunchOptions, enableTouch} from '../tests/helpers/browser-launch.ts';
 
 // Application script-scope bindings, resolved in the page (not Node).
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, dictation: any, dictationInventoryReady: boolean;
 declare function composeDictationSession(): any;
 declare function setActive(pane: any): void;
@@ -217,7 +219,7 @@ export async function select(page: Page, name: string, parsed = true): Promise<v
 // Read-only observation of real socket delivery; Mesh has no terminal.observe API.
 export async function observeOutput(page: Page, counter: string, stop: string): Promise<void> {
   await page.evaluate(({counter, stop}) => {
-    const root = window as any, socket = active.conn.ws;
+    const root = window as any, socket = localTerminalSockets.get(active.conn.terminal);
     root[counter] = 0;
     const listener = () => {root[counter]++;};
     socket.addEventListener('message', listener);

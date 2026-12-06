@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import {test, harness, open, closeCompose, select, record, ready, typeNative, wire, observeOutput} from './dictation-browser-fixture.ts';
 import {waitFor} from '../tests/ptyhost-wire-lib.ts';
 
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, dictation: any;
 
 for (const [name, prefix, body, visible] of [
@@ -14,7 +16,7 @@ for (const [name, prefix, body, visible] of [
   ['UTF8 prefix', [194], [155, 54, 110], '6n'],
 ] as const) test(`retired real queued A ${name} cannot mutate B parser/decoder admission`, async () => {
   await harness(async (page, _api, sockets, writes) => {
-    await page.evaluate(([argument0]) => {active.conn.ws.dispatchEvent(new MessageEvent('message',{data:new Uint8Array(argument0).buffer}));active.show('B');setActive(active);}, [prefix]);
+    await page.evaluate(([argument0]) => {localTerminalSockets.get(active.conn.terminal).dispatchEvent(new MessageEvent('message',{data:new Uint8Array(argument0).buffer}));active.show('B');setActive(active);}, [prefix]);
     await page.waitForFunction(() => active.id === 'B' && active.conn?.terminal?.isOpen());
     await observeOutput(page, 'bPackets', 'unB');
     sockets.get('B')![0]!.send(Buffer.from(body)); await page.waitForFunction(() => (window as any).bPackets === 1);
@@ -32,7 +34,7 @@ for (const [name, prefix, body, visible] of [
 test('a real asynchronous old parse continuation cannot resume into replacement B', async () => {
   await harness(async (page, _api, sockets, writes) => {
     await page.evaluate(() => {active.term._core._inputHandler._parser.registerCsiHandler({final:'z'},()=>new Promise(resolve=>window.resumeOld=()=>resolve(true)));
-      active.conn.ws.dispatchEvent(new MessageEvent('message',{data:new TextEncoder().encode('\x1b[z\x1b[6').buffer}));});
+      localTerminalSockets.get(active.conn.terminal).dispatchEvent(new MessageEvent('message',{data:new TextEncoder().encode('\x1b[z\x1b[6').buffer}));});
     await page.waitForFunction(() => typeof (window as any).resumeOld === 'function' && active.term._core._inputHandler._parseStack.paused);
     // The old parser continuation is deliberately paused until B has received n;
     // waiting for the new replay to finish parsing here would deadlock the test.
@@ -56,7 +58,7 @@ test('a real asynchronous old parse continuation cannot resume into replacement 
 
 for (const [prefix, body] of [[[27, 91, 54], [110]], [[194], [155, 54, 110]]] as const) test(`already parsed A state ${JSON.stringify(prefix)} is retired at the binding boundary`, async () => {
   await harness(async (page, _api, sockets, writes) => {
-    await page.evaluate(([argument0]) => {active.conn.ws.dispatchEvent(new MessageEvent('message',{data:new Uint8Array(argument0).buffer}));}, [prefix]);
+    await page.evaluate(([argument0]) => {localTerminalSockets.get(active.conn.terminal).dispatchEvent(new MessageEvent('message',{data:new Uint8Array(argument0).buffer}));}, [prefix]);
     await page.evaluate(() => (new Promise(resolve=>active.term.write("",resolve))));
     await select(page, 'B');
     await observeOutput(page, 'bPackets', 'unB');

@@ -54,7 +54,7 @@ async def terminal(browser, mesh, home_dir, plain_transport_shell):
         await goto(tab, mesh.origin + "/")
         await tab.wait_for_function("data?.mesh?.length >= 1", timeout=10000)
         await tab.click(f'#list .item[data-id="{name}"]')
-        await tab.wait_for_function("active?.conn?.ws?.readyState === 1", timeout=10000)
+        await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1", timeout=10000)
         if settled:   # let the automatic redraw after the attach finish, so a test starts from a quiet wire
             await tab.wait_for_function(AUTO_PAIR_SENT, timeout=10000)
         return tab
@@ -252,7 +252,7 @@ async def test_a_new_socket_sends_the_size(terminal):
     tab = await terminal()
     rows, cols = await size(tab)
     assert {"t": "r", "rows": rows, "cols": cols} in await tab.evaluate("window.__sent")
-    await tab.evaluate("window.__sent.length = 0; active.conn.ws.close()")   # the pane reconnects by itself
+    await tab.evaluate("window.__sent.length = 0; localTerminalSockets.get(active.conn.terminal).close()")   # the pane reconnects by itself
     await tab.wait_for_function("window.__sent.some((message) => message.t === 'r')", timeout=10000)
     sent_sizes = await tab.evaluate("window.__sent.filter((message) => message.t === 'r')")
     assert sent_sizes[0] == {"t": "r", "rows": rows, "cols": cols}
@@ -314,7 +314,7 @@ async def test_attaching_redraws_once_with_the_two_size_pair(terminal):
 async def test_a_reconnect_redraws_once_per_attach(terminal):
     tab = await terminal()
     rows, cols = await size(tab)
-    await tab.evaluate("window.__sent.length = 0; active.conn.ws.close()")   # the pane reconnects by itself
+    await tab.evaluate("window.__sent.length = 0; localTerminalSockets.get(active.conn.terminal).close()")   # the pane reconnects by itself
     await tab.wait_for_function("window.__sent.filter((message) => message.t === 'r').length >= 3", timeout=10000)
     await tab.wait_for_timeout(600)
     assert await tab.evaluate("window.__sent.filter((message) => message.t === 'r')") == [
@@ -386,17 +386,17 @@ async def test_the_replayed_output_gets_no_terminal_replies(browser, mesh, home_
         await tab.wait_for_function("data?.mesh?.length >= 1", timeout=10000)
         await tab.click('#list .item[data-id="queries"]')
         for _ in range(2):   # the first attach, then a reconnection
-            await tab.wait_for_function("active?.conn?.ws?.readyState === 1", timeout=10000)
+            await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1", timeout=10000)
             await tab.wait_for_function("""(() => { const b = active.term.buffer.active;
                 for (let i = 0; i < b.length; i++) if (b.getLine(i).translateToString(true) === "QUERIED") return true;
                 return false; })()""", timeout=10000)
             await tab.wait_for_timeout(500)
             sent = await tab.evaluate("window.__input")
             assert not [s for s in sent if "\x1b[" in s], sent
-            await tab.evaluate("active.conn.ws.close()")
-            await tab.wait_for_function("active?.conn?.ws?.readyState !== 1", timeout=10000)
+            await tab.evaluate("localTerminalSockets.get(active.conn.terminal).close()")
+            await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState !== 1", timeout=10000)
         # live input still reaches the program
-        await tab.wait_for_function("active?.conn?.ws?.readyState === 1", timeout=10000)
+        await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1", timeout=10000)
         await tab.wait_for_timeout(500)
         await tab.evaluate("active.send('printf \\'LI\\'\\'VE\\\\n\\'\\r')")
         await tab.wait_for_function("""(() => { const b = active.term.buffer.active;
@@ -466,10 +466,10 @@ async def test_the_left_sessions_replies_do_not_reach_the_next_session(browser, 
         await goto(tab, mesh.origin + "/")
         await tab.wait_for_function("data?.mesh?.length >= 2", timeout=10000)
         await tab.click('#list .item[data-id="left"]')
-        await tab.wait_for_function("active?.id === 'left' && active.conn?.ws?.readyState === 1"
+        await tab.wait_for_function("active?.id === 'left' && localTerminalSockets.get(active.conn?.terminal)?.readyState === 1"
                                     " && active.conn.replaying === false", timeout=10000)
         await tab.evaluate(LEFT_OUTPUT_LATE[late])
-        await tab.wait_for_function("active?.id === 'next' && active.conn?.ws?.readyState === 1"
+        await tab.wait_for_function("active?.id === 'next' && localTerminalSockets.get(active.conn?.terminal)?.readyState === 1"
                                     " && typeof window.__resume === 'function'", timeout=10000)
         await tab.evaluate("window.__resume(true)")
         await tab.wait_for_timeout(300)

@@ -15,6 +15,8 @@ import {TerminalMesh} from './terminal-browser-lib.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare const data: any;
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any;
 declare const panes: any[];
 declare const paneMenuHolds: Set<unknown>;
@@ -37,7 +39,7 @@ const TERMINAL_TEXT = (marker: string): boolean => {
   for (let i = 0; i < buffer.length; i += 1) text += buffer.getLine(i)?.translateToString(true) || '';
   return text.includes(marker);
 };
-const CONNECTED = (id: string): boolean => active?.id === id && active.conn?.ws?.readyState === WebSocket.OPEN;
+const CONNECTED = (id: string): boolean => active?.id === id && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN;
 const BOUND = (): boolean => active.conn.terminal.isBound(active.conn.name, active.conn.created)
   && !active.conn.replayPending && !active.conn.replaying && !active.conn.draining;
 
@@ -88,15 +90,15 @@ describe('pane actions in the real app', {skip}, () => {
       if (phone) await tab.getByRole('button', {name: ui('bar.sessions'), exact: true}).click();
       await tab.locator('#list .item[data-id="old-input"]').click();
       await tab.waitForFunction(CONNECTED, 'old-input');
-      assert.equal((await tab.evaluate(() => active.conn.ws.url as string)).includes('input_ack=1'), false);
+      assert.equal((await tab.evaluate(() => localTerminalSockets.get(active.conn.terminal).url as string)).includes('input_ack=1'), false);
 
       for (const [round, marker] of ['oldone', 'oldtwo', 'oldthree'].entries()) {
         if (round === 1) {
           const previous = host.attachments.length;
-          await tab.evaluate(() => active.conn.ws.close());
+          await tab.evaluate(() => localTerminalSockets.get(active.conn.terminal).close());
           for (let wait = 0; wait < 100 && host.attachments.length <= previous; wait += 1) await sleep(50);
           assert.ok(host.attachments.length > previous);
-          await tab.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
+          await tab.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
         } else if (round === 2) {
           await tab.reload({waitUntil: 'domcontentloaded'});
           await tab.waitForFunction(CONNECTED, 'old-input');
@@ -104,12 +106,12 @@ describe('pane actions in the real app', {skip}, () => {
         // A limited host accepts immediate xterm keys on both form factors.
         await tab.waitForFunction(() => {
           const c = active?.conn;
-          return active?.id === 'old-input' && c?.ws?.readyState === WebSocket.OPEN
-            && c.terminal?.socket === c.ws && c.terminal.limited && !c.closed && !c.ended
+          return active?.id === 'old-input' && localTerminalSockets.get(c?.terminal)?.readyState === WebSocket.OPEN
+            && c.terminal.limited && !c.closed && !c.ended
             && !c.replayPending && !c.replaying && !c.draining;
         });
         await typeTerminal(tab, marker);
-        assert.equal((await tab.evaluate(() => active.conn.ws.url as string)).includes('input_ack=1'), false);
+        assert.equal((await tab.evaluate(() => localTerminalSockets.get(active.conn.terminal).url as string)).includes('input_ack=1'), false);
         await tab.waitForFunction(TERMINAL_TEXT, marker);
       }
 
@@ -130,8 +132,8 @@ describe('pane actions in the real app', {skip}, () => {
     await gotoOk(tab, `${mesh.base}/`);
     await tab.waitForFunction(() => data?.mesh?.some((session: any) => session.id === 'leased-input'));
     await tab.locator('#list .item[data-id="leased-input"]').click();
-    await tab.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
-    assert.ok((await tab.evaluate(() => active.conn.ws.url as string)).includes('input_ack=1'));
+    await tab.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
+    assert.ok((await tab.evaluate(() => localTerminalSockets.get(active.conn.terminal).url as string)).includes('input_ack=1'));
     await typeTerminal(tab, 'ordered');
     await tab.waitForFunction(TERMINAL_TEXT, 'ordered');
     // The lease is released once the input is acknowledged: the last frame is its release (the fake host's socket
@@ -148,7 +150,7 @@ describe('pane actions in the real app', {skip}, () => {
     assert.ok(enclosed.length > 0 && enclosed.every(([kind]) => kind === 'I'), JSON.stringify(relevant));
     await tab.reload({waitUntil: 'domcontentloaded'});
     await tab.waitForFunction(CONNECTED, 'leased-input');
-    assert.ok((await tab.evaluate(() => active.conn.ws.url as string)).includes('input_ack=1'));
+    assert.ok((await tab.evaluate(() => localTerminalSockets.get(active.conn.terminal).url as string)).includes('input_ack=1'));
     await typeTerminal(tab, 'again');
     await tab.waitForFunction(TERMINAL_TEXT, 'again');
     assert.equal(host.wire().some(([kind]) => kind === 'D'), false);
@@ -166,7 +168,7 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.waitForFunction(() => data?.mesh?.some((session: any) => session.id === 'no-ack'));
     await tab.locator('#list .item[data-id="no-ack"]').click();
     await tab.waitForFunction(() => active?.inputAck?.state === 'halted');
-    assert.ok((await tab.evaluate(() => active.conn.ws.url as string)).includes('input_ack=1'));
+    assert.ok((await tab.evaluate(() => localTerminalSockets.get(active.conn.terminal).url as string)).includes('input_ack=1'));
     await tab.evaluate(() => active.send('must-not-downgrade'));
     assert.equal(await tab.evaluate(() => active.inputAck.pendingBytes === 0 && !active.inputLease.dirty), true);
     assert.deepEqual(host.wire(), [], 'an unconfirmed ACK incarnation cannot affect input or leases');
@@ -174,7 +176,7 @@ describe('pane actions in the real app', {skip}, () => {
     for (const capabilities of [[], 'acknowledged_input_v1']) {
       await tab.evaluate(value => { data.mesh.find((session: any) => session.id === 'no-ack').pty_capabilities = value; }, capabilities);
       await tab.evaluate(() => active.reconnectHaltedInput());
-      assert.ok((await tab.evaluate(() => active.conn.ws.url as string)).includes('input_ack=1'));
+      assert.ok((await tab.evaluate(() => localTerminalSockets.get(active.conn.terminal).url as string)).includes('input_ack=1'));
       assert.equal(host.attachments.length, 1);
     }
     assert.deepEqual(host.violations, []);
@@ -349,14 +351,14 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.waitForFunction(() => data?.mesh?.some((session: any) => session.id === 'zoomed-menu-a'));
     await tab.getByRole('button', {name: ui('bar.sessions'), exact: true}).click();
     await tab.locator('#list .item[data-id="zoomed-menu-a"]').click();
-    await tab.waitForFunction(() => active?.conn?.ws?.readyState === WebSocket.OPEN);
+    await tab.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
     await tab.evaluate(() => { document.body.style.fontSize = '26px'; });
     await tab.waitForFunction(() => active.conn.autoRedraw === null && active.conn.initialFollow === null);
     await tab.waitForTimeout(150);
     await tab.evaluate(() => {
       const sizes: unknown[] = [];
       (window as any).__menuSizes = sizes;
-      const ws = active.conn.ws, send = ws.send.bind(ws);
+      const ws = localTerminalSockets.get(active.conn.terminal), send = ws.send.bind(ws);
       ws.send = (value: string) => { try { const message = JSON.parse(value); if (message.t === 'r') sizes.push(message); } catch { /* not a control message */ } send(value); };
       (window as any).__rowsBeforeMenu = active.term.rows;
     });

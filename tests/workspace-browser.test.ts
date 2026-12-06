@@ -12,6 +12,8 @@ import type {Browser, Page} from 'playwright-core';
 import {Desk, skip, launch, ui} from './browser-fixtures/batch3-desk.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, data: any, panes: any, workspaceGroups: any;
 declare function find(id: string): any;
 declare function refresh(): unknown;
@@ -44,7 +46,7 @@ async function workspace(): Promise<Page> {
   await desk.newShell('workspace', home);
   const tab = await desk.open({viewport: {width: 1000, height: 700}});
   await tab.click('#list .item[data-id="workspace"]');
-  await tab.waitForFunction(() => active?.conn?.ws?.readyState === 1);
+  await tab.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1);
   return tab;
 }
 
@@ -213,7 +215,7 @@ describe('the tab-group workspace', {skip}, () => {
     await tab.locator('.workspace-tab').nth(0).click();
     await tab.waitForFunction(() => active?.id === 'workspace');
     assert.equal(await tab.evaluate(() => active.term.__workspace_probe), 'kept');
-    assert.equal(await tab.evaluate(() => active.conn?.ws?.readyState), 1);
+    assert.equal(await tab.evaluate(() => localTerminalSockets.get(active.conn?.terminal)?.readyState), 1);
     assert.equal((await savedWorkspace(tab, 'mesh.workspace.v1')).columns[0].active, 0);
 
     await tab.reload({waitUntil: 'domcontentloaded'});

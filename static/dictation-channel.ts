@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-import {createPasteDelivery, type CapturedTarget, type HumanInputLease, type HumanInputAttempt, type PasteResult} from './pane-actions.ts';
+import {createPasteDelivery, type CapturedTarget, type HumanInputLease, type HumanInputAttempt, type PasteResult, type PasteTerminal} from './pane-actions.ts';
 import type {DictationChannel} from './dictation.ts';
 import type {DictationMode} from './terminal-mode.ts';
 import {hasDictationControls} from '../shared/dictation-text.ts';
@@ -14,7 +14,7 @@ interface Encoder {
   dispose(): void;
 }
 interface OriginalChannelPorts {
-  target: CapturedTarget; socket: {send(bytes: Uint8Array): void};
+  target: CapturedTarget;
   lease: HumanInputLease; encoder(): Encoder;
   valid(): boolean; release(): void;
   transport: {control(id: string, dirty: boolean): void; data(bytes: Uint8Array): void};
@@ -95,7 +95,11 @@ function createComposeChannel(p: OriginalChannelPorts, resources: ChannelResourc
   let native: HumanInputAttempt | null = null;
   const mode = p.mode;
   const captureRevision = p.lease.revision;
-  const encoder = resources.encoder, identity = {}, connection = {ws: p.socket, closed: false, initializing: false};
+  const encoder = resources.encoder, identity = {};
+  // The paste delivery below binds to this channel only: its ports carry every write (through the
+  // input lease or the acknowledged path), so the terminal it holds never sends by itself.
+  const terminal: PasteTerminal = {send() {throw Error('dictation writes through its ports');}, isOpen: () => valid()};
+  const connection = {terminal, closed: false, initializing: false};
   let attemptValid = (): boolean => true;
   let preparedMode: boolean | null = null;
   const live = (): boolean => !released && mode.valid && p.valid();
@@ -103,7 +107,7 @@ function createComposeChannel(p: OriginalChannelPorts, resources: ChannelResourc
   const delivery = createPasteDelivery({
     valid: () => valid(), connection: () => connection, open: () => valid(),
     paste: (_pane, text) => encoder.paste(text), encode: text => new TextEncoder().encode(text),
-    send: (_pane, _socket, bytes, complete) => valid() && !!native?.write(bytes, complete, p.transport),
+    send: (_pane, _terminal, bytes, complete) => valid() && !!native?.write(bytes, complete, p.transport),
     ...(p.writeAcknowledged ? {sendTracked: (bytes: Uint8Array, complete: boolean, settled: (accepted: boolean) => void) =>
       valid() && !!native && sendComposerAcknowledged(p, native, bytes, complete, settled, () => live() && attemptValid())} : {}),
     schedule: callback => {setTimeout(callback, 60);},

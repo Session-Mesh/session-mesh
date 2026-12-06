@@ -5,6 +5,8 @@
 // not actual browser BFCache eligibility or a running PTY host.
 import assert from 'node:assert/strict';
 import {test, harness} from '../checks/dictation-browser-fixture.ts';
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any;
 declare function openLocalTerminal(...args: any[]): any;
 
@@ -36,7 +38,7 @@ for (const choice of ['unchanged', 'filter', 'filter-then-body']) test(`cached t
     if (choice === 'filter') {
       assert.equal(await page.evaluate(() => document.activeElement?.id), 'filter');
       await page.evaluate(() => {
-        const w = window as any, ws = active.conn.ws, send = ws.send.bind(ws);
+        const w = window as any, ws = localTerminalSockets.get(active.conn.terminal), send = ws.send.bind(ws);
         w.sent = [];
         ws.send = (data: any) => {if (typeof data !== 'string') w.sent.push(new TextDecoder().decode(data)); send(data);};
       });

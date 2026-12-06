@@ -42,7 +42,7 @@ async def test_real_pi_history_scroll(phone, home_dir, mode, gesture, monkeypatc
         await tab.wait_for_timeout(300)
     # A returning browser receives a replay and a resize-driven redraw.
     await tab.reload()
-    await tab.wait_for_function("active?.conn?.ws?.readyState === 1", timeout=10000)
+    await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1", timeout=10000)
     await tab.wait_for_timeout(1000)
     before = await tab.evaluate(BUFFER_LINES)
     x, top, bottom = await terminal_touch_path(tab, 200)
@@ -109,7 +109,7 @@ async def test_pi_fullscreen_scroll_recovers_trimmed_modes_without_pty_input(pho
         await tab.wait_for_timeout(300)
     # A returning browser gets the replay window, which no longer holds the startup bytes.
     await tab.reload()
-    await tab.wait_for_function("active?.conn?.ws?.readyState === 1", timeout=10000)
+    await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1", timeout=10000)
     # The host starts a cut replay with the modes the output had set (alternate screen, mouse);
     # FLOOD-END is the last line of the replay.
     await tab.wait_for_function("""(() => {

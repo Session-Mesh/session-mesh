@@ -16,6 +16,8 @@ import {Desk, skip, launch, ui} from './browser-fixtures/batch3-desk.ts';
 import {type PhoneTab, bufferLines, openPhone, swipe, terminalTouchPath} from './browser-fixtures/batch3-phone.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, data: any;
 declare function find(id: string): any;
 declare function menuEntries(id: string): any[];
@@ -69,7 +71,7 @@ describe('Pi in a phone terminal', {skip}, () => {
         }
         // A returning browser receives a replay and a resize-driven redraw.
         await tab.reload();
-        await tab.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 10000});
+        await tab.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
         await tab.waitForTimeout(1000);
         const before = await bufferLines(tab);
         const [x, top, bottom] = await terminalTouchPath(tab, 200);
@@ -138,7 +140,7 @@ while :; do wait; done
       }
       // A returning browser gets the replay window, which no longer holds the startup bytes.
       await tab.reload();
-      await tab.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 10000});
+      await tab.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
       // The host starts a cut replay with the modes the output had set (alternate screen, mouse);
       // FLOOD-END is the last line of the replay.
       await tab.waitForFunction(() => {

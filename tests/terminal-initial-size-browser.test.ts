@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import {test, harness} from '../checks/dictation-browser-fixture.ts';
 
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any;
 
 test('the initial owner-none snapshot does not duplicate a claim, but a later release still claims', async () => {
@@ -15,7 +17,7 @@ test('the initial owner-none snapshot does not duplicate a claim, but a later re
     'an initial claim was sent before the first owner snapshot');
     const size = await page.evaluate(() => {
       (window as any).sizeClaims = [];
-      const socket = active.conn.ws, send = socket.send.bind(socket);
+      const socket = localTerminalSockets.get(active.conn.terminal), send = socket.send.bind(socket);
       socket.send = (data: any) => {
         if (typeof data === 'string' && JSON.parse(data).t === 'r') (window as any).sizeClaims.push(JSON.parse(data));
         send(data);

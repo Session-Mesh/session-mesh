@@ -3,6 +3,8 @@
 
 import assert from 'node:assert/strict';
 import {test, harness} from '../checks/dictation-browser-fixture.ts';
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, panes: any[], meshPageCache: any, paneTargets: any;
 declare function addPane(name: string): any;
 declare function refresh(): Promise<unknown>;
@@ -42,8 +44,8 @@ for (const focus of ['unchanged', 'filter']) test(`second suspension preserves p
           const w = window as any;
           w.sent = [];
           for (const p of panes) {
-            const send = p.conn.ws.send.bind(p.conn.ws);
-            p.conn.ws.send = (data: any) => {if (typeof data !== 'string') w.sent.push(new TextDecoder().decode(data)); send(data);};
+            const send = localTerminalSockets.get(p.conn.terminal).send.bind(localTerminalSockets.get(p.conn.terminal));
+            localTerminalSockets.get(p.conn.terminal).send = (data: any) => {if (typeof data !== 'string') w.sent.push(new TextDecoder().decode(data)); send(data);};
           }
         });
         await page.keyboard.type('z');

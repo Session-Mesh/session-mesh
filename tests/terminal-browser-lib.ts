@@ -30,9 +30,11 @@ type BufferLine = {isWrapped: boolean; translateToString(trim?: boolean): string
 export type PaneView = {
   id: string;
   term: {rows: number; cols: number; focus(): void; buffer: {active: {length: number; getLine(y: number): BufferLine | undefined}}};
-  conn: {ws: WebSocket | null; replaying?: boolean; autoRedraw?: unknown; initialFollow?: unknown} | null;
+  conn: {terminal: object | null; replaying?: boolean; autoRedraw?: unknown; initialFollow?: unknown} | null;
   send(text: string): void;
 };
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare global {
   // eslint-disable-next-line no-var
   var __sent: {t: string; rows?: number; cols?: number}[];
@@ -169,7 +171,7 @@ export class TerminalMesh {
     if (options.phone === true) await page.locator('#btn-menu').click();
     // Status sections and pins can show the same session as the main list.
     await page.locator(`#list .item[data-id="${name}"]:not(.todo .item, .pin-row .item)`).click();
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 30000});
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 30000});
     await settle(page);
     return page;
   }

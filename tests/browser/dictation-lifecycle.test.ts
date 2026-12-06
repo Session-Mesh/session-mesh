@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import {test, harness, open, record, closeCompose, select, typeNative, holdEnter, runEnter, wire} from '../../checks/dictation-browser-fixture.ts';
 import {waitFor} from '../ptyhost-wire-lib.ts';
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, dictation: any, dictationInventoryReady: boolean, composeOwner: any, linePending: any, localMesh: any;
 declare function sendLine(): void;
 declare function requestLocal(path: string, init?: RequestInit): Promise<Response>;
@@ -22,11 +24,11 @@ test('synthetic cache return reconnects ordinary keyboard with Whisper disabled'
       && !active.conn.replaying && !active.conn.draining);
     await typeNative(page, 'before');
     await page.evaluate(() => {
-      (window as any).cachedSocket = active.conn.ws; (window as any).cachedLease = active.inputLease;
+      (window as any).cachedSocket = localTerminalSockets.get(active.conn.terminal); (window as any).cachedLease = active.inputLease;
       window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
       window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
     });
-    await page.waitForFunction(() => active?.conn?.terminal?.isOpen() && active.conn.ws !== (window as any).cachedSocket
+    await page.waitForFunction(() => active?.conn?.terminal?.isOpen() && localTerminalSockets.get(active.conn.terminal) !== (window as any).cachedSocket
       && !active.conn.replayPending && !active.conn.replaying && !active.conn.draining);
     assert.equal(await page.evaluate(() => active.inputLease.retired), false);
     assert.equal(await page.evaluate(() => active.inputLease === (window as any).cachedLease), true,
@@ -60,11 +62,11 @@ test('synthetic cache transition cancels pending auto Enter, preserves manual re
       (window as any).cFocus = document.activeElement;
       (window as any).cSize = [active.term.rows, active.term.cols];
       (window as any).oldJob = dictation.session('A', 1).requestId;
-      (window as any).oldSocket = active.conn.ws;
+      (window as any).oldSocket = localTerminalSockets.get(active.conn.terminal);
       window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
       window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
     });
-    await page.waitForFunction(() => active?.id === 'C' && active.conn?.terminal?.isOpen() && active.conn.ws !== (window as any).oldSocket
+    await page.waitForFunction(() => active?.id === 'C' && active.conn?.terminal?.isOpen() && localTerminalSockets.get(active.conn.terminal) !== (window as any).oldSocket
       && dictationInventoryReady && !active.conn.replaying && !active.conn.draining);
     await runEnter(page);
     assert.deepEqual(wire(writes, 'A:0'), ['alpha\rbeta']);
@@ -171,7 +173,7 @@ for (const failure of ['503', 'rejected', 'malformed']) {
           body: JSON.stringify(failure === '503' ? {error: 'unavailable'} : {mesh: 'malformed', external: []})});
       });
       await page.evaluate(() => {
-        (window as any).oldPoller = inventoryPoller; (window as any).oldSocket = active.conn.ws;
+        (window as any).oldPoller = inventoryPoller; (window as any).oldSocket = localTerminalSockets.get(active.conn.terminal);
         (window as any).oldLease = active.inputLease;
         window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
         window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
@@ -183,7 +185,7 @@ for (const failure of ['503', 'rejected', 'malformed']) {
       const oldFrames = wire(writes, originalKey); assert.equal(oldFrames.includes('\r'), false);
       assert.ok(oldFrames.join('').includes('paused draft'));
       failing = false; await page.evaluate(() => refresh());
-      await page.waitForFunction(() => active?.conn?.terminal?.isOpen() && active.conn.ws !== (window as any).oldSocket
+      await page.waitForFunction(() => active?.conn?.terminal?.isOpen() && localTerminalSockets.get(active.conn.terminal) !== (window as any).oldSocket
         && !active.conn.replayPending && !active.conn.replaying && !active.conn.draining);
       assert.equal(await page.evaluate(() => active.inputLease === (window as any).oldLease && active.inputLease.dirty), true);
       assert.equal(await page.evaluate(() => meshPageCache), null, 'authoritative snapshot consumes the pending bindings');

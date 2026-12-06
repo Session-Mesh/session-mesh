@@ -16,6 +16,8 @@ import {DESKTOP, PHONE, plainShell, ui, uniqueName} from './browser-fixtures/bat
 const skip = !process.env.MESH_CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
 // Script-scope bindings of static/app.js.
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any;
 declare const data: any;
 declare const $: (selector: string) => any;
@@ -31,7 +33,7 @@ async function openMesh(name: string, phone: boolean): Promise<Page> {
 }
 
 const waitForTerminal = (page: Page, name: string) => page.waitForFunction(name =>
-  active?.id === name && active?.conn?.ws?.readyState === WebSocket.OPEN, name, {timeout: 10000});
+  active?.id === name && localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN, name, {timeout: 10000});
 
 describe('an explicit session choice is ready for terminal input in real Chromium', {skip}, () => {
   before(() => mesh.start());
