@@ -718,7 +718,7 @@ let test_registry_matches_server_py () =
         | Route.Parts _
           when List.mem
                  (Route.pattern_text (Route.pattern r))
-                 Route_registry.static_public_files ->
+                 ("/api/forge-watch/@self" :: Route_registry.static_public_files) ->
             None
         | Route.Parts _ | Route.Static_prefix _ ->
             let meth =
@@ -965,6 +965,7 @@ let test_dispatch () =
 
 let test_sets_match_python () =
   let sort l = List.sort compare l in
+  let native_only = [ ("POST", "/api/forge-watch/@self") ] in
   let pair = function [ m; p ] -> (m, p) | _ -> Alcotest.fail "row" in
   let show routes =
     List.map (fun (m, p) -> (Http_method.to_string m, p)) routes
@@ -975,11 +976,11 @@ let test_sets_match_python () =
     (sort Auth.public_paths);
   Alcotest.(check (list (pair string string)))
     "sessionauth.ROUTES"
-    (sort (List.map pair (rows "session_route")))
+    (sort (native_only @ List.map pair (rows "session_route")))
     (sort (show Auth.session_token_routes));
   Alcotest.(check (list (pair string string)))
     "sessionauth.TOKEN_ONLY_ROUTES"
-    (sort (List.map pair (rows "token_only_route")))
+    (sort (native_only @ List.map pair (rows "token_only_route")))
     (sort (show Auth.session_token_only_routes))
 
 (* The real _require_owner_cookie against the Owner_browser class. *)

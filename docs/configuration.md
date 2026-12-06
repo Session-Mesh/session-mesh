@@ -61,3 +61,52 @@ The installer itself reads `MESH_PYTHON`, `MESH_OPAM_SWITCH`, `MESH_PORT` and
 If you run a modified version for other people over a network, the AGPL requires you to offer them
 its source code. The "Source code" link at the bottom of the sidebar is there for that: change its
 `href` (the `#source-link` element in `static/index.html`) to the address of your modified source.
+
+## Forge watch pilot
+
+When the native web binary includes the GitHub and GitLab forge clients,
+set `MESH_FORGE_WATCH_CONFIG` to an absolute path on the web server.
+This enables the native watch route. Leaving the variable unset keeps the
+feature disabled. Mesh advertises the tool to a live agent with a matching
+grant when its MCP server starts.
+
+The file is a JSON array, readable and writable only by the running user.
+Each entry grants one live agent incarnation access to one exact request URL:
+
+```json
+[
+  {
+    "recipient": {"id": "review", "created": 123.5, "agent": "codex"},
+    "request": "https://github.com/example/project/pull/42",
+    "token_file": "/path/to/private/forge-token",
+    "allow_notices": true
+  }
+]
+```
+
+Use the session's actual name, creation stamp and agent kind from the Mesh
+session listing. The credential file must be a private regular file and
+contain a read-only credential for that repository. Mesh reads its contents
+only when it contacts the configured forge. Never put the credential itself
+in the configuration. HTTPS uses the OS trust store. The pilot supports
+GitHub.com, GitLab.com and configured HTTPS hostnames with the standard
+GitHub Enterprise or GitLab API paths.
+
+Start or restart the web server to load new grants. Restart the agent's MCP
+server to discover newly enabled tools. The agent calls `watch.register`
+with the exact request URL. Existing comments form a baseline. Mesh polls
+each active watch and adds a notice for each later comment or status event.
+Use `watch.inbox` to read approved notices and `watch.ack` to dismiss them.
+Retrying a registration returns the existing watch even if the forge is
+temporarily unavailable.
+
+The pilot keeps at most 128 watch records and 20,000 event identities per
+watch. If a poll exceeds the event limit, its new events are not recorded and
+the web server logs the failure against the watch ID. Notices already queued
+remain eligible for delivery.
+
+`allow_notices` is an explicit operator decision for this subscription.
+Set it to false to hide notices and suppress their wakes. Remove an entry to stop its
+polls. The web server rechecks the file during reads and before exposing or
+waking for a notification. A restart reloads the allowed set. An agent that
+reuses a name requires a new entry with its current creation stamp.

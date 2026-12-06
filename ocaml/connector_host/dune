@@ -1,0 +1,9 @@
+(library
+ (name mesh_connector_host)
+ (modules mesh_connector_host connector_process)
+ (libraries mesh_connector_registry threads yojson eio unix digestif))
+
+(test
+ (name test_connector_host)
+ (modules test_connector_host)
+ (libraries mesh_connector_host mesh_connector_registry alcotest yojson eio_main unix digestif))
