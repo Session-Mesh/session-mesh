@@ -60,8 +60,8 @@ since its round would write the files `server.py`'s own round writes. The test s
 with both routes native and no `server.py`, and `tests/web-front-listing-differential.test.ts` compares it with
 `server.py` byte for byte, in its own PID namespace. The same test server answers
 `GET /api/portfolio/diff/{selector}` (`web/portfolio_diff_route.ml`) on the store the round mints its selectors
-with, and `tests/web-front-portfolio-diff-differential.test.ts` compares it with `server.py`, both servers running
-from one scratch install root with fake Git observers. Python removed at: final cutover.
+with, and `tests/web-front-portfolio-diff.test.ts` checks mesh-web against `server.py`'s recorded answers, run
+from a scratch install root with fake Git observers. Python removed at: final cutover.
 
 ## Library: worklog
 

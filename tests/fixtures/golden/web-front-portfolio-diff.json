@@ -1,0 +1,690 @@
+{
+ "observed": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"observed\", \"files\": [\"a.txt\", \"d\\u00e9j\\u00e0/b.ml\"], \"unified\": \"--- <work>/alpha\\n+caf\\u00e9 \\u2713 \\ud83d\\ude00\\n\"}"
+ },
+ "observed, other directory": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"observed\", \"files\": [\"a.txt\", \"d\\u00e9j\\u00e0/b.ml\"], \"unified\": \"--- <work>/beta\\n+caf\\u00e9 \\u2713 \\ud83d\\ude00\\n\"}"
+ },
+ "HEAD": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "154"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": ""
+ },
+ "tool clean": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"clean\"}"
+ },
+ "tool over": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"over-limit\"}"
+ },
+ "tool extra": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"invalid-output\"}"
+ },
+ "tool garbage": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"invalid-output\"}"
+ },
+ "tool surrogate": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"invalid-output\"}"
+ },
+ "tool fail": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"unavailable\"}"
+ },
+ "tool not executable": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"unavailable\"}"
+ },
+ "tool missing": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"unavailable\"}"
+ },
+ "query ?a=1": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "query ?=": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "query ?a": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "query ?%26": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "query ?": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"observed\", \"files\": [\"a.txt\", \"d\\u00e9j\\u00e0/b.ml\"], \"unified\": \"--- <work>/alpha\\n+caf\\u00e9 \\u2713 \\ud83d\\ude00\\n\"}"
+ },
+ "query ?&": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"observed\", \"files\": [\"a.txt\", \"d\\u00e9j\\u00e0/b.ml\"], \"unified\": \"--- <work>/alpha\\n+caf\\u00e9 \\u2713 \\ud83d\\ude00\\n\"}"
+ },
+ "query ?&&": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"observed\", \"files\": [\"a.txt\", \"d\\u00e9j\\u00e0/b.ml\"], \"unified\": \"--- <work>/alpha\\n+caf\\u00e9 \\u2713 \\ud83d\\ude00\\n\"}"
+ },
+ "valid after the queries": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"observed\", \"files\": [\"a.txt\", \"d\\u00e9j\\u00e0/b.ml\"], \"unified\": \"--- <work>/alpha\\n+caf\\u00e9 \\u2713 \\ud83d\\ude00\\n\"}"
+ },
+ "unknown selector": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "no dot": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "two dots": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "empty mac": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "truncated mac": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "padded mac": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"observed\", \"files\": [\"a.txt\", \"d\\u00e9j\\u00e0/b.ml\"], \"unified\": \"--- <work>/alpha\\n+caf\\u00e9 \\u2713 \\ud83d\\ude00\\n\"}"
+ },
+ "forged mac": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "selector of the other directory's nonce": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "agent token": {
+  "status": 401,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "session gone": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "other directory still there": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"observed\", \"files\": [\"a.txt\", \"d\\u00e9j\\u00e0/b.ml\"], \"unified\": \"--- <work>/beta\\n+caf\\u00e9 \\u2713 \\ud83d\\ude00\\n\"}"
+ },
+ "session replaced": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "session moved": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "host refused": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "host text": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "host down": {
+  "status": 404,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "session back": {
+  "status": 200,
+  "headers": [
+   [
+    "connection",
+    "close"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"state\": \"observed\", \"files\": [\"a.txt\", \"d\\u00e9j\\u00e0/b.ml\"], \"unified\": \"--- <work>/alpha\\n+caf\\u00e9 \\u2713 \\ud83d\\ude00\\n\"}"
+ }
+}
