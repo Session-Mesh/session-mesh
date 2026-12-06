@@ -755,8 +755,17 @@ let view_url t sign path =
 let home_text t = t.home
 
 let resolve_under_root t written =
-  let path = P.realpath ~cwd:(cwd ()) written in
-  match root_of t path with None -> Error Outside_roots | Some _ -> Ok path
+  match P.realpath ~cwd:(cwd ()) written with
+  | path -> ( match root_of t path with None -> Error Outside_roots | Some _ -> Ok path)
+  | exception P.Symlink_loop _ -> (
+      (* A symbolic link loop: Path.resolve (Python 3.13 on) no longer raises
+         and gives the path resolved as far as it goes, which is no file. The
+         document is then not found (404), as for a missing file, and the
+         answer names the path as written, never where the loop leads. *)
+      let path = P.realpath_unchecked ~cwd:(cwd ()) written in
+      match root_of t path with
+      | None -> Error Outside_roots
+      | Some _ -> Error (Not_found_at (P.to_string path)))
 
 let resolve_doc t ?base target =
   let path = P.pathlib (P.expanduser ~home:(Some (home_text t)) target) in

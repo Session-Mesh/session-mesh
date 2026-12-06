@@ -405,10 +405,19 @@ let test_loops fx =
   Unix.symlink "loop2" (Filename.concat fx.home "loop1");
   Unix.symlink "loop1" (Filename.concat fx.home "loop2");
   let t = configure fx in
-  (match V.resolve_doc t (Filename.concat fx.home "loop1") with
-  | Error (V.Server_error _) -> ()
-  | Ok _ -> Alcotest.fail "a loop resolved"
-  | Error e -> Alcotest.failf "refusal %d" (V.status e));
+  (* a document reached through a loop is not found (404), as server.py
+     answers on Python 3.13 and later, never a 500; the answer names the
+     path as written *)
+  List.iter
+    (fun written ->
+      let path = Filename.concat fx.home written in
+      match V.resolve_doc t path with
+      | Error (V.Not_found_at shown as e) ->
+          Alcotest.(check string) ("named as written: " ^ written) path shown;
+          Alcotest.(check int) ("404: " ^ written) 404 (V.status e)
+      | Ok _ -> Alcotest.fail "a loop resolved"
+      | Error e -> Alcotest.failf "refusal %d" (V.status e))
+    [ "loop1"; "loop2/doc.md" ];
   (match View_browse.listing t (Filename.concat fx.home "loop1") ~bases:[] with
   | Error (V.Folder_not_found _) -> ()
   | Ok _ -> Alcotest.fail "a loop listed"
