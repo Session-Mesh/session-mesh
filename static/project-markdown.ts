@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import { pageOriginRefused } from './page-persistence.ts';
+
 // Reuse the same local Markdown parser and sanitizer as the document viewer.
 // README input is an observed repository blob, never trusted application HTML.
 interface MarkdownWindow extends Window {
@@ -14,6 +16,9 @@ export async function markdownLibraries(doc: Document): Promise<MarkdownWindow> 
     pending = (async () => {
       const win = doc.defaultView as MarkdownWindow | null;
       if (!win) throw Error('Document unavailable');
+      // The page's transport adapter declared documents unsupported (static/app.js, startMesh): the
+      // libraries would be loaded from the page's origin, outside the adapter. Callers show the text.
+      if (doc.documentElement.dataset.meshDocuments === 'unsupported') throw Error('Markdown unavailable');
       for (const [name, file] of [['marked', 'marked.min.js'], ['DOMPurify', 'purify.min.js']] as const) {
         if (win[name]) continue;
         await new Promise<void>((resolve, reject) => {
@@ -52,6 +57,7 @@ export async function renderProjectMarkdown(node: HTMLElement, text: string, opt
       try {
         const url = new URL(href ?? '');
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw Error('Unsafe link');
+        if (pageOriginRefused(node.ownerDocument, url.href)) throw Error('Page origin');
         anchor.href = url.href; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer';
       } catch { anchor.removeAttribute('href'); }
     }

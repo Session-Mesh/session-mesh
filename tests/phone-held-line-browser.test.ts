@@ -30,7 +30,9 @@ before(async () => {
 });
 after(async () => { await mesh?.stop(); });
 
-declare const active: {id: string; provisional?: boolean; conn: {ws: WebSocket | null} | null} | null;
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
+declare const active: {id: string; provisional?: boolean; conn: {terminal: object | null} | null} | null;
 declare let linePending: unknown;
 declare const line: HTMLTextAreaElement;
 declare function enterLine(): void;
@@ -62,7 +64,7 @@ async function holdLine(marker: string): Promise<{page: Page; release: () => voi
   page.once('close', release);
   try {
     await page.reload();
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === 1 && active.id === 'alpha',
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1 && active.id === 'alpha',
       undefined, {timeout: 30_000});
     assert.equal(await page.evaluate(() => !!active?.provisional), true, 'the pane is not named yet');
     await page.evaluate((text) => { line.value = text; enterLine(); }, marker);
@@ -84,7 +86,7 @@ async function sessionHas(page: Page, name: string, marker: string): Promise<boo
   await page.unrouteAll({behavior: 'ignoreErrors'});
   await page.waitForFunction(() => !active?.provisional, undefined, {timeout: 60_000});
   await page.evaluate((id) => (document.querySelector(`#list .item[data-id="${id}"]`) as HTMLElement).click(), name);
-  await page.waitForFunction((id) => active?.id === id && active?.conn?.ws?.readyState === 1, name, {timeout: 20_000});
+  await page.waitForFunction((id) => active?.id === id && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, name, {timeout: 20_000});
   await page.waitForTimeout(1500);
   return (await rows(page)).join('\n').includes(marker);
 }
@@ -142,7 +144,7 @@ test('right after a server restart, a line waits through the skeleton and reache
   for (const round of [0, 1]) {
     await mesh.restartServer(0);
     await page.reload();
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === 1 && active.id === 'alpha', undefined, {timeout: 20_000});
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1 && active.id === 'alpha', undefined, {timeout: 20_000});
     const marker = `HELD_LINE_RESTART_${round}_6204`;
     await page.evaluate((text) => { line.value = text; enterLine(); }, `echo ${marker}`);
     await page.waitForFunction(() => !linePending, undefined, {timeout: 30_000});

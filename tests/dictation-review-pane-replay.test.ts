@@ -18,7 +18,7 @@ function fixture() {
   const pane = context.pane;
   pane.inputAcks = new Map();
   let fail = false;
-  pane.conn = {ws: {send() {}}, terminal: {isOpen: () => true, isBound() {return this.isOpen();}}, replaying: true, closed: false};
+  pane.conn = {terminal: {state: 'open', isOpen: () => true, isBound() {return this.isOpen();}}, replaying: true, closed: false};
   pane.inputLease = createHumanInputLease({clientId: 'human', control() {}, data(bytes) {
     if (!pane.conn.terminal.isOpen()) throw Error('known pre-open transport');
     if (fail) {fail = false; throw Error('one-shot D failure while still open');}
@@ -257,7 +257,7 @@ test('old queue cancellation releases its original reservation, not new-incarnat
   const next = createHumanInputLease({clientId: 'new-incarnation', control() {}, data() {throw Error('must not send');}});
   const claim = next.claim()!, revision = next.revision;
   f.pane.inputLease = next;
-  f.pane.conn = {ws: {}, terminal: {isOpen: () => true}, replayPending: true};
+  f.pane.conn = {terminal: {isOpen: () => true}, replayPending: true};
   f.pane.cancelReplayInput(old);
   assert.equal(claim.valid(), true); assert.equal(next.revision, revision); assert.equal(next.inputDirty, false);
   assert.equal(originalLease.inputDirty, false); assert.deepEqual(f.frames, []);
@@ -286,7 +286,7 @@ test('old closed callback cannot cancel a replacement queue after awaited invent
   const next = createHumanInputLease({clientId: 'replacement', control() {}, data() {throw Error('unexpected new D');}});
   f.pane.inputLease = next;
   const reservation = next.defer(Uint8Array.of(120), false);
-  f.pane.conn = {ws: {}, terminal: {isOpen: () => true}, replayPending: true, queuedHumanInput: [{input: reservation}]};
+  f.pane.conn = {terminal: {isOpen: () => true}, replayPending: true, queuedHumanInput: [{input: reservation}]};
   const revision = next.revision;
   release(); await pending;
   assert.equal(cancellations, 1); assert.equal(next.revision, revision); assert.equal(next.inputDirty, true);
@@ -364,7 +364,7 @@ function channelSetupFixture(touch: boolean, failure: string) {
     if (failure === 'mode') throw Error('mode lookup failed');
     return {valid: true, value: true};
   }};
-  const pane = {conn: {terminal, ws: {}}, inputLease: lease}, session = {name: 'A', created: 1};
+  const pane = {conn: {terminal}, inputLease: lease}, session = {name: 'A', created: 1};
   const context = vm.createContext({touch, lineRevision: 0, inlineContextReason: () => '',
     inlineContexts: new WeakMap([[session, {pane, connection: pane.conn, lease}]]),
     composeOwner: {target: {name: 'A', created: 1, pane}},

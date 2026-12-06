@@ -34,7 +34,7 @@ test('local terminal reconnect, lease and stale callbacks', async () => {
     bytes(text) { this.onmessage({data: new TextEncoder().encode(text).buffer}); }
   }
   const context = vm.createContext({WebSocket: Socket, Uint8Array, TextEncoder, crypto,
-    requireLocalMesh: () => {}, localMeshEffectsAllowed: () => true,
+    requireLocalMesh: () => {}, localMeshEffectsAllowed: () => true, terminalsSupported: () => true,
     localActionUnavailable: () => false, t: key => key, recoveredLineTarget: null,
     location: {protocol: 'https:', host: 'mesh.example'}, touch: false,
     inputLeaseTab: 'a'.repeat(32), humanInputScopes: new Map(), enc: new TextEncoder(), active: null, inventoryLoaded: true,
@@ -57,7 +57,7 @@ test('local terminal reconnect, lease and stale callbacks', async () => {
   const start = app.indexOf('function localTerminalSocketReady(');
   const end = app.indexOf('function webLabel(s) {', start);
   assert.ok(start > 0 && end > start);
-  vm.runInContext(app.slice(start, end) + '\nglobalThis.TestPane = Pane;', context);
+  vm.runInContext(app.slice(start, end) + '\nglobalThis.TestPane = Pane; globalThis.TestSockets = localTerminalSockets;', context);
   const pane = Object.assign(Object.create(context.TestPane.prototype), {
     id: 'shell/name', conn: null, inputLeases: new Map(), inputAcks: new Map(), inputLeaseSlot: 7,
     recoveredLineDrafts: new Map(),
@@ -89,7 +89,8 @@ test('local terminal reconnect, lease and stale callbacks', async () => {
     const first = sockets[0];
     assert.equal(first.url, 'wss://mesh.example/ws/shell%2Fname?rows=37&cols=143&replay_geometry=1&pty_size=1&created=42');
     assert.equal(first.binaryType, 'arraybuffer');
-    assert.equal(pane.conn.ws, first, 'compatibility field is the actual local socket');
+    assert.equal(context.TestSockets.get(pane.conn.terminal), first, 'the socket of the handle is the actual local socket');
+    assert.equal(pane.conn.terminal.state, 'connecting');
     assert.equal(pane.conn.terminal.isOpen(), false);
     assert.equal(pane.sendRaw(new TextEncoder().encode('offline')), false);
     first.open();

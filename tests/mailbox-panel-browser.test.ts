@@ -20,7 +20,9 @@ const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not
 declare function refresh(): Promise<void>;
 declare const panes: {id: string}[];
 declare const restoringWorkspace: boolean;
-declare const active: {id?: string; conn?:{ws?: {readyState: number}}} | null;
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
+declare const active: {id?: string; conn?:{terminal?: object}} | null;
 
 const HOSTILE = [
   '<img src=x onerror="window.__pwn=1">', '<script>window.__pwn=1</script>',
@@ -221,7 +223,7 @@ describe('the pane mailbox', {skip}, () => {
 
   test('the long-message dialog opens from the More menu', async () => {
     const {page} = await signedIn('en-US');
-    await page.waitForFunction(() => active?.conn?.ws?.readyState === 1);
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1);
     await page.locator('.pane.active [data-act="more"]').click();
     await page.getByRole('menuitem', {name: 'Write in the terminal…'}).click();
     await page.locator('#dlg-compose').waitFor({state: 'visible'});
@@ -237,7 +239,7 @@ describe('the pane mailbox', {skip}, () => {
     await page.goto('about:blank');
     await page.goto(`${lab.mesh.base}/#plainsh`);
     await page.waitForFunction(() => panes.some(pane => pane.id === 'plainsh'));
-    await page.waitForFunction(() => active?.id === 'plainsh' && active?.conn?.ws?.readyState === 1);
+    await page.waitForFunction(() => active?.id === 'plainsh' && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1);
     assert.equal(await envelope(page).isHidden(), true);
     assert.equal(await page.locator('#dlg-mailbox').evaluate((node: HTMLDialogElement) => node.open), false);
     await page.locator('.pane.active [data-act="more"]').click();

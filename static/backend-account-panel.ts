@@ -4,7 +4,8 @@
 import {BACKENDS, PROFILE_ROLES, createBackendAccountController, effectiveConfirmation, pairKey, ruleStatus, validProfileInput, validProvisionInput,
   type AccountState, type Backend, type BackendAccountPorts, type Confirmation, type PairRule, type Profile,
   type ProvisionBackend, type Registry, type Snapshot} from './backend-account-model.ts';
-import {provisionJournal, provisionRecoveryJournal} from './backend-account-provision-journal.ts';
+import {memoryRecoveryJournal, provisionJournal, provisionRecoveryJournal} from './backend-account-provision-journal.ts';
+import {memoryOnly} from './page-persistence.ts';
 
 export type AccountTranslate = (key: string, params?: Record<string, string | number>) => string;
 export type BackendAccountPanelPorts = BackendAccountPorts & Readonly<{
@@ -17,7 +18,10 @@ let serial = 0;
 export function createBackendAccountPanel(host: HTMLElement, ports: BackendAccountPanelPorts) {
   const doc = host.ownerDocument, prefix = `backend-accounts-${++serial}`;
   const journal = () => provisionJournal(doc.defaultView!.localStorage, doc.defaultView!.indexedDB, doc.defaultView!.crypto);
-  const controller = createBackendAccountController(ports, ports.inspect ? {
+  // Under another transport adapter than the local one, nothing is kept in this browser (static/page-persistence.ts):
+  // no provisioning journal (as without inspect), and the recovery acknowledgement in the page's memory.
+  const inMemory = memoryOnly(doc);
+  const controller = createBackendAccountController(ports, ports.inspect && !inMemory ? {
     async load() { return journal().load(); },
     async acquire() { return journal().acquire(); },
     async save(id, value) { return journal().save(id, value); },
@@ -43,7 +47,8 @@ export function createBackendAccountPanel(host: HTMLElement, ports: BackendAccou
   const recovery = node('section'); recovery.setAttribute('aria-label', t('backendAccounts.recoveryTitle'));
   const recoveryStatus = node('p'); recoveryStatus.setAttribute('aria-live', 'polite');
   let recoveryProof: string | null = null, recoveryOperation: string | null = null, recoveryRequest = 0;
-  const recoveryJournal = () => provisionRecoveryJournal(doc.defaultView!.indexedDB);
+  const pageRecovery = inMemory ? memoryRecoveryJournal() : null;
+  const recoveryJournal = () => pageRecovery ?? provisionRecoveryJournal(doc.defaultView!.indexedDB);
   const confirmRecovery = button('recoveryConfirm', 'recovery-confirm', () => {
     const proof = recoveryProof, operation = recoveryOperation; if (!proof || !ports.acknowledgeProvision) return;
     const savedRecovery = JSON.stringify({proof, operation});

@@ -7,9 +7,30 @@
 // client integration drive the same UI. tests/transport-ratchet.test.ts keeps every request and
 // terminal socket of static/ behind that adapter.
 //
-// So far the UI carries only `request` through its start context (requestLocal in static/app.js);
-// it does not yet accept another adapter at start or run checkTransport on one, and terminal sockets
-// still open in localTerminalSocket.
+// MeshUI.start({transport}) (static/app.js) takes an adapter, runs checkTransport on it once and keeps
+// the frozen copy it returns for the page's life; without one the local adapter is used. An adapter needs a
+// storagePrefix other than the local mesh's "mesh": start() rejects it with TransportUnavailableError, so that
+// it never rewrites the local mesh's pins. The rejection comes after checkTransport has read the adapter's
+// properties (a getter among them runs), and before any call to the adapter's methods and any effect. checkTransport
+// reads each property, `capabilities` and its fields included, once: every later decision reads what was
+// checked, and a value the adapter changes afterwards (or a getter that answers differently) has no
+// effect. Under another adapter than the local one, nothing the listing, the sessions or the documents
+// give is kept in this browser's storage or history (static/page-persistence.ts).
+// The UI calls open() before any effect, shows that the transport is unavailable when open() rejects or
+// onUnavailable fires, and calls dispose() last when the page is disposed, even when an
+// earlier step of the disposal throws (it calls onUnavailable's return value first, when that is a
+// function). It does not call openTerminal yet: terminal sockets still open in localTerminalSocket, so
+// under another adapter a terminal pane says it is not available and opens nothing.
+//
+// What the browser loads from the page's origin under any adapter: the application's own code, which
+// does not change while the page lives and carries no session content. That is the page, the scripts,
+// style sheets and icons static/index.html names, the interface catalogues (/static/i18n/*.json), and
+// the modules the page imports after start: /static/projects.js, /static/work-view.js and
+// /static/flow-view.js. Their URLs carry at most the client version (`?v=`) and, for an import, an
+// attempt number; never a session name, path or other session data. Everything else goes through
+// `request`, or is refused when the adapter does not carry it: data, documents, API calls, and any
+// page that carries session content, such as /static/board.html. tests/transport-requests-browser.test.ts
+// holds the list of these modules and fails on any other load from the page's origin.
 //
 // Limits of v1: documents in frames (web, board and demo panes, /view), new tabs and downloads are
 // loaded by the browser itself, not through `request`. They go to the page's origin under
@@ -161,8 +182,8 @@ export interface MeshTransport {
 
 /** The rejection of a request made after dispose() or once the transport is unavailable. */
 export class TransportUnavailableError extends Error {
-  constructor(message = "transport unavailable") {
-    super(message);
+  constructor(message = "transport unavailable", options?: {cause?: unknown}) {
+    super(message, options);
     this.name = "TransportUnavailableError";
   }
 }
@@ -191,23 +212,33 @@ const DOCUMENT_MODES: readonly string[] = ["same-origin", "unsupported"];
 /**
  * Checks a v1 transport: the version, the capabilities with the values listed above, and the methods.
  * Later versions may accept more values; a value unknown to this UI is rejected, never ignored.
- * Returns `value` typed as a transport, or throws a TypeError whose message names the first mismatch as
- * a code (transport-invalid:<field>): a programming error, never displayed.
+ * Each property of `value` (and of its capabilities) is read once: the result is a frozen copy of what was
+ * checked, whose capabilities a getter or a later change of `value` cannot alter, and whose methods call
+ * the ones read with `value` as `this`. Throws a TypeError whose message names the first mismatch as a
+ * code (transport-invalid:<field>): a programming error, never displayed.
  */
 export function checkTransport(value: unknown): MeshTransport {
   if (typeof value !== "object" || value === null) throw new TypeError("transport-invalid:object");
   const candidate = value as Record<string, unknown>;
-  if (candidate.version !== MESH_TRANSPORT_VERSION) {
-    throw new TypeError(`transport-invalid:version=${String(candidate.version)}`);
-  }
+  const version = candidate.version;
+  if (version !== MESH_TRANSPORT_VERSION) throw new TypeError(`transport-invalid:version=${String(version)}`);
   const capabilities = candidate.capabilities as Record<string, unknown> | null | undefined;
   if (typeof capabilities !== "object" || capabilities === null) throw new TypeError("transport-invalid:capabilities");
-  if (typeof capabilities.documents !== "string" || !DOCUMENT_MODES.includes(capabilities.documents)) {
+  const documents = capabilities.documents, push = capabilities.push;
+  if (typeof documents !== "string" || !DOCUMENT_MODES.includes(documents)) {
     throw new TypeError("transport-invalid:capabilities.documents");
   }
-  if (typeof capabilities.push !== "boolean") throw new TypeError("transport-invalid:capabilities.push");
+  if (typeof push !== "boolean") throw new TypeError("transport-invalid:capabilities.push");
+  const methods = new Map<string, (...args: unknown[]) => unknown>();
   for (const method of METHODS) {
-    if (typeof candidate[method] !== "function") throw new TypeError(`transport-invalid:${method}`);
+    const read = candidate[method];
+    if (typeof read !== "function") throw new TypeError(`transport-invalid:${method}`);
+    methods.set(method, read as (...args: unknown[]) => unknown);
   }
-  return value as MeshTransport;
+  const call = (method: string) => (...args: unknown[]) => methods.get(method)!.apply(value, args);
+  return Object.freeze({
+    version, capabilities: Object.freeze({documents: documents as TransportCapabilities["documents"], push}),
+    open: call("open"), request: call("request"), openTerminal: call("openTerminal"),
+    onUnavailable: call("onUnavailable"), dispose: call("dispose"),
+  }) as MeshTransport;
 }

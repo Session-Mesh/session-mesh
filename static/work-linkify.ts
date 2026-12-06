@@ -17,6 +17,7 @@
  */
 
 import type { Translate } from './work-dom.ts';
+import { pageOriginRefused } from './page-persistence.ts';
 
 export type Reference = Readonly<{ kind: 'url' | 'doc'; start: number; end: number; value: string; name: string }>;
 
@@ -116,7 +117,13 @@ export function findReferences(text: string): Reference[] {
   return [...urls, ...docs].sort((a, b) => a.start - b.start);
 }
 
-function webLink(value: string): HTMLAnchorElement {
+function webLink(value: string): HTMLElement {
+  // A link to this page's own origin would load a document outside a transport adapter that carries none.
+  if (pageOriginRefused(document, webUrl(value)!)) {
+    const text = document.createElement('span');
+    text.textContent = value;
+    return text;
+  }
   const link = document.createElement('a');
   link.className = 'work-link';
   link.href = webUrl(value)!;

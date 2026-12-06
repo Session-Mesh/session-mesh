@@ -47,7 +47,7 @@ test('queued human input revokes captureFresh and an already-claimed dictation b
   let prepare = () => {}, writes = 0;
   const transport = {control() {}, data() {writes++;}};
   const lease = createHumanInputLease({clientId: 'original', ...transport});
-  const channel = createDictationChannel({target: {} as CapturedTarget, socket: {send() {}},
+  const channel = createDictationChannel({target: {} as CapturedTarget,
     lease, transport, valid: () => true, release() {},
     mode: {value: true, valid: true, bytes() {}, dispose() {}},
     encoder: () => ({write: (_text, done) => {prepare = done;}, paste() {throw Error('must not paste');},

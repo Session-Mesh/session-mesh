@@ -9,6 +9,8 @@ import type {Page} from 'playwright-core';
 import {until} from '../checks/dictation-fixture.ts';
 import {TerminalMesh, skip, settle, rows, type PaneView} from './terminal-browser-lib.ts';
 
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: PaneView & {conn: any; inputLease: any; show(name: string): void;
   sendRaw(bytes: Uint8Array): boolean};
 declare const meshPageCache: unknown;
@@ -73,7 +75,7 @@ describe('ordinary terminal incarnation recovery without dictation', {skip}, () 
     } catch (error) {
       const state = await page.evaluate(() => ({
         session: active.id, connection: active.conn?.created, listed: find(active.id)?.created,
-        socket: active.conn?.ws?.readyState, ended: active.conn?.ended, refused: active.conn?.v2Refused,
+        socket: localTerminalSockets.get(active.conn?.terminal)?.readyState, ended: active.conn?.ended, refused: active.conn?.v2Refused,
       }));
       throw new Error(`Replacement terminal did not bind: ${JSON.stringify(state)}`, {cause: error});
     }
@@ -100,8 +102,8 @@ describe('ordinary terminal incarnation recovery without dictation', {skip}, () 
       // Hold the close handler's authoritative refresh until the replacement exists.
       const inventory = new Promise<void>(resolve => {release = resolve;});
       await page.route('**/api/sessions*', async route => {await inventory; await route.continue();});
-      await page.evaluate(() => active.conn.ws.close());
-      await page.waitForFunction(() => (window as unknown as SavedPage).oldConnection.ws.readyState === WebSocket.CLOSED);
+      await page.evaluate(() => localTerminalSockets.get(active.conn.terminal).close());
+      await page.waitForFunction(() => localTerminalSockets.get((window as unknown as SavedPage).oldConnection.terminal).readyState === WebSocket.CLOSED);
       assert.equal(await page.evaluate(() => active.sendRaw(new TextEncoder().encode('disconnected-input'))), true);
       await page.waitForFunction(() => [...active.inputAcks.values()].some(entry =>
         entry.input.retainedText.includes('disconnected-input')));
@@ -130,12 +132,12 @@ describe('ordinary terminal incarnation recovery without dictation', {skip}, () 
       await type(page, 'unfinished-old');
       await until(() => fs.readFileSync(oldInput, 'utf8') === 'unfinished-old');
       await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true})));
-      await page.waitForFunction(() => (window as unknown as SavedPage).oldConnection.ws.readyState === WebSocket.CLOSED);
+      await page.waitForFunction(() => localTerminalSockets.get((window as unknown as SavedPage).oldConnection.terminal).readyState === WebSocket.CLOSED);
       await call(`/api/kill/${name}`, {created: original});
       const replacementInput = await create(name, 'new');
       await page.evaluate(() => {
         window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
-        const old = (window as unknown as SavedPage).oldConnection.ws;
+        const old = localTerminalSockets.get((window as unknown as SavedPage).oldConnection.terminal);
         old.onmessage({data: new TextEncoder().encode('STALE_OUTPUT\x1b[6n').buffer}); old.onclose({});
       });
       await page.waitForFunction(() => meshPageCache === null);

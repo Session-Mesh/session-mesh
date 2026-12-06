@@ -86,7 +86,7 @@ async def attach_mesh(mesh, home_dir):
             await tab.evaluate("document.querySelector('#list .item[data-id=\"att\"]').click()")
         else:
             await tab.click('#list .item[data-id="att"]')
-        await tab.wait_for_function("active?.conn?.ws?.readyState === 1", timeout=10000)
+        await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1", timeout=10000)
         return tab
 
     yield open_mesh
@@ -107,7 +107,7 @@ async def open_menu(tab, phone):
               keysHidden: document.querySelector('#keys').hidden,
               keysDisplay: getComputedStyle(document.querySelector('#keys')).display,
               bodyClasses: document.body.className,
-              connected: active?.conn?.ws?.readyState,
+              connected: localTerminalSockets.get(active?.conn?.terminal)?.readyState,
               viewport: [innerWidth, innerHeight]
                 })""")
                 error.add_note(f"Phone attachment state: {state!r}")

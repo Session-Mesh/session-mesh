@@ -10,6 +10,7 @@ import { projectPreferences } from './project-followup-preferences.ts';
 import type { ProjectObservationSettings } from './project-host.ts';
 import { ProjectEditor } from './project-editor.ts';
 import { ProjectCockpitView } from './project-cockpit-view.ts';
+import { browserStorage, pageOriginRefused } from './page-persistence.ts';
 import { artifactRequest } from './project-artifact-client.ts';
 import { issueReader } from './project-issue-client.ts';
 import type { IssueReader } from './project-issue-client.ts';
@@ -119,7 +120,7 @@ class ProjectWorkspace {
   }
   private restorePending() {
     try {
-      const raw = this.doc.defaultView?.sessionStorage.getItem(this.pendingKey);
+      const raw = browserStorage(this.doc.defaultView, 'session')?.getItem(this.pendingKey);
       if (raw && raw.length < 128 * 1024) {
         const item = JSON.parse(raw) as Partial<ProjectIntent>;
         if ((item.op === 'project_create' || item.op === 'project_settings') && item.version === 1 &&
@@ -130,8 +131,9 @@ class ProjectWorkspace {
   private keepPending(value: ProjectIntent | null) {
     this.pending = value; this.reconciled = false;
     try {
-      if (value) this.doc.defaultView?.sessionStorage.setItem(this.pendingKey, JSON.stringify(value));
-      else this.doc.defaultView?.sessionStorage.removeItem(this.pendingKey);
+      const storage = browserStorage(this.doc.defaultView, 'session');
+      if (value) storage?.setItem(this.pendingKey, JSON.stringify(value));
+      else storage?.removeItem(this.pendingKey);
     } catch { /* Never substitute browser storage for a confirmed host commit. */ }
     this.renderNotice();
   }
@@ -336,6 +338,7 @@ class ProjectWorkspace {
   }
   private link(parent: HTMLElement, url: string) {
     const safe = safeProjectURL(url); if (!safe) return;
+    if (pageOriginRefused(this.doc, safe)) { parent.append(this.el('span', url)); return; }
     const node = this.el('a', url); node.href = safe; node.target = '_blank'; node.rel = 'noopener noreferrer'; parent.append(node);
   }
   private renderContext(project: ProjectDetail) {

@@ -168,7 +168,7 @@ async def workspace(browser, mesh, home_dir):
     tab = await context.new_page()
     await goto(tab, mesh.origin + "/")
     await tab.click('#list .item[data-id="workspace"]')
-    await tab.wait_for_function("active?.conn?.ws?.readyState === 1")
+    await tab.wait_for_function("localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1")
     yield tab
     await context.close()
 
@@ -186,7 +186,7 @@ async def test_tabs_are_local_typed_and_preserve_the_live_terminal_instance(work
     await tab.locator(".workspace-tab").nth(0).click()
     await tab.wait_for_function("active?.id === 'workspace'")
     assert await tab.evaluate("active.term.__workspace_probe") == "kept"
-    assert await tab.evaluate("active.conn?.ws?.readyState") == 1
+    assert await tab.evaluate("localTerminalSockets.get(active.conn?.terminal)?.readyState") == 1
     assert await tab.evaluate("JSON.parse(localStorage.getItem('mesh.workspace.v1')).columns[0].active") == 0
 
     await tab.reload(wait_until="domcontentloaded")

@@ -16,8 +16,10 @@ import {REPO, settle, skip, TerminalMesh} from './terminal-browser-lib.ts';
 
 type Row = {id: string; pid: number; created: number; agent: {pid: number; session_id: string} | null};
 type Bound = {name: string; created: number; creation_receipt: string};
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: {
-  conn?: {created: number; ws?: WebSocket; v2AwaitingCapability?: boolean};
+  conn?: {created: number; terminal?: object; v2AwaitingCapability?: boolean};
   inputAck?: {state: string; version: number};
 };
 
@@ -27,7 +29,7 @@ async function openPrimary(page: Page, phone: boolean): Promise<void> {
   await entry.waitFor({state: 'visible', timeout: 30_000});
   assert.equal(await entry.count(), 1, 'one primary row in the unfiled sessions list');
   await entry.click();
-  await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 30_000});
+  await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 30_000});
   await settle(page);
 }
 
@@ -162,7 +164,7 @@ describe('fenced native switch with desktop and phone', {skip}, () => {
       // Wait for this incarnation's ACK-v2 handshake before testing its reconnection.
       await phone.waitForFunction(created => {
         const connection = active?.conn;
-        const socket = connection?.ws;
+        const socket = localTerminalSockets.get(connection?.terminal);
         if (connection?.created !== created || socket?.readyState !== WebSocket.OPEN ||
             connection.v2AwaitingCapability !== false ||
             active?.inputAck?.version !== 2 || active.inputAck.state !== 'ready') return false;

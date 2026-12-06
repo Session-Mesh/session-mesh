@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import { browserStorage } from './page-persistence.ts';
+
 export type FollowupMode = 'summary' | 'kanban' | 'timeline' | 'timeline-total' | 'timeline-remaining' | 'dependencies';
 export interface FollowupPreferences { mode: FollowupMode; selected: string | null; page: number; zoom: number;
   left: number; top: number; inspectorTop:number; disclosures: string[]; attemptPage: number }
@@ -55,7 +57,7 @@ export function projectPreferences(doc: Document): FollowupPreferenceStore {
   let owner = owners.get(doc);
   if (!owner) {
     let storage: Storage | undefined;
-    try { storage = doc.defaultView?.localStorage; } catch { /* Denied storage uses bounded document memory. */ }
+    try { storage = browserStorage(doc.defaultView, 'local'); } catch { /* Denied storage uses bounded document memory. */ }
     owner = new FollowupPreferenceStore('mesh.projects.ui.v1', storage); owners.set(doc, owner);
   }
   return owner;

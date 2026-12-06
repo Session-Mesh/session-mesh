@@ -9,6 +9,8 @@ import {type Desk, PHONE} from './batch3-desk.ts';
 
 // app.js script-scope bindings, read inside page functions (the page's policy refuses eval).
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any;
 
 export type PhoneTab = Page & {cdp: CDPSession};
@@ -41,7 +43,7 @@ export async function openPhone(desk: Desk, home: string, command: string, ready
   // The sidebar is drawn on the frame after a listing is applied: wait for the drawn row.
   await page.waitForFunction(id => document.querySelector(`#list .item[data-id="${id}"]`) !== null, name, {timeout: 30000});
   await page.evaluate(id => (document.querySelector(`#list .item[data-id="${id}"]`) as HTMLElement).click(), name);
-  await page.waitForFunction(() => active?.conn?.ws?.readyState === 1, undefined, {timeout: 30000});
+  await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 30000});
   // An open socket is not an attached terminal: `active.send` returns nothing, drops the bytes or
   // retains them for review until the terminal is open and bound and no replay is under way, and the shell
   // takes input once its first prompt is drawn. Send once, when all of that holds.

@@ -15,6 +15,7 @@ import {until} from '../checks/dictation-fixture.ts';
 import {createHumanInputLease, createHumanInputScope, humanInputClientId} from '../static/pane-actions.ts';
 
 function browserHandle(created: unknown = 1, legacy = false) {
+  const sockets: Socket[] = [];
   class Socket {
     static OPEN = 1;
     readyState = 1;
@@ -23,7 +24,7 @@ function browserHandle(created: unknown = 1, legacy = false) {
     onopen!: () => void;
     onclose!: () => void;
     readonly url: string;
-    constructor(url: string) { this.url = url; }
+    constructor(url: string) { this.url = url; sockets.push(this); }
     send(value: unknown) { this.sent.push(value); }
     close() { this.readyState = 3; this.onclose?.(); }
   }
@@ -45,7 +46,8 @@ function browserHandle(created: unknown = 1, legacy = false) {
     replayGeometry: (_: unknown, size: unknown) => geometry.push(size),
     ptySize: (_: unknown, size: unknown) => ptySizes.push(size),
   });
-  const socket = handle.socket as Socket;
+  assert.equal(sockets.length, 1);
+  const socket = sockets[0]!;
   const message = (data: unknown) => socket.onmessage({data});
   return {handle, socket, output, geometry, ptySizes, hide: () => {visible = false;}, message,
     bound: (body: unknown = {t: 'bound', name: 'alpha', created: 1}) => message(JSON.stringify(body)),

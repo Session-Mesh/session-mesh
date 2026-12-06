@@ -13,6 +13,8 @@ import {request, waitFor} from '../tests/ptyhost-wire-lib.ts';
 import {chromiumLaunchOptions, enableTouch} from '../tests/helpers/browser-launch.ts';
 import type {EditorObservation, EditorSnapshot, Submission} from './dictation-native-editor.ts';
 
+// The socket of a terminal handle (static/app.js, local adapter diagnostics).
+declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, inlineDictation: any, dictationInventoryReady: boolean, meshContext: any;
 declare const pendingClientVersion: string;
 declare function refresh(): Promise<unknown>;
@@ -285,7 +287,7 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
     await waitMode(f, true);
     // URL equality alone cannot distinguish login/reload connections. Wait for
     // one actually live observer with the expected native bound/replay evidence.
-    const currentUrl = await page.evaluate(() => active.conn.ws.url);
+    const currentUrl = await page.evaluate(() => localTerminalSockets.get(active.conn.terminal).url);
     const candidates = (): WireSocket[] => [...openIds].map(id => byId.get(id)!).filter(s => s.url === currentUrl
       && s.received.some(value => typeof value === 'string' && JSON.parse(value).t === 'bound'
         && JSON.parse(value).name === name && JSON.parse(value).created === created));

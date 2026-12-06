@@ -17,10 +17,14 @@ const whenTranslated = (init) => { translatedInits.push(init); };
 // disposal) no local request or transport is permitted.
 let meshContext = null;
 let meshStopped = false;
+// The transport's open() resolved (MeshUI.start): until then, and for good once it is unavailable, no
+// effect is permitted. The transport is disposed once, last, when the page is disposed.
+let meshTransportOpen = false, meshTransportUnavailable = false, meshTransportDisposed = false;
+let meshTransportUnsubscribe = null;
 let meshPageSuspended = false, meshPageFinal = false, meshPageEpoch = 0;
 let meshPageCache = null;
 let meshCacheFocusRevision = 0;
-function localMeshEffectsAllowed() { return meshContext !== null && !meshStopped && !meshPageSuspended; }
+function localMeshEffectsAllowed() { return meshContext !== null && meshTransportOpen && !meshStopped && !meshPageSuspended; }
 function requireLocalMesh() {
   if (!localMeshEffectsAllowed()) throw new Error(t("mesh.localStopped"));
 }
@@ -34,12 +38,38 @@ function requestLocal(...args) {
 }
 // The local transport adapter (static/transport-contract.ts), the default: requests go to this
 // page's origin with fetch. With localTerminalSocket below, it is the only code of static/ that
-// calls fetch or opens a WebSocket (tests/transport-ratchet.test.ts). Only `request` is carried
-// through the context so far; terminal sockets still open in localTerminalSocket.
+// calls fetch or opens a WebSocket (tests/transport-ratchet.test.ts). Terminal sockets still open in
+// localTerminalSocket, not through openTerminal: under another adapter, terminals are reported as
+// unsupported (terminalsSupported) and no socket is opened.
 function localRequest(...args) {
   return fetch(...args);
 }
-const localTransport = Object.freeze({ request: localRequest });
+const localTransport = Object.freeze({
+  version: 1, capabilities: Object.freeze({ documents: "same-origin", push: true }),
+  open: () => Promise.resolve(), request: localRequest,
+  openTerminal: () => { throw new Error("transport-local:openTerminal"); },   // terminals: openLocalTerminal
+  onUnavailable: () => () => {}, dispose: () => {},
+});
+// Under another adapter, the parts it does not carry yet are refused with a message, never sent to
+// this page's origin instead: terminals, and documents when the adapter declares them unsupported.
+const terminalsSupported = () => meshContext?.transport === localTransport;
+const documentsSupported = () => meshContext?.capabilities.documents === "same-origin";
+// The adapter's capabilities, read once at start into a frozen copy that every guard reads: a value the
+// adapter changes afterwards has no effect. A value other than the v1 ones reads as the closed one.
+function snapshotCapabilities(capabilities) {
+  const { documents, push } = capabilities;
+  return Object.freeze({ documents: documents === "same-origin" ? "same-origin" : "unsupported", push: push === true });
+}
+// What the listing, the sessions and the documents give is kept in this browser (localStorage, sessionStorage,
+// the URL and its history) only for the local mesh: under another adapter it stays in the page's memory and is
+// never written (store below, static/page-persistence.ts). The listing cached for the next start
+// (knownSessions, shown before the first answer) included.
+const persistsInBrowser = () => meshContext?.transport === localTransport;
+// What the start options give for a 401: the local mesh leaves for its sign-in page.
+function signedOut() {
+  try { meshContext?.unauthenticated?.(); } catch (error) { console.error("session-mesh: unauthenticated hook", error); }
+}
+function leaveForLogin() { location.href = "/login"; }
 function localActionUnavailable() {
   return !localMeshEffectsAllowed();
 }
@@ -67,13 +97,24 @@ const swipeGain = (vel) => Math.min(4, 1 + 1.5 * Math.max(0, Math.abs(vel) - 0.4
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 const enc = new TextEncoder();
 
+// Under another transport adapter than the local one (MeshUI.start), nothing the listing, the sessions or
+// the documents give is kept in this browser: the keys below, the owner's own preferences that hold none
+// of it, stay in localStorage under the start's storagePrefix; every other key (the workspace and layout
+// with their session ids and paths, the seen times by session, the account colours, the folded folders,
+// the launch account and command, the Projects path...) is kept in the page's memory, lost on reload.
+// The local mesh keeps every key in localStorage, as before. Pins are written by togglePin (pinsKey).
+const PREFERENCE_KEYS = new Set(["font", "side", "tab", "primaryView", "projects.legacy", "treeHidden", "watchDefault",
+  "hfilter", "preset", "copyAsShell", "copyOnSelect", "sizeTakeover", "signedOutAt", "claude-config-dismissed", "pinnedSessions"]);
+const pageMemory = new Map();
 const store = {
   get(k, d) {
     if (!meshContext || meshStopped) return d;
+    if (!persistsInBrowser() && !PREFERENCE_KEYS.has(k)) return pageMemory.has(k) ? JSON.parse(pageMemory.get(k)) : d;
     try { const v = localStorage.getItem(`${meshContext.storagePrefix}.${k}`); return v === null ? d : JSON.parse(v); } catch { return d; }
   },
   set(k, v) {
     if (!meshContext || meshStopped) return;
+    if (!persistsInBrowser() && !PREFERENCE_KEYS.has(k)) { if (v === undefined) pageMemory.delete(k); else pageMemory.set(k, JSON.stringify(v)); return; }
     try { localStorage.setItem(`${meshContext.storagePrefix}.${k}`, JSON.stringify(v)); } catch {}
   },
 };
@@ -106,10 +147,10 @@ const paneInput = MeshPaneActions.createPasteDelivery({
     && (target.kind !== "mesh" || target.pane.conn?.terminal?.isBound(target.name, target.created))
     && !(composeOwner?.target === target && (!composeOwner.open || !cdlg.open)),
   connection: (pane) => pane.conn,
-  open: (socket) => localTerminalSocketReady(socket),
+  open: (terminal) => terminal.state === "open",
   paste: (pane, text) => pane.term.paste(text),
   encode: (text) => enc.encode(text),
-  send: (pane, socket, bytes, complete) => pane.conn?.ws === socket
+  send: (pane, terminal, bytes, complete) => pane.conn?.terminal === terminal
     && !pane.conn.replaying && !pane.conn.draining && !pane.conn.replayPending
     && (pane.conn.activeHumanInput?.write
       ? pane.conn.activeHumanInput.write(bytes, complete) : (pane.inputLease?.write(bytes, complete) ?? false)),
@@ -405,8 +446,8 @@ function initializeLocalInputTab() {
   } catch { inputLeaseTab = crypto.randomUUID().replaceAll("-", ""); }
 }
 
-// Local-only adapter. The socket remains exposed solely for the existing paste
-// identity port and local browser diagnostics; it is not a remote handle API.
+// Local adapter. The UI holds the terminal handle openLocalTerminal returns, never its socket: paste
+// identity is the handle, readiness its state (localTerminalSockets below).
 function localTerminalSocketReady(socket) {
   return socket?.readyState === WebSocket.OPEN;
 }
@@ -524,7 +565,8 @@ function openLocalTerminal(name, size, observer, inputBinding = null) {
     socket.send(payload); // queued locally; this is not a PTY delivery receipt
   };
   const handle = {
-    socket,
+    // The socket's state, as TerminalChannel names it (static/transport-contract.ts).
+    get state() { return LOCAL_TERMINAL_STATES[socket.readyState]; },
     get dictationMode() { return dictationMode; },
     replayMode: (prefix, bytes) => {
       dictationMode.dispose();
@@ -539,6 +581,8 @@ function openLocalTerminal(name, size, observer, inputBinding = null) {
       if (inputBinding) throw new Error("input_ack_raw_disabled");
       send(bytes);
     },
+    // The paste ports' raw input ({send, isOpen}, static/pane-actions.ts): queueInput's guards.
+    send: (bytes) => handle.queueInput(bytes),
     acknowledgedInput: (bytes) => {
       if (!inputBinding) throw new Error("input_ack_not_negotiated");
       if (inputBinding.version === 2 && !inputBinding.current())
@@ -559,10 +603,14 @@ function openLocalTerminal(name, size, observer, inputBinding = null) {
         send(JSON.stringify(mode === "claim" ? { t: "r", rows, cols } : { t: "r", rows, cols, size: mode }));
     },
     retain: () => binding.isBound() ? lifetime.retain() : null,
+    // Ends the connection and leaves the pane attached: its closed observer runs and decides whether
+    // to reconnect. close() below detaches the pane instead, and a retained handle stays connected.
+    closeConnection: () => { socket.close(); },
     close: () => { attached = false; lifetime.detach(); },
     dispose: () => lifetime.dispose(),
   };
   localTerminalHandles.add(handle);
+  localTerminalSockets.set(handle, socket);
   const current = () => !disposed && attached && observer.current(handle);
   const binding = localTerminalBinding(name, created, (bytes) => {
     dictationMode.bytes(bytes);
@@ -601,6 +649,10 @@ function openLocalTerminal(name, size, observer, inputBinding = null) {
   return handle;
 }
 const localTerminalHandles = new Set();
+// The socket of each local handle, for local browser diagnostics only (tests reach it from the page).
+// Nothing outside the local adapter reads it, nor a socket's fields (tests/transport-ratchet.test.ts).
+const localTerminalSockets = new WeakMap();
+const LOCAL_TERMINAL_STATES = ["connecting", "open", "closing", "closed"];
 
 // {t:"g", rows, cols}: the current pre-attach geometry, not per-byte replay
 // history. Initial unrenderable geometry deliberately revokes automation binding.
@@ -612,8 +664,15 @@ function replayGeometry(text) {
     ? { rows: message.rows, cols: message.cols } : null;
 }
 
-// Keep only metadata: input text may contain credentials and must not enter logs.
+// Keep only metadata: input text may contain credentials and must not enter logs. Under another adapter
+// than the local one the log stays in the page's memory: it names sessions.
+const obsoleteInputMemory = [];
 function logObsoleteInput(name, created) {
+  if (!persistsInBrowser()) {
+    obsoleteInputMemory.push({ name, created, forgottenAt: Date.now() });
+    obsoleteInputMemory.splice(0, Math.max(0, obsoleteInputMemory.length - 100));
+    return true;
+  }
   try {
     const key = "mesh-obsolete-input-log";
     const previous = JSON.parse(localStorage.getItem(key) || "[]");
@@ -633,7 +692,7 @@ function canRebindRetainedAck(entry) {
   // A CLOSING socket can still hold the native actor.
   return entry.input.version === 2 && !!entry.input.binding && !entry.input.blocked &&
     !entry.input.pendingBytes && !entry.input.retainedConnection &&
-    entry.retainedSocket?.socket.readyState === WebSocket.CLOSED;
+    entry.retainedTerminal?.state === "closed";
 }
 
 class Pane {
@@ -708,7 +767,7 @@ class Pane {
         activate: (e, uri) => {
           if (isExternalUrl(uri)) return openExternalTab(uri);
           const target = uri.startsWith("file://") ? decodeURIComponent(new URL(uri).pathname) : uri;
-          if (e.ctrlKey || e.metaKey) describeWeb(target).then((d) => d && window.open(viewUrl(d), "_blank", "noopener"));
+          if (e.ctrlKey || e.metaKey) describeWeb(target).then((d) => d && openMeshDocumentTab(viewUrl(d)));
           else openWeb(target);
         },
       },
@@ -963,7 +1022,7 @@ class Pane {
       else if (act === "board") openBoard(this.id);
       else if (act === "reload") this.reloadWeb();
       else if (act === "watch") this.toggleWatch();
-      else if (act === "newtab") { const w = find(this.id); if (w) describeWeb(w.target).then((d) => d && window.open(viewUrl(d), "_blank", "noopener")); }
+      else if (act === "newtab") { const w = find(this.id); if (w) describeWeb(w.target).then((d) => d && openMeshDocumentTab(viewUrl(d))); }
       const mode = e.target.closest("[data-adopt]")?.dataset.adopt;
       if (mode) this.adopt(mode, e.target);
       const h = e.target.closest("[data-hact]");
@@ -1005,7 +1064,7 @@ class Pane {
       c.activeHumanInput?.resume?.();
       while (!c.activeHumanInput && !c.replaying && !c.draining && !c.replayPending && c.queuedHumanInput?.length) {
         const entry = c.queuedHumanInput.shift();
-        if (localMeshEffectsAllowed() && this.conn === c && !c.closed && c.ws === entry.socket
+        if (localMeshEffectsAllowed() && this.conn === c && !c.closed && c.terminal === entry.terminal
             && c.terminal?.isBound(c.name, c.created)) entry.input.flush();
         else entry.input.cancel();
       }
@@ -1038,7 +1097,7 @@ class Pane {
       },
       cancel: () => {if (!held) return; try {cancel();} finally {settle();}},
     };
-    (c.queuedHumanInput ||= []).push({socket: binding.socket, input});
+    (c.queuedHumanInput ||= []).push({terminal: binding.terminal, input});
     return {start: () => this.flushReplayInput(c), settle};
   }
   send(str, complete = completesInput(str)) {
@@ -1050,7 +1109,7 @@ class Pane {
     if (!c || c.closed || c.ended) return false;
     if (!c.terminal?.isOpen()) {
       const entry = this.inputAcks.get(`${c.name}\0${c.created}`);
-      const offline = c.initializing || [WebSocket.CONNECTING, WebSocket.CLOSING, WebSocket.CLOSED].includes(c.ws?.readyState);
+      const offline = c.initializing || ["connecting", "closing", "closed"].includes(c.terminal?.state);
       if (!offline || c.waitingListing || !Number.isFinite(c.created) || c.created <= 0 ||
           !this.inputAck || entry?.input !== this.inputAck || entry?.lease !== this.inputLease ||
           MeshPaneActions.terminalReportsOnly(bytes)) return false;
@@ -1086,10 +1145,10 @@ class Pane {
           // The FIFO is already being flushed; send directly, without requeueing.
           return this.sendAcknowledgedInput(payload, complete);
         }};
-        (c.queuedHumanInput ||= []).push({socket: c.ws, input});
+        (c.queuedHumanInput ||= []).push({terminal: c.terminal, input});
       } else {
         const input = this.inputLease.defer(bytes, complete);
-        (c.queuedHumanInput ||= []).push({socket: c.ws, input});
+        (c.queuedHumanInput ||= []).push({terminal: c.terminal, input});
       }
       return true;
     }
@@ -1384,7 +1443,7 @@ class Pane {
         // The native host cannot bind one ACK actor to two simultaneous sockets.
         // Keep this actor for its retained socket while a reopened pane gets its own.
         const retained = `${old}\0${entry.id}`;
-        entry.retainedSocket = entry.input.retainedConnection.terminal;
+        entry.retainedTerminal = entry.input.retainedConnection.terminal;
         this.inputAcks.delete(old); this.inputLeases.delete(old);
         this.inputAcks.set(retained, entry); this.inputLeases.set(retained, entry.lease);
       }
@@ -2082,10 +2141,10 @@ class Pane {
     return ok;
   }
   async pasteClipboard() {
-    const c = this.conn, terminal = c?.terminal, socket = c?.ws, view = this.actionView;
+    const c = this.conn, terminal = c?.terminal, view = this.actionView;
     const term = this.term, name = c?.name, created = c?.created;
     const current = () => c && !c.closed && !c.ended && this.conn === c && c.terminal === terminal
-      && c.ws === socket && c.name === name && c.created === created && this.id === name
+      && c.name === name && c.created === created && this.id === name
       && this.term === term && this.actionView === view && !this.actionDisposed
       && !this.termEl.hidden && this.termEl.getClientRects().length > 0
       && localMeshEffectsAllowed() && terminal?.isBound(name, created);
@@ -2476,7 +2535,19 @@ class Pane {
     see([id]);
     this.hist = null;
     $(".empty", this.el).hidden = true;
-    if (s.kind === "web" || s.kind === "board" || s.kind === "demo") {
+    if ((s.kind === "web" || s.kind === "board" || s.kind === "demo") && !documentsSupported()) {
+      // The adapter cannot serve frame documents: say so, and load nothing from this page's origin.
+      this.detach();
+      this.termEl.hidden = true;
+      this.unloadFrame();
+      const detail = $(".detail", this.el);
+      detail.hidden = false;
+      const notice = document.createElement("p");
+      notice.className = "transport-unsupported";
+      notice.setAttribute("role", "status");
+      notice.textContent = t("transport.documentsUnsupported");
+      detail.replaceChildren(notice);
+    } else if (s.kind === "web" || s.kind === "board" || s.kind === "demo") {
       this.detach();
       this.termEl.hidden = true;
       $(".detail", this.el).hidden = true;
@@ -2897,8 +2968,8 @@ class Pane {
     // parsed after the draining below and its queries answered to this session.
     this.queuedOutput = []; this.queuedBytes = 0;
     const c = { name, created: session?.created, cachedAck: !!session?.provisional && !!this.inputAck,
-      piFullscreenScroll: false, retry: 0, closed: false, terminal: null,
-      ws: null, // real local socket: legacy paste identity/diagnostic compatibility only
+      piFullscreenScroll: false, retry: 0, closed: false,
+      terminal: null,   // the terminal handle: paste and input identity (openLocalTerminal)
       initializing: true, cacheRestore: opts.cacheRestore === true, waitingListing: !this.inputLease,
       followOutput: true, followCandidate: false, followFrame: 0, preserveViewport: null, bottomSync: false,
       focusRequested: opts.focusTerminal === true, draining: true };
@@ -2931,6 +3002,8 @@ class Pane {
       // A positive cached hint opens only an ACK-bound socket. Neither an absent
       // hint nor a failed handshake can open a raw socket before the listing.
       if (c.waitingListing) return;
+      // Fail closed: a terminal never falls back to this page's origin under another adapter.
+      if (!terminalsSupported()) return this.setConn(t("transport.terminalUnsupported"), true);
       this.setConn(c.retry ? t("conn.reconnecting") : t("conn.connecting"));
       if (this.inputAck) {
         ackAttempted.add(`${name}\0${c.created}`);
@@ -2964,7 +3037,7 @@ class Pane {
               message.actor_nonce, true)) {
               c.v2Refused = true;
               this.inputAck?.reject();
-              _terminal.socket.close();
+              _terminal.closeConnection();
             } else {
               c.v2AwaitingCapability = false;
               c.v2HealthyFailures = 0;
@@ -2990,7 +3063,7 @@ class Pane {
                 !Number.isSafeInteger(message.seq)) {
               c.v2Refused = true;
               ackInput?.reject();
-              _terminal.socket.close();
+              _terminal.closeConnection();
             } else ackInput?.ackV2(message.created, message.slot, message.generation,
               message.seq, message.input_ack, message.reason);
             if (ackInput?.completed && ackInput.pendingHumanBytes === 0)
@@ -3011,7 +3084,7 @@ class Pane {
           if (version === 2) {
             c.v2Refused = true;
             this.inputAck?.reject();
-            terminal.socket.close();
+            terminal.closeConnection();
           }
           else this.inputAck?.disconnect();
           this.renderRetainedInput();
@@ -3024,7 +3097,7 @@ class Pane {
             c.v2Refused = true;
             this.inputAck?.reject();
             this.renderRetainedInput();
-            terminal.socket.close();
+            terminal.closeConnection();
           }, 5000);
           this.queuedOutput = []; this.queuedBytes = 0;   // the old connection's output is wiped with the screen
           c.replayPending = true;   // the host's first frame is the replay (see onData)
@@ -3156,7 +3229,6 @@ class Pane {
         version: 1, id: this.inputAcks.get(`${name}\0${c.created}`).id, created: c.created,
       } : null);
       c.terminal = terminal;
-      c.ws = terminal.socket;
     };
   }
 
@@ -3302,7 +3374,7 @@ function followLink(kind, text, e, pane) {
   if (kind === "url") return openExternalTab(text);
   const base = sessionBases(pane.id);
   if (kind === "dir") return openTree(text, base);
-  if (e.ctrlKey || e.metaKey) describeWeb(text, base).then((d) => d && window.open(viewUrl(d), "_blank", "noopener"));
+  if (e.ctrlKey || e.metaKey) describeWeb(text, base).then((d) => d && openMeshDocumentTab(viewUrl(d)));
   else openWeb(text, base);
 }
 
@@ -3317,7 +3389,15 @@ function isExternalUrl(url) {
 function openExternalTab(url) {
   if (localActionUnavailable()) return;
   if (!isExternalUrl(url)) return flash(t("link.invalidExternal"));
+  // This page's own origin serves documents: refused, as openMeshDocumentTab does, when the adapter carries none.
+  if (!documentsSupported() && new URL(url).origin === location.origin) return flash(t("transport.documentsUnsupported"));
   window.open(url, "_blank", "noopener,noreferrer");
+}
+// A mesh document (/view, the board) in a new tab: loaded by the browser from this page's origin, so
+// refused with a message when the transport adapter declares documents unsupported.
+function openMeshDocumentTab(url) {
+  if (!documentsSupported()) return flash(t("transport.documentsUnsupported"));
+  window.open(url, "_blank", "noopener");
 }
 
 async function openInExternalBrowser(url) {
@@ -3872,6 +3952,7 @@ function handleOpen(o) {
 // never has it; a reload of the same src (moving panes) keeps it.
 function loadFrame(frame, src, viewAlreadyInvalidated = false) {
   requireLocalMesh();
+  if (!documentsSupported()) throw new Error(t("transport.documentsUnsupported"));
   const pane = panes.find((candidate) => $(".web", candidate.el) === frame);
   if (pane) pane.identityLoad = "loading";
   if (!viewAlreadyInvalidated) pane?.invalidateActionView();
@@ -4323,11 +4404,11 @@ async function runPaneAction(action, target) {
   else if (action === "newtab") {
     const session = find(target.id);
     if (session?.kind === "board") {
-      if (paneTargets.valid(target)) window.open(`/static/board.html?v=${encodeURIComponent(loadedVersion)}&session=${encodeURIComponent(session.session)}`, "_blank", "noopener");
+      if (paneTargets.valid(target)) openMeshDocumentTab(`/static/board.html?v=${encodeURIComponent(loadedVersion)}&session=${encodeURIComponent(session.session)}`);
       return;
     }
     const described = session && await describeWeb(session.target);
-    if (described && paneTargets.valid(target)) window.open(viewUrl(described), "_blank", "noopener");
+    if (described && paneTargets.valid(target)) openMeshDocumentTab(viewUrl(described));
   }
 }
 
@@ -4421,7 +4502,12 @@ function saveLayout() {
   // selected column, so it must not trump workspace.v1 on reload.  A different
   // hash is an intentionally opened, shareable layout and still takes priority.
   store.set("workspace.hash", localHash);
-  // The state of the entry stays: the Projects view marks its entries (static/work-nav.ts).
+  // The state of the entry stays: the Projects view marks its entries (static/work-nav.ts). Under another
+  // adapter than the local one, no session id or path enters the URL or the history: the fragment goes.
+  if (!persistsInBrowser()) {
+    if (location.hash) history.replaceState(history.state, "", location.pathname + location.search);
+    return;
+  }
   history.replaceState(history.state, "", localHash ? localHash : location.pathname);
 }
 
@@ -4515,34 +4601,70 @@ $("#keys").addEventListener("click", (e) => {
 // what it is before it is resumed; the card also holds the agent's exact resume command. A pin from such a
 // guess (identity_source "history_cwd") is stored with guessed: true and the card says so: it never resumes
 // by itself, and the server treats a guessed id as display-only (server._resume_argv, live_where).
+//
+// Under another transport adapter than the local one, a stored pin is {agent, id} only: its label (a
+// session's name or a conversation's title) and its guessed mark come from the listing. The label shown is
+// the live session's or the History entry's in the page's memory, else the id; the guessed mark is kept in
+// the page's memory. A pin stored with more is read and rewritten as {agent, id}; locally, a pin stored
+// without a label is shown with its id.
 const PIN_HISTORY_AGENTS = ["claude", "codex", "pi", "opencode", "gemini", "agy", "copilot", "vibe"];
 const PIN_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{7,63}$/;
 function validPin(p) {
-  return Boolean(p) && typeof p.id === "string" && typeof p.label === "string" && p.label.length <= 256
-    && PIN_HISTORY_AGENTS.includes(p.agent) && PIN_ID.test(p.id) && (p.guessed === undefined || p.guessed === true);
+  return Boolean(p) && typeof p.id === "string" && PIN_HISTORY_AGENTS.includes(p.agent) && PIN_ID.test(p.id)
+    && (!persistsInBrowser() || (p.label === undefined || typeof p.label === "string" && p.label.length <= 256)
+      && (p.guessed === undefined || p.guessed === true));
 }
+// The guessed marks of the pins made in this page, under another adapter ("agent:id").
+const pinsGuessed = new Set();
+let pinsRewritten = false;
 // What a live session may be pinned as, or null: {agent, id, guessed} (guessed: the id comes from the folder's history).
 function pinIdentity(s) {
   const a = s?.agent, id = a?.session_id;
   return typeof id === "string" && PIN_HISTORY_AGENTS.includes(a.type) && PIN_ID.test(id)
     ? { agent: a.type, id, guessed: a.identity_source === "history_cwd" } : null;
 }
+// Pins are the owner's own choices, kept like the layout under the start's storagePrefix ("mesh" locally). Written
+// by hand, not with store.set, so that a refused write can be reported.
+const pinsKey = () => `${meshContext.storagePrefix}.pinnedSessions`;
 function pinnedSessions() {
   const value = store.get("pinnedSessions", []);
   if (!Array.isArray(value)) return [];
-  return value.filter(validPin).slice(0, 100);
+  const pins = value.filter(validPin).slice(0, 100);
+  // Locally, a pin stored as {agent, id} (by another adapter started with the same storagePrefix) shows its id.
+  if (persistsInBrowser()) return pins.map(p => p.label === undefined ? { ...p, label: p.id } : p);
+  const bare = pins.map(p => ({ agent: p.agent, id: p.id }));
+  // Pins stored with more than their identity (a label, a mark) are rewritten without it at the first read.
+  if (!pinsRewritten) {
+    pinsRewritten = true;
+    if (JSON.stringify(bare) !== JSON.stringify(value)) try { localStorage.setItem(pinsKey(), JSON.stringify(bare)); } catch {}
+  }
+  return bare;
 }
+// The label a pin is shown with: the stored one locally; under another adapter, the live session's or
+// the History entry's in the page's memory, else the conversation id.
+function pinLabel(p) {
+  if (persistsInBrowser()) return p.label;
+  const live = liveOf(p.id, p.agent);
+  if (live?.kind === "mesh") return label(live);
+  const d = hist.by.get(`h:${p.agent}:${p.id}`);
+  return d ? String(histTitle(MeshHistoryState.decorate(d, hist.names))) : p.id;   // as its History card names it
+}
+const pinGuessed = (p) => persistsInBrowser() ? p.guessed === true : pinsGuessed.has(`${p.agent}:${p.id}`);
 function isPinned(agent, id) { return pinnedSessions().some(p => p.agent === agent && p.id === id); }
 function togglePin(agent, id, label, guessed = false) {
   if (localActionUnavailable()) return;
   const pins = pinnedSessions();
   const exists = pins.some(p => p.agent === agent && p.id === id);
   if (!exists && pins.length >= 100) return flash(t("pins.limit", { max: 100 }));
-  const pin = { agent, id, label: String(label || id).slice(0, 256), ...(guessed ? { guessed: true } : {}) };
+  const pin = persistsInBrowser() ? { agent, id, label: String(label || id).slice(0, 256), ...(guessed ? { guessed: true } : {}) }
+    : { agent, id };
   if (!exists && !validPin(pin)) return;   // never store what a pin could not reopen
   const next = exists ? pins.filter(p => p.agent !== agent || p.id !== id) : [pin, ...pins];
-  try { localStorage.setItem("mesh.pinnedSessions", JSON.stringify(next)); }
+  try { localStorage.setItem(pinsKey(), JSON.stringify(next)); }
   catch { flash(t("pins.storageUnavailable")); return; }
+  if (!persistsInBrowser()) {
+    if (!exists && guessed) pinsGuessed.add(`${agent}:${id}`); else pinsGuessed.delete(`${agent}:${id}`);
+  }
   // An explicit pin change must update the sidebar even when its item retains
   // keyboard focus; passive refreshes normally defer while an item is focused.
   renderList(true);
@@ -4551,10 +4673,10 @@ function togglePin(agent, id, label, guessed = false) {
   for (const pane of panes) if (pane.hist?.d) pane.renderHist();
   flash(exists ? t("pins.unpinned") : t("pins.pinned"));
 }
-window.addEventListener("storage", e => { if (e.key === "mesh.pinnedSessions") renderLists(); });
+window.addEventListener("storage", e => { if (meshContext && e.key === pinsKey()) renderLists(); });
 
 function pinnedHtml(query) {
-  const pins = pinnedSessions().filter(p => !query || `${p.label} ${p.agent} ${p.id}`.toLowerCase().includes(query));
+  const pins = pinnedSessions().filter(p => !query || `${pinLabel(p)} ${p.agent} ${p.id}`.toLowerCase().includes(query));
   if (!pins.length) return "";
   const f = folded.has("pins");
   return `<section class="pinned-sessions"><button class="group ${f ? "folded" : ""}" data-group="pins" title="${esc(t("pins.groupTitle"))}">
@@ -4562,8 +4684,8 @@ function pinnedHtml(query) {
     (f ? "" : pins.map(p => {
       const live = liveOf(p.id, p.agent);
       const id = live?.kind === "mesh" ? live.id : `h:${p.agent}:${p.id}`;
-      const shownLabel = live?.kind === "mesh" ? label(live) : p.label;
-      const hint = live?.kind === "mesh" ? t("pins.running") : p.guessed ? t("pins.guessed") : t("pins.openCard");
+      const shownLabel = live?.kind === "mesh" ? label(live) : pinLabel(p);
+      const hint = live?.kind === "mesh" ? t("pins.running") : pinGuessed(p) ? t("pins.guessed") : t("pins.openCard");
       return `<div class="pin-row"><button class="item hitem" data-id="${esc(id)}"><div class="top"><span class="dot ${live ? state(live) : "hist"}"></span><span class="name">${esc(shownLabel)}</span>${live?.kind === "mesh" ? accountBadgeHtml(live) : ""}<span class="tag">${esc(p.agent)}</span></div><div class="meta">${esc(hint)}</div></button><button class="pin-remove" data-unpin-agent="${esc(p.agent)}" data-unpin-id="${esc(p.id)}" aria-label="${esc(t("pins.unpinLabel", { label: shownLabel }))}" title="${esc(t("pins.unpin"))}">×</button></div>`;
     }).join("")) + `</section>`;
 }
@@ -5070,12 +5192,14 @@ function renameSession(id, el) {
   const s = find(id);
   if (s?.kind === "mesh" && !rowAuthoritative(s)) return;   // a session not listed as observed fact yet
   if (s?.kind === "mesh") editInline(el, label(s), (v) => organize({ op: "rename", id, label: v }, (result) => {
+    // Under another adapter, a pin keeps no label: the list shows the renamed session's.
+    if (!persistsInBrowser()) return;
     const agent = s.agent?.type, sid = s.agent?.session_id;
     const pins = pinnedSessions();
     const pin = pins.find(p => p.agent === agent && p.id === sid);
     if (!pin) return;
     pin.label = String(result.sessions?.[id]?.label || s.name || sid).slice(0, 256);
-    try { localStorage.setItem("mesh.pinnedSessions", JSON.stringify(pins)); }
+    try { localStorage.setItem(pinsKey(), JSON.stringify(pins)); }
     catch { flash(t("pins.renameLabelStale")); }
   }));
 }
@@ -5685,6 +5809,8 @@ function checkClientVersion(announced) {
   $("#update-bar").hidden = false;
   pendingClientVersion = announced;
   renderReloadStatus();
+  // The loop guard would keep the announced version in this browser: under another adapter, the owner reloads.
+  if (!persistsInBrowser()) return;
   let tried = "";
   try { tried = sessionStorage.getItem("mesh-auto-reload") || ""; } catch {}
   if (tried === announced || !safeToReload()) return;
@@ -5695,8 +5821,9 @@ $("#update-bar").addEventListener("click", requestReload);
 // A newer Session Mesh release, as the server found it (static/update-notice.ts).
 function showUpdateNotice(update) {
   let store = null;
-  try { store = window.localStorage; } catch {}
-  try { MeshUpdateNotice.render($("#update-notice"), update, t, store, MeshI18n.locale(), requestLocal); } catch {}
+  // The dismissed release is the listing's: under another adapter, kept in the page's memory (update-notice.ts).
+  try { if (persistsInBrowser()) store = window.localStorage; } catch {}
+  try { MeshUpdateNotice.render($("#update-notice"), update, t, store, MeshI18n.locale(), requestLocal, documentsSupported()); } catch {}
 }
 document.addEventListener("input", () => queueMicrotask(renderReloadStatus), { capture: true });
 $("#btn-reload").addEventListener("click", requestReload);
@@ -6087,7 +6214,7 @@ async function loadLocalInventory(signal, attempt) {
     forgetKnownSessions();
     dictation?.dispose();
     inlineDictation?.dispose(); inlineDictationView?.cancel();
-    location.href = "/login";
+    signedOut();
     return { kind: "refused" };
   }
   if (!response.ok) return { kind: "failed", status: response.status };
@@ -6115,7 +6242,7 @@ let knownForgotten = false;
 const SIGNED_OUT_KEY = "signedOutAt";   // set by a sign-out in any tab of this browser
 function rememberKnownSessions(listing) {
   const known = Progress.knownFrom(listing);
-  if (!known || knownForgotten || !Progress.mayRemember(store.get(SIGNED_OUT_KEY, null), pageStartedAt * 1000)) return;
+  if (!known || knownForgotten || !persistsInBrowser() || !Progress.mayRemember(store.get(SIGNED_OUT_KEY, null), pageStartedAt * 1000)) return;
   const text = JSON.stringify(known);
   if (text === knownWritten) return;
   knownWritten = text;
@@ -6133,6 +6260,8 @@ function forgetKnownSessions() {
   // The Projects view's place and unsent answer drafts (static/work-view-state.ts); the sign-in page removes them too.
   workController?.forget();
   try { sessionStorage.removeItem("mesh.workView"); } catch {}
+  // Under another adapter, the page's memory store of the modules (static/page-persistence.ts).
+  globalThis[Symbol.for("session-mesh.page-memory")]?.session.removeItem("mesh.workView");
 }
 
 // Preserve the existing local DTO and management-observation distinction.
@@ -6862,7 +6991,7 @@ async function fetchHistory() {
     const r = await requestLocal(`/api/history${params.size ? `?${params}` : ""}`);
     if (r.status === 401) {
       forgetKnownSessions();   // as a refused listing does: the Projects view's drafts go too
-      location.href = "/login";
+      signedOut();
       return;
     }
     if (!r.ok) throw new Error(serverText(await r.text()) || r.statusText);
@@ -7086,7 +7215,7 @@ function histCardHtml(d, live) {
     <div class="sub"><span class="tag ${esc(d.agent)}">${esc(d.agent)}</span>${d.branch ? `<span class="br">${esc(d.branch)}</span>` : ""}
       <span>${esc(short(d.cwd))}</span><span>· ${esc(ago(d.updated))}</span>${d.name && d.title ? `<span>· ${esc(d.title)}</span>` : ""}</div>
     ${live ? `<div class="warn">${esc(live.kind === "mesh" ? t("history.card.runningInMesh") : t("history.card.runningIn", { host: live.host }))}</div>` : ""}
-    ${pinnedSessions().some(p => p.guessed && p.agent === d.agent && p.id === d.id) ? `<div class="warn">${esc(t("history.card.pinGuessed"))}</div>` : ""}
+    ${pinnedSessions().some(p => pinGuessed(p) && p.agent === d.agent && p.id === d.id) ? `<div class="warn">${esc(t("history.card.pinGuessed"))}</div>` : ""}
     ${d.recap ? `<div class="recap"><div class="lbl">${esc(t("history.card.recap"))}</div>${esc(d.recap)}</div>` : ""}
     <div class="cols">
       <div><div class="lbl">${esc(t("history.card.session"))}</div><dl>
@@ -7130,7 +7259,8 @@ async function histAction(pane, act, btn) {
   if (act === "goto") { setActive(pane); return openSession(btn.dataset.to); }
   if (!d) return;
   if (act === "pin") {
-    togglePin(d.agent, d.id, histTitle(d), pinnedSessions().find(p => p.agent === d.agent && p.id === d.id)?.guessed);
+    const pinned = pinnedSessions().find(p => p.agent === d.agent && p.id === d.id);
+    togglePin(d.agent, d.id, histTitle(d), pinned ? pinGuessed(pinned) : false);
   } else if (act === "copy") {
     try { await navigator.clipboard.writeText(btn.dataset.cmd); flash(t("history.commandCopied")); } catch { flash(t("history.copyRefused")); }
   } else if (act === "resume" || act === "resume-col") {
@@ -7317,7 +7447,7 @@ async function loadWorkView() {
     const module = await importWorkModule();
     if (!projecting || issue !== workGeneration || legacyProjects() || !localMeshEffectsAllowed()) return;
     workController ||= module.mountWorkView({ root: $("#work-root"), rail: $("#work-rail"), onRailChoice: closeDrawerAfterChoice,
-      request: requestLocal, translate: t,
+      request: requestLocal, translate: t, documents: meshContext.capabilities.documents,
       onLegacy: () => setLegacyProjects(true, true),
       onOpenQuestions: (count) => showOpenQuestions(count, module.counterText(count)) });
     const target = pendingWorkTarget ?? undefined;
@@ -8454,10 +8584,10 @@ function dictationCaptureEligible(session) {
 }
 function retainDictationChannel(session) {
   const owner = composeOwner, pane = owner?.target.pane, connection = pane?.conn;
-  const terminal = connection?.terminal, socket = connection?.ws, lease = pane?.inputLease;
+  const terminal = connection?.terminal, lease = pane?.inputLease;
   const originalBound = () => connection?.terminal === terminal && terminal?.isBound(session.name, session.created);
   if (!owner || owner.target.name !== session.name || owner.target.created !== session.created
-      || !socket || !terminal?.isOpen() || !originalBound() || !lease || lease.inputDirty) return null;
+      || !terminal?.isOpen() || !originalBound() || !lease || lease.inputDirty) return null;
   const inputAck = pane.inputAck;
   if (inputAck && (pane.inputAcks.get(`${session.name}\0${session.created}`)?.input !== inputAck ||
       inputAck.retainedConnection)) return null;
@@ -8488,7 +8618,7 @@ function retainDictationChannel(session) {
       writeAcknowledged: inputAck ? (bytes, complete, settled) => ackBound() &&
         inputAck.writeTracked(bytes, complete, accepted => queueMicrotask(() => settled(accepted)),
           frame => terminal.acknowledgedInput(frame)) : undefined,
-      target: owner.target, socket, lease, release,
+      target: owner.target, lease, release,
       encoder: createDictationEncoder,
       mode: terminal.dictationMode,
       transport: {control: (id, dirty) => terminal.lease(id, dirty), data: (bytes) => terminal.queueInput(bytes)},
@@ -8496,7 +8626,7 @@ function retainDictationChannel(session) {
         const identity = paneTargets.identity(owner.target.sessionId);
         if (!localMeshEffectsAllowed() || !dictationInventoryReady || !terminal.isOpen() || !originalBound()
             || !rowAuthoritative(find(owner.target.sessionId))
-            || connection.ended || connection.ws !== socket || identity?.created !== session.created
+            || connection.ended || connection.terminal !== terminal || identity?.created !== session.created
             || identity?.name !== session.name || session.discard
             || session.sent && session.state !== "delivering") return false;
         if (session.state === "delivering") {
@@ -8635,7 +8765,7 @@ function retainInlineChannel(session) {
       connection.terminal === terminal && !connection.v2AwaitingCapability &&
       terminal.isBound(context.name, context.created);
     return MeshPaneActions.createDictationChannel({
-      target, socket: connection.ws, lease, encoder: createDictationEncoder, mode: terminal.dictationMode,
+      target, lease, encoder: createDictationEncoder, mode: terminal.dictationMode,
       insertionOnly: true,
       valid: () => !inlineContextReason(context),
       release: releaseTarget,
@@ -8880,7 +9010,7 @@ function openCompose(preset = "", fromRecovery = false, automatic = false) {
     if (automatic) { paneTargets.release(target); return false; }
     if (!confirm(t("compose.recovery.replaceDraftConfirm", {target: target.displayName}))
         || !localMeshEffectsAllowed() || active !== pane || !paneTargets.valid(target)
-        || pane.conn !== binding.connection || pane.conn?.ws !== binding.socket) {
+        || pane.conn !== binding.connection || pane.conn?.terminal !== binding.terminal) {
       paneTargets.release(target); return false;
     }
   }
@@ -10099,7 +10229,7 @@ document.addEventListener("keydown", (e) => {
 const pushBtn = $("#btn-push");
 const pushDetailRow = $("#push-detail-row"), pushDetailBox = $("#push-detail");
 let pushDetail = false;   // this device's choice: the detailed notification (agent text, command, choices); minimal by default
-const pushSupported = () => localMeshEffectsAllowed() && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const pushSupported = () => localMeshEffectsAllowed() && meshContext.capabilities.push && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 async function currentSub() {
   requireLocalMesh();
   const reg = await navigator.serviceWorker.getRegistration("/");
@@ -10235,7 +10365,7 @@ function layoutSessionNames() {
     .filter((id) => typeof id === "string" && id && !isAdjacentPane(id) && !isHist(id) && !/^t\d+$/.test(id));
 }
 function showKnownSessions() {
-  data = Progress.provisionalListing(Progress.readKnown(store.get(KNOWN_KEY, null)), layoutSessionNames());
+  data = Progress.provisionalListing(Progress.readKnown(persistsInBrowser() ? store.get(KNOWN_KEY, null) : null), layoutSessionNames());
 }
 
 // Returns once the saved panes are restored, with the first listing still on its way: terminals attach
@@ -10308,11 +10438,41 @@ async function bootMesh() {
   return { firstListing };
 }
 
-function startLocalMesh() {
-  const started = startMesh({ inventory: loadLocalInventory, storagePrefix: "mesh", transport: localTransport });
+// The explicit start of the interface. options (each optional):
+// - transport: a transport adapter (static/transport-contract.ts), checked once and kept for the page's
+//   life; the default is the local adapter. A transport that is not usable is never replaced by
+//   another: the page shows that it is unavailable and makes no request.
+// - storagePrefix: the namespace of this browser's saved state ("mesh" by default). Another transport than
+//   the local one needs a prefix of its own: under "mesh" it would rewrite the local mesh's pins (kept as
+//   {agent, id} under another adapter) and drop their labels and marks.
+// - unauthenticated: called when the mesh answers 401; the local mesh's default leaves for /login,
+//   another transport's default does nothing.
+// Resolves to {refresh, dispose} once the first listing is in; rejects with TransportUnavailableError
+// when the transport's onUnavailable or open() fails (what it threw is the error's cause), and when another
+// transport comes without a storagePrefix of its own. That rejection comes after checkTransport has read the
+// adapter's properties (a getter among them runs), and before any call to the adapter's methods and any effect.
+const START_OPTIONS = new Set(["transport", "storagePrefix", "unauthenticated"]);
+const LOCAL_STORAGE_PREFIX = "mesh";
+function start(options = {}) {
+  if (typeof options !== "object" || options === null) throw new TypeError("start-options");
+  for (const key of Object.keys(options)) if (!START_OPTIONS.has(key)) throw new TypeError(`start-options:${key}`);
+  const local = options.transport === undefined;
+  const transport = local ? localTransport : MeshPaneActions.transport.checkTransport(options.transport);
+  const storagePrefix = options.storagePrefix ?? LOCAL_STORAGE_PREFIX;
+  if (typeof storagePrefix !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(storagePrefix)) throw new TypeError("start-options:storagePrefix");
+  if (!local && storagePrefix === LOCAL_STORAGE_PREFIX) {
+    return Promise.reject(new MeshPaneActions.transport.TransportUnavailableError(
+      `a transport adapter needs a storagePrefix of its own: "${LOCAL_STORAGE_PREFIX}" is the local mesh's`));
+  }
+  const unauthenticated = options.unauthenticated ?? (local ? leaveForLogin : null);
+  if (unauthenticated !== null && typeof unauthenticated !== "function") throw new TypeError("start-options:unauthenticated");
+  const started = startMesh({ inventory: loadLocalInventory, storagePrefix, transport, unauthenticated });
   // the first page load after an update moves this browser's recent folders, before any sign-in page can drop them
-  void started.then(moveRecentFoldersToRunner).catch(() => {});   // resolved once the first listing gave the home folder
+  if (local) void started.then(moveRecentFoldersToRunner).catch(() => {});   // resolved once the first listing gave the home folder
   return started;
+}
+function startLocalMesh() {
+  return start({});
 }
 
 // The language setting (footer): the browser's language, or a forced one kept in
@@ -10461,9 +10621,34 @@ whenTranslated(() => {
 
 async function startMesh(context) {
   if (meshContext !== null) throw new Error("Mesh already started");
-  meshContext = Object.freeze(context);
+  meshContext = Object.freeze({ ...context, capabilities: snapshotCapabilities(context.transport.capabilities) });
+  const { transport, capabilities } = meshContext;
+  // The page's Markdown helpers (static/project-markdown.ts, bundled apart) read this: no /viewlib script
+  // is loaded from this page's origin when the adapter declares documents unsupported.
+  if (capabilities.documents !== "same-origin") document.documentElement.dataset.meshDocuments = "unsupported";
+  // The modules bundled apart keep their state in the page's memory (static/page-persistence.ts).
+  if (!persistsInBrowser()) document.documentElement.dataset.meshStorage = "memory";
+  // Until open() settles, onUnavailable only records the fact: the page is disposed once, after the
+  // unsubscribe handle is held and open() has settled (open() is not called at all when the adapter
+  // reported itself unavailable, or threw, while subscribing). What onUnavailable or open() threw is the
+  // cause of start()'s TransportUnavailableError.
+  let settled = false, reported = false, failure = null;
+  let unsubscribe = null;
+  try { unsubscribe = transport.onUnavailable(() => { if (settled) transportUnavailable(); else reported = true; }); }
+  catch (error) { reported = true; failure = { cause: error }; }
+  // An adapter whose onUnavailable returns no function has nothing to unsubscribe.
+  meshTransportUnsubscribe = typeof unsubscribe === "function" ? unsubscribe : null;
+  // No effect before the transport is open; one that cannot open leaves the page unavailable. The
+  // local adapter opens at once, so its effects (the English configuration while the catalogs load,
+  // for one) are allowed as early as before.
+  let opened = !reported;
+  if (opened) try { await transport.open(); } catch (error) { opened = false; failure = { cause: error }; }
+  settled = true;
+  if (!opened || reported) transportUnavailable();
+  else meshTransportOpen = true;
   await MeshI18n.ready;
   for (const init of translatedInits.splice(0)) init();
+  if (!opened || meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError(undefined, failure ?? undefined);
   // All eager store reads above used defaults while pending. Hydrate only the
   // selected namespace, before workspace/panes or any selected-context effect.
   fontSize = store.get("font", touch ? 12 : 13.5);
@@ -10479,7 +10664,7 @@ async function startMesh(context) {
   initializeLocalInputTab();
   startDictation();
   sessionRequestTab = sessionRequestTabNonce();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if (capabilities.push && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   navigator.serviceWorker?.addEventListener("message", handleLocalServiceWorkerMessage);
   for (const button of document.querySelectorAll("[data-close-dialog]")) {
     button.addEventListener("click", () => {
@@ -10493,13 +10678,24 @@ async function startMesh(context) {
   const { firstListing } = await bootMesh();
   if (!meshStopped && localMeshEffectsAllowed() && restoreProjects && !openFromNotification) setProjects(true);
   await firstListing;
+  // Unavailable while the first listing was on its way: the poller stopped, and start() fails.
+  if (meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError();
   return Object.freeze({
     refresh,
     dispose: disposeLocalPage,
   });
 }
 
-globalThis.MeshUI = Object.freeze({ startLocalMesh, forgetKnownSessions });
+// The transport became unavailable (its open() failed, or onUnavailable fired): the page says so and is
+// disposed, polling and terminals included. It never retries through another path; a reload starts again.
+// The banner's text comes from its data-i18n key (static/index.html), applied once the catalogs are in.
+function transportUnavailable() {
+  if (meshStopped || meshTransportUnavailable) return;
+  meshTransportUnavailable = true; meshTransportOpen = false;
+  $("#transport-unavailable").hidden = false;
+  disposeLocalPage();
+}
+globalThis.MeshUI = Object.freeze({ start, startLocalMesh, forgetKnownSessions });
 window.addEventListener("pagehide", (event) => {
   if (event.persisted && !meshPageFinal) suspendLocalPage();
   else disposeLocalPage();
@@ -10528,18 +10724,30 @@ function retirePageInput(preserveDraft = false) {
 function disposeLocalPage() {
   meshPageFinal = true; meshStopped = true; meshPageEpoch++;
   meshPageCache = null;
-  disposeBackendAccountSettings();
-  flowGeneration++; flowing = false; flowController?.close();
-  projectsGeneration++; workGeneration++;
-  projectsController?.close(); workController?.close();
-  retirePageInput();
-  dictation?.dispose();
-  inlineDictation?.dispose(); inlineDictationView?.dispose();
-  inventoryPoller?.stop(); listBatch.cancel(); sessionsStatus.dispose(); pageSignals?.dispose();
-  navigator.serviceWorker?.removeEventListener("message", handleLocalServiceWorkerMessage);
-  for (const pane of panes) {pane.invalidateActionView(); pane.detach();}
-  for (const handle of localTerminalHandles) handle.dispose();
-  disposeLocalInputScopes();
+  // The transport is disposed last, even when an earlier step throws.
+  try {
+    disposeBackendAccountSettings();
+    flowGeneration++; flowing = false; flowController?.close();
+    projectsGeneration++; workGeneration++;
+    projectsController?.close(); workController?.close();
+    retirePageInput();
+    dictation?.dispose();
+    inlineDictation?.dispose(); inlineDictationView?.dispose();
+    inventoryPoller?.stop(); listBatch.cancel(); sessionsStatus.dispose(); pageSignals?.dispose();
+    navigator.serviceWorker?.removeEventListener("message", handleLocalServiceWorkerMessage);
+    for (const pane of panes) {pane.invalidateActionView(); pane.detach();}
+    for (const handle of localTerminalHandles) handle.dispose();
+    disposeLocalInputScopes();
+  } finally {
+    disposeTransport();
+  }
+}
+function disposeTransport() {
+  if (!meshContext || meshTransportDisposed) return;
+  meshTransportDisposed = true;
+  const unsubscribe = meshTransportUnsubscribe; meshTransportUnsubscribe = null;
+  if (unsubscribe) try { unsubscribe(); } catch (error) { console.error("session-mesh: transport unsubscribe", error); }
+  try { meshContext.transport.dispose(); } catch (error) { console.error("session-mesh: transport dispose", error); }
 }
 function suspendLocalPage() {
   if (!localMeshEffectsAllowed()) return;

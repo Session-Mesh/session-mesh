@@ -17,7 +17,8 @@
 # with `browser`) are not listed: no Chromium runs in this job.
 # The dictation additions use only portable in-process Node APIs; no macOS run is claimed.
 # The owner signal tests use Node APIs and their own private native fixture; no macOS run is claimed.
-# The transport contract and ratchet tests only read files and use node:vm; no macOS run is claimed.
+# The transport contract, ratchet and page persistence tests only read files and use node:vm or plain
+# objects; no macOS run is claimed.
 #
 # The Claude layout test uses portable filesystem/HTTP APIs; no macOS run is claimed.
 # The Node replacements of the Python tests of the agent hook fixtures, the local terminal handle, the
@@ -147,6 +148,7 @@ tests/opencode-v2-events.test.ts
 tests/opencode-v2-mailbox.test.ts
 tests/opencode-v2-real.test.ts
 tests/osc52.test.ts
+tests/page-persistence.test.ts
 tests/pi-wake-no-proxy.test.ts
 tests/pi-wake-retry.test.ts
 tests/portfolio-optional-observer.test.ts

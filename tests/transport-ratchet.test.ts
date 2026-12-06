@@ -20,9 +20,10 @@ const SCANNED = /\.(?:js|mjs|ts|html)$/;
 // literals are blanked out (offsets kept), then every remaining identifier token naming a network API
 // is a site, however it is reached: a call, a property (env.fetch, window.WebSocket), fetch.bind/call/
 // apply, an optional call, a cast, a destructuring key or a value handed on. A string literal that is
-// exactly such a name (window["fetch"]) is a site as well. Only the WebSocket state constants
-// (WebSocket.OPEN, CLOSED, ...) are not. A name built at run time escapes the scan; this is a ratchet
-// against accidental bypasses, not a sandbox.
+// exactly such a name (window["fetch"], window[`fetch`]) is a site as well, and so is a chain of string
+// literals joined by `+` that spells one (window["fe" + "tch"]). Only the WebSocket state constants
+// (WebSocket.OPEN, CLOSED, ...) are not. A name built otherwise at run time (from a variable, a template
+// substitution or a call) escapes the scan; this is a ratchet against accidental bypasses, not a sandbox.
 const NETWORK_NAMES = new Set(['fetch', 'WebSocket', 'XMLHttpRequest', 'EventSource', 'sendBeacon']);
 const IDENTIFIER = /(?<![\w$])(?:fetch|WebSocket|XMLHttpRequest|EventSource|sendBeacon)(?![\w$])/g;
 const SOCKET_CONSTANT = /^\s*\.\s*(?:CONNECTING|OPEN|CLOSING|CLOSED)(?![\w$])/;
@@ -36,19 +37,27 @@ const blank = (chars: string[], from: number, to: number) => {
 };
 
 // Returns `text` with comments, string and template text, and regular expression bodies replaced by
-// spaces (newlines and the code inside template `${}` kept), and the offsets of string literals that
-// are exactly a network API name.
-function lex(text: string): {code: string; named: number[]} {
+// spaces (newlines and the code inside template `${}` kept), and the offsets of the literals that are
+// exactly one of `names` (a network API name by default): a string, a template without substitution, or
+// a chain of these joined by `+` (offset of its first literal).
+function lex(text: string, names: ReadonlySet<string> = NETWORK_NAMES): {code: string; named: number[]} {
   const chars = text.split(''); // UTF-16 units, as string offsets count
   const named: number[] = [];
+  const literals: {start: number; end: number; value: string}[] = []; // whole string and plain template literals
   const templates: number[] = []; // per open `${`, the depth of `{` inside it
   let last = ''; // last significant code character, or a word
   let i = 0;
-  const readTemplate = () => { // from just after a backquote or a `}` closing `${`; stops after `${` or the closing backquote
+  const readTemplate = (opened = false) => { // from just after a backquote (opened) or a `}` closing `${`; stops after `${` or the closing backquote
     const start = i;
     while (i < text.length) {
       if (text[i] === '\\') { i += 2; continue; }
-      if (text[i] === '`') { blank(chars, start, i); i++; last = ')'; return; }
+      if (text[i] === '`') {
+        if (opened) {
+          if (names.has(text.slice(start, i))) named.push(start - 1);
+          literals.push({start: start - 1, end: i + 1, value: text.slice(start, i)});
+        }
+        blank(chars, start, i); i++; last = ')'; return;
+      }
       if (text[i] === '$' && text[i + 1] === '{') { blank(chars, start, i); i += 2; templates.push(0); last = '{'; return; }
       i++;
     }
@@ -61,10 +70,11 @@ function lex(text: string): {code: string; named: number[]} {
     if (c === '"' || c === "'") {
       let j = i + 1;
       while (j < text.length && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
-      if (NETWORK_NAMES.has(text.slice(i + 1, j))) named.push(i);
+      if (names.has(text.slice(i + 1, j))) named.push(i);
+      literals.push({start: i, end: j + 1, value: text.slice(i + 1, j)});
       blank(chars, i + 1, j); i = j + 1; last = ')'; continue;
     }
-    if (c === '`') { i++; readTemplate(); continue; }
+    if (c === '`') { i++; readTemplate(true); continue; }
     if (c === '/' && (last === '' || REGEX_AFTER_CHAR.has(last) || REGEX_AFTER_WORD.has(last))) {
       let j = i + 1, inClass = false;
       while (j < text.length && text[j] !== '\n' && (inClass || text[j] !== '/')) {
@@ -86,7 +96,14 @@ function lex(text: string): {code: string; named: number[]} {
     if (!/\s/.test(c)) last = c;
     i++;
   }
-  return {code: chars.join(''), named};
+  for (let k = 0; k < literals.length; k++) {
+    let value = literals[k]!.value;
+    for (let m = k + 1; m < literals.length && /^\s*\+\s*$/.test(text.slice(literals[m - 1]!.end, literals[m]!.start)); m++) {
+      value += literals[m]!.value;
+      if (names.has(value)) { named.push(literals[k]!.start); break; }
+    }
+  }
+  return {code: chars.join(''), named: [...new Set(named)].sort((a, b) => a - b)};
 }
 
 // HTML files: only the bodies of their <script> elements are code.
@@ -154,18 +171,52 @@ function networkSites(text: string, html = false): {offset: number; fn: string |
 
 const lineOf = (text: string, offset: number) => text.slice(0, offset).split('\n').length;
 
+// The UI reaches a terminal through the handle openLocalTerminal returns (static/app.js): paste and input
+// identity is the handle, readiness its state, closing its closeConnection() or close(). No code of
+// static/ reaches the socket behind it outside the local adapter: no `ws` or `socket` property, key or
+// name (`.ws`, `?.socket`, `{socket: ...}`, `["ws"]`), no `readyState`, no WebSocket state constant and
+// no use of the adapter's socket registry (localTerminalSockets). The scan reuses lex(); a built bundle
+// (a .js file built from the .ts file of the same name) is scanned for properties and keys only, since a
+// minifier may name a local variable `ws`.
+const SOCKET_NAMES = new Set(['ws', 'socket', 'readyState', 'localTerminalSockets']);
+const SOCKET_SOURCE = /(?<![\w$])(?:ws|socket|readyState|localTerminalSockets)(?![\w$])|(?<![\w$])WebSocket\s*\??\.\s*(?:CONNECTING|OPEN|CLOSING|CLOSED)(?![\w$])/g;
+const SOCKET_BUNDLE = /\.\s*(?:ws|socket|readyState|localTerminalSockets)(?![\w$])|(?<![\w$])(?:ws|socket|readyState|localTerminalSockets)\s*:|(?<![\w$])WebSocket\s*\??\.\s*(?:CONNECTING|OPEN|CLOSING|CLOSED)(?![\w$])/g;
+
+interface SocketAllowed {file: string; fn: string | null; line?: string; count: number; reason: string}
+const SOCKET_ALLOWED: SocketAllowed[] = [
+  {file: 'static/app.js', fn: 'localTerminalSocketReady', count: 4, reason: 'the local adapter: a socket is open'},
+  {file: 'static/app.js', fn: 'localTerminalSocket', count: 4, reason: 'the local adapter: it opens the socket ("ws" scheme)'},
+  {file: 'static/app.js', fn: 'openLocalTerminal', count: 12,
+    reason: 'the local adapter: the handle over its socket, and the registry entry for local diagnostics'},
+  {file: 'static/app.js', fn: null, line: 'const localTerminalSockets = new WeakMap();', count: 1,
+    reason: 'the registry of the local adapter (handle to socket), read by browser tests only'},
+];
+
+function socketSites(text: string, bundle = false, html = false): {offset: number; fn: string | null; found: string; line: string}[] {
+  const {code, named} = lex(html ? scriptsOnly(text) : text, SOCKET_NAMES);
+  const sites = new Map<number, string>();
+  for (const match of code.matchAll(bundle ? SOCKET_BUNDLE : SOCKET_SOURCE)) sites.set(match.index, match[0]);
+  for (const offset of named) sites.set(offset, text.slice(offset, text.indexOf(text[offset]!, offset + 1) + 1));
+  return [...sites].sort(([a], [b]) => a - b).map(([offset, found]) => {
+    const start = text.lastIndexOf('\n', offset) + 1, end = text.indexOf('\n', offset);
+    return {offset, found, fn: enclosingFunction(text, offset), line: text.slice(start, end === -1 ? text.length : end).trim()};
+  });
+}
+const builtBundle = (file: string) => file.endsWith('.js') && fs.existsSync(file.slice(0, -3) + '.ts');
+
 describe('transport ratchet', () => {
   test('the scan sees every network API it bans', () => {
     const banned = ['fetch("/x")', 'env.fetch(url)', 'globalThis.fetch', 'const f = fetch;', 'use({request: fetch})',
       'fetch.bind(window)', 'fetch?.("/x")', 'fetch.call(null, "/x")', 'fetch.apply(null, ["/x"])',
       '(window as any).fetch("/x")', 'const {fetch: ff} = window;', 'window["fetch"]("/x")', "self['fetch']",
-      'const f = root.fetch?.bind(root);', 'const s = `${fetch("/x")}`;', 'const r = /a/.test(s) && fetch(u);',
+      'const f = root.fetch?.bind(root);', 'window[`fetch`]("/x")', 'window["fe" + \'tch\']', 'window[`Web` + "Socket"]', 'const s = `${fetch("/x")}`;', 'const r = /a/.test(s) && fetch(u);',
       'new WebSocket(url)', 'new globalThis.WebSocket(url)', 'new window.WebSocket(url)', 'new self.WebSocket(url)',
       'const W = WebSocket;', 'new XMLHttpRequest()', 'new EventSource(url)', 'navigator.sendBeacon(url)'];
     for (const line of banned) assert.equal(networkSites(`${line}\n`).length, 1, `not detected: ${line}`);
     for (const line of ['// a fetch in the background', '/* new WebSocket(url) */', 'const fetchNotes = 1;', 'prefetch(x)',
       'WebSocket.OPEN', 'ws.readyState === WebSocket.CLOSED', 'flash("could not fetch the list")', 'const s = `fetch ${x}`;',
-      'const ok = /fetch\\(/.test(s);', 'const half = a / fetchCount / 2;'])
+      'const ok = /fetch\\(/.test(s);', 'const half = a / fetchCount / 2;', 'const s = "fe" + "x";',
+      'f("fe" + x + "tch")', 'const u = `${"fe"}tch`;'])
       assert.equal(networkSites(`${line}\n`).length, 0, `false positive: ${line}`);
     const page = '<p title="don\'t fetch it">fetch</p>\n<script>\n  fetch("/x");\n</script>\n<p>it\'s new WebSocket</p>\n';
     assert.deepEqual(networkSites(page, true).map(site => site.found), ['fetch']);
@@ -194,11 +245,67 @@ describe('transport ratchet', () => {
         `${entry.file}${entry.fn ? ` (${entry.fn})` : ''}: the allow-list count is stale (${entry.reason})`);
   });
 
+  // Browser storage in the modules bundled apart (static/*.ts) goes through static/page-persistence.ts, which
+  // keeps it in the page's memory under another adapter than the local one. The sites below are the exceptions.
+  test('the modules reach browser storage through page-persistence only', () => {
+    const STORAGE = /(?<![\w$])(?:localStorage|sessionStorage|indexedDB)(?![\w$])/g;
+    const allowed = new Map([
+      ['static/page-persistence.ts', 2],                  // the helper: the browser's own storage for the local mesh
+      ['static/themes.ts', 1],                            // the theme and palette the owner chose; no session data
+      ['static/backend-account-panel.ts', 3],             // the provisioning journals, not opened when memoryOnly
+      ['static/backend-account-provision-journal.ts', 4], // the journals, given their storage by the panel
+    ]);
+    const found = new Map<string, number>();
+    for (const file of sources(STATIC).filter(file => file.endsWith('.ts'))) {
+      const relative = path.relative(root, file).split(path.sep).join('/');
+      const count = [...lex(fs.readFileSync(file, 'utf8')).code.matchAll(STORAGE)].length;
+      if (count) found.set(relative, count);
+    }
+    assert.deepEqual(Object.fromEntries(found), Object.fromEntries(allowed));
+  });
+
+  test('the socket scan sees every form of a raw socket use', () => {
+    const banned = ['c.ws === t', 'c?.ws', 't.readyState', 'h.socket.close()', 'h?.socket', 'p.socket.send(b)',
+      '({socket: t})', 'const {socket} = b;', 'f({ws: s})', 'x["ws"]', "x['socket']", 'if (s.readyState) {}',
+      'WebSocket.OPEN', 'WebSocket?.CLOSED', 'localTerminalSockets.get(h)', 'const socket = x;', 'g(socket)',
+      'x[`socket`]', 'x[`ws`]', 'x["so" + "cket"]', "x['w' +\n  's']", 'x[`ready` + "State"]'];
+    for (const line of banned) assert.equal(socketSites(`${line}\n`).length, 1, `not detected: ${line}`);
+    for (const line of ['// the socket closes', '/* c.ws */', 'const wsUrl = 1;', 't("config.path.socket")',
+      'const s = `ws ${x}`;', 'const ok = /socket\\.io/.test(s);', 'c.terminal.state === "open"', 'websocket(x)', 'h.closeConnection()'])
+      assert.equal(socketSites(`${line}\n`).length, 0, `false positive: ${line}`);
+    for (const line of ['c.ws', 'a?.socket', '{ws:s}', '{socket:s}', 'x.readyState', 'WebSocket.CLOSING', 'x[`ws`]', 'x["w"+"s"]'])
+      assert.equal(socketSites(`${line}\n`, true).length, 1, `not detected in a bundle: ${line}`);
+    for (const line of ['var ws=1;', 'f(ws,socket)']) assert.equal(socketSites(`${line}\n`, true).length, 0, `bundle: ${line}`);
+  });
+
+  test('no raw terminal socket use outside the local adapter', () => {
+    const counts = new Map<SocketAllowed, number>();
+    const unexpected: string[] = [];
+    const files = sources(STATIC);
+    for (const file of files) {
+      const relative = path.relative(root, file).split(path.sep).join('/');
+      const text = fs.readFileSync(file, 'utf8');
+      for (const site of socketSites(text, builtBundle(file), relative.endsWith('.html'))) {
+        const allowed = SOCKET_ALLOWED.find(entry => entry.file === relative && entry.fn === site.fn
+          && (entry.line === undefined || entry.line === site.line));
+        if (!allowed) { unexpected.push(`${relative}:${lineOf(text, site.offset)}: ${site.found}`); continue; }
+        counts.set(allowed, (counts.get(allowed) ?? 0) + 1);
+      }
+    }
+    assert.deepEqual(unexpected, [],
+      'the UI holds the terminal handle, not its socket (static/app.js, openLocalTerminal)');
+    for (const entry of SOCKET_ALLOWED)
+      assert.equal(counts.get(entry) ?? 0, entry.count,
+        `${entry.file}${entry.fn ? ` (${entry.fn})` : ''}: the allow-list count is stale (${entry.reason})`);
+  });
+
   test('the local adapter carries requestLocal', () => {
     const app = fs.readFileSync(path.join(STATIC, 'app.js'), 'utf8');
     const funnel = app.slice(app.indexOf('function requestLocal('), app.indexOf('\n}\n', app.indexOf('function requestLocal(')));
     assert.match(funnel, /return meshContext\.transport\.request\(\.\.\.args\);$/);
-    assert.match(app, /const localTransport = Object\.freeze\(\{ request: localRequest \}\);/);
-    assert.match(app, /startMesh\(\{[^}]*transport: localTransport \}\)/);
+    assert.match(app, /const localTransport = Object\.freeze\(\{[^]*?open: \(\) => Promise\.resolve\(\), request: localRequest,/);
+    // MeshUI.start: without a transport option, the local adapter; with one, the checked adapter. No other.
+    assert.match(app, /const transport = local \? localTransport : MeshPaneActions\.transport\.checkTransport\(options\.transport\);/);
+    assert.match(app, /startMesh\(\{ inventory: loadLocalInventory, storagePrefix, transport, unauthenticated \}\)/);
   });
 });
