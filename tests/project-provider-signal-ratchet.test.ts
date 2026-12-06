@@ -41,8 +41,15 @@ async function check(): Promise<void> {
       () => { settled = true; }, error => { settled = true; failure = error; });
     await Promise.race([exited, new Promise((_, reject) => setTimeout(() => reject(Error("leader exit setup timeout")), 2000))]);
     if (performance.now() - started >= 450) throw Error("leader did not exit before deadline: setup too slow");
-    for (let i = 0; i < 100; i++) { try { await readFile(ready); break; } catch { await new Promise(resolve => setTimeout(resolve, 5)); } }
-    const holderPid = Number(await readFile(ready, "utf8"));
+    // The holder is ready once its PID is in the file: writeFileSync creates the file before
+    // writing it, so an existing file can still be empty. The holder only exits 1100 ms after
+    // that write, so a slow start does not shorten the window the checks below rely on.
+    let holderPid = 0;
+    for (const deadline = performance.now() + 10_000; performance.now() < deadline;) {
+      holderPid = Number(await readFile(ready, "utf8").catch(() => ""));
+      if (Number.isSafeInteger(holderPid) && holderPid > 0) break;
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
     if (!Number.isSafeInteger(holderPid) || holderPid <= 0) throw Error("missing known pipe holder");
     await new Promise(resolve => setTimeout(resolve, Math.max(0, 650 - (performance.now() - started))));
     assert.equal(exitObserved, true, "actual owned ChildProcess exit must be observed");
