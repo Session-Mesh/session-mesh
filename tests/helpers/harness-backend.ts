@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Which web server the Node test harness starts: MESH_HARNESS_BACKEND=python (the default) runs
-// `${MESH_PYTHON:-python3} server.py`; MESH_HARNESS_BACKEND=native runs the OCaml front server mesh-web
-// (MESH_WEB_CMD, tests/native-probe.ts) on its own, with no server.py behind it: the routes it still
-// forwards are then answered 502. The libraries that start a server (mesh-server-lib.ts,
+// Which web server the Node test harness starts: MESH_HARNESS_BACKEND=native (the default) runs the OCaml
+// front server mesh-web (MESH_WEB_CMD, tests/native-probe.ts) on its own, with no server.py behind it: the
+// routes it still forwards are then answered 502. MESH_HARNESS_BACKEND=python runs
+// `${MESH_PYTHON:-python3} server.py`, while server.py exists. The libraries that start a server (mesh-server-lib.ts,
 // terminal-browser-lib.ts, http-harness.ts, web-front-lib.ts) read it here, so a test file runs on either
 // backend without a change. A missing mesh-web fails the run, as every native probe does.
 import {randomBytes} from 'node:crypto';
@@ -17,11 +17,11 @@ export type HarnessBackend = 'python' | 'native';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 
-/** The backend MESH_HARNESS_BACKEND selects; unset or empty is python, any other value throws. */
+/** The backend MESH_HARNESS_BACKEND selects; unset or empty is native, any other value throws. */
 export function harnessBackend(env: NodeJS.ProcessEnv = process.env): HarnessBackend {
   const value = env.MESH_HARNESS_BACKEND ?? '';
-  if (value === '' || value === 'python') return 'python';
-  if (value === 'native') return 'native';
+  if (value === '' || value === 'native') return 'native';
+  if (value === 'python') return 'python';
   throw new Error(`MESH_HARNESS_BACKEND must be python or native (got ${JSON.stringify(value)})`);
 }
 

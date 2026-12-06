@@ -1,0 +1,1063 @@
+{
+ "every case": [
+  {
+   "ok": "<scratch>/bin-ok/codex"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": "<scratch>/bin-new/codex"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": "<scratch>/bin-arabic/codex"
+  },
+  {
+   "ok": "<scratch>/bin-fullwidth/codex"
+  },
+  {
+   "ok": "<scratch>/bin-big/codex"
+  },
+  {
+   "ok": "<scratch>/bin-zeros/codex"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": "<scratch>/bin-crlf/codex"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": "<scratch>/bin-env/codex"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": "<scratch>/bin-ok/codex"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": "<scratch>/bin-ok/codex"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": "codex resume abc",
+   "ran": 0
+  },
+  {
+   "ok": "",
+   "ran": 0
+  },
+  {
+   "ok": "<scratch>/bin-ok/codex --dangerously-bypass-hook-trust",
+   "ran": 1
+  },
+  {
+   "ok": "<scratch>/bin-ok/codex --dangerously-bypass-hook-trust 'a b' 'c'\"'\"'d' 'héllo'",
+   "ran": 1
+  },
+  {
+   "ok": "<scratch>/bin-ok/codex --dangerously-bypass-hook-trust resume --dangerously-bypass-hook-trust x",
+   "ran": 1
+  },
+  {
+   "ok": "codex resume x",
+   "ran": 1
+  },
+  {
+   "ok": "codex resume 'wörld x'",
+   "ran": 1
+  },
+  {
+   "ok": "codex --model o3",
+   "ran": 0
+  },
+  {
+   "ok": "codex",
+   "ran": 1
+  },
+  {
+   "ok": "claude --dangerously-bypass-hook-trust",
+   "ran": 0
+  },
+  {
+   "ok": "/usr/bin/codex --dangerously-bypass-hook-trust",
+   "ran": 0
+  },
+  {
+   "ok": "codex --dangerously-bypass-hook-trust=1",
+   "ran": 0
+  },
+  {
+   "ok": "codex 'x --dangerously-bypass-hook-trust'",
+   "ran": 0
+  },
+  {
+   "ok": "<scratch>/bin-ok/codex --dangerously-bypass-hook-trust",
+   "ran": 1
+  },
+  {
+   "crash": "ValueError",
+   "ran": 0
+  },
+  {
+   "crash": "ValueError",
+   "ran": 0
+  },
+  {
+   "ok": "codex 'unclosed",
+   "ran": 0
+  },
+  {
+   "ok": "--dangerously-bypass-hook-trust",
+   "ran": 0
+  },
+  {
+   "ok": "<scratch>/bin-env/codex --dangerously-bypass-hook-trust",
+   "ran": 1
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused"
+  },
+  {
+   "ok": null
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Default account context unavailable; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Default account context unavailable; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Default account context unavailable; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Default account context changed; resume refused"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": null
+  },
+  {
+   "status": 409,
+   "text": "Default account context unavailable; resume refused"
+  },
+  {
+   "ok": null
+  },
+  {
+   "status": 409,
+   "text": "Default account context unavailable; resume refused"
+  },
+  {
+   "status": 409,
+   "text": "Default account context unavailable; resume refused"
+  },
+  {
+   "ok": null
+  },
+  {
+   "ok": {
+    "backend": "codex",
+    "id": "default",
+    "label": "Default account",
+    "env": {
+     "CODEX_HOME": "<scratch>/home/.codex"
+    },
+    "roots": {
+     "config": "<scratch>/home/.codex",
+     "state": "<scratch>/home/.codex/sessions"
+    },
+    "unset": [
+     "ANTHROPIC_API_KEY",
+     "ANTHROPIC_AUTH_TOKEN",
+     "OPENAI_API_KEY",
+     "GOOGLE_API_KEY",
+     "GEMINI_API_KEY",
+     "OPENROUTER_API_KEY",
+     "AZURE_OPENAI_API_KEY",
+     "GOOGLE_GENERATIVE_AI_API_KEY",
+     "OPENAI_BASE_URL",
+     "ANTHROPIC_BASE_URL",
+     "CODEX_API_KEY",
+     "CODEX_ACCESS_TOKEN"
+    ],
+    "context_revision": "<revision(codex|implicit|<scratch>/home/.codex)>"
+   }
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "default",
+    "label": "Default account",
+    "env": {
+     "HOME": "<scratch>/home"
+    },
+    "roots": {
+     "config": "<scratch>/home/.claude",
+     "history": "<scratch>/home/.claude/projects"
+    },
+    "unset": [
+     "ANTHROPIC_API_KEY",
+     "ANTHROPIC_AUTH_TOKEN",
+     "OPENAI_API_KEY",
+     "GOOGLE_API_KEY",
+     "GEMINI_API_KEY",
+     "OPENROUTER_API_KEY",
+     "AZURE_OPENAI_API_KEY",
+     "GOOGLE_GENERATIVE_AI_API_KEY",
+     "OPENAI_BASE_URL",
+     "ANTHROPIC_BASE_URL",
+     "CLAUDE_CODE_OAUTH_TOKEN",
+     "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+     "CLAUDE_CODE_USE_BEDROCK",
+     "CLAUDE_CODE_USE_VERTEX",
+     "CLAUDE_CODE_USE_FOUNDRY",
+     "AWS_BEARER_TOKEN_BEDROCK",
+     "ANTHROPIC_FOUNDRY_API_KEY",
+     "CLAUDE_CONFIG_DIR"
+    ],
+    "context_revision": "<revision(claude|implicit|<scratch>/home/.claude)>"
+   }
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "default",
+    "label": "Default account",
+    "env": {
+     "CLAUDE_CONFIG_DIR": "<scratch>/home/.claude"
+    },
+    "roots": {
+     "config": "<scratch>/home/.claude",
+     "history": "<scratch>/home/.claude/projects"
+    },
+    "unset": [
+     "ANTHROPIC_API_KEY",
+     "ANTHROPIC_AUTH_TOKEN",
+     "OPENAI_API_KEY",
+     "GOOGLE_API_KEY",
+     "GEMINI_API_KEY",
+     "OPENROUTER_API_KEY",
+     "AZURE_OPENAI_API_KEY",
+     "GOOGLE_GENERATIVE_AI_API_KEY",
+     "OPENAI_BASE_URL",
+     "ANTHROPIC_BASE_URL",
+     "CLAUDE_CODE_OAUTH_TOKEN",
+     "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+     "CLAUDE_CODE_USE_BEDROCK",
+     "CLAUDE_CODE_USE_VERTEX",
+     "CLAUDE_CODE_USE_FOUNDRY",
+     "AWS_BEARER_TOKEN_BEDROCK",
+     "ANTHROPIC_FOUNDRY_API_KEY"
+    ],
+    "context_revision": "<revision(claude|explicit|<scratch>/home/.claude)>"
+   }
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "default",
+    "label": "Default account",
+    "env": {
+     "HOME": "<scratch>/home"
+    },
+    "roots": {
+     "config": "<scratch>/home/.claude",
+     "history": "<scratch>/home/.claude/projects"
+    },
+    "unset": [
+     "ANTHROPIC_API_KEY",
+     "ANTHROPIC_AUTH_TOKEN",
+     "OPENAI_API_KEY",
+     "GOOGLE_API_KEY",
+     "GEMINI_API_KEY",
+     "OPENROUTER_API_KEY",
+     "AZURE_OPENAI_API_KEY",
+     "GOOGLE_GENERATIVE_AI_API_KEY",
+     "OPENAI_BASE_URL",
+     "ANTHROPIC_BASE_URL",
+     "CLAUDE_CODE_OAUTH_TOKEN",
+     "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+     "CLAUDE_CODE_USE_BEDROCK",
+     "CLAUDE_CODE_USE_VERTEX",
+     "CLAUDE_CODE_USE_FOUNDRY",
+     "AWS_BEARER_TOKEN_BEDROCK",
+     "ANTHROPIC_FOUNDRY_API_KEY",
+     "CLAUDE_CONFIG_DIR"
+    ],
+    "context_revision": "<revision(claude|implicit|<scratch>/home/.claude)>"
+   }
+  },
+  {
+   "ok": {
+    "backend": "codex",
+    "id": "default",
+    "label": "Default account",
+    "env": {
+     "CODEX_HOME": "<scratch>/home/.codex"
+    },
+    "roots": {
+     "config": "<scratch>/home/.codex",
+     "state": "<scratch>/home/.codex/sessions"
+    },
+    "unset": [
+     "ANTHROPIC_API_KEY",
+     "ANTHROPIC_AUTH_TOKEN",
+     "OPENAI_API_KEY",
+     "GOOGLE_API_KEY",
+     "GEMINI_API_KEY",
+     "OPENROUTER_API_KEY",
+     "AZURE_OPENAI_API_KEY",
+     "GOOGLE_GENERATIVE_AI_API_KEY",
+     "OPENAI_BASE_URL",
+     "ANTHROPIC_BASE_URL",
+     "CODEX_API_KEY",
+     "CODEX_ACCESS_TOKEN"
+    ],
+    "context_revision": "<revision(codex|implicit|<scratch>/home/.codex)>"
+   }
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; nothing was stopped"
+  },
+  {
+   "status": 409,
+   "text": "Account profile context changed; nothing was stopped"
+  },
+  {
+   "ok": {
+    "backend": "codex",
+    "id": "default",
+    "label": "Default account",
+    "env": {
+     "CODEX_HOME": "/srv/codex/"
+    },
+    "roots": {
+     "config": "/srv/codex/",
+     "state": "/srv/codex/sessions"
+    },
+    "unset": [
+     "ANTHROPIC_API_KEY",
+     "ANTHROPIC_AUTH_TOKEN",
+     "OPENAI_API_KEY",
+     "GOOGLE_API_KEY",
+     "GEMINI_API_KEY",
+     "OPENROUTER_API_KEY",
+     "AZURE_OPENAI_API_KEY",
+     "GOOGLE_GENERATIVE_AI_API_KEY",
+     "OPENAI_BASE_URL",
+     "ANTHROPIC_BASE_URL",
+     "CODEX_API_KEY",
+     "CODEX_ACCESS_TOKEN"
+    ],
+    "context_revision": "e14107caf664bf890c8ec240827e60f717b0e6d13e0d9505d54f37f51436a0dc"
+   }
+  },
+  {
+   "ok": {
+    "backend": "claude",
+    "id": "default",
+    "label": "Default account",
+    "env": {
+     "CLAUDE_CONFIG_DIR": "/srv/clé dir"
+    },
+    "roots": {
+     "config": "/srv/clé dir",
+     "history": "/srv/clé dir/projects"
+    },
+    "unset": [
+     "ANTHROPIC_API_KEY",
+     "ANTHROPIC_AUTH_TOKEN",
+     "OPENAI_API_KEY",
+     "GOOGLE_API_KEY",
+     "GEMINI_API_KEY",
+     "OPENROUTER_API_KEY",
+     "AZURE_OPENAI_API_KEY",
+     "GOOGLE_GENERATIVE_AI_API_KEY",
+     "OPENAI_BASE_URL",
+     "ANTHROPIC_BASE_URL",
+     "CLAUDE_CODE_OAUTH_TOKEN",
+     "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+     "CLAUDE_CODE_USE_BEDROCK",
+     "CLAUDE_CODE_USE_VERTEX",
+     "CLAUDE_CODE_USE_FOUNDRY",
+     "AWS_BEARER_TOKEN_BEDROCK",
+     "ANTHROPIC_FOUNDRY_API_KEY"
+    ],
+    "context_revision": "112105ce565e0742e86d8f7e8f3b0a73376396c3a4a4f53d2c2b7a3791049c21"
+   }
+  },
+  {
+   "status": 409,
+   "text": "Default account context is unavailable; nothing was stopped"
+  },
+  {
+   "status": 409,
+   "text": "Default account context is unavailable; nothing was stopped"
+  },
+  {
+   "status": 409,
+   "text": "OpenCode switching requires two named profiles"
+  },
+  {
+   "status": 409,
+   "text": "OpenCode switching requires two named profiles"
+  },
+  {
+   "status": 409,
+   "text": "Pi switching requires two named profiles"
+  },
+  {
+   "status": 409,
+   "text": "Default account context is unavailable; nothing was stopped"
+  },
+  {
+   "status": 409,
+   "text": "Default account context is unavailable; nothing was stopped"
+  },
+  {
+   "status": 409,
+   "text": "Default account context is unavailable; nothing was stopped"
+  },
+  {
+   "status": 409,
+   "text": "Default account context is unavailable; nothing was stopped"
+  },
+  {
+   "ok": [
+    [
+     "A",
+     "1"
+    ],
+    [
+     "HOME",
+     "/h"
+    ],
+    [
+     "B",
+     "2"
+    ],
+    [
+     "CODEX_HOME",
+     "/p/codex"
+    ]
+   ]
+  },
+  {
+   "ok": [
+    [
+     "A",
+     "1"
+    ],
+    [
+     "B",
+     "new"
+    ],
+    [
+     "C",
+     "3"
+    ]
+   ]
+  },
+  {
+   "ok": [
+    [
+     "A",
+     "1"
+    ],
+    [
+     "CODEX_HOME",
+     "/p/codex"
+    ]
+   ]
+  },
+  {
+   "ok": [
+    [
+     "XDG_STATE_HOME",
+     "/p/s"
+    ],
+    [
+     "PATH",
+     "/usr/bin"
+    ],
+    [
+     "XDG_CONFIG_HOME",
+     "/p/c"
+    ],
+    [
+     "XDG_DATA_HOME",
+     "/p/d"
+    ],
+    [
+     "XDG_CACHE_HOME",
+     "/p/k"
+    ]
+   ]
+  },
+  {
+   "ok": []
+  },
+  {
+   "ok": "codex resume x"
+  },
+  {
+   "ok": "env -u OPENAI_API_KEY -u CODEX_API_KEY CODEX_HOME='/p/codex home' codex"
+  },
+  {
+   "ok": "env CLAUDE_CONFIG_DIR='/p/it'\"'\"'s' EMPTY='' U='é' claude 'a b'"
+  },
+  {
+   "ok": "env -u OPENCODE_CONFIG XDG_CONFIG_HOME=/p/c XDG_DATA_HOME=/p/d XDG_STATE_HOME=/p/s XDG_CACHE_HOME=/p/k opencode"
+  },
+  {
+   "ok": "env x"
+  },
+  {
+   "ok": "PI_CODING_AGENT_DIR='<scratch>/conf/pi-agent-overlays/session-ab cd' /opt/pi/bin/pi --extension <repo>/pi_mesh_wake.mjs",
+   "calls": []
+  },
+  {
+   "ok": "PI_CODING_AGENT_DIR='<scratch>/conf/pi-agent-overlays/session-ab cd' /opt/pi/bin/pi --extension <repo>/pi_mesh_wake.mjs --model 'a b' 'é'",
+   "calls": []
+  },
+  {
+   "ok": "PI_CODING_AGENT_DIR='<scratch>/conf/pi-agent-overlays/session-ab cd' /opt/pi/bin/pi --extension <repo>/pi_mesh_wake.mjs --continue",
+   "calls": []
+  },
+  {
+   "ok": "PI_CODING_AGENT_DIR='<scratch>/conf/pi-agent-overlays/session-ab cd' PI_CODING_AGENT_SESSION_DIR=/h/.pi/agent/sessions /opt/pi/bin/pi --extension <repo>/pi_mesh_wake.mjs --session-dir /h/.pi/agent/sessions --model x",
+   "calls": []
+  },
+  {
+   "ok": "PI_CODING_AGENT_DIR='<scratch>/conf/pi-agent-overlays/session-ab cd' PI_CODING_AGENT_SESSION_DIR='/h/my sessions' /opt/pi/bin/pi --extension <repo>/pi_mesh_wake.mjs --session-dir '/h/my sessions'",
+   "calls": []
+  },
+  {
+   "ok": "PI_CODING_AGENT_DIR='<scratch>/conf/pi-agent-overlays/session-ab cd' /opt/pi/bin/pi --extension <repo>/pi_mesh_wake.mjs --continue",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Selected Pi profile refuses competing session options",
+   "calls": []
+  },
+  {
+   "ok": "PI_CODING_AGENT_DIR='<scratch>/conf/pi-agent-overlays/session-ab cd' PI_CODING_AGENT_SESSION_DIR=/h/.pi/agent/sessions /opt/pi/bin/pi --extension <repo>/pi_mesh_wake.mjs --session-dir /h/.pi/agent/sessions --resume=x",
+   "calls": []
+  },
+  {
+   "ok": "PI_CODING_AGENT_DIR='<scratch>/conf/pi-agent-overlays/session-ab cd' PI_CODING_AGENT_SESSION_DIR=/h/.pi/agent/sessions /opt/pi/bin/pi --extension <repo>/pi_mesh_wake.mjs --session-dir /h/.pi/agent/sessions --session /h/.pi/agent/sessions/one.jsonl --model m",
+   "calls": [
+    [
+     "/h/.pi/agent/sessions/one.jsonl",
+     "/h/.pi/agent/sessions"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation is outside the selected profile",
+   "calls": [
+    [
+     "/h/.pi/agent/sessions/one.jsonl",
+     "/h/.pi/agent/sessions"
+    ]
+   ]
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation is outside the selected profile",
+   "calls": []
+  },
+  {
+   "status": 409,
+   "text": "Pi conversation is outside the selected profile",
+   "calls": []
+  },
+  {
+   "ok": "PI_CODING_AGENT_DIR='<scratch>/conf/pi-agent-overlays/session-ab cd' /opt/pi/bin/pi --extension <repo>/pi_mesh_wake.mjs --session /h/.pi/agent/sessions/one.jsonl",
+   "calls": []
+  },
+  {
+   "status": 400,
+   "text": "Non-canonical Pi command",
+   "calls": []
+  },
+  {
+   "status": 400,
+   "text": "Non-canonical Pi command",
+   "calls": []
+  },
+  {
+   "status": 400,
+   "text": "Non-canonical Pi command",
+   "calls": []
+  },
+  {
+   "status": 400,
+   "text": "Non-canonical Pi command",
+   "calls": []
+  },
+  {
+   "crash": "ValueError",
+   "calls": []
+  },
+  {
+   "crash": "ValueError",
+   "calls": []
+  },
+  {
+   "ok": []
+  },
+  {
+   "ok": []
+  },
+  {
+   "ok": []
+  },
+  {
+   "ok": []
+  },
+  {
+   "ok": []
+  },
+  {
+   "ok": []
+  },
+  {
+   "ok": []
+  },
+  {
+   "ok": []
+  },
+  {
+   "status": 400,
+   "text": "Options are for a known agent only"
+  },
+  {
+   "status": 400,
+   "text": "Options are for a known agent only"
+  },
+  {
+   "status": 400,
+   "text": "Options are for a known agent only"
+  },
+  {
+   "status": 400,
+   "text": "Options are for a known agent only"
+  },
+  {
+   "ok": [
+    "--model",
+    "opus",
+    "--name",
+    "héllo wörld",
+    "a\"b"
+   ]
+  },
+  {
+   "ok": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "ok": [
+    " x "
+   ]
+  },
+  {
+   "status": 400,
+   "text": "Options must be a string"
+  },
+  {
+   "status": 400,
+   "text": "Options must be a string"
+  },
+  {
+   "status": 400,
+   "text": "Options must be a string"
+  },
+  {
+   "status": 400,
+   "text": "Options must be a string"
+  },
+  {
+   "status": 400,
+   "text": "Options must be on one line"
+  },
+  {
+   "status": 400,
+   "text": "Options must be on one line"
+  },
+  {
+   "status": 400,
+   "text": "Options must be on one line"
+  },
+  {
+   "status": 400,
+   "text": "Options cannot be read: No closing quotation"
+  },
+  {
+   "status": 400,
+   "text": "Options cannot be read: No escaped character"
+  },
+  {
+   "status": 400,
+   "text": "Options hold an empty argument"
+  },
+  {
+   "status": 400,
+   "text": "Options hold an empty argument"
+  },
+  {
+   "ok": [
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a"
+   ]
+  },
+  {
+   "status": 400,
+   "text": "Options are more than 32 tokens"
+  },
+  {
+   "ok": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ]
+  },
+  {
+   "status": 400,
+   "text": "One option is longer than 512 bytes"
+  },
+  {
+   "ok": [
+    "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   ]
+  },
+  {
+   "ok": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   ]
+  },
+  {
+   "status": 400,
+   "text": "Options are longer than 2048 characters"
+  },
+  {
+   "ok": [
+    "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "éééééééééééééééééééééééééééééééééééééééééééé"
+   ]
+  },
+  {
+   "status": 400,
+   "text": "Options are longer than 2048 characters"
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": false
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  },
+  {
+   "ok": true
+  }
+ ]
+}

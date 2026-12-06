@@ -23,9 +23,9 @@ async function withBackend<T>(value: string | undefined, body: () => Promise<T>)
   }
 }
 
-test('the backend is python unless MESH_HARNESS_BACKEND says native; any other value throws', () => {
-  assert.equal(harnessBackend({}), 'python');
-  assert.equal(harnessBackend({MESH_HARNESS_BACKEND: ''}), 'python');
+test('the backend is native unless MESH_HARNESS_BACKEND says python; any other value throws', () => {
+  assert.equal(harnessBackend({}), 'native');
+  assert.equal(harnessBackend({MESH_HARNESS_BACKEND: ''}), 'native');
   assert.equal(harnessBackend({MESH_HARNESS_BACKEND: 'python'}), 'python');
   assert.equal(harnessBackend({MESH_HARNESS_BACKEND: 'native'}), 'native');
   assert.throws(() => harnessBackend({MESH_HARNESS_BACKEND: 'ocaml'}), /must be python or native/);

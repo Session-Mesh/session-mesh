@@ -7,16 +7,20 @@
 // the scenario's, and its real idle_watcher run for the scenario's turns; the OCaml probe
 // (ocaml/idle_watch/test/idle_watch_probe.ml, in tests/native-probes.txt) runs the owner and its loop on
 // the same turns. The pending requests, the moves, the restarts asked and pending.json must be equal,
-// byte for byte for the file, and each side reads the file the other wrote.
+// byte for byte for the file, and each side reads the file the other wrote. server.py's answers are recorded in
+// tests/fixtures/golden/idle-watch.json (tests/helpers/golden.ts): without server.py, the probe is checked
+// against them.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {afterEach, beforeEach, describe, test} from 'node:test';
+import {Golden} from './helpers/golden.ts';
 import {nativeProbe, REPO} from './native-probe.ts';
 
 const PROBE = nativeProbe('MESH_IDLE_WATCH_PROBE');
+const GOLDEN = new Golden('idle-watch');
 const PYTHON = process.env.MESH_PYTHON || 'python3';
 
 let base: string;
@@ -130,7 +134,7 @@ const SCENARIOS: Record<string, {file: string | null; steps: unknown[]}> = {
   'no file': {file: null, steps: [{now: 1, rows: [], resume: {ok: 'x'}}]},
 };
 
-describe('idle watcher: OCaml against server.py', () => {
+describe('idle watcher: OCaml against server.py (or its recorded answers)', () => {
   test('looks_idle agrees on a table of agents and times', () => {
     const agents: unknown[] = [];
     for (const type of ['claude', 'codex', 'opencode', 'pi', 'copilot', 'gemini', 'agy', 'vibe', 'other'])
@@ -138,7 +142,7 @@ describe('idle watcher: OCaml against server.py', () => {
         for (const updated of [null, 0, 1, 909, 910, 909.5, 2000])
           for (const now of [1000, 1000.25])
             agents.push([now, {pid: 1, type, status, updated}]);
-    const py = python('cases = json.loads(sys.stdin.read())\nout = []\nfor now, a in cases:\n    server.time = types.SimpleNamespace(time=lambda: now)\n    out.append(server.looks_idle(a))\nprint(json.dumps(out))', agents);
+    const py = GOLDEN.value('looks_idle', () => python('cases = json.loads(sys.stdin.read())\nout = []\nfor now, a in cases:\n    server.time = types.SimpleNamespace(time=lambda: now)\n    out.append(server.looks_idle(a))\nprint(json.dumps(out))', agents));
     const ml = probe(['looks'], agents);
     assert.equal(py.length, agents.length);
     assert.ok(py.some((x: boolean) => x) && py.some((x: boolean) => !x));
@@ -154,7 +158,7 @@ describe('idle watcher: OCaml against server.py', () => {
         if (file !== null) fs.writeFileSync(pending, file);
       };
       seed();
-      const py = python(SCENARIO, steps);
+      const py = GOLDEN.value(`idle_watcher: ${name}`, () => python(SCENARIO, steps));
       seed();
       const ml = probe(['scenario', pending], steps);
       assert.deepEqual(ml, py);
@@ -170,14 +174,17 @@ describe('idle watcher: OCaml against server.py', () => {
     // json.dumps of PENDING after load_pending, on each side, byte for byte
     const dumpPy = 'server.load_pending()\nprint(json.dumps(json.dumps({str(k): v for k, v in server.PENDING.items()})))';
     const dumpMl = (): string => execFileSync(PROBE, ['load', pending], {encoding: 'utf8'}).trimEnd();
-    assert.equal(dumpMl(), python(dumpPy, null));
+    assert.equal(dumpMl(), GOLDEN.value('load_pending of the values', () => python(dumpPy, null)));
     // Python writes the file (save_pending), OCaml reads it
-    python('server.load_pending()\nserver.save_pending()\nprint(1)', null);
-    const written = fs.readFileSync(pending, 'utf8');
-    assert.equal(fs.statSync(pending).mode & 0o777, 0o600);
+    const written = GOLDEN.value('save_pending of the values', () => {
+      python('server.load_pending()\nserver.save_pending()\nprint(1)', null);
+      assert.equal(fs.statSync(pending).mode & 0o777, 0o600);
+      return fs.readFileSync(pending, 'utf8');
+    });
+    fs.writeFileSync(pending, written);
     assert.equal(dumpMl(), written);
     // OCaml's text (dump_pending, what its save_pending writes), Python reads it
     fs.writeFileSync(pending, dumpMl());
-    assert.equal(python(dumpPy, null), written);
+    assert.equal(GOLDEN.value('load_pending of the OCaml text', () => python(dumpPy, null)), written);
   });
 });

@@ -41,7 +41,7 @@ describe('the resizes a pane sends', () => {
   });
 });
 
-describe('the message server.py relays', () => {
+describe('the size message the server relays', () => {
   test('wire validity is independent of the browser render cap', () => {
     for (const dimension of ['rows', 'cols']) {
       for (const owner of ['you', 'other', 'none']) for (const value of [2, 1000, 1001, 65535])

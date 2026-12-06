@@ -16,6 +16,9 @@
 //
 // Left out because Python versions disagree: a HOME of ~name (Path.home() refuses it on Python 3.12, which the port
 // follows, and takes it as a relative path from 3.13). NUL bytes in the environment cannot be in os.environ.
+//
+// server.py's answers are recorded in tests/fixtures/golden/launch-effects.json (tests/helpers/golden.ts, the
+// scratch directory and the checkout as placeholders): without server.py, the probe is checked against them.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -24,6 +27,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
+import {Golden, pathsUnder} from './helpers/golden.ts';
 import {nativeProbe} from './native-probe.ts';
 
 const REPO = fs.realpathSync(path.resolve(import.meta.dirname, '..'));
@@ -31,6 +35,18 @@ const PROBE = nativeProbe('MESH_LAUNCH_EFFECTS_PROBE');
 const PYTHON = process.env.MESH_PYTHON || 'python3';
 const W = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-le-')));
 after(() => fs.rmSync(W, {recursive: true, force: true}));
+// The default-context revisions are digests of a folder under W (one in an answer, or an agent folder of HOME):
+// recorded as the folder, computed again on reading.
+const GOLDEN = new Golden('launch-effects', {'<scratch>': W, '<repo>': REPO}, [{
+  name: 'revision',
+  candidates: text => [...pathsUnder(text, W), path.join(HOME, '.claude'), path.join(HOME, '.codex')].flatMap(root =>
+    [`claude|implicit|${root}`, `claude|explicit|${root}`, ...['codex', 'pi', 'copilot', 'gemini', 'opencode', 'vibe', 'agy'].map(kind => `${kind}|implicit|${root}`)]),
+  compute: argument => {
+    const [kind, mode, root] = argument.split('|');
+    return crypto.createHash('sha256').update(kind === 'claude'
+      ? `mesh-default-v2\0claude\0${root}\0${mode}` : `mesh-default-v1\0${kind}\0${root}`).digest('hex');
+  },
+}]);
 
 const DRIVER = `
 import asyncio, json, os, sys
@@ -162,7 +178,7 @@ function cases(): Case[] {
   out.push({name: 'executable: relative PATH entry', op: 'codex_exec', env: env([['PATH', 'bin-ok']])});
   out.push({name: 'executable: empty PATH entry is the working directory', op: 'codex_exec', env: env([['PATH', ':']])});
   out.push({name: 'executable: empty PATH', op: 'codex_exec', env: env([['PATH', '']])});
-  out.push({name: 'executable: no PATH (os.defpath)', op: 'codex_exec', env: env()});
+  // No case for an absent PATH (os.defpath, /bin:/usr/bin): its answer is that of a codex installed on the host.
 
   // _prepare_codex_hook_trust
   const trust = (name: string, command: string, dir = 'bin-ok') =>
@@ -417,7 +433,7 @@ function run(program: string, args: string[], env: Record<string, string>, input
   });
 }
 
-test('launch effects: server.py and the OCaml port agree on every case', async () => {
+test('launch effects: server.py (or its recorded answers) and the OCaml port agree on every case', async () => {
   setup();
   const all = cases();
   const input = JSON.stringify(all);
@@ -428,11 +444,13 @@ test('launch effects: server.py and the OCaml port agree on every case', async (
     MESH_CONF_DIR: path.join(W, 'conf'), MESH_PORT: String(port), MESH_BIN_DIR: path.join(W, 'mesh-bin'),
     MESH_RUNTIME_DIR: path.join(W, 'run'),
   };
-  const py = await run(PYTHON, ['-I', '-c', DRIVER], env, input);
-  assert.equal(py.status, 0, `python failed: ${py.stderr}`);
+  const expected = await GOLDEN.valueAsync('every case', async () => {
+    const py = await run(PYTHON, ['-I', '-c', DRIVER], env, input);
+    assert.equal(py.status, 0, `python failed: ${py.stderr}`);
+    return JSON.parse(py.stdout) as unknown[];
+  });
   const ml = await run(PROBE, [], env, input);
   assert.equal(ml.status, 0, `probe failed: ${ml.stderr}`);
-  const expected = JSON.parse(py.stdout) as unknown[];
   const actual = JSON.parse(ml.stdout) as unknown[];
   assert.equal(expected.length, all.length);
   assert.equal(actual.length, all.length);
