@@ -13,7 +13,8 @@
 #   release has no bundle for this platform, or this machine is older than the bundle needs
 #   (BUNDLE_*_FLOOR below), it installs the native programs <program>-<os>-<arch> and the code
 #   archive session-mesh-<tag>.tar.gz instead, checked the same way, into releases/<tag>/{bin,app};
-#   the web server then runs this machine's Python (MESH_PYTHON, else python3 on PATH).
+#   the web server is then the release's native mesh-web (pair mode); only standalone mode
+#   (--pair disable) runs server.py with this machine's Python (MESH_PYTHON, else python3 on PATH).
 #     bash install.sh                   install this release (or move to it from another one)
 #     install.sh --upgrade [--to TAG]   move to the latest published release (or TAG): its
 #                                       install.sh is checked against its SHA256SUMS, then it runs
@@ -336,7 +337,7 @@ check_installed_bundle() {
 # app/bin/mesh-platform, app/bin/work-read and app/bin/work-write where the web server looks for them, and
 # app/bin/mesh-attach, app/bin/mesh-event and app/bin/mesh-rename replace the code archive's Python
 # commands of the same names (agents run app/bin/mesh-event as their state hook). The
-# services then run this machine's Python.
+# web server is the release's mesh-web (pair mode); standalone mode runs this machine's Python.
 RELEASE_PROGRAMS=(mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web
   mesh-attach mesh-event mesh-rename)
 code_asset() { printf 'session-mesh-%s.tar.gz' "$MESH_RELEASE_TAG"; }
@@ -462,7 +463,8 @@ machine_floors() {
 }
 
 # What this release installs here (RELEASE_KIND): this platform's bundle if this machine meets its
-# floor, else the native programs and the code (run with this machine's Python) if it meets theirs.
+# floor, else the native programs and the code (mesh-web; standalone mode with this machine's
+# Python) if it meets theirs.
 release_kind() {
   local has_bundle=0
   release_platforms
@@ -473,7 +475,7 @@ release_kind() {
   if ((has_bundle && BUNDLE_FITS)); then
     RELEASE_KIND=bundle RELEASE_PLATFORM=$BUNDLE_PLATFORM
   elif ((PROGRAMS_FIT)) && release_has_programs "$PROGRAM_PLATFORM"; then
-    ((has_bundle == 0)) || warn "not the bundle $(bundle_asset "$BUNDLE_PLATFORM"): $BUNDLE_WHY. Installing the native programs and the code instead, run with this machine's Python (MESH_PYTHON, else python3 on PATH)"
+    ((has_bundle == 0)) || warn "not the bundle $(bundle_asset "$BUNDLE_PLATFORM"): $BUNDLE_WHY. Installing the native programs and the code instead (mesh-web runs the web server)"
     RELEASE_KIND=programs RELEASE_PLATFORM=$PROGRAM_PLATFORM
   elif ((has_bundle)) || release_has_programs "$PROGRAM_PLATFORM"; then
     refuse "release $MESH_RELEASE_TAG does not run on this machine ($MACHINE_SYSTEM): its bundles need glibc $BUNDLE_GLIBC_FLOOR or later (Linux) or macOS $BUNDLE_MACOS_FLOOR or later, its native programs macOS $PROGRAMS_MACOS_FLOOR or later on a Mac: install from a git clone instead (docs/operations.md, \"Source installs\")"
@@ -483,8 +485,9 @@ release_kind() {
 }
 
 # Release install: makes sure releases/<tag> holds this release; HERE is then its code, and the
-# units run from current/ (APP_ROOT). A bundle's units run its own Python and programs (BUNDLE_DIR,
-# RUN_ROOT); native programs run with this machine's Python.
+# units run from current/ (APP_ROOT). A bundle's units run its own programs (BUNDLE_DIR, RUN_ROOT);
+# with the native programs, mesh-web runs from releases/<tag>/bin and only standalone mode uses
+# this machine's Python.
 release_bootstrap() {
   local line
   [[ $MESH_RELEASE_TAG =~ $RELEASE_TAG_PATTERN ]] || refuse "the release stamp of this installer is damaged: download install.sh again"

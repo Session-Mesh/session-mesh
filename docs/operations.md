@@ -2569,9 +2569,9 @@ mesh.
   the native programs, and installs only files whose SHA-256 (and, with `gh` logged in,
   attestation) matches, and a bundle only when its native programs match its manifest
   ([Installing a release](#installing-a-release)).
-- A source install, or a release installed from its native programs, needs Python 3.10 or newer
-  with the dependencies of `requirements.txt`; an install from a bundle runs the bundle's own
-  Python and asks nothing of the machine's.
+- A source install, or a release installed from its native programs, runs mesh-web; the installer
+  still checks for Python 3.10 or newer with the dependencies of `requirements.txt`, which
+  standalone mode runs. An install from a bundle asks nothing of the machine's Python.
 - Services that run another extracted bundle are left as they are unless `--switch-from-bundle`
   ([Moving from an extracted bundle](#moving-from-an-extracted-bundle)).
 - On Linux, a release install, a bundle install or a switch refuses while a drop-in of either unit
@@ -2771,14 +2771,13 @@ has none for this machine but publishes its native programs, it installs those i
 archive `session-mesh-<tag>.tar.gz` and the fifteen programs `<program>-<platform>`
 (`linux-x86_64`, `linux-aarch64` or `macos-arm64`), each checked against the stamp (and its
 attestation) before anything is unpacked, then laid out as `releases/<tag>/app` (the code) and
-`releases/<tag>/bin` (the programs). In standalone mode the Python server uses this machine's
-Python (`MESH_PYTHON`, else `python3` on `PATH`, checked as for a source install) on
-`current/app/server.py`. The PTY unit runs `current/bin/mesh-ptyhost`.
+`releases/<tag>/bin` (the programs). The default pair runs `current/bin/mesh-web` alone;
+standalone mode (`--pair disable`) runs `current/app/server.py` with this machine's Python
+(`MESH_PYTHON`, else `python3` on `PATH`, checked as for a source install). The PTY unit runs
+`current/bin/mesh-ptyhost`.
 The `~/.local/bin` links for `mesh-open` and `mesh-logout-all` point to the executables in
 `current/bin`. The release's `app/bin/work-read` and `app/bin/work-write` link to the programs
-in its `bin/`, where the web server looks for them (`/api/work/v1`). The default pair runs
-`mesh-web` alone on the port, including for releases of native programs; standalone mode runs
-the Python server on the port. Upgrades and rollbacks can
+in its `bin/`, where the web server looks for them (`/api/work/v1`). Upgrades and rollbacks can
 move between a release with a bundle and a release of native programs.
 
 #### Where the native programs are found

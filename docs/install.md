@@ -27,11 +27,12 @@ restores and the other maintenance tasks are in [operations.md](operations.md), 
 - A release install needs no Python, Node or compiler: the release bundle brings them. Its Linux
   bundles need glibc 2.28 or later (RHEL 8, Debian 10, Ubuntu 18.10 or newer) on x86_64 or arm64;
   its macOS bundle needs macOS 13.5 or later on Apple silicon. On an older system, or
-  with musl, the release installer installs the release's native programs and code instead, run
-  with your Python (as for a source install, below); a Mac older than macOS 13.0 installs from a
+  with musl, the release installer installs the release's native programs and code instead (mesh-web
+  runs the web server; your Python only for standalone mode, as for a source install, below); a Mac older than macOS 13.0 installs from a
   clone, as does an Intel Mac.
 - For a source install, and for a release installed from its native programs: Python 3.10 or later
-  with `aiohttp` (3.x). CI tests Python 3.12; the sources also compile with Python 3.10 and 3.11,
+  with `aiohttp` (3.x), which the installer checks and standalone mode (`--pair disable`) runs; the
+  default pair mode runs mesh-web. CI tests Python 3.12; the sources also compile with Python 3.10 and 3.11,
   but the suite does not run on them.
 - `curl`, used by the installer to download a release and to check that the service answers; `git`
   for a source install from a clone.
