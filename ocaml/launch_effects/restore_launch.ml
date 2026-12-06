@@ -189,6 +189,20 @@ let pi_session_path ~environ ~home sid session_dir =
     | [ path ] -> Some path
     | _ -> None
 
+(* server._selected_pi_transcript(path, session_dir) *)
+let selected_pi_transcript ~environ ~home path session_dir =
+  Mesh_pycompat.is_absolute path
+  &&
+  match (realpath session_dir, realpath path) with
+  | Some directory, Some candidate when under ~root:directory candidate -> (
+      match pi_header_id candidate with
+      | None -> false
+      | Some id -> (
+          match pi_session_path ~environ ~home id (Some session_dir) with
+          | Some selected -> realpath selected = Some candidate
+          | None -> false))
+  | _ -> false
+
 (* --------------------------------------------------------- _resume_argv *)
 
 let resume_argv ~install ~fs ~environ ~home (agent : json) (context : json option) =

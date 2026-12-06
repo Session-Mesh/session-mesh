@@ -212,10 +212,11 @@ end) : G7b_session.ENV with type context = json = struct
     match pi_runtime_of_json runtime with
     | None -> Error (G7b_error.Crash "ValueError: a Pi runtime is not (executable, overlay)")
     | Some runtime ->
-        (* _selected_pi_transcript needs discover.pi_session_path, not ported: a --session path is
-           never admitted for a profile (fail closed) *)
         Launch_effects.pi_command ~extension:d.pi_extension
-          ~selected_transcript:(fun _ _ -> false)
+          ~selected_transcript:(fun path dir ->
+            blocking (fun () ->
+                Restore_launch.selected_pi_transcript ~environ:d.process_env
+                  ~home:(Mesh_pycompat.expanduser ~environ:d.getenv "~") path dir))
           ~runtime ~session_dir command
 
   let opencode_command command ~cwd context ~fresh = opencode_command d command ~cwd context ~fresh
