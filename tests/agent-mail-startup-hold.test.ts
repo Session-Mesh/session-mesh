@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // Mail is never pruned while the web server has not yet read the PTY host's list and written the snapshot with the
-// restore offers (__main__ calls agentmail.hold_pruning; the first durable snapshot releases it). Proven by the real
-// start of server.py, not by calling the function: an agent that ends right after start must keep the mail sent to
+// restore offers (the first durable snapshot releases the hold). Proven by the real
+// start of the web server (mesh-web), not by calling a function: an agent that ends right after start must keep the mail sent to
 // it until a snapshot lists it as lost, so that its restore offer can still bring the mail back. The first
 // snapshot is written 10 s after the start (snapshot_loop) when no page asks sooner, so this runs within that window.
 import assert from 'node:assert/strict';

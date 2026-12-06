@@ -5,10 +5,10 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(* Replays vectors/fixtures/vectors.json, computed from the Python modules by
-   tests/claude-wake-native.test.ts (which fails when the file and Python
-   differ): shlex, normpath, pathlib joins, str.strip, agentcap, the socket
-   name and which texts json.loads takes. *)
+(* Replays vectors/fixtures/vectors.json, recorded from the Python modules
+   (tests/claude-wake-native.test.ts checks the program mesh-claude-wake
+   against the same file): shlex, normpath, pathlib joins, str.strip,
+   agentcap, the socket name and which texts json.loads takes. *)
 
 open Yojson.Safe.Util
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// A throwaway server.py and PTY host with fake Claude agents, for the mailbox tests: each agent
+// A throwaway web server (mesh-web) and PTY host with fake Claude agents, for the mailbox tests: each agent
 // is a shell script named `claude` that writes its session token to a file, so the test can speak
 // as that agent. HOME, configuration, runtime directory and port are the test's own; the
 // caller's MESH_SESSION* variables are not passed on.

@@ -8,7 +8,7 @@
 // owner choose. So this test shows that IF agy asks for the alternate screen and the mouse, the wheel and a swipe
 // reach it, the phone input line pastes "/status" as one bracketed block followed by Enter, and the explicit
 // recovery restores the wheel after a replay cut at 2 MiB. It does not show that agy asks for them.
-// A real PTY host, server.py and Chromium (MESH_CHROMIUM; skipped without it).
+// A real PTY host, mesh-web and Chromium (MESH_CHROMIUM; skipped without it).
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';

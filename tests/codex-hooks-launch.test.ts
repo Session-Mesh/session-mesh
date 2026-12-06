@@ -8,7 +8,7 @@
 // arguments one per line. The alias and resume cases need `mesh-platform` (MESH_MESH_PLATFORM_CMD or the dune
 // build), as tests/session-accounts.test.ts does; MESH_REQUIRE_MESH_PLATFORM=1 makes its absence a failure.
 import assert from 'node:assert/strict';
-import {type ChildProcess, execFileSync, spawn} from 'node:child_process';
+import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +16,7 @@ import {after, before, describe, test} from 'node:test';
 import {REPO, type Mesh, startMesh} from './mesh-server-lib.ts';
 import {ptyhostArgv} from './ptyhost-command.ts';
 import {appendFixturePath} from './fixture-login-path.ts';
+import {inject as injectNative, toml} from './helpers/native-launch-args.ts';
 
 const PLATFORM = process.env.MESH_MESH_PLATFORM_CMD
   || path.join(REPO, 'ocaml', '_build', 'default', 'platform', 'cli', 'mesh_platform_main.exe');
@@ -214,20 +215,10 @@ describe('MESH_PROJECT_HOOKS=0', () => {
   });
 });
 
-// The generator itself (agentmcp.inject), on argv a saved or restored command can hold.
-function inject(argv: string[], env: Record<string, string>): string[] {
-  const script = String.raw`
-import json, os, sys
-sys.path.insert(0, os.environ["REPO"])
-import agentmcp
-print(json.dumps(agentmcp.inject("codex", json.loads(sys.argv[1]))))
-`;
-  return JSON.parse(execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', script, JSON.stringify(argv)], {
-    encoding: 'utf8', env: {PATH: process.env.PATH, HOME: os.tmpdir(), TMPDIR: process.env.TMPDIR ?? '/tmp', REPO, ...env},
-  })) as string[];
-}
+// The generator itself (Launch_inject.inject of the native port), on argv a saved or restored command can hold.
+const inject = (argv: string[], env: Record<string, string>): string[] => injectNative('codex', argv, env);
 
-describe('agentmcp.inject for Codex', () => {
+describe('the Codex injection', () => {
   let root = '';
   let bin = '';
   before(() => {
@@ -279,13 +270,8 @@ describe('agentmcp.inject for Codex', () => {
     fs.writeFileSync(path.join(odd, 'work-read'), '#!/bin/sh\nexit 0\n', {mode: 0o755});
     const [item] = hookItems(inject(['codex'], {MESH_BIN_DIR: odd}));
     assert.ok(item && !item.includes('\\u'), item);
-    const script = String.raw`
-import json, sys, tomllib
-key, _, value = sys.argv[1].partition("=")
-print(json.dumps(tomllib.loads("value = " + value)["value"][0]["hooks"][0]["command"]))
-`;
-    const command = JSON.parse(execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', script, item],
-      {encoding: 'utf8'})) as string;
+    const read = toml(`value = ${item!.slice(item!.indexOf('=') + 1)}`) as {value: {hooks: {command: string}[]}[]};
+    const command = read.value[0]!.hooks[0]!.command;
     assert.equal(command, `'${odd}/work-read' context --format codex`);
   });
 });

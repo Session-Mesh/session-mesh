@@ -194,8 +194,7 @@ folder and the timestamps come from, and whether token counts are recorded.
    where the last pass stopped; a file that is rewritten (Vibe's `meta.json` and chunk store, handled in `_parse`) or a source that is not a file of lines gets a planner in `_WHOLE_TEXTS` of `history_db.py`; a database is opened
    read-only (`mode=ro`, a timeout, only the tables you need) and each conversation becomes an entry
    refreshed when its update time moves. Add the agent to `history.AGENTS` (the server's
-   `HISTORY_AGENTS` and the capability matrix follow it, and `tests/agentcap-history.test.ts` fails if they
-   differ).
+   `HISTORY_AGENTS` and the capability matrix follow it).
 2. **Search it**: the transcripts' directories go in `_search_roots`; for a database, add the query to
    `search_db`. A hit in a file other than the indexed one needs a mapping in `search_ids`.
 3. **Say what Mesh can do with it**: `resumable` (the agent resumes from a folder Mesh knows, in a store
