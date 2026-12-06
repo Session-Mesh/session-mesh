@@ -178,6 +178,27 @@ def test_default_root_listable_needs_a_readable_folder(tmp_path, monkeypatch, ki
                 finally:
                     folder.chmod(0o700)
         assert server._default_root_listable(kind) is True
+        root.chmod(0o100)                                        # can be entered, not listed
+        try:
+            assert server._default_root_listable(kind) is False
+        finally:
+            root.chmod(0o700)
+        # links whose targets lie below a folder that cannot be entered: a pattern folder, and the transcript itself
+        locked = tmp_path / "locked"
+        (locked / "inner").mkdir(parents=True)
+        for link, target in ((root / data / "linked", locked / "inner"),
+                             (leaf / "linked.jsonl", locked / "transcript")):
+            link.symlink_to(target)
+            locked.chmod(0o000)
+            try:
+                assert server._default_root_listable(kind) is False, link
+            finally:
+                locked.chmod(0o700)
+                link.unlink()
+        dangling = leaf / "dangling.jsonl"
+        dangling.symlink_to(tmp_path / "nowhere")
+        assert server._default_root_listable(kind) is True        # a dangling link is no transcript, not an error
+        dangling.unlink()
     monkeypatch.setenv(variable, "relative")
     assert server._default_root_listable(kind) is False          # no identifiable default account
 

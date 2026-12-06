@@ -4696,8 +4696,10 @@ def _conversation_found_in_root(root, data, pattern):
 def _default_root_listable(kind):
     """Whether a transcript missing from the default account's folder for ``kind`` (``$CLAUDE_CONFIG_DIR`` or
     ``$CODEX_HOME``, else the home folder's) is known to be gone: the folder, its data folder (which must exist) and
-    every folder the transcript pattern goes through can all be listed. ``glob`` skips a folder it cannot read, so
-    any error here proves nothing; neither does an unidentifiable default account."""
+    every folder the transcript pattern goes through can all be listed, and every entry of those folders can be
+    inspected (a link whose target cannot be reached may be the transcript). ``glob`` skips a folder it cannot read
+    and ``os.path.isfile`` an entry it cannot inspect, so any error here proves nothing; neither does an
+    unidentifiable default account. A dangling link is not an error: it is no transcript."""
     try:
         root = accountswitch.default_context(kind, os.environ)["root"]
     except (accountswitch.UnboundDefault, UnicodeError, TypeError):
@@ -4710,12 +4712,15 @@ def _default_root_listable(kind):
     def walk(folder, depth):
         os.stat(os.path.join(folder, os.curdir))    # can be entered: glob stats the files it lists there
         with os.scandir(folder) as entries:
-            folders = [entry.path for entry in entries if depth > 0 and entry.is_dir()]
+            # every entry inspected, the leaf folder's too: DirEntry.is_dir raises on any error but a missing target
+            folders = [entry.path for entry in entries if entry.is_dir() and depth > 0]
         for child in folders:
             walk(child, depth - 1)
 
     try:
         os.stat(os.path.join(root, os.curdir))
+        with os.scandir(root):
+            pass
         walk(os.path.join(root, data), len(pattern) - 1)
     except OSError:
         return False

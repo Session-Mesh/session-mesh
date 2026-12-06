@@ -274,9 +274,10 @@ let unavailable_pi_profile_offer entry =
 let default_root ~environ kind =
   match Account_context.default_context kind environ with Ok c -> Some c.root | Error _ -> None
 
-(* _default_root_listable: the default account's folder can be entered, and its data folder and every
-   folder the transcript pattern goes through can be listed (os.scandir, hidden entries included); any
-   error, or a default account that cannot be identified, proves nothing *)
+(* _default_root_listable: the default account's folder can be entered and listed, its data folder and every
+   folder the transcript pattern goes through can be listed (os.scandir, hidden entries included), and every
+   entry of those folders can be inspected (a link whose target cannot be reached may be the transcript); any
+   error, or a default account that cannot be identified, proves nothing. A dangling link is no transcript. *)
 exception Unlistable
 
 let default_root_listable ~environ ~kind =
@@ -285,23 +286,27 @@ let default_root_listable ~environ ~kind =
     | _ -> ()
     | exception Unix.Unix_error _ -> raise Unlistable
   in
-  (* DirEntry.is_dir: the link followed, an error is false *)
+  (* DirEntry.is_dir: the link followed; a missing target is false, any other error raises *)
   let dir_entry p =
     match Unix.stat p with
     | { Unix.st_kind = Unix.S_DIR; _ } -> true
     | { Unix.st_kind = Unix.S_REG | S_CHR | S_BLK | S_LNK | S_FIFO | S_SOCK; _ } -> false
-    | exception Unix.Unix_error _ -> false
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> false
+    | exception Unix.Unix_error _ -> raise Unlistable
   in
   let rec walk folder depth =
     enter folder;
     let names = match Sys.readdir folder with names -> Array.to_list names | exception Sys_error _ -> raise Unlistable in
-    let children = if depth > 0 then List.filter dir_entry (List.map (Filename.concat folder) names) else [] in
+    (* every entry inspected, the leaf folder's too *)
+    let children = List.filter dir_entry (List.map (Filename.concat folder) names) in
+    let children = if depth > 0 then children else [] in
     List.iter (fun c -> walk c (depth - 1)) children
   in
   match (default_root ~environ kind, layout kind "") with
   | Some root, Some l -> (
       match
         enter root;
+        (match Sys.readdir root with _ -> () | exception Sys_error _ -> raise Unlistable);
         walk (Mesh_pycompat.join root l.data) l.levels
       with
       | () -> true
