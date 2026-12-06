@@ -11,6 +11,7 @@
 //   - a resumed conversation is checked in the real store, and the real binary recalls it.
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import fs from 'node:fs';
 import {createConnection} from 'node:net';
@@ -23,6 +24,7 @@ import {providerConfig} from './helpers/fake-openai-provider.ts';
 import {startTestPtyhost} from './helpers/managed-test-ptyhost.ts';
 import {attach, request, waitFor} from './ptyhost-wire-lib.ts';
 import {REPO, RealOpencode, skipReal, startListener} from './helpers/opencode-v2-real.ts';
+import {nativeProbe} from './native-probe.ts';
 
 const oc = new RealOpencode();
 let listener: Awaited<ReturnType<typeof startListener>>;
@@ -103,19 +105,21 @@ after(async () => {
   await oc.stop();
 });
 
-/** What the mesh would type for `command`, run by Python against the real binary and the user's configuration. */
-function launchLine(command = 'opencode', cwd = oc.work): {line?: string; refused?: string} {
-  const output = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', `import sys; sys.path.insert(0, ${JSON.stringify(REPO)})
-import asyncio, json, server
-from aiohttp import web
-try:
-    line, notice = asyncio.run(server._opencode_command(${JSON.stringify(command)}, ${JSON.stringify(cwd)}))
-    print(json.dumps({"line": line, "notice": notice}))
-except web.HTTPConflict as exc:
-    print(json.dumps({"refused": exc.text}))
-`], {cwd: REPO, encoding: 'utf8', env: oc.env({MESH_BIN_DIR: stubDir, MESH_PORT: String(listener.port),
-    MESH_CONF_DIR: path.join(oc.scratch, 'conf')})});
-  return JSON.parse(output);
+/** What the mesh would type for `command`, from the launch helpers probe (op "opencode", OpenCode's real store; see
+ * tests/launch-lines-native.test.ts) against the real binary and the user's configuration. */
+function launchLine(command = 'opencode', cwd = oc.work): {line?: string; notice?: string | null; refused?: string} {
+  const conf = path.join(oc.scratch, 'conf');
+  fs.mkdirSync(conf, {recursive: true, mode: 0o700});
+  const output = execFileSync(nativeProbe('MESH_LAUNCH_HELPERS_PROBE'), [], {cwd: REPO, encoding: 'utf8',
+    env: oc.env({MESH_BIN_DIR: stubDir, MESH_PORT: String(listener.port), MESH_CONF_DIR: conf}),
+    input: JSON.stringify({op: 'opencode', source_dir: REPO, conf_dir: conf, port: String(listener.port),
+      pty_socket: path.join(oc.scratch, 'run', 'ptyhost.sock'), linux: process.platform === 'linux', command, cwd,
+      real_store: true, tokens: Array.from({length: 4}, () => randomBytes(12).toString('hex')),
+      names: Array.from({length: 4}, () => randomBytes(4).toString('hex'))})});
+  const answer = JSON.parse(output) as {ok?: [string, string | null]; status?: number; text?: string};
+  if (answer.ok) return {line: answer.ok[0], notice: answer.ok[1]};
+  assert.equal(answer.status, 409, output);
+  return {refused: answer.text};
 }
 
 function injected(command = 'opencode'): Record<string, any> {

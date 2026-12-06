@@ -4,6 +4,7 @@
 // What the real Vibe (MESH_VIBE_BIN, 3.1.2) makes of the injected VIBE_MCP_SERVERS: the effective configuration it exports
 // (`vibe -p … --output-dir`) holds the mesh-board entry the mesh built, the user's other servers untouched, and what the
 // user restricted on mesh-board still restricted. A scripted model answers the one headless turn. Own HOME and VIBE_HOME.
+// The value is the launch helpers probe's (op "vibe_value", tests/launch-lines-native.test.ts), as mesh-web builds it.
 import assert from 'node:assert/strict';
 import {type ChildProcess, execFileSync, spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -11,6 +12,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
+import {nativeProbe} from './native-probe.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const VIBE = process.env.MESH_VIBE_BIN ?? '';
@@ -66,12 +68,11 @@ name = "fake-model"
 provider = "fakeprov"
 alias = "fake"
 ${userServers}`);
-  const code = `import json, agentmcp
-limits = {"mesh-board": agentmcp.vibe_user_limits(${JSON.stringify(project)})}
-before, after = agentmcp.vibe_mcp_value({"MESH_PORT": "7777", "MESH_CONF_DIR": "/c"}, limits)
-print(before + "tok" + after)`;
-  const value = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', `import sys; sys.path.insert(0, ${JSON.stringify(REPO)})\n${code}`], {
-    cwd: REPO, encoding: 'utf8', env: {PATH: process.env.PATH, HOME: scratch, VIBE_HOME: vibeHome, MESH_BIN_DIR: path.join(scratch, 'bin')}}).trim();
+  const answer = JSON.parse(execFileSync(nativeProbe('MESH_LAUNCH_HELPERS_PROBE'), [], {
+    cwd: REPO, encoding: 'utf8', env: {PATH: process.env.PATH, HOME: scratch, VIBE_HOME: vibeHome, MESH_BIN_DIR: path.join(scratch, 'bin')},
+    input: JSON.stringify({op: 'vibe_value', source_dir: REPO, conf_dir: '/c', port: '7777', pty_socket: '/c/ptyhost.sock',
+      linux: process.platform === 'linux', cwd: project})})) as {ok: [string, string]};
+  const value = answer.ok[0] + 'tok' + answer.ok[1];
   const out = path.join(scratch, name, 'out');
   execFileSync(VIBE, ['-p', 'hi', '--output', 'text', '--output-dir', out], {cwd: project, stdio: 'pipe', timeout: 60_000, env: {
     PATH: `${path.dirname(VIBE)}:/usr/bin:/bin`, HOME: path.join(scratch, name), VIBE_HOME: vibeHome, VIBE_MCP_SERVERS: value}});

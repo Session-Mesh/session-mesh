@@ -10,4 +10,12 @@
 (executable
  (name lh_probe)
  (modules lh_probe)
- (libraries mesh_launch_helpers mesh_launch yojson unix))
+ (libraries
+  mesh_launch_helpers
+  mesh_launch
+  mesh_launch_effects
+  mesh_agent_discover
+  mesh_claude_wake
+  mesh_g7b_core
+  yojson
+  unix))

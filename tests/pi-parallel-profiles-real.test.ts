@@ -6,8 +6,15 @@ import {execFile, execFileSync, spawnSync} from 'node:child_process';
 import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {randomBytes} from 'node:crypto';
+import {dirname, isAbsolute, join} from 'node:path';
 import {test} from 'node:test';
+import {nativeProbe} from './native-probe.ts';
+
+// The launch line is the launch helpers probe's (op "pi_line", tests/launch-lines-native.test.ts): the Pi runtime of
+// the profile, then the line mesh-web builds for it.
+const REPO = join(import.meta.dirname, '..');
+const quote = (word: string) => /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'"'"'`)}'`;
 
 test('real Pi keeps parallel profiles isolated across exact resumes', {timeout: 75000}, async t => {
   const pi = process.env.MESH_PI_CMD || 'pi';
@@ -19,6 +26,11 @@ test('real Pi keeps parallel profiles isolated across exact resumes', {timeout: 
   assert.equal(version.status, 0, String(version.error ?? version.stderr));
 
   const root = await mkdtemp(join(tmpdir(), 'mesh-pi-parallel-'));
+  // Found as Mesh finds Pi: ~/.local/bin, then PATH; MESH_PI_CMD's directory comes first on PATH.
+  const piPath = isAbsolute(pi) ? `${dirname(pi)}:${process.env.PATH}` : process.env.PATH;
+  const bin = join(root, 'bin');
+  await mkdir(bin);
+  await writeFile(join(bin, 'mesh-board-mcp'), '#!/bin/sh\nexit 0\n', {mode: 0o755});
   const requests: {authorization?: string; messages: unknown}[] = [];
   const reports: {source: string; session: string; pid: number}[] = [];
   const model = createServer(async (request, response) => {
@@ -65,17 +77,16 @@ test('real Pi keeps parallel profiles isolated across exact resumes', {timeout: 
           '--no-context-files', '--provider', 'test-local', '--model', 'fake'];
         if (transcript) args.push('--session', transcript);
         args.push(message);
-        const env = {HOME: profile, PATH: process.env.PATH,
+        const env = {HOME: profile, PATH: piPath,
           PI_CODING_AGENT_DIR: profile, PI_OFFLINE: '1', MESH_PORT: String(address.port),
           MESH_SESSION_TOKEN: 'fixture-token'};
-        const command = execFileSync(process.env.MESH_PYTHON || 'python3', ['-c', [
-          'import os, shlex, shutil, sys',
-          'import agentmcp, pimcp, server',
-          'agentmcp.BOARD_MCP = sys.argv[4]',
-          'pimcp.binary = lambda environ: shutil.which(sys.argv[1])',
-          'runtime = pimcp.prepare(sys.argv[2], os.environ)',
-          'print(server._pi_command(shlex.join(sys.argv[5:]), runtime, sys.argv[3]))',
-        ].join('\n'), pi, profile + '-mesh', history, process.execPath, ...args], {env, encoding: 'utf8', timeout: 5000});
+        const answer = JSON.parse(execFileSync(nativeProbe('MESH_LAUNCH_HELPERS_PROBE'), [], {
+          env: {...env, MESH_BIN_DIR: bin}, encoding: 'utf8', timeout: 5000,
+          input: JSON.stringify({op: 'pi_line', source_dir: REPO, conf_dir: profile + '-mesh', port: String(address.port),
+            pty_socket: join(root, 'ptyhost.sock'), linux: process.platform === 'linux', command: args.map(quote).join(' '),
+            session_dir: history, names: [randomBytes(8).toString('hex')]})})) as {ok?: unknown; status?: number; text?: string};
+        assert.equal(typeof answer.ok, 'string', JSON.stringify(answer));
+        const command = answer.ok as string;
         const child = execFile('/bin/sh', ['-c', command], {cwd: profile, timeout: 15000, env},
         (error, stdout, stderr) => error ? reject(new Error(stderr, {cause: error})) : resolve(stdout));
         child.stdin?.end();
