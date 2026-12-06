@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// POST /api/kill/{name} and POST /api/restore/discard answered by the front (ocaml/front_lifecycle/lifecycle_ends.ml)
-// against server.py. They need the state hub and the native listing producer, so the front is the test server with
-// every native group (ocaml/web/lifecycle/test/front_all_web.exe), with no server.py behind it. Each side has its own
-// home, configuration directory and real native PTY host running the same shell sessions; both get the same requests
-// in the same order (a kill names each side's own creation time), and every answer must be equal byte for byte, but
-// for the headers each server writes for itself. After them, each side's PTY host and recovery snapshot must show
-// the same thing: the killed shell gone and never offered, the discarded offer gone, the others kept.
+// POST /api/kill/{name} and POST /api/restore/discard answered by the front (ocaml/front_lifecycle/lifecycle_ends.ml).
+// They need the state hub and the native listing producer, so the front is the test server with every native group
+// (ocaml/web/lifecycle/test/front_all_web.exe), on its own home, configuration directory and real native PTY host
+// running shell sessions. Every answer's status and body is pinned. After them, the PTY host and the recovery
+// snapshot must show the killed shell gone and never offered, the discarded offer gone, the others kept.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,6 +17,42 @@ import {HISTORY, HOST, http, Side, type Normal} from './web-front-sides-lib.ts';
 
 const SESSIONS = ['s1', 's2', 's3'];
 const EMPTY_BOARD = {elements: [], appState: {}, files: {}, version: 0};
+/** The body of each answer, by request. */
+const BODIES: Record<string, string> = {
+  'kill, invalid name': '400: Bad Request',
+  'kill, name with a trailing newline': '400: Bad Request',
+  'kill, name too long': '400: Bad Request',
+  'kill, empty body': 'created required',
+  'kill, not json': 'created required',
+  'kill, array': 'created required',
+  'kill, no created': 'created required',
+  'kill, created true': 'created required',
+  'kill, created null': 'created required',
+  'kill, created "1"': 'created required',
+  'kill, created [1]': 'created required',
+  'kill, created NaN': 'created required',
+  'kill, created Infinity': 'created required',
+  'kill, created 1e999': 'created required',
+  'kill, over 1 MiB': 'Maximum request body size 1048576 exceeded.',
+  'kill, unknown session': 'Session replaced or missing',
+  'kill, another incarnation': 'Session replaced or missing',
+  'kill, GET': '405: Method Not Allowed',
+  'kill, no credential': '401: Unauthorized',
+  'kill s1': '{"ok": true}',
+  'kill s1 again': 'Session replaced or missing',
+  'discard, empty body': 'JSON object expected',
+  'discard, not json': 'JSON object expected',
+  'discard, array': 'JSON object expected',
+  'discard, names missing': 'names: a list of at most 50 session names',
+  'discard, names not a list': 'names: a list of at most 50 session names',
+  'discard, a name not a string': 'names: a list of at most 50 session names',
+  'discard, an invalid name': 'names: a list of at most 50 session names',
+  'discard, empty list': '{"ok": true}',
+  'discard, unknown': '{"ok": true}',
+  'discard, folder gone': '{"ok": true}',
+  'discard old3': '{"ok": true}',
+  'discard, bad utf-8': 'JSON object expected',
+};
 
 /** Lost sessions of the recovery snapshot: offers to discard, one whose folder is gone. */
 function seededSnapshot(cwd: string, missing: string): string {
@@ -31,26 +65,18 @@ function seededSnapshot(cwd: string, missing: string): string {
   ]}, null, 1);
 }
 
-test('the front kills a session and discards an offer as server.py does, on a real PTY host', {timeout: 600_000}, async () => {
+test('the front kills a session and discards an offer, on a real PTY host', {timeout: 600_000}, async () => {
   // a kill closes the session's conversation in the conversation-name registry through mesh-history
   assert.ok(fs.existsSync(HISTORY), `mesh-history is required: ${HISTORY} (set MESH_MESH_HISTORY_CMD or build bin/mesh_history_main.exe)`);
-  const python = new Side('python', await scratchHome('front-ends-py-', {MESH_MESH_HISTORY_CMD: HISTORY}));
   const front = new Side('front', await scratchHome('front-ends-oc-', {MESH_MESH_HISTORY_CMD: HISTORY}));
-  const sides = [python, front];
-  let compared = 0;
-  const statuses: [string, number][] = [];
-  const failures: string[] = [];
+  const sides = [front];
+  const answers: [string, number, string][] = [];
   const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'front-ends-cwd-'));
-  /** The same request to each side in turn, built for that side; their answers must be equal. */
+  /** One request to the front; its status and body are recorded for the pinned table below. */
   const both = async (name: string, make: (side: Side) => Buffer | Promise<Buffer>): Promise<Normal[]> => {
-    const answers: Normal[] = [];
-    for (const side of sides) answers.push(await side.send(await make(side)));
-    compared += 1;
-    statuses.push([name, answers[0]!.status]);
-    try { assert.deepEqual(answers[1], answers[0]); } catch {
-      failures.push(`${name}:\n  python ${JSON.stringify(answers[0])}\n  front  ${JSON.stringify(answers[1])}`);
-    }
-    return answers;
+    const answer = await front.send(await make(front));
+    answers.push([name, answer.status, answer.body]);
+    return [answer];
   };
   const kill = (name: string, target: string, body: (created: number | undefined) => string) =>
     both(name, async side => http('POST', target, side.token, body((await side.listed()).get('s1'))));
@@ -71,12 +97,8 @@ test('the front kills a session and discards an offer as server.py does, on a re
         old3: {created: 1_700_000_002, document: EMPTY_BOARD}, old1: {created: 1_600_000_000, document: EMPTY_BOARD},
       }}), {mode: 0o600});
     }
-    await python.startServer();
-    // what server.py would have created: the token and the cookie generation 0
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    front.writeToken();
     await front.startServer();
-    front.token = python.token;
 
     // POST /api/kill/{name}: the name, the body, the incarnation
     await kill('kill, invalid name', '/api/kill/a%20b', created => JSON.stringify({created}));
@@ -133,18 +155,16 @@ test('the front kills a session and discards an offer as server.py does, on a re
       (JSON.parse(fs.readFileSync(path.join(side.where.confDir, 'conversation-names.json'), 'utf8')) as Record<string, unknown>[])
         .map(({created: _c, seen: _s, closed_at: closed, ...rest}) => ({...rest, closed: closed !== null}))
         .sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    assert.deepEqual(names(front), names(python), 'the conversation names');
     assert.deepEqual((names(front) as {name: string; closed: boolean}[]).map(e => [e.name, e.closed]),
       [['s1', true], ['s2', false], ['s3', false]]);
-    // the statuses themselves, not only their equality: the same failure on both sides must not pass
+    // the statuses and the bodies, pinned
     const expected: Record<string, number> = {
       'kill, over 1 MiB': 413, 'kill, unknown session': 409, 'kill, another incarnation': 409, 'kill, GET': 405,
       'kill, no credential': 401, 'kill s1': 200, 'kill s1 again': 409, 'discard, empty list': 200,
       'discard, unknown': 200, 'discard, folder gone': 200, 'discard old3': 200,
     };
-    assert.deepEqual(statuses, statuses.map(([name]) => [name, expected[name] ?? 400]), 'the statuses');
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);
-    console.log(`kill and discard: ${compared} requests compared, 0 differ`);
+    assert.deepEqual(answers.map(([name, status]) => [name, status]), answers.map(([name]) => [name, expected[name] ?? 400]), 'the statuses');
+    assert.deepEqual(answers.map(([name, , body]) => [name, body]), answers.map(([name]) => [name, BODIES[name]]), 'the bodies');
   } finally {
     fs.rmSync(shared, {recursive: true, force: true});
     for (const side of sides) {

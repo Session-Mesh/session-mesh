@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// POST /api/restore/rebind answered by the front's restore owner (Restore_owner.rebind, ocaml/web/lifecycle) against
-// server.py. Each side has its own home, configuration directory and real native PTY host; the offers, the identity
-// registry, the profile root holding the transcripts and the offers' folder are the same on both sides (one shared
-// folder), so that an offer's digest, which covers its folder and loss time, is compared byte for byte. The profile
-// helper is a fake `mesh-platform accounts launch-context` whose context revision the test changes; the native
-// profile mode is a backend-profiles.json. Both sides get the same requests in the same order; every answer must be
-// equal but for the headers each server writes itself; the statuses and the outcomes are pinned. A confirm races
-// GET /api/sessions rounds recording a session that starts meanwhile (the listing producer writes the same
-// snapshot). Two offers in the side's home (a restore runs only under it; their digests are masked) are rebound:
-// one is restored, its board and mail carried; the other names the conversation the first now runs (the rebind
-// accepts it, as server.py's has no such guard; the restore refuses it). The snapshot, registry, boards and host
-// sessions each side leaves must be the same. Needs MESH_PTYHOST_CMD (the native PTY host).
+// POST /api/restore/rebind answered by the front's restore owner (Restore_owner.rebind, ocaml/web/lifecycle), on its
+// own home, configuration directory and real native PTY host; the offers, the identity registry and the profile root
+// holding the transcripts sit in a shared folder, so that an offer's digest, which covers its folder and loss time,
+// is known in advance. The profile helper is a fake `mesh-platform accounts launch-context` whose context revision
+// the test changes; the native profile mode is a backend-profiles.json. The statuses and the outcomes are pinned. A
+// confirm races GET /api/sessions rounds recording a session that starts meanwhile (the listing producer writes the
+// same snapshot). Two offers in the home (a restore runs only under it; their digests are masked) are rebound: one is
+// restored, its board and mail carried; the other names the conversation the first now runs (the rebind accepts it,
+// it has no such guard; the restore refuses it). Then the snapshot, registry, boards and host sessions left.
+// Needs MESH_PTYHOST_CMD (the native PTY host).
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -102,7 +100,7 @@ type Entry = {name: string; created: number; cwd: string; agent: Record<string, 
   org: Record<string, unknown>; account?: string; account_context_revision?: string; restoring?: unknown;
   [key: string]: unknown};
 
-/** The offers, the same on both sides (lost a minute ago, in the shared folder) but the last one, in the side's home:
+/** The offers (lost a minute ago, in the shared folder) but the last one, in the side's home:
  * a restore runs only in a workspace root, which must be under the home. */
 function seededSnapshot(work: string, now: number, home: string): string {
   const lost = (name: string, created: number, extra: Partial<Entry> = {}): Entry => ({name, cwd: work, created,
@@ -129,7 +127,7 @@ function seededSnapshot(work: string, now: number, home: string): string {
   ]}, null, 1);
 }
 
-/** The identity registry, the same on both sides. */
+/** The identity registry. */
 function seededRegistry(now: number): string {
   const entry = (name: string, created: number, id: string | null, state = 'active') => ({
     session: {name, created, nonce: null}, agent: 'claude', id, source: 'chosen', evidence: 'launch:test',
@@ -141,19 +139,16 @@ function seededRegistry(now: number): string {
   ]}, null, 1);
 }
 
-test('the front rebinds a legacy restore offer as server.py does (POST /api/restore/rebind)', {timeout: 600_000}, async () => {
+test('the front rebinds a legacy restore offer (POST /api/restore/rebind)', {timeout: 600_000}, async () => {
   assert.ok(fs.existsSync(HISTORY), `mesh-history is required: ${HISTORY}`);
   const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'front-rebind-shared-'));
   const work = path.join(shared, 'work');
   const root = path.join(shared, 'profile');
   const state = path.join(shared, 'helper');
-  const python = new Side('python', await scratchHome('front-rebind-py-', {MESH_MESH_HISTORY_CMD: HISTORY}));
   const front = new Side('front', await scratchHome('front-rebind-oc-', {MESH_MESH_HISTORY_CMD: HISTORY}));
-  const sides = [python, front];
-  let compared = 0;
+  const sides = [front];
   const outcomes: [string, number, unknown][] = [];
-  const failures: string[] = [];
-  // the digest of the offer whose folder is in the side's home differs by side
+  // the digest of an offer whose folder is in the home, recorded at its preview
   const digests = new Map<Side, string[]>();
   const swap = (text: string, from: string, to: string): string => text.split(from).join(to);
   const placeholders = (side: Side, text: string): string =>
@@ -161,7 +156,7 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
       side.where.home, '<HOME>')
       .replace(/"created":\s*(\d{10,}(\.\d+)?)/g, (whole: string, value: string) => Number(value) >= 1_700_000_100 &&
         Number(value) <= 1_700_000_112 ? whole : '"created":"<CREATED>"');
-  /** The same request to each side in turn, built for that side; their answers must be equal. */
+  /** One request to the front, built for it; its status and outcome are recorded for the pinned tables below. */
   const both = async (name: string, make: (side: Side) => Buffer): Promise<Normal[]> => {
     const answers: Normal[] = [];
     for (const side of sides) {
@@ -170,13 +165,9 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
       const headers = body === answer.body ? answer.headers : answer.headers.filter(([header]) => header !== 'content-length');
       answers.push({...answer, headers, body});
     }
-    compared += 1;
     let body: unknown = answers[0]!.body;
     try { body = JSON.parse(answers[0]!.body); } catch { /* text */ }
     outcomes.push([name, answers[0]!.status, body]);
-    try { assert.deepEqual(answers[1], answers[0]); } catch {
-      failures.push(`${name}:\n  python ${JSON.stringify(answers[0])}\n  front  ${JSON.stringify(answers[1])}`);
-    }
     return answers;
   };
   const rebind = (name: string, body: string | Buffer, auth = 'cookie', extra = '') =>
@@ -187,7 +178,7 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
   const confirm = (exp: unknown, digest: string, revision: string, account = 'work') =>
     JSON.stringify({action: 'confirm', expected: exp, account, offer_digest: digest, context_revision: revision});
   const answerOf = (answers: Normal[]): Record<string, string> => {
-    assert.equal(answers[0]!.status, 200, `${answers[0]!.body}\n${failures.join('\n')}`);
+    assert.equal(answers[0]!.status, 200, answers[0]!.body);
     return JSON.parse(answers[0]!.body) as Record<string, string>;
   };
   const lost = (side: Side) => side.snapshot().lost as unknown as Entry[];
@@ -235,11 +226,8 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
         always_policies: []}), {mode: 0o600});
       await side.startHost();
     }
-    await python.startServer();
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    front.writeToken();
     await front.startServer();
-    front.token = python.token;
     const before = new Map(sides.map(side => [side, JSON.stringify(lost(side))]));
 
     // the offers the page lists (GET, answered by Front_lifecycle): the registry's conversation of legreg
@@ -321,7 +309,7 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
     await rebind('leg1 preview after', preview(e1));
     await both('GET offers after', side => request('GET', '/api/restore/rebind', side.token, undefined));
 
-    if (process.env.REBIND_DEBUG) console.log(JSON.stringify(outcomes, null, 1), failures.join('\n'), front.output());
+    if (process.env.REBIND_DEBUG) console.log(JSON.stringify(outcomes, null, 1), front.output());
     const statuses: Record<string, number> = {
       'GET offers': 200, 'same origin': 200, 'PUT': 405, 'over 1 MiB': 413,
       'auth none': 401, 'auth bearer': 401, 'auth cookie-and-bearer': 401, 'auth cookie-and-empty-authorization': 401,
@@ -358,7 +346,6 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
     assert.match(p1.offer_digest!, /^[0-9a-f]{64}$/);
     assert.equal((result('legreg preview') as Record<string, unknown>).ok, true);
     assert.deepEqual((result('leg1 confirm') as Record<string, unknown>).action, 'confirm');
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);
 
     // a confirm while a session starts on the host and GET /api/sessions asks for rounds that record it: both the
     // binding and the new live session must be in the snapshot after. This end-to-end step does not force the two
@@ -379,7 +366,7 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
       assert.equal(entry.agent!.session_id, null, `${side.label}: the conversation stays the registry's`);
     }
 
-    // what each side holds: the rebound offers, the others unchanged, no session started, boards and mail kept
+    // what the front holds: the rebound offers, the others unchanged, no session started, boards and mail kept
     const held = async (side: Side) => {
       const seeded = new Map((JSON.parse(seededSnapshot(work, now, side.where.home)).lost as Entry[]).map(e => [e.name, e]));
       const listed = await hostRequest(side.socket, {op: 'list'}) as {name: string}[];
@@ -396,13 +383,12 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
         boards: Object.keys((JSON.parse(fs.readFileSync(path.join(side.where.confDir, 'board.json'), 'utf8')) as {boards: object}).boards),
       };
     };
-    const pythonHeld = await held(python);
-    assert.deepEqual(await held(front), pythonHeld, 'the offers, registry, sessions and boards');
-    assert.deepEqual(pythonHeld.offers.filter(([, changed]) => (changed as string[]).length > 0),
+    const frontHeld = await held(front);
+    assert.deepEqual(frontHeld.offers.filter(([, changed]) => (changed as string[]).length > 0),
       [['leg1', ['account', 'account_context_revision'], 'work', REV_1], ['legreg', ['account', 'account_context_revision'], 'work', REV_1]]);
-    assert.deepEqual(pythonHeld.sessions, ['live1']);
+    assert.deepEqual(frontHeld.sessions, ['live1']);
 
-    // offers in the side's home (their folder, hence their digest, differs by side): legrs rebound, then restored,
+    // offers in the home (their digest masked in the outcomes): legrs rebound, then restored,
     // resumed from the profile's root, its board and mail carried
     const inHome = (side: Side, name: string, created: number) =>
       expected(name, created, 'claude', SID_A, {cwd: path.join(side.where.home, 'work')});
@@ -443,7 +429,7 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
       assert.ok(argv.includes('--resume') && argv.includes(SID_A), `${side.label}: ${argv.join(' ')}`);
     }
 
-    // legrun names the conversation legrs now runs: server.py's rebind has no running-conversation guard (the
+    // legrun names the conversation legrs now runs: the rebind has no running-conversation guard (the
     // restore has one), so the rebind is accepted and the restore refuses
     await previewInHome(eRun);
     const run = await both('legrun confirm, its conversation running', side => request('POST', '/api/restore/rebind', side.token,
@@ -456,14 +442,13 @@ test('the front rebinds a legacy restore offer as server.py does (POST /api/rest
       error: 'This conversation is already running (another session): nothing was restarted'}}});
     for (const side of sides)
       assert.deepEqual([...(await side.listed()).keys()].sort(), ['legrs', 'live1'], `${side.label}: legrun not started`);
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);
     for (const side of sides)
       assert.doesNotMatch(side.output(), /handler failed|native route:|Traceback/, `${side.label}: a failure was logged`);
-    console.log(`rebind: ${compared} requests compared, 0 differ`);
   } finally {
     for (const side of sides) {
       await side.stopServer().catch(() => undefined);
       await side.stopHost().catch(() => undefined);
+      await side.endSessions().catch(() => undefined);
       removeScratch(side.where.scratch);
     }
     removeScratch(shared);

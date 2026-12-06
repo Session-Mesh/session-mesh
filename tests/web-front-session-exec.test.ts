@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The owner's decision on an agent's request (POST /api/session-actions/{id}/decision) and the fence recovery
-// (POST /api/session-actions/{id}/recover-fence) answered by the front against server.py: an approval runs the
+// (POST /api/session-actions/{id}/recover-fence) answered by the front against mesh-web itself (MESH_WEB_CMD): an approval runs the
 // action (ocaml/web/lifecycle/session_action_effects.ml and session_relaunch.ml: the restart in the agent's terminal,
 // a settings change, a new session), with the launch owner of POST /api/new. The front is the test server with every
-// native group (ocaml/web/lifecycle/test/front_all_web.exe), with no server.py behind it.
+// native group (ocaml/web/lifecycle/test/front_all_web.exe), with no backend behind it.
 //
 // Each side has its own home, configuration directory, request store and real native PTY host running the same
 // sessions: two fake Codex agents holding their rollouts open (the second, in a folder holding .stubborn, ignores
@@ -141,20 +141,20 @@ function tree(f: Fixture, folder: string): string[] {
 const fencePath = (f: Fixture, id: string): string =>
   path.join(f.side.where.confDir, 'switch-fences', `${crypto.createHash('sha256').update(id).digest('hex')}.json`);
 
-test('the front decides and runs an agent\'s request as server.py does, on real PTY hosts', {
+test('the front decides and runs an agent\'s request as mesh-web does, on real PTY hosts', {
   timeout: 900_000, skip: process.platform === 'linux' ? false : 'reads /proc'}, async () => {
   assert.ok(fs.existsSync(PLATFORM), `mesh-platform is required: ${PLATFORM}`);
   const fixtures: Fixture[] = [];
-  for (const label of ['python', 'front']) {
+  for (const label of ['mesh-web', 'front']) {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), `front-exec-bin-${label}-`));
     const {PATH, log} = installFakeCodex(bin);
     const where = await scratchHome(`front-exec-${label}-`, {MESH_MESH_PLATFORM_CMD: PLATFORM, PATH,
       CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined,
       // ambient credentials of the server's environment, which a switched agent must not inherit
       OPENAI_API_KEY: 'sk-ambient', CODEX_API_KEY: 'ambient'});
-    fixtures.push({side: new Side(label, where), bin, log, sids: new Map(), ids: []});
+    fixtures.push({side: new Side(label, where, label === 'mesh-web' ? 'MESH_WEB_CMD' : undefined), bin, log, sids: new Map(), ids: []});
   }
-  const [python, front] = fixtures.map(f => f.side) as [Side, Side];
+  const [web, front] = fixtures.map(f => f.side) as [Side, Side];
   let compared = 0;
   const statuses: [string, number][] = [];
   const states: [string, string][] = [];   // the request's state each decision answered
@@ -176,7 +176,7 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
     if (process.env.REQ_DEBUG) console.log(name, JSON.stringify(masked[0]).slice(0, 900));
     try { assert.deepEqual(masked[1], masked[0]); } catch {
       if (process.env.REQ_DEBUG) console.log('DIFFERS', name, JSON.stringify(masked[1]).slice(0, 900));
-      failures.push(`${name}:\n  python ${JSON.stringify(masked[0])}\n  front  ${JSON.stringify(masked[1])}`);
+      failures.push(`${name}:\n  mesh-web ${JSON.stringify(masked[0])}\n  front  ${JSON.stringify(masked[1])}`);
     }
     return {raw, masked};
   };
@@ -243,7 +243,7 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
   }));
   const restart = async (f: Fixture): Promise<void> => {
     await f.side.startServer();
-    if (f.side === front) front.token = python.token;
+    if (f.side === front) front.token = web.token;
   };
   const incarnations = async (session: string): Promise<Map<Fixture, number | undefined>> =>
     new Map(await Promise.all(fixtures.map(async f => [f, (await f.side.listed()).get(session)] as const)));
@@ -280,11 +280,13 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
         assert.equal(reply.ok, true, JSON.stringify(reply));
       }
     }
-    await python.startServer();
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
+    // one token for both servers: the requests built for one side are the other's too
+    web.writeToken();
+    fs.writeFileSync(path.join(front.where.confDir, 'token'), web.token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    await web.startServer();
     await front.startServer();
-    front.token = python.token;
+    front.token = web.token;
     // each fake Codex is listed with its conversation on each side
     for (const f of fixtures) {
       for (const session of ['cx1', 'cx2', 'cx3', 'cx4', 'cx5', 'cx6']) {
@@ -622,7 +624,7 @@ test('the front decides and runs an agent\'s request as server.py does, on real 
     compared += 1;
     statuses.push(['recover, the killed switch', released[0]!.status]);
     try { assert.deepEqual(released[1], released[0]); } catch {
-      failures.push(`recover, the killed switch:\n  python ${JSON.stringify(released[0])}\n  front  ${JSON.stringify(released[1])}`);
+      failures.push(`recover, the killed switch:\n  mesh-web ${JSON.stringify(released[0])}\n  front  ${JSON.stringify(released[1])}`);
     }
     await stopFinished('cx5', cx5Created, cx5Pids);
     await both('the killed switch, read again', 'GET', f => `${REQUEST}?id=${idOf('switch cx5 to travel')(f)}`, 'cx5');

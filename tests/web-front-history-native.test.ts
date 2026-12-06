@@ -2,9 +2,8 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The History routes on the front's own owners (ocaml/web/lifecycle/history_owner.ml, bound by the production
-// composition that front_all_web.exe runs) against server.py, each with its own home and real native PTY host, fake
-// agent programs in ~/.local/bin and the same conversations on disk. Every answer must be equal but for the headers
-// each server writes itself and the per-side values (home, uuid, nonce, token, port); the statuses are pinned.
+// composition that front_all_web.exe runs), on its own home and real native PTY host, with fake agent programs in
+// ~/.local/bin and conversations on disk. The statuses are pinned, and the bodies the History contract depends on.
 //
 // Checked: the refusals of POST /api/history/resume before and at the launch (credentials, origin, agent, id,
 // account, an unindexed conversation, a folder outside the workspace roots); a real launch of Claude and Codex through
@@ -95,21 +94,14 @@ const sha = (file: string): string => {
 
 type Listed = {name: string; created: number; cwd: string; command?: string; meta: Record<string, unknown>; [key: string]: unknown};
 
-test('the History routes on the front\'s owners answer as server.py does, on a real PTY host', {timeout: 900_000}, async () => {
-  const python = new Side('python', await scratchHome('front-hist-py-'));
+test('the History routes on the front\'s owners, on a real PTY host', {timeout: 900_000}, async () => {
   const front = new Side('front', await scratchHome('front-hist-oc-'));
-  const sides = [python, front];
-  let compared = 0;
+  const sides = [front];
   const statuses: [string, number][] = [];
-  const failures: string[] = [];
   const both = async (name: string, make: (side: Side) => Buffer): Promise<Normal[]> => {
     const answers: Normal[] = [];
     for (const side of sides) answers.push(placeholders(side, await side.send(make(side))) as Normal);
-    compared += 1;
     statuses.push([name, answers[0]!.status]);
-    try { assert.deepEqual(answers[1], answers[0]); } catch {
-      failures.push(`${name}:\n  python ${JSON.stringify(answers[0])}\n  front  ${JSON.stringify(answers[1])}`);
-    }
     return answers;
   };
   const resume = (name: string, body: unknown) =>
@@ -146,12 +138,9 @@ test('the History routes on the front\'s owners answer as server.py does, on a r
       fs.writeFileSync(path.join(confDir, 'accounts.json'), '{}', {mode: 0o600});
       await side.startHost();
     }
-    await python.startServer();
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    front.writeToken();
     await front.startServer();
-    front.token = python.token;
-    // both indexes built before the first comparison
+    // the index built before the first request
     for (const side of sides) {
       const listing = await side.send(http('GET', '/api/history', side.token));
       assert.equal(listing.status, 200, `${side.label}: ${listing.body.slice(0, 300)}`);
@@ -223,7 +212,8 @@ test('the History routes on the front\'s owners answer as server.py does, on a r
     const recorded = async (side: Side) => (await listed(side))
       .map(({created: _c, pid: _p, activity: _a, last_input: _l, ...rest}) => placeholders(side, rest))
       .sort((a, b) => String((a as Listed).name).localeCompare(String((b as Listed).name)));
-    assert.deepEqual(await recorded(front), await recorded(python), 'the sessions the PTY hosts run');
+    assert.deepEqual((await recorded(front)).map(entry => (entry as Listed).name),
+      ['hooked', 'proj-claude', 'proj-claude-2', 'proj-claude-3', 'proj-claude-4', 'proj-codex', 'restored'], 'the sessions the PTY host runs');
     const started = async (side: Side) => {
       const out: Record<string, unknown> = {};
       for (const session of await listed(side)) {
@@ -234,12 +224,11 @@ test('the History routes on the front\'s owners answer as server.py does, on a r
       return out;
     };
     const startedFront = await started(front);
-    assert.deepEqual(startedFront, await started(python), 'the agents\' words');
     const words = (name: string) => (startedFront[name] as string[]).join(' ');
     assert.match(words('proj-claude'), new RegExp(`--resume ${SID_A}`), 'Claude resumes its conversation');
     assert.match(words('proj-codex'), new RegExp(`resume ${CODEX_A}`), 'Codex resumes its conversation');
     const optioned = Object.keys(startedFront).find(name => words(name).includes(SID_OPT))!;
-    assert.doesNotMatch(words(optioned), /--model/, 'a History resume carries no stored option, as in server.py');
+    assert.doesNotMatch(words(optioned), /--model/, 'a History resume carries no stored option');
 
     // the set of recently started conversations, shared by the restore and the History resume: the PTY host killed
     // and started again, every session is an offer
@@ -272,12 +261,10 @@ test('the History routes on the front\'s owners answer as server.py does, on a r
       'resume, the option removed': 200, 'restore of the resumed conversation': 200, 'restore of a session no resume touched': 200,
       'resume of the conversation just restored': 409,
     };
-    if (process.env.HISTORY_DEBUG) console.log(JSON.stringify(statuses), failures.join('\n'));
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}`);
+    if (process.env.HISTORY_DEBUG) console.log(JSON.stringify(statuses), JSON.stringify(await recorded(front)));
     assert.deepEqual(statuses, statuses.map(([name]) => [name, expected[name] ?? 400]), 'the statuses');
     for (const side of sides)
       assert.doesNotMatch(side.output(), /handler failed|Traceback|history resume failed/, `${side.label}: a failure was logged`);
-    console.log(`history: ${compared} requests compared, 0 differ`);
   } finally {
     for (const side of sides) {
       await side.stopServer().catch(() => undefined);

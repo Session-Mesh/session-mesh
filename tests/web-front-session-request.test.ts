@@ -2,18 +2,16 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // GET and POST /api/session-actions/@self/request answered by the front (ocaml/web/lifecycle/session_action_effects.ml
-// on Front_session_actions) against server.py: an agent's own requests (a restart, a new session, a settings change,
-// an account switch) and its control view. The routes need the listing's describer and alias cache, so the front is
-// the test server with every native group (ocaml/web/lifecycle/test/front_all_web.exe), with no server.py behind it.
+// on Front_session_actions): an agent's own requests (a restart, a new session, a settings change, an account switch)
+// and its control view. The routes need the listing's describer and alias cache, so the front is the test server with
+// every native group (ocaml/web/lifecycle/test/front_all_web.exe).
 //
-// Each side has its own home, configuration directory, request store, mesh-platform and real native PTY host running
-// the same sessions: a fake Codex that holds its rollout open (the listing then knows its conversation, as for a real
-// one), a Claude session whose agent is not running, and a shell. Both get the same requests in the same order, and
-// every answer must be equal byte for byte, but for the headers each server writes for itself and for what differs
-// by side: the request ids each store draws, the creation times (the request's and the session's), the home folder
-// and the conversation id each fake drew. The account switch runs with legacy aliases, then with native profiles
-// (the switch binds the foreground process, read in /proc). The routes' execution, once the owner decides, is
-// compared by tests/web-front-session-exec.test.ts.
+// The front has its own home, configuration directory, request store, mesh-platform and real native PTY host running
+// a fake Codex that holds its rollout open (the listing then knows its conversation, as for a real one), a Claude
+// session whose agent is not running, and a shell. The statuses are pinned; then the stored requests and the switch
+// binding. The account switch runs with legacy aliases, then with native profiles (the switch binds the foreground
+// process, read in /proc). The routes' execution, once the owner decides, is tested by
+// tests/web-front-session-exec.test.ts.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -69,7 +67,7 @@ function http(method: string, target: string, token: string, auth: string, body?
 
 type Fixture = {side: Side; bin: string; created: Map<string, number>; ids: Set<string>; sid: string};
 
-/** What differs by side, replaced by a name in the raw text: the rest is compared byte for byte. */
+/** What differs by run, replaced by a name in the raw text. */
 function mask(f: Fixture, answer: Normal): Normal {
   let body = answer.body.split(f.side.where.home).join('<home>');
   if (f.sid) body = body.split(f.sid).join('<conversation>');
@@ -90,10 +88,10 @@ function mask(f: Fixture, answer: Normal): Normal {
   return {...answer, headers, body};
 }
 
-test('the front answers an agent\'s own requests as server.py does, on real PTY hosts', {timeout: 900_000}, async () => {
+test('the front answers an agent\'s own requests, on a real PTY host', {timeout: 900_000}, async () => {
   assert.ok(fs.existsSync(PLATFORM), `mesh-platform is required: ${PLATFORM}`);
   const fixtures: Fixture[] = [];
-  for (const label of ['python', 'front']) {
+  for (const label of ['front']) {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), `front-req-bin-${label}-`));
     const {PATH} = installFakeCodex(bin);
     const where = await scratchHome(`front-req-${label}-`, {MESH_MESH_PLATFORM_CMD: PLATFORM, PATH,
@@ -101,19 +99,13 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
     appendFixturePath(where.home, PATH);
     fixtures.push({side: new Side(label, where), bin, created: new Map(), ids: new Set(), sid: ''});
   }
-  const [python, front] = fixtures.map(f => f.side) as [Side, Side];
-  let compared = 0;
+  const [front] = fixtures.map(f => f.side) as [Side];
   const statuses: [string, number][] = [];
-  const failures: string[] = [];
   const both = async (name: string, method: string, target: string, auth: string, body?: string): Promise<Normal[]> => {
     const answers: Normal[] = [];
     for (const f of fixtures) answers.push(mask(f, await f.side.send(http(method, target, f.side.token, auth, body))));
-    compared += 1;
     statuses.push([name, answers[0]!.status]);
     if (process.env.REQ_DEBUG) console.log(name, JSON.stringify(answers[0]).slice(0, 700));
-    try { assert.deepEqual(answers[1], answers[0]); } catch {
-      failures.push(`${name}:\n  python ${JSON.stringify(answers[0])}\n  front  ${JSON.stringify(answers[1])}`);
-    }
     return answers;
   };
   const post = (name: string, auth: string, body: unknown) =>
@@ -142,11 +134,8 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
       }
       for (const [name, created] of await side.listed()) f.created.set(name, created);
     }
-    await python.startServer();
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    front.writeToken();
     await front.startServer();
-    front.token = python.token;
     // the fake Codex is listed with its conversation on each side
     for (const f of fixtures) {
       await waitFor(`${f.side.label}: the fake codex listed with its conversation`, 30000, async () => {
@@ -159,8 +148,7 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
       });
     }
 
-    // the owner's switch is answered by the front too (no server.py behind it would give a 502); compared with
-    // server.py by web-front-operator-switch.test.ts
+    // the owner's switch is answered by the front too (a route left to a backend would give a 502)
     const opSwitch = await front.send(http('POST', '/api/session-actions/operator/switch', front.token, 'cookie', '{}'));
     assert.deepEqual([opSwitch.status, opSwitch.body], [400, 'Invalid switch selection'], 'the operator\'s switch answered natively');
 
@@ -200,13 +188,10 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
       const own = (f: Fixture): string => [...f.ids].at(-1)!;
       const answers: Normal[] = [];
       for (const f of fixtures) answers.push(mask(f, await f.side.send(http('GET', `${ROUTE}?id=${own(f)}`, f.side.token, 'cx1'))));
-      compared += 1;
       statuses.push(['GET own request', answers[0]!.status]);
-      try { assert.deepEqual(answers[1], answers[0]); } catch { failures.push(`GET own request: ${JSON.stringify(answers)}`); }
       const other: Normal[] = [];
       for (const f of fixtures) other.push(mask(f, await f.side.send(http('GET', `${ROUTE}?id=${own(f)}`, f.side.token, 'cl1'))));
       statuses.push(['GET another session\'s request', other[0]!.status]);
-      try { assert.deepEqual(other[1], other[0]); } catch { failures.push(`GET another session's request: ${JSON.stringify(other)}`); }
     }
     // a settings change: the conversation and folder checks, then the settings program
     await post('settings, no model nor effort', 'cx1', {action: 'settings'});
@@ -270,10 +255,9 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
       'control cx1 (native)': 200,
     };
     if (process.env.REQ_STATUSES) console.log(JSON.stringify(Object.fromEntries(statuses)));
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} answers differ:\n${failures.join('\n')}`);
     assert.deepEqual(Object.fromEntries(statuses), expected, 'the statuses');
 
-    // the stores: the same requests, and the switch bindings (none for the legacy switches; the native one binds
+    // the store: the switch bindings (none for the legacy switches; the native one binds
     // the foreground fake Codex, its conversation and both profiles' context revisions)
     const rows = (f: Fixture): Record<string, unknown>[] => {
       const db = new DatabaseSync(path.join(f.side.where.confDir, 'session-requests.sqlite3'), {readOnly: true});
@@ -283,7 +267,6 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
           .map(row => ({...row, source_json: 'checked'}));
       } finally { db.close(); }
     };
-    const bindings: Record<string, unknown>[] = [];
     for (const [index, f] of fixtures.entries()) {
       const switches = rows(f).filter(row => row.action === 'switch_account');
       assert.deepEqual(switches.map(row => [row.account, row.switch_binding_json === null]),
@@ -308,13 +291,7 @@ test('the front answers an agent\'s own requests as server.py does, on real PTY 
       const read = await f.side.send(http('GET', `${ROUTE}?id=${id}`, f.side.token, 'cx1'));
       assert.equal(read.status, 200, read.body);
       assert.deepEqual(JSON.parse(mask(f, read).body).request, posted, `${f.side.label}: reading the switch returns the same public request`);
-      bindings.push({...binding, conversation: '<conversation>', agent_pid: '<pid>', agent_start: '<start>',
-        source: {...binding.source, context_revision: '<revision>'}, target: {...binding.target, context_revision: '<revision>'}});
     }
-    assert.deepEqual(bindings[1], bindings[0], 'the native bindings');
-    const plain = (f: Fixture) => rows(f).map(row => ({...row,
-      id: '<request>', switch_binding_json: row.switch_binding_json === null ? null : '<binding>'}));
-    assert.deepEqual(plain(fixtures[1]!), plain(fixtures[0]!), 'the stored requests');
 
     for (const f of fixtures) {
       const side = f.side;

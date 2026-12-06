@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The native listing (mesh-web's own body, no server.py behind it) carries the pending agent-message approval
-// requests in `agentMailConsent`, as server.py's _read_extras does: the page opens its approval prompt from that
-// field. A message from one session to another leaves the field with one request naming both, and the owner's
+// The native listing (mesh-web's own body, no backend behind it) carries the pending agent-message approval
+// requests in `agentMailConsent`: the page opens its approval prompt from that field. A message from one session to another leaves the field with one request naming both, and the owner's
 // answer empties it again. Fixture: tests/web-front-production-lib.ts.
 import assert from 'node:assert/strict';
 import test from 'node:test';

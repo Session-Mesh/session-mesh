@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// GET /api/session-actions/@self/accounts answered by the front (ocaml/web/lifecycle/session_self_accounts.ml)
-// against server.py. The route reads the server's alias cache, so the front is the test server with every native
-// group (ocaml/web/lifecycle/test/front_all_web.exe), with no server.py behind it. Each side has its own home,
-// configuration directory, accounts.json, mesh-platform and real native PTY host running the same sessions (agents
-// named in their meta, with or without an alias); both get the same requests in the same order, and every answer
-// must be equal byte for byte, but for the headers each server writes for itself. The aliases are read in the
+// GET /api/session-actions/@self/accounts answered by the front (ocaml/web/lifecycle/session_self_accounts.ml).
+// The route reads the server's alias cache, so the front is the test server with every native group
+// (ocaml/web/lifecycle/test/front_all_web.exe), on its own home, configuration directory, accounts.json,
+// mesh-platform and real native PTY host running sessions (agents named in their meta, with or without an alias).
+// The statuses are pinned, and what the answers say in each mode. The aliases are read in the
 // legacy mode (accounts.json alone), then in the native profile mode (backend-profiles.json), where a bound
 // session can be switched natively; then with a refused and an absent accounts.json.
 import assert from 'node:assert/strict';
@@ -64,24 +63,17 @@ function http(method: string, target: string, token: string, auth: string): Buff
 
 const ROUTE = '/api/session-actions/@self/accounts';
 
-test('the front answers GET /api/session-actions/@self/accounts as server.py does, on a real PTY host', {timeout: 600_000}, async () => {
+test('the front answers GET /api/session-actions/@self/accounts, on a real PTY host', {timeout: 600_000}, async () => {
   assert.ok(fs.existsSync(PLATFORM), `mesh-platform is required: ${PLATFORM} (set MESH_MESH_PLATFORM_CMD or build platform/cli/mesh_platform_main.exe)`);
-  const python = new Side('python', await scratchHome('front-selfacc-py-', {MESH_MESH_PLATFORM_CMD: PLATFORM}));
   const front = new Side('front', await scratchHome('front-selfacc-oc-', {MESH_MESH_PLATFORM_CMD: PLATFORM}));
-  const sides = [python, front];
-  let compared = 0;
+  const sides = [front];
   const statuses: [string, number][] = [];
-  const failures: string[] = [];
-  /** The same request to each side in turn; their answers must be equal. */
+  /** One request to the front; its status is recorded for the pinned table below. */
   const both = async (name: string, method: string, target: string, auth: string): Promise<Normal[]> => {
     const answers: Normal[] = [];
     for (const side of sides) answers.push(await side.send(http(method, target, side.token, auth)));
-    compared += 1;
     statuses.push([name, answers[0]!.status]);
     if (process.env.SELFACC_DEBUG) console.log(name, JSON.stringify(answers[0]).slice(0, 600));
-    try { assert.deepEqual(answers[1], answers[0]); } catch {
-      failures.push(`${name}:\n  python ${JSON.stringify(answers[0])}\n  front  ${JSON.stringify(answers[1])}`);
-    }
     return answers;
   };
   /** Every session's answer, under the name of a mode. */
@@ -115,15 +107,10 @@ test('the front answers GET /api/session-actions/@self/accounts as server.py doe
       fs.chmodSync(f.root, 0o700);
       writeAccounts(side);
     }
-    await python.startServer();
-    // what server.py would have created: the token and the cookie generation 0
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    front.writeToken();
     await front.startServer();
-    front.token = python.token;
 
-    // the owner's switch is answered by the front too (no server.py behind it would give a 502); compared with
-    // server.py by web-front-operator-switch.test.ts
+    // the owner's switch is answered by the front too (a route left to a backend would give a 502)
     const opSwitch = await front.send(http('POST', '/api/session-actions/operator/switch', front.token, 'cookie'));
     assert.equal(opSwitch.status, 415, `POST /api/session-actions/operator/switch answered natively: ${opSwitch.body}`);
 
@@ -178,7 +165,7 @@ test('the front answers GET /api/session-actions/@self/accounts as server.py doe
       if (process.env.SELFACC_DEBUG) console.log(side.label, side.output());
       assert.doesNotMatch(side.output(), /handler failed|Traceback/, `${side.label}: a handler failed`);
     }
-    // the statuses themselves, not only their equality: the same failure on both sides must not pass
+    // the statuses, pinned
     const expected: Record<string, number> = {
       'auth none': 401, 'auth bearer': 401, 'auth cookie': 401, 'auth cookie-and-agent': 200, 'auth wrong-bearer': 401,
       'auth shell1': 403, 'auth dead-session': 401, 'auth forged-session': 401,
@@ -188,7 +175,6 @@ test('the front answers GET /api/session-actions/@self/accounts as server.py doe
     for (const mode of ['legacy', 'native', 'refused', 'absent'])
       for (const {name} of SESSIONS) expected[`${mode}: ${name}`] = name === 'shell1' ? 403 : 200;
     assert.deepEqual(Object.fromEntries(statuses), expected, 'the statuses');
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} answers differ:\n${failures.join('\n')}`);
 
     // what the answers say, read on the front's side
     const body = async (auth: string): Promise<Record<string, unknown>> => {
