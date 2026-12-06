@@ -775,8 +775,8 @@ process's, as Python's are its modules' and its application's: `Process_locks` (
 `mesh-web` does not bind them: `server.py`, behind it, writes the same files under its own in-process locks, so the
 group moves when `server.py` stops serving it. The test server `web/lifecycle/test/front_lifecycle_web.exe` (native
 probe `MESH_FRONT_LIFECYCLE_WEB`, through `Front_main.run ~extra_native`) binds them, and
-`tests/web-front-lifecycle-differential.test.ts` compares it with `server.py`, each with its own real native PTY host
-and configuration directory. The kill and the discard are bound by the test server with every native group
+`tests/web-front-lifecycle.test.ts` checks mesh-web, on a real native PTY host, against `server.py`'s answers
+recorded in `tests/fixtures/golden/web-front-lifecycle.json`. The kill and the discard are bound by the test server with every native group
 (`front_all_web.exe`, `MESH_FRONT_ALL_WEB`), compared with `server.py` by `tests/web-front-lifecycle-ends.test.ts`.
 
 `POST /api/new` runs on the launch owner (`web/lifecycle/launch_owner.ml`): `G7b_new.Make` and

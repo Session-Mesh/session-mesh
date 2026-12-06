@@ -11,8 +11,8 @@
     it with [MESH_FRONT_OWNS_STATE=1], runs no listing round that writes
     them and binds none of these routes. The
     test server [front_lifecycle_web.exe] binds them, and
-    [tests/web-front-lifecycle-differential.test.ts] compares it with
-    [server.py] byte for byte. The kill and the discard ({!listing_routes})
+    [tests/web-front-lifecycle.test.ts] checks mesh-web against
+    [server.py]'s recorded answers byte for byte. The kill and the discard ({!listing_routes})
     need the state hub and the native listing producer: only the test server
     with every native group ([front_all_web.exe]) binds them, compared with
     [server.py] by [tests/web-front-lifecycle-ends.test.ts].
