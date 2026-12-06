@@ -121,15 +121,16 @@ module Dispatcher = struct
 
   exception Mail_failure of Mail.error
 
-  let mail_live targets = List.map (fun t -> t.identity) targets
+  let mail_live ~listed_at targets =
+    Mail.Live.make ~listed_at (List.map (fun t -> t.identity) targets)
   let ok = function Ok v -> v | Error e -> raise (Mail_failure e)
 
   type mailbox = { run : 'a. (unit -> 'a) -> 'a }
 
   let inline = { run = (fun f -> f ()) }
 
-  let dispatch_once ?(mailbox = inline) mail ~notify targets =
-    let live = mail_live targets in
+  let dispatch_once ?(mailbox = inline) mail ~notify ~listed_at targets =
+    let live = mail_live ~listed_at targets in
     let outcome = ref Delivered in
     try
       List.iter

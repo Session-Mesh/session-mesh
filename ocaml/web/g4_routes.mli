@@ -43,17 +43,23 @@ val routes : backends -> Route_handler.native list
 
 (** {1 For the other agent mail routes ({!Mail_routes})} *)
 
+type listing = { items : json list; listed_at : float }
+(** The live identities ([items]) and a time taken before they were read
+    ({!Mesh_agent_mail.Live.make}). *)
+
+val live_of : listing -> Mesh_agent_mail.Live.t
+
 val context :
   backends ->
   Auth.agent Auth.request ->
   Route_handler.context ->
-  (json * json list, Json_api.reply) result
+  (json * listing, Json_api.reply) result
 (** [_agent_mail_context]: the caller's [{id, created, agent}] and the live
     identities, or the reply [server.py] gives (the host's refusals, ["Invalid
     session list"], 403 for a session that has no mailbox). *)
 
 val live_listing :
-  backends -> Route_handler.context -> (json list, Json_api.reply) result
+  backends -> Route_handler.context -> (listing, Json_api.reply) result
 (** [_agent_mail_live(await host({"op": "list"}))]. *)
 
 val failure : Route_handler.context -> Mesh_agent_mail.error -> Json_api.reply

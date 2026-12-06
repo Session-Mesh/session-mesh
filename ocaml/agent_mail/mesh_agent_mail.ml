@@ -150,9 +150,15 @@ let empty_state () =
   { next_seq = 1; messages = []; wakes = []; consents = []; policies = [] }
 
 module Live = struct
-  type t = Identity.t list
+  type t = { identities : Identity.t list; listed_at : float }
 
-  let of_json_list l = List.filter_map Identity.of_json l
+  let make ~listed_at identities = { identities; listed_at }
+
+  let of_json_list ~listed_at l =
+    make ~listed_at (List.filter_map Identity.of_json l)
+
+  let identities t = t.identities
+  let listed_at t = t.listed_at
 end
 
 (* ---- JSON of the file ---- *)
@@ -956,7 +962,7 @@ let live_table (live : Live.t) =
       if List.mem_assoc k acc then
         List.map (fun (k', v) -> if k' = k then (k, i) else (k', v)) acc
       else acc @ [ (k, i) ])
-    [] live
+    [] live.Live.identities
 
 let live_identities live = List.map snd (live_table live)
 
@@ -972,7 +978,14 @@ let prune t st live =
     | None -> false
     | Some offers ->
         let kept = live_identities live @ offers in
-        let keep (i : Identity.t) = List.exists (identity_eq i) kept in
+        (* Deviation from agentmail.py, which judges by a listing read before
+           the lock: an incarnation created at or after that read cannot be in
+           it, so its absence proves nothing and it is kept for a later pass
+           (a message may already have been sent to it in between). *)
+        let keep (i : Identity.t) =
+          Stamp.to_float i.created >= live.listed_at
+          || List.exists (identity_eq i) kept
+        in
         let m0 = st.messages and w0 = st.wakes and c0 = st.consents in
         st.messages <- List.filter (fun (m : message) -> keep m.target) m0;
         st.wakes <- List.filter (fun (w : wake) -> keep w.target) w0;

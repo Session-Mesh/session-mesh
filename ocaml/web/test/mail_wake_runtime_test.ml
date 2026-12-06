@@ -228,7 +228,7 @@ let trigger_storm deferral () =
        (Front_state.Record { incarnation; event; pi_process = None }));
   let alpha = session ~name:"alpha" ~created:1. ~agent:"codex" in
   let beta = session ~name:"beta" ~created:2. ~agent:"claude" in
-  let live = [ alpha; beta ] in
+  let live = Mail.Live.make ~listed_at:infinity [ alpha; beta ] in
   let mail =
     Mail.create
       {

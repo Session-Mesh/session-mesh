@@ -106,8 +106,15 @@ let failure (ctx : Route_handler.context) (e : Mail.error) =
   | Mail.Invalid_request message -> Json_api.text 400 message
   | Mail.Consent_pending _ | Mail.Not_claimed -> internal ctx
 
-(* server.host({"op": "list"}) then _agent_mail_live *)
+type listing = { items : json list; listed_at : float }
+
+let live_of listing =
+  Mail.Live.of_json_list ~listed_at:listing.listed_at listing.items
+
+(* server.host({"op": "list"}) then _agent_mail_live; the time is taken before
+   the request, so that no incarnation the reply misses is older than it *)
 let live_listing backends ctx =
+  let listed_at = Wall_clock.now () in
   match backends.host (`Assoc [ ("op", `String "list") ]) with
   | Host_request.Refused text -> Error (Json_api.text 400 text)
   | Host_request.Refused_not_text -> Error (internal ctx)
@@ -115,12 +122,11 @@ let live_listing backends ctx =
       Error (Json_api.text 503 Host_request.unreachable_text)
   | Host_request.Reply listed -> (
       match mail_live listed with
-      | Ok live -> Ok live
+      | Ok items -> Ok { items; listed_at }
       | Error () -> Error (Json_api.text 503 "Invalid session list")
       | exception Invalid_argument _ -> Error (internal ctx))
 
-let identity_json v =
-  match Mail.Live.of_json_list [ v ] with [ i ] -> Some i | _ -> None
+let identity_json v = Mesh_mail_ids.Identity.of_json v
 
 let respond = Json_api.respond
 let bad_request = Py_request.bare_status 400
@@ -143,7 +149,7 @@ let context backends agent (ctx : Route_handler.context) =
             match get identity "created" with
             | Some c -> Py_request.number_equal c created
             | None -> false)
-          live
+          live.items
       in
       match source with
       | None -> Error (Json_api.text 403 "Only agent sessions can use messaging")
@@ -164,7 +170,7 @@ let peers backends agent (ctx : Route_handler.context) =
           | Some source ->
               backends.blocking (fun () ->
                   Mail.Agent.peers backends.mail ~source
-                    ~live:(Mail.Live.of_json_list live))
+                    ~live:(live_of live))
         in
         match result with
         | Ok peers ->
@@ -227,7 +233,7 @@ let messages backends _owner (ctx : Route_handler.context) =
                   match get item "created" with
                   | Some c -> Py_request.number_equal c created
                   | None -> false)
-                live
+                live.items
             in
             match identity with
             | None -> Json_api.text 404 "Agent session unavailable"
@@ -238,7 +244,7 @@ let messages backends _owner (ctx : Route_handler.context) =
                   | Some identity ->
                       backends.blocking (fun () ->
                           Mail.Owner.mailbox backends.mail ~identity
-                            ~live:(Mail.Live.of_json_list live))
+                            ~live:(live_of live))
                 in
                 match result with
                 | Ok mailbox ->
