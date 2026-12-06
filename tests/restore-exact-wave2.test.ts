@@ -4,7 +4,7 @@
 // Conditions of the fourth review of the guarded restore: the guard is announced before anything is sent,
 // an offer whose page restore was sent without a confirmation is held (no second shell), a failure after
 // the creation or a malformed host reply holds the conversation, and a History resume and a restore
-// never run a second agent on one conversation. Real server.py, real PTY host (Python, or MESH_PTYHOST_CMD).
+// never run a second agent on one conversation. Real mesh-web, real native PTY host (MESH_PTYHOST_CMD).
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {type Intercept} from './ptyhost-proxy-lib.ts';

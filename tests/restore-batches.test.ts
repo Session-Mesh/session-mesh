@@ -11,9 +11,9 @@ import {RESTORE_BATCH_MAX, mergeResults, postInBatches, restoreBatches, type Bat
 const names = (count: number) => Array.from({length: count}, (_, index) => `s${index + 1}`);
 type Result = {ok: boolean; id?: string};
 
-test('the batch size mirrors the server limit RESTORE_MAX', () => {
-  const server = readFileSync(new URL('../server.py', import.meta.url), 'utf8');
-  assert.equal(RESTORE_BATCH_MAX, Number(/^RESTORE_MAX = (\d+)$/m.exec(server)?.[1]));
+test('the batch size mirrors the server limit restore_max', () => {
+  const server = readFileSync(new URL('../ocaml/g7b/restore/g7b_restore.ml', import.meta.url), 'utf8');
+  assert.equal(RESTORE_BATCH_MAX, Number(/^let restore_max = (\d+)$/m.exec(server)?.[1]));
   assert.equal(RESTORE_BATCH_MAX, 50);
 });
 

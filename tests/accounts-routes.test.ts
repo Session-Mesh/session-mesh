@@ -558,91 +558,18 @@ describe('the helper runs as a closed argv with a scrubbed environment', {skip},
   });
 });
 
-/** server.py's code -> status table, whatever its spacing or quoting; an entry it cannot read is a failure. */
-function serverCodes(source: string): Record<string, number> {
-  const block = /_ACCOUNTS_CODE_STATUS = \{([\s\S]*?)\}/.exec(source)?.[1] ?? '';
-  const entries = [...block.matchAll(/["']([a-z0-9-]+)["']\s*:\s*(\d{3})/g)];
-  assert.equal(entries.length, [...block.matchAll(/["'][^"']*["']/g)].length, `unread entries in ${block}`);
-  return Object.fromEntries(entries.map(m => [m[1], Number(m[2])]));
-}
-
-function assertProfileAuthority(source: string) {
-  assert.equal(source.match(/["']mesh-profile["']/g)?.length, 1, 'one executable lookup');
-  assert.match(source, /return await _run_private_helper\(work_command\("mesh-profile"\), argv, body,/);
-  assert.doesNotMatch(source, /["']profiles\.resolve["']/, 'generic private resolution stays out of the server');
-  const edges: string[] = [];
-  let owner = '';
-  for (const line of source.split('\n')) {
-    const def = /^(?:async )?def (\w+)\(/.exec(line);
-    if (def) { owner = def[1]!; continue; }
-    if (/\b(?:_profile_run|_provision_capabilities|_managed_launch_context)\b/.test(line)) {
-      edges.push(`${owner}: ${line.trim()}`);
-    }
+/** An OCaml `code -> status` match: each arm's quoted codes under the status it returns, the fallback arm apart. */
+function ocamlCodes(file: string, table: RegExp): Record<string, number> {
+  const source = fs.readFileSync(path.join(REPO, file), 'utf8');
+  const mapping = table.exec(source)?.[1] ?? '';
+  const codes: Record<string, number> = {};
+  for (const arm of mapping.matchAll(/([^>]*?)->\s*(\d{3})/g)) {
+    for (const code of arm[1]!.matchAll(/"([a-z0-9-]+)"/g)) codes[code[1]!] = Number(arm[2]);
   }
-  assert.deepEqual(edges, [
-    'new_session: context = await _managed_launch_context(managed_profile)',
-    'new_session: if managed_profile is not None and await _managed_launch_context(managed_profile) != context:',
-    'api_operator_account_switch: ran = await _profile_run("operator-switch", "profiles.list", b"{}")',
-    '_provision_capabilities: ran = await _profile_run("config", "profiles.provision-capabilities", b"{}")',
-    '_managed_launch_context: ran = await _profile_run("managed-launch", managed_ref=ref)',
-    'api_accounts: ran = await _profile_run("accounts", op, body)',
-    'api_config: provisioning = await _provision_capabilities()',
-  ]);
+  return codes;
 }
-
-test('managed launch and operator listing reject divergent inputs before looking up the helper', () => {
-  const check = spawnSync(process.env.MESH_PYTHON || 'python3', ['-B', '-c', `
-import asyncio
-import contextlib
-import server
-
-lookups = []
-def lookup(name):
-    lookups.append(name)
-    return None
-server.work_command = lookup
-ref = {"backend": "codex", "id": "p-0123456789abcdef", "context_revision": "a" * 64}
-cases = [
-    (("managed-launch", "profiles.managed-launch", b'{"op":"profiles.list"}'), {}),
-    (("managed-launch",), {"managed_ref": {**ref, "op": "profiles.list"}}),
-    (("managed-launch",), {"managed_ref": {**ref, "backend": "pi"}}),
-    (("managed-launch",), {"managed_ref": {**ref, "id": []}}),
-    (("managed-launch",), {"managed_ref": {**ref, "context_revision": "wrong"}}),
-    (("managed-launch",), {"managed_ref": b'{}'}),
-    (("config", "profiles.provision-capabilities", b"{}"), {"managed_ref": ref}),
-    (("operator-switch", "profiles.create", b"{}"), {}),
-    (("operator-switch", "profiles.list", b'{"profile":{}}'), {}),
-    (("operator-switch", "profiles.list", b"{}"), {"managed_ref": ref}),
-]
-for args, kwargs in cases:
-    with contextlib.suppress(TypeError, ValueError):
-        asyncio.run(server._profile_run(*args, **kwargs))
-        raise AssertionError(f"unexpected acceptance: {args!r}, lookup={lookups!r}")
-    assert not lookups, lookups
-`], {cwd: REPO, encoding: 'utf8'});
-  assert.equal(check.status, 0, check.stderr || String(check.error));
-});
-
-test('mesh-profile call sites and their authorities have an exhaustive allowlist', () => {
-  const source = fs.readFileSync(path.join(REPO, 'server.py'), 'utf8');
-  assertProfileAuthority(source);
-  for (const unexpected of [
-    'return await _profile_run("accounts", "profiles.list", b"{}")',
-    'resolver = _managed_launch_context',
-    'return await _provision_capabilities()',
-  ]) {
-    assert.throws(() => assertProfileAuthority(`${source}\nasync def unexpected_switch():\n    ${unexpected}\n`),
-      {name: 'AssertionError'});
-  }
-  assert.throws(() => assertProfileAuthority(source.replace('_profile_run("config", "profiles.provision-capabilities"',
-    '_profile_run("config", "profiles.provision"')), {name: 'AssertionError'});
-});
 
 describe('scope', {skip}, () => {
-  test('the code table is read whatever its spacing or quoting', () => {
-    assert.deepEqual(serverCodes(`_ACCOUNTS_CODE_STATUS = {\n "a-b": 409,"x":409, 'y' :404,\n\t"z"\n:\t400}`), {'a-b': 409, x: 409, y: 404, z: 400});
-  });
-
   test('no response named a folder of the throwaway homes', () => {
     assert.ok(seen.length > 40);
     for (const mesh of [real, empty, missing, fake]) {
@@ -653,14 +580,8 @@ describe('scope', {skip}, () => {
   });
 
   test('the server knows each refusal code under the status the helper gives it, no more and no less', () => {
-    const ocaml = fs.readFileSync(path.join(REPO, 'ocaml/bin/mesh_profile_main.ml'), 'utf8');
-    const mapping = /let http_status = function([\s\S]*?)\| Error _ -> 503/.exec(ocaml)?.[1] ?? '';
-    const helper: Record<string, number> = {};
-    for (const arm of mapping.split(/\|\s*Error\b/).slice(1)) {
-      const status = Number(/->\s*(\d{3})/.exec(arm)?.[1]);
-      for (const code of arm.matchAll(/"([a-z0-9-]+)"/g)) helper[code[1]!] = status;
-    }
-    const server = serverCodes(fs.readFileSync(path.join(REPO, 'server.py'), 'utf8'));
+    const helper = ocamlCodes('ocaml/bin/mesh_profile_main.ml', /let http_status = function([\s\S]*?)\| Error _ -> 503/);
+    const server = ocamlCodes('ocaml/g5_routes/g5_accounts_route.ml', /let code_status = function([\s\S]*?)\| _ -> 503/);
     assert.ok(Object.keys(helper).length >= 14, JSON.stringify(helper));
     assert.deepEqual(server, helper);
   });

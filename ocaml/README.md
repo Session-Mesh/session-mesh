@@ -78,9 +78,8 @@ lock as `wl` and read the monotonic clock.
 registry `session-identities.json`, its merge and conflict rules, and its store (fcntl lock, atomic
 replacement, a private regular file of bounded size, a newer version left untouched). The web server
 implements the same rules in `respawn.py` and writes the file today; this library is for the session
-listing program. Nothing in it knows an agent: each agent's id format is passed in. Its tests run
-with `dune runtest identity`; the vectors in `identity/test/vectors` are also run through
-`respawn.py` by `tests/identity-registry.test.ts`, so the two implementations cannot drift apart.
+listing program. Nothing in it knows an agent: each agent's id format is passed in. Its tests, with the
+vectors in `identity/test/vectors`, run with `dune runtest identity`.
 See [Restoring sessions](../docs/operations.md#restoring-sessions-after-a-pty-host-restart).
 
 ## Libraries: websocket

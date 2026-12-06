@@ -5,7 +5,7 @@
 // default account's context revision; when that identity still holds, the default account's folder can be listed
 // and the transcript is not in it, the session comes back as a plain shell (no agent, no account, no claim on the
 // conversation) and the offer is consumed. A folder that cannot be listed, a changed identity, or a named account's
-// missing conversation refuse the restore and keep the offer. Real server.py and PTY host (tests/restore-exact-lib.ts).
+// missing conversation refuse the restore and keep the offer. Real mesh-web and PTY host (tests/restore-exact-lib.ts).
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';

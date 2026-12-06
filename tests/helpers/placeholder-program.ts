@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // A stand-in for work-read or work-write (MESH_WORK_READ_CMD / MESH_WORK_WRITE_CMD) for the tests of the relay's
-// credential checks, which refuse before any program runs: they need no dune build, so they run wherever server.py
+// credential checks, which refuse before any program runs: they need no dune build, so they run wherever mesh-web
 // does (the frontend and browser jobs of public CI included). The stand-in records that it ran, the PATH it got and
 // the names of its exported variables in marker files, and answers one fixed JSON line with exit 0, so a request
 // that should have been refused but reached it gets 200, never the expected refusal.

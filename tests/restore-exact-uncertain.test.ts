@@ -4,7 +4,7 @@
 // One conversation, at most one agent, whichever path asked (the exact restore, the page's "Restore", the
 // History's "resume") and whatever the PTY host did meanwhile. A request sent to the host whose outcome is
 // unknown holds the conversation back; a refusal before anything was sent holds nothing back and leaves
-// no intent on the offer. Real server.py, real PTY host (Python, or MESH_PTYHOST_CMD) behind a proxy.
+// no intent on the offer. Real mesh-web, real native PTY host (MESH_PTYHOST_CMD) behind a proxy.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {type Intercept} from './ptyhost-proxy-lib.ts';

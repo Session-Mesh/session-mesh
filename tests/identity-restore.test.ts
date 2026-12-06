@@ -3,7 +3,7 @@
 
 // A restore reads the identity registry first. A conversation the registry names is resumed; one that is
 // contested, unknown or gone is never relaunched: the session comes back as a shell in its folder, with one
-// line typed there saying why. Real server.py, real PTY host, a fake `claude` that logs its argv.
+// line typed there saying why. Real mesh-web, real PTY host, a fake `claude` that logs its argv.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

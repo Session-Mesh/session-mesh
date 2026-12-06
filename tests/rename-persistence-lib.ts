@@ -3,7 +3,7 @@
 
 // Shared by rename-persistence.test.ts and rename-persistence-sequences.test.ts: what the operator does to a
 // session (rename, file, ask its agent to restart, restart the PTY host and restore) and how its name, folder
-// and rank read afterwards, through a HistoryLab (real server.py and native PTY host, fake agents).
+// and rank read afterwards, through a HistoryLab (real mesh-web and native PTY host, fake agents).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

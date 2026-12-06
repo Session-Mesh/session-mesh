@@ -5,7 +5,7 @@
 // filed at once, the web server restarted onto a new build, then the PTY host (every session ends), then the
 // Restore of every offer; the same after their agents were restarted (in the same terminal, or in a replacement
 // session for Pi); and a rename that must stay the name shown when the agent's own conversation title appears
-// later. Real server.py and native PTY host, fake agents (history-resume-name-lib.ts), throwaway HOME,
+// later. Real mesh-web and native PTY host, fake agents (history-resume-name-lib.ts), throwaway HOME,
 // configuration and runtime folders, a free port.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

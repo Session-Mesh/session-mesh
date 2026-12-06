@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Real fallback-layout app/bin lookup and native policy over HTTP, not a built release archive.
+// Real fallback-layout app/bin lookup and native policy over HTTP, not a built release archive: mesh-web serves
+// app/static and finds mesh-profile in app/bin, the directory beside it.
 // Installer/link-manifest behavior is independently exercised by install-release-programs.test.ts.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -10,9 +11,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
 import {REPO, scratchHome, removeScratch} from './mesh-server-lib.ts';
+import {ensureMasterToken} from './helpers/harness-backend.ts';
+import {nativeProbe} from './native-probe.ts';
 
 const PROFILE = process.env.MESH_PROFILE_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_profile_main.exe');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
+const MESH_WEB = nativeProbe('MESH_WEB_CMD');
 const skip = fs.existsSync(PROFILE) || process.env.MESH_REQUIRE_MESH_PROFILE ? false : 'build mesh-profile';
 
 test('native-program fallback serves real settings HTTP with neither runtime nor helper override', {skip, timeout: 30000}, async () => {
@@ -21,16 +24,19 @@ test('native-program fallback serves real settings HTTP with neither runtime nor
   const release = path.join(where.home, 'release'), app = path.join(release, 'app'), bin = path.join(release, 'bin');
   fs.mkdirSync(path.join(app, 'bin'), {recursive: true, mode: 0o700}); fs.mkdirSync(bin, {mode: 0o700});
   for (const entry of fs.readdirSync(REPO, {withFileTypes: true})) {
-    if (entry.isFile() && (/\.(py|json)$/.test(entry.name) || entry.name === 'VERSION')) {
+    if (entry.isFile() && (/\.json$/.test(entry.name) || entry.name === 'VERSION')) {
       fs.copyFileSync(path.join(REPO, entry.name), path.join(app, entry.name));
     }
   }
-  for (const directory of ['static', 'docs']) fs.symlinkSync(path.join(REPO, directory), path.join(app, directory));
+  // mesh-web takes the real directory above its static folder as the install directory: a copy, not a link
+  fs.cpSync(path.join(REPO, 'static'), path.join(app, 'static'), {recursive: true});
+  fs.symlinkSync(path.join(REPO, 'docs'), path.join(app, 'docs'));
   fs.copyFileSync(PROFILE, path.join(bin, 'mesh-profile')); fs.chmodSync(path.join(bin, 'mesh-profile'), 0o700);
   fs.symlinkSync('../../bin/mesh-profile', path.join(app, 'bin/mesh-profile'));
   for (const key of ['MESH_PROFILE_CMD', 'MESH_MESH_PROFILE_CMD', 'MESH_BIN_DIR', 'MESH_OPAM_SWITCH', 'OPAM_SWITCH_PREFIX']) delete where.env[key];
+  ensureMasterToken(where.confDir);   // the master token: mesh-web reads it, never creates it
   let output = '';
-  const child = spawn(PYTHON, ['server.py'], {cwd: app, env: where.env, stdio: ['ignore', 'pipe', 'pipe']});
+  const child = spawn(MESH_WEB, [path.join(app, 'static')], {cwd: app, env: where.env, stdio: ['ignore', 'pipe', 'pipe']});
   const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
   child.stdout.on('data', chunk => { output = (output + chunk).slice(-65536); });
   child.stderr.on('data', chunk => { output = (output + chunk).slice(-65536); });
