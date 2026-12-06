@@ -1167,6 +1167,59 @@ let replay_withdrawn_mid_history () =
   check_code "revoked" "revoked" (final_of final);
   S.stop t
 
+(* Removing [replay], then granting it again while the history still waits
+   (in the server's queue, and in part still with the host, past the
+   stream's bound): the stream ends at the removal, and the history is never
+   completed. A stream that has sent its history goes on. *)
+let replay_withdrawn_then_restored () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  let history = String.make (1536 * 1024) 'h' ^ "END-OF-HISTORY" in
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let done_ = paired ~sw w in
+  w.history := (fun _ -> "short history");
+  output_open done_ ~req:2 ~replay:"snapshot" alpha;
+  let first = frame done_ in
+  Alcotest.(check bool) "the short history is sent" true (member "replay" first = `Bool true);
+  w.history := (fun _ -> history);
+  let c = paired ~sw w in
+  output_open c ~req:2 ~replay:"snapshot" alpha;
+  settle ();
+  Alcotest.(check bool) "withdrawn" true (S.set_grant t ~client_id:id alpha [ P.List; P.Output ] = Ok ());
+  Alcotest.(check bool) "granted again" true (S.set_grant t ~client_id:id alpha full = Ok ());
+  let chunks, final = collect ~within:2. c ~req:2 in
+  Alcotest.(check bool) "the history is never completed" false (contains (bytes_of chunks) "END-OF-HISTORY");
+  check_code "revoked at the removal" "revoked" (final_of final);
+  emit w alpha "live after";
+  let live = frame done_ in
+  Alcotest.(check string) "a stream past its history goes on" "live after"
+    (Base64.decode_exn Yojson.Safe.Util.(member "data" live |> to_string));
+  S.stop t
+
+(* Removing [replay] while the history waits, then the incarnation leaves
+   the list before the writer takes the next chunk: the retired stream does
+   not send the rest of the history. *)
+let replay_withdrawn_then_retired () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full); (beta, [ P.List ]) ];
+  let history = String.make (900 * 1024) 'h' ^ "END-OF-HISTORY" in
+  w.history := (fun _ -> history);
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w and other = paired ~sw w in
+  output_open c ~req:2 ~replay:"snapshot" alpha;
+  settle ();
+  Alcotest.(check bool) "withdrawn" true (S.set_grant t ~client_id:id alpha [ P.List; P.Output ] = Ok ());
+  w.live := live_of [ beta ];
+  send other (request ~req:2 "sessions.list" []);
+  Alcotest.(check int) "alpha left the list" 1 (List.length (rows (frame other)));
+  host_event w alpha `Exit;
+  let chunks, final = collect ~within:2. c ~req:2 in
+  Alcotest.(check bool) "the history is never completed" false (contains (bytes_of chunks) "END-OF-HISTORY");
+  check_code "revoked" "revoked" (final_of final);
+  S.stop t
+
 (* A client that stops reading loses its stream with slow_consumer; the
    same client's other connection, reading, receives every byte; the host
    double is never held up (its queue is unbounded and read at once). *)
@@ -1882,6 +1935,8 @@ let () =
           Alcotest.test_case "a replay over 1 MiB, whole" `Quick large_replay_whole;
           Alcotest.test_case "revocations end streams" `Quick revocations_end_streams;
           Alcotest.test_case "replay withdrawn mid-history" `Quick replay_withdrawn_mid_history;
+          Alcotest.test_case "replay withdrawn, then granted again" `Quick replay_withdrawn_then_restored;
+          Alcotest.test_case "replay withdrawn, then retired" `Quick replay_withdrawn_then_retired;
           Alcotest.test_case "slow consumer, isolated" `Quick slow_consumer_isolated;
           Alcotest.test_case "endings from the host" `Quick host_endings;
           Alcotest.test_case "retired while draining" `Quick retired_while_draining;
