@@ -45,6 +45,7 @@ let agent_script =
    fi\n\
    case \"$1\" in\n\
    stubborn) trap 'echo \"hup $$\" >> \"$log\"' HUP ;;\n\
+   noisy) trap 'sleep 0.3; echo \"agent-bye $$\"; echo \"stop $$\" >> \"$log\"; exit 0' HUP ;;\n\
    *) trap 'sleep 0.3; echo \"stop $$\" >> \"$log\"; exit 0' HUP ;;\n\
    esac\n\
    ready\n\
@@ -1537,6 +1538,147 @@ let pending_launch_is_dropped () =
            (fun line -> contains line "/accounts/b")
            (log_lines fixture)))
 
+(* A read-only observer (op observe) of the incarnation. *)
+let observe_incarnation fixture created =
+  let socket = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+  Unix.connect socket (Unix.ADDR_UNIX fixture.socket_path);
+  write_frame socket 'C'
+    (Yojson.Basic.to_string
+       (`Assoc
+          [ ("op", `String "observe"); ("name", `String "relaunch");
+            ("created", created); ("replay", `String "snapshot") ]));
+  Unix.setsockopt_float socket Unix.SO_RCVTIMEO 10.;
+  let kind, reply = next_frame socket in
+  expect ("observe accepted: " ^ reply)
+    (kind = 'C' && member "ok" (Yojson.Basic.from_string reply) = `Bool true);
+  socket
+
+(* Regression: an observer is not an attachment, so it never makes
+   switch_input_acquire refuse with legacy_attachment. The control below,
+   a plain attach, does. *)
+let observer_is_not_a_legacy_attachment () =
+  with_host (fun fixture ->
+      let created = member "created" (new_agent fixture) in
+      let observer = observe_incarnation fixture created in
+      let seen = Buffer.create 256 in
+      (* Registered: it receives the agent's output while nothing is attached. *)
+      ignore (wait_until "observer receives output" 5. (fun () ->
+        Buffer.add_string seen (received observer);
+        contains (Buffer.contents seen) "agent-start"));
+      expect "observer not attached" (member "attached" (the_session fixture) = `Int 0);
+      ignore (wait_until "acquire with an observer" 5. (fun () ->
+        let reply = switch_fence fixture "switch_input_acquire" created fence_id in
+        expect ("never legacy_attachment: " ^ Yojson.Basic.to_string reply)
+          (member "reason" reply <> `String "legacy_attachment");
+        member "ok" reply = `Bool true));
+      expect "release" (member "ok"
+        (switch_fence fixture "switch_input_release" created fence_id) = `Bool true);
+      let other = "switch-owner-fedcba9876543210" in
+      let legacy = attach fixture in
+      ignore (wait_until "legacy attach" 3. (fun () ->
+        member "attached" (the_session fixture) = `Int 1));
+      expect "control: a plain attachment is refused"
+        (member "reason" (switch_fence fixture "switch_input_acquire" created other)
+         = `String "legacy_attachment");
+      Unix.close legacy;
+      Unix.close observer)
+
+(* An observer follows one incarnation: stop_agent_if, which moves the
+   incarnation on, ends its stream. *)
+let observer_ends_with_its_incarnation () =
+  with_host (fun fixture ->
+      let created = member "created" (new_agent fixture) in
+      let observer = observe_incarnation fixture created in
+      let stopped = stop_agent fixture created in
+      expect ("stopped: " ^ Yojson.Basic.to_string stopped)
+        (member "ok" stopped = `Bool true);
+      let rec until_end () =
+        match next_frame observer with
+        | 'D', _ -> until_end ()
+        | kind, _ -> failwith (Printf.sprintf "unexpected %c frame" kind)
+        | exception (Connection_closed | Unix.Unix_error (Unix.ECONNRESET, _, _)) -> ()
+      in
+      until_end ();
+      let refused = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+      Unix.connect refused (Unix.ADDR_UNIX fixture.socket_path);
+      write_frame refused 'C'
+        (Yojson.Basic.to_string
+           (`Assoc
+              [ ("op", `String "observe"); ("name", `String "relaunch");
+                ("created", created); ("replay", `String "none") ]));
+      Unix.setsockopt_float refused Unix.SO_RCVTIMEO 10.;
+      let _, reply = next_frame refused in
+      expect ("the old incarnation is refused: " ^ reply)
+        (member "ok" (Yojson.Basic.from_string reply) = `Bool false);
+      Unix.close refused;
+      Unix.close observer)
+
+(* Regression: an observe replay of a new incarnation starts where it began.
+   The old agent here leaves no process holding the terminal, so the replay
+   holds none of its output, not even what it wrote while it stopped, only
+   the new agent's. (A leftover process that kept the terminal could still
+   write into the new incarnation's output: the bound is a position, not a
+   writer.) A plain attach (control) still replays the whole terminal. *)
+let observe_replay_starts_at_the_incarnation () =
+  with_host (fun fixture ->
+      let created = member "created" (new_agent ~mode:"noisy" fixture) in
+      let old_marker = "/accounts/a" in
+      let first = observe_incarnation fixture created in
+      let seen = Buffer.create 256 in
+      ignore (wait_until "the old agent's output is retained" 5. (fun () ->
+        Buffer.add_string seen (received first);
+        contains (Buffer.contents seen) "agent-start"
+        && contains (Buffer.contents seen) old_marker));
+      Unix.close first;
+      let stopped = stop_agent fixture created in
+      expect ("stopped: " ^ Yojson.Basic.to_string stopped)
+        (member "ok" stopped = `Bool true);
+      let fresh = member "created" stopped in
+      expect "started"
+        (member "ok" (start_again fixture fresh) = `Bool true);
+      started fixture 2;
+      let fresh_agent = List.nth (agent_pids fixture) 1 in
+      let marker = Printf.sprintf "agent-start %d /accounts/b" fresh_agent in
+      (* The new agent's marker is in the replay before the replay is read. *)
+      let live = observe_incarnation fixture fresh in
+      let seen = Buffer.create 256 in
+      ignore (wait_until "the new agent's output is retained" 5. (fun () ->
+        Buffer.add_string seen (received live);
+        contains (Buffer.contents seen) marker));
+      Unix.close live;
+      let socket = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+      Unix.connect socket (Unix.ADDR_UNIX fixture.socket_path);
+      write_frame socket 'C'
+        (Yojson.Basic.to_string
+           (`Assoc
+              [ ("op", `String "observe"); ("name", `String "relaunch");
+                ("created", fresh); ("replay", `String "snapshot") ]));
+      Unix.setsockopt_float socket Unix.SO_RCVTIMEO 10.;
+      let kind, reply = next_frame socket in
+      expect ("observe accepted: " ^ reply)
+        (kind = 'C' && member "ok" (Yojson.Basic.from_string reply) = `Bool true);
+      let kind, replay = next_frame socket in
+      expect "the replay frame" (kind = 'D');
+      expect "replay_bytes is the replay's length"
+        (member "replay_bytes" (Yojson.Basic.from_string reply)
+         = `Int (String.length replay));
+      expect ("the replay holds the new agent's output: " ^ String.escaped replay)
+        (contains replay marker);
+      expect ("no byte of the previous incarnation: " ^ String.escaped replay)
+        (not (contains replay old_marker));
+      expect ("not even what the old agent wrote as it stopped: "
+              ^ String.escaped replay)
+        (not (contains replay "agent-bye"));
+      Unix.close socket;
+      let control = attach fixture in
+      let whole = Buffer.create 256 in
+      ignore (wait_until "attach replays the whole terminal" 5. (fun () ->
+        Buffer.add_string whole (received control);
+        contains (Buffer.contents whole) old_marker
+        && contains (Buffer.contents whole) "agent-bye"
+        && contains (Buffer.contents whole) marker));
+      Unix.close control)
+
 let fenced_relaunch () =
   with_host (fun fixture ->
       let session = new_agent fixture in
@@ -1748,6 +1890,12 @@ let () =
             meta_keeps_the_nonce;
           Alcotest.test_case "a pending launch is dropped by a stop" `Slow
             pending_launch_is_dropped;
+          Alcotest.test_case "an observer is not a legacy attachment" `Slow
+            observer_is_not_a_legacy_attachment;
+          Alcotest.test_case "an observer ends with its incarnation" `Slow
+            observer_ends_with_its_incarnation;
+          Alcotest.test_case "an observe replay starts at its incarnation" `Slow
+            observe_replay_starts_at_the_incarnation;
           Alcotest.test_case "switch input fence survives stop/start" `Slow
             fenced_relaunch;
           Alcotest.test_case "retired fences reject delayed acquire" `Slow retired_fence_races;
