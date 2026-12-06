@@ -1,0 +1,121 @@
+{
+  "task": "reorder-pins",
+  "date": "2026-12-06T19:22:53.756Z",
+  "reviewed_commit": "400d63a3",
+  "findings": [
+    {
+      "severity": "MEDIUM",
+      "confidence": 5,
+      "path": "static/pins-reorder.ts",
+      "line": 144,
+      "category": "correctness",
+      "summary": "Cancellation redraw can discard the user's Shift+Tab destination after a compatible rename",
+      "evidence": "On 9deb3d04, focus Beta's grip and press Space; change Alpha's label while preserving order/visible identities, then Shift+Tab. The browser moves to Alpha's unpin button, but finish(false, false, true) schedules options.render(), whose renderList(true) replaces Alpha's changed .pin-row leaf. Because pin-remove has neither dataset.id nor grip restoration, document.activeElement becomes BODY. Actual Chromium reproduction /tmp/reorder-pins-reviewer-focus.mjs exits 1; /tmp/reorder-pins-reviewer-focus.log records gesture true before and false afterward, updated label and BODY focus. This violates FR-037/FR-038 and AC-6's preserved deliberate navigation.",
+      "fix": "Preserve the chosen destination across deferred redraw with stable pin identity plus control kind, including unpin buttons; alternatively keep the destination leaf held until focus departs. Add a Shift+Tab cancellation test with a concurrent compatible rename of the destination pin.",
+      "fingerprint": "static/pins-reorder.ts:144:correctness",
+      "specialist": "reviewer",
+      "fid": "static/pins-reorder.ts:144:correctness#2cc158d2",
+      "status": "RESOLVED",
+      "first_seen_round": 1,
+      "resolved_round": 1,
+      "reopened_from_round": null,
+      "reopened_at_round": null,
+      "check": null,
+      "check_encodable": true,
+      "red_verified": null,
+      "pre_fix_sha": "9deb3d04",
+      "check_blob": null
+    },
+    {
+      "severity": "MEDIUM",
+      "confidence": 5,
+      "path": "static/app.js",
+      "line": 5665,
+      "category": "regression",
+      "summary": "New reload hold breaks the production predicate fixture",
+      "evidence": "node --experimental-strip-types --test tests/dictation-state.test.ts tests/i18n-coverage.test.ts exits 1. The dictation production reload predicate test throws ReferenceError: pinReorderBusy is not defined because its vm context defines listBusy but not the new dependency. Reproduced independently in /tmp/reorder-pins-reviewer-regressions.log.",
+      "fix": "Add pinReorderBusy:false to the extracted predicate fixture and assert that enabling it prevents reload before clearing it for the existing cases.",
+      "fingerprint": "static/app.js:5665:regression",
+      "specialist": "reviewer",
+      "fid": "static/app.js:5665:regression#fdb42595",
+      "status": "RESOLVED",
+      "first_seen_round": 1,
+      "resolved_round": 1,
+      "reopened_from_round": null,
+      "reopened_at_round": null,
+      "check": null,
+      "check_encodable": true,
+      "red_verified": null,
+      "pre_fix_sha": "9deb3d04",
+      "check_blob": null
+    },
+    {
+      "severity": "MEDIUM",
+      "confidence": 5,
+      "path": "static/pins-reorder.ts",
+      "line": 80,
+      "category": "regression",
+      "summary": "Internal announce phase callback fails the mandatory interface literal guard",
+      "evidence": "The focused dictation-state/i18n-coverage command exits 1 with six displayed-literal findings for internal cancel/pickup/move phase tokens at pins-reorder.ts:132,168,186,231,279. The guard deliberately treats announce as a text sink; the implementation passes internal phase names through that identifier before translating them in app.js. Actual rendered feedback is translated, but the mandatory i18n gate remains red. /tmp/reorder-pins-reviewer-regressions.log.",
+      "fix": "Name the typed internal phase callback and helper as phase events (for example onPhase/emitPhase), keeping actual displayed feedback translated in app.js; rerun the unchanged literal guard.",
+      "fingerprint": "static/pins-reorder.ts:80:regression",
+      "specialist": "reviewer",
+      "fid": "static/pins-reorder.ts:80:regression#364e9e7d",
+      "status": "RESOLVED",
+      "first_seen_round": 1,
+      "resolved_round": 1,
+      "reopened_from_round": null,
+      "reopened_at_round": null,
+      "check": null,
+      "check_encodable": true,
+      "red_verified": null,
+      "pre_fix_sha": "9deb3d04",
+      "check_blob": null
+    }
+  ],
+  "resolutions": [
+    {
+      "fingerprint": "pins-reorder-cancel-shifttab-metadata-focus",
+      "status": "resolved",
+      "evidence": "Same review round, parent working-tree fix makes cancellation use the normal focus hold for deliberate navigation. Independent original reproducer exits 0: active element is BUTTON.pin-remove after Shift+Tab. Updated direct CHECK-5 exits 0 and also checks deferred metadata rendering after focus leaves. Logs: /tmp/reorder-pins-reviewer-focus-fixed.log, /tmp/reorder-pins-reviewer-check5-fixed.log. Original red probe and findings retained."
+    },
+    {
+      "fingerprint": "pins-reorder-reload-fixture-referenceerror",
+      "status": "resolved",
+      "evidence": "Fixture includes pinReorderBusy and adds production-predicate assertions that active reorder blocks reload and ending it releases the hold. Independent dictation/i18n combined rerun exits 0, all 54 tests pass, zero skip. /tmp/reorder-pins-reviewer-regressions-fixed.log."
+    },
+    {
+      "fingerprint": "pins-reorder-phase-announcement-i18n-gate",
+      "status": "resolved",
+      "evidence": "Typed phase callback renamed onPhase and helper emitPhase, retaining translated status content. Independent unmodified i18n guard passes as part of the 54-test exit-0 rerun. Actual esbuild/byte comparison and 50 existing session-progress tests also pass; lint passes. Logs: /tmp/reorder-pins-reviewer-regressions-fixed.log, /tmp/reorder-pins-reviewer-build-fixed.log, /tmp/reorder-pins-reviewer-lint-fixed.log."
+    }
+  ],
+  "verified": {
+    "reorder_tests": {
+      "passed": 17,
+      "skipped": 0
+    },
+    "regression_tests": {
+      "passed": 54,
+      "skipped": 0
+    },
+    "sessions_progress": {
+      "passed": 50
+    },
+    "existing_pin_and_window_tests": {
+      "passed": 22,
+      "skipped": 0
+    },
+    "spec": {
+      "requirements": 41,
+      "acceptance_criteria": 15,
+      "direct_checks": 10
+    }
+  },
+  "limitations": [
+    "Complete local suite still running; failures on the exact main baseline documented separately. This scoped review is not complete QA.",
+    "Native full suite not duplicated by each specialist; their focused gates actually executed.",
+    "No local macOS host. Public leak rules passed; gitleaks unavailable.",
+    "Second runtime timed out after 120 seconds; no output counted as findings."
+  ]
+}

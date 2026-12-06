@@ -1,0 +1,7 @@
+{"schema_version":"1.0","ts":"2026-12-06T19:22:09.713Z","task":"reorder-pins","round":1,"cycle":1,"event":"scope-gate","actor":"check-scope-diff.sh","outcome":"ran"}
+{"schema_version":"1.0","ts":"2026-12-06T19:22:09.737Z","task":"reorder-pins","round":1,"cycle":1,"event":"specialist","actor":"reviewer","outcome":"ran"}
+{"schema_version":"1.0","ts":"2026-12-06T19:22:09.759Z","task":"reorder-pins","round":1,"cycle":1,"event":"specialist","actor":"spec-compliance","outcome":"ran"}
+{"schema_version":"1.0","ts":"2026-12-06T19:22:09.782Z","task":"reorder-pins","round":1,"cycle":1,"event":"specialist","actor":"architect","outcome":"ran"}
+{"schema_version":"1.0","ts":"2026-12-06T19:22:09.810Z","task":"reorder-pins","round":1,"cycle":1,"event":"specialist","actor":"code-quality-auditor","outcome":"skipped","detail":"No repository KB properties or architecture declarations"}
+{"schema_version":"1.0","ts":"2026-12-06T19:22:09.836Z","task":"reorder-pins","round":1,"cycle":1,"event":"specialist","actor":"reviewer-tui","outcome":"skipped","detail":"Browser feature; no TUI scope"}
+{"schema_version":"1.0","ts":"2026-12-06T19:22:09.881Z","task":"reorder-pins","round":1,"cycle":1,"event":"normalizer","actor":"review-normalize.js","outcome":"ran"}

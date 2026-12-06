@@ -1,0 +1,80 @@
+{
+  "task": "reorder-pins",
+  "date": "2026-12-06T19:22:53.756Z",
+  "status": "GO",
+  "auto_fixes_applied": [
+    {
+      "path": "static/pins-reorder.ts",
+      "line": 146,
+      "category": "correctness",
+      "description": "Use ordinary focus hold after deliberate keyboard departure; independent red and green reproduction."
+    },
+    {
+      "path": "tests/dictation-state.test.ts",
+      "line": 38,
+      "category": "regression",
+      "description": "Supply and test pin reorder reload hold."
+    },
+    {
+      "path": "static/pins-reorder.ts",
+      "line": 40,
+      "category": "regression",
+      "description": "Name phase event callback onPhase; displayed messages remain localized."
+    }
+  ],
+  "findings": [],
+  "cross_runtime_findings": [],
+  "summary": {
+    "critical": 0,
+    "high": 0,
+    "medium": 0,
+    "low": 0,
+    "auto_fixed": 3
+  },
+  "no_go_reason": {
+    "type": null,
+    "cause": null,
+    "failed_acs": []
+  },
+  "no_go_round": 0,
+  "round": 1,
+  "cycle": 1,
+  "rounds_audit": [
+    {
+      "round": 1,
+      "reviewed_sha": "9deb3d04",
+      "fix_sha": null,
+      "fix_sha_reason": "dirty-tree",
+      "specialists_run": [
+        {
+          "name": "reviewer",
+          "selection_reason": "Required correctness/security review; actual build and focused gates."
+        },
+        {
+          "name": "spec-compliance",
+          "selection_reason": "Feature specification exists; 41 requirements and 15 acceptance criteria audited with ten direct checks."
+        },
+        {
+          "name": "architect",
+          "selection_reason": "New public module and more than three changed source files."
+        }
+      ],
+      "strike": false,
+      "trace_schema_version": "1.0"
+    }
+  ],
+  "cross_runtime": {
+    "opencode": {
+      "status": "degraded",
+      "reason": "timeout",
+      "config_digest": "opencode:0b75ea2035f70b26",
+      "round": 1
+    }
+  },
+  "streak_override": null,
+  "mode": "full",
+  "assurance": "independent",
+  "escalation_needed": false,
+  "escalation_reason": null,
+  "normalized_by": "2.0.0"
+}
