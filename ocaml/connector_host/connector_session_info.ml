@@ -2,9 +2,9 @@
 (* Copyright (c) 2026 Atacama <contact@atacama.tech> *)
 
 type row = { label : string; url : string; tooltip : string option }
-type prepared = (unit -> row list) list
-type 'identity provider = 'identity -> (unit -> row list)
-type 'identity t = 'identity provider list
+type 'session prepared = ('session -> row list) list
+type 'session provider = 'session -> ('session -> row list)
+type 'session t = 'session provider list
 
 let empty = []
 let register providers provider = provider :: providers
@@ -41,6 +41,7 @@ let safe_url url =
     (Uri.host uri)
   && Uri.userinfo uri = None && Uri.port uri = None
   && String.starts_with ~prefix:"/" path
+  && display_text ~limit:2048 (Uri.pct_decode path)
   && not (List.exists (fun part -> List.mem (Uri.pct_decode part) [ "."; ".." ])
             (String.split_on_char '/' path))
   && Uri.to_string (Uri.canonicalize uri) = url
@@ -58,12 +59,12 @@ let guarded run input =
   | exception (Eio.Cancel.Cancelled _ as error) -> raise error
   | exception _ -> None
 
-let prepare providers identity : prepared =
-  List.filter_map (fun provider -> guarded provider identity) providers
+let prepare providers session =
+  List.filter_map (fun provider -> guarded provider session) providers
 
-let rows (prepared : prepared) =
+let rows prepared current =
   List.concat_map (fun publish ->
-      match guarded publish () with
+      match guarded publish current with
       | None -> []
       | Some rows -> List.filter_map validate (List.take 128 rows))
     prepared

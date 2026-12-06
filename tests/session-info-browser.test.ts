@@ -34,11 +34,16 @@ test('native Session Info renders synthetic links, follows the pane and refreshe
       browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox']));
       const context = await browser.newContext({locale: 'en-US'});
       const outbound: string[] = [];
+      const infoRequests: string[] = [];
+      context.on('request', request => {
+        if (new URL(request.url()).pathname === '/api/session-info') infoRequests.push(request.url());
+      });
       await context.route(`${docs}/**`, async route => {
         outbound.push(route.request().url());
         await route.fulfill({body: 'Synthetic documentation'});
       });
       const page = await openSession(context, origin, token);
+      assert.deepEqual(infoRequests, []);
       await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
         configurable: true, value: {writeText: async (name: string) => { document.body.dataset.copiedSession = name; }},
       }));

@@ -99,7 +99,7 @@ val run :
   ?native_wake:bool ->
   ?native_push:bool ->
   ?push_listing:(unit -> Yojson.Safe.t option) ->
-  ?session_info_providers:Mesh_mail_ids.Identity.t Mesh_connector_host.Session_info.provider list ->
+  ?session_info_providers:Session_info_route.session Mesh_connector_host.Session_info.provider list ->
   ?native_config:bool ->
   ?native_signin:bool ->
   ?native_dictation:bool ->

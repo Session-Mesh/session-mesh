@@ -113,7 +113,8 @@ let session_info () =
       [ "//docs.example.test/"; "http://docs.example.test/";
         "https://person@docs.example.test/"; "https://docs.example.test:443/";
         "https://docs.example.test/a?token=secret"; "https://docs.example.test/#key";
-        "https://docs.example.test/a/%2e%2e/b"; "https://docs.example.test/\n" ]
+        "https://docs.example.test/a/%2e%2e/b"; "https://docs.example.test/\n";
+        "https://docs.example.test/%0a" ]
   in
   let allowed = ref true in
   let providers =
@@ -121,11 +122,13 @@ let session_info () =
       (Info.register Info.empty (fun identity ->
            Alcotest.(check string) "provider receives exact identity" "session" identity;
            allowed := false;
-           fun () -> second :: first :: row ~tooltip:"\n" first.label first.url :: invalid))
-      (fun _ -> fun () -> if !allowed then [ row "stale" "https://docs.example.test/stale" ] else [])
+           fun current ->
+             Alcotest.(check string) "publication receives the revalidated facts" "current session" current;
+             second :: first :: row ~tooltip:"\n" first.label first.url :: invalid))
+      (fun _ -> fun _ -> if !allowed then [ row "stale" "https://docs.example.test/stale" ] else [])
   in
   let prepared = Info.prepare providers "session" in
-  let rows = Info.rows prepared in
+  let rows = Info.rows prepared "current session" in
   Alcotest.(check (list string)) "strict, sorted and rechecked at publication"
     [ "Guide"; "Reference" ] (List.map (fun (item : Info.row) -> item.label) rows);
   Alcotest.(check (list (option string))) "tooltips are text or absent"
@@ -136,7 +139,7 @@ let session_info () =
             row (string_of_int i) (Printf.sprintf "https://docs.example.test/%d" i)))
   in
   Alcotest.(check int) "accepts the full bounded set" 128
-    (List.length (Info.rows (Info.prepare all ())))
+    (List.length (Info.rows (Info.prepare all ()) ()))
 
 let () =
   if Array.length (Unix.environment ()) = 0 then (
