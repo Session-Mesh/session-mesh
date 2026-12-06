@@ -467,8 +467,22 @@ async function checkCodeviewSizeCases(front: Scratch, token: string, docs: strin
   assert.match(decoded, /^\ufffd+$/u, 'the editor keeps one replacement character per invalid byte');
 }
 
+// Intended deviations from server.py: these vectors are not compared, the front's own answer is checked.
+// A symbolic link loop is "not found" (404) natively (the /view link loop fix), where server.py may
+// still answer an internal error (500), depending on its Python version.
+const DEVIATIONS = new Map<string, number>([
+  ['view: link loop', 404],
+  ['view page: link loop', 404],
+]);
+
 async function compare(direct: Scratch, front: Scratch, token: string, vs: Vector[], failures: string[]): Promise<void> {
   for (const v of vs) {
+    const deviation = DEVIATIONS.get(v.name);
+    if (deviation !== undefined) {
+      const actual = await observe(front, token, v);
+      if (typeof actual === 'string' || actual.status !== deviation) failures.push(`${v.name}: front ${JSON.stringify(actual).slice(0, 900)}, expected ${deviation}`);
+      continue;
+    }
     const expected = await observe(direct, token, v);
     const actual = await observe(front, token, v);
     try { assert.deepEqual(actual, expected); }
