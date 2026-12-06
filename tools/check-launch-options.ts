@@ -471,22 +471,32 @@ export const CASES: Record<string, (h: Harness) => Promise<void>> = {
   },
 
   // CHECK-15 [AC-15]: the stored options cannot reach a reopen. The reopen paths (resume, restore,
-  // move-in) rebuild a conversation's own argv and read AGENT_PRESETS; the compositor is the only
-  // place owner options enter a launch, so this asserts it is called from the two fresh-launch sites
-  // and from nowhere near a reopen. It is a source invariant, not a runtime observation: the resume
-  // path needs a real provider conversation, which this harness cannot produce.
+  // move-in) rebuild a conversation's own argv from the enabled presets; the compositor effective_launch is the only
+  // place owner options enter a launch, so this asserts it is called from the two fresh-launch sites (a new session,
+  // ocaml/g7b/lifecycle/g7b_new.ml, and a session action's create, ocaml/g7b/session_actions/g7b_switch.ml) and from
+  // nowhere near a reopen. It is a source invariant over mesh-web's OCaml sources, not a runtime observation: the
+  // resume path needs a real provider conversation, which this harness cannot produce.
   async 'resume-untouched'() {
-    const source = fs.readFileSync(path.join(REPO, 'server.py'), 'utf8').split('\n');
-    const calls = source.map((line, index) => ({line, number: index + 1}))
-      .filter(({line}) => /\beffective_launch\(/.test(line) && !/^def /.test(line));
-    assert.equal(calls.length, 2, `effective_launch is called ${calls.length} time(s): ${JSON.stringify(calls)}`);
-    for (const {line, number} of calls) {
-      assert.ok(!/resum|respawn|new_session\(/.test(line), `line ${number} reopens a conversation: ${line.trim()}`);
+    const sources = (dir: string): string[] => fs.readdirSync(dir, {withFileTypes: true}).flatMap(entry => {
+      const at = path.join(dir, entry.name);
+      if (entry.isDirectory()) return entry.name === '_build' || entry.name === 'test' || entry.name.startsWith('.') ? [] : sources(at);
+      return entry.name.endsWith('.ml') ? [at] : [];
+    });
+    const calls = sources(path.join(REPO, 'ocaml')).flatMap(file => fs.readFileSync(file, 'utf8').split('\n')
+      .map((line, index) => ({file: path.relative(REPO, file), line, number: index + 1})))
+      .filter(({line}) => /\beffective_launch\b/.test(line)
+        && !/^\s*(?:val|let)\s+effective_launch\b/.test(line) && !/^\s*\(\*/.test(line));
+    assert.deepEqual(calls.map(({file}) => file).sort(),
+      ['ocaml/g7b/lifecycle/g7b_new.ml', 'ocaml/g7b/session_actions/g7b_switch.ml'],
+      `effective_launch is called from: ${JSON.stringify(calls)}`);
+    for (const {file, line, number} of calls) {
+      assert.ok(!/resum|respawn|restore/i.test(line), `${file}:${number} reopens a conversation: ${line.trim()}`);
     }
-    const presets = source.filter((line) => /AGENT_PRESETS\s*=/.test(line));
-    assert.ok(presets.length >= 1, 'AGENT_PRESETS is assigned somewhere');
-    assert.ok(!presets.some((line) => /AGENT_OPTIONS|stored_options/.test(line)),
-      `the stored options must never be spliced into AGENT_PRESETS: ${JSON.stringify(presets)}`);
+    // the enabled presets are the catalogue filtered by the launch settings, never spliced with the stored options
+    const owner = fs.readFileSync(path.join(REPO, 'ocaml', 'web', 'lifecycle', 'launch_owner.ml'), 'utf8');
+    const presets = owner.match(/^let presets d =\n((?:[ \t]+[^\n]*\n)+)/m)?.[1];
+    assert.ok(presets, 'launch_owner.ml defines the enabled presets');
+    assert.ok(!/stored|options/.test(presets), `the stored options must never be spliced into the presets: ${presets}`);
   },
 };
 

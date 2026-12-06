@@ -8,7 +8,7 @@
 // each request; each answer (status, fields but those the server writes for itself, body) and the mailbox after it
 // must equal the ones recorded there, which hold server.py's. The scratch folder is recorded as <scratch>, a value
 // the fake programs inherit from the test run as <run> (but LANG, which the server sets). MESH_WRITE_VECTORS=1
-// rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers and mailbox while it exists).
+// rewrites the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import {type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';

@@ -15,6 +15,7 @@ import {type FakeHost, type FakeSession, sleepers, startFakeHost} from './fake-p
 import {assertLoopAnswers} from './loop-heartbeat.ts';
 import {waitForServer} from './wait-for-token.ts';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {isBindCollision} from './helpers/bind-retry.ts';
 
 type Row = {name: string; ready: boolean; label?: string | null; agent?: Record<string, unknown> | null};
 type Answer = {mesh: Row[]; generation: number; instance: string; now: number; opens?: unknown[]; full: boolean; complete: boolean; counts: {total: number; ready: number};
@@ -57,7 +58,7 @@ async function start(prefix: string, sessions: (where: Scratch) => FakeSession[]
   if (!result.listened) {   // the suite's teardown gets no Mesh: stop the fake host here
     await host.stop();
     removeScratch(where.scratch);
-    if (bindAttempts > 1 && /OSError:.*address already in use/i.test(result.output))
+    if (bindAttempts > 1 && isBindCollision(result.output))
       return start(prefix, sessions, hostMode, seed, wait, bindAttempts - 1);
     assert.fail(result.output);
   }

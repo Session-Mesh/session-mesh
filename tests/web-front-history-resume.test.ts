@@ -12,7 +12,7 @@
 // script. Every answer (status, fields but date, server and connection, body) must equal the one recorded in
 // tests/fixtures/golden/web-front-history-resume.json, which holds server.py's answers to the same script; HOME is
 // recorded as <home>, the scratch folder as <scratch>, a generation number as G. MESH_WRITE_VECTORS=1 rewrites the file from
-// the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// the server the harness starts.
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import fs from 'node:fs';

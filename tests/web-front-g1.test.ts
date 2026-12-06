@@ -6,7 +6,7 @@
 // server.py's answers, byte for byte (the master token, its cookie and session token and the scratch directory as
 // placeholders). The server has work programs (a shell script that reports its input and
 // environment) and a scripted PTY host for the project operations. MESH_WRITE_VECTORS=1 rewrites the file from the
-// server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// server the harness starts.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

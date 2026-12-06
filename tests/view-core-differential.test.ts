@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The OCaml /view library (ocaml/view, mesh_view) against view.py, codeview.py and browse.py: the
-// same operations on the same throwaway tree, run through both, must give the same answers
+// same operations on the same throwaway tree must give the answers the Python modules gave
 // (descriptions and signed URLs, refusals with their status and text, served paths, listings,
 // pages byte for byte, the history bridge's offset, the constant tables). The probe is
-// ocaml/view/test/view_probe.exe; the Python side calls the module functions the routes call,
+// ocaml/view/test/view_probe.exe; the Python side called the module functions the routes call,
 // with the clock and the nonce fixed. The Python answers are recorded in tests/fixtures/golden/view-core.json and
-// view-core-deny.json (tests/helpers/golden.ts, the scratch directories and the checkout as placeholders): without
-// server.py, the probe is checked against them. The MAC of a signed URL covers the absolute path of its scope, which
+// view-core-deny.json (tests/helpers/golden.ts, the scratch directories and the checkout as placeholders): the probe
+// is checked against them. The MAC of a signed URL covers the absolute path of its scope, which
 // changes with the scratch directory: it is masked on both sides (the probe's MACs are checked by the operations
 // that serve a capability computed here, and over HTTP by view-http-boundary.test.ts).
 import assert from 'node:assert/strict';
@@ -34,147 +34,6 @@ const masked = (answers: unknown): any =>
   JSON.parse(JSON.stringify(answers).replace(/(\/view\/v2\.[df]\.\d+\.)[0-9a-f]{32}/g, '$1<mac>')
     .replace(/("name":"passwd\.txt","dir":false,"size":)(\d+)/g,
       (whole, head: string, size: string) => (Number(size) === PASSWD_SIZE ? `${head}"<size of /etc/passwd>"` : whole)));
-
-const PYTHON = String.raw`
-import asyncio, json, os, re, sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-request = json.load(sys.stdin)
-import secrets
-secrets.token_urlsafe = lambda n=None: "NONCE"
-from aiohttp import web
-import view, codeview, browse
-view.configure(request["token"], request["conf"])
-view._now = lambda: request["now"]
-
-def error(e):
-    text = e.text
-    return {"error": e.status, "text": None if text == f"{e.status}: {e.reason}" else text}
-
-class Req:
-    def __init__(self, op):
-        self.query = {k: "1" for k in ("static", "source", "raw") if op.get(k)}
-        self.headers = {}
-        if op.get("dest") is not None:
-            self.headers["Sec-Fetch-Dest"] = op["dest"]
-        if op.get("range"):
-            self.headers["Range"] = "bytes=0-1"
-        self.method = "GET"
-
-async def framed(request, handle, headers, content_type):
-    handle.close()
-    return {"kind": "framed", "type": content_type, "csp": view.active_csp()}
-view._history_html_response = framed
-
-def plan(op):
-    folder = Path(request["scratch"]) / "plan"
-    folder.mkdir(exist_ok=True)
-    path = folder / op["name"]
-    path.write_bytes(bytes.fromhex(op["content"]))
-    handle = open(path, "rb")
-    try:
-        resp = asyncio.run(view._respond(Req(op), path, handle))
-    except web.HTTPException as e:
-        handle.close()
-        return error(e)
-    if isinstance(resp, dict):
-        return resp
-    if isinstance(resp, view._DescriptorResponse):
-        handle.close()
-        return {"kind": "stream", "type": resp.headers["Content-Type"],
-                "csp": resp.headers.get("Content-Security-Policy")}
-    handle.close()
-    return {"kind": "page", "csp": resp.headers["Content-Security-Policy"], "text": resp.text}
-
-def run(op):
-    kind = op["op"]
-    if kind == "api_view":
-        body = op["body"]
-        if not isinstance(body, dict):
-            raise web.HTTPBadRequest(text="JSON object expected")
-        return view.describe_target(body.get("target"), body.get("base"), body.get("bases") or [])
-    if kind == "api_ls":
-        body = op["body"]
-        if not isinstance(body, dict) or view._clean_path_arg(body.get("path")) is None:
-            raise web.HTTPBadRequest(text="Path expected")
-        return browse.listing(body["path"], view.clean_bases(body.get("base"), body.get("bases")))
-    if kind == "stat":
-        return view.stat_target(op["target"])
-    if kind == "clean_bases":
-        return view.clean_bases(op.get("base"), op.get("bases"))
-    if kind == "resolve_relative":
-        return str(view.resolve_relative(op["target"], op["bases"]))
-    if kind == "denied":
-        return view._denied(Path(op["path"]).resolve())
-    if kind == "file_scope_only":
-        return view.file_scope_only(Path(op["path"]).resolve())
-    if kind == "deny_account_files":
-        return view.deny_account_files(op["folders"])
-    if kind == "view":
-        cap, _, rest = op["tail"].partition("/")
-        mode, exp, mac = view._parse_capability(cap)
-        if "\0" in rest:
-            raise web.HTTPForbidden()
-        lexical = Path(os.path.normpath("/" + rest))
-        if view._lexically_denied(lexical) or not view._mac_ok(lexical, mode, exp, mac):
-            raise web.HTTPForbidden()
-        try:
-            path = view.resolve_doc(str(lexical))
-        except web.HTTPException:
-            raise web.HTTPNotFound()
-        protected = view._authorize(path, mode, exp, mac)
-        view._open_checked(path, protected).close()
-        return {"served": str(path)}
-    if kind == "plan":
-        return plan(op)
-    if kind == "bridge":
-        return view._history_bridge_offset(bytes.fromhex(op["bytes"]))
-    if kind == "names":
-        out = []
-        for n in op["names"]:
-            served = view.content_type(n)
-            out.append([Path(n).suffix, Path(n).suffix.lower(), served, view.is_inert(served),
-                        view.frame_sandbox(served), codeview.language_for(Path(n))])
-        return out
-    if kind == "paths":
-        return [[str(Path(p)), os.path.normpath(p), os.path.expanduser(p)] for p in op["paths"]]
-    if kind == "monaco_file":
-        try:
-            path = (codeview.MONACO / op["tail"]).resolve()
-            if codeview.MONACO not in path.parents or not path.is_file():
-                return None
-        except (ValueError, OSError):
-            return None
-        return str(path)
-    if kind == "monaco_version":
-        # codeview._monaco_version on the text of loader.js
-        match = re.search(r"Version: ([0-9][0-9A-Za-z.\-]*)", op["text"][:2000])
-        return match[1] if match else "unknown"
-    if kind == "viewlib":
-        name = op["name"]
-        return ["own", name] if name in view.VIEWLIB_OWN else ["vendor", name] if name in view.VIEWLIB else None
-    if kind == "constants":
-        return {"deny_under_home": list(view.DENY_UNDER_HOME), "deny_not_walked": sorted(view.DENY_NOT_WALKED),
-                "account_login_files": list(view.ACCOUNT_LOGIN_FILES), "search_skip": sorted(view.SEARCH_SKIP),
-                "code_lang": codeview.CODE_LANG, "code_names": codeview.CODE_NAMES,
-                "csp_active": view.CSP_ACTIVE, "csp_static": view.CSP_STATIC,
-                "markdown_csp": view.markdown_csp("NONCE"), "code_csp": codeview.code_csp("NONCE", view.SANDBOX_DOC),
-                "view_headers": view.VIEW_HEADERS, "deny": [str(p) for p in view.VIEW_DENY]}
-    if kind == "file_scope_all_until":
-        return view._file_scope_all_until()
-    return {"unknown": kind}
-
-results = []
-for op in request["ops"]:
-    try:
-        results.append(run(op))
-    except web.HTTPException as e:
-        results.append(error(e))
-    except (OSError, RuntimeError):
-        # what the route lets escape: aiohttp answers 500
-        results.append({"error": 500, "text": None})
-print(json.dumps(results))
-`;
 
 // Outside the inert types' own table, view.content_type reads mimetypes.types_map: the host's
 // mime.types and the Python version decide it. Those types are compared only where every
@@ -449,16 +308,13 @@ test('the OCaml view library answers as view.py, codeview.py and browse.py', () 
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'view-diff-')));
   const {home, conf, outside, shared} = fixture(root);
   try {
-    const scratchPython = path.join(root, 'scratch');
-    fs.mkdirSync(scratchPython);
+    const scratch = path.join(root, 'scratch');
+    fs.mkdirSync(scratch);
     const request = {home, conf, now: NOW, token: TOKEN, static: path.join(REPO, 'static'),
-      monaco: path.join(REPO, 'static', 'vendor', 'monaco'), scratch: scratchPython, ops: ops(home, outside, shared)};
+      monaco: path.join(REPO, 'static', 'vendor', 'monaco'), scratch: scratch, ops: ops(home, outside, shared)};
     const env = {PATH: process.env.PATH, HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share'), LANG: 'C.UTF-8'};
     const golden = new Golden('view-core', {'<root>': root, '<shared>': shared, '<repo>': REPO});
-    const python = golden.value('every operation', () => masked(JSON.parse(execFileSync(process.env.MESH_PYTHON || 'python3',
-      ['-I', '-c', PYTHON, REPO], {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8', maxBuffer: 1 << 28}))));
-    // each side starts with no session-opened document: the Python run wrote its table
-    fs.rmSync(path.join(conf, 'session-opened-documents.json'), {force: true});
+    const python = golden.value<any[]>('every operation');
     const native = masked(JSON.parse(execFileSync(probe, [], {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8',
       maxBuffer: 1 << 28})));
     assert.equal(native.length, request.ops.length);
@@ -513,10 +369,8 @@ test('the deny-list is built from the same environment as view.configure', () =>
     const golden = new Golden('view-core-deny', {'<root>': root, '<repo>': REPO});
     for (const [i, extra] of variants.entries()) {
       const env = {PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', ...extra};
-      const run = (program: string, args: string[]): any => JSON.parse(execFileSync(program, args,
-        {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8'}))[0].deny;
-      assert.deepEqual(run(probe, []), golden.value(`variant ${i}`, () => run(process.env.MESH_PYTHON || 'python3',
-        ['-I', '-c', PYTHON, REPO])), JSON.stringify(extra));
+      const deny = JSON.parse(execFileSync(probe, [], {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8'}))[0].deny;
+      assert.deepEqual(deny, golden.value(`variant ${i}`), JSON.stringify(extra));
     }
   } finally {
     fs.rmSync(root, {recursive: true, force: true});

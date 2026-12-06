@@ -143,12 +143,9 @@ describe('transport contract v1', () => {
     assert.equal(new Set(REQUEST_DESTINATIONS).size, REQUEST_DESTINATIONS.length);
     for (const value of ['empty', 'document', 'iframe', 'frame', 'style', 'script', 'image', 'font'])
       assert.ok(REQUEST_DESTINATIONS.includes(value as never), `missing destination: ${value}`);
-    // Every Sec-Fetch-Dest value the servers test, in both implementations, can be stated.
-    const python = fs.readFileSync(path.join(root, 'view.py'), 'utf8');
+    // Every Sec-Fetch-Dest value the server tests can be stated.
     const ocaml = fs.readFileSync(path.join(root, 'ocaml/view/view_render.ml'), 'utf8');
     const tested = new Set<string>();
-    for (const line of python.split('\n').filter(line => line.includes('"Sec-Fetch-Dest"')))
-      for (const match of line.matchAll(/"([a-z]+)"/g)) if (match[1] !== 'Sec') tested.add(match[1]!);
     for (const line of ocaml.split('\n').filter(line => /is_navigation dest|sec_fetch_dest with|default:"/.test(line)))
       for (const match of line.matchAll(/"([a-z]+)"/g)) tested.add(match[1]!);
     assert.deepEqual([...tested].sort(), ['document', 'frame', 'iframe']);

@@ -17,8 +17,7 @@
 // wake lines, the Codex queue state, the notices its PTY host received, the lines its Claude socket received and the
 // `codex queue` calls. Each observation must equal the one recorded in tests/fixtures/golden/web-front-wake-gaps.json,
 // which holds server.py's. Identifiers are numbered by appearance, dates of the last day replaced by <t> and the
-// scratch directory by <scratch>. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
-// (MESH_HARNESS_BACKEND=python records server.py's observations while it exists).
+// scratch directory by <scratch>. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import {spawn, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';

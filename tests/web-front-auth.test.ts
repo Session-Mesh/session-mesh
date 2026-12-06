@@ -7,8 +7,7 @@
 // and the text of a short refusal) must equal the one recorded in tests/fixtures/golden/web-front-auth.json,
 // which holds the answers of server.py's auth_mw, the reference of this boundary (SECURITY.md). Requests
 // that would run a handler with authority that can change something (an admitted POST, PUT or DELETE) are
-// not sent. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
-// (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// not sent. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

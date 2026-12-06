@@ -7,7 +7,7 @@
 // tests/fixtures/golden/web-front-signin.json, which holds server.py's answers, with the master token and the
 // cookies of each generation as placeholders. A refused token is answered after a one-second wait. The terminal
 // sockets close on a successful logout-all only. MESH_WRITE_VECTORS=1 rewrites the file from the server the
-// harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// harness starts.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

@@ -4,9 +4,9 @@
 // Launch-path functions of server.py against their OCaml port (ocaml/launch_effects): _prepare_codex_hook_trust
 // with agentmcp.codex_hook_trust_executable, _is_home_directory, _validate_default_restore, the default-account
 // branch of _switch_profile_context (no observed agent, no source), _profile_environ, _profile_command, _pi_command
-// and parse_launch_options as api_new calls it (over the enabled presets). Every case runs in the real server.py
-// (imported once by `python3 -I`, os.environ replaced by the case's environment) and in the probe
-// ocaml/launch_effects/test/launch_effects_probe.exe (MESH_LAUNCH_EFFECTS_PROBE, tests/native-probes.txt), both from
+// and parse_launch_options as api_new calls it (over the enabled presets). Every case ran in the real server.py
+// (os.environ replaced by the case's environment), whose answers are recorded, and runs in the probe
+// ocaml/launch_effects/test/launch_effects_probe.exe (MESH_LAUNCH_EFFECTS_PROBE, tests/native-probes.txt), from
 // the same working directory, on the same fake codex programs and symbolic links. The outcome (the value, or the HTTP
 // status and text, or the class of any other exception) is compared as serialised JSON, so key order counts.
 //
@@ -18,7 +18,7 @@
 // follows, and takes it as a relative path from 3.13). NUL bytes in the environment cannot be in os.environ.
 //
 // server.py's answers are recorded in tests/fixtures/golden/launch-effects.json (tests/helpers/golden.ts, the
-// scratch directory and the checkout as placeholders): without server.py, the probe is checked against them.
+// scratch directory and the checkout as placeholders): the probe is checked against them.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -27,96 +27,23 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
-import {Golden, pathsUnder} from './helpers/golden.ts';
+import {Golden} from './helpers/golden.ts';
 import {nativeProbe} from './native-probe.ts';
 
 const REPO = fs.realpathSync(path.resolve(import.meta.dirname, '..'));
 const PROBE = nativeProbe('MESH_LAUNCH_EFFECTS_PROBE');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const W = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-le-')));
 after(() => fs.rmSync(W, {recursive: true, force: true}));
 // The default-context revisions are digests of a folder under W (one in an answer, or an agent folder of HOME):
 // recorded as the folder, computed again on reading.
 const GOLDEN = new Golden('launch-effects', {'<scratch>': W, '<repo>': REPO}, [{
   name: 'revision',
-  candidates: text => [...pathsUnder(text, W), path.join(HOME, '.claude'), path.join(HOME, '.codex')].flatMap(root =>
-    [`claude|implicit|${root}`, `claude|explicit|${root}`, ...['codex', 'pi', 'copilot', 'gemini', 'opencode', 'vibe', 'agy'].map(kind => `${kind}|implicit|${root}`)]),
   compute: argument => {
     const [kind, mode, root] = argument.split('|');
     return crypto.createHash('sha256').update(kind === 'claude'
       ? `mesh-default-v2\0claude\0${root}\0${mode}` : `mesh-default-v1\0${kind}\0${root}`).digest('hex');
   },
 }]);
-
-const DRIVER = `
-import asyncio, json, os, sys
-sys.path.insert(0, ${JSON.stringify(REPO)})
-cases = json.loads(sys.stdin.read())
-import server, agentmcp, ptyhost
-from aiohttp import web
-
-def lines(path):
-    try:
-        with open(path, "rb") as f:
-            return f.read().count(b"\\n")
-    except OSError:
-        return 0
-
-def run(case):
-    env = [tuple(pair) for pair in case.get("env") or []]
-    os.environ.clear()
-    for key, value in env:
-        os.environ[key] = value
-    ptyhost.clean_env = lambda extra=None: dict(env)
-    calls = []
-    selected = set(case.get("selected") or [])
-    def pick(path, session_dir):
-        calls.append([path, session_dir])
-        return path in selected
-    server._selected_pi_transcript = pick
-    extra = {}
-    op = case["op"]
-    try:
-        if op == "codex_exec":
-            out = {"ok": agentmcp.codex_hook_trust_executable(dict(env))}
-        elif op == "codex_trust":
-            before = lines(case["log"])
-            try:
-                out = {"ok": asyncio.run(server._prepare_codex_hook_trust(case["command"]))}
-            finally:
-                extra["ran"] = lines(case["log"]) - before
-        elif op == "home":
-            out = {"ok": server._is_home_directory(case["cwd"])}
-        elif op == "restore":
-            server._validate_default_restore(case.get("agent"), case["revision"])
-            out = {"ok": None}
-        elif op == "switch":
-            out = {"ok": asyncio.run(server._switch_profile_context("default", case["agent"], case.get("expected")))}
-        elif op == "profile_environ":
-            out = {"ok": [list(item) for item in server._profile_environ(case["context"], "codex").items()]}
-        elif op == "profile_command":
-            out = {"ok": server._profile_command(case["command"], case.get("context"), "codex")}
-        elif op == "pi":
-            try:
-                out = {"ok": server._pi_command(case["command"], tuple(case["runtime"]), case.get("session_dir"))}
-            finally:
-                extra["calls"] = calls
-        elif op == "options":
-            server.AGENT_PRESETS = {kind: [] for kind in case["enabled"]}
-            out = {"ok": list(server.parse_launch_options(case["kind"], case.get("value")))}
-        elif op == "board":
-            out = {"ok": server.agentmcp.strip_board("claude", case["argv"]) != case["argv"]}
-        else:
-            raise SystemExit("unknown op " + op)
-    except web.HTTPException as exc:
-        out = {"status": exc.status, "text": exc.text}
-    except Exception as exc:
-        out = {"crash": type(exc).__name__}
-    out.update(extra)
-    return out
-
-print(json.dumps([run(case) for case in cases]))
-`;
 
 type Case = Record<string, unknown> & {name: string; op: string};
 
@@ -433,7 +360,7 @@ function run(program: string, args: string[], env: Record<string, string>, input
   });
 }
 
-test('launch effects: server.py (or its recorded answers) and the OCaml port agree on every case', async () => {
+test('launch effects: the OCaml port answers every case as server.py did', async () => {
   setup();
   const all = cases();
   const input = JSON.stringify(all);
@@ -444,11 +371,7 @@ test('launch effects: server.py (or its recorded answers) and the OCaml port agr
     MESH_CONF_DIR: path.join(W, 'conf'), MESH_PORT: String(port), MESH_BIN_DIR: path.join(W, 'mesh-bin'),
     MESH_RUNTIME_DIR: path.join(W, 'run'),
   };
-  const expected = await GOLDEN.valueAsync('every case', async () => {
-    const py = await run(PYTHON, ['-I', '-c', DRIVER], env, input);
-    assert.equal(py.status, 0, `python failed: ${py.stderr}`);
-    return JSON.parse(py.stdout) as unknown[];
-  });
+  const expected = GOLDEN.value<unknown[]>('every case');
   const ml = await run(PROBE, [], env, input);
   assert.equal(ml.status, 0, `probe failed: ${ml.stderr}`);
   const actual = JSON.parse(ml.stdout) as unknown[];
@@ -457,7 +380,7 @@ test('launch effects: server.py (or its recorded answers) and the OCaml port agr
   const differ: string[] = [];
   all.forEach((c, i) => {
     const a = JSON.stringify(expected[i]), b = JSON.stringify(actual[i]);
-    if (a !== b) differ.push(`${c.name}\n  python: ${a}\n  ocaml:  ${b}`);
+    if (a !== b) differ.push(`${c.name}\n  server.py: ${a}\n  ocaml:  ${b}`);
   });
   assert.deepEqual(differ, [], `${differ.length} of ${all.length} cases differ:\n${differ.join('\n')}`);
   // The cases reach the outcomes they are meant to cover (Python's answers, so a world that broke both sides the

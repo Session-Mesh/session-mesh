@@ -33,7 +33,7 @@ export const ROUTE_TABLE_FILE = path.join(REPO, 'tests', 'fixtures', 'route-auth
 // (tests/helpers/harness-backend.ts), or MESH_HARNESS_SERVER_COMMAND, split on blanks, when it is set.
 const serverCommand = (): string[] => {
   const explicit = process.env.MESH_HARNESS_SERVER_COMMAND;
-  return explicit ? explicit.trim().split(/\s+/) : serverArgv('native');
+  return explicit ? explicit.trim().split(/\s+/) : serverArgv();
 };
 /** The live agent session started when a PTY host is available. */
 const SESSION_NAME = 'alpha';
@@ -415,7 +415,7 @@ export async function startMesh(options: {session: boolean}): Promise<Mesh> {
       await startChild('the PTY host', ptyhostArgv(),
         {PATH: env.PATH, HOME: home, XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR, LANG: 'C'}, children, () => fs.existsSync(socket));
     }
-    prepareStart(env.MESH_CONF_DIR!, 'native');   // the native backend reads the master token file but does not write it
+    prepareStart(env.MESH_CONF_DIR!);   // mesh-web reads the master token file but does not write it
     await startChild('the server', serverCommand(), env, children, () => accepts(port)); // limit: another listener on this port would also pass; its answers are not told apart
     const token = fs.readFileSync(path.join(env.MESH_CONF_DIR!, 'token'), 'utf8').trim();
     const mesh: Mesh = {base: `http://127.0.0.1:${port}`, home, token, cookie: `mesh_auth=${ownerCookie(token)}`,

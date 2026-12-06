@@ -7,7 +7,7 @@
 // recorded in tests/fixtures/golden/web-front-push.json, which holds server.py's. The VAPID key is random: its
 // answer is recorded with the key replaced by <key>, and the key is checked against the key file. No request
 // with `test: true` is sent: it would reach a real push service. MESH_WRITE_VECTORS=1 rewrites the file from the
-// server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// server the harness starts.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

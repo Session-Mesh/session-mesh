@@ -61,7 +61,7 @@ async function startMesh(relocated: boolean) {
   const confDir = path.join(home, '.config', 'session-mesh');
   if (relocated) env.MESH_CONF_DIR = confDir;
   ensureMasterToken(confDir);
-  for (const argv of [ptyhostArgv(), serverArgv(undefined, REPO, env)]) {
+  for (const argv of [ptyhostArgv(), serverArgv(REPO, env)]) {
     children.push(spawn(argv[0], argv.slice(1), {cwd: REPO, env, stdio: 'ignore'}));
   }
   const token = await until('the master token', () =>

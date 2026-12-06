@@ -10,8 +10,7 @@
 // routes write (launch settings, agent options, runner settings) must equal those recorded in
 // tests/fixtures/golden/web-front-config.json, server.py's, with the home, scratch and checkout directories written <home>,
 // <scratch> and <repo> and the revisions, which hash file bytes holding those paths, written <rev>. MESH_WRITE_VECTORS=1
-// rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers
-// while it exists).
+// rewrites the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -20,7 +19,6 @@ import path from 'node:path';
 import test from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
 import {GOLDEN_DIR} from './helpers/golden.ts';
-import {harnessBackend} from './helpers/harness-backend.ts';
 import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {exchange, parseResponse, sleep} from './web-front-lib.ts';
 
@@ -35,7 +33,7 @@ type Auth = 'cookie' | 'bearer' | 'none' | 'session-token' | 'cookie-and-authori
 type HostMode = 'list' | 'not-a-list' | 'refused' | 'not-json' | 'other-kind' | 'close' | 'absent';
 
 type Side = {scratch: Scratch; settings: string; options: string; runner: string; elevation: string | null; token: string;
-  python: boolean; host: {mode: HostMode; server: net.Server | null; socket: string; connections: Set<net.Socket>}; platform: string};
+  host: {mode: HostMode; server: net.Server | null; socket: string; connections: Set<net.Socket>}; platform: string};
 
 type Vector = {
   name: string;
@@ -47,9 +45,6 @@ type Vector = {
   elevated?: boolean;          // send this side's elevation cookie (default: true)
   headers?: string[];
   setup?: (side: Side) => void | Promise<void>;
-  // server.py refreshes the aliases at start and at each listing round, the front before it judges a folder:
-  // a GET /api/config sent to server.py alone first makes it read them now (declared_accounts)
-  barrier?: boolean;
 };
 
 function sessionToken(master: string): string {
@@ -249,8 +244,8 @@ function vectors(): Vector[] {
     get('config, an offer not managed', C, {setup: profileMode('not-managed')}),
     get('config, the helper refuses', C, {setup: profileMode('refused')}),
     get('config, the helper answers nothing', C, {setup: profileMode('none')}),
-    get('config, the aliases refused', C, {setup: s => { platformMode('refuse')(s); touchAccounts(s); }, barrier: true}),
-    get('config, the aliases back', C, {setup: s => { platformMode('alias')(s); touchAccounts(s); }, barrier: true}),
+    get('config, the aliases refused', C, {setup: s => { platformMode('refuse')(s); touchAccounts(s); }}),
+    get('config, the aliases back', C, {setup: s => { platformMode('alias')(s); touchAccounts(s); }}),
     {name: 'launch, not elevated by this cookie', path: L, body: launchBody(['claude'], s => [home(s, 'dev')]), elevated: false},
     {name: 'launch, wrong fields', path: L, body: '{"revision": "x"}'},
     {name: 'launch, revision not a string', path: L, body: s => JSON.stringify({revision: 1, enabled_agents: ['claude'], workspace_roots: [home(s, 'dev')]})},
@@ -274,7 +269,7 @@ function vectors(): Vector[] {
     {name: 'launch, through a link to it', path: L, body: launchBody(['claude'], s => [home(s, 'to-login')])},
     // an alias declared after start
     {name: 'launch, an alias declared since', path: L, body: launchBody(['claude'], s => [home(s, 'late/.claude.json')]),
-      setup: s => { platformMode('second')(s); touchAccounts(s); }, barrier: true},
+      setup: s => { platformMode('second')(s); touchAccounts(s); }},
     get('config, two aliases', C),
     {name: 'launch, back to two roots', path: L, body: launchBody(['claude', 'codex'], s => [home(s, 'dev'), home(s, 'work')])},
     {name: 'dirs', path: '/api/dirs', method: 'GET', body: '', contentType: null, setup: s => {
@@ -372,14 +367,8 @@ function normalise(text: string, side: Side, revisions: string[]): string {
   return out.replace(/mesh_elev=[A-Za-z0-9_-]{43};/g, 'mesh_elev=<nonce>;');
 }
 
-const owner = (side: Side): string => `mesh_auth=${crypto.createHmac('sha256', side.token).update('session-mesh').digest('hex')}`;
-
 async function observe(side: Side, v: Vector): Promise<Observed> {
   await v.setup?.(side);
-  if (v.barrier && side.python) {
-    const {data} = await exchange(side.scratch.port, `GET ${C} HTTP/1.1\r\nHost: ${HOST}\r\nCookie: ${owner(side)}\r\nConnection: close\r\n\r\n`);
-    assert.equal(parseResponse(data).status, 200, 'the barrier');
-  }
   const before = [sha(side.settings), sha(side.options)].filter((x): x is string => x !== null);
   const {data} = await exchange(side.scratch.port, requestOf(v, side), {quiet: 3000});
   const revisions = [...before, sha(side.settings), sha(side.options)].filter((x): x is string => x !== null);
@@ -411,7 +400,7 @@ async function observe(side: Side, v: Vector): Promise<Observed> {
     protected: read(path.join(side.scratch.confDir, 'accounts-protected.json'))}};
 }
 
-async function prepare(prefix: string, configured: boolean, python: boolean): Promise<Side> {
+async function prepare(prefix: string, configured: boolean): Promise<Side> {
   const scratch = await scratchHome(prefix, {CLAUDE_CONFIG_DIR: undefined});
   fs.mkdirSync(scratch.confDir, {recursive: true, mode: 0o700});
   // the report names the agents and mesh-open found on PATH: a directory with only the tools the stand-ins run keeps
@@ -445,7 +434,7 @@ async function prepare(prefix: string, configured: boolean, python: boolean): Pr
     fs.writeFileSync(options, '{"v": 1, "options": {"claude": "not a list"}}\n', {mode: 0o600});
   }
   const side: Side = {scratch, settings, options, runner: path.join(scratch.confDir, 'settings.json'), elevation: null, token: '',
-    python, host: {mode: 'list', server: null, socket: path.join(scratch.home, 'run', 'session-mesh', 'ptyhost.sock'), connections: new Set()},
+    host: {mode: 'list', server: null, socket: path.join(scratch.home, 'run', 'session-mesh', 'ptyhost.sock'), connections: new Set()},
     platform: path.join(scratch.scratch, 'platform')};
   fakePlatform(side);
   fakeProfile(side);
@@ -456,7 +445,7 @@ async function prepare(prefix: string, configured: boolean, python: boolean): Pr
 /** The vectors in turn on the server the harness starts, checked against (or recorded in) the file under [key];
  * the bodies, by vector name. */
 async function compare(key: string, configured: boolean, all: Vector[], statusesSeen: number[]): Promise<Map<string, string>> {
-  const side = await prepare(`front-config-${configured ? 'c' : 'u'}-`, configured, harnessBackend() === 'python');
+  const side = await prepare(`front-config-${configured ? 'c' : 'u'}-`, configured);
   let started: Awaited<ReturnType<typeof runServer>> | undefined;
   const bodies = new Map<string, string>();
   try {

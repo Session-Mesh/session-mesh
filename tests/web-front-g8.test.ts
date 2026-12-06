@@ -8,8 +8,8 @@
 // the checkout rather than on the server is recorded as a placeholder and checked here: a body that is a file of
 // static/ (or a range of it), the page as static/index.html with the client version and the ?v= stamps (each
 // the file's modification time, in seconds), the file's ETag and Last-Modified (checked against its modification
-// time and size), a length that is the body's or the file's. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
-// (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// time and size), a length that is the body's or the file's. MESH_WRITE_VECTORS=1 rewrites the file from the server
+// the harness starts.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

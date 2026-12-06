@@ -4,8 +4,8 @@
 // What a restore of a lost session resumes, in server.py and in its OCaml port (ocaml/launch_effects/restore_launch.ml,
 // ocaml/launch/launch_inject.ml): agentmcp.inject, _resume_argv, _conversation_found_in_root, _conversation_missing,
 // discover.pi_session_path, the disk part of _restore_identity, _unavailable_pi_profile_offer,
-// _restore_launch_context and _verified_restore_context. Every case runs in the real server.py (imported once by
-// `python3 -I`; os.environ is the process environment updated with the case's variables) and in the probe
+// _restore_launch_context and _verified_restore_context. Every case ran in the real server.py (os.environ the
+// process environment updated with the case's variables), whose answers are recorded, and runs in the probe
 // ocaml/launch_effects/test/restore_launch_probe.exe (MESH_RESTORE_LAUNCH_PROBE, tests/native-probes.txt), on the same
 // transcripts, links and fake Mesh programs. The outcome (the value, or the HTTP status and text, or the class of any
 // other exception) is compared as serialised JSON, so key order counts. The whole set runs twice: with an
@@ -23,7 +23,7 @@
 // an alias that is not a str is refused before the accounts helper.
 //
 // server.py's answers are recorded in tests/fixtures/golden/restore-launch.json (tests/helpers/golden.ts, the
-// scratch directory and the checkout as placeholders): without server.py, the probe is checked against them.
+// scratch directory and the checkout as placeholders): the probe is checked against them.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -31,94 +31,23 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
-import {Golden, pathsUnder} from './helpers/golden.ts';
+import {Golden} from './helpers/golden.ts';
 import {nativeProbe} from './native-probe.ts';
 
 const REPO = fs.realpathSync(path.resolve(import.meta.dirname, '..'));
 const PROBE = nativeProbe('MESH_RESTORE_LAUNCH_PROBE');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const W = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-rl-')));
 after(() => fs.rmSync(W, {recursive: true, force: true}));
 // The default-context revisions are digests of a folder under W (one in an answer, or an agent folder of HOME):
 // recorded as the folder, computed again on reading.
 const GOLDEN = new Golden('restore-launch', {'<scratch>': W, '<repo>': REPO}, [{
   name: 'revision',
-  candidates: text => [...pathsUnder(text, W), path.join(HOME, '.claude'), path.join(HOME, '.codex'), ACCOUNT_CODEX].flatMap(root =>
-    [`claude|implicit|${root}`, `claude|explicit|${root}`, ...['codex', 'pi', 'copilot', 'gemini', 'opencode', 'vibe', 'agy'].map(kind => `${kind}|implicit|${root}`)]),
   compute: argument => {
     const [kind, mode, root] = argument.split('|');
     return crypto.createHash('sha256').update(kind === 'claude'
       ? `mesh-default-v2\0claude\0${root}\0${mode}` : `mesh-default-v1\0${kind}\0${root}`).digest('hex');
   },
 }]);
-
-const DRIVER = `
-import asyncio, json, os, sys
-sys.path.insert(0, ${JSON.stringify(REPO)})
-cases = json.loads(sys.stdin.read())
-import server, agentmcp, discover, respawn
-from aiohttp import web
-base = dict(os.environ)
-
-def run(case):
-    os.environ.clear()
-    os.environ.update(base)
-    os.environ.update(case.get("env") or {})
-    folders = case.get("folders") or {}
-    # as server.account_folder compares ids: an alias that is not a str names no folder
-    server.account_folder = lambda account, kind: folders.get(account) if isinstance(account, str) else None
-    calls = []
-    async def profile(account, agent, expected_revision=None):
-        calls.append([account, agent, expected_revision])
-        answer = case.get("profile")
-        if isinstance(answer, dict) and set(answer) == {"status", "text"}:
-            raise web.HTTPConflict(text=answer["text"])
-        return answer
-    server._profile_launch_context = profile
-    server._native_profile_mode = lambda: case.get("native") is True
-    marker = server.CONF_DIR / "backend-profiles.json"   # _restore_launch_context reads the file itself
-    if case.get("native") is True:
-        marker.write_text("{}")
-    elif os.path.lexists(marker):
-        marker.unlink()
-    respawn.restore_identity = lambda entry: (entry, case.get("reason"))
-    op = case["op"]
-    extra = {}
-    try:
-        if op == "inject":
-            out = {"ok": agentmcp.inject(case["kind"], case["argv"])}
-        elif op == "resume":
-            out = {"ok": server._resume_argv(case["agent"], case.get("context"))}
-        elif op == "found":
-            layout = server._conversation_layout(case["kind"], case["sid"])
-            out = {"ok": bool(layout) and server._conversation_found_in_root(case.get("root"), layout[2], layout[3])}
-        elif op == "missing":
-            out = {"ok": server._conversation_missing(case["kind"], case["sid"], case.get("account"),
-                                                      bound_default_root=case.get("bound"))}
-        elif op == "pi_path":
-            out = {"ok": discover.pi_session_path(case["sid"], case.get("dir"))}
-        elif op == "identity":
-            entry, reason = server._restore_identity(case["entry"])
-            out = {"ok": [entry, reason]}
-        elif op == "pi_offer":
-            out = {"ok": server._unavailable_pi_profile_offer(case["entry"])}
-        elif op in ("launch_context", "verified"):
-            f = server._verified_restore_context if op == "verified" else server._restore_launch_context
-            try:
-                out = {"ok": asyncio.run(f(case["entry"]))}
-            finally:
-                extra["calls"] = calls
-        else:
-            raise SystemExit("unknown op " + op)
-    except web.HTTPException as exc:
-        out = {"status": exc.status, "text": exc.text}
-    except Exception as exc:
-        out = {"crash": type(exc).__name__}
-    out.update(extra)
-    return out
-
-print(json.dumps([run(case) for case in cases]))
-`;
 
 type Case = Record<string, unknown> & {name: string; op: string};
 
@@ -460,14 +389,10 @@ async function both(key: string, all: Case[], bin: string) {
     HOME, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', MESH_BIN_DIR: P(bin), MESH_CONF_DIR: P('conf'),
   };
   const input = JSON.stringify(all);
-  const python = await GOLDEN.valueAsync(key, async () => {
-    const py = await run(PYTHON, ['-I', '-c', DRIVER], env, input);
-    assert.equal(py.status, 0, `python failed: ${py.stderr}`);
-    return JSON.parse(py.stdout) as Record<string, unknown>[];
-  });
+  const recorded = GOLDEN.value<Record<string, unknown>[]>(key);
   const ml = await run(PROBE, [REPO], env, input);
   assert.equal(ml.status, 0, `probe failed: ${ml.stderr}`);
-  return {python, ocaml: JSON.parse(ml.stdout) as Record<string, unknown>[]};
+  return {recorded, ocaml: JSON.parse(ml.stdout) as Record<string, unknown>[]};
 }
 
 let ready = false;
@@ -479,20 +404,20 @@ function prepare() {
 }
 
 for (const bin of ['bin-full', 'bin-none']) {
-  test(`restore launch (${bin}): server.py (or its recorded answers) and the OCaml port agree on every case`, async () => {
+  test(`restore launch (${bin}): the OCaml port answers every case as server.py did`, async () => {
     prepare();
     const all = cases();
-    const {python, ocaml} = await both(`every case, ${bin}`, all, bin);
-    assert.equal(python.length, all.length);
+    const {recorded, ocaml} = await both(`every case, ${bin}`, all, bin);
+    assert.equal(recorded.length, all.length);
     assert.equal(ocaml.length, all.length);
     const differ: string[] = [];
     all.forEach((c, i) => {
-      const a = JSON.stringify(python[i]), b = JSON.stringify(ocaml[i]);
-      if (a !== b) differ.push(`${c.name}\n  python: ${a}\n  ocaml:  ${b}`);
+      const a = JSON.stringify(recorded[i]), b = JSON.stringify(ocaml[i]);
+      if (a !== b) differ.push(`${c.name}\n  server.py: ${a}\n  ocaml:  ${b}`);
     });
     assert.deepEqual(differ, [], `${differ.length} of ${all.length} cases differ:\n${differ.join('\n')}`);
-    // the cases reach what they are meant to cover (Python's answers)
-    const by = (name: string) => python[all.findIndex(c => c.name === name)];
+    // the cases reach what they are meant to cover (server.py's answers)
+    const by = (name: string) => recorded[all.findIndex(c => c.name === name)];
     assert.equal(by('found: claude home').ok, true);
     for (const a of ['1', '["work"]', 'true']) {
       assert.equal(by(`verified: account ${a}, native, no revision`).text, 'Account profile context unknown; resume refused');
@@ -534,9 +459,9 @@ for (const bin of ['bin-full', 'bin-none']) {
 
 test('restore launch: the listed deviations, where the port refuses or reads literally', async () => {
   prepare();
-  const {python, ocaml} = await both('deviations', DEVIATIONS, 'bin-full');
+  const {recorded, ocaml} = await both('deviations', DEVIATIONS, 'bin-full');
   DEVIATIONS.forEach((c, i) => {
-    assert.notDeepEqual(python[i], ocaml[i], `${c.name}: no longer a deviation`);
+    assert.notDeepEqual(recorded[i], ocaml[i], `${c.name}: no longer a deviation`);
     assert.deepEqual(ocaml[i], c.ocaml, c.name);
   });
 });

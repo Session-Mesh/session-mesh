@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // HTTPS on a VPN address through a reverse proxy (docs/operations.md, "HTTPS on a VPN address with a
-// reverse proxy"). The real server.py runs on a throwaway port and home, listening on loopback only and
+// reverse proxy"). mesh-web runs on a throwaway port and home, listening on loopback only and
 // WITHOUT MESH_TRUST_PROXY; a Node HTTPS proxy with a throwaway certificate behaves like Caddy's
 // reverse_proxy defaults (Host kept, X-Forwarded-For/-Proto/-Host written by the proxy). Caddy itself is
 // not run here. The websocket upgrade that reaches a terminal needs the native PTY host

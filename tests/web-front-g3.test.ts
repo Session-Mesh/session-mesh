@@ -12,8 +12,7 @@
 // need no oracle are plain assertions: large files streamed, a fresh nonce per Markdown page, the TypeScript editor,
 // Codeview's subresources, keeps_scroll. mesh-web's deliberate deviations are asserted literally: a NUL in the path
 // is a 400 (server.py: 403), and the session-opened documents table is read again before each description (server.py
-// reads it at start). MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
-// (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
+// reads it at start). MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import crypto from 'node:crypto';

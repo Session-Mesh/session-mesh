@@ -58,7 +58,7 @@ async function evidence(page: Page, width: number) {
 
 test('owner API persists pipeline source creation and selector changes without weakening field validation',
   {skip, timeout: 90000}, async () => {
-    assert.ok(NATIVE && process.env.MESH_PYTHON, 'explicit native host and isolated test Python required');
+    assert.ok(NATIVE, 'explicit native host required');
     const where = await scratchHome('mps.');
     const pipelineRoot = path.join(where.home, 'pipeline');
     fs.mkdirSync(path.join(pipelineRoot, 'briefs'), {recursive: true});
@@ -149,7 +149,7 @@ test('owner API persists pipeline source creation and selector changes without w
 
 for (const width of [1280, 390]) test(`actual native Projects create/settings/conflict/reconcile and Sessions at ${width}px`,
   { skip, timeout: 120000 }, async () => {
-    assert.ok(NATIVE && CHROMIUM && process.env.MESH_PYTHON, 'explicit native binary, isolated Chromium and test Python required');
+    assert.ok(NATIVE && CHROMIUM, 'explicit native binary and isolated Chromium required');
     const where = await scratchHome('mesh-project-workspace-');
     fs.mkdirSync(where.confDir, { recursive: true, mode: 0o700 });
     const quietShell = path.join(where.home, 'quiet-shell');
@@ -381,7 +381,7 @@ for (const width of [1280, 390]) test(`actual native Projects create/settings/co
 // Real I1 host/collector composition: browser selects saved metadata, never supplies executable or output paths.
 const REAL_ROSTER = !!process.env.MESH_I1_ROSTER_ENTRY && !!process.env.MESH_I1_ROSTER_BOARD;
 for (const width of [1280, 390]) test(`actual I1 native typed repository ${REAL_ROSTER ? 'and public Roster observation renders real README and work' : 'Git-only observation renders real README (external Roster extension not configured)'} at ${width}px`, { skip, timeout: 90000 }, async () => {
-  assert.ok(NATIVE && CHROMIUM && process.env.MESH_PYTHON, 'explicit native binary, isolated Chromium and test Python required');
+  assert.ok(NATIVE && CHROMIUM, 'explicit native binary and isolated Chromium required');
   const entry = path.join(REPO, 'tools/project-observation.mjs'); assert.ok(fs.existsSync(entry), 'root-built I1 collector entry required');
   const where = await scratchHome('mi1.B.');
   const { execFileSync } = await import('node:child_process');

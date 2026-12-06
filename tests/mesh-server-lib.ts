@@ -3,20 +3,16 @@
 
 // A throwaway mesh-web for Node tests: its own HOME, config dir and port, driven over HTTP
 // like a browser or a CLI would. Nothing here touches the caller's real home.
-// Recording only, removed with server.py: MESH_HARNESS_BACKEND=python starts server.py instead, to record the
-// answers of tests/fixtures/golden/ (tests/helpers/harness-backend.ts).
 import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {harnessBackend, prepareStart, serverArgv, serverName} from './helpers/harness-backend.ts';
+import {prepareStart, serverArgv} from './helpers/harness-backend.ts';
 import {OWNER_CHECK, listensFrom} from './helpers/listener-owner.ts';
 import {appendFixturePath} from './fixture-login-path.ts';
 
 export const REPO = path.resolve(import.meta.dirname, '..');
-// Recording only (MESH_HARNESS_BACKEND=python), removed with server.py.
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 
 /** Delete a scratch directory: the hooks directories Mesh hands to Vibe are read-only (0500), so they are made writable first. */
 export function removeScratch(directory: string): void {
@@ -89,7 +85,7 @@ export async function listenerReady(child: Pick<ChildProcess, 'pid' | 'exitCode'
   return running() && owns(child.pid!, port);
 }
 
-/** A fresh home and the environment that confines server.py to it. */
+/** A fresh home and the environment that confines the server to it. */
 export async function scratchHome(prefix: string, extraEnv: NodeJS.ProcessEnv = {}): Promise<Scratch> {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const home = path.join(scratch, 'home');
@@ -116,24 +112,13 @@ export async function scratchHome(prefix: string, extraEnv: NodeJS.ProcessEnv = 
 
 export type Exit = {code: number | null; output: string; listened: boolean};
 
-/** The command runServer starts: mesh-web serving `source`/static (tests/helpers/harness-backend.ts), which then
- * also writes the master token file mesh-web only reads, or server.py with MESH_HARNESS_BACKEND=python.
- * Other `args` name a Python program: the native backend refuses it rather than run Python. */
-function serverCommand(where: Scratch, source: string, args: string[]): string[] {
-  if (harnessBackend() === 'python') return [PYTHON, ...args];
-  if (args.length !== 1 || args[0] !== 'server.py') {
-    throw new Error(`MESH_HARNESS_BACKEND=native: this test starts ${args.join(' ')} from ${source}, `
-      + 'a Python program; it needs the python backend');
-  }
-  prepareStart(where.env.MESH_CONF_DIR || where.confDir, 'native');   // the directory mesh-web is given
-  return serverArgv('native', source);
-}
-
-/** Run server.py (or mesh-web, see serverCommand) until it listens or exits; the caller decides which one is expected. */
-export async function runServer(where: Scratch, source = REPO, owns = listensFrom, args = ['server.py']): Promise<{child: ChildProcess; result: Exit; output: () => string}> {
+/** Run mesh-web serving `source`/static (tests/helpers/harness-backend.ts) until it listens or exits; the caller
+ * decides which one is expected. The master token file mesh-web only reads is written first. */
+export async function runServer(where: Scratch, source = REPO, owns = listensFrom): Promise<{child: ChildProcess; result: Exit; output: () => string}> {
   if (!OWNER_CHECK) throw new Error('Cannot verify server listener ownership: /proc or lsof required');
   let output = '';
-  const [program, ...argv] = serverCommand(where, source, args);
+  prepareStart(where.env.MESH_CONF_DIR || where.confDir);   // the directory mesh-web is given
+  const [program, ...argv] = serverArgv(source);
   const child = spawn(program!, argv, {cwd: source, env: where.env, stdio: ['ignore', 'pipe', 'pipe']});
   child.stdout?.on('data', chunk => { output += chunk; });
   child.stderr?.on('data', chunk => { output += chunk; });
@@ -171,7 +156,7 @@ export async function startMesh(prefix: string, extraEnv: NodeJS.ProcessEnv = {}
   const {child, result, output} = await (dependencies?.runServer ?? runServer)(where, REPO, dependencies?.owns);
   if (!result.listened) {
     removeScratch(where.scratch);
-    throw new Error(`${serverName()} did not listen:\n${result.output}`);
+    throw new Error(`mesh-web did not listen:\n${result.output}`);
   }
   return {
     scratch: where.scratch, home: where.home, confDir: where.confDir, port: where.port,

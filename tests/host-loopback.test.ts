@@ -90,7 +90,7 @@ async function start(host: string | undefined, extra: NodeJS.ProcessEnv = {}): P
   const env = environment(home, host, port, extra);
   ensureMasterToken(env.MESH_CONF_DIR!);
   const before = createdUnder(home);
-  const argv = serverArgv(undefined, REPO, env);
+  const argv = serverArgv(REPO, env);
   const child = spawn(argv[0]!, argv.slice(1), {cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe']});
   let output = '';
   let code: number | null = null;

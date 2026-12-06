@@ -3,8 +3,8 @@
 
 // The server announces its client version (CV-1): a short hash of the served client files, in every
 // /api/sessions reply and in the page itself (GET /), that changes when a client file changes. Driven
-// over HTTP on a throwaway server.py started from a copy of the source tree, so that a test can change
-// a static file; this is the differential for the later OCaml front server, which must answer the same.
+// over HTTP on a throwaway mesh-web serving a copy of the source tree, so that a test can change
+// a static file.
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import type {ChildProcess} from 'node:child_process';
@@ -14,7 +14,8 @@ import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 
-// server.py CLIENT_FILES, then every catalog under static/i18n/.
+// mesh-web's fixed client files (ocaml/web/client_version.ml, server.py's CLIENT_FILES), then every catalog under
+// static/i18n/.
 const CLIENT_FILES = ['index.html', 'i18n.js', 'folder-state.js', 'history-state.js', 'session-activity.js',
   'demo-catalog.js', 'pane-actions.js', 'workspace-spec.js', 'terminal-links.js', 'shortcuts.js', 'update-notice.js', 'claude-config-notice.js',
   'sessions-progress.js', 'projects.js', 'project-catalog.js', 'work-view.js', 'flow-view.js', 'flow.css', 'app.js',
