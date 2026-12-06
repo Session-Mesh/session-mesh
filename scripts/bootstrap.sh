@@ -21,14 +21,15 @@
 # or be the local switch of this checkout (CI): the bootstrap does not change the repositories
 # of a switch other projects may share, the current one included, unless
 # MESH_OPAM_SELECT_PINNED=1 allows it. Unset, MESH_OPAM_SWITCH is not replaced
-# by a switch of the bootstrap's choosing, because install.sh, agentmcp.py and
-# scripts/test-local.sh look for the programs in the current switch too.
-# The server finds mesh-board-mcp in the bin directory of that same switch
-# (agentmcp.py): run it with the same MESH_OPAM_SWITCH, or inside that opam
-# environment. `bootstrap.sh --print-bin` prints that directory and installs
-# nothing. `bootstrap.sh --deps-only` stops after the dependency phase (dune, the
-# source pins, the package's dependencies and test dependencies): it neither
-# builds, tests nor installs the package. CI uses it to seed its cache.
+# by a switch of the bootstrap's choosing, because install.sh, the launch
+# code (ocaml/launch/launch_install.ml) and scripts/test-local.sh look for the
+# programs in the current switch too. The server finds mesh-board-mcp in the
+# bin directory of that same switch: run it with the same MESH_OPAM_SWITCH,
+# or inside that opam environment. `bootstrap.sh --print-bin` prints that
+# directory and installs nothing. `bootstrap.sh --deps-only` stops after the
+# dependency phase (dune, the source pins, the package's dependencies and test
+# dependencies): it neither builds, tests nor installs the package. CI uses it
+# to seed its cache.
 # MESH_SQLITE_PREFIX=<dir> (release builds) makes mesh-history carry its own pinned
 # SQLite instead of the system's: scripts/build-sqlite.sh builds it into <dir> and the
 # sqlite3 binding is installed against it. <dir> must be dedicated to that build (missing, empty,
