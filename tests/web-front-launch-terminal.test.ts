@@ -52,6 +52,9 @@ test('a natively launched shell relays WebSocket output and resize until it is s
     });
     socket.binaryType = 'arraybuffer';
     let output = '';
+    // `stty size` prints "ROWS COLS" on a line of its own, but a login profile may end the line before it with a
+    // terminal sequence (an OSC ended by BEL or ST) instead of a newline: match the numbers, not what precedes them.
+    const sized = (rows: number, cols: number): boolean => new RegExp(`(?<![0-9])${rows} ${cols}\\r?\\n`).test(output);
     socket.addEventListener('message', event => {
       if (event.data instanceof ArrayBuffer) output += Buffer.from(event.data).toString('utf8');
     });
@@ -61,10 +64,10 @@ test('a natively launched shell relays WebSocket output and resize until it is s
       socket.send(Buffer.from("printf 'WS''OK\\n'\r"));
       await waitFor('output from the shell', 10000, () => output.includes('WSOK'));
       socket.send(Buffer.from('stty size\r'));
-      await waitFor('the initial terminal size', 10000, () => /\n30 90\r?\n/.test(output));
+      await waitFor('the initial terminal size', 10000, () => sized(30, 90));
       socket.send(JSON.stringify({t: 'r', rows: 31, cols: 91}));
       socket.send(Buffer.from('stty size\r'));
-      await waitFor('the resized terminal size', 10000, () => /\n31 91\r?\n/.test(output));
+      await waitFor('the resized terminal size', 10000, () => sized(31, 91));
     } finally {
       socket.close();
       await waitFor('the WebSocket closing', 5000, () => socket.readyState === WebSocket.CLOSED);
