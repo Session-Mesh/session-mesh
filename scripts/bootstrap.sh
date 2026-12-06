@@ -33,7 +33,7 @@
 # (agentmcp.py): run it with the same MESH_OPAM_SWITCH, or inside that opam
 # environment. `bootstrap.sh --print-bin` prints that directory and installs
 # nothing. `bootstrap.sh --deps-only` stops after the dependency phase (dune, the
-# mcp-kit pin, the package's dependencies and test dependencies): it neither
+# source pins, the package's dependencies and test dependencies): it neither
 # builds, tests nor installs the package. CI uses it to seed its cache.
 # MESH_SQLITE_PREFIX=<dir> (release builds) makes mesh-history carry its own pinned
 # SQLite instead of the system's: scripts/build-sqlite.sh builds it into <dir> and the
@@ -45,15 +45,16 @@
 # instead of linking the system's libgmp: scripts/build-gmp.sh builds it into <dir> and zarith (the
 # only package linking GMP) is installed against it, with the same rules for <dir>.
 #
-# Two dependencies are pinned, provisionally, to a public revision of its source
-# repository, read over HTTPS without authentication, until a release has the
-# API it needs:
+# Dependencies unavailable at the required version in the pinned opam
+# repository are pinned to public source revisions over HTTPS:
 # - mcp-kit: mesh-board-mcp needs an API newer than the 0.2.0 release (response
 #   policy, compatibility resource, tool subcommands). The pin is versioned 0.2.0+pin so that
 #   ocaml/dune-project can require more than the released 0.2.0.
 # - ppx_hook (MIT, Nomadic Labs; not released on opam): the fault-injection points of the OCaml
 #   tests (`let%hook`), a test-only dependency: only ocaml/fault_tests uses it, on an
 #   instrumented copy of the production sources, which do not use it.
+# - ocaml-github and ocaml-gitlab: the forge readers, with their hand-json
+#   and rw-kind dependencies, are available from GitLab.
 # quint-connect (test only, the ITF replay of the ptyhost lifecycle) comes from
 # the pinned opam repository, as release 0.3.0 or later. It installs the
 # findlib library ocaml-quint-connect and conflicts with the opam package of
@@ -257,6 +258,11 @@ opam pin add --switch="$switch" --no-action --yes dune "$dune_version"
 opam install --switch="$switch" "dune.$dune_version" --yes
 opam pin add --switch="$switch" --no-action --yes "$mcp_kit_pin" "$mcp_kit_source"
 opam pin add --switch="$switch" --no-action --yes ppx_hook "$ppx_hook_source"
+forge_source="git+https://gitlab.com/nomadic-labs/ai-harness"
+opam pin add --switch="$switch" --no-action --yes hand-json.0.1.0 "$forge_source/hand-json.git#9e0d447037759d002991be22de3c85eb72efdfb0"
+opam pin add --switch="$switch" --no-action --yes rw-kind.0.1.0 "$forge_source/rw-kind.git#1e4018fb4943ef60aed265e44bb3f3e2920016d6"
+opam pin add --switch="$switch" --no-action --yes ocaml-gitlab.0.1.0 "$forge_source/ocaml-gitlab.git#72b7983961871adc051ece3884cf80e87a0bc7cd"
+opam pin add --switch="$switch" --no-action --yes ocaml-github.0.1.0 "$forge_source/ocaml-github.git#cca8e60baf3be683ab4212a26c42c8774e20db40"
 # Switches prepared by earlier versions pin ocaml-quint-connect to a Git
 # revision. quint-connect conflicts with that package, so drop the stale pin
 # (this also removes the pinned package) before the dependency phase.

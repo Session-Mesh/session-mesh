@@ -26,6 +26,11 @@
   ; source revision (as 0.2.0+pin) until a release has that API.
   (mcp-kit
    (> 0.2.0))
+  ; Read-only forge adapters. Bootstrap pins the public source revisions.
+  (ocaml-github
+   (>= 0.1.0))
+  (ocaml-gitlab
+   (>= 0.1.0))
   cohttp
   ; The front server (web/, mesh-web) and the websocket libraries: a runtime
   ; dependency, since the release and nightly bundles ship mesh-web.

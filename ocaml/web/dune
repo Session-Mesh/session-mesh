@@ -52,6 +52,9 @@
   codex_wake
   mail_wake
   mail_routes
+  forge_watch_route
+  forge_watch_provider
+  forge_watch_runtime
   push_owner
   push_https
   push_watcher
@@ -97,6 +100,11 @@
   mesh_session_state
   uri
   mesh_agent_mail
+  mesh_watch_store
+  mesh_watch_dispatch
+  mesh_connector_host
+  mesh_forge_reads
+  mesh_forge_notices
   mesh_front_config
   mesh_launch
   mesh_claude_wake

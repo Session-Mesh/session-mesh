@@ -1,0 +1,379 @@
+(* SPDX-License-Identifier: AGPL-3.0-or-later *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech> *)
+
+module Db = Sqlite3
+
+type error = Invalid | Storage | Limit | Revoked
+type occurrence = { key : string; text : string }
+type delivery = { id : string; event : occurrence }
+type watch = string
+
+type subscription = {
+  watch : watch;
+  recipient : Mesh_mail_ids.Identity.t;
+  binding : string;
+}
+
+type t = { db : Db.db; lock : Mutex.t }
+
+exception Failure of error
+
+let check rc = if not (Db.Rc.is_success rc) then raise (Failure Storage)
+let text s = Db.Data.TEXT s
+
+let query db sql data =
+  let stmt = Db.prepare db sql in
+  Fun.protect
+    ~finally:(fun () -> ignore (Db.finalize stmt))
+    (fun () ->
+      check (Db.bind_values stmt data);
+      let rec rows acc =
+        match Db.step stmt with
+        | Db.Rc.ROW -> rows (Db.row_data stmt :: acc)
+        | Db.Rc.DONE -> List.rev acc
+        | _ -> raise (Failure Storage)
+      in
+      rows [])
+
+let exec db sql data = ignore (query db sql data)
+
+let protected f =
+  match f () with
+  | value -> Ok value
+  | exception Failure error -> Error error
+  | exception
+      (Db.Error _ | Db.SqliteError _ | Unix.Unix_error _ | Yojson.Json_error _)
+    ->
+      Error Storage
+
+let transaction t f =
+  protected (fun () ->
+      Mutex.protect t.lock (fun () ->
+          exec t.db "BEGIN IMMEDIATE" [];
+          match
+            let result = f t.db in
+            exec t.db "COMMIT" [];
+            result
+          with
+          | result -> result
+          | exception e ->
+              ignore (Db.exec t.db "ROLLBACK");
+              raise e))
+
+let ensure_private path =
+  let st = Unix.lstat path in
+  if st.st_uid <> Unix.geteuid () || st.st_perm land 0o077 <> 0 then
+    raise (Failure Storage);
+  st.st_kind
+
+let open_store path =
+  protected (fun () ->
+      let dir = Filename.dirname path in
+      Mesh_mail_fs.mkdir_p dir;
+      if ensure_private dir <> Unix.S_DIR then raise (Failure Storage);
+      (match
+         Unix.openfile path
+           [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ]
+           0o600
+       with
+      | fd -> Unix.close fd
+      | exception Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+      if ensure_private path <> Unix.S_REG then raise (Failure Storage);
+      let db = Db.db_open path in
+      try
+        Db.busy_timeout db 1000;
+        check (Db.exec db "PRAGMA foreign_keys=ON");
+        check (Db.exec db "BEGIN IMMEDIATE");
+        (match query db "PRAGMA user_version" [] with
+        | [ [| Db.Data.INT 0L |] ] ->
+            check
+              (Db.exec db
+                 "CREATE TABLE watches (id TEXT PRIMARY KEY, active INTEGER \
+                  NOT NULL,recipient TEXT NOT NULL, recipient_key TEXT NOT \
+                  NULL, binding TEXT NOT NULL,notice_consent INTEGER NOT NULL \
+                  DEFAULT 0);CREATE TABLE events (watch TEXT NOT NULL \
+                  REFERENCES watches(id),key TEXT NOT NULL, message TEXT NOT \
+                  NULL, state INTEGER NOT NULL,PRIMARY KEY (watch, \
+                  key));CREATE TABLE notices (id TEXT PRIMARY KEY, watch TEXT \
+                  NOT NULL,key TEXT NOT NULL, acknowledged INTEGER NOT NULL \
+                  DEFAULT 0,wake_claimed INTEGER NOT NULL DEFAULT 0,FOREIGN \
+                  KEY (watch, key) REFERENCES events(watch, key));PRAGMA \
+                  user_version=1")
+        | [ [| Db.Data.INT 1L |] ] -> ()
+        | _ -> raise (Failure Storage));
+        check (Db.exec db "COMMIT");
+        { db; lock = Mutex.create () }
+      with e ->
+        ignore (Db.db_close db);
+        raise e)
+
+let close t = Mutex.protect t.lock (fun () -> ignore (Db.db_close t.db))
+let id watch = watch
+
+let digest parts =
+  `List parts |> Yojson.Safe.to_string |> Digestif.SHA256.digest_string
+  |> Digestif.SHA256.to_hex
+
+let max_watch_count = 128L
+let max_event_count = 20000L
+
+let count db sql params =
+  match query db sql params with
+  | [ [| Db.Data.INT n |] ] -> n
+  | _ -> raise (Failure Storage)
+
+let bounded n s = String.length s > 0 && String.length s <= n
+
+let validate_events events =
+  if List.length events > Int64.to_int max_event_count then
+    raise (Failure Limit);
+  if
+    List.exists
+      (fun e ->
+        not
+          (bounded 128 e.key
+          && String.is_valid_utf_8 e.key
+          && bounded 2048 e.text
+          && String.is_valid_utf_8 e.text))
+      events
+  then raise (Failure Invalid)
+
+let require_active db watch =
+  match query db "SELECT active FROM watches WHERE id=?" [ text watch ] with
+  | [ [| Db.Data.INT 1L |] ] -> ()
+  | _ -> raise (Failure Revoked)
+
+let insert_events db watch ~state events =
+  validate_events events;
+  List.iter
+    (fun e ->
+      exec db
+        "INSERT INTO events(watch,key,message,state) VALUES(?,?,?,?) ON \
+         CONFLICT DO NOTHING"
+        [ text watch; text e.key; text e.text; Db.Data.INT state ])
+    events;
+  if
+    count db "SELECT count(*) FROM events WHERE watch=?" [ text watch ]
+    > max_event_count
+  then raise (Failure Limit)
+
+let recipient_key (recipient : Mesh_mail_ids.Identity.t) =
+  let created = Mesh_mail_ids.Stamp.to_float recipient.created in
+  digest
+    [
+      `String (Mesh_mail_ids.Name.to_string recipient.name);
+      `Float (if created = 0. then 0. else created);
+      `String recipient.agent;
+    ]
+
+let watch_key ~recipient_key ~binding =
+  if not (bounded 1024 binding) then raise (Failure Invalid);
+  digest [ `String recipient_key; `String binding ]
+
+let existing db watch =
+  match query db "SELECT active FROM watches WHERE id=?" [ text watch ] with
+  | [ [| Db.Data.INT 1L |] ] -> Some watch
+  | [] -> None
+  | _ -> raise (Failure Revoked)
+
+let find t ~recipient ~binding =
+  transaction t (fun db ->
+      existing db (watch_key ~recipient_key:(recipient_key recipient) ~binding))
+
+let register t ~recipient ~binding ~baseline =
+  transaction t (fun db ->
+      let recipient_json = Mesh_mail_ids.Identity.to_json recipient in
+      let recipient_key = recipient_key recipient in
+      let watch = watch_key ~recipient_key ~binding in
+      (match existing db watch with
+      | Some _ -> ()
+      | None ->
+          if count db "SELECT count(*) FROM watches" [] >= max_watch_count then
+            raise (Failure Limit);
+          exec db
+            "INSERT INTO watches(id,active,recipient,recipient_key,binding) \
+             VALUES(?,1,?,?,?)"
+            [
+              text watch;
+              text (Yojson.Safe.to_string recipient_json);
+              text recipient_key;
+              text binding;
+            ];
+          insert_events db watch ~state:3L baseline);
+      watch)
+
+let observe t watch events =
+  transaction t (fun db ->
+      require_active db watch;
+      insert_events db watch ~state:0L events)
+
+let delivery watch event =
+  { id = digest [ `String watch; `String event.key ]; event }
+
+let subscriptions t =
+  transaction t (fun db ->
+      query db
+        "SELECT id,recipient,binding FROM watches WHERE active=1 ORDER BY rowid"
+        []
+      |> List.map (function
+        | [| Db.Data.TEXT watch; Db.Data.TEXT json; Db.Data.TEXT binding |] -> (
+            match
+              Mesh_mail_ids.Identity.of_json (Yojson.Safe.from_string json)
+            with
+            | Some recipient -> { watch; recipient; binding }
+            | None -> raise (Failure Storage))
+        | _ -> raise (Failure Storage)))
+
+let batch t watch state =
+  transaction t (fun db ->
+      require_active db watch;
+      query db
+        "SELECT key,message FROM events WHERE watch=? AND state=? ORDER BY \
+         rowid LIMIT 64"
+        [ text watch; Db.Data.INT state ]
+      |> List.map (function
+        | [| Db.Data.TEXT key; Db.Data.TEXT text |] ->
+            delivery watch { key; text }
+        | _ -> raise (Failure Storage)))
+
+let pending t watch = batch t watch 0L
+let claimed t watch = batch t watch 1L
+
+let transition t watch d ~before ~after =
+  transaction t (fun db ->
+      require_active db watch;
+      if (delivery watch d.event).id <> d.id then false
+      else (
+        exec db
+          "UPDATE events SET state=? WHERE watch=? AND key=? AND message=? AND \
+           state=?"
+          [
+            Db.Data.INT after;
+            text watch;
+            text d.event.key;
+            text d.event.text;
+            Db.Data.INT before;
+          ];
+        Db.changes db = 1))
+
+let claim t watch d = transition t watch d ~before:0L ~after:1L
+
+let resolve t watch d = function
+  | `Accepted -> transition t watch d ~before:1L ~after:2L
+  | `Not_delivered -> transition t watch d ~before:1L ~after:0L
+
+let revoke t watch =
+  transaction t (fun db ->
+      exec db "UPDATE watches SET active=0 WHERE id=?" [ text watch ])
+
+let accept_notice t watch d =
+  transaction t (fun db ->
+      require_active db watch;
+      if (delivery watch d.event).id <> d.id then false
+      else
+        let event_key = [ text watch; text d.event.key; text d.event.text ] in
+        match
+          query db
+            "SELECT state FROM events WHERE watch=? AND key=? AND message=?"
+            event_key
+        with
+        | [ [| Db.Data.INT 1L |] ] ->
+            exec db "INSERT INTO notices(id,watch,key) VALUES(?,?,?)"
+              [ text d.id; text watch; text d.event.key ];
+            exec db
+              "UPDATE events SET state=2 WHERE watch=? AND key=? AND message=?"
+              event_key;
+            true
+        | [ [| Db.Data.INT 2L |] ] ->
+            count db "SELECT count(*) FROM notices WHERE id=?" [ text d.id ]
+            = 1L
+        | _ -> false)
+
+let decide_notices t watch ~allow =
+  transaction t (fun db ->
+      require_active db watch;
+      exec db "UPDATE watches SET notice_consent=? WHERE id=?"
+        [ Db.Data.INT (if allow then 1L else 0L); text watch ])
+
+let filter_bindings = function
+  | None -> ("", [])
+  | Some [] -> (" AND 0", [])
+  | Some bindings ->
+      ( " AND w.binding IN ("
+        ^ String.concat "," (List.map (fun _ -> "?") bindings)
+        ^ ")",
+        List.map text bindings )
+
+let notices_with_binding t ~recipient ~bindings =
+  transaction t (fun db ->
+      let clause, args = filter_bindings (Some bindings) in
+      query db
+        ("SELECT n.id,e.key,e.message,w.binding FROM notices n JOIN watches w \
+          ON w.id=n.watch JOIN events e ON e.watch=n.watch AND e.key=n.key \
+          WHERE w.recipient_key=? AND w.active=1 AND w.notice_consent=1 AND \
+          n.acknowledged=0" ^ clause ^ " ORDER BY n.rowid LIMIT 64")
+        (text (recipient_key recipient) :: args)
+      |> List.map (function
+        | [|
+            Db.Data.TEXT id;
+            Db.Data.TEXT key;
+            Db.Data.TEXT text;
+            Db.Data.TEXT binding;
+          |] ->
+            (binding, { id; event = { key; text } })
+        | _ -> raise (Failure Storage)))
+
+let notices t ~recipient =
+  let ( let* ) = Result.bind in
+  let* subs = subscriptions t in
+  let bindings =
+    List.filter_map
+      (fun sub ->
+        if Mesh_mail_ids.Identity.equal sub.recipient recipient then
+          Some sub.binding
+        else None)
+      subs
+  in
+  notices_with_binding t ~recipient ~bindings |> Result.map (List.map snd)
+
+let acknowledge_notice ?bindings t ~recipient ~id =
+  transaction t (fun db ->
+      let clause, args = filter_bindings bindings in
+      exec db
+        ("UPDATE notices SET acknowledged=1 WHERE id=? AND acknowledged=0 AND \
+          watch IN (SELECT w.id FROM watches w WHERE w.recipient_key=? AND \
+          w.active=1 AND w.notice_consent=1" ^ clause ^ ")")
+        (text id :: text (recipient_key recipient) :: args);
+      Db.changes db = 1)
+
+let claim_notice_wake t watch =
+  transaction t (fun db ->
+      require_active db watch;
+      match
+        query db
+          "SELECT n.id FROM notices n JOIN watches w ON w.id=n.watch WHERE \
+           n.watch=? AND w.notice_consent=1 AND n.acknowledged=0 AND \
+           n.wake_claimed=0 ORDER BY n.rowid LIMIT 64"
+          [ text watch ]
+      with
+      | [] -> None
+      | first :: _ as rows ->
+          let get = function
+            | [| Db.Data.TEXT id |] -> id
+            | _ -> raise (Failure Storage)
+          in
+          let ids = List.map get rows in
+          List.iter
+            (fun id ->
+              exec db "UPDATE notices SET wake_claimed=1 WHERE id=?" [ text id ])
+            ids;
+          Some (get first, ids))
+
+let defer_notice_wake t watch ids =
+  transaction t (fun db ->
+      require_active db watch;
+      List.iter
+        (fun id ->
+          exec db "UPDATE notices SET wake_claimed=0 WHERE id=? AND watch=?"
+            [ text id; text watch ])
+        ids)

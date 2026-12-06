@@ -1,0 +1,24 @@
+(* SPDX-License-Identifier: AGPL-3.0-or-later *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech> *)
+
+module Store = Mesh_watch_store
+
+type outcome = Accepted | Not_delivered | Unknown
+type error = Denied | Forge_failed | Storage of Store.error
+
+type hooks = {
+  blocking : 'a. (unit -> 'a) -> 'a;
+  authorize : recipient:Mesh_mail_ids.Identity.t -> binding:string -> bool;
+  read : recipient:Mesh_mail_ids.Identity.t -> binding:string -> (Store.occurrence list, unit) result;
+  deliver : Store.subscription -> Store.delivery -> outcome;
+  receipt : Store.subscription -> Store.delivery -> outcome;
+}
+(** [deliver] rechecks authorization with the actual mailbox write and uses the
+    delivery ID as its idempotency key. [receipt] reports [Not_delivered] only
+    when the mailbox can prove no old handler may still commit. *)
+
+val register :
+  hooks -> Store.t -> recipient:Mesh_mail_ids.Identity.t -> binding:string ->
+  (Store.watch, error) result
+
+val poll : hooks -> Store.t -> Store.subscription -> (unit, error) result

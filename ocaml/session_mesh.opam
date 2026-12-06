@@ -11,6 +11,8 @@ depends: [
   "ocaml" {>= "5.3" & < "5.4"}
   "dune" {>= "3.24"}
   "mcp-kit" {> "0.2.0"}
+  "ocaml-github" {>= "0.1.0"}
+  "ocaml-gitlab" {>= "0.1.0"}
   "cohttp"
   "cohttp-eio" {>= "6.0"}
   "tls-eio" {>= "2.0.0"}
