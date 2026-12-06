@@ -6,9 +6,9 @@
 (******************************************************************************)
 
 (* Test server only, never installed: mesh-web with the hub's event route and
-   the agent mail wakes (Mail_wake, Mail_routes) native, for
-   tests/web-front-wake.test.ts and tests/web-front-wake-gaps-differential.test.ts.
-   mesh-web binds them too, with the native listing. *)
+   the agent mail wakes (Mail_wake, Mail_routes) native, for the tests that
+   run it on its own (tests/web-front-wake.test.ts, among others). mesh-web
+   binds them too, with the native listing. *)
 
 (* Test the status on the actual native routes when a mailbox operation
    throws after the request passes the route's checks. No dispatcher is
