@@ -553,7 +553,12 @@ source requires a recorded context revision; an unbound default session cannot u
   terminal; once closed it opens the conversation's History card, which shows what it is before it is
   resumed (and says "not found" if the agent's store no longer holds it). Resume from the card follows the
   rules of the History section above. Pins made by earlier versions for Copilot and OpenCode keep working:
-  they open a card too.
+  they open a card too. Drag a pin by its grip to change its position; the order stays in this
+  browser after reopening Sessions or reloading. On a phone, drag the grip while the rest of
+  the row remains available for scrolling and long press. With a search filter, dropping a pin
+  inserts it before or after the target in the complete list. With the keyboard, focus the grip,
+  press Space or Enter to pick up, use Up/Down, then Space or Enter to drop. Escape cancels the
+  move without saving it. Reordering does not open the conversation or change its scope.
 - **Session menu.** Right-click a session (long press on a phone) for "Rename", "Move to ›",
   "Open in a new column", "Redraw the terminal", "Reset mouse/focus modes" and "Close the
   session…", which kills its processes after a confirmation.

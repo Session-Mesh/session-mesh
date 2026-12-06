@@ -1,0 +1,25 @@
+{
+  "task": "reorder-pins",
+  "mode": "full",
+  "events": [
+    {
+      "phase": "intake",
+      "outcome": "VALIDATED",
+      "at": "2026-12-06T17:59:41.216Z",
+      "by": "human-gate"
+    },
+    {
+      "phase": "spec",
+      "outcome": "VALIDATED",
+      "at": "2026-12-06T18:45:07.797Z",
+      "by": "human-gate"
+    },
+    {
+      "phase": "plan",
+      "outcome": "COMPLETED",
+      "at": "2026-12-06T18:48:23.346Z",
+      "by": "roster-plan"
+    }
+  ],
+  "current_phase": "plan"
+}

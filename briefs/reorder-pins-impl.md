@@ -1,0 +1,85 @@
+# Implementation Brief — reorder-pins
+
+**Date:** 2026-12-06
+**Mode:** full
+**Status:** PARTIAL — implementation and focused checks complete; complete local suite pending.
+
+## Modified files
+
+| Files | Change and reason |
+|---|---|
+| `static/pins-reorder.ts` | Stable identity ordering and pointer/keyboard gesture controller; preview and cancellation do not write membership. |
+| `static/sessions-progress.ts`, `static/sessions-progress.js` | Export controller through the existing typed bundle; regenerate output. |
+| `static/app.js` | Local identity-order preference, grip rendering, render holds, stable focus and explicit swipe exclusion. |
+| `static/style.css`, `static/index.html`, `static/i18n/{en,fr}.json` | Accessible grip, insertion feedback, instructions and localized live announcements. |
+| `tests/pins-reorder.test.ts`, `tests/pins-reorder-browser.test.ts`, `tests/macos-ci-tests.txt` | Pure ordering properties and ten browser scenarios, portable unit tests in the macOS list. |
+| `docs/features.md`, `changelog.d/reorder-pinned-sessions.md` | Document drag-and-drop, keyboard controls, filtered insertion and local persistence. |
+| `specs/reorder-pins.md`, `briefs/reorder-pins-*` | Validated contract, decisions and reproducible validation evidence. |
+
+## Decisions made
+
+The saved preference is an ordered list of conversation identities, separate from authoritative
+pin records. Reordering cannot write metadata or promote a device pin to shared scope. New
+identities precede remembered identities. Membership changes retain displayed order and discard
+obsolete ranking, so unpin/re-pin starts at the beginning.
+
+Dragging previews an insertion marker while holding the current list DOM. Only a successful,
+changed drop writes storage. The complete list is the insertion domain under filtering:
+`A,X,B,Y,C`, filtered to `A,B,C`, becomes `C,A,X,B,Y` when C moves before A. Escape restores the
+initial order, with no write. Returning to the original visible slot is a no-op.
+
+The grip handles mouse, real touch and keyboard. It is separate from row activation. Pointer
+capture and capture-phase cancellation isolate it from mobile swipes and session/folder actions.
+Focus follows the conversation identity after redraw; deliberate navigation is respected.
+
+The user explicitly delegated all subsequent work and validation decisions. Further interactive
+quiz/approval gates are delegated; technical checks and independent reviews remain required.
+
+Before panel changes, Mesh mail notified the mobile peer of file boundaries, grip exclusion,
+Escape precedence and integration ordering (#573 before #555). The peer confirmed #573 ready;
+the detailed contract was communicated, without claiming an acknowledgement not received.
+The isolated integration report records actual combined #530/#549 verification and conflicts.
+Peer branches are not merged into this feature branch.
+
+## Model routing
+
+Core and browser implementation used fresh native collaboration agents with the inherited
+configuration. A separate agent performed isolated peer integration. Actual model identity,
+tier and cost are unknown; no override or escalation was requested. Fixture failures were
+diagnosed with DOM geometry/native pointer events before corrections, without weakening
+product assertions. Independent review follows the Roster Full specialist conditions.
+
+## Quality Gates
+
+- Build: `npm run build:sessions-progress` and strict TypeScript check passed.
+- Pure ordering: seven tests passed, including exhaustive insertion pairs and metadata preservation.
+- Browser checks: all ten CHECK commands pass via the Node test runner; zero skipped (22.3s).
+- Existing all-agent pin browser regression: twelve tests passed, zero skipped.
+- `npm run check:sessions-progress`, `npm run lint:js`, changelog checker and `git diff --check` passed.
+- Native bootstrap build/tests/install passed with the dedicated switch and short private scratch directory.
+- Required full English `scripts/test-local.sh`: running; final result pending. Two configuration
+  failures reproduced on untouched main `14161392`; the mobile peer already fixes their fixture
+  PATH restoration. Copilot CLI failure is still being diagnosed. This checkpoint is not a QA GO.
+- Public leak rules: zero findings. No private rules configured; gitleaks unavailable, so this run did not scan secrets.
+
+Initial CHECK-1 through CHECK-7 each failed with exit 1 on the absent grip before implementation.
+The pre-module unit import error was setup failure, not claimed as an assertion red. An initial
+touch fixture sampled coordinates before the drawer animation completed; native event tracing
+showed a target outside the viewport. Waiting for the animation fixed readiness. An earlier
+native build used a temporary filesystem with exhausted inodes; the private disk-backed scratch
+resolved that setup failure, and native build/tests then passed.
+
+## Points of attention for review
+
+Check render-hold reentrancy, click tails after pointer capture, cancellation/focus recovery,
+autoscroll teardown, external order or filter changes, stale preference membership, and scope
+separation after integrating pending peer changes. The expanded browser cases cover resize,
+multitouch, pointercancel/lostcapture, ordinary gestures, no-op writes, storage rejection,
+identity collisions across agents and changing live-session incarnations.
+
+## Identified out-of-scope
+
+Shared ordering across devices is not requested. Pin membership synchronization remains #549;
+mobile header/drawer design remains #530. No authentication, route table, token, sandbox or PTY
+trust-boundary behavior changes. No macOS host is available locally; portable unit coverage is
+listed for the informational CI job.

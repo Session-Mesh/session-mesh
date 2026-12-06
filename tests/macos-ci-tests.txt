@@ -135,6 +135,8 @@ tests/page-persistence.test.ts
 tests/pi-wake-no-proxy.test.ts
 tests/pi-wake-retry.test.ts
 tests/pins-routes.test.ts
+tests/pins-reorder.test.ts
+tests/portfolio-optional-observer.test.ts
 tests/project-activity.test.ts
 tests/project-artifact-client.test.ts
 tests/project-artifact-native-http.test.ts
