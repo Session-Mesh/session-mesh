@@ -93,10 +93,10 @@ install.
   HTTPS. Requests that change state are refused when their `Origin` header names another site.
 - **Cookie lifetime.** The browser is asked to keep the cookie 30 days (`max_age`), but the server
   does not limit its age. Its value is an HMAC of the token and of a generation counter
-  (`cookiegen.py`), identical on every device, and the server accepts it, without time limit, until
-  `mesh-logout-all` raises the generation or the token is replaced. A copied or stolen cookie
-  therefore works until one of those two actions; "Sign out this device" only deletes the cookie
-  from that browser.
+  (`ocaml/lib/mesh_generation.ml`), identical on every device, and the server accepts it, without
+  time limit, until `mesh-logout-all` raises the generation or the token is replaced. A copied or
+  stolen cookie therefore works until one of those two actions; "Sign out this device" only deletes
+  the cookie from that browser.
 - **Command-line tools talking to the wrong server.** `mesh-open`, `mesh-rename`, `mesh-logout-all`
   and the agent hook `mesh-event` send their credentials only to `http://127.0.0.1:<port>`, never
   through an HTTP proxy from the environment, and treat a redirection as an error instead of
@@ -144,7 +144,8 @@ install.
   rights. The session token cannot type into a terminal, read another
   session's output, start or stop a session by itself, or read files through the server. It is
   accepted only for these
-  actions, each on the session's own data (the list is `ROUTES` in `sessionauth.py`):
+  actions, each on the session's own data (the list is `session_token_routes` in
+  `ocaml/server_auth/auth.ml`):
   - open or reload a document next to the session's pane, and ask whether the documents it opened
     changed on disk (for `--watch`); it never receives the document's `/view` link;
   - report the agent's state (busy, waiting, finished) through the agent hook, or, for OpenCode,
@@ -182,10 +183,10 @@ install.
 - **Well-known credential files.** The document panel and the file tree never show, sign a link for
   or serve the mesh's own configuration directory (`~/.config/session-mesh`, or `MESH_CONF_DIR`),
   nor these files and directories, whether reached by their name, through a symbolic link or
-  through a hard link (the list is `DENY_UNDER_HOME` in `view.py`). A hard link is recognised by
-  the file's identity (device and inode), on the path when the request is checked and again on the
-  file actually opened: a file that is protected at either moment is refused, even if a hard link
-  to it replaced the requested file in between. The directories between the opened file and its
+  through a hard link (the list is `deny_under_home` in `ocaml/view/view_policy.ml`). A hard link
+  is recognised by the file's identity (device and inode), on the path when the request is checked
+  and again on the file actually opened: a file that is protected at either moment is refused, even
+  if a hard link to it replaced the requested file in between. The directories between the opened file and its
   view root are compared with the protected directories as well, so a protected directory renamed
   into place in between, or reached through a symbolic link, gets 404. For the directories refused
   by name only below, this covers the protected directory itself, not the directories inside it

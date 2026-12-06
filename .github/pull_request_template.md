@@ -45,7 +45,7 @@ scripts/test-local.sh
 
 - [ ] The complete local suite passes, or the description says what was not run and why.
 - [ ] New behaviour has tests; a bug fix has a test that failed before the fix.
-- [ ] No new Python: new code and tests are in OCaml or TypeScript ([CONTRIBUTING.md](https://github.com/Session-Mesh/session-mesh/blob/main/CONTRIBUTING.md#no-new-python)).
+- [ ] No Python: code and tests are in OCaml or TypeScript ([CONTRIBUTING.md](https://github.com/Session-Mesh/session-mesh/blob/main/CONTRIBUTING.md#no-python)).
 - [ ] User-visible changes are in [docs/features.md](https://github.com/Session-Mesh/session-mesh/blob/main/docs/features.md) or [docs/operations.md](https://github.com/Session-Mesh/session-mesh/blob/main/docs/operations.md), and new interface text is in both language catalogues.
 - [ ] A trust-boundary change (authentication, `/view`, session tokens, the route table, sandboxes) is stated in "How", and [SECURITY.md](https://github.com/Session-Mesh/session-mesh/blob/main/SECURITY.md) is updated if its threat model changes.
 - [ ] A user-visible change or a fix adds one changelog fragment, `changelog.d/<number>-<slug>.md` ([format](https://github.com/Session-Mesh/session-mesh/blob/main/changelog.d/README.md)), and does not edit `CHANGELOG.md`; otherwise this description has a line `Changelog: none: <reason>`.

@@ -35,8 +35,8 @@ reviews:
   path_instructions:
     - path: "**/*.py"
       instructions: >-
-        The project adds no new Python (CONTRIBUTING.md, "No new Python"). Flag any new Python
-        file, module or script. A small fix inside an existing Python file is acceptable.
+        The project has no Python (CONTRIBUTING.md, "No Python"). Flag any Python file, module or
+        script.
     - path: "static/**"
       instructions: >-
         Interface text must come from the catalogs in static/i18n/, never as a literal; a new key

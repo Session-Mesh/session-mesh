@@ -151,12 +151,12 @@ describe('license declarations', () => {
     assert.equal(digest, AGPL_SHA256);
   });
 
-  test('NOTICE names the AGPL and keeps the MIT notice of history.py', () => {
+  test('NOTICE names the AGPL and keeps the MIT notice of the History index', () => {
     const notice = read('NOTICE');
     assert.match(notice, /GNU Affero General Public License, version 3/);
     assert.match(notice, /AGPL-3\.0-or-later/);
     assert.doesNotMatch(notice, /section 7|elkjs|Eclipse Public License/);
-    assert.match(notice, /history\.py[\s\S]*MIT License[\s\S]*Copyright \(c\) 2026 Ritwik Gopi/);
+    assert.match(notice, /ocaml\/history[\s\S]*MIT License[\s\S]*Copyright \(c\) 2026 Ritwik Gopi/);
   });
 
   test('the packages declare the same license', () => {
@@ -188,7 +188,7 @@ describe('license declarations', () => {
     }
   });
 
-  test('the DOMPurify section keeps the hash line read by tests/test_view_markdown.py', () => {
+  test('the DOMPurify section keeps the hash line read by tests/vendor-checksums.test.ts', () => {
     const notes = read('static/vendor/THIRD_PARTY.md');
     const section = notes.slice(notes.indexOf('## DOMPurify'));
     assert.match(section, /sha256 `[0-9a-f]{64}`/);

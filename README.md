@@ -61,7 +61,7 @@ The interface is in English or French. Every feature is described in
 On Linux with a systemd user session, download a release's `install.sh` and `SHA256SUMS` from the
 [releases page](https://github.com/Session-Mesh/session-mesh/releases), check the installer with
 `sha256sum -c --ignore-missing SHA256SUMS`, and run `bash install.sh`. The release bundle brings its
-own Python and Node; open the URL it prints and paste the token. The full procedure, macOS, a source
+own Node; open the URL it prints and paste the token. The full procedure, macOS, a source
 install and remote access are in [docs/install.md](docs/install.md).
 
 ## Documentation
@@ -86,9 +86,9 @@ license agreement ([CLA.md](CLA.md)) that also lets Atacama, and only Atacama, r
 later, while every distribution of a contribution stays available under the project's license in
 force when it was made ([details](CONTRIBUTING.md#contributor-license-agreement)). Third-party files
 keep their own licenses: [static/vendor/THIRD_PARTY.md](static/vendor/THIRD_PARTY.md),
-[LICENSES/](LICENSES/), and the MIT license of the code `history.py` adapts, reproduced in
-[NOTICE](NOTICE). If you run a modified version for other people over a network, point its "Source
-code" link at your source ([how](docs/configuration.md#the-source-code-link)).
+[LICENSES/](LICENSES/), and the MIT license of the code the History index (`ocaml/history`) adapts,
+reproduced in [NOTICE](NOTICE). If you run a modified version for other people over a network,
+point its "Source code" link at your source ([how](docs/configuration.md#the-source-code-link)).
 
 session-mesh is an independent project. It is not affiliated with or endorsed by Anthropic (Claude
 Code), OpenAI (Codex), Tailscale, or the makers of Pi and of the other tools and libraries it names;

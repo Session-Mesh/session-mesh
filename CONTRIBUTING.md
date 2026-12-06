@@ -58,7 +58,7 @@ pull request.
 One more check runs on every pull request and is **not** required: `macos (arm64, informational)`
 (`public-ci-macos.yml`, a workflow of its own, so that the `public-ci` run never waits for the macOS
 runner). It builds and tests the native programs on a macOS arm64 runner and runs the
-tests listed in `tests/macos-ci-tests.txt` (an allow-list of the Node and pytest files known to
+tests listed in `tests/macos-ci-tests.txt` (an allow-list of the Node test files known to
 pass on macOS; add yours there when it passes), so that a macOS-only breakage shows on the pull
 request. Its failure never blocks a merge, but read it when your change touches the installers,
 the shell scripts, the OCaml code or anything platform-specific; scripts must keep working with
@@ -70,12 +70,11 @@ it. CodeRabbit reviews pull requests to `main` and `release/**` (settings in
 
 ## Technical rules
 
-### No new Python
+### No Python
 
-The project is moving away from Python. **Do not add Python files, modules or scripts.** New code and
-new tests are written in **OCaml** (under `ocaml/`, built with dune) or **TypeScript** (run by Node's
-type stripping, for example the tests in `tests/*.test.ts`). A small fix inside an existing Python
-file is acceptable when it is needed; write its test in OCaml or TypeScript when that is practical.
+The project has no Python. **Do not add Python files, modules or scripts.** Code and tests are
+written in **OCaml** (under `ocaml/`, built with dune) or **TypeScript** (run by Node's type
+stripping, for example the tests in `tests/*.test.ts`).
 
 ### Tests
 
@@ -84,12 +83,11 @@ file is acceptable when it is needed; write its test in OCaml or TypeScript when
 - Before opening a pull request, run the complete local suite:
 
   ```sh
-  scripts/test-local.sh --preflight-only   # prerequisites: Node 22.13+ or 24+, npm, git, opam, jq, Python 3.10–3.14, bubblewrap
+  scripts/test-local.sh --preflight-only   # prerequisites: Node 22.13+ or 24+, npm, git, opam, jq, bubblewrap
   scripts/test-local.sh
   ```
 
-  [docs/development.md](docs/development.md) explains how it finds Python, Chromium and the opam
-  switch.
+  [docs/development.md](docs/development.md) explains how it finds Chromium and the opam switch.
 - The browser tests expect English interface text. Some of them open Chromium without setting a
   language, so Chromium takes it from your environment. On a desktop in another language, run the
   suite as CI does, in English:
@@ -298,7 +296,7 @@ and wait for the checks. On the queue's commit:
 - `PR description (no personal details)` reports a success without checking anything: the check is
   warning-only and the queue's commit has no description, so a description edited after queueing
   is not checked again.
-- The other required checks (`leak check`, OCaml, frontend, Python, browser shards) run unchanged.
+- The other required checks (`leak check`, OCaml, frontend, browser shards) run unchanged.
 - `macos (arm64, informational)` does not run (`public-ci-macos.yml` has no `merge_group` trigger),
   so a macOS run never holds a queue entry.
 
