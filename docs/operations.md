@@ -2497,7 +2497,8 @@ starts normally. A shorter delay only weakens the protection against a double cl
 ## A second mesh for testing
 
 To try a branch without touching the mesh you use, `scripts/preprod.sh` starts, from the current
-checkout, a second PTY host and web server that share nothing with it:
+checkout, a second PTY host (`mesh-ptyhost`) and web server (`mesh-web`, serving this checkout's
+`static/`) that share nothing with it:
 
 ```sh
 scripts/preprod.sh start     # http://127.0.0.1:7691, token in ~/.cache/session-mesh-preprod/conf/token
@@ -2511,8 +2512,10 @@ It has its own port (7691), configuration directory (`MESH_CONF_DIR`), cache dir
 change, so the agents keep their logins. **Push notifications are off** there (`MESH_PUSH=0`). The
 script refuses to start when the port, socket or configuration directory are those of the main
 mesh, or when the port is taken; `scripts/preprod.sh check` runs only those checks. Variables:
-`MESH_PREPROD_PORT`, `MESH_PREPROD_DIR`, `MESH_PREPROD_RUNTIME`. It installs no systemd unit, so it
-does not come back after a reboot.
+`MESH_PREPROD_PORT`, `MESH_PREPROD_DIR`, `MESH_PREPROD_RUNTIME`, and `MESH_WEB_CMD` and `MESH_PTYHOST_CMD`
+(the absolute path of each program; by default `mesh-web` and `mesh-ptyhost` on `PATH`). It creates
+the master token file of its configuration directory when missing. Stopping the PTY host ends its
+sessions. It installs no systemd unit, so it does not come back after a reboot.
 
 Sessions of that mesh receive `MESH_CONF_DIR` and `MESH_PORT`, so `mesh-open` there reaches that
 mesh.

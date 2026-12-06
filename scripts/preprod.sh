@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 # A pre-production mesh, started from this checkout, that cannot disturb the live one.
-#   scripts/preprod.sh start     ptyhost + server on port 7691 (see the variables below)
+#   scripts/preprod.sh start     native PTY host + mesh-web on port 7691 (see the variables below)
 #   scripts/preprod.sh stop      close its sessions, stop its server and ptyhost (only those)
 #   scripts/preprod.sh status    running or not, URL, token file
 #   scripts/preprod.sh check     only the safety check (exit 0: nothing here is the live mesh's)
@@ -20,8 +20,10 @@
 #   MESH_PREPROD_PORT     listen port                  (default 7691)
 #   MESH_PREPROD_DIR      config + cache + pid files   (default ~/.cache/session-mesh-preprod)
 #   MESH_PREPROD_RUNTIME  its runtime dir              (default /tmp/session-mesh-preprod-<uid>)
-#   MESH_PYTHON            prepared Python interpreter  (default worktree .venv, then python3)
+#   MESH_WEB_CMD          absolute path of the mesh-web executable, no arguments (default: mesh-web on PATH)
 #   MESH_PTYHOST_CMD      absolute path of the native PTY host executable, no arguments (default: mesh-ptyhost on PATH)
+# The master token file is created in the config dir when missing (mesh-web only reads it); mesh-web serves this
+# checkout's static/ directory.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,14 +33,18 @@ RUNTIME="${MESH_PREPROD_RUNTIME:-/tmp/session-mesh-preprod-$(id -u)}"
 CONF="$BASE/conf"
 CACHE="$BASE/cache"
 SOCK="$RUNTIME/session-mesh/ptyhost.sock"
-PY="${MESH_PYTHON:-python3}"
-[ -z "${MESH_PYTHON:-}" ] && [ -x "$ROOT/.venv/bin/python" ] && PY="$ROOT/.venv/bin/python"
 PTYHOST=()
 if [ -n "${MESH_PTYHOST_CMD:-}" ]; then
   # One path, no arguments (CONTRIBUTING.md, "Which PTY host the tests run"): never split.
   PTYHOST=("$MESH_PTYHOST_CMD")
 elif command -v mesh-ptyhost >/dev/null 2>&1; then
   PTYHOST=("$(command -v mesh-ptyhost)")
+fi
+WEB=()
+if [ -n "${MESH_WEB_CMD:-}" ]; then
+  WEB=("$MESH_WEB_CMD")   # one path, no arguments, like MESH_PTYHOST_CMD
+elif command -v mesh-web >/dev/null 2>&1; then
+  WEB=("$(command -v mesh-web)")
 fi
 
 die() { echo "preprod: $*" >&2; exit 1; }
@@ -56,17 +62,9 @@ pid_alive() {
   [ -n "$pid" ] && grep -azqxF -- "MESH_PREPROD_ROOT=$ROOT" "/proc/$pid/environ" 2>/dev/null
 }
 
+# true when something accepts connections on the loopback port
 port_busy() {
-  "$PY" - "$PORT" <<'PYEOF'
-import socket, sys
-s = socket.socket()
-s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # a port in TIME_WAIT is free
-try:
-    s.bind(("127.0.0.1", int(sys.argv[1])))
-except OSError:
-    sys.exit(0)
-sys.exit(1)
-PYEOF
+  (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null
 }
 
 safety_check() {
@@ -104,15 +102,25 @@ run_mesh() {   # run "$@" with the pre-production environment
 }
 
 require_runtime() {
-  # Fail before creating a socket, pid file or child process.  A fresh worktree
-  # often has no .venv, and silently falling through to a system Python without
-  # aiohttp used to leave an opaque server.log failure after the launch timeout.
-  if ! "$PY" -c 'import aiohttp' >/dev/null 2>&1; then
-    die "selected Python cannot import aiohttp: $PY (set MESH_PYTHON or create this worktree's .venv)"
+  # Fail before creating a socket, pid file or child process.
+  if [ "${#WEB[@]}" -eq 0 ]; then
+    die "no mesh-web: set MESH_WEB_CMD to the mesh-web executable (scripts/bootstrap.sh builds it), or put mesh-web on PATH"
   fi
   if [ "${#PTYHOST[@]}" -eq 0 ]; then
     die "no native PTY host: set MESH_PTYHOST_CMD to the mesh-ptyhost executable (scripts/bootstrap.sh builds it), or put mesh-ptyhost on PATH"
   fi
+}
+
+# The master token file, created when nothing is under its name (24 random bytes, base64url), private.
+ensure_token() {
+  local token="$CONF/token"
+  chmod 700 "$CONF"
+  if [ ! -e "$token" ] && [ ! -L "$token" ]; then
+    ( umask 077; set -o noclobber
+      head -c 24 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' > "$token" && echo >> "$token" ) \
+      || die "cannot create the master token file $token"
+  fi
+  chmod 600 "$token"
 }
 
 report() {
@@ -135,11 +143,12 @@ start() {
   safety_check
   require_runtime
   mkdir -p -m 700 "$BASE" "$CONF" "$CACHE" "$RUNTIME"
+  ensure_token
   if ! pid_alive "$BASE/ptyhost.pid"; then
     launch ptyhost "${PTYHOST[@]}"
   fi
   if ! pid_alive "$BASE/server.pid"; then
-    launch server "$PY" "$ROOT/server.py"
+    launch server "${WEB[@]}" "$ROOT/static"
   fi
   local i
   for i in $(seq 1 100); do
@@ -155,29 +164,16 @@ stop_pid() {   # stop the launcher's own process in pid file $1, nothing else
     local pid i
     pid="$(cat "$1")"
     kill "$pid" 2>/dev/null || true
-    for i in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    # the PTY host ends its sessions on SIGTERM (SIGHUP, then SIGKILL after 1 s, within 5 s)
+    for i in $(seq 1 80); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
     if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; fi
   fi
   rm -f "$1"
 }
 
-close_sessions() {   # stopping ptyhost alone would leave its shells running: close each first
-  [ -S "$SOCK" ] || return 0
-  run_mesh "$PY" - "$ROOT" <<'PYEOF' || true
-import asyncio, sys
-sys.path.insert(0, sys.argv[1])
-import ptyhost
-async def main():
-    for s in await ptyhost.request({"op": "list"}):
-        await ptyhost.request({"op": "kill", "name": s["name"]})
-asyncio.run(main())
-PYEOF
-}
-
 stop() {
   safety_check
   stop_pid "$BASE/server.pid"
-  if pid_alive "$BASE/ptyhost.pid"; then close_sessions; sleep 0.5; fi
   stop_pid "$BASE/ptyhost.pid"
   echo "pre-production mesh stopped"
 }
