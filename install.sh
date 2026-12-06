@@ -40,9 +40,10 @@
 #   --at-boot      macOS: boot-time launchd daemons instead of agents (asks before sudo)
 #   --pair enable|disable|status
 #                  pair mode: mesh-web on the web port in front of server.py (enable), or
-#                  server.py alone (disable); status shows the mode and changes nothing. A first
-#                  install runs the pair unless it is --pair disable (standalone when the pair
-#                  cannot run there, with a warning); every other run keeps the mode it finds
+#                  server.py alone for this run (disable); status shows the mode and changes
+#                  nothing. Without --pair, an install, a rerun and --upgrade run the pair, moving
+#                  a standalone install to it with the same port and data (standalone, with a
+#                  warning, when the pair cannot run there); --rollback keeps the mode it finds
 #                  (docs/operations.md, "Pair mode")
 # MESH_PYTHON=/absolute/python selects the interpreter of a source install or of a release installed
 # from its native programs (for example a venv); default: python3 on PATH. Installs from a bundle
@@ -83,7 +84,7 @@ PROGRAMS_MACOS_FLOOR=13.0
 usage() {
   cat >&2 <<USAGE
 usage: $0 [--tailscale] [--at-boot] [--restart-pty] [--assets-dir DIR] [--switch-from-bundle]   (release install)
-       $0 --upgrade [--to TAG] [--restart-pty] [--assets-dir DIR]       (release install)
+       $0 --upgrade [--to TAG] [--restart-pty | --pair disable] [--assets-dir DIR]   (release install)
        $0 --rollback [--restart-pty]                                    (release install)
        $0 [--tailscale] [--at-boot] [--switch-from-bundle]                 (bundle install: ./mesh install)
        $0 [--tailscale] [--at-boot] [--ptyhost ABSOLUTE_PATH | --from-source] [--switch-from-bundle]   (source install)
@@ -132,13 +133,14 @@ check_combination() {
   # Offline, an upgrade needs the tag: the latest release can only be asked from GitHub.
   if [[ -n $ASSETS_DIR ]] && ((UPGRADE)) && [[ -z $UPGRADE_TO$UPGRADE_FROM ]]; then usage; fi
   if ((ROLLBACK)) && [[ -n $ASSETS_DIR ]]; then usage; fi
-  # An upgrade or rollback keeps the mode it finds. --pair enable|disable may name the mode of an
-  # install (`install.sh --tailscale --pair disable`: a first install in standalone mode); --pair
-  # status runs alone.
+  # A rollback keeps the mode it finds. --pair enable|disable may name the mode of an install;
+  # --upgrade takes --pair disable only, to keep a standalone install standalone (an upgrade without
+  # --pair moves it to the pair); --pair status runs alone.
   if [[ -n $PAIR_ACTION ]]; then
-    ((UNINSTALL + UPGRADE + ROLLBACK + RESTART_PTY == 0)) && [[ -z $UPGRADE_TO$UPGRADE_FROM ]] || usage
+    ((UNINSTALL + ROLLBACK + RESTART_PTY == 0)) || usage
+    if ((UPGRADE)) && [[ $PAIR_ACTION != disable ]]; then usage; fi
     if [[ $PAIR_ACTION == status ]]; then
-      ((TAILSCALE + AT_BOOT + PTY_EXPLICIT + SWITCH_FROM_BUNDLE == 0)) && [[ -z $ASSETS_DIR ]] || usage
+      ((TAILSCALE + AT_BOOT + PTY_EXPLICIT + SWITCH_FROM_BUNDLE + UPGRADE == 0)) && [[ -z $ASSETS_DIR ]] || usage
     fi
   fi
   return 0

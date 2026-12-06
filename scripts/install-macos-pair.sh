@@ -6,12 +6,17 @@
 # Sourced by scripts/install-macos.sh; never run on its own. Written for the bash 3.2 of macOS.
 #
 # As on Linux (scripts/install-linux-pair.sh), two modes, never both loaded:
-#   standalone  io.session-mesh.web runs server.py on the web port (the default).
+#   standalone  io.session-mesh.web runs server.py on the web port (boot-time daemons, --pair disable).
 #   pair        io.session-mesh.front runs mesh-web on the web port, and io.session-mesh.backend
 #               runs server.py behind it (MESH_FRONT=1, MESH_FRONT_OWNS_STATE=1).
-# The mode is the presence of the pair's plists; only `install.sh --pair enable` writes them and
-# removes the web job's plist, which launchd would otherwise load at the next login beside them.
-# `--pair disable` and --uninstall remove them. Any other run keeps the mode it finds.
+# The mode is the presence of the pair's plists. Every run without --pair that installs launchd
+# agents (a first install, a rerun, the second stage of --upgrade) writes them and removes the web
+# job's plist, which launchd would otherwise load at the next login beside them: a standalone
+# install is migrated to the pair with the same port, configuration directory and data, so the
+# token and the cookies of signed-in browsers stay valid, unless the pair cannot run there (then it
+# stays standalone, with a warning). `install.sh --pair enable` writes them too; `--pair disable`
+# removes them for that run only (standalone mode until the next run without --pair), and
+# --uninstall removes them. --rollback keeps the mode it finds.
 #
 # launchd has no ordering between jobs and no equivalent of systemd's Conflicts= or
 # RestartPreventExitStatus=: the installer unloads the jobs of the mode it leaves itself
@@ -34,16 +39,23 @@ mac_pair_init() {
     enable) PAIR_TARGET=1 ;;
     disable) PAIR_TARGET=0 ;;
     *) PAIR_TARGET=$PAIR_NOW
-       # A first install (no web job yet): the pair by default (PAIR_DEFAULT, see pair_default_off);
-       # boot-time daemons stay standalone.
-       if ((PAIR_NOW == 0 && UNINSTALL + UPGRADE + ROLLBACK == 0)) && [[ -z $PAIR_ACTION ]] && ! present "$WEB_PLIST"; then
+       # A first install, a rerun or the second stage of --upgrade on a standalone install: the pair
+       # by default (PAIR_DEFAULT; PAIR_MIGRATE when the web job exists; see pair_default_off).
+       # --rollback and --uninstall keep the mode they find; boot-time daemons stay standalone.
+       if ((PAIR_NOW == 0 && UNINSTALL + ROLLBACK == 0)) && [[ -z $PAIR_ACTION ]] && { ((UPGRADE == 0)) || [[ -n $UPGRADE_FROM ]]; }; then
          if [[ $FORM == daemon ]]; then
            warn "boot-time daemons (--at-boot) run standalone mode (server.py alone): pair mode is available for launchd agents only"
          else
            PAIR_TARGET=1 PAIR_DEFAULT=1
+           if present "$WEB_PLIST"; then PAIR_MIGRATE=1; fi
          fi
        fi ;;
   esac
+  # --upgrade --pair disable keeps a standalone install standalone; it does not switch a pair
+  # install, whose switch would then have no release to go back to when neither mode answers.
+  if ((UPGRADE && PAIR_NOW)) && [[ $PAIR_ACTION == disable ]]; then
+    refuse "--upgrade --pair disable keeps a standalone install standalone; this account runs in pair mode: switch first ($CURRENT/install.sh --pair disable), then upgrade; nothing was changed"
+  fi
   if ((PAIR_TARGET)) && [[ $FORM == daemon ]]; then
     refuse "pair mode is available for launchd agents only, not for boot-time daemons; nothing was changed"
   fi
@@ -151,8 +163,8 @@ mac_pair_remove() {
 }
 
 # A switch whose new mode does not answer: the mode it left is loaded again, then the run is
-# refused; a first install that took the pair by default (PAIR_DEFAULT) goes on in standalone mode
-# instead (status 0). Nothing to do when this run does not switch.
+# refused; a run that took the pair by default (PAIR_DEFAULT: a first install or a migration) goes
+# on in standalone mode instead (status 0). Nothing to do when this run does not switch.
 mac_pair_switch_failed() {
   local wanted before
   ((PAIR_TARGET != PAIR_NOW)) || return 0
@@ -166,6 +178,13 @@ mac_pair_switch_failed() {
   fi
   if ! mac_restart_web; then
     mac_pair_remove
+    if ((PAIR_DEFAULT)); then
+      # The pair taken by default, and this installation in standalone mode too, do not answer: the
+      # caller goes back to the installation this run replaced, when there is one (mac_start_failed).
+      warn "$wanted did not answer on 127.0.0.1:$PORT, and neither does $before (logs: $LOG_DIR)"
+      PAIR_DEFAULT=0 PAIR_MIGRATE=0
+      return 0
+    fi
     refuse "$wanted did not answer on 127.0.0.1:$PORT, and neither does $before after going back (logs: $LOG_DIR)"
   fi
   mac_pair_remove
@@ -180,6 +199,9 @@ mac_pair_switch_failed() {
 # After the web server answers.
 mac_pair_report() {
   if ((PAIR_TARGET)); then
+    if ((PAIR_MIGRATE)); then
+      echo "moved from standalone mode to pair mode: same port, configuration directory and data (the token and the browsers signed in are kept)"
+    fi
     echo "pair mode: mesh-web ($FRONT_LABEL) on 127.0.0.1:$PORT, server.py ($BACKEND_LABEL) behind it; back to standalone: $INSTALL_COMMAND --pair disable"
   elif ((PAIR_NOW)); then
     echo "standalone mode: server.py ($WEB_LABEL) on 127.0.0.1:$PORT; the pair's jobs are removed"
