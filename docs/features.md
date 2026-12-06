@@ -825,7 +825,7 @@ Limits, said plainly:
 - **Gemini** chats written as a single `.json` by older versions are not listed (0.68 writes `.jsonl`), and a
   rewound conversation (`/rewind`) may count a few messages too many.
 - **OpenCode** reads `opencode.db` only; a channel-specific database (`opencode-<channel>.db`) is not read. The 2.x
-  tables (`session_v2`, `session_message`) are read from their documented shape in `discover.py`, not checked against
+  tables (`session_v2`, `session_message`) are read from their documented shape (`Mesh_agent_discover`, `mesh-history`), not checked against
   a 2.x release: their tokens and models are not shown.
 - **Antigravity**: the transcript format (`USER_INPUT` / `PLANNER_RESPONSE` steps) comes from the client's own
   bundled documentation; sources disagree on whether the data directory is `~/.gemini/antigravity-cli` or
@@ -862,7 +862,7 @@ control.
 "Configuration" next to it opens a read-only dialog with what this mesh is using: the effective
 paths (configuration, runtime, terminal host socket, cache and uploads, installation and commands
 folders, launch settings file, `mesh-open`, `mesh-board-mcp`), the page version and the installation
-folder's name, the terminal host (native or Python, announced capabilities), the agents found in the server's `PATH`, the port and listening address,
+folder's name, the terminal host (its kind and announced capabilities), the agents found in the server's `PATH`, the port and listening address,
 whether the request looks like Tailscale (inferred from the `.ts.net` address, not checked), the
 number of subscribed notification devices and the interface language. Each path has a "Copy"
 button. No agent or host binary is run, so versions read "not detected".
@@ -1229,7 +1229,7 @@ therefore resumed in a mesh session, not from a plain `gemini` run.
   ("Choose a subfolder", HTTP 400); this also applies to a restore, a restart and an agent moved in
   from a terminal.
 - **Hooks never block Gemini.** The hook command ends with `>/dev/null 2>&1 || true`: a moved
-  binary, a missing `python3` or a sandbox leave the session without state but never make Gemini
+  binary or a sandbox leave the session without state but never make Gemini
   deny a prompt or a tool. A hook of yours on `AfterAgent` runs next to the mesh's, not after it:
   the mesh can report the turn as finished, and type a wake notice, while your hook is still running.
 - **Token redaction.** With `security.environmentVariableRedaction.enabled`, Gemini removes

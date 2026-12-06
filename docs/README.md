@@ -8,7 +8,6 @@
 | [features.md](features.md) | The interface, by task: sessions, history, documents, whiteboard, messages, notifications, phone |
 | [projects.md](projects.md) | The Projects mode: project settings, and what the native host observes |
 | [operations.md](operations.md) | Upgrades and rollback, restoring sessions, macOS, HTTPS through a reverse proxy, replacing the PTY host, complete removal |
-| [pair-cutover-runbook.md](pair-cutover-runbook.md) | Historical: how installations switched from `server.py` to `mesh-web` with `server.py` behind it, and back, before `server.py` was retired |
 | [binary-bundles.md](binary-bundles.md) | The contents of a release bundle and how it is built |
 | [development.md](development.md) | Running the test suite and preparing a development machine |
 | [transport-adapter.md](transport-adapter.md) | The transport adapter through which the web interface reaches the mesh: `MeshUI.start`, requests, terminal channels, document modes, limits and conformance tests |

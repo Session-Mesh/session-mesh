@@ -1,9 +1,12 @@
 # Session lifecycle model
 
 `lifecycle.qnt` is a [Quint](https://quint-lang.org) model of how the web server starts, stops,
-restarts, switches and restores sessions, written from `server.py`, `respawn.py`,
-`sessionrequests.py` and the PTY host as they are at `main` 707eec2cdb (unchanged at e59c2970d0). The model has
-safety invariants, and they are checked by random simulation (`quint run`) and by bounded model
+restarts, switches and restores sessions. It was written from the former Python web server
+(`server.py`, `respawn.py`, `sessionrequests.py`) and the PTY host as they were at `main`
+707eec2cdb (unchanged at e59c2970d0); the [action map](#action-map) gives, for each action, the
+OCaml code that the web server, `mesh-web`, runs now. A name in Python form in this document
+(`respawn.same_incarnation`, `api_history_resume`, `_stop_agent`) names the former Python
+function the model was written from. The model has safety invariants, and they are checked by random simulation (`quint run`) and by bounded model
 checking with Apalache (`quint verify`).
 
 | File | Content |
@@ -11,12 +14,12 @@ checking with Apalache (`quint verify`).
 | `lifecycle.qnt` | The model: state, actions, `step`, the invariants and the reachability witnesses |
 | `lifecycle_test.qnt` | Scenario tests: one run per flow, plus the deliberate defect |
 | `traces/defect-early-release.itf.json` | The counterexample Apalache found for the deliberate defect (ITF) |
-| `traces/python-holder-restart-resume.itf.json` | The counterexample Apalache found for the Python reference semantics of the registry holder (ITF) |
-| `traces/replay-scenario.itf.json` | The request-level scenario the servers replay (ITF, generated with a fixed seed) |
+| `traces/python-holder-restart-resume.itf.json` | The counterexample Apalache found for the former Python server's semantics of the registry holder (ITF) |
+| `traces/replay-scenario.itf.json` | The request-level scenario, for a replay against the web server (ITF, generated with a fixed seed) |
 
 `npm run check:lifecycle-model` (`tools/check-lifecycle-replay-itf.mjs`, run by
 `scripts/test-local.sh`) checks the parts of this directory that are cheap enough for every
-change: the typecheck, the scenario tests, the replayed scenario, a bounded simulation of the
+change: the typecheck, the scenario tests, the request-level scenario, a bounded simulation of the
 request-level steps and one deliberate defect (see [Request-level replay](#request-level-replay)).
 It uses the lockfile-pinned Quint 0.32.0, its local TypeScript backend and an empty, throwaway
 `QUINT_HOME`, as `check:ptyhost-lifecycle` does. The other checks below need `quint verify`, which
@@ -107,11 +110,12 @@ violation of a witness has found a run that reaches that milestone.
 
 ## Action map
 
-The Python functions are those of `server.py` at `main` 707eec2cdb, unless another file is
-named. The OCaml functions are those of the G7b ports in `ocaml/g7b` and `ocaml/lifecycle`, which
-the OCaml front's lifecycle routes (`ocaml/web/lifecycle`, `ocaml/front_lifecycle`) call.
+The OCaml column is the code that runs: the G7b ports in `ocaml/g7b` and `ocaml/lifecycle`, which
+the web server's lifecycle routes (`ocaml/web/lifecycle`, `ocaml/front_lifecycle`) call. The
+"Written from" column names the functions of the former Python web server that the model was
+written from: those of `server.py` at `main` 707eec2cdb, unless another file is named.
 
-| Action | Python | OCaml |
+| Action | Written from (former Python) | OCaml |
 | --- | --- | --- |
 | `newSession` | `api_new`, `new_session`, `_send_launch` (`respawn.claim_identity`) | `G7b_new`, `G7b_session.Make.new_session` (`Claimed`) |
 | `historyResume` | `api_history_resume`, `_resume_history`, `live_where`, `_send_launch` (`respawn.claim_identity`, "held") | not in G7b; the front's `History_resume.Make.resume` (`ocaml/web/history_resume.ml`) |
@@ -234,7 +238,7 @@ model has both semantics of the rule, selected by the field `holderSurvivesResta
 
 | Init | `holderSurvivesRestart` | Semantics |
 | --- | --- | --- |
-| `initPythonHolder` | `false` | The Python reference. `stopAgentWith` leaves the entry bound to the old incarnation. The conversation is unheld until an agent starts again in the session (`startedInPlace`, `ownerTypeResume`). |
+| `initPythonHolder` | `false` | The former Python server's semantics. `stopAgentWith` leaves the entry bound to the old incarnation. The conversation is unheld until an agent starts again in the session (`startedInPlace`, `ownerTypeResume`). |
 | `init`, `initSwitch` | `true` | The OCaml design. `stopAgentWith` moves the entry to the new incarnation in the same step as the stop, so the conversation stays held through the window until the relaunch. |
 
 With `true` the binding always equals the incarnation, and the model is the one the earlier checks
@@ -328,11 +332,12 @@ refused in that window.
 
 ## Request-level replay
 
-The replay drives the real servers, `server.py` and the OCaml front, one HTTP request at a time.
-It cannot stop a request between two steps of the model, nor make the host lose a reply. The
-replayed trace therefore comes from request-level actions, each the composition of the pure
-functions of the actions above along the path the servers take when every write and every reply
-succeeds:
+The request-level scenario is meant for a replay that drives the web server one HTTP request at a
+time. No test in this repository replays it yet: `tools/check-lifecycle-replay-itf.mjs` only
+regenerates it and checks it against the model (below). A replay of that kind cannot stop a
+request between two steps of the model, nor make the host lose a reply. The scenario therefore
+comes from request-level actions, each the composition of the pure functions of the actions above
+along the path the web server takes when every write and every reply succeeds:
 
 | Action | Request or event | Composition |
 | --- | --- | --- |
@@ -348,7 +353,7 @@ succeeds:
 | `rRestoreKill` | a page restore and a kill naming the offered incarnation at once | `rPage`, then `kill` (`kill_if` never matches the restored session) |
 | `rRestoreOrganize` | a page restore and a label on another session at once | `rPage`, then `organize` (the restore holds the organisation lock) |
 
-A request a check refuses leaves the state as it is. Each action records in `view` what the
+A request a check refuses leaves the state as it is. Each action records in `view` what a
 replay observes: the live sessions and the offers by name, with their conversation, label and
 intent; where each board and each wake sits relative to its name (`live`, `offer` or `other`,
 never an incarnation number); and the outcome class of each request (`restored`, `not_found`,
@@ -367,12 +372,12 @@ requests long:
 7. two restores of `n1` at once (one restores, one finds nothing); a new `n2`; a host restart;
 8. a restore of `n2` racing a kill of its old incarnation; a guarded restore of `n1`, refused.
 
-The scope is what the replay drives: one account, agent sessions only (the model offers no plain
+The scope is what a replay can drive: one account, agent sessions only (the model offers no plain
 shell), a page restore under the offer's own name (the model has no `-2` names, and a page
-restore whose conversation another live session holds, which the servers restart as a plain
+restore whose conversation another live session holds, which the web server restarts as a plain
 shell, is disabled), and no History resume, adopt, switch or web-server crash. The recent
-conversations never expire in the model; the servers forget them after 120 s, so the scenario
-must run within that time.
+conversations never expire in the model; the web server forgets them after 120 s, so a replay of
+the scenario must run within that time.
 
 The check regenerates the scenario with the fixed seed, compares it with
 `traces/replay-scenario.itf.json` (whose `#meta` records the model's SHA-256), runs 300 random
@@ -409,10 +414,11 @@ Simulation adds many longer random runs, but it is not exhaustive. The scenario 
 witnesses show that each flow and each crash path is reachable, so the invariants are not
 vacuous for those paths.
 
-A pass does not mean that `server.py` or the OCaml ports are correct. The model is written from
-the code by hand, and nothing yet checks that the code refines it. A pass says nothing about
-runs longer than the bounds, two operations in flight at once, or the parts listed above as
+A pass does not mean that the OCaml web server is correct. The model was written from the
+former Python code by hand, and nothing yet checks that the OCaml code refines it. A pass says
+nothing about runs longer than the bounds, two operations in flight at once, or the parts listed above as
 abstracted.
 
-The request-level scenario is the part of the model the servers replay (see
-[Request-level replay](#request-level-replay)); the rest of the mapping is still checked by hand.
+The request-level scenario is the part of the model meant for a replay against the web server
+(see [Request-level replay](#request-level-replay)); until a replay runs, the whole mapping is
+checked by hand.

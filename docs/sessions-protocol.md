@@ -145,12 +145,13 @@ round. Before the first round, the requested rows are checked among themselves o
 
 ## Rows
 
-A row is what the web server's listing computes for a session today (`discover.describe` in `discover.py`),
-with the same keys and values:
+A row is what the web server's listing computes for a session today (`Mesh_agent_discover.describe` in
+`ocaml/mesh_sessions/discover/`, a port of the former Python `discover.describe`), with the same keys and
+values:
 
 | Field | Meaning |
 |---|---|
-| `cwd` | The working directory, as the kernel reports it, of the agent's process when the session runs an agent, else of the foreground process group's leader; when that one cannot be read or is empty, the session leader's (Python's `cwd(ag[0] if ag else fg) or cwd(sid)`); `null` when neither can be read. |
+| `cwd` | The working directory, as the kernel reports it, of the agent's process when the session runs an agent, else of the foreground process group's leader; when that one cannot be read or is empty, the session leader's; `null` when neither can be read. |
 | `cmd` | The command line of the session's foreground process group leader, arguments joined by spaces, at most 160 code points; else that process's name; else `"?"`. |
 | `agent` | `null` when no agent runs in the session. Otherwise the outermost agent process of the session, preferring the one in the foreground process group: `type`, `pid`, `argv` (its command line), `foreground` (whether its process group is the terminal's foreground group), and the adapter's fields. |
 
@@ -162,7 +163,7 @@ directory after any `cd`), `said` (how the last answer ends: its text, or the to
 `choices` and `ask_id` when it ends with a single single-choice question.
 
 The Codex adapter adds, when the process's conversation is known: `session_id` and `identity_source`.
-The source is, in this order of preference (as `discover._codex_conversation`):
+The source is, in this order of preference (as in the listing's `mesh_agent_discover`):
 
 | `identity_source` | Meaning |
 |---|---|
@@ -174,18 +175,19 @@ The source is, in this order of preference (as `discover._codex_conversation`):
 When the rollout is found it adds `last` (the last prompt typed), `updated` (the rollout's modification
 time), `cwd` (Codex's working directory for the latest turn), `status` (`busy` when the rollout was written
 in the last 20 seconds, else `idle`) and `said` (the agent's last reply). A rollout that cannot be read gives
-`last`, `cwd` and `said` `null`, `updated` 0 and `status` `idle`, as Python.
+`last`, `cwd` and `said` `null`, `updated` 0 and `status` `idle`, as in the listing.
 
 **Checks between sessions.** Before any Codex row of a round is described, the conversations of every
 session whose agent is Codex are resolved and checked together (`Mesh_session_checks`), with the rules of
-`discover.drop_duplicate_guessed_ids`: a guessed id that another session also reports exactly, or that two
+`Agents.drop_duplicate_guessed_ids` (`ocaml/discover/`): a guessed id that another session also reports exactly, or that two
 sessions guess, is withdrawn (`session_id` and `identity_source` `null`); an id read from launch arguments
 is withdrawn from every session that shares it; exact ids that collide only with each other are kept. The
 sessions checked are those of the processes the kernel names `codex` and every session with a controlling
 terminal whose agent is Codex, so a Codex detected by its command line only (a `codex-bin` started as
 `codex`) is one of them. A Codex row of a session outside that set is checked against those claims when it
 is described, and can only lose its id. These rows are final when sent: the Codex `check` step corrects
-none of them. The web server still applies its own pass over all agents until it uses this program.
+none of them. The web server still applies its own pass over all agents (`Listing_producer`, with
+`Agents.drop_duplicate_guessed_ids`) until it uses this program.
 
 **The identity registry** is not read by this version. The Codex adapter has the hook where it plugs in
 (`Mesh_agent_codex.config.registry_lookup`, keyed by the listed session's `name` and `created`): a session
@@ -199,95 +201,105 @@ rollout open, the other exact claims are `contested` and the guesses are withdra
 - no process environment: `/proc/<pid>/environ` is never read;
 - no transcript path, and no transcript text other than the folded fields: `last` and `said` are cut to 240
   code points and each of `choices` to 40;
-- no text that is not valid UTF-8: invalid bytes are dropped, as Python's `errors="ignore"` does;
+- no text that is not valid UTF-8: invalid bytes are dropped;
 - the process command line only in `cmd` (160 code points) and `agent.argv`, as today; the web server may
   leave `agent.argv` out of what it sends to pages.
 
-### Differences from the Python listing
+### Differences from `discover.describe`
 
-These differences are this program's. The front's native listing does not use its adapters: it describes sessions
-with `mesh_agent_discover` (`ocaml/mesh_sessions/discover/`), which reproduces `discover.describe` for every agent
-kind and is compared with it byte for byte (`ocaml/README.md`, "Library: front_listing").
+The reference for these rows is `discover.describe`, the listing of the former Python web server. The
+front's native listing does not use this program's adapters: it describes sessions with
+`mesh_agent_discover` (`ocaml/mesh_sessions/discover/`), a port of `discover.describe` for every agent kind,
+whose own few differences are listed in `ocaml/README.md` ("Library: front_listing"). The differences below
+are this program's.
 
-The rows are equal to those of `discover.describe` for the same processes and files, except in the cases
-below. In most of them this program reports less (a field left out) or keeps more (a value Python has
-lost). The others report a different value; they are marked **differs**.
+The rows are equal to those `discover.describe` gave for the same processes and files, except in the cases
+below. In most of them this program reports less (a field left out) or keeps more (a value
+`discover.describe` lost). The others report a different value; they are marked **differs**.
 
-- **Transcripts are folded incrementally.** Python folds the last 1.5 MB of a Claude transcript at every
-  listing; this program folds that window once, then only the appended lines. Below the window the result is
-  the same. Beyond it, a title or a prompt that has left the window is still reported here, where Python
-  loses it. When more than the window was appended since the last read, the transcript is folded again from
-  an empty state over the window at its end, exactly as Python reads it: what was folded before is dropped,
-  since a change in the skipped lines (a new title, a question answered) cannot be seen.
+- **Transcripts are folded incrementally.** `discover.describe` folded the last 1.5 MB of a Claude
+  transcript at every listing; this program folds that window once, then only the appended lines. Below the
+  window the result is the same. Beyond it, a title or a prompt that has left the window is still reported
+  here, where `discover.describe` lost it. When more than the window was appended since the last read, the
+  transcript is folded again from an empty state over the window at its end, as `discover.describe` read it:
+  what was folded before is dropped, since a change in the skipped lines (a new title, a question answered)
+  cannot be seen.
 - **Rewrites read as appends (differs).** A transcript counts as rewritten, and is folded again from its
   window, when its device or inode changed, when it is shorter than the last read position, when its
   modification time went back, or when the 256 bytes before that position or the first 256 bytes of the
   file changed. A rewrite that changes none of these (a line in the middle replaced by one of the same
-  length, the time moving forward) is read as an append and keeps the earlier fold, where Python, whose
-  cache key is the path, size and time, reads the new content. Claude appends to its transcripts.
-- **Several transcripts for one session id (differs).** Python takes the first the directory listing
-  returns; this program takes the most recently modified one at the time of the search. The search is made
-  again when a project directory changes (a transcript created, removed or renamed in it); in between, a
-  copy elsewhere that is only modified does not replace the one found.
+  length, the time moving forward) is read as an append and keeps the earlier fold, where
+  `discover.describe`, whose cache key was the path, size and time, read the new content. Claude appends to
+  its transcripts.
+- **Several transcripts for one session id (differs).** `discover.describe` took the first the directory
+  listing returned; this program takes the most recently modified one at the time of the search. The search
+  is made again when a project directory changes (a transcript created, removed or renamed in it); in
+  between, a copy elsewhere that is only modified does not replace the one found.
 - **A transcript not found yet (differs).** A search that found no transcript is not made again until the
   list of project directories or the modification time of one of them changes. On a file
   system with coarse directory times (whole seconds or more), a transcript created within the same tick
   as the round that searched for it leaves that time unchanged, and the session is reported without its
-  transcript fields until another change in those directories. Python searches at every listing. On local
-  Linux file systems, whose directory times are fine-grained, this does not arise in practice.
+  transcript fields until another change in those directories. `discover.describe` searched at every
+  listing. On local Linux file systems, whose directory times are fine-grained, this does not arise in
+  practice.
 - **Escaped lone surrogates (differs).** A transcript string holding half of a UTF-16 surrogate pair as an
-  escape (`\ud800`) is read with U+FFFD in its place; Python reads the lone surrogate into its string.
+  escape (`\ud800`) is read with U+FFFD in its place; `discover.describe` kept the lone surrogate.
 - **Command line without a final NUL (differs).** A process that rewrote its command line without the
-  final NUL (as `setproctitle` does) keeps its last word in `cmd` and `agent.argv` here; Python drops it and
-  `cmd` falls back to the process name.
+  final NUL (as `setproctitle` does) keeps its last word in `cmd` and `agent.argv` here;
+  `discover.describe` dropped it and `cmd` fell back to the process name.
 - **Unsafe files are not read.** A transcript or metadata file that is a symbolic link, a FIFO or a device is
-  not opened (Python follows the link or blocks on the FIFO). A session id that is not a string or not a
-  plain file name component (`[A-Za-z0-9_-]`, dots inside) is not looked up as a path (Python looks up a
-  number as `<number>.jsonl` and expands glob characters); the session id is still reported.
+  not opened (`discover.describe` followed the link or blocked on the FIFO). A session id that is not a
+  string or not a plain file name component (`[A-Za-z0-9_-]`, dots inside) is not looked up as a path
+  (`discover.describe` looked up a number as `<number>.jsonl` and expanded glob characters); the session id
+  is still reported.
 - **Bounded and strict input.** A metadata file over 1 MiB, or a transcript line over 1.5 MB (the window)
-  or nested deeper than 128 levels, is skipped where Python might parse it. A metadata file that starts
-  with a UTF-8 byte order mark, or is in UTF-16 or UTF-32, is not read (Python's `json.load` reads it).
-- **Line ends.** A transcript line is ended by a newline only. Python's `splitlines` also ends lines at
-  `\r` alone, `\x0b`, `\x0c`, `\x1c` to `\x1e`, U+0085, U+2028 and U+2029, so it drops a JSON line that
-  holds one of them raw (between tokens or in a string); this program reads it. A CRLF file reads the same
-  in both. A last line without its newline is read once it is complete, where Python reads it at once.
-- **A prompt part with `"text": null`** counts as empty text here; Python fails on it and drops the
-  session's whole Claude description.
+  or nested deeper than 128 levels, is skipped where `discover.describe` might parse it. A metadata file
+  that starts with a UTF-8 byte order mark, or is in UTF-16 or UTF-32, is not read (`discover.describe`
+  read it).
+- **Line ends.** A transcript line is ended by a newline only. `discover.describe` also ended lines at
+  `\r` alone, `\x0b`, `\x0c`, `\x1c` to `\x1e`, U+0085, U+2028 and U+2029, so it dropped a JSON line that
+  held one of them raw (between tokens or in a string); this program reads it. A CRLF file reads the same
+  in both. A last line without its newline is read once it is complete, where `discover.describe` read it
+  at once.
+- **A prompt part with `"text": null`** counts as empty text here; `discover.describe` failed on it and
+  dropped the session's whole Claude description.
 
 For Codex:
 
-- **Rollouts are folded incrementally**, in the same 8 MB window as Python, with the same consequence
-  beyond it as for Claude transcripts.
+- **Rollouts are folded incrementally**, in the same 8 MB window as `discover.describe`, with the same
+  consequence beyond it as for Claude transcripts.
 - **Unsafe or oversized rollouts are skipped (differs).** A rollout that is a symbolic link, a FIFO or a
-  device is not listed nor opened (Python follows the link). A rollout whose first line is over 8 MB, or
-  nested deeper than 128 levels (Python parses up to its recursion limit, about 1000), reads as no header
-  (a sub-agent rollout, as Python's unreadable one). Leaving a rollout out is not only "less": the guess
-  takes the newest rollout that remains in the folder where Python may take the skipped, newer one, and a
-  skipped later conversation keeps the `argv_resume` id where Python moves on to the guess.
-- **Ties (differs).** Two rollouts with the same modification time: Python takes the first its set
-  iteration gives (it can change from one run to the next), this program the first by path.
+  device is not listed nor opened (`discover.describe` followed the link). A rollout whose first line is
+  over 8 MB, or nested deeper than 128 levels (`discover.describe` parsed up to its recursion limit, about
+  1000), reads as no header (a sub-agent rollout, as an unreadable one did). Leaving a rollout out is not
+  only "less": the guess takes the newest rollout that remains in the folder where `discover.describe` could
+  take the skipped, newer one, and a skipped later conversation keeps the `argv_resume` id where
+  `discover.describe` moved on to the guess.
+- **Ties (differs).** Two rollouts with the same modification time: `discover.describe` took the first its
+  set iteration gave (it could change from one run to the next), this program the first by path.
 - **Ids that are not strings (differs).** A rollout whose header id is a number, an object or any other
-  value that is not a string reports `session_id: null`; Python reports the value (and its duplicate pass
-  fails on an object). A later rollout without an id in the folder of a `codex resume <id>` counts as a later
-  conversation, so the launch id is not kept; Python fails on it as soon as another top-level Codex runs
-  (it lowercases the missing id).
-- **Letter case of ids.** An argument names a conversation when it equals the id under Python's
-  `str.lower` rule, ported (the full lowercase mapping and the final-sigma rule). The case tables are those
-  of the Uucp library, whose Unicode version may be newer than the Python's: a code point whose case
-  mapping changed between the two versions may compare differently (**differs**). Codex ids are lowercase
-  UUIDs, which compare the same.
+  value that is not a string reports `session_id: null`; `discover.describe` reported the value (and its
+  duplicate pass failed on an object). A later rollout without an id in the folder of a `codex resume <id>`
+  counts as a later conversation, so the launch id is not kept; `discover.describe` failed on it as soon as
+  another top-level Codex ran (it lowercased the missing id).
+- **Letter case of ids.** An argument names a conversation when it equals the id under the `str.lower`
+  rule of `discover.describe`, ported (the full lowercase mapping and the final-sigma rule). The case tables
+  are those of the Uucp library, whose Unicode version may differ from the one the former listing used: a
+  code point whose case mapping changed between the two versions may compare differently (**differs**).
+  Codex ids are lowercase UUIDs, which compare the same.
 - **Process table.** When the process table left processes out (`table.complete` is `false`), every folder
   counts at least two Codex and any conversation may be named by another Codex, so no id is guessed or read
-  from arguments. Python on Linux always takes its table as complete.
-- **Open files outside Linux.** On Linux both programs agree: a Codex that exited, or one whose owner (of
+  from arguments. `discover.describe` on Linux always took its table as complete.
+- **Open files outside Linux.** On Linux both agree: a Codex that exited, or one whose owner (of
   `/proc/<pid>`) is another user, holds no rollout; any other unreadable Codex holds unknown rollouts. On
   macOS the backend does not read a process's owner yet, so every unreadable Codex holds unknown rollouts
-  except one that exited, which holds none here where Python counts it as unknown (**differs**: this
-  program can then report an id Python withholds).
-- **Duplicated ids** are withdrawn before the row is sent (above), where Python's web server withdraws them
+  except one that exited, which holds none here where `discover.describe` counted it as unknown
+  (**differs**: this program can then report an id `discover.describe` withheld).
+- **Duplicated ids** are withdrawn before the row is sent (above), where the web server withdraws them
   after the listing. The checks here cover every session of the process table whose agent is Codex, where
-  Python's pass covers the listed sessions: a Codex outside the listing can only withdraw more.
-- The notice Python prints when an open rollout differs from the `resume` argument is not printed.
+  the web server's pass covers the listed sessions: a Codex outside the listing can only withdraw more.
+- The notice `discover.describe` printed when an open rollout differed from the `resume` argument is not
+  printed.
 
 ## Process exits and failure
 
@@ -304,12 +316,12 @@ starts a new child for the next round, passing the last `degraded.avoid`. It doe
 after a final frame with `degraded.restart: true`: the blocked threads can only be released by ending the
 process. The rows of a round that did not
 finish keep their previous state in the web server (`ready: false` for those never described). A missing or
-failing binary leaves the web server on its Python listing.
+failing binary leaves the web server on its own listing (`mesh_agent_discover`).
 
 ## Environment
 
-The program reads `HOME` only, in this version (Codex's files in `$HOME/.codex`, as Python: `CODEX_HOME` is
-not read). On Linux it reads the boot time from `/proc/stat` once, to compare a process's start with a
+The program reads `HOME` only, in this version (Codex's files in `$HOME/.codex`, as the web server's listing:
+`CODEX_HOME` is not read). On Linux it reads the boot time from `/proc/stat` once, to compare a process's start with a
 rollout's modification time. The roots of the other agents (`PI_CODING_AGENT_DIR`,
 `XDG_DATA_HOME`, `VIBE_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`, `OPENCODE_DB`) will be read by
 `Mesh_agent_roots` when their adapters are added, so that every adapter resolves them in one place.
@@ -318,7 +330,7 @@ rollout's modification time. The roots of the other agents (`PI_CODING_AGENT_DIR
 
 | Library (`ocaml/mesh_sessions/`) | Responsibility |
 |---|---|
-| `mesh_agent` (`agent/`) | The adapter interface (`Mesh_agent.ADAPTER`) and the registry of adapters keyed by agent type; the round's process table (`Mesh_agent_round`); agent detection and the session's foreground and outermost agent (`Mesh_agent_session`); the agents' directories (`Mesh_agent_roots`); Python's value semantics on JSON (`Mesh_agent_py`). |
+| `mesh_agent` (`agent/`) | The adapter interface (`Mesh_agent.ADAPTER`) and the registry of adapters keyed by agent type; the round's process table (`Mesh_agent_round`); agent detection and the session's foreground and outermost agent (`Mesh_agent_session`); the agents' directories (`Mesh_agent_roots`); the former Python listing's value semantics on JSON (truthiness, `or`), which the adapters keep (`Mesh_agent_py`). |
 | `mesh_agent_claude` (`claude/`) | The Claude adapter: the transcript fold (`Mesh_agent_claude_fold`, pure) and the adapter with its cache (`Mesh_agent_claude`). |
 | `mesh_agent_codex` (`codex/`) | The Codex adapter: the command-line reader (`Mesh_agent_codex_argv`), the rollout walk and header cache (`Mesh_agent_codex_rollouts`, its file key read by `Mesh_agent_codex_stat`, a C binding of `lstat`), the round's Codex processes (`Mesh_agent_codex_view`), the identity rules (`Mesh_agent_codex_identity`), the rollout fold (`Mesh_agent_codex_fold`, pure) and the adapter (`Mesh_agent_codex`). |
 | `mesh_agent_transcripts` (`transcripts/`) | The transcript fold cache an adapter keeps across rounds (used by Codex; the Claude adapter is meant to move onto it). |

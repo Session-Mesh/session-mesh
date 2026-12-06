@@ -13,22 +13,23 @@ What the table [`agent-hooks.json`](../agent-hooks.json) drives today is narrowe
   the agent by one line of the table ([Adding a hook or an agent](#adding-a-hook-or-an-agent) says what else
   a new consumer needs).
 - **Still per agent.** Decoding each agent's native payload into a state (the normalised event, then the
-  session state) is done agent by agent in Python, in `bin/mesh-event`; the OpenCode plugin and the Pi
-  extension do their own in code. The normalised event and `stateEnvelope` (in `agent-hooks.ts`) are the
-  model's description of that decoding and a test oracle: a test checks that `bin/mesh-event` sends exactly
-  what `stateEnvelope` gives, but no production path runs `stateEnvelope`.
+  session state) is done agent by agent in OCaml, by the `mesh-event` program (`Event_translate`, in
+  `ocaml/session_cli`); the OpenCode plugin and the Pi extension do their own in code. The normalised
+  event and `stateEnvelope` (in `agent-hooks.ts`) are the model's description of that decoding and a test
+  oracle: a test checks that `mesh-event` sends exactly what `stateEnvelope` gives, but no production path
+  runs `stateEnvelope`.
 - **Descriptive only.** The `payload` section, the `fires` text of each event, the `program` and `switch`
   of the `state` consumer, a source's `kind`, `install` and `reason`, and `cap_seconds`: no generator reads
   them. The cap that runs is the OCaml constant `Wr_context.cap_seconds`; a test keeps the table's value
   equal to it.
 
 The table is data. Its types and checks are [`agent-hooks.ts`](../agent-hooks.ts) (`loadModel` refuses a
-table that breaks a rule below); the Python generators read the same file (`agentmcp.hook_events`,
-`agentmcp.project_context_hooks`). JSON with TypeScript types was chosen over OCaml types because the
-three readers of the table today are Python (the configuration generators), TypeScript (the OpenCode
-plugin and the tests) and the shell configuration each agent reads: JSON is the one format all of them
-read without a new dependency, and the TypeScript types give a future protocol source (an ACP client) the
-same normalised event to emit.
+table that breaks a rule below); the configuration generators in `ocaml/launch` read the same file
+(`Launch_install.load`, then `state_hooks` and `project_hooks`). JSON with TypeScript types was chosen
+over OCaml types because the table has several readers: the configuration generators (written in Python
+when the table was introduced, in OCaml now), TypeScript (the OpenCode plugin and the tests) and the shell
+configuration each agent reads: JSON is the one format all of them read without a new dependency, and
+the TypeScript types give a future protocol source (an ACP client) the same normalised event to emit.
 
 ## Generic events
 
@@ -94,15 +95,15 @@ Every consumer, whatever its reaction:
 
 | Consumer | Reaction | Program | Subscribed events | Switch |
 |---|---|---|---|---|
-| `state` | observe | `bin/mesh-event`, which sends one bounded envelope to `POST /api/event` | per agent, below | none |
+| `state` | observe | `mesh-event`, which sends one bounded envelope to `POST /api/event` | per agent, below | none |
 | `project_context` | inject_context | `work-read context --format <agent format>` | `session_start` | `MESH_PROJECT_HOOKS` |
 
 `state` turns a generic event into a session state: `session_start` and `turn_end` are idle (`done`),
 `prompt_submit` and the tool events are `working`, `permission_request` is `waiting_permission`,
 `turn_end_failure` is `error`; a `notification` takes its state from its notice. In production that
-mapping, and the decoding of each agent's payload, is `bin/mesh-event`'s, agent by agent. `stateEnvelope`
+mapping, and the decoding of each agent's payload, is `mesh-event`'s, agent by agent. `stateEnvelope`
 in `agent-hooks.ts` states the same projection against the normalised event, as a test oracle only: the
-tests check that it gives, for each agent's native hooks, exactly the envelope `bin/mesh-event` sends.
+tests check that it gives, for each agent's native hooks, exactly the envelope `mesh-event` sends.
 
 `project_context` is described in [The project context hook](#the-project-context-hook).
 
@@ -159,7 +160,7 @@ Why the others are not wired in this first slice:
   `SessionStart` probably does not fire on resume: a reinstall by the user and a verification first.
 - **OpenCode and Pi.** No configurable session-start hook: injection means changing the plugin or the
   extension code to run `work-read context`, a source of kind `plugin`/`extension`, not a table line.
-- **Codex, state.** `bin/mesh-event` finds its session through `MESH_SESSION_TOKEN` in its environment,
+- **Codex, state.** `mesh-event` finds its session through `MESH_SESSION_TOKEN` in its environment,
   which Codex's shared process can hold from another session (see [Codex](#codex)); a `Stop` hook must
   also print nothing or valid JSON. Not installed until the state hook identifies its session another way.
 
@@ -234,10 +235,10 @@ Mesh writes no Codex file: not `config.toml`, not `hooks.json`, nothing under `/
 - **A consumer on more events of an agent.** Add the event to the source's `subscriptions`: the
   generator installs every subscribed event of the consumers it handles. The `state` consumer is handled
   by the Claude, Gemini, agy and Vibe generators (Copilot's file is checked against the table), the
-  `project_context` consumer by the Claude, Vibe and Codex generators (`agentmcp.project_context_hooks`).
+  `project_context` consumer by the Claude, Vibe and Codex generators (`Launch_install.project_hooks`).
 - **A consumer on a new agent.** Subscribe it and, for `inject_context`, add the format to `inject`. If
   that agent's generator does not handle the consumer yet, add the call there too (for `project_context`,
-  one call to `project_context_hooks` and the agent's way of writing a command hook), and make the
+  one call to `Launch_install.project_hooks` and the agent's way of writing a command hook), and make the
   commands it recognises as Mesh's on resume include the new hook.
 - **A new consumer.** Add it to `consumers` with its reaction, program and switch, subscribe it in the
   sources, and add one call to each generator that should install it: a table entry alone installs
@@ -249,9 +250,10 @@ Mesh writes no Codex file: not `config.toml`, not `hooks.json`, nothing under `/
 ## Tests
 
 - `tests/agent-hooks-model.test.ts`: the table is valid and a broken one is refused; it has a source for
-  every agent in `agentcap.MATRIX`; the Python generators install what the table says; the shipped Copilot
-  `hooks.json` is the table's rendering byte for byte; the table's `cap_seconds` equals
-  `Wr_context.cap_seconds`; `stateEnvelope` equals `bin/mesh-event`'s envelope for each agent's native hooks.
+  every agent of the capability matrix (`Mesh_agentcap`, through its recorded vectors in
+  `ocaml/claude_wake/test/fixtures/vectors.json`); the shipped Copilot `hooks.json` is the table's
+  rendering byte for byte; the table's `cap_seconds` equals `Wr_context.cap_seconds`; `stateEnvelope`
+  equals `mesh-event`'s envelope for each agent's native hooks.
 - `tests/agent-hooks-golden.test.ts`: the configurations generated for Claude, Gemini, agy, Vibe and Copilot
   are byte for byte those of the revision before the model (`tests/fixtures/agent-hooks-model/`) without
   `work-read` or with the switch off, and differ by the project hook alone otherwise.
@@ -260,7 +262,7 @@ Mesh writes no Codex file: not `config.toml`, not `hooks.json`, nothing under `/
 - `tests/codex-hooks-launch.test.ts`: with a stand-in `codex` started by the real server and PTY host, the
   exact `-c hooks.SessionStart` item on both presets, on an alias launch (its `CODEX_HOME`, its credentials
   unset) and on its resume, no token or session name in it, none with `MESH_PROJECT_HOOKS=0`; and on
-  `agentmcp.inject`: an earlier Mesh hook replaced or removed, a user's own override kept.
+  `Launch_inject.inject`: an earlier Mesh hook replaced or removed, a user's own override kept.
 - `ocaml/work_read/test/test_context_codex.ml`: `--format codex` takes its folder from standard input and no
   identity from the environment (another session's `MESH_SESSION` and token are ignored), refuses malformed
   input silently, and keeps the cap.

@@ -343,9 +343,11 @@ node --experimental-strip-types --test tests/project-catalog.test.ts tests/proje
 ```
 
 `npm run check:projects` additionally runs the UI tests. Set `MESH_CHROMIUM` to a local Chromium
-executable, `MESH_PYTHON` to an existing Python environment with the server dependencies, and
-`MESH_REQUIRE_BROWSER=1` to require the browser cases. The real-server case starts the existing
-server and PTY host with a throwaway HOME/config/runtime, checks a hostile catalog through
+executable, `MESH_NATIVE_PTYHOST` to the native PTY host (`mesh-ptyhost`), and
+`MESH_REQUIRE_BROWSER=1` to require the browser cases; without `MESH_NATIVE_PTYHOST` the real-server
+case is skipped, unless `MESH_REQUIRE_NATIVE_PROJECTS` is set. The real-server case starts the web
+server `mesh-web` (`MESH_WEB_CMD`, else the build under `ocaml/_build`) and the PTY host with a
+throwaway HOME/config/runtime, checks a hostile catalog through
 authentication and signed `/view` under the actual CSP, then stops only those child processes.
 It does not attach to an owner's browser or services. The build produces browser
 ESM files with no module-load UI effects. Only Roster has an executable integration; other source

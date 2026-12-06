@@ -26,7 +26,7 @@ scratch prefix with its own `HOME`), Copilot CLI 1.0.112, `agy` 1.5.9.
 
 Delivery to a TUI that is already open is "to test" for every candidate: nothing could be sent into a real
 session. "Typed" is the notice Mesh types at the prompt today, after the agent reported an idle turn
-(`AGENT_WAKE_PRESETS`).
+(`wake_presets` in `ocaml/web/mail_wake.ml`).
 
 | Agent | Today | Best native candidate | Evidence | Recommendation |
 |---|---|---|---|---|
@@ -200,7 +200,7 @@ does a new turn start, is it visible, does the loop limit apply, does it also ha
 | Agent | Native channel | State in Mesh | Evidence |
 |---|---|---|---|
 | Claude Code 2.1.325 | `--messaging-socket-path <path>`: an NDJSON socket that wakes an idle session; absent from `--help`, so Mesh cannot probe it without launching a session (see [SECURITY.md](../SECURITY.md)). `claude --bg`, `attach`, `logs`, `stop` manage background sessions | used when Claude's own settings let the line through without approval; typed notice as the fallback | `claude --help` observed |
-| Codex 0.169.0 | `codex queue --thread <UUID or exact name> --message <text> [--resume] [--remote <ADDR>]`; `app-server`, `remote-control`, `--remote` | used, on by default (`MESH_CODEX_QUEUE_WAKE=0` turns it off): `codex queue --thread <conversation id>` with a fixed line, only for an exact conversation, at most one per 5 seconds for each conversation (a wake inside that window is refused as `throttled` and retried), no typed byte (`agentwake.CodexQueue`; `docs/operations.md`); delivery to a Codex already open in a terminal is not verified; not analysed further here | `codex queue --help` observed |
+| Codex 0.169.0 | `codex queue --thread <UUID or exact name> --message <text> [--resume] [--remote <ADDR>]`; `app-server`, `remote-control`, `--remote` | used, on by default (`MESH_CODEX_QUEUE_WAKE=0` turns it off): `codex queue --thread <conversation id>` with a fixed line, only for an exact conversation, at most one per 5 seconds for each conversation (a wake inside that window is refused as `throttled` and retried), no typed byte (`Mesh_agent_wake.Codex_queue`; `docs/operations.md`); delivery to a Codex already open in a terminal is not verified; not analysed further here | `codex queue --help` observed |
 | Pi 1.5.2 | extensions loaded with `-e`; `--mode rpc` | used: `pi_mesh_wake.mjs` and the `pi-wakes` stream | `pi --help` observed; repository read |
 
 ## What every candidate was held to
