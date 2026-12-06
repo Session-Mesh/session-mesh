@@ -103,11 +103,11 @@ describe('the informational macOS job', () => {
     const job = jobBlocks(lines).find((item) => item.name === MACOS_JOB);
     const actions = (job?.block ?? []).flatMap((line) => usesOf(line));
     for (const action of actions) assert.match(action, /@[0-9a-f]{40}$/, action);
-    for (const prefix of ['actions/checkout@', 'actions/setup-node@', 'actions/setup-python@', 'actions/cache/restore@',
+    for (const prefix of ['actions/checkout@', 'actions/setup-node@', 'actions/cache/restore@',
       'actions/cache/save@', 'ocaml/setup-ocaml@']) assert.ok(actions.some((action) => action.startsWith(prefix)), `${prefix} missing`);
     const body = macosBody();
     for (const needle of ['MACOSX_DEPLOYMENT_TARGET: "13.0"', 'scripts/bootstrap.sh --deps-only', 'bash scripts/bootstrap.sh --install-only 2>&1', 'dune runtest --root ocaml',
-      'release-check-macos.sh links', 'scripts/check-copyright.sh', "pytest -q -m 'not browser'", 'shell: /bin/bash -eo pipefail {0}']) {
+      'release-check-macos.sh links', 'scripts/check-copyright.sh', 'shell: /bin/bash -eo pipefail {0}']) {
       assert.ok(body.includes(needle), `${needle} missing from the macos job`);
     }
     assert.doesNotMatch(body, /chromium|playwright|requirements-browser|MESH_CHROMIUM/i);
@@ -152,7 +152,7 @@ describe('the informational macOS job', () => {
       ['it runs on a self-hosted runner', 'runs-on: macos-15', 'runs-on: [self-hosted, macOS]', /self-hosted runner/],
       ['it blocks (continue-on-error removed)', '    continue-on-error: true\n', '', /no job-level continue-on-error: true/],
       ['it blocks (continue-on-error: false)', 'continue-on-error: true', 'continue-on-error: false', /no job-level continue-on-error: true/],
-      ['a step ignores its failure', '      - name: pytest (macOS list, without browser)\n', '      - name: pytest (macOS list, without browser)\n        continue-on-error: true\n',
+      ['a step ignores its failure', '      - name: Node tests (macOS list)\n', '      - name: Node tests (macOS list)\n        continue-on-error: true\n',
         /continue-on-error other than false/],
       ['the timeout exceeds the 45-minute safety net', 'timeout-minutes: 45', 'timeout-minutes: 46', /timeout-minutes 46 outside 1\.\.45/],
       ['the native tests lose their step timeout', '        timeout-minutes: 15\n        run: |\n          source scripts/test-tmpdir.sh', '        run: |\n          source scripts/test-tmpdir.sh', /step name: Native tests has no timeout-minutes/],
@@ -160,8 +160,8 @@ describe('the informational macOS job', () => {
       ['setup-ocaml loses its step timeout', '        timeout-minutes: 15\n', '', /step uses: ocaml\/setup-ocaml@ has no timeout-minutes/],
       ['the Node step loses its step timeout', '- name: Node tests (macOS list)\n        if: "!cancelled() && steps.build.outcome == \'success\'"\n        timeout-minutes: 10\n',
         '- name: Node tests (macOS list)\n        if: "!cancelled() && steps.build.outcome == \'success\'"\n', /has no timeout-minutes within 1\.\.10/],
-      ['the job timeout is shortened below the worst case of one hanging step', '    timeout-minutes: 45\n', '    timeout-minutes: 40\n',
-        /exceeds the 40-minute job timeout/],
+      ['the job timeout is shortened below the worst case of one hanging step', '    timeout-minutes: 45\n', '    timeout-minutes: 35\n',
+        /exceeds the 35-minute job timeout/],
       ['the token may write', '      contents: read\n', '      contents: write\n', /permission contents: write is not read-only/],
       ['the job permissions are not explicit', '    permissions:\n      contents: read\n', '', /permissions must be exactly contents: read/],
       ['the job takes another scope', '      contents: read\n', '      contents: read\n      id-token: read\n', /permissions must be exactly/],
@@ -172,16 +172,16 @@ describe('the informational macOS job', () => {
       ['the job is renamed', 'name: macos (arm64, informational)', 'name: macos (arm64)', /name is not/],
       ['the allow-list is not read', 'list=tests/macos-ci-tests.txt', 'list=/dev/null', /does not read tests\/macos-ci-tests\.txt/],
       ['the Node step discovers its tests', 'list="$RUNNER_TEMP/macos-node-tests.txt"', 'list="$(find tests -name \'*.test.ts\')"',
-        /discovers tests|do not both read/],
-      ['the pytest step ignores the list', 'list="$RUNNER_TEMP/macos-pytest-tests.txt"', 'list=/dev/null', /do not both read/],
-      ['the pytest step runs although the build failed', "        if: \"!cancelled() && steps.build.outcome == 'success'\"\n        timeout-minutes: 10\n        run: |\n          list=\"$RUNNER_TEMP/macos-pytest-tests.txt\"", "        if: '!cancelled()'\n        timeout-minutes: 10\n        run: |\n          list=\"$RUNNER_TEMP/macos-pytest-tests.txt\"",
-        /pytest step does not run on the build outcome only/],
+        /discovers tests|does not read the list/],
+      ['the Node step ignores the list', 'list="$RUNNER_TEMP/macos-node-tests.txt"', 'list=/dev/null', /does not read the list/],
+      ['the Node step runs although the build failed', "        if: \"!cancelled() && steps.build.outcome == 'success'\"\n        timeout-minutes: 10\n        run: |\n          list=\"$RUNNER_TEMP/macos-node-tests.txt\"", "        if: '!cancelled()'\n        timeout-minutes: 10\n        run: |\n          list=\"$RUNNER_TEMP/macos-node-tests.txt\"",
+        /Node tests step does not run on the build outcome only/],
       ['the native tests no longer run on the build outcome', "- name: Native tests (dune runtest)\n        if: \"!cancelled() && steps.build.outcome == 'success'\"\n", '- name: Native tests (dune runtest)\n',
         /Native tests step does not run on the build outcome only/],
       ['the build step loses its id', '        id: build\n', '', /no id: build/],
       ['an empty node list is tolerated', '[ -s "$list" ] || { echo "empty or absent list: $list" >&2; exit 1; }\n          npm ci', 'npm ci', /does not refuse an absent or empty list/],
-      ['the entry pattern is loosened', "grep -Eq '^tests/[A-Za-z0-9._/-]+\\.(ts|py)$'", "grep -Eq '.*'", /not validated against the strict pattern/],
-      ['pytest gets no -- before the paths', "-m 'not browser' -- \"${files[@]}\"", "-m 'not browser' \"${files[@]}\"", /-- before the paths/],
+      ['the entry pattern is loosened', "grep -Eq '^tests/[A-Za-z0-9._/-]+\\.ts$'", "grep -Eq '.*'", /not validated against the strict pattern/],
+      ['the Node runner gets no -- before the paths', '--test-concurrency=4 -- "${files[@]}"', '--test-concurrency=4 "${files[@]}"', /-- before the paths/],
       ['a script runs with a bare bash', 'run: /bin/bash scripts/check-copyright.sh', 'run: bash scripts/check-copyright.sh', /bare bash/],
       ['a secret is used', 'persist-credentials: false', 'persist-credentials: false\n          token: ${{ secrets.MAC_TOKEN }}', /secret reference/],
     ];
@@ -253,16 +253,14 @@ describe('the informational macOS job', () => {
       for (const entry of entries) assert.ok(fs.statSync(path.join(ROOT, entry)).isFile(), `${entry} does not exist`);
     });
 
-    test('names Node tests and pytest files of tests/ only, none of the browser ones', () => {
+    test('names Node tests of tests/ only, none of the browser ones', () => {
       for (const entry of entries) {
-        assert.match(entry, /^tests\/[A-Za-z0-9._\/-]+\.(?:test\.(?:ts|mjs|cjs)|py)$/, `${entry} is neither a Node test nor a pytest file of tests/`);
+        assert.match(entry, /^tests\/[A-Za-z0-9._\/-]+\.test\.(?:ts|mjs|cjs)$/, `${entry} is not a Node test of tests/`);
         assert.doesNotMatch(entry, /browser/, `${entry} drives a browser`);
         // The job refuses anything else (public-ci-macos.yml, "Read the macOS test list").
-        assert.match(entry, /^tests\/[A-Za-z0-9._/-]+\.(?:ts|py)$/);
+        assert.match(entry, /^tests\/[A-Za-z0-9._/-]+\.ts$/);
         assert.doesNotMatch(entry, /\.\./);
       }
-      assert.ok(entries.some((entry) => entry.endsWith('.py')), 'no pytest file');
-      assert.ok(entries.some((entry) => !entry.endsWith('.py')), 'no Node test');
     });
   });
 });

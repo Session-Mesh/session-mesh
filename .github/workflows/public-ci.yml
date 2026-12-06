@@ -7,8 +7,8 @@
 # extra queue runners (self-hosted, label `mesh-queue`) through one guarded `runs-on`
 # expression: on `merge_group` while the repository variable MESH_QUEUE_RUNNERS is 'true', and
 # on `workflow_dispatch` of a branch (not a tag) other than main and release/** with that variable
-# or the input queue_runners; every other case stays on ubuntu-24.04. Routed: scope, native,
-# python and the Python half of browser_parts (docs/development.md, "Extra queue runners").
+# or the input queue_runners; every other case stays on ubuntu-24.04. Routed: scope and native
+# (docs/development.md, "Extra queue runners").
 # Fork pull requests run with the same unprivileged token as everyone else
 # (`pull_request`, never `pull_request_target`). tests/public-ci-workflow.test.ts
 # and tests/public-ci-workflow-cla.test.ts enforce these rules.
@@ -54,7 +54,6 @@ defaults:
 env:
   # Generic rules only: the private list never reaches CI.
   MESH_LEAK_PRIVATE_RULES: ""
-  PYTHON_VERSION: "3.12"
   NODE_VERSION: "24"
   # The bash 3.2 of macOS, for the installer parse test (tests/install-macos.test.ts): bash 3.2.57,
   # pinned by the digest of its multi-platform index.
@@ -128,8 +127,8 @@ jobs:
           # The plain absolute path (CONTRIBUTING.md, "Which PTY host the tests run"): no quoting.
           echo "MESH_PTYHOST_CMD=$RUNNER_TEMP/native-host/mesh-ptyhost" >> "$GITHUB_ENV"
           echo "MESH_MESH_HISTORY_CMD=$RUNNER_TEMP/native-host/mesh-history" >> "$GITHUB_ENV"
-      # mesh-logout-all, built by the same job: its oracles (tests/cli-no-proxy.test.ts,
-      # tests/test_logout_all.py) run against it through MESH_LOGOUT_ALL_CMD.
+      # mesh-logout-all, built by the same job: tests/cli-no-proxy.test.ts runs against it through
+      # MESH_LOGOUT_ALL_CMD.
       - name: Fetch mesh-logout-all
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -187,18 +186,6 @@ jobs:
           bash scripts/native-probes.sh env "$RUNNER_TEMP/native-probes" > "$RUNNER_TEMP/native-probes.env"
           cat "$RUNNER_TEMP/native-probes.env"
           cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
-      # Some Node tests start server.py or the bin/ scripts with MESH_PYTHON: they get
-      # the pinned test interpreter, and the step fails here if it lacks the runtime dependencies.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: requirements-dev.txt
-      - name: Install the Python the Node tests start
-        run: |
-          python -m pip install -r requirements-dev.txt
-          python -c 'import aiohttp, cryptography'
-          echo "MESH_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
       - name: Use a fast apt mirror with retries
         run: bash .github/scripts/fast-apt-mirror.sh
       # The demo compiler test runs scripts/compile-demo-tsx.sh inside bubblewrap. Ubuntu 24.04
@@ -279,90 +266,19 @@ jobs:
             exit 1
           fi
 
-  python:
-    name: ruff and pytest (without browser)
-    needs: [scope, native]
-    # A skipped required check counts as passing for the ruleset, and `native` is not itself required:
-    # the job runs even when `native` failed or was skipped, and its first step turns that into a red check.
-    if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    # May run on the extra queue runners (docs/development.md, "Extra queue runners").
-    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 45
-    steps:
-      # Required check: a failed or skipped `native` job must make this job red, never skipped.
-      - name: Fail unless the native PTY host job succeeded
-        env:
-          NATIVE_RESULT: ${{ needs.native.result }}
-        run: |
-          if [[ "$NATIVE_RESULT" != success ]]; then
-            echo "native PTY host job result: $NATIVE_RESULT (success expected)"
-            exit 1
-          fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: requirements-dev.txt
-      - name: Fetch the native PTY host and History helper
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mesh-ptyhost-linux-x86_64
-          path: ${{ runner.temp }}/native-host
-      - name: Point the tests at the native PTY host and History helper
-        run: |
-          chmod +x "$RUNNER_TEMP/native-host/mesh-ptyhost" "$RUNNER_TEMP/native-host/mesh-history"
-          # The plain absolute path (CONTRIBUTING.md, "Which PTY host the tests run"): no quoting.
-          echo "MESH_PTYHOST_CMD=$RUNNER_TEMP/native-host/mesh-ptyhost" >> "$GITHUB_ENV"
-          echo "MESH_MESH_HISTORY_CMD=$RUNNER_TEMP/native-host/mesh-history" >> "$GITHUB_ENV"
-      # mesh-logout-all, built by the same job: its oracles (tests/cli-no-proxy.test.ts,
-      # tests/test_logout_all.py) run against it through MESH_LOGOUT_ALL_CMD.
-      - name: Fetch mesh-logout-all
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mesh-logout-all-linux-x86_64
-          path: ${{ runner.temp }}/native-logout-all
-      - name: Point the tests at mesh-logout-all
-        run: |
-          chmod +x "$RUNNER_TEMP/native-logout-all/mesh-logout-all"
-          echo "MESH_LOGOUT_ALL_CMD=$RUNNER_TEMP/native-logout-all/mesh-logout-all" >> "$GITHUB_ENV"
-      - name: Install dependencies
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          python -m pip install -r requirements-dev.txt
-      - name: ruff
-        run: python -m ruff check .
-      - name: pytest
-        run: |
-          source scripts/test-tmpdir.sh
-          export TMPDIR=/tmp
-          mesh_prepare_test_tmpdir
-          python -m pytest -q -m 'not browser'
-
   browser_parts:
-    name: browser ${{ matrix.kind }} tests (Chromium, shard ${{ matrix.shard }} of 4)
+    name: browser Node tests (Chromium, shard ${{ matrix.shard }} of 4)
     needs: [scope, native]
     # A skipped required check counts as passing for the ruleset, and `native` is not itself required:
     # the job runs even when `native` failed or was skipped, and its first step turns that into a red check.
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    # The Python half may run on the extra queue runners (docs/development.md, "Extra queue runners");
-    # the Node half stays on the hosted runner.
-    runs-on: ${{ matrix.kind == 'python' && ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # Run the Python and Node halves concurrently in four shards each. The Node
-    # half uses deterministic file-size weights to spread its browser workload.
+    # Spread the Node browser workload over four shards using deterministic file-size weights.
     strategy:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3]
-        kind: [python, node]
     env:
       SHARDS: 4
       SHARD: ${{ matrix.shard }}
@@ -384,17 +300,10 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: package-lock.json
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: |
-            requirements-dev.txt
-            requirements-browser.txt
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('requirements-browser.txt') }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: Fetch the native PTY host and History helper
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -407,13 +316,11 @@ jobs:
           echo "MESH_PTYHOST_CMD=$RUNNER_TEMP/native-host/mesh-ptyhost" >> "$GITHUB_ENV"
           echo "MESH_MESH_HISTORY_CMD=$RUNNER_TEMP/native-host/mesh-history" >> "$GITHUB_ENV"
       - name: Fetch the native test probes
-        if: matrix.kind == 'node'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mesh-native-probes-linux-x86_64
           path: ${{ runner.temp }}/native-probes
       - name: Point the tests at the native test probes
-        if: matrix.kind == 'node'
         run: |
           bash scripts/native-probes.sh env "$RUNNER_TEMP/native-probes" > "$RUNNER_TEMP/native-probes.env"
           cat "$RUNNER_TEMP/native-probes.env"
@@ -471,47 +378,27 @@ jobs:
           cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
       - name: Use a fast apt mirror with retries
         run: bash .github/scripts/fast-apt-mirror.sh
-      # The Chromium download (kept by the cache step above, keyed on requirements-browser.txt, which
-      # pins the Playwright version) and its system packages are two steps: `install --with-deps`
+      # The Chromium download (kept by the cache step above, keyed on package-lock.json, which
+      # pins playwright-core) and its system packages are two steps: `install --with-deps`
       # runs apt-get without retries, the packages go through apt-install.sh instead.
       - name: Install dependencies and Chromium
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          python -m pip install -r requirements-dev.txt -r requirements-browser.txt
-          python -m playwright install chromium
+          node node_modules/playwright-core/cli.js install chromium
       - name: Install Chromium's system packages
         run: bash .github/scripts/apt-install.sh --playwright-deps chromium
-      - name: Browser tests
-        if: matrix.kind == 'python'
-        run: |
-          chrome="$(find "$HOME/.cache/ms-playwright/" -path '*/chromium-*/chrome-linux*/chrome' -type f | sort -V | tail -1)"
-          test -x "$chrome"
-          export MESH_CHROMIUM="$chrome" MESH_REQUIRE_BROWSER=1
-          source scripts/test-tmpdir.sh
-          export TMPDIR=/tmp
-          mesh_prepare_test_tmpdir
-          # Files carrying browser tests, largest first, each given to the
-          # least-loaded shard (by test count); every file lands in one shard.
-          python -m pytest -q --collect-only -m browser | grep '::' | cut -d: -f1 | sort | uniq -c \
-            | sort -k1,1nr -k2,2 > "$RUNNER_TEMP/browser-files"
-          mapfile -t files < <(awk -v n="$SHARDS" -v k="$SHARD" '{best = 0
-            for (i = 1; i < n; i++) if (load[i] < load[best]) best = i
-            load[best] += $1; if (best == k) print $2}' "$RUNNER_TEMP/browser-files")
-          test "${#files[@]}" -gt 0
-          python -m pytest -q -m browser "${files[@]}"
       # The Node tests that drive a Chromium skip themselves in the frontend job, which has none.
-      # They run here, with the Chromium installed above, split over four Node shards. The
+      # They run here, with the Chromium installed above, split over four shards. The
       # list is discovered, never typed: every tests/*.test.ts that names MESH_CHROMIUM or imports
       # terminal-browser-lib joins, so a new browser test cannot stay silently skipped. A test that
       # also needs the native ptyhost (MESH_NATIVE_PTYHOST) belongs to the ocaml job or stays
       # local, outside these shards. Largest source files go first to the least-loaded shard;
       # file size is a deterministic, inexpensive heuristic for runtime.
       - name: Node browser tests (this shard's part)
-        if: matrix.kind == 'node'
         run: |
           chrome="$(find "$HOME/.cache/ms-playwright/" -path '*/chromium-*/chrome-linux*/chrome' -type f | sort -V | tail -1)"
           test -x "$chrome"
-          export MESH_CHROMIUM="$chrome" MESH_REQUIRE_BROWSER=1 MESH_PYTHON="$(command -v python)"
+          export MESH_CHROMIUM="$chrome" MESH_REQUIRE_BROWSER=1
           source scripts/test-tmpdir.sh
           export TMPDIR=/tmp
           mesh_prepare_test_tmpdir
@@ -555,8 +442,8 @@ jobs:
           grep -Eqx '# pass [1-9][0-9]*' "$RUNNER_TEMP/node-browser.tap"
 
   # Preserve the four existing required check names. GitHub reports the
-  # combined matrix result as success only when every Python and Node shard
-  # succeeded; skipped, cancelled and failed parts cannot pass the guard.
+  # combined matrix result as success only when every shard succeeded;
+  # skipped, cancelled and failed parts cannot pass the guard.
   browser:
     name: browser tests (Chromium, shard ${{ matrix.shard }} of 4)
     needs: [scope, browser_parts]
@@ -600,11 +487,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: requirements-dev.txt
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -642,8 +524,6 @@ jobs:
           # once the key exists; restored over the state above it would hide
           # what bootstrap.sh installed. The steps around bootstrap.sh replace it.
           cache: false
-      - name: Install the gate's Python dependencies
-        run: python -m pip install -r requirements-dev.txt
       # The dependency phase of scripts/bootstrap.sh alone. The bootstrap.sh run
       # below repeats it as no-ops, then builds and tests.
       - name: Install the OCaml dependencies (scripts/bootstrap.sh --deps-only)
@@ -683,8 +563,6 @@ jobs:
       # Skipped in the frontend job (no opam there); here it must run.
       - name: Board MCP switch convention (needs the bootstrapped switch)
         run: |
-          MESH_PYTHON="$(command -v python)"
-          export MESH_PYTHON
           node --experimental-strip-types --test --test-reporter=tap tests/board-mcp-switch.test.ts \
             | tee "$RUNNER_TEMP/board-mcp-switch.tap"
           # The `# pass` check is the guard: a skipped describe (no switch
@@ -692,13 +570,6 @@ jobs:
           # check only catches tests skipped one by one.
           grep -qx '# skipped 0' "$RUNNER_TEMP/board-mcp-switch.tap"
           grep -Eqx '# pass [1-9][0-9]*' "$RUNNER_TEMP/board-mcp-switch.tap"
-      - name: Native ptyhost conformance gate
-        run: |
-          source scripts/test-tmpdir.sh
-          export TMPDIR=/tmp
-          mesh_prepare_test_tmpdir
-          bin="$(opam var bin)"
-          PYTHON="$(command -v python)" bash scripts/test-ptyhost-t41.sh "$bin/mesh-ptyhost"
       # Skipped in the frontend job (no native host there); here the built host exists. Its
       # browser sibling, tests/projects-workspace.test.ts, also needs a Chromium: local only.
       - name: Native project catalog ratchet (needs the built native host)
@@ -723,7 +594,7 @@ jobs:
 
   # The native PTY host and History helper are handed to every test job as the artifact
   # mesh-ptyhost-linux-x86_64 (MESH_PTYHOST_CMD and MESH_MESH_HISTORY_CMD). mesh-logout-all is handed
-  # to the frontend and python jobs as mesh-logout-all-linux-x86_64 (MESH_LOGOUT_ALL_CMD), and
+  # to the frontend job as mesh-logout-all-linux-x86_64 (MESH_LOGOUT_ALL_CMD), and
   # work-read and work-write, handed to the frontend and browser jobs as mesh-work-programs-linux-x86_64
   # (MESH_WORK_READ_CMD, MESH_WORK_WRITE_CMD) with mesh-platform (MESH_MESH_PLATFORM_CMD) and mesh-profile
   # (MESH_PROFILE_CMD, frontend job only). The one `dune build @install` below builds all seven. The native

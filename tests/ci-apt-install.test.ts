@@ -101,7 +101,7 @@ describe('apt-install.sh', () => {
     fake('sleep', 'echo "sleep $*" >> "$FAKE_LOG"');
     // Knows every package but those in FAKE_MISSING, as `apt-cache show` prints them.
     fake('apt-cache', 'package="${*: -1}"; case " ${FAKE_MISSING:-} " in *" $package "*) echo "N: Unable to locate package $package" >&2; exit 100;; esac; printf "Package: %s\\nVersion: 1\\n" "$package"; [ -z "${FAKE_BIG_SHOW:-}" ] || head -c 2000000 /dev/zero | tr "\\0" "x"');
-    fake('python', 'echo "python $*" >> "$FAKE_LOG"; printf "%s\\n" "$FAKE_DRY_RUN"');
+    fake('playwright-core', 'echo "playwright-core $*" >> "$FAKE_LOG"; printf "%s\\n" "$FAKE_DRY_RUN"');
     fs.writeFileSync(path.join(dir, 'mirror.sh'), 'echo "mirror $*" >> "$FAKE_LOG"\n');
   });
   afterEach(() => fs.rmSync(dir, {recursive: true, force: true}));
@@ -115,7 +115,8 @@ describe('apt-install.sh', () => {
       timeout: 60_000,
       env: {
         PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, FAKE_LOG: path.join(dir, 'log'),
-        FAKE_COUNT: path.join(dir, 'count'), CI_APT_MIRROR_SCRIPT: path.join(dir, 'mirror.sh'), ...env,
+        FAKE_COUNT: path.join(dir, 'count'), CI_APT_MIRROR_SCRIPT: path.join(dir, 'mirror.sh'),
+        CI_APT_PLAYWRIGHT: path.join(dir, 'bin', 'playwright-core'), ...env,
       },
     });
   }
@@ -346,7 +347,7 @@ describe('apt-install.sh', () => {
     const dryRun = 'sudo -- sh -c "apt-get update&& apt-get install -y --no-install-recommends libasound2t64 fonts-ipafont-gothic xvfb"';
     const result = run(['--playwright-deps', 'chromium'], {FAKE_DRY_RUN: dryRun});
     assert.equal(result.status, 0, result.stdout);
-    assert.deepEqual(calls('python'), ['python -m playwright install-deps --dry-run chromium']);
+    assert.deepEqual(calls('playwright-core'), ['playwright-core install-deps --dry-run chromium']);
     assert.match(calls('apt-get install').at(-1) ?? '', / libasound2t64 fonts-ipafont-gothic xvfb$/);
     assert.match(result.stdout, /installing 3 packages/);
   });

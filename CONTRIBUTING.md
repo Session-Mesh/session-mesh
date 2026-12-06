@@ -51,9 +51,8 @@ pull request.
 | `cla` | `public-ci.yml` | Linear history (on the tip of `main` when it changes the register); every author and committer is a maintainer or a signatory ([details](#the-cla-check-blocks-the-merge)). |
 | `leak check (public rules)` | `public-ci.yml` | No personal details or secrets in the files of the tree, and SPDX license headers. |
 | `PR description (no personal details)` | `pr-description.yml` | Reports personal details in the description as warnings; it fails only if the tool itself fails ([Commits and identity](#commits-and-identity)). |
-| `OCaml build, tests and native ptyhost gate` | `public-ci.yml` | The OCaml build and tests, and the conformance gate of the native PTY host. |
+| `OCaml build, tests and native ptyhost gate` | `public-ci.yml` | The OCaml build and tests, and the native checks that need the built programs. |
 | `frontend and Node tests` | `public-ci.yml` | Frontend type checks and builds, and the Node tests. |
-| `ruff and pytest (without browser)` | `public-ci.yml` | Lint and tests of the existing Python code. |
 | `browser tests (Chromium, shard N of 4)` | `public-ci.yml` | The browser tests, split over four jobs (`N` is 0 to 3). |
 
 One more check runs on every pull request and is **not** required: `macos (arm64, informational)`

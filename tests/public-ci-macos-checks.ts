@@ -102,16 +102,16 @@ function checkMacosJob(lines: Line[], block: Line[]): string[] {
 // timeout, which cancels the job and with it the run. Matched by the start of the step's label.
 // Each entry: label, largest allowed budget, typical duration (minutes). The typical durations are
 // deliberately generous cold-cache figures: the first run took 15 min 20 s in all (setup-ocaml 5.5,
-// opam dependencies 5.5), and the warm run 44410847883 measured Node tests 125 s, pytest 82 s,
-// setup-ocaml 41 s, Python dependencies 10 s, opam repository 20 s, build 13 s, link checks 2 s.
+// opam dependencies 5.5), and the warm run 44410847883 measured Node tests 125 s,
+// setup-ocaml 41 s, opam repository 20 s, build 13 s, link checks 2 s.
 // `dune runtest` has no clean measurement (its one recorded run was the 15-minute hang), so 5 is
 // an estimate. Their sum (28) plus the overhead below (30) is about twice the measured cold job.
 export const MACOS_STEP_BUDGETS: [string, number, number][] = [
-  ['uses: ocaml/setup-ocaml@', 15, 6], ['name: Install the test Python dependencies', 10, 1], ['name: Fix the opam repository commit', 10, 1],
+  ['uses: ocaml/setup-ocaml@', 15, 6], ['name: Fix the opam repository commit', 10, 1],
   ['name: Install the OCaml dependencies', 15, 7], ['name: Build and install', 15, 2], ['name: Native tests', 15, 5],
-  ['name: Check what the programs link', 10, 1], ['name: Node tests', 10, 3], ['name: pytest', 10, 2],
+  ['name: Check what the programs link', 10, 1], ['name: Node tests', 10, 3],
 ];
-// Checkout, setup-node/python, the header and list steps, the opam cache restore, job set-up and tear-down.
+// Checkout, setup-node, the header and list steps, the opam cache restore, job set-up and tear-down.
 export const MACOS_UNBUDGETED_OVERHEAD_MINUTES = 2;
 
 function checkMacosStepTimeouts(block: Line[]): string[] {
@@ -139,33 +139,33 @@ function checkMacosStepTimeouts(block: Line[]): string[] {
 }
 
 // The test steps: they run the allow-list of tests/macos-ci-tests.txt and nothing else (the other
-// tests assume Linux), pytest runs whatever the Node step did, and the scripts run in the system
+// tests assume Linux), and the scripts run in the system
 // bash 3.2 by absolute path.
 function checkMacosTests(block: Line[]): string[] {
   const body = block.map((line) => line.raw).join('\n');
   const problems: string[] = [];
   if (!body.includes(`list=${MACOS_LIST_PATH}`)) problems.push(`job ${MACOS_JOB}: does not read ${MACOS_LIST_PATH}`);
   if (/\bfind tests\b/.test(body)) problems.push(`job ${MACOS_JOB}: discovers tests instead of reading the allow-list`);
-  // The build step has an id; the native, link, Node and pytest steps run only when it succeeded, and
-  // regardless of each other (a red native test does not hide the Node and pytest results).
+  // The build step has an id; the native, link and Node steps run only when it succeeded, and
+  // regardless of each other (a red native test does not hide the Node results).
   if (!/ {6}- name: Build and install[^\n]*\n {8}id: build\n/.test(body)) problems.push(`job ${MACOS_JOB}: the build step has no id: build`);
-  for (const step of ['Native tests', 'Check what the programs link', 'Node tests', 'pytest']) {
+  for (const step of ['Native tests', 'Check what the programs link', 'Node tests']) {
     const guard = new RegExp(` {6}- name: ${step}[^\\n]*\\n {8}if: "!cancelled\\(\\) && steps\\.build\\.outcome == 'success'"\\n`);
     if (!guard.test(body)) problems.push(`job ${MACOS_JOB}: the ${step} step does not run on the build outcome only`);
   }
   // An absent or empty list is a hard failure, never "run everything".
-  if ((body.match(/\[ -s "\$list" \] \|\| \{ echo [^\n]*exit 1; \}/g) ?? []).length < 3) {
+  if ((body.match(/\[ -s "\$list" \] \|\| \{ echo [^\n]*exit 1; \}/g) ?? []).length < 2) {
     problems.push(`job ${MACOS_JOB}: a step does not refuse an absent or empty list`);
   }
   // The job itself validates each entry and ends the options before the paths.
-  if (!body.includes("grep -Eq '^tests/[A-Za-z0-9._/-]+\\.(ts|py)$'") || !/case "\$line" in \*\.\.\*\)/.test(body)) {
+  if (!body.includes("grep -Eq '^tests/[A-Za-z0-9._/-]+\\.ts$'") || !/case "\$line" in \*\.\.\*\)/.test(body)) {
     problems.push(`job ${MACOS_JOB}: the list entries are not validated against the strict pattern`);
   }
-  if (!body.includes('--test --test-concurrency=4 -- "${files[@]}"') || !body.includes("-m 'not browser' -- \"${files[@]}\"")) {
+  if (!body.includes('--test --test-concurrency=4 -- "${files[@]}"')) {
     problems.push(`job ${MACOS_JOB}: the test runners are not given -- before the paths`);
   }
-  if (!/list="\$RUNNER_TEMP\/macos-node-tests\.txt"/.test(body) || !/list="\$RUNNER_TEMP\/macos-pytest-tests\.txt"/.test(body)) {
-    problems.push(`job ${MACOS_JOB}: the Node and pytest steps do not both read their part of the list`);
+  if (!/list="\$RUNNER_TEMP\/macos-node-tests\.txt"/.test(body)) {
+    problems.push(`job ${MACOS_JOB}: the Node step does not read the list`);
   }
   if (/(?<![/\w])bash scripts\//.test(body)) problems.push(`job ${MACOS_JOB}: runs a script with a bare bash (use /bin/bash)`);
   return problems;

@@ -205,7 +205,7 @@ describe('public CI workflow checker', () => {
 // MESH_QUEUE_RUNNERS set to 'true', and on `workflow_dispatch` of a branch (not a tag) other than main and release/**
 // with that variable or the input queue_runners. The jobs routed there are pinned: routing another one
 // is a deliberate change.
-export const QUEUE_ROUTED_JOBS = ['browser_parts', 'native', 'python', 'scope'];
+export const QUEUE_ROUTED_JOBS = ['native', 'scope'];
 
 // Evaluates a `${{ }}` runs-on expression of this form the way GitHub does: `&&` and `||` return an
 // operand, a missing property is null, and `==`, `!=` and startsWith ignore the case of strings (the
@@ -275,11 +275,11 @@ describe('the extra queue runners', () => {
     }
     // The merge queue's own ref is not main: the guard does not depend on it.
     assert.deepEqual(evaluateRunsOn(queueRunsOn(), {event: 'merge_group', ref: 'refs/heads/gh-readonly-queue/main/pr-1-abc', variable: 'true'}), QUEUE);
-    const half = queueRunsOn("matrix.kind == 'python' && ");
-    assert.deepEqual(evaluateRunsOn(half, {event: 'merge_group', variable: 'true', matrix: {kind: 'python'}}), QUEUE);
+    const half = queueRunsOn("matrix.kind == 'x' && ");
+    assert.deepEqual(evaluateRunsOn(half, {event: 'merge_group', variable: 'true', matrix: {kind: 'x'}}), QUEUE);
     assert.equal(evaluateRunsOn(half, {event: 'merge_group', variable: 'true', matrix: {kind: 'node'}}), 'ubuntu-24.04');
-    assert.equal(evaluateRunsOn(half, {event: 'pull_request', variable: 'true', matrix: {kind: 'python'}}), 'ubuntu-24.04');
-    assert.equal(evaluateRunsOn(half, {event: 'merge_group', matrix: {kind: 'python'}}), 'ubuntu-24.04');
+    assert.equal(evaluateRunsOn(half, {event: 'pull_request', variable: 'true', matrix: {kind: 'x'}}), 'ubuntu-24.04');
+    assert.equal(evaluateRunsOn(half, {event: 'merge_group', matrix: {kind: 'x'}}), 'ubuntu-24.04');
   });
 
   const guard = queueRunsOn();
@@ -333,10 +333,10 @@ describe('the extra queue runners', () => {
       const value = item.block.find((line) => line.key === 'runs-on')!.value;
       assert.ok(value.includes(QUEUE_RUNNERS_GUARD), `${item.name}: ${value}`);
     }
-    // Only the Python half of the browser matrix; the other routed jobs whole.
+    // The routed jobs whole; the browser shards stay on the hosted runner.
     const runsOn = (name: string) => jobs.find((item) => item.name === name)!.block.find((line) => line.key === 'runs-on')!.value;
-    assert.equal(runsOn('browser_parts'), queueRunsOn("matrix.kind == 'python' && "));
-    for (const name of ['scope', 'native', 'python']) assert.equal(runsOn(name), queueRunsOn(), name);
+    assert.equal(runsOn('browser_parts'), 'ubuntu-24.04');
+    for (const name of ['scope', 'native']) assert.equal(runsOn(name), queueRunsOn(), name);
   });
 
   // The extra queue runners appear in public-ci.yml alone: the checker's public profile also covers
@@ -437,9 +437,9 @@ describe('the public CI as committed', () => {
       }
     });
 
-    // The Node tests that start server.py (MESH_PYTHON) and the demo compiler test (bubblewrap)
-    // find what they need in the job that runs them, set up before they run.
-    test(`${name} gives the Node tests their Python and a working bubblewrap`, () => {
+    // The demo compiler test (bubblewrap) finds what it needs in the job that runs it, set up before
+    // it runs; no job sets up a Python for the Node tests.
+    test(`${name} gives the Node tests a working bubblewrap and no Python`, () => {
       const runner = 'node --experimental-strip-types --test --test-concurrency=4 "${selected[@]}"';
       const job = jobBlocks(parseLines(text)).find((item) => item.block.some((line) => line.raw.includes(runner)));
       assert.ok(job, 'no job runs the Node test files');
@@ -447,8 +447,9 @@ describe('the public CI as committed', () => {
       const at = (needle: string): number => body.indexOf(needle);
       const before = (needle: string, limit: string): void =>
         assert.ok(at(needle) >= 0 && at(needle) < at(limit), `${needle} missing before ${limit} in job ${job.name}`);
-      for (const needle of ['actions/setup-python@', 'pip install -r requirements-dev.txt', "python -c 'import aiohttp, cryptography'",
-        'MESH_PYTHON=$(command -v python)" >> "$GITHUB_ENV"']) before(needle, runner);
+      for (const needle of ['actions/setup-python@', 'pip install', 'MESH_PYTHON']) {
+        assert.ok(!text.includes(needle), `${needle} in public-ci.yml`);
+      }
       for (const needle of ['bash .github/scripts/apt-install.sh bubblewrap apparmor-profiles',
         'apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict', '/usr/bin/bwrap --unshare-all']) {
         before(needle, 'npm test --prefix demo-compiler');
@@ -456,8 +457,8 @@ describe('the public CI as committed', () => {
     });
 
     test(`${name} runs the local suite and the leak check with public rules`, () => {
-      for (const needle of ['scripts/bootstrap.sh', 'scripts/test-ptyhost-t41.sh', 'npm run check', 'pytest -q',
-        'ruff check', 'node --experimental-strip-types --test', 'tools/leak-guard/cli.ts worktree']) {
+      for (const needle of ['scripts/bootstrap.sh', 'npm run check',
+        'node --experimental-strip-types --test', 'tools/leak-guard/cli.ts worktree']) {
         assert.ok(text.includes(needle), `${needle} missing`);
       }
       assert.match(text, /^ {2}MESH_LEAK_PRIVATE_RULES: ""$/m);
@@ -471,9 +472,9 @@ describe('the public CI as committed', () => {
       const at = lines.findIndex((line) => line.key === 'name' && line.value.startsWith('Node browser tests'));
       assert.ok(at >= 0, 'no Node browser tests step');
       const step = stepOf(lines, at);
-      assert.deepEqual(step.filter((line) => line.key === 'if').map(line => line.value), ["matrix.kind == 'node'"], 'the step runs on every Node shard');
+      assert.deepEqual(step.filter((line) => line.key === 'if').map(line => line.value), [], 'the step runs on every shard');
       const body = step.map((line) => line.raw).join('\n');
-      for (const needle of ['MESH_REQUIRE_BROWSER=1', 'MESH_PYTHON="$(command -v python)"',
+      for (const needle of ['MESH_REQUIRE_BROWSER=1',
         "grep -lZE 'MESH_CHROMIUM|terminal-browser-lib' -- tests/*.test.ts", 'xargs -0 -r grep -LZ MESH_NATIVE_PTYHOST --',
         'LC_ALL=C sort -z', "mapfile -d '' -t candidates", 'set -o pipefail', 'wc -c <',
         'loads[best]=$((loads[best] + weights[index]))', 'best == SHARD',
@@ -486,15 +487,13 @@ describe('the public CI as committed', () => {
       assert.ok(needsChromium.length >= 16, `only ${needsChromium.length} Chromium tests found: the discovery grep is broken`);
     });
 
-    test(`${name} retains the required browser checks and partitions both test sets exactly once`, () => {
+    test(`${name} retains the required browser checks and partitions the browser tests exactly once`, () => {
       const jobs = jobBlocks(parseLines(text));
       const body = (name: string) => jobs.find(job => job.name === name)!.block.map(line => line.raw).join('\n');
       const parts = body('browser_parts'), gate = body('browser');
       assert.match(parts, /shard: \[0, 1, 2, 3\]/);
-      assert.match(parts, /kind: \[python, node\]/);
       assert.match(parts, /SHARDS: 4/);
-      assert.match(parts, /if: matrix\.kind == 'python'/);
-      assert.match(parts, /if: matrix\.kind == 'node'/);
+      assert.doesNotMatch(parts, /matrix\.kind/);
       assert.match(gate, /name: browser tests \(Chromium, shard \$\{\{ matrix\.shard \}\} of 4\)/);
       assert.match(gate, /needs: \[scope, browser_parts\]/);
       assert.match(gate, /needs\.browser_parts\.result/);
@@ -541,17 +540,6 @@ describe('the public CI as committed', () => {
       const alphaLoads = Array(shardCount).fill(0);
       weights.forEach((weight, index) => { alphaLoads[index % shardCount]! += weight; });
       assert.ok(Math.max(...loads) <= Math.max(...alphaLoads), 'weighted assignment should not increase the modeled largest shard');
-      // Exercise the exact awk assignment used by the Python step with uneven
-      // weights: all collected files must reach one and only one shard.
-      const collected = '25 tests/a.py\n8 tests/b.py\n7 tests/c.py\n5 tests/d.py\n1 tests/e.py\n';
-      const pythonShards = Array.from({length: 4}, (_, shard) => {
-        const script = `awk -v n=4 -v k=${shard} '{best = 0; for (i = 1; i < n; i++) if (load[i] < load[best]) best = i; load[best] += $1; if (best == k) print $2}'`;
-        const result = spawnSync('bash', ['-c', script], {input: collected, encoding: 'utf8'});
-        assert.equal(result.status, 0);
-        return result.stdout.trim().split('\n').filter(Boolean);
-      });
-      assert.deepEqual(pythonShards.flat().sort(), ['tests/a.py', 'tests/b.py', 'tests/c.py', 'tests/d.py', 'tests/e.py']);
-      assert.equal(new Set(pythonShards.flat()).size, 5);
     });
 
     test(`${name} partitions all Node files and gates the required check`, () => {
@@ -586,7 +574,7 @@ describe('the public CI as committed', () => {
     });
 
     test(`${name} runs the native catalog ratchet in the job that builds the native host`, () => {
-      const job = jobBlocks(parseLines(text)).find((item) => item.block.some((line) => line.raw.includes('scripts/test-ptyhost-t41.sh')));
+      const job = jobBlocks(parseLines(text)).find((item) => item.block.some((line) => line.raw.includes('bash scripts/bootstrap.sh\n') || line.raw.trim() === 'bash scripts/bootstrap.sh'));
       assert.ok(job, 'no job builds the native host');
       const body = job.block.map((line) => line.raw).join('\n');
       for (const needle of ['tests/project-native-catalog-ratchet.test.ts', 'MESH_REQUIRE_NATIVE_PROJECTS=1',
@@ -599,7 +587,7 @@ describe('the public CI as committed', () => {
     // failing rather than skipping, after the build and in the same job.
     test(`${name} runs the History index protocol test against the built mesh-history, failing rather than skipping`, () => {
       const lines = parseLines(text);
-      const job = jobBlocks(lines).find((item) => item.block.some((line) => line.raw.includes('scripts/test-ptyhost-t41.sh')));
+      const job = jobBlocks(lines).find((item) => item.block.some((line) => line.raw.trim() === 'bash scripts/bootstrap.sh'));
       assert.ok(job, 'no job builds the native host');
       const body = job.block.map((line) => line.raw).join('\n');
       for (const needle of ['name: History index protocol', 'MESH_HISTORY_CMD="$(opam var bin)/mesh-history"', 'MESH_REQUIRE_NATIVE_HISTORY=1',
@@ -686,7 +674,7 @@ describe('the public CI as committed', () => {
         'test -x native-host/mesh-history', '            native-host/mesh-history', 'key: native-programs-v5-']) {
         assert.ok(native.includes(needle), `${needle} missing from the native job`);
       }
-      for (const jobName of ['frontend_parts', 'python', 'browser_parts']) {
+      for (const jobName of ['frontend_parts', 'browser_parts']) {
         const job = body(jobName);
         assert.ok(job.includes('"$RUNNER_TEMP/native-host/mesh-history"'), `mesh-history not made executable in ${jobName}`);
         assert.ok(job.includes('MESH_MESH_HISTORY_CMD=$RUNNER_TEMP/native-host/mesh-history'), `mesh-history not selected in ${jobName}`);
