@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// One convention between scripts/bootstrap.sh (where mesh-board-mcp is installed) and agentmcp.py
-// (where agent sessions are told to find it): both resolve the same opam switch to the same bin,
+// One convention between scripts/bootstrap.sh (where mesh-board-mcp is installed) and the launch code
+// (Launch_install.board, where agent sessions are told to find it, read through the launch helpers probe): both resolve the same opam switch to the same bin,
 // when no release install holds the program (tests/install-release-units.test.ts covers that).
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -10,12 +10,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {after, describe, test} from 'node:test';
+import {nativeProbe} from './native-probe.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
+const PROBE = nativeProbe('MESH_LAUNCH_HELPERS_PROBE');
 
-function run(command: string, args: string[], env: NodeJS.ProcessEnv): string {
-  const result = spawnSync(command, args, {cwd: REPO, env, encoding: 'utf8'});
+function run(command: string, args: string[], env: NodeJS.ProcessEnv, input?: string): string {
+  const result = spawnSync(command, args, {cwd: REPO, env, encoding: 'utf8', input});
   assert.equal(result.status, 0, `${command} ${args.join(' ')}: ${result.stderr}`);
   return result.stdout.trim();
 }
@@ -40,7 +41,8 @@ after(() => fs.rmSync(EMPTY_HOME, {recursive: true, force: true}));
 
 function sessionBoardMcp(env: NodeJS.ProcessEnv): string {
   const opamRoot = env.OPAMROOT || path.join(os.homedir(), '.opam');
-  return run(PYTHON, ['-c', 'import agentmcp; print(agentmcp.BOARD_MCP)'], {...env, HOME: EMPTY_HOME, OPAMROOT: opamRoot});
+  const answer = run(PROBE, [], {...env, HOME: EMPTY_HOME, OPAMROOT: opamRoot}, JSON.stringify({op: 'board', source_dir: REPO}));
+  return (JSON.parse(answer) as {ok: string}).ok;
 }
 
 function withoutSwitch(): NodeJS.ProcessEnv {

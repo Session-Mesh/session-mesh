@@ -16,9 +16,10 @@
 
    The tests that drive a real agent binary take their launch line from here
    too: "pi_line" (the Pi runtime, then the line Launch_effects.pi_command
-   builds with the real transcript check) and "vibe_value" (the
-   VIBE_MCP_SERVERS value around the session token, the user's limits on the
-   board repeated). *)
+   builds with the real transcript check), "vibe_value" (the VIBE_MCP_SERVERS
+   value around the session token, the user's limits on the board repeated)
+   and "board" (where sessions are told to find the board bridge: the
+   installation alone, no other request field). *)
 
 open Lh_types
 
@@ -103,6 +104,11 @@ let () =
     | Ok i -> i
     | Error e -> fail (Launch_install.error_message e)
   in
+  if str_opt "op" request = Some "board" then (
+    print_string
+      (Yojson.Safe.to_string
+         (`Assoc [ ("ok", `String (Launch_install.board install)) ]));
+    exit 0);
   let abs k =
     match Abs_path.of_string (str k request) with Some p -> p | None -> fail k
   in
