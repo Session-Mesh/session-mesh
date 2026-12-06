@@ -1,0 +1,632 @@
+{
+ "refused with a text, GET /api/agent-mail/@self/peers": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "list refused"
+ },
+ "refused with a text, POST /api/event": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "list refused"
+ },
+ "refused with a text, GET /api/agent-mail/@self/inbox": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "list refused"
+ },
+ "refused with a non-ASCII text, GET /api/agent-mail/@self/peers": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "liste refusée  "
+ },
+ "refused with a non-ASCII text, POST /api/event": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "liste refusée  "
+ },
+ "refused with a non-ASCII text, GET /api/agent-mail/@self/inbox": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "liste refusée  "
+ },
+ "refused, the last of two errors, GET /api/agent-mail/@self/peers": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "6"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "second"
+ },
+ "refused, the last of two errors, POST /api/event": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "6"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "second"
+ },
+ "refused, the last of two errors, GET /api/agent-mail/@self/inbox": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "6"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "second"
+ },
+ "error that is not text, GET /api/agent-mail/@self/peers": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "error that is not text, POST /api/event": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "error that is not text, GET /api/agent-mail/@self/inbox": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "145"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "<html><head><title>500 Internal Server Error</title></head><body>\n<h1>500 Internal Server Error</h1>\nServer got itself in trouble\n</body></html>\n"
+ },
+ "error that is a list, GET /api/agent-mail/@self/peers": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "error that is a list, POST /api/event": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "error that is a list, GET /api/agent-mail/@self/inbox": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "145"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "<html><head><title>500 Internal Server Error</title></head><body>\n<h1>500 Internal Server Error</h1>\nServer got itself in trouble\n</body></html>\n"
+ },
+ "empty error text, GET /api/agent-mail/@self/peers": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "empty error text, POST /api/event": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "empty error text, GET /api/agent-mail/@self/inbox": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "false error, GET /api/agent-mail/@self/peers": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "false error, POST /api/event": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "false error, GET /api/agent-mail/@self/inbox": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "object without error, GET /api/agent-mail/@self/peers": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "object without error, POST /api/event": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "object without error, GET /api/agent-mail/@self/inbox": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "a string, GET /api/agent-mail/@self/peers": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "a string, POST /api/event": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "a string, GET /api/agent-mail/@self/inbox": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "a number, GET /api/agent-mail/@self/peers": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "a number, POST /api/event": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "a number, GET /api/agent-mail/@self/inbox": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "145"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "<html><head><title>500 Internal Server Error</title></head><body>\n<h1>500 Internal Server Error</h1>\nServer got itself in trouble\n</body></html>\n"
+ },
+ "null, GET /api/agent-mail/@self/peers": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "null, POST /api/event": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "null, GET /api/agent-mail/@self/inbox": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "145"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "<html><head><title>500 Internal Server Error</title></head><body>\n<h1>500 Internal Server Error</h1>\nServer got itself in trouble\n</body></html>\n"
+ },
+ "true, GET /api/agent-mail/@self/peers": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "true, POST /api/event": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "true, GET /api/agent-mail/@self/inbox": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "145"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "<html><head><title>500 Internal Server Error</title></head><body>\n<h1>500 Internal Server Error</h1>\nServer got itself in trouble\n</body></html>\n"
+ },
+ "an empty list, GET /api/agent-mail/@self/peers": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "an empty list, POST /api/event": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "an empty list, GET /api/agent-mail/@self/inbox": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "not JSON, GET /api/agent-mail/@self/peers": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "not JSON, POST /api/event": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "not JSON, GET /api/agent-mail/@self/inbox": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "closed, GET /api/agent-mail/@self/peers": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "closed, POST /api/event": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "closed, GET /api/agent-mail/@self/inbox": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ }
+}
