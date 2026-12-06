@@ -1,0 +1,2067 @@
+{
+ "inbox: no credential": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "inbox: master bearer": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "inbox: forged": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "inbox: dead session": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "overview: bearer": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "overview: session": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "overview: cookie and bearer": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "revoke: session": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "decision: bearer": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "pi-wakes: cookie": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "board open": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "board open: again": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "board open: a body": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Empty body expected"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "board open: empty body": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "board open: bearer": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "board refresh": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "board refresh: a body": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Empty body expected"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "demo open": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "demo open: a body": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Empty body expected"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "demo open: cookie": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "inbox: query": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "400: Bad Request"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "inbox: shell": {
+  "response": {
+   "status": 403,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Only agent sessions can use messaging"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "inbox: empty": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"messages\": []}"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send: not json": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "JSON object expected"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send: not an object": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "JSON object expected"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send: empty body": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "JSON object expected"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send: over 1 MiB": {
+  "response": {
+   "status": 413,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Maximum request body size 1048576 exceeded."
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send: extra field": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message fields"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send: missing field": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message fields"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send agent2 -> bad name! {}": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message fields"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send agent2 -> agent1 {\"target_created\":\"1700000000.5\"}": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent recipient"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send agent2 -> agent1 {\"target_created\":true}": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent recipient"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send agent2 -> agent1 {\"target_created\":1700000000}": {
+  "response": {
+   "status": 404,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Recipient agent session unavailable"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send agent2 -> nobody {}": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message fields"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send shell1 -> agent1 {}": {
+  "response": {
+   "status": 403,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Only agent sessions can use messaging"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send agent2 -> agent2 {}": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "An agent cannot send a message to itself"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send agent2 -> agent1 {\"kind\":\"note\"}": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message type"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send agent2 -> agent1 {\"kind\":5}": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message type"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send agent2 -> agent1 {\"kind\":[\"message\"]}": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send agent2 -> agent1 {\"text\":7}": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message text"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send agent2 -> agent1 {\"text\":\"\"}": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message text"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send agent2 -> agent1 {\"text\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"}": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message text"
+  },
+  "mailbox": null,
+  "flow": null,
+  "notices": []
+ },
+ "send: duplicate key, last wins": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"receipt\": {\"id\": \"<id0>\", \"conversation_id\": \"<id1>\", \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"kind\": \"task\", \"created\": <t>, \"seq\": 1}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":2,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "event: agent1 done": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":2,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "send agent2 -> agent1 {}": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"receipt\": {\"id\": \"<id3>\", \"conversation_id\": \"<id4>\", \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"kind\": \"message\", \"created\": <t>, \"seq\": 2}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "inbox: agent1": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"messages\": [{\"id\": \"<id0>\", \"conversation_id\": \"<id1>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"kind\": \"task\", \"created\": <t>, \"seq\": 1, \"authorization_pending\": true}, {\"id\": \"<id3>\", \"conversation_id\": \"<id4>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"kind\": \"message\", \"created\": <t>, \"seq\": 2, \"authorization_pending\": true}]}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "read: not an id": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message ID"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "read: a number": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message ID"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "read: extra field": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message fields"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "read: unknown": {
+  "response": {
+   "status": 404,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Agent message or session unavailable"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "read: pending": {
+  "response": {
+   "status": 202,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"pending\": {\"id\": \"<id5>\", \"message_id\": \"<id3>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"created\": <t>, \"state\": \"pending\"}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "read: pending again": {
+  "response": {
+   "status": 202,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"pending\": {\"id\": \"<id5>\", \"message_id\": \"<id3>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"created\": <t>, \"state\": \"pending\"}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "overview": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"sessions\": [{\"identity\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"inbox_count\": 2, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"inbox_count\": 0, \"outbox_count\": 2, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"pi1\", \"created\": 1700000003, \"agent\": \"pi\"}, \"inbox_count\": 0, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}, \"inbox_count\": 0, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}, \"inbox_count\": 0, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"pi2\", \"created\": 1700000006, \"agent\": \"pi\"}, \"inbox_count\": 0, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}]}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "overview: query": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "400: Bad Request"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "decision: not an id": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid authorization request ID"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "decision: unknown": {
+  "response": {
+   "status": 404,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Agent message or session unavailable"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "decision: maybe": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid authorization decision"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "decision: a number": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid authorization decision"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "decision: a list": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "decision: extra": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message fields"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "decision: yes (the wake is typed)": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"consent\": {\"id\": \"<id5>\", \"message_id\": \"<id3>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"created\": <t>, \"state\": \"pending\", \"decision\": \"yes\"}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": [
+   "{\"op\": \"notify_if\", \"name\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\", \"notification_id\": \"<id6>\", \"count\": 1, \"through_seq\": 2, \"idle_since\": <t>}"
+  ]
+ },
+ "decision: again": {
+  "response": {
+   "status": 404,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Agent message or session unavailable"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id5>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "read: granted once": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"message\": {\"id\": \"<id3>\", \"conversation_id\": \"<id4>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"kind\": \"message\", \"text\": \"from agent2\", \"created\": <t>, \"seq\": 2}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "read: once is spent": {
+  "response": {
+   "status": 202,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"pending\": {\"id\": \"<id7>\", \"message_id\": \"<id3>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"created\": <t>, \"state\": \"pending\"}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id7>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "reply: unknown": {
+  "response": {
+   "status": 404,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Agent message or session unavailable"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id7>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "reply: kind list": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id7>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "reply": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"receipt\": {\"id\": \"<id8>\", \"conversation_id\": \"<id4>\", \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"kind\": \"task\", \"created\": <t>, \"seq\": 3}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":4,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2},{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id7>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n",
+  "notices": []
+ },
+ "inbox: agent2": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"messages\": [{\"id\": \"<id8>\", \"conversation_id\": \"<id4>\", \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"kind\": \"task\", \"created\": <t>, \"seq\": 3, \"authorization_pending\": true}]}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":4,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2},{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id7>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n",
+  "notices": []
+ },
+ "ack: not a list": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message IDs"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":4,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2},{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id7>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n",
+  "notices": []
+ },
+ "ack: empty": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message IDs"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":4,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2},{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id7>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n",
+  "notices": []
+ },
+ "ack: a number": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message IDs"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":4,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2},{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id7>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n",
+  "notices": []
+ },
+ "ack: not owned": {
+  "response": {
+   "status": 404,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Agent message or session unavailable"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":4,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2},{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id7>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n",
+  "notices": []
+ },
+ "send agent2 -> agent1 {\"kind\":\"task\",\"text\":\"second\"}": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"receipt\": {\"id\": \"<id10>\", \"conversation_id\": \"<id11>\", \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"kind\": \"task\", \"created\": <t>, \"seq\": 4}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":5,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2},{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id10>\",\"conversation_id\":\"<id11>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"second\",\"created\":<t>,\"seq\":4}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id7>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id12>\",\"message_id\":\"<id10>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "read: second pending": {
+  "response": {
+   "status": 202,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"pending\": {\"id\": \"<id12>\", \"message_id\": \"<id10>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"created\": <t>, \"state\": \"pending\"}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":5,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2},{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id10>\",\"conversation_id\":\"<id11>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"second\",\"created\":<t>,\"seq\":4}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"<id2>\",\"message_id\":\"<id0>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id7>\",\"message_id\":\"<id3>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id12>\",\"message_id\":\"<id10>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "decision: always": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"consent\": {\"id\": \"<id12>\", \"message_id\": \"<id10>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"created\": <t>, \"state\": \"pending\", \"decision\": \"always\", \"policy\": {\"id\": \"<id13>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"created\": <t>}}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":5,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2},{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id10>\",\"conversation_id\":\"<id11>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"second\",\"created\":<t>,\"seq\":4}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[{\"id\":\"<id13>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>}]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": [
+   "{\"op\": \"notify_if\", \"name\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\", \"notification_id\": \"<id14>\", \"count\": 3, \"through_seq\": 4, \"idle_since\": <t>}"
+  ]
+ },
+ "send agent2 -> agent1 {\"text\":\"third, trusted\"}": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"receipt\": {\"id\": \"<id15>\", \"conversation_id\": \"<id16>\", \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"kind\": \"message\", \"created\": <t>, \"seq\": 5}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":6,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2},{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id10>\",\"conversation_id\":\"<id11>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"second\",\"created\":<t>,\"seq\":4},{\"id\":\"<id15>\",\"conversation_id\":\"<id16>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"third, trusted\",\"created\":<t>,\"seq\":5}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[{\"id\":\"<id13>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>}]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": [
+   "{\"op\": \"notify_if\", \"name\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\", \"notification_id\": \"<id17>\", \"count\": 1, \"through_seq\": 5, \"idle_since\": <t>}"
+  ]
+ },
+ "inbox: agent1 again": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"messages\": [{\"id\": \"<id0>\", \"conversation_id\": \"<id1>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"kind\": \"task\", \"created\": <t>, \"seq\": 1, \"authorization\": \"always\"}, {\"id\": \"<id3>\", \"conversation_id\": \"<id4>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"kind\": \"message\", \"created\": <t>, \"seq\": 2, \"authorization\": \"always\"}, {\"id\": \"<id10>\", \"conversation_id\": \"<id11>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"kind\": \"task\", \"created\": <t>, \"seq\": 4, \"authorization\": \"always\"}, {\"id\": \"<id15>\", \"conversation_id\": \"<id16>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"kind\": \"message\", \"created\": <t>, \"seq\": 5, \"authorization\": \"always\"}]}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":6,\"messages\":[{\"id\":\"<id0>\",\"conversation_id\":\"<id1>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"dup\",\"created\":<t>,\"seq\":1},{\"id\":\"<id3>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":2},{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id10>\",\"conversation_id\":\"<id11>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"second\",\"created\":<t>,\"seq\":4},{\"id\":\"<id15>\",\"conversation_id\":\"<id16>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"third, trusted\",\"created\":<t>,\"seq\":5}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[{\"id\":\"<id13>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>}]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "ack: agent1 all": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "162"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"acknowledged\":[\"<id0>\",\"<id10>\",\"<id15>\",\"<id3>\"]}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":6,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[{\"id\":\"<id13>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>}]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "overview: after": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"sessions\": [{\"identity\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"inbox_count\": 0, \"outbox_count\": 1, \"always\": [{\"id\": \"<id13>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"created\": <t>}], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"inbox_count\": 1, \"outbox_count\": 0, \"always\": [{\"id\": \"<id13>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"created\": <t>}], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"pi1\", \"created\": 1700000003, \"agent\": \"pi\"}, \"inbox_count\": 0, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}, \"inbox_count\": 0, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}, \"inbox_count\": 0, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"pi2\", \"created\": 1700000006, \"agent\": \"pi\"}, \"inbox_count\": 0, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}]}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":6,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[{\"id\":\"<id13>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>}]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "revoke: not an id": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid authorization policy ID"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":6,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[{\"id\":\"<id13>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>}]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "revoke: unknown": {
+  "response": {
+   "status": 404,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Agent message or session unavailable"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":6,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[{\"id\":\"<id13>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>}]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "revoke: extra": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid agent message fields"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":6,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[{\"id\":\"<id13>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>}]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "revoke": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"revoked\": {\"id\": \"<id13>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"created\": <t>}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":6,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "send agent2 -> gem1 {}": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"receipt\": {\"id\": \"<id18>\", \"conversation_id\": \"<id19>\", \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}, \"kind\": \"message\", \"created\": <t>, \"seq\": 6}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":7,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id18>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}}\n",
+  "notices": []
+ },
+ "send agent2 -> agent3 {\"text\":\"before idle\"}": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"receipt\": {\"id\": \"<id21>\", \"conversation_id\": \"<id22>\", \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}, \"kind\": \"message\", \"created\": <t>, \"seq\": 7}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":8,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id18>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}}\n{\"id\": \"<id21>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "read: agent3 pending": {
+  "response": {
+   "status": 202,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"pending\": {\"id\": \"<id23>\", \"message_id\": \"<id21>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}, \"created\": <t>, \"state\": \"pending\"}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":8,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id18>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}}\n{\"id\": \"<id21>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "decision: yes for agent3 (not idle)": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"consent\": {\"id\": \"<id23>\", \"message_id\": \"<id21>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}, \"created\": <t>, \"state\": \"pending\", \"decision\": \"yes\"}}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":8,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1},{\"notification_id\":\"<id24>\",\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"state\":\"claimed\",\"seqs\":[7],\"from_seq\":7,\"through_seq\":7,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id18>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}}\n{\"id\": \"<id21>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "event: agent3 done (the notice)": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":8,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1},{\"notification_id\":\"<id24>\",\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[7],\"from_seq\":7,\"through_seq\":7,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id18>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}}\n{\"id\": \"<id21>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}}\n",
+  "notices": [
+   "{\"op\": \"notify_if\", \"name\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\", \"notification_id\": \"<id24>\", \"count\": 1, \"through_seq\": 7, \"idle_since\": <t>}"
+  ]
+ },
+ "event: agent3 working": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":8,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1},{\"notification_id\":\"<id24>\",\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[7],\"from_seq\":7,\"through_seq\":7,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id18>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}}\n{\"id\": \"<id21>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}}\n",
+  "notices": [
+   "{\"op\": \"cancel_submit\", \"name\": \"agent3\", \"created\": 1700000005}"
+  ]
+ },
+ "pi-wakes: not pi": {
+  "response": {
+   "status": 403,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "403: Forbidden"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":8,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1},{\"notification_id\":\"<id24>\",\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[7],\"from_seq\":7,\"through_seq\":7,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id18>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}}\n{\"id\": \"<id21>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "pi-wake-ack: not pi": {
+  "response": {
+   "status": 403,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "403: Forbidden"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":8,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1},{\"notification_id\":\"<id24>\",\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[7],\"from_seq\":7,\"through_seq\":7,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id18>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}}\n{\"id\": \"<id21>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "pi-wake-ack: bad body": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "400: Bad Request"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":8,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1},{\"notification_id\":\"<id24>\",\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[7],\"from_seq\":7,\"through_seq\":7,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id18>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}}\n{\"id\": \"<id21>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "pi-wake-ack: extra": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "400: Bad Request"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":8,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1},{\"notification_id\":\"<id24>\",\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[7],\"from_seq\":7,\"through_seq\":7,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id18>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}}\n{\"id\": \"<id21>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "pi-wake-ack: not json": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "JSON object expected"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":8,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1},{\"notification_id\":\"<id24>\",\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[7],\"from_seq\":7,\"through_seq\":7,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id18>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}}\n{\"id\": \"<id21>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "pi-wake-ack: not pending": {
+  "response": {
+   "status": 409,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "409: Conflict"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":8,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1},{\"notification_id\":\"<id24>\",\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[7],\"from_seq\":7,\"through_seq\":7,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"}],\"always_policies\":[]}",
+  "flow": "{\"id\": \"<id0>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id3>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id8>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"target\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}}\n{\"id\": \"<id10>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id15>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}}\n{\"id\": \"<id18>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}}\n{\"id\": \"<id21>\", \"kind\": \"message\", \"time\": <t>, \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"target\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}}\n",
+  "notices": []
+ },
+ "pipelined writers and readers": {
+  "out": [
+   {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "<length of the body>"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"receipt\": {\"id\": \"<id25>\", \"conversation_id\": \"<id26>\", \"target\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"kind\": \"message\", \"created\": <t>, \"seq\": 8}}"
+   },
+   {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "<length of the body>"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"messages\": [{\"id\": \"<id25>\", \"conversation_id\": \"<id26>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"kind\": \"message\", \"created\": <t>, \"seq\": 8, \"authorization_pending\": true}]}"
+   },
+   {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "<length of the body>"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"sessions\": [{\"identity\": {\"id\": \"agent1\", \"created\": 1700000000.5, \"agent\": \"claude\"}, \"inbox_count\": 1, \"outbox_count\": 1, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"inbox_count\": 1, \"outbox_count\": 3, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"pi1\", \"created\": 1700000003, \"agent\": \"pi\"}, \"inbox_count\": 0, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"gem1\", \"created\": 1700000004, \"agent\": \"gemini\"}, \"inbox_count\": 1, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"agent3\", \"created\": 1700000005, \"agent\": \"claude\"}, \"inbox_count\": 1, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}, {\"identity\": {\"id\": \"pi2\", \"created\": 1700000006, \"agent\": \"pi\"}, \"inbox_count\": 0, \"outbox_count\": 0, \"always\": [], \"wake_unconfirmed\": false}]}"
+   },
+   {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "<length of the body>"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid agent message type"
+   },
+   {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "<length of the body>"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"messages\": [{\"id\": \"<id25>\", \"conversation_id\": \"<id26>\", \"source\": {\"id\": \"agent2\", \"created\": 1700000001, \"agent\": \"codex\"}, \"kind\": \"message\", \"created\": <t>, \"seq\": 8, \"authorization_pending\": true}]}"
+   }
+  ],
+  "mailbox": "{\"version\":4,\"next_seq\":9,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7},{\"id\":\"<id25>\",\"conversation_id\":\"<id26>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"pipelined\",\"created\":<t>,\"seq\":8}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1},{\"notification_id\":\"<id24>\",\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[7],\"from_seq\":7,\"through_seq\":7,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"},{\"id\":\"<id27>\",\"message_id\":\"<id25>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[]}"
+ },
+ "pi stream: ready": {
+  "head": "HTTP/1.1 200 OK\nCache-Control: no-store\nContent-Type: application/x-ndjson\nTransfer-Encoding: chunked",
+  "chunks": [
+   "f|{\"ready\":true}\n|\"\\r\\n\""
+  ]
+ },
+ "pi stream: a second one": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Pi wake stream already connected"
+ },
+ "pi stream: a notice": {
+  "head": "HTTP/1.1 200 OK\nCache-Control: no-store\nContent-Type: application/x-ndjson\nTransfer-Encoding: chunked",
+  "chunks": [
+   "f|{\"ready\":true}\n|\"\\r\\n\"",
+   "41|{\"notification_id\":\"<id28>\",\"count\":1}\n|\"\\r\\n\""
+  ]
+ },
+ "pi stream: acknowledged and delivered": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "mailbox": "{\"version\":4,\"next_seq\":10,\"messages\":[{\"id\":\"<id8>\",\"conversation_id\":\"<id4>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"task\",\"text\":\"reply é\",\"created\":<t>,\"seq\":3},{\"id\":\"<id18>\",\"conversation_id\":\"<id19>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"kind\":\"message\",\"text\":\"from agent2\",\"created\":<t>,\"seq\":6},{\"id\":\"<id21>\",\"conversation_id\":\"<id22>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"before idle\",\"created\":<t>,\"seq\":7},{\"id\":\"<id25>\",\"conversation_id\":\"<id26>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"message\",\"text\":\"pipelined\",\"created\":<t>,\"seq\":8},{\"id\":\"<id29>\",\"conversation_id\":\"<id30>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"pi1\",\"created\":1700000003,\"agent\":\"pi\"},\"kind\":\"message\",\"text\":\"to pi\",\"created\":<t>,\"seq\":9}],\"wakes\":[{\"notification_id\":\"<id6>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1},{\"notification_id\":\"<id14>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[1,2,4],\"from_seq\":1,\"through_seq\":4,\"count\":3},{\"notification_id\":\"<id17>\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[5],\"from_seq\":5,\"through_seq\":5,\"count\":1},{\"notification_id\":\"<id24>\",\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"state\":\"injected\",\"seqs\":[7],\"from_seq\":7,\"through_seq\":7,\"count\":1},{\"notification_id\":\"<id28>\",\"target\":{\"id\":\"pi1\",\"created\":1700000003,\"agent\":\"pi\"},\"state\":\"injected\",\"seqs\":[9],\"from_seq\":9,\"through_seq\":9,\"count\":1}],\"consent_requests\":[{\"id\":\"<id9>\",\"message_id\":\"<id8>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id20>\",\"message_id\":\"<id18>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"gem1\",\"created\":1700000004,\"agent\":\"gemini\"},\"created\":<t>,\"state\":\"pending\"},{\"id\":\"<id23>\",\"message_id\":\"<id21>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent3\",\"created\":1700000005,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"granted\"},{\"id\":\"<id27>\",\"message_id\":\"<id25>\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":<t>,\"state\":\"pending\"}],\"always_policies\":[{\"id\":\"<id31>\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"pi1\",\"created\":1700000003,\"agent\":\"pi\"},\"created\":<t>}]}"
+ },
+ "pi stream: heartbeat": {
+  "head": "HTTP/1.1 200 OK\nCache-Control: no-store\nContent-Type: application/x-ndjson\nTransfer-Encoding: chunked",
+  "chunks": [
+   "f|{\"ready\":true}\n|\"\\r\\n\"",
+   "41|{\"notification_id\":\"<id28>\",\"count\":1}\n|\"\\r\\n\"",
+   "13|{\"heartbeat\":true}\n|\"\\r\\n\""
+  ]
+ },
+ "pi stream: the end at shutdown": {
+  "head": "HTTP/1.1 200 OK\nCache-Control: no-store\nContent-Type: application/x-ndjson\nTransfer-Encoding: chunked",
+  "chunks": [
+   "f|{\"ready\":true}\n|\"\\r\\n\"",
+   "41|{\"notification_id\":\"<id28>\",\"count\":1}\n|\"\\r\\n\"",
+   "13|{\"heartbeat\":true}\n|\"\\r\\n\"",
+   "0||\"\\r\\n\""
+  ],
+  "rest": "",
+  "closed": true
+ }
+}
