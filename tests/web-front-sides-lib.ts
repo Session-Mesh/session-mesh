@@ -68,6 +68,27 @@ export class Side {
     await gone;
   }
 
+  /** The processes still running in this side's home: its sessions' shells, agents and their children outlive a
+   * killed PTY host and go on writing there (a shell saves its history on the hang-up, an agent that ignores SIGHUP
+   * keeps running). Killed until none is left, so that the home and the folders they write in can be removed.
+   * Linux only (/proc); elsewhere nothing is done. */
+  async endSessions(): Promise<void> {
+    if (!fs.existsSync('/proc/self/environ')) return;
+    const homes = new Set([`HOME=${this.where.home}`, `HOME=${fs.realpathSync(this.where.home)}`]);
+    const running = (): number[] => fs.readdirSync('/proc').filter(entry => /^\d+$/.test(entry)).flatMap(entry => {
+      try {
+        const stat = fs.readFileSync(`/proc/${entry}/stat`, 'utf8');
+        if (stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) === 'Z') return [];
+        return fs.readFileSync(`/proc/${entry}/environ`, 'utf8').split('\0').some(v => homes.has(v)) ? [Number(entry)] : [];
+      } catch { return []; }   // gone meanwhile, or not ours
+    });
+    await waitFor(`${this.label}: the processes of the sessions gone`, 30000, () => {
+      const left = running();
+      for (const pid of left) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+      return left.length === 0;
+    });
+  }
+
   async newSessions(names: string[]): Promise<void> {
     for (const name of names) {
       const reply = await hostRequest(this.socket, {op: 'new', name, cwd: this.where.home, command: null,
