@@ -63,6 +63,10 @@ test('native session Info uses the owner cookie and the exact live incarnation',
       await waitFor('provider read before publication', 4000, () => fs.existsSync(flag + '.reading'));
       const stopped = await request(side.socket, {op: 'kill', name: 'info-first'}) as {ok: boolean};
       assert.equal(stopped.ok, true, JSON.stringify(stopped));
+      await waitFor('original incarnation has left the PTY list', 3000, async () => {
+        const rows = await request(side.socket, {op: 'list'}) as {name: string}[];
+        return rows.every(row => row.name !== 'info-first');
+      });
       reused = await fixture.launch('info-first');
     } finally { fs.unlinkSync(pause); }
     assert.equal((await inFlight).status, 409);
