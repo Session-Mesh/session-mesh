@@ -1,21 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Admission in mesh-web against server.py's auth_mw, route by route: for every route of the
-// table (ocaml/server_auth/test/python-routes.txt), the same requests with no credential, a wrong
-// one, a forged or dead session token, a foreign origin, a method the path does not take, sent to
-// server.py on its port and to mesh-web in the deployed pair. Refusals must be the same status, the same
-// Location and Allow, the same body. Requests that would run a handler with authority that can
-// change something (an admitted POST, PUT or DELETE) are not sent.
+// Admission in mesh-web, route by route: for every route of the table
+// (ocaml/server_auth/test/python-routes.txt), requests with no credential, a wrong one, a forged or dead
+// session token, a foreign origin, a method the path does not take. Each answer (status, Location, Allow,
+// and the text of a short refusal) must equal the one recorded in tests/fixtures/golden/web-front-auth.json,
+// which holds the answers of server.py's auth_mw, the reference of this boundary (SECURITY.md). Requests
+// that would run a handler with authority that can change something (an admitted POST, PUT or DELETE) are
+// not sent. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
+// (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
 import assert from 'node:assert/strict';
-import {type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
 import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {MESH_WEB, exchange, fakePtyHost, parseResponse, startBackendPython, startFront, type Front} from './web-front-lib.ts';
+import {exchange, fakePtyHost, parseResponse} from './web-front-lib.ts';
+
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-auth.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 
 type Route = {method: string; pattern: string; auth: string; head: boolean};
 
@@ -123,36 +129,14 @@ async function observeOnce(where: Scratch, request: string, head: boolean): Prom
   }
 }
 
-test('mesh-web admits and refuses as auth_mw on every route', {timeout: 900_000}, async t => {
-  const direct = await scratchHome('front-auth-direct-');
-  const behind = await scratchHome('front-auth-behind-');
+test('mesh-web admits and refuses every route as recorded', {timeout: 900_000}, async t => {
+  const where = await scratchHome('front-auth-');
   const listing = [{name: NAME, created: 1_700_000_000.5, meta: {nonce: NONCE}}];
-  const hosts: net.Server[] = [];
-  let python: ChildProcess | undefined;
-  let backend: ChildProcess | undefined;
-  let front: Front | undefined;
+  const host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => listing);
+  const started = await runServer(where);
   try {
-    for (const where of [direct, behind])
-      hosts.push(await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => listing));
-    const started = await runServer(direct);
-    python = started.child;
     assert.equal(started.result.listened, true, started.result.output);
-    const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
-    fs.mkdirSync(behind.confDir, {recursive: true, mode: 0o700});
-    fs.writeFileSync(path.join(behind.confDir, 'token'), token + '\n', {mode: 0o600});
-    backend = await startBackendPython(behind);
-    front = await startFront(behind.env, behind.port);
-
-    const failures: string[] = [];
-    let compared = 0;
-    const pythonSaid = new Map<string, Outcome | string>();
-    const run = async (label: string, request: string, head: boolean): Promise<void> => {
-      const [expected, actual] = await Promise.all([observe(direct, request, head), observe(behind, request, head)]);
-      pythonSaid.set(label, expected);
-      compared += 1;
-      try { assert.deepEqual(actual, expected); }
-      catch { failures.push(`${label}:\n  python ${JSON.stringify(expected)}\n  front  ${JSON.stringify(actual)}`); }
-    };
+    const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
     const jobs: [string, string, boolean][] = [];
     for (const route of routes) {
       for (const v of variants(token)) {
@@ -164,62 +148,46 @@ test('mesh-web admits and refuses as auth_mw on every route', {timeout: 900_000}
           method === 'HEAD']);
       }
     }
-    // paths no route has, and targets the two read alike
+    // paths no route has, and targets read alike
     for (const [label, target] of [['unknown api path', '/api/nothing'], ['unknown page', '/nothing'],
       ['encoded path', '/api/se%73sions'], ['encoded slash', '/api%2Fsessions'], ['query', '/api/sessions?x=%zz'],
       ['dot segment under static', '/static/../server.py']] as const) {
       for (const headers of ['', `Authorization: Bearer ${token}\r\n`])
         jobs.push([`${label} ${headers ? 'bearer' : 'none'}`, `GET ${target} HTTP/1.1\r\nHost: mesh.test\r\n${headers}Connection: close\r\n\r\n`, false]);
-    // a Host with a trailing blank, as each reads it
+    }
+    // a Host with a trailing blank
     for (const [label, target] of [['host with a trailing space', '/api/sessions'], ['host with a trailing space, page', '/']] as const)
       jobs.push([label, `GET ${target} HTTP/1.1\r\nHost: mesh.test \r\nAuthorization: Bearer ${token}\r\nConnection: close\r\n\r\n`, false]);
+
+    const observed: Record<string, Outcome | string> = {};
+    await inBatches(jobs, async ([label, request, head]) => { observed[label] = await observe(where, request, head); });
+    // the dictation routes are the owner's: without a credential, each is refused
+    const dictation = routes.filter(({pattern}) => /^\/api\/transcribe(?:\/|$)/.test(pattern));
+    assert.equal(dictation.length, 6);
+    for (const {method, pattern} of dictation) {
+      const answer = await observe(where, `${method} ${sample(pattern)} HTTP/1.1\r\nHost: mesh.test\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`, false);
+      assert.equal(typeof answer === 'string' ? answer : answer.status, 401, `${method} ${pattern} requires owner authentication`);
     }
-    await inBatches(jobs, ([l, r, h]) => run(l, r, h));
-    t.diagnostic(`${compared} requests compared`);
+    // the PTY host gone: a session token gets 503
+    await new Promise<void>(resolve => host.close(() => resolve()));
+    const live = sessionToken(token, NAME, NONCE);
+    observed['PTY host gone, live session token on GET /api/board/@self'] = await observe(where,
+      `GET /api/board/@self HTTP/1.1\r\nHost: mesh.test\r\nAuthorization: MeshSession ${live}\r\nConnection: close\r\n\r\n`, false);
+    const sorted = Object.fromEntries(Object.entries(observed).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    if (WRITE) {
+      fs.writeFileSync(GOLDEN, `${JSON.stringify(sorted, null, 1)}\n`);
+      return;
+    }
+    const recorded = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, Outcome | string>;
+    assert.deepEqual(Object.keys(sorted), Object.keys(recorded), 'the requests are the recorded ones');
+    const failures = Object.keys(recorded).filter(label => !isDeepStrictEqual(sorted[label], recorded[label]))
+      .map(label => `${label}:\n  recorded ${JSON.stringify(recorded[label])}\n  mesh-web ${JSON.stringify(sorted[label])}`);
+    t.diagnostic(`${Object.keys(recorded).length} requests checked`);
     assert.deepEqual(failures, [], failures.join('\n'));
-
-    await t.test('without its backend, the installed front still agrees with auth_mw on every route', async () => {
-      await stopServer(backend!);
-      backend = undefined;
-      const wrong: string[] = [];
-      const check = async ([label, request, head]: [string, string, boolean]): Promise<void> => {
-        const alone = await observe(behind, request, head);
-        const python = pythonSaid.get(label);
-        if (typeof alone === 'string' || alone.status === 502) {
-          wrong.push(`${label}: expected a local response, got ${JSON.stringify(alone)}`);
-          return;
-        }
-        try { assert.deepEqual(alone, python); }
-        catch { wrong.push(`${label}: front alone ${JSON.stringify(alone)}, python ${JSON.stringify(python)}`); }
-      };
-      await inBatches(jobs, check);
-      assert.deepEqual(wrong, [], wrong.join('\n'));
-      t.diagnostic(`without the backend: ${jobs.length} local responses compared`);
-
-      const dictation = routes.filter(({pattern}) => /^\/api\/transcribe(?:\/|$)/.test(pattern));
-      assert.equal(dictation.length, 6);
-      for (const {method, pattern} of dictation) {
-        const request = `${method} ${sample(pattern)} HTTP/1.1\r\nHost: mesh.test\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`;
-        const answer = await observe(behind, request, false);
-        assert.equal(typeof answer === 'string' ? answer : answer.status, 401, `${method} ${pattern} requires owner authentication`);
-      }
-    });
-
-    await t.test('the PTY host gone: a session token gets 503 from both', async () => {
-      for (const host of hosts) await new Promise<void>(resolve => host.close(() => resolve()));
-      const live = sessionToken(token, NAME, NONCE);
-      const request = `GET /api/board/@self HTTP/1.1\r\nHost: mesh.test\r\nAuthorization: MeshSession ${live}\r\nConnection: close\r\n\r\n`;
-      // the backend is stopped: this 503 is the front's own
-      const [expected, actual] = await Promise.all([observe(direct, request, false), observe(behind, request, false)]);
-      assert.equal((expected as Outcome).status, 503);
-      assert.deepEqual(actual, expected);
-    });
+    assert.equal((recorded['PTY host gone, live session token on GET /api/board/@self'] as Outcome).status, 503);
   } finally {
-    await front?.stop();
-    if (backend) await stopServer(backend);
-    if (python) await stopServer(python);
-    for (const host of hosts) host.close();
-    removeScratch(direct.scratch);
-    removeScratch(behind.scratch);
+    host.close();
+    await stopServer(started.child);
+    removeScratch(where.scratch);
   }
 });
