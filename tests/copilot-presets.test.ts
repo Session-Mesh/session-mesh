@@ -15,6 +15,7 @@ import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import {REPO, type Mesh, startMesh} from './mesh-server-lib.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
+import {nativeProbe} from './native-probe.ts';
 import {approveMail} from './helpers/agent-mail-mesh.ts';
 import {fakeAgentPrologue} from './helpers/fake-agent.ts';
 
@@ -55,7 +56,7 @@ before(async () => {
   fs.mkdirSync(meshBin);
   // The board bridge only has to exist and be executable: this test never talks MCP. The event helper is the real one.
   fs.writeFileSync(path.join(meshBin, 'mesh-board-mcp'), '#!/bin/sh\nexit 0\n', {mode: 0o755});
-  fs.symlinkSync(path.join(REPO, 'bin', 'mesh-event'), path.join(meshBin, 'mesh-event'));
+  fs.symlinkSync(nativeProbe('MESH_EVENT_CMD'), path.join(meshBin, 'mesh-event'));
   fs.writeFileSync(path.join(bin, 'copilot'), `${fakeAgentPrologue('copilot')}for a in "$@"; do printf '%s\\n' "$a"; done | { printf 'argv-start\\n'; cat; printf 'argv-end\\n'; } >> '${log('argv.log')}'
 printf '%s\\n' "$MESH_SESSION_TOKEN" >> '${log('token.log')}'
 printf '%s\\n' "$MESH_SESSION" >> '${log('session.log')}'

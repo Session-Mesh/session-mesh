@@ -133,7 +133,7 @@ export class Rig {
 
   private async listen(): Promise<void> {
     const {child, result, output} = await runServer(this.where);
-    if (!result.listened) throw new Error(`server.py did not listen:\n${result.output}`);
+    if (!result.listened) throw new Error(`the web server did not listen:\n${result.output}`);
     this.server = child;
     this.outputs.push(output);
   }

@@ -2,30 +2,23 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The agent hook model (agent-hooks.json, agent-hooks.ts, docs/agent-hooks.md): the table is valid and
-// covers every agent Mesh launches, the Python generators read the same rows as the TypeScript model,
-// the shipped Copilot plugin is the table's rendering, and the state consumer written against the
-// normalised event gives exactly the envelope bin/mesh-event sends today for each agent's native hooks.
+// covers every agent Mesh launches (the agents of the native capability matrix, whose recorded vectors
+// ocaml/claude_wake/test replays), the shipped Copilot plugin is the table's rendering, and the state consumer
+// written against the normalised event gives exactly the envelope mesh-event (the native relay) sends for each
+// agent's native hooks.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
 
-import {copilotHooksFile, installed, loadModel, stateEnvelope, type NormalisedEvent} from '../agent-hooks.ts';
+import {copilotHooksFile, loadModel, stateEnvelope, type NormalisedEvent} from '../agent-hooks.ts';
+import {relayed} from './helpers/native-mesh-event.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const TEXT = fs.readFileSync(path.join(REPO, 'agent-hooks.json'), 'utf8');
 const MODEL = loadModel(TEXT);
 const UUID = '11111111-2222-3333-4444-555555555555';
 
-function python(code: string): unknown {
-  const output = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', `
-import importlib.machinery, importlib.util, json, os, sys
-sys.path.insert(0, ${JSON.stringify(REPO)})
-${code}`], {encoding: 'utf8', env: {PATH: process.env.PATH, HOME: process.env.TMPDIR ?? '/tmp', TMPDIR: process.env.TMPDIR ?? '/tmp',
-    MESH_BIN_DIR: '/nonexistent/bin'}});
-  return JSON.parse(output);
-}
 
 describe('the table', () => {
   test('is valid, and a table that breaks a rule is refused', () => {
@@ -42,20 +35,12 @@ describe('the table', () => {
   });
 
   test('has one source for every agent Mesh launches', () => {
-    const agents = python('import agentcap; print(json.dumps(sorted(agentcap.MATRIX)))') as string[];
+    const vectors = JSON.parse(fs.readFileSync(path.join(REPO, 'ocaml/claude_wake/test/fixtures/vectors.json'), 'utf8')) as
+      {capability: {agent: string}[]};
+    const agents = [...new Set(vectors.capability.map(c => c.agent))].sort();
     assert.deepEqual(MODEL.sources.map(s => s.agent).sort(), agents);
   });
 
-  test('is what the Python generators install, consumer by consumer', () => {
-    const fromPython = python(`import agentmcp
-print(json.dumps({row["agent"]: {name: list(agentmcp.hook_events(row["agent"], name)) for name in row["subscriptions"]}
-                  for row in agentmcp.AGENT_HOOKS["sources"]}))`) as Record<string, Record<string, string[]>>;
-    for (const row of MODEL.sources) {
-      for (const consumer of Object.keys(row.subscriptions)) {
-        assert.deepEqual(fromPython[row.agent]![consumer], installed(MODEL, row.agent, consumer).map(e => e.native), `${row.agent} ${consumer}`);
-      }
-    }
-  });
 
   test('renders the shipped Copilot plugin byte for byte', () => {
     assert.equal(copilotHooksFile(MODEL), fs.readFileSync(path.join(REPO, 'copilot-mesh-plugin/hooks/hooks.json'), 'utf8'));
@@ -125,28 +110,17 @@ const CASES: Case[] = [
 
 describe('the state consumer written against the normalised event', () => {
   // Each payload carries the hook name the way its agent does (in the payload, or only on mesh-event's command line).
-  const relayed = python(`
-loader = importlib.machinery.SourceFileLoader("mesh_event", os.path.join(${JSON.stringify(REPO)}, "bin", "mesh-event"))
-spec = importlib.util.spec_from_loader(loader.name, loader)
-me = importlib.util.module_from_spec(spec)
-loader.exec_module(me)
-out = []
-for case in json.loads(${JSON.stringify(JSON.stringify(CASES))}):
-    agent, hook, payload = case["agent"], case["hook"], dict(case["payload"])
-    if agent in ("claude", "gemini", "vibe"):
-        payload["hook_event_name"] = hook
-        out.append(getattr(me, agent + "_event")(payload, 1))
-    else:
-        out.append(getattr(me, agent + "_event")(hook, payload, 1))
-print(json.dumps(out))`) as (Record<string, unknown> | null)[];
-
-  CASES.forEach((item, index) => {
-    test(`${item.agent} ${item.hook} ${JSON.stringify(item.payload)} gives what bin/mesh-event sends`, () => {
+  CASES.forEach(item => {
+    test(`${item.agent} ${item.hook} ${JSON.stringify(item.payload)} gives what mesh-event sends`, async () => {
       const native = MODEL.sources.find(s => s.agent === item.agent)!.events.map(e => e.native);
       assert.ok(native.includes(item.hook), `${item.hook} is a native hook of the ${item.agent} source`);
       const envelope = item.normalised === null ? null
         : stateEnvelope({schema: 1, at: 1, agent: item.agent, native: item.hook, ...item.normalised});
-      assert.deepEqual(envelope, relayed[index]);
+      // mesh-event reads the hook name from the payload (Claude, Gemini, Vibe) or from its command line (agy, Copilot).
+      const payload = ['claude', 'gemini', 'vibe'].includes(item.agent) ? {...item.payload, hook_event_name: item.hook} : item.payload;
+      const args = ['claude', 'gemini', 'vibe'].includes(item.agent) ? [item.agent] : [item.agent, item.hook];
+      const sent = await relayed(args, JSON.stringify(payload));
+      assert.deepEqual(envelope, sent === null ? null : {...sent, at: 1});
     });
   });
 });

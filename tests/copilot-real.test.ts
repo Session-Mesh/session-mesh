@@ -5,7 +5,7 @@
 // OpenAI-compatible server (BYOK, COPILOT_OFFLINE), COPILOT_HOME is a temporary directory, and the board bridge is the
 // real mesh-board-mcp when MESH_BOARD_BRIDGE names it. Nothing of the caller's Copilot configuration is read or copied.
 // Skipped when there is no `copilot` on PATH or no bridge. A real PTY host (MESH_PTYHOST_CMD for the native one),
-// server.py and the real Mesh plugin hooks.
+// the web server (mesh-web) and the real Mesh plugin hooks.
 // Covered: the board tools the model is offered, mail.peers / mail.inbox / owner-approved read through the real
 // bridge, the state the hooks report from the real TUI (working, permission prompt, idle), the wake notice typed into
 // the real prompt, the restore after a PTY host restart (the earlier conversation is back), and a stricter user
@@ -21,6 +21,7 @@ import {FakeProvider, type ChatRequest, type StaticReply} from './helpers/fake-c
 import {type Attachment, attach} from './ptyhost-wire-lib.ts';
 import {REPO, type Mesh, startMesh} from './mesh-server-lib.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
+import {nativeProbe} from './native-probe.ts';
 
 const BRIDGE = process.env.MESH_BOARD_BRIDGE ?? '';
 const REAL = (() => {
@@ -66,7 +67,7 @@ before(async () => {
   fs.mkdirSync(meshBin);
   fs.mkdirSync(shim);
   fs.symlinkSync(BRIDGE, path.join(meshBin, 'mesh-board-mcp'));
-  fs.symlinkSync(path.join(REPO, 'bin', 'mesh-event'), path.join(meshBin, 'mesh-event'));
+  fs.symlinkSync(nativeProbe('MESH_EVENT_CMD'), path.join(meshBin, 'mesh-event'));
   // ptyhost forwards only a few variable names to a session: the shim sets the isolated Copilot environment and runs the
   // real binary in place (exec), so the process the mesh sees is the real one. It records the session's identity.
   fs.writeFileSync(path.join(shim, 'copilot'), `#!/bin/sh

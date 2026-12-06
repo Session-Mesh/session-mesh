@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // Gemini CLI in the mesh without a model: a fake `gemini` on PATH records its argv and environment, and the real
-// bin/mesh-event hook helper reports Gemini hook payloads (the shapes of Gemini's hooks reference) to a real
+// mesh-event hook helper (the native one, MESH_EVENT_CMD) reports Gemini hook payloads (the shapes of Gemini's hooks reference) to a real
 // server and PTY host. Covered: the private GEMINI_CLI_HOME overlay (the user's ~/.gemini is not modified, its
 // restrictions are kept, the token is a reference), state and conversation reported by the hooks, the wake notice
 // typed only while idle, and the restore with `--resume <id>` after a PTY host restart.
@@ -14,6 +14,7 @@ import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import {REPO, type Mesh, startMesh} from './mesh-server-lib.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
+import {nativeProbe} from './native-probe.ts';
 import {approveMail} from './helpers/agent-mail-mesh.ts';
 
 const CONVERSATION = '3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b';
@@ -63,7 +64,7 @@ before(async () => {
   fs.mkdirSync(bin);
   fs.mkdirSync(meshBin);
   fs.writeFileSync(path.join(meshBin, 'mesh-board-mcp'), '#!/bin/sh\nexit 0\n', {mode: 0o755});
-  fs.copyFileSync(path.join(REPO, 'bin', 'mesh-event'), path.join(meshBin, 'mesh-event'));
+  fs.copyFileSync(nativeProbe('MESH_EVENT_CMD'), path.join(meshBin, 'mesh-event'));
   fs.chmodSync(path.join(meshBin, 'mesh-event'), 0o755);
   // Like the real one, a node script run through its `#!/usr/bin/env node` line: the process is `node <path>/gemini`,
   // which the PTY host's foreground check (discover._is_gemini_script, Mesh_ptyhost.runs_gemini_script) must

@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Antigravity (agy): resume command, capability row, the Mesh plugin and the identity of a running process, read
-// from the Python modules the server uses. The option list is `agy --help` of 1.5.9. No model and no login is
-// involved; the plugin is validated and installed by the real `agy` only into a temporary HOME, when agy exists.
+// Antigravity (agy): resume command and capability row, read from the native port (the launch arguments probe of
+// ocaml/launch and mesh-claude-wake), and the Mesh plugin that mesh-platform writes for scripts/agy-setup.sh. The option list is
+// `agy --help` of 1.5.9. No model and no login is involved; the plugin is validated and installed by the real `agy`
+// only into a temporary HOME, when agy exists. The quiet delay of the waiting state (MESH_AGY_QUIET_SECONDS) is
+// covered by ocaml/session_state/test.
 import assert from 'node:assert/strict';
-import {execFileSync, spawn, spawnSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {describe, test} from 'node:test';
+import {capabilityRow} from './helpers/native-agentcap.ts';
+import {catalogue, inject, resumeArgv} from './helpers/native-launch-args.ts';
 import {nativeProbe} from './native-probe.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -24,19 +28,7 @@ function pluginFiles(env: NodeJS.ProcessEnv): Record<string, string> {
   return (JSON.parse(output) as {ok: Record<string, string>}).ok;
 }
 
-function python(code: string, env: NodeJS.ProcessEnv = {}, lastLine = false): unknown {
-  const output = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', `import sys; sys.path.insert(0, ${JSON.stringify(REPO)})\n${code}`],
-    {cwd: REPO, env: {PATH: process.env.PATH, HOME: process.env.HOME, ...env}, encoding: 'utf8'});
-  return JSON.parse(lastLine ? output.trim().split('\n').pop() ?? '' : output);
-}
-
-const resume = (argv: string[]): unknown => python(`
-import json, resumeargs
-try:
-    print(json.dumps(resumeargs.resume_argv("agy", ${JSON.stringify(argv)}, ${JSON.stringify(SID)})))
-except resumeargs.WeakerResume as exc:
-    print(json.dumps({"refused": str(exc)}))
-`);
+const resume = (argv: string[]): unknown => resumeArgv('agy', argv, SID);
 
 describe('agy resume', () => {
   test('keeps the session options, drops the conversation pickers, the prompt and the print mode', () => {
@@ -76,17 +68,6 @@ describe('agy resume', () => {
     assert.deepEqual(kept('--sandbox'), ['agy', '--conversation', SID, '--sandbox']);
   });
 
-  test('an option read in the single-dash form is kept by the strict reader too, and a word with an attached value is unknown', () => {
-    const strict = (word: string) => python(`
-import json, resumeargs
-try:
-    print(json.dumps(resumeargs._kept_options("agy", [${JSON.stringify(word)}], strict=True)))
-except ValueError as exc:
-    print(json.dumps({"error": str(exc)}))`);
-    assert.deepEqual(strict('-sandbox'), ['--sandbox']);
-    assert.deepEqual(strict('-pfoo'), {error: 'unknown saved option'});
-  });
-
   // Go's flag package stops reading options at the first positional: what follows is the prompt's text.
   test('an option after the first positional was never applied, so it is not kept, and a restrictive one refuses', () => {
     const plain = ['agy', '--conversation', SID];
@@ -95,30 +76,6 @@ except ValueError as exc:
     assert.deepEqual(resume(['agy', '--', '--dangerously-skip-permissions']), plain);
     assert.match((resume(['agy', 'fix the bug', '-sandbox']) as {refused: string}).refused, /--sandbox/);
     assert.match((resume(['agy', '--', '--mode', 'plan']) as {refused: string}).refused, /--mode/);
-  });
-
-  // MESH_AGY_QUIET_SECONDS is read when server.py is imported: a bad value must not stop the server, nor make
-  // every working session waiting at once (0, negative), nor switch the detection off (nan, inf).
-  test('the quiet delay of the waiting state falls back to 30 with a trace on a value outside 1 to 600', () => {
-    const quiet = (raw: string | null) => python(`
-import contextlib, io, json, server
-out = io.StringIO()
-with contextlib.redirect_stdout(out):
-    value = server._agy_quiet_seconds(json.loads(${JSON.stringify(JSON.stringify(raw))}))
-print(json.dumps([value, out.getvalue().strip()]))`) as [number, string];
-    assert.deepEqual(quiet(null), [30, '']);
-    assert.deepEqual(quiet(''), [30, '']);
-    assert.deepEqual(quiet('4'), [4, '']);
-    assert.deepEqual(quiet('600'), [600, '']);
-    for (const bad of ['abc', '0', '-5', 'nan', 'inf', '0.5', '601', '1e9']) {
-      const [value, trace] = quiet(bad);
-      assert.equal(value, 30, bad);
-      assert.match(trace, /MESH_AGY_QUIET_SECONDS=.*ignored.*using 30/, bad);
-    }
-  });
-
-  test('a server started with a malformed MESH_AGY_QUIET_SECONDS still imports', () => {
-    assert.equal(python('import server, json; print(json.dumps(server.AGY_QUIET_SECONDS))', {MESH_AGY_QUIET_SECONDS: 'abc'}, true), 30);
   });
 
   test('a subcommand is not an interactive conversation', () => {
@@ -134,16 +91,13 @@ print(json.dumps([value, out.getvalue().strip()]))`) as [number, string];
 
 describe('agy integration data', () => {
   test('the capability row: board, history and resume supported, bare launch vector', () => {
-    assert.deepEqual(python(`
-import json, agentcap, launchplan
-print(json.dumps({"row": {f.value: s.value for f, s in agentcap.MATRIX["agy"].items()},
-                  "argv": launchplan.build("agy").command(), "agent": launchplan.agent_type("agy")}))`),
-    {row: {board_mcp: 'supported', history: 'supported', resume: 'supported', structured_output: 'unknown'}, argv: ['agy'], agent: 'agy'});
+    assert.deepEqual({row: capabilityRow('agy'), argv: catalogue().agy},
+    {row: {board_mcp: 'supported', history: 'supported', resume: 'supported', structured_output: 'unknown'}, argv: ['agy']});
   });
 
+
   test('inject leaves the argv alone: agy has no per-session configuration to add', () => {
-    assert.deepEqual(python('import json, agentmcp; print(json.dumps(agentmcp.inject("agy", ["agy", "--model", "m"])))'),
-      ['agy', '--model', 'm']);
+    assert.deepEqual(inject('agy', ['agy', '--model', 'm'], {MESH_BIN_DIR: path.join(REPO, 'bin')}), ['agy', '--model', 'm']);
   });
 
   test('the plugin holds the board bridge and the two state hooks, and no credential', () => {
@@ -172,7 +126,6 @@ print(json.dumps({"row": {f.value: s.value for f, s in agentcap.MATRIX["agy"].it
       fs.rmSync(empty, {recursive: true, force: true});
     }
   });
-
   test('install fails, and installs nothing, when the board bridge is not executable', () => {
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-nobridge-'));
     const empty = path.join(scratch, 'empty');
@@ -191,27 +144,6 @@ print(json.dumps({"row": {f.value: s.value for f, s in agentcap.MATRIX["agy"].it
     }
   });
 
-  // discover reads a process's argv from /proc on Linux, and from the PTY host's process facts elsewhere;
-  // this test runs no host, so there it would read nothing.
-  test('a running process names its conversation only through its argv; nothing is read from the agy store',
-    {skip: process.platform !== 'linux' && 'reads argv without a PTY host: Linux only (/proc)'}, () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-proc-'));
-    fs.writeFileSync(path.join(dir, 'agy'), '#!/bin/sh\nread line\n', {mode: 0o755});
-    const named = spawn(path.join(dir, 'agy'), ['--conversation', SID], {stdio: ['pipe', 'ignore', 'ignore']});
-    const unnamed = spawn(path.join(dir, 'agy'), ['--conversation', '--model'], {stdio: ['pipe', 'ignore', 'ignore']});
-    try {
-      const info = python(`
-import json, discover
-print(json.dumps([discover.agy_info(${named.pid}), discover.agy_info(${unnamed.pid})]))`) as
-        {type: string; session_id?: string; identity_source?: string}[];
-      assert.deepEqual([info[0].type, info[0].session_id, info[0].identity_source], ['agy', SID, 'argv_conversation']);
-      assert.deepEqual([info[1].type, info[1].session_id], ['agy', undefined]);
-    } finally {
-      named.kill('SIGKILL');
-      unnamed.kill('SIGKILL');
-      fs.rmSync(dir, {recursive: true, force: true});
-    }
-  });
 });
 
 const AGY = process.env.MESH_AGY || path.join(os.homedir(), '.local', 'bin', 'agy');

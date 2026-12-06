@@ -32,10 +32,8 @@
 # The Local clients panel test imports the page module in Node, with no browser; no macOS run is claimed.
 #
 # Node tests
-tests/agentcap-history.test.ts
 tests/agent-guide-copy.test.ts
 tests/agent-hooks-fixtures.test.ts
-tests/agent-mail-live-list.test.ts
 tests/agent-mail-policy-pair.test.ts
 tests/agy-setup-discovery.test.ts
 tests/backend-profile-launch-http.test.ts
@@ -65,15 +63,10 @@ tests/conversation-registry-environment.test.ts
 tests/conversation-registry-legacy-history.test.ts
 tests/conversation-registry-override.test.ts
 tests/conversation-registry-permissions.test.ts
-tests/conversation-registry-pipe-id.test.ts
 tests/conversation-registry-wrappers.test.ts
 tests/conversation-registry.test.ts
-tests/copilot-discover.test.ts
 tests/copilot-hook-state.test.ts
-tests/copilot-idle.test.ts
-tests/copilot-launch-line.test.ts
 tests/copilot-real.test.ts
-tests/copilot-resume.test.ts
 tests/default-config-lifecycle.test.ts
 tests/direct-line.test.ts
 tests/direct-line-pending-paste.test.ts
@@ -93,11 +86,9 @@ tests/dictation-service-second-review.test.ts
 tests/dictation-startup.test.ts
 tests/dictation-state.test.ts
 tests/login-path-fixture.test.ts
-tests/event-sequence.test.ts
 tests/flow-build.test.ts
 tests/flow-events.test.ts
 tests/flow-model.test.ts
-tests/gemini-resume.test.ts
 tests/harness-backend.test.ts
 tests/historical-migration-workflow.test.ts
 tests/historical-release-selection.test.ts
@@ -287,6 +278,12 @@ tests/test_view_review.py
 
 # Not listed (failed or timed out on that host), by cause. Evidence: the first run of each file.
 #
+# Read the native test probes of tests/native-probes.txt (launch arguments, launch helpers, mesh-claude-wake,
+# mesh-event), which this job does not build (scripts/bootstrap.sh builds @install only).
+# tests/copilot-launch-line.test.ts
+# tests/copilot-resume.test.ts
+# tests/gemini-resume.test.ts
+#
 # Installers and release scripts written for Linux: the tests run them with a PATH that holds the
 # coreutils in /usr/bin only, with GNU find or bash 4 features, or against the Linux bundle.
 # tests/preprod-runtime-dir.test.ts
@@ -351,7 +348,6 @@ tests/test_view_review.py
 # tests/config-edit-hardening.test.ts
 # tests/config-edit-route.test.ts
 # tests/config-host-states.test.ts
-# tests/copilot-adopt.test.ts
 # tests/copilot-presets.test.ts
 # tests/http-auth.test.ts
 # tests/http-route-table.test.ts

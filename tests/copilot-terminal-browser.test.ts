@@ -7,7 +7,7 @@
 // pastes "/help" as one bracketed block followed by Enter.
 // First with a witness program that has those modes (a program the kernel names copilot, so that discovery sees
 // the agent and the recovery action is offered), then with the real copilot against a local fake model
-// (no network, no account; skipped without a `copilot` on PATH). A real PTY host, server.py and Chromium
+// (no network, no account; skipped without a `copilot` on PATH). A real PTY host, mesh-web and Chromium
 // (MESH_CHROMIUM; skipped without it).
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';

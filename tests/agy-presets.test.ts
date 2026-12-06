@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // Antigravity (agy) in the mesh without a model: a fake `agy` on PATH records its argv, its environment and what
-// is typed into it, and the real hook command of the Mesh plugin (`bin/mesh-event agy <Event>`) reports to a real
+// is typed into it, and the hook command of the Mesh plugin (`mesh-event agy <Event>`, the native one) reports to a real
 // server and PTY host, fed with the payloads documented for agy hooks.
 // Covered: launch from "+ New" (bare command, token only in the environment), the state and conversation the
 // hooks report, no wake notice typed into agy (kept in the inbox until a real agy shows its Stop hook is silent
@@ -17,6 +17,7 @@ import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import {REPO, type Mesh, startMesh} from './mesh-server-lib.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
+import {nativeProbe} from './native-probe.ts';
 import {approveMail} from './helpers/agent-mail-mesh.ts';
 import {fakeAgentPrologue} from './helpers/fake-agent.ts';
 
@@ -105,7 +106,7 @@ async function launch(name: string): Promise<void> {
 
 /** What a hook runner does: run the hook command with the terminal's environment, the payload on stdin. */
 function runHook(token: string, args: string[], payload: unknown, env: NodeJS.ProcessEnv = {}): string {
-  const run = spawnSync(path.join(REPO, 'bin', 'mesh-event'), args, {
+  const run = spawnSync(nativeProbe('MESH_EVENT_CMD'), args, {
     input: JSON.stringify(payload), encoding: 'utf8', env: {
       PATH: process.env.PATH, HOME: mesh.home, MESH_PORT: String(mesh.port), MESH_SESSION_TOKEN: token, ...env}});
   assert.equal(run.status, 0, run.stderr);

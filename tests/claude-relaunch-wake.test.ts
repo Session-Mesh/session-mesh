@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// A Claude restarted in its own terminal gets a working wake socket (server.py _start_in_place,
-// claudewake.clear_socket). The socket path follows from the session's nonce, which a restart in the same terminal
+// A Claude restarted in its own terminal gets a working wake socket (the in-place start
+// clears the stale socket). The socket path follows from the session's nonce, which a restart in the same terminal
 // keeps: the stopped Claude's socket file is still there when the next one starts, whether it ended on SIGHUP or was
 // killed. A real server, a real native PTY host (SIGKILL 0.5 s after SIGHUP here), and a fake Claude (Node run under
 // the name claude) that names its conversation as Claude does, listens on --messaging-socket-path, logs whether it

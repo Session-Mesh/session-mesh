@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Copilot CLI's resume command, capability row and launch options, read from the Python modules the server
-// uses. The option list is `copilot --help` of 1.0.86 (the packaged one) plus the options an earlier list had from 1.0.112. No Copilot binary and no model is involved.
+// Copilot CLI's resume command, capability row and launch options, read from the native port: the launch
+// arguments probe (ocaml/launch), mesh-claude-wake (the capability matrix) and the launch helpers (ocaml/launch_helpers). The option list is `copilot --help` of 1.0.86 (the packaged one) plus the options an earlier list had from 1.0.112. No Copilot binary and no model is involved.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {describe, test} from 'node:test';
+import {capabilityRow, entryArgs} from './helpers/native-agentcap.ts';
+import {grammarTables, launchHelper, resumeArgv, shellWords} from './helpers/native-launch-args.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const SID = '0cb916db-26aa-40f2-86b5-1ba81b225fd2';
@@ -27,19 +28,7 @@ const HELP_1_0_86 = ['--acp', '--add-dir', '--add-github-mcp-tool', '--add-githu
   '--plugin-dir', '--prompt', '-r', '--reasoning-effort', '--remote', '--remote-export', '--resume', '-s', '--screen-reader',
   '--secret-env-vars', '--session-id', '--share', '--share-gist', '--silent', '--stream', '--usage-output-file', '-v', '-C'];
 
-function python(code: string, env: NodeJS.ProcessEnv = {}): unknown {
-  const output = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', `import sys; sys.path.insert(0, ${JSON.stringify(REPO)})\n${code}`],
-    {cwd: REPO, env: {PATH: process.env.PATH, HOME: process.env.HOME, ...env}, encoding: 'utf8'});
-  return JSON.parse(output);
-}
-
-const resume = (argv: string[]): unknown => python(`
-import json, resumeargs
-try:
-    print(json.dumps(resumeargs.resume_argv("copilot", ${JSON.stringify(argv)}, ${JSON.stringify(SID)})))
-except resumeargs.WeakerResume as exc:
-    print(json.dumps({"refused": str(exc)}))
-`);
+const resume = (argv: string[]): unknown => resumeArgv('copilot', argv, SID);
 
 describe('Copilot CLI resume', () => {
   test('keeps the session options, drops the conversation pickers, the prompt and the output options', () => {
@@ -95,10 +84,7 @@ describe('Copilot CLI resume', () => {
     assert.deepEqual(resume(['copilot', '--plain-diff', '--deny-tool', 'x']), ['copilot', `--resume=${SID}`, '--plain-diff', '--deny-tool', 'x']);
     assert.deepEqual(resume(['copilot', '--no-eager-powershell-resolution', '--deny-url', 'u']),
       ['copilot', `--resume=${SID}`, '--no-eager-powershell-resolution', '--deny-url', 'u']);
-    const classified = python(`
-import json, resumeargs
-print(json.dumps(sorted(set().union(*resumeargs._COPILOT.values()))))
-`) as string[];
+    const classified = Object.values(grammarTables().copilot!.categories).flat();
     for (const option of HELP_1_0_86) assert.ok(classified.includes(option), `${option} is classified`);
   });
 
@@ -137,68 +123,40 @@ print(json.dumps(sorted(set().union(*resumeargs._COPILOT.values()))))
   });
 });
 
-describe('Copilot CLI restart recovery', () => {
-  test('a listing without the hooked conversation does not erase it from the snapshot', () => {
-    const conf = fs.mkdtempSync(path.join(os.tmpdir(), 'copilot-snapshot-'));
-    const result = python(`
-import json, respawn
-def listing(sid):
-    return [{"name": "a", "cwd": "/tmp", "created": 1.0, "agent": {"type": "copilot", "session_id": sid, "argv": ["copilot"]}}]
-respawn.update(listing("${SID}"), True, now=1.0)
-respawn.update(listing(None), True, now=2.0)          # a caller that did not apply the hooks
-lost = respawn.update([], True, now=3.0)              # the PTY host restarted
-print(json.dumps([[e["name"], e["resumable"]] for e in lost]))
-`, {MESH_CONF_DIR: conf});
-    fs.rmSync(conf, {recursive: true, force: true});
-    assert.deepEqual(result, [['a', true]]);
-  });
-});
-
 describe('Copilot CLI discovery and entry points', () => {
   test('a package runner or a node script of an agent that has no package is not its entry point (no exception)', () => {
-    assert.deepEqual(python(`
-import json, agentcap
-print(json.dumps([agentcap.entry_args("copilot", argv) for argv in (
-    ["node", "/x/copilot.js", "a"], ["npx", "-y", "@scope/copilot", "a"], ["bunx", "copilot"], ["copilot", "a"])]))
-`), [null, null, null, ['a']]);
+    assert.deepEqual([['node', '/x/copilot.js', 'a'], ['npx', '-y', '@scope/copilot', 'a'], ['bunx', 'copilot'], ['copilot', 'a']]
+      .map(argv => entryArgs('copilot', argv)), [null, null, null, ['a']]);
   });
 
-  test('a Copilot found by discovery has no state of its own until a hook reports one', () => {
-    assert.deepEqual(python(`
-import json, os, discover
-info = discover.copilot_info(os.getpid())
-print(json.dumps([info["type"], "status" in info]))
-`, {HOME: process.env.TMPDIR ?? '/tmp'}), ['copilot', false]);
-  });
 });
 
 describe('Copilot CLI integration data', () => {
   test('the capability row: board, history and resume supported', () => {
-    assert.deepEqual(python(`
-import json, agentcap
-print(json.dumps({f.value: agentcap.status("copilot", f).value for f in agentcap.Feature}))
-`), {board_mcp: 'supported', history: 'supported', resume: 'supported', structured_output: 'unknown'});
+    assert.deepEqual(capabilityRow('copilot'), {board_mcp: 'supported', history: 'supported', resume: 'supported', structured_output: 'unknown'});
   });
 
   test('the launch arguments carry no credential and pin the mesh the bridge reaches', () => {
-    const args = python(`
-import json, agentmcp
-print(json.dumps(agentmcp.copilot_args(reach={"MESH_PORT": "7701", "MESH_CONF_DIR": "/c"})))
-`, {MESH_BIN_DIR: path.join(REPO, 'bin')}) as string[];
+    // The launch line of a resumed Copilot, after the conversation: what Mesh adds for the session.
+    const added = (bin: string): string[] => {
+      const answer = launchHelper('copilot', `copilot --resume=${SID}`, {HOME: os.tmpdir(), MESH_BIN_DIR: bin,
+        MESH_SESSION_TOKEN: 'ms1.must-not-appear'}, {confDir: '/c', port: '7701'});
+      const words = shellWords(answer.ok as string);
+      assert.deepEqual(words.slice(0, 4), ['env', `MESH_EVENT_BIN=${path.join(bin, 'mesh-event')}`, 'copilot', `--resume=${SID}`]);
+      return words.slice(4);
+    };
+    const args = added(path.join(REPO, 'bin'));
     // No bridge in bin/ of the checkout: only the plugin is added.
     assert.deepEqual(args, ['--plugin-dir', path.join(REPO, 'copilot-mesh-plugin')]);
-    // A bin directory that holds the bridge and no work-mcp. Without MESH_BIN_DIR, agentmcp looks for
+    // A bin directory that holds the bridge and no work-mcp. Without MESH_BIN_DIR, Mesh looks for
     // work-mcp in the opam switch (the checkout's _opam on the macOS CI job, which installs it there), so
     // the tracker entry would depend on the host. That entry is covered by ocaml/launch_helpers/test/test_launch_helpers.ml.
-    // Absolute even when TMPDIR is relative: agentmcp refuses a relative MESH_BIN_DIR.
+    // Absolute even when TMPDIR is relative: Mesh refuses a relative MESH_BIN_DIR.
     const bin = path.resolve(fs.mkdtempSync(path.join(os.tmpdir(), 'copilot-bin-')));
     let withBridge: string[];
     try {
       fs.writeFileSync(path.join(bin, 'mesh-board-mcp'), '#!/bin/sh\n', {mode: 0o755});
-      withBridge = python(`
-import json, agentmcp
-print(json.dumps(agentmcp.copilot_args(reach={"MESH_PORT": "7701", "MESH_CONF_DIR": "/c"})))
-`, {MESH_BIN_DIR: bin}) as string[];
+      withBridge = added(bin);
     } finally {
       fs.rmSync(bin, {recursive: true, force: true});
     }

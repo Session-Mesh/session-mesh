@@ -250,6 +250,28 @@ let test_sessions () =
     (list (member "scenarios" (member "input" v)))
     (list (member "result" v))
 
+(* Events of a sender that numbers them (detail.seq, the OpenCode plugin) are ordered by that number alone: an
+   equal number is the same event again (or a late duplicate) and never replaces the one held, an older one is
+   stale, a newer one wins whatever the dates say; without numbers the dates decide. *)
+let test_numbered_events () =
+  let applied sequence kinds =
+    let st = S.create () in
+    let inc = S.Incarnation.make ~name:"s" ~nonce:"n" in
+    List.mapi
+      (fun index (seq, kind) ->
+        let detail = `Assoc (("source", `String "opencode") :: (match seq with Some n -> [ ("seq", `Int n) ] | None -> [])) in
+        let body = `Assoc [ ("type", `String kind); ("at", `Float (100. +. float_of_int index)); ("detail", detail) ] in
+        match E.of_body ~now:1000. ~steady:0. body with
+        | Ok e -> S.apply st inc e ~pi_process:None
+        | Error _ -> Alcotest.failf "invalid event %s" (Y.to_string body))
+      (List.combine sequence kinds)
+  in
+  let check name expected actual = Alcotest.(check (list bool)) name expected actual in
+  check "equal, done then working" [ true; false ] (applied [ Some 5; Some 5 ] [ "done"; "working" ]);
+  check "equal, working then done" [ true; false ] (applied [ Some 5; Some 5 ] [ "working"; "done" ]);
+  check "older is stale, newer wins" [ true; false; true ] (applied [ Some 5; Some 4; Some 6 ] [ "done"; "working"; "working" ]);
+  check "without numbers the dates decide" [ true; true ] (applied [ None; None ] [ "done"; "working" ])
+
 let () =
   Alcotest.run "session_state"
     [ ( "differential",
@@ -257,4 +279,5 @@ let () =
           Alcotest.test_case "hook events" `Quick test_hook_event;
           Alcotest.test_case "event state" `Quick test_event_state;
           Alcotest.test_case "reported state" `Quick test_reported;
-          Alcotest.test_case "sessions state" `Quick test_sessions ] ) ]
+          Alcotest.test_case "sessions state" `Quick test_sessions ] );
+      ("event state", [ Alcotest.test_case "numbered events" `Quick test_numbered_events ]) ]
