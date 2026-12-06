@@ -6,7 +6,7 @@
 // a client can observe over HTTP: the master token file, the cookie, and requests, their statuses and bodies.
 // It never imports or inspects server internals, so the same checks can later be pointed at another
 // implementation of the same HTTP surface (serverCommand below). The route table is read as text from
-// tests/test_route_auth_table.py (its EXPECTED dictionary). Each failure starts with the kind of change seen (changeLabel() alone):
+// tests/fixtures/route-auth-table.txt (its EXPECTED table). Each failure starts with the kind of change seen (changeLabel() alone):
 //  - AUTH-BOUNDARY: a credential crossed a boundary its class closes, or was stopped where its class lets it
 //    through (401, the redirect to /login, or the bare 403 that carries no handler text).
 //  - BUSINESS-STATUS: the credential was treated as its class says, but the handler answered something else
@@ -28,7 +28,7 @@ import {harnessBackend, prepareStart, serverArgv} from './helpers/harness-backen
 import {ptyhostArgv} from './ptyhost-command.ts';
 
 export const REPO = path.resolve(import.meta.dirname, '..');
-export const ROUTE_TABLE_FILE = path.join(REPO, 'tests', 'test_route_auth_table.py');
+export const ROUTE_TABLE_FILE = path.join(REPO, 'tests', 'fixtures', 'route-auth-table.txt');
 // The command that starts the server under test; the tests only need it to listen on MESH_PORT. By default
 // server.py, or mesh-web alone with MESH_HARNESS_BACKEND=native (tests/helpers/harness-backend.ts).
 // MESH_PYTHON may carry interpreter options here: the python command is split on blanks, exactly as before
@@ -77,7 +77,7 @@ export function concretePath(canonical: string): string {
   return CONCRETE[canonical] ?? canonical.replace(PLACEHOLDER, 'x');
 }
 
-/** The EXPECTED dictionary of the Python route table, parsed as text (no Python is run). */
+/** The EXPECTED table of tests/fixtures/route-auth-table.txt, parsed as text. */
 export function parseRouteTable(source: string): Route[] {
   const start = source.indexOf('EXPECTED = {');
   if (start < 0) throw new Error('EXPECTED = { not found in the route table file');

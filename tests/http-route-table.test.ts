@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Black-box check of the route table (tests/test_route_auth_table.py, read as text) against a running
+// Black-box check of the route table (tests/fixtures/route-auth-table.txt, read as text) against a running
 // server: the table itself is well formed, the golden tables of http-harness.ts cover it, and the boundary
 // every client meets without a credential (or with a wrong Origin) is the one the table claims.
 // Failures name an AUTH-BOUNDARY or a BUSINESS-STATUS change (changeLabel in http-harness.ts, checked below).
@@ -58,7 +58,7 @@ const SHADOWED_SELF = ['GET /api/board/@self/revision', 'GET /api/board/@self/re
   'POST /api/board/@self/revision/restore', 'GET /api/demo-scene/@self/selected',
   'GET /api/demo-scene/@self/selected/revisions', 'POST /api/demo-scene/@self/selected/restore'];
 
-describe('the route table, parsed from tests/test_route_auth_table.py', () => {
+describe('the route table, parsed from tests/fixtures/route-auth-table.txt', () => {
   test('every entry line of EXPECTED is parsed, once', () => {
     const source = fs.readFileSync(ROUTE_TABLE_FILE, 'utf8');
     const entryLines = source.split('\n').filter(line => /^    \("[A-Z]+", "/.test(line));
@@ -71,7 +71,7 @@ describe('the route table, parsed from tests/test_route_auth_table.py', () => {
     for (const route of routes) assert.doesNotMatch(route.path, /[{}]/, label(route));
   });
 
-  test('the Python file declares the class constants the parser assumes, in the same order', () => {
+  test('the table declares the class constants the parser assumes, in the same order', () => {
     const declared = /^([A-Z_, ]+) = \(\s*([^)]*)\)$/m.exec(fs.readFileSync(ROUTE_TABLE_FILE, 'utf8'));
     assert.equal(declared?.[1], CLASS_NAMES.join(', '));
     assert.deepEqual(JSON.parse(`[${declared?.[2]}]`), [...CLASSES]);
