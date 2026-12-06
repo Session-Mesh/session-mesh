@@ -334,7 +334,7 @@ const token = (where: Scratch): string => fs.readFileSync(path.join(where.confDi
 
 /** Differences kept on purpose, by vector: the front's route table refuses an encoded slash in a path
  * variable (no route, 404), where aiohttp matches it and the handler refuses the decoded id (400); the same
- * difference is pinned for the board routes in tests/web-front-g2g6-differential.test.ts. */
+ * difference is pinned for the board routes in tests/web-front-g2g6.test.ts. */
 const KNOWN: Record<string, {python: number; front: number}> = {'detail, escaped slash': {python: 400, front: 404}};
 
 /** ripgrep lists the files it finds in no fixed order (its walk is parallel): with it, server.py's own answers

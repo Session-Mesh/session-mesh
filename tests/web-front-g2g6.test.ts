@@ -1,31 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Groups G2 (whiteboard reads, demo scenes) and G6 (/api/docs) answered by mesh-web itself
-// (ocaml/web/g2_routes.ml, g6_routes.ml) against server.py: every vector below, sent to server.py
-// on its port and to mesh-web, must get the same status, fields and body, byte for byte. mesh-web is
-// the deployed pair's (MESH_WEB_CMD, the production composition), with server.py behind it (MESH_FRONT=1,
-// MESH_FRONT_OWNS_STATE=1) binding only the routes mesh-web forwards: a request mesh-web forwarded by mistake would
-// get a 404 there, so an equal answer to an admitted request proves the front answered it (an admission refusal
-// would read the same from either process). Each side has its own scripted
-// PTY host, its own stores (seeded the same way) and its own home with the same documents. The vectors run in order: the demo writes of one
-// vector are what the next one reads, on each side.
-//
-// Then one more front shares server.py's configuration directory and PTY host, and the two write the
-// same demo and board files in turn: each reads what the other wrote, under the same locks.
-// That front is MESH_FRONT_FORWARD_WEB (mesh-web without the session-request store's owner): the store's lock
-// refuses a mesh-web beside the server.py that owns that directory's store.
+// Groups G2 (whiteboard reads, demo scenes) and G6 (/api/docs) of mesh-web (ocaml/web/g2_routes.ml,
+// g6_routes.ml), with a scripted PTY host, a board store seeded with two revisions and a home holding documents.
+// Every vector below must get the status, fields and body, byte for byte, recorded in
+// tests/fixtures/golden/web-front-g2g6.json, which holds server.py's answers; so must the pipelined requests and
+// the requests that follow a refusal on one connection. The master token, the cookie, the session tokens, the demo
+// id, the home and the scratch folder are recorded as placeholders, and the length of an answer that holds a path
+// is checked against its body instead. The vectors run in order: the demo writes of one vector are what the next
+// one reads. The deliberate deviations (the route table's 404 on an escaped slash, ASCII digits only, the scene's
+// own key order) are asserted on mesh-web literally. Then demo and board writes in turn, and four concurrent
+// writers of one version: exactly one wins. (Writing the same files beside server.py is no longer checked.)
+// MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records
+// server.py's answers while it exists).
 import assert from 'node:assert/strict';
-import {spawnSync, type ChildProcess} from 'node:child_process';
+import {spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
-import {freePort, REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {exchange, parseResponse, startFront, type Front, type Parsed, MESH_FORWARD_WEB} from './web-front-lib.ts';
-import {assertBackendBehind, startRealPair} from './web-front-real-pair-lib.ts';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
+import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
 
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-g2g6.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const HISTORY = process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe');
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
@@ -97,9 +98,9 @@ function sessionToken(master: string, name = 'agent1', mac?: string): string {
 type Auth = 'owner' | 'cookie' | 'agent' | 'none' | 'wrong-bearer' | 'forged-cookie' | 'forged-token' | 'dead-token';
 type Vector = {name: string; method: string; path: string; auth: Auth; body?: string | Buffer;
   contentType?: string; origin?: string; host?: {kind: HostMode; after: number}; capture?: boolean;
-  // a difference kept on purpose (listed in the pull request): the status of each side
+  // a deviation from server.py kept on purpose: mesh-web's status, asserted literally and not recorded
   known?: {python: number; front: number};
-  // a difference kept on purpose: the same status and JSON value, other bytes (the key order)
+  // a deviation kept on purpose: server.py's status and JSON value, in other bytes (the key order)
   knownJson?: true;
   // {CUR}: the single scene's current version on that side, read just before
   current?: true};
@@ -144,22 +145,23 @@ const padded = (text: string, size: number): Buffer => {
   return Buffer.concat([t.subarray(0, t.length - 1), Buffer.alloc(size - t.length, ' '), t.subarray(t.length - 1)]);
 };
 
+// the labels carry the method: one route is refused for GET and for PUT or POST
 const ownerOnly = (route: string, method = 'GET'): Vector[] => [
-  {name: `${route}: no credential`, method, path: route, auth: 'none'},
-  {name: `${route}: wrong bearer`, method, path: route, auth: 'wrong-bearer'},
-  {name: `${route}: forged cookie`, method, path: route, auth: 'forged-cookie'},
-  {name: `${route}: a session token`, method, path: route, auth: 'agent'},
-  {name: `${route}: foreign origin`, method, path: route, auth: 'cookie', origin: 'https://evil.example'},
-  {name: `${route}: wrong method`, method: 'PATCH', path: route, auth: 'owner'},
+  {name: `${method} ${route}: no credential`, method, path: route, auth: 'none'},
+  {name: `${method} ${route}: wrong bearer`, method, path: route, auth: 'wrong-bearer'},
+  {name: `${method} ${route}: forged cookie`, method, path: route, auth: 'forged-cookie'},
+  {name: `${method} ${route}: a session token`, method, path: route, auth: 'agent'},
+  {name: `${method} ${route}: foreign origin`, method, path: route, auth: 'cookie', origin: 'https://evil.example'},
+  {name: `${method} ${route}: wrong method`, method: 'PATCH', path: route, auth: 'owner'},
 ];
 const agentOnly = (route: string, method = 'GET'): Vector[] => [
-  {name: `${route}: no credential`, method, path: route, auth: 'none'},
-  {name: `${route}: forged token`, method, path: route, auth: 'forged-token'},
-  {name: `${route}: token of no live session`, method, path: route, auth: 'dead-token'},
-  {name: `${route}: the owner's bearer`, method, path: route, auth: 'owner'},
-  {name: `${route}: the owner's cookie`, method, path: route, auth: 'cookie'},
-  {name: `${route}: foreign origin`, method, path: route, auth: 'agent', origin: 'https://evil.example'},
-  {name: `${route}: wrong method`, method: 'PATCH', path: route, auth: 'agent'},
+  {name: `${method} ${route}: no credential`, method, path: route, auth: 'none'},
+  {name: `${method} ${route}: forged token`, method, path: route, auth: 'forged-token'},
+  {name: `${method} ${route}: token of no live session`, method, path: route, auth: 'dead-token'},
+  {name: `${method} ${route}: the owner's bearer`, method, path: route, auth: 'owner'},
+  {name: `${method} ${route}: the owner's cookie`, method, path: route, auth: 'cookie'},
+  {name: `${method} ${route}: foreign origin`, method, path: route, auth: 'agent', origin: 'https://evil.example'},
+  {name: `${method} ${route}: wrong method`, method: 'PATCH', path: route, auth: 'agent'},
 ];
 
 const C = `created=${CREATED}`;
@@ -462,6 +464,7 @@ function seedDocs(home: string): void {
 }
 
 type Side = {where: Scratch; host: Host; id: string};
+type Answer = {status: number; headers: [string, string][]; body: string};
 
 /** Each request in turn on one connection, the next written once the previous response is complete. */
 function conversation(port: number, requests: Buffer[]): Promise<Buffer> {
@@ -485,13 +488,80 @@ function conversation(port: number, requests: Buffer[]): Promise<Buffer> {
   });
 }
 
-function normalise(response: Parsed, side: Side): {status: number; headers: [string, string][]; body: string} {
-  let body = response.body.toString('latin1');
-  body = body.replaceAll(side.where.scratch, '<scratch>');
-  if (side.id) body = body.replaceAll(side.id, '<ID>');
+/** The answer without its volatile fields. The length of an answer that names the scratch folder (the documents
+ * list) changes with that folder's name: it is checked against the body here and recorded as <length>. */
+function normalise(response: Parsed, side: Side, v: Vector): Answer {
+  const body = response.body.toString('latin1');
+  const pathy = v.path.startsWith('/api/docs') || body.includes(side.where.scratch);
   const headers = response.headers.filter(([name]) => !VOLATILE.has(name))
+    .map(([name, value]): [string, string] => {
+      if (name !== 'content-length' || !pathy) return [name, value];
+      if (v.method !== 'HEAD') assert.equal(Number(value), response.body.length, `${v.name}: the length of the body`);
+      return [name, '<length>'];
+    })
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return {status: response.status, headers, body};
+}
+
+/** The recorded answers: each one is checked (or, with MESH_WRITE_VECTORS=1, recorded) under its label, with the
+ * credentials, the demo id, the home and the scratch folder replaced by placeholders. */
+class Recorded {
+  private readonly answers: Record<string, unknown> = WRITE ? {} : JSON.parse(fs.readFileSync(GOLDEN, 'utf8'));
+  private readonly seen = new Set<string>();
+  readonly failures: string[] = [];
+  private readonly secrets: [string, string][];
+  private readonly side: Side;
+  constructor(token: string, side: Side) {
+    const cookie = crypto.createHmac('sha256', token).update('session-mesh').digest('hex');
+    this.secrets = [[sessionToken(token), '<session token>'], [sessionToken(token, 'ghost'), '<ghost token>'],
+      [cookie, '<cookie>'], [token, '<token>'], [side.where.home, '<home>'], [side.where.scratch, '<scratch>']];
+    this.side = side;
+  }
+
+  hide(answer: unknown): unknown {
+    let text = JSON.stringify(answer);
+    for (const [real, placeholder] of this.secrets) text = text.replaceAll(real, placeholder);
+    if (this.side.id) text = text.replaceAll(this.side.id, '<ID>');
+    return JSON.parse(text);
+  }
+
+  private label(label: string): void {
+    assert.ok(!this.seen.has(label), `two answers under ${label}`);
+    this.seen.add(label);
+  }
+
+  /** The recorded answer, hidden as [hide] does (undefined while recording). */
+  expected(label: string): unknown { return WRITE ? undefined : this.answers[label]; }
+
+  /** Whether [answer] is the recorded one; while recording, it becomes the recorded one. */
+  matches(label: string, answer: unknown): boolean {
+    return WRITE || isDeepStrictEqual(this.hide(answer), this.answers[label]);
+  }
+
+  check(label: string, answer: unknown): void {
+    this.label(label);
+    const hidden = this.hide(answer);
+    if (WRITE) this.answers[label] = hidden;
+    else if (!isDeepStrictEqual(hidden, this.answers[label]))
+      this.failures.push(`${label}:\n  recorded ${JSON.stringify(this.answers[label]).slice(0, 900)}\n  mesh-web ${JSON.stringify(hidden).slice(0, 900)}`);
+  }
+
+  /** A deviation in bytes only: server.py's status and JSON value, recorded, with mesh-web's own bytes. */
+  checkJson(label: string, answer: Answer): void {
+    if (WRITE) { this.check(label, answer); return; }
+    this.label(label);
+    const recorded = this.answers[label] as Answer;
+    const hidden = this.hide(answer) as Answer;
+    assert.equal(hidden.status, recorded.status, label);
+    assert.deepEqual(JSON.parse(hidden.body), JSON.parse(recorded.body), `${label}: the same value`);
+    assert.notEqual(hidden.body, recorded.body, `${label}: still another key order`);
+  }
+
+  finish(): void {
+    if (WRITE) fs.writeFileSync(GOLDEN, `${JSON.stringify(this.answers, null, 1)}\n`);
+    else assert.deepEqual([...this.seen].sort(), Object.keys(this.answers).sort(), 'the requests are the recorded ones');
+    assert.deepEqual(this.failures, [], `${this.failures.length} differ\n${this.failures.join('\n')}`);
+  }
 }
 
 const varsOf = (side: Side, current = ''): Record<string, string> =>
@@ -510,87 +580,81 @@ async function send(side: Side, v: Vector, token: string): Promise<{shown: unkno
   side.host.mode = {kind: 'ok', after: 0};
   try {
     const parsed = parseResponse(data, v.method === 'HEAD');
-    return {shown: normalise(parsed, side), parsed};
+    return {shown: normalise(parsed, side, v), parsed};
   } catch (error) {
     return {shown: `unparsed (${(error as Error).message}): ${JSON.stringify(data.toString('latin1').slice(0, 200))}`};
   }
 }
 
-test('mesh-web answers the G2 and G6 routes as server.py does', {timeout: 600_000}, async () => {
-  const direct = await scratchHome('front-g2-direct-');
-  const front = await scratchHome('front-g2-native-');
-  let python: ChildProcess | undefined;
-  let mesh: Front | undefined;
-  let shared: Front | undefined;
-  const hosts: Host[] = [];
+/** The answers to [vectors] on one connection, in order. */
+function answersOf(data: Buffer, side: Side, vectors: Vector[]): unknown[] {
+  const out: unknown[] = [];
+  let rest = data;
   try {
-    for (const where of [direct, front]) {
-      where.env.MESH_MESH_HISTORY_CMD = HISTORY;
-      fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
-      seedBoard(where.confDir);
-      seedDocs(where.home);
-      hosts.push(await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock')));
+    while (rest.length > 0) {
+      const r = parseResponse(rest);
+      out.push(normalise(r, side, vectors[out.length] ?? vectors[vectors.length - 1]!));
+      rest = r.rest;
     }
-    const started = await runServer(direct);
-    python = started.child;
+  } catch (error) { out.push(`unparsed (${(error as Error).message})`); }
+  return out;
+}
+
+test('mesh-web answers the G2 and G6 routes as recorded', {timeout: 600_000}, async t => {
+  const where = await scratchHome('front-g2-');
+  let started: Awaited<ReturnType<typeof runServer>> | undefined;
+  let host: Host | undefined;
+  try {
+    where.env.MESH_MESH_HISTORY_CMD = HISTORY;
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    seedBoard(where.confDir);
+    seedDocs(where.home);
+    host = await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'));
+    started = await runServer(where);
     assert.equal(started.result.listened, true, started.result.output);
-    const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
-    fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startRealPair(front);
+    const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
+    const generation = path.join(where.confDir, 'cookie-generation');
+    if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
 
-    await assertBackendBehind(front, token);
-
-    if (process.env.G2_TRACE) {
-      hosts[0]!.ops.length = 0;
-      await new Promise(resolve => setTimeout(resolve, 10_000));
-      console.log(`idle server.py: ${hosts[0]!.ops.length} host requests in 10 s: ${hosts[0]!.ops.join(",")}`);
-    }
-    const sides: [Side, Side] = [{where: direct, host: hosts[0]!, id: ''}, {where: front, host: hosts[1]!, id: ''}];
-    const failures: string[] = [];
+    const side: Side = {where, host, id: ''};
+    const recorded = new Recorded(token, side);
     const statuses = new Map<number, number>();
-    let compared = 0;
-    // server.py lists the sessions on its own every few seconds (its watchers): a read whose answer
-    // depends on the number of lists (a host failing from the n-th one, a session that changes from
-    // one list to the next) is sent again when the two sides did not see the same number of lists
-    const countsLists = (v: Vector): boolean => v.host !== undefined || v.path.includes('{FLIP}');
+    // a read whose answer depends on the number of PTY host lists (a host failing from the n-th one, a session
+    // that changes from one list to the next) is sent again when a list of the server's own came in between:
+    // while recording, until two answers in a row agree; when checking, until it is the recorded one
+    const countsLists = (v: Vector): boolean => (v.host !== undefined || v.path.includes('{FLIP}'))
+      && (v.method === 'GET' || v.method === 'HEAD');
     let resent = 0;
     for (const v of VECTORS) {
-      let [expected, actual] = [await send(sides[0], v, token), await send(sides[1], v, token)];
-      for (let attempt = 0; countsLists(v) && (v.method === 'GET' || v.method === 'HEAD')
-        && sides[0].host.ops.length !== sides[1].host.ops.length && attempt < 5; attempt += 1) {
-        resent += 1;
-        [expected, actual] = [await send(sides[0], v, token), await send(sides[1], v, token)];
+      let answer = await send(side, v, token);
+      if (v.capture && answer.parsed?.status === 200) {
+        side.id = JSON.parse(answer.parsed.body.toString('utf8')).id;
+        answer.shown = normalise(answer.parsed, side, v);
       }
-      if (v.capture) {
-        for (const [side, r] of [[sides[0], expected], [sides[1], actual]] as const) {
-          if (r.parsed?.status === 200) side.id = JSON.parse(r.parsed.body.toString('utf8')).id;
+      if (v.capture) assert.ok(side.id, `${v.name}: a demo id`);
+      for (let attempt = 0; countsLists(v) && attempt < 5; attempt += 1) {
+        if (WRITE) {
+          const again = await send(side, v, token);
+          if (isDeepStrictEqual(again.shown, answer.shown)) break;
+          answer = again;
+        } else {
+          if (recorded.matches(v.name, answer.shown)) break;
+          answer = await send(side, v, token);
         }
-        assert.ok(sides[0].id && sides[1].id, `${v.name}: a demo id on each side`);
-        for (const [side, r] of [[sides[0], expected], [sides[1], actual]] as const)
-          r.shown = normalise(r.parsed!, side);
+        resent += 1;
       }
       if (v.known) {
-        assert.deepEqual([expected.parsed?.status, actual.parsed?.status], [v.known.python, v.known.front], v.name);
+        // server.py answers python's status here; mesh-web's own is asserted
+        if (!WRITE) assert.equal(answer.parsed?.status, v.known.front, v.name);
         continue;
       }
-      if (v.knownJson) {
-        const [a, b] = [expected.parsed!, actual.parsed!];
-        assert.equal(b.status, a.status, v.name);
-        assert.deepEqual(JSON.parse(b.body.toString('utf8')), JSON.parse(a.body.toString('utf8')), `${v.name}: the same value`);
-        assert.notEqual(b.body.toString('latin1'), a.body.toString('latin1'), `${v.name}: still another key order`);
-        continue;
-      }
-      if (process.env.G2_TRACE) console.log(`${v.name}: ${expected.parsed?.status} ${actual.parsed?.status} lists ${sides[0].host.ops.length}/${sides[1].host.ops.length}`);
-      compared += 1;
-      const code = expected.parsed?.status ?? 0;
+      if (v.knownJson) { recorded.checkJson(v.name, answer.shown as Answer); continue; }
+      const code = answer.parsed?.status ?? 0;
       statuses.set(code, (statuses.get(code) ?? 0) + 1);
-      try { assert.deepEqual(actual.shown, expected.shown); }
-      catch { failures.push(`${v.name}:\n  python ${JSON.stringify(expected.shown).slice(0, 900)}\n  front  ${JSON.stringify(actual.shown).slice(0, 900)}`); }
+      recorded.check(v.name, answer.shown);
     }
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} differ\n${failures.join('\n')}`);
-    assert.equal(compared, VECTORS.filter(v => !v.known && !v.knownJson).length);
-    console.log(`compared ${compared} vectors (${resent} sent again), 0 differ; statuses ${JSON.stringify([...statuses].sort((a, b) => a[0] - b[0]))}`);
+    assert.deepEqual(recorded.failures, [], `${recorded.failures.length} differ\n${recorded.failures.join('\n')}`);
+    console.log(`${VECTORS.length} vectors (${resent} sent again); statuses ${JSON.stringify([...statuses].sort((a, b) => a[0] - b[0]))}`);
     // the successful paths ran, not only the refusals
     assert.ok((statuses.get(200) ?? 0) >= 60, 'at least 60 answers of 200');
 
@@ -598,24 +662,15 @@ test('mesh-web answers the G2 and G6 routes as server.py does', {timeout: 600_00
     const byName = (name: string): Vector => VECTORS.find(v => v.name === name)!;
     const pipelined = ['board self', 'demo owner', 'demo self put not JSON', 'docs', 'frame v0', 'demo selected']
       .map(byName);
-    for (const _ of [0]) {
-      const observe = async (side: Side): Promise<unknown> => {
-        const requests = pipelined.map((v, i) => requestOf(v, token, varsOf(side), i < pipelined.length - 1));
-        const {data} = await exchange(side.where.port, Buffer.concat(requests), {quiet: 3000});
-        const out: unknown[] = [];
-        let rest = data;
-        try {
-          while (rest.length > 0) { const r = parseResponse(rest); out.push(normalise(r, side)); rest = r.rest; }
-        } catch (error) { out.push(`unparsed (${(error as Error).message})`); }
-        return out;
-      };
-      const expected = await observe(sides[0]);
-      assert.equal((expected as unknown[]).length, pipelined.length, 'every request answered by server.py');
-      assert.deepEqual(await observe(sides[1]), expected, 'pipelined');
+    {
+      const requests = pipelined.map((v, i) => requestOf(v, token, varsOf(side), i < pipelined.length - 1));
+      const {data} = await exchange(where.port, Buffer.concat(requests), {quiet: 3000});
+      const answers = answersOf(data, side, pipelined);
+      assert.equal(answers.length, pipelined.length, 'every request answered');
+      recorded.check('pipelined', answers);
     }
 
     // one request after the other on one connection, where a reply leaves the body unread or refuses it
-    const keep = (v: Vector, side: Side, last: boolean): Buffer => requestOf(v, token, varsOf(side), !last);
     const sequences: [string, Vector[]][] = [
       ['a refusal before the body', [
         {name: 'no id', method: 'PUT', path: '/api/demo-scene/@self/selected', auth: 'agent', body: scene(1)},
@@ -628,81 +683,52 @@ test('mesh-web answers the G2 and G6 routes as server.py does', {timeout: 600_00
         byName('docs')]],
     ];
     for (const [name, vectors] of sequences) {
-      const observe = async (side: Side): Promise<unknown> => {
-        const data = await conversation(side.where.port, vectors.map((v, i) => keep(v, side, i === vectors.length - 1)));
-        const out: unknown[] = [];
-        let rest = data;
-        try {
-          while (rest.length > 0) { const r = parseResponse(rest); out.push(normalise(r, side)); rest = r.rest; }
-        } catch (error) { out.push(`unparsed (${(error as Error).message})`); }
-        return out;
-      };
-      const expected = await observe(sides[0]);
-      assert.deepEqual(await observe(sides[1]), expected, name);
+      const data = await conversation(where.port, vectors.map((v, i) => requestOf(v, token, varsOf(side), i < vectors.length - 1)));
+      recorded.check(`sequence: ${name}`, answersOf(data, side, vectors));
     }
+    recorded.finish();
 
-    // ---- the same files, written in turn by server.py and by a front
-    const sharedPort = await freePort();
-    shared = await startFront({...direct.env, MESH_PORT: String(sharedPort)}, sharedPort, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
-    const sharedSide: Side = {where: {...direct, port: sharedPort}, host: hosts[0]!, id: sides[0].id};
-    const both = async (v: Vector): Promise<[unknown, unknown]> =>
-      [(await send(sides[0], v, token)).shown, (await send(sharedSide, v, token)).shown];
-    const status = async (side: Side, v: Vector): Promise<number> => (await send(side, v, token)).parsed?.status ?? 0;
-    const current = async (side: Side): Promise<number> => {
-      const r = await send(side, {name: 'current', method: 'GET', path: '/api/demo-scene/@self', auth: 'agent'}, token);
-      return JSON.parse(r.parsed!.body.toString('utf8')).version;
-    };
-    for (let round = 0; round < 6; round += 1) {
-      const writer = round % 2 === 0 ? sharedSide : sides[0];
-      const reader = round % 2 === 0 ? sides[0] : sharedSide;
-      const seen = await current(reader);
-      assert.equal(await status(writer, {name: 'put', method: 'PUT', path: '/api/demo-scene/@self', auth: 'agent',
-        body: scene(seen, `round ${round}`)}), 200, `round ${round}: the write from the version the other one read`);
-      assert.equal(await current(reader), seen + 1, `round ${round}: the other one reads it`);
-      assert.equal(await status(writer, {name: 'named', method: 'PUT', path: '/api/demo-scene/@self/selected?demo_id={ID}',
-        auth: 'agent', body: scene(seen === 0 ? 0 : 0)}), 409, `round ${round}: a stale named write conflicts on both`);
-      // a board write by server.py (forwarded: its signal registry), read back by the front
-      const board = await send(sides[0], {name: 'board', method: 'GET', path: '/api/board/agent1', auth: 'owner'}, token);
-      const version = JSON.parse(board.parsed!.body.toString('utf8')).version;
-      assert.equal(await status(sides[0], {name: 'board put', method: 'PUT', path: '/api/board/agent1', auth: 'owner',
-        contentType: 'application/json', body: JSON.stringify({elements: [{id: `e${round}`, type: 'rectangle', version: 1}],
-          appState: {}, files: {}, version})}), 200, `round ${round}: the board write`);
-      for (const path_ of ['/api/board/agent1', '/api/board/agent1/revisions', `/api/demo-scene/agent1/catalog?${C}`,
-        `/api/demo-scene/agent1?${C}`, '/api/board/agent1/revision/diff?from_version=0&to_version=1']) {
-        const [a, b] = await both({name: path_, method: 'GET', path: path_, auth: 'owner'});
-        assert.deepEqual(b, a, `round ${round}: ${path_} reads the same on both`);
+    await t.test('demo and board writes in turn, and one winner among concurrent writers', async () => {
+      const status = async (v: Vector): Promise<number> => (await send(side, v, token)).parsed?.status ?? 0;
+      const current = async (): Promise<number> => {
+        const r = await send(side, {name: 'current', method: 'GET', path: '/api/demo-scene/@self', auth: 'agent'}, token);
+        return JSON.parse(r.parsed!.body.toString('utf8')).version;
+      };
+      for (let round = 0; round < 6; round += 1) {
+        const seen = await current();
+        assert.equal(await status({name: 'put', method: 'PUT', path: '/api/demo-scene/@self', auth: 'agent',
+          body: scene(seen, `round ${round}`)}), 200, `round ${round}: the write from the version read`);
+        assert.equal(await current(), seen + 1, `round ${round}: the write is read back`);
+        assert.equal(await status({name: 'named', method: 'PUT', path: '/api/demo-scene/@self/selected?demo_id={ID}',
+          auth: 'agent', body: scene(0)}), 409, `round ${round}: a stale named write conflicts`);
+        const board = await send(side, {name: 'board', method: 'GET', path: '/api/board/agent1', auth: 'owner'}, token);
+        const version = JSON.parse(board.parsed!.body.toString('utf8')).version;
+        assert.equal(await status({name: 'board put', method: 'PUT', path: '/api/board/agent1', auth: 'owner',
+          contentType: 'application/json', body: JSON.stringify({elements: [{id: `e${round}`, type: 'rectangle', version: 1}],
+            appState: {}, files: {}, version})}), 200, `round ${round}: the board write`);
       }
-    }
-    // a scene server.py stored in the client's key order: the front reads it, writes over it, and
-    // server.py reads the front's
-    {
-      const seen = await current(sides[0]);
-      const reordered = JSON.stringify({version: seen, nodes: [{text: 'o', type: 'text'}], format: 'mesh-scene-v0',
-        theme: 'light', title: 'O'});
-      assert.equal(await status(sides[0], {name: 'reordered', method: 'PUT', path: '/api/demo-scene/@self', auth: 'agent',
-        body: reordered}), 200);
-      const read = async (side: Side): Promise<unknown> => JSON.parse((await send(side,
-        {name: 'read', method: 'GET', path: `/api/demo-scene/agent1?${C}`, auth: 'owner'}, token)).parsed!.body.toString('utf8'));
-      assert.deepEqual(await read(sharedSide), await read(sides[0]), 'the front reads the scene server.py stored');
-      assert.equal(await status(sharedSide, {name: 'over', method: 'PUT', path: '/api/demo-scene/@self', auth: 'agent',
-        body: scene(seen + 1, 'over')}), 200, 'the front writes over it');
-      assert.equal(await current(sides[0]), seen + 2, 'server.py reads what the front wrote');
-      assert.deepEqual(await read(sides[0]), await read(sharedSide));
-    }
-    // concurrent writers from the same version: exactly one wins, whichever process it is
-    const seen = await current(sides[0]);
-    const put = (side: Side): Promise<number> => status(side, {name: 'race', method: 'PUT', path: '/api/demo-scene/@self',
-      auth: 'agent', body: scene(seen, 'race')});
-    const results = await Promise.all([put(sides[0]), put(sharedSide), put(sides[0]), put(sharedSide)]);
-    assert.deepEqual(results.filter(s => s === 200).length, 1, `one writer wins: ${results}`);
-    assert.deepEqual(results.filter(s => s === 409).length, 3, `the others conflict: ${results}`);
-    assert.equal(await current(sharedSide), seen + 1);
+      // a scene written in the client's key order is read back, and written over
+      const seen = await current();
+      assert.equal(await status({name: 'reordered', method: 'PUT', path: '/api/demo-scene/@self', auth: 'agent',
+        body: JSON.stringify({version: seen, nodes: [{text: 'o', type: 'text'}], format: 'mesh-scene-v0', theme: 'light', title: 'O'})}), 200);
+      const read = await send(side, {name: 'read', method: 'GET', path: `/api/demo-scene/agent1?${C}`, auth: 'owner'}, token);
+      assert.equal(read.parsed?.status, 200);
+      assert.match(read.parsed!.body.toString('utf8'), /"title": ?"O"/, 'the scene is read back');
+      assert.equal(await status({name: 'over', method: 'PUT', path: '/api/demo-scene/@self', auth: 'agent',
+        body: scene(seen + 1, 'over')}), 200, 'written over');
+      assert.equal(await current(), seen + 2);
+      // concurrent writers from the same version: exactly one wins
+      const from = await current();
+      const put = (): Promise<number> => status({name: 'race', method: 'PUT', path: '/api/demo-scene/@self',
+        auth: 'agent', body: scene(from, 'race')});
+      const results = await Promise.all([put(), put(), put(), put()]);
+      assert.deepEqual(results.filter(s => s === 200).length, 1, `one writer wins: ${results}`);
+      assert.deepEqual(results.filter(s => s === 409).length, 3, `the others conflict: ${results}`);
+      assert.equal(await current(), from + 1);
+    });
   } finally {
-    await shared?.stop();
-    await mesh?.stop();
-    if (python) await stopServer(python);
-    for (const h of hosts) h.server.close();
-    removeScratch(direct.scratch);
-    removeScratch(front.scratch);
+    if (started) await stopServer(started.child);
+    host?.server.close();
+    removeScratch(where.scratch);
   }
 });

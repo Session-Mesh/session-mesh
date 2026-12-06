@@ -1,0 +1,6040 @@
+{
+ "board self": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "166"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"r\", \"type\": \"rectangle\", \"version\": 2}, {\"id\": \"t\", \"type\": \"text\", \"text\": \"\\u00e9\", \"version\": 1}], \"appState\": {}, \"files\": {}, \"version\": 2}"
+ },
+ "board self HEAD": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "166"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": ""
+ },
+ "board self with a query": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "166"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"r\", \"type\": \"rectangle\", \"version\": 2}, {\"id\": \"t\", \"type\": \"text\", \"text\": \"\\u00e9\", \"version\": 1}], \"appState\": {}, \"files\": {}, \"version\": 2}"
+ },
+ "board self revisions": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "270"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"revisions\": [{\"version\": 0, \"element_count\": 0, \"status\": \"available\", \"provenance\": \"legacy-unknown\"}, {\"version\": 1, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"owner\"}, {\"version\": 2, \"element_count\": 2, \"status\": \"available\", \"provenance\": \"owner\"}]}"
+ },
+ "board self revisions query": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board self revision 1": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "80"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"version\": 1, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"owner\"}"
+ },
+ "board self revision 0": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "89"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"version\": 0, \"element_count\": 0, \"status\": \"available\", \"provenance\": \"legacy-unknown\"}"
+ },
+ "board self revision 7": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"status\": \"unavailable\"}"
+ },
+ "board self revision abc": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board self revision 10 digits": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board self revision over 1e9": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"status\": \"unavailable\"}"
+ },
+ "board self revision empty": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board self revision sign": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board self revision two keys": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board self revision repeated": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "80"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"version\": 1, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"owner\"}"
+ },
+ "board self revision none": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board self diff": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "64"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"status\": \"available\", \"added\": 1, \"removed\": 0, \"modified\": 0}"
+ },
+ "board self diff reversed": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "64"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"status\": \"available\", \"added\": 0, \"removed\": 1, \"modified\": 0}"
+ },
+ "board self diff missing": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board self diff bad": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board self latest change": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "206"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"status\": \"available\", \"from\": {\"version\": 1, \"element_count\": 1, \"provenance\": \"owner\"}, \"to\": {\"version\": 2, \"element_count\": 2, \"provenance\": \"owner\"}, \"diff\": {\"added\": 1, \"removed\": 0, \"modified\": 1}}"
+ },
+ "board self latest change query": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board self, host refuses the second list": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "host refused"
+ },
+ "board self, host answers a number second": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "board self, host down second": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "board self, host answers an object second": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "39"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session replaced: reload the whiteboard"
+ },
+ "GET /api/board/@self: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "166"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"r\", \"type\": \"rectangle\", \"version\": 2}, {\"id\": \"t\", \"type\": \"text\", \"text\": \"\\u00e9\", \"version\": 1}], \"appState\": {}, \"files\": {}, \"version\": 2}"
+ },
+ "GET /api/board/@self: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revisions: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revisions: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revisions: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revisions: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revisions: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revisions: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "270"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"revisions\": [{\"version\": 0, \"element_count\": 0, \"status\": \"available\", \"provenance\": \"legacy-unknown\"}, {\"version\": 1, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"owner\"}, {\"version\": 2, \"element_count\": 2, \"status\": \"available\", \"provenance\": \"owner\"}]}"
+ },
+ "GET /api/board/@self/revisions: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revision?version=1: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revision?version=1: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revision?version=1: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revision?version=1: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revision?version=1: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revision?version=1: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "80"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"version\": 1, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"owner\"}"
+ },
+ "GET /api/board/@self/revision?version=1: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revision/diff?from_version=0&to_version=1: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revision/diff?from_version=0&to_version=1: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revision/diff?from_version=0&to_version=1: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revision/diff?from_version=0&to_version=1: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revision/diff?from_version=0&to_version=1: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/revision/diff?from_version=0&to_version=1: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "64"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"status\": \"available\", \"added\": 1, \"removed\": 0, \"modified\": 0}"
+ },
+ "GET /api/board/@self/revision/diff?from_version=0&to_version=1: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/latest-change: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/latest-change: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/latest-change: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/latest-change: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/latest-change: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/@self/latest-change: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "206"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"status\": \"available\", \"from\": {\"version\": 1, \"element_count\": 1, \"provenance\": \"owner\"}, \"to\": {\"version\": 2, \"element_count\": 2, \"provenance\": \"owner\"}, \"diff\": {\"added\": 1, \"removed\": 0, \"modified\": 1}}"
+ },
+ "GET /api/board/@self/latest-change: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "board agent1": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "166"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"r\", \"type\": \"rectangle\", \"version\": 2}, {\"id\": \"t\", \"type\": \"text\", \"text\": \"\\u00e9\", \"version\": 1}], \"appState\": {}, \"files\": {}, \"version\": 2}"
+ },
+ "board agent1 by cookie": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "166"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"r\", \"type\": \"rectangle\", \"version\": 2}, {\"id\": \"t\", \"type\": \"text\", \"text\": \"\\u00e9\", \"version\": 1}], \"appState\": {}, \"files\": {}, \"version\": 2}"
+ },
+ "board agent1 HEAD": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "166"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": ""
+ },
+ "board b1 (no board yet)": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "59"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [], \"appState\": {}, \"files\": {}, \"version\": 0}"
+ },
+ "board of no live session": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "board flip": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "39"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session replaced: reload the whiteboard"
+ },
+ "board bad name": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board long name": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board escaped name": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "166"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"r\", \"type\": \"rectangle\", \"version\": 2}, {\"id\": \"t\", \"type\": \"text\", \"text\": \"\\u00e9\", \"version\": 1}], \"appState\": {}, \"files\": {}, \"version\": 2}"
+ },
+ "board revisions": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "270"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"revisions\": [{\"version\": 0, \"element_count\": 0, \"status\": \"available\", \"provenance\": \"legacy-unknown\"}, {\"version\": 1, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"owner\"}, {\"version\": 2, \"element_count\": 2, \"status\": \"available\", \"provenance\": \"owner\"}]}"
+ },
+ "board revisions query": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board revisions flip": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session replaced"
+ },
+ "board revision": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "89"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"version\": 0, \"element_count\": 0, \"status\": \"available\", \"provenance\": \"legacy-unknown\"}"
+ },
+ "board revision bad name first": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board revision of a dead session": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board diff": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "64"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"status\": \"available\", \"added\": 1, \"removed\": 0, \"modified\": 0}"
+ },
+ "board diff extra": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "board, host refuses": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "host refused"
+ },
+ "board, host error not text": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "board, host down": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "board, host number": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "board, host object": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "board revision, host down before the version check": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "GET /api/board/agent1: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1: forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "166"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"r\", \"type\": \"rectangle\", \"version\": 2}, {\"id\": \"t\", \"type\": \"text\", \"text\": \"\\u00e9\", \"version\": 1}], \"appState\": {}, \"files\": {}, \"version\": 2}"
+ },
+ "GET /api/board/agent1: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD,PUT"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "GET /api/board/agent1/revisions: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1/revisions: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1/revisions: forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1/revisions: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1/revisions: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "270"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"revisions\": [{\"version\": 0, \"element_count\": 0, \"status\": \"available\", \"provenance\": \"legacy-unknown\"}, {\"version\": 1, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"owner\"}, {\"version\": 2, \"element_count\": 2, \"status\": \"available\", \"provenance\": \"owner\"}]}"
+ },
+ "GET /api/board/agent1/revisions: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "GET /api/board/agent1/revision?version=0: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1/revision?version=0: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1/revision?version=0: forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1/revision?version=0: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1/revision?version=0: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "89"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"version\": 0, \"element_count\": 0, \"status\": \"available\", \"provenance\": \"legacy-unknown\"}"
+ },
+ "GET /api/board/agent1/revision?version=0: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "GET /api/board/agent1/revision/diff?from_version=0&to_version=1: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1/revision/diff?from_version=0&to_version=1: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1/revision/diff?from_version=0&to_version=1: forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1/revision/diff?from_version=0&to_version=1: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/board/agent1/revision/diff?from_version=0&to_version=1: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "64"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"status\": \"available\", \"added\": 1, \"removed\": 0, \"modified\": 0}"
+ },
+ "GET /api/board/agent1/revision/diff?from_version=0&to_version=1: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "demo self, empty": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "88"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 0, \"title\": \"Demo\", \"theme\": \"dark\", \"nodes\": []}"
+ },
+ "demo self revisions, empty": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "58"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"current\": 0, \"versions\": [0]}"
+ },
+ "demo self put": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "118"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 1, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo self put stale": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "24"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo version out of date"
+ },
+ "demo self put ahead": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "24"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo version out of date"
+ },
+ "demo self put huge version": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "24"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo version out of date"
+ },
+ "demo self put v1": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "314"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    "allow-scripts"
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v1\", \"version\": 2, \"title\": \"I\", \"theme\": \"light\", \"initial\": \"a\", \"states\": [{\"id\": \"a\", \"view\": {\"format\": \"mesh-view-v1\", \"nodes\": [{\"type\": \"text\", \"text\": \"x\"}]}, \"choices\": [{\"label\": \"go\", \"target\": \"b\"}]}, {\"id\": \"b\", \"view\": {\"format\": \"mesh-view-v1\", \"nodes\": []}, \"choices\": []}]}"
+ },
+ "demo self put v2": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "343"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v2\", \"version\": 3, \"title\": \"I\", \"theme\": \"light\", \"initial\": \"a\", \"states\": [{\"id\": \"a\", \"view\": {\"format\": \"mesh-view-v2\", \"nodes\": [{\"type\": \"text\", \"text\": \"x\"}]}, \"choices\": [{\"label\": \"go\", \"target\": \"b\"}]}, {\"id\": \"b\", \"view\": {\"format\": \"mesh-view-v2\", \"nodes\": [{\"type\": \"gear\", \"angle\": 90}]}, \"choices\": []}]}"
+ },
+ "demo self put v0 again": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "154"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 4, \"title\": \"\\u00dcn\\u00efcode \\u2713 \\ud83d\\ude00\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo self put keys in another order": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "114"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"nodes\": [{\"text\": \"k\", \"type\": \"text\"}], \"theme\": \"dark\", \"title\": \"K\", \"version\": 5, \"format\": \"mesh-scene-v0\"}"
+ },
+ "demo self, keys in another order": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "114"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"nodes\": [{\"text\": \"k\", \"type\": \"text\"}], \"theme\": \"dark\", \"title\": \"K\", \"version\": 5, \"format\": \"mesh-scene-v0\"}"
+ },
+ "demo self put after another order": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "121"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 6, \"title\": \"back\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo self put invalid node": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo scene"
+ },
+ "demo self put a list": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo scene"
+ },
+ "demo self put not JSON": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo scene"
+ },
+ "demo self put empty": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo scene"
+ },
+ "demo self put BOM": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "24"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo version out of date"
+ },
+ "demo self put not UTF-8": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo scene"
+ },
+ "demo self put lone surrogate": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo scene"
+ },
+ "demo self put 65536 bytes": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "24"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo version out of date"
+ },
+ "demo self put 65537 bytes": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "41"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 65536 exceeded."
+ },
+ "demo self put 1 MiB": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "41"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 65536 exceeded."
+ },
+ "demo self put title too long": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo scene"
+ },
+ "demo self": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "121"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 6, \"title\": \"back\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo self HEAD": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "121"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": ""
+ },
+ "demo self revisions": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "76"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"current\": 6, \"versions\": [0, 1, 2, 3, 4, 5, 6]}"
+ },
+ "demo self, host refuses second": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "host refused"
+ },
+ "demo self, host number third": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "demo self put, host down second": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "demo self after the unconfirmed write": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "79"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"current\": 7, \"versions\": [0, 1, 2, 3, 4, 5, 6, 7]}"
+ },
+ "demo catalog, empty": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "46"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "[{\"id\": \"legacy\", \"title\": \"T\", \"version\": 7}]"
+ },
+ "demo create": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "175"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"id\": \"<ID>\", \"scene\": {\"format\": \"mesh-scene-v0\", \"version\": 1, \"title\": \"Named\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}}"
+ },
+ "demo create not at zero": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "34"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "A new demo starts at revision zero"
+ },
+ "demo create invalid": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo scene"
+ },
+ "demo create not JSON": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo scene"
+ },
+ "demo create oversize": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "41"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 65536 exceeded."
+ },
+ "demo catalog": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "122"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "[{\"id\": \"legacy\", \"title\": \"T\", \"version\": 7}, {\"id\": \"<ID>\", \"title\": \"Named\", \"version\": 1}]"
+ },
+ "demo selected": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "122"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 1, \"title\": \"Named\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo selected legacy": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "118"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 7, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo selected unknown": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo missing"
+ },
+ "demo selected invalid id": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "demo selected no id": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo ID required"
+ },
+ "demo selected empty id": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "demo selected put": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "314"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    "allow-scripts"
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v1\", \"version\": 2, \"title\": \"I\", \"theme\": \"light\", \"initial\": \"a\", \"states\": [{\"id\": \"a\", \"view\": {\"format\": \"mesh-view-v1\", \"nodes\": [{\"type\": \"text\", \"text\": \"x\"}]}, \"choices\": [{\"label\": \"go\", \"target\": \"b\"}]}, {\"id\": \"b\", \"view\": {\"format\": \"mesh-view-v1\", \"nodes\": []}, \"choices\": []}]}"
+ },
+ "demo selected put stale": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "24"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo version out of date"
+ },
+ "demo selected put legacy": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "24"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo version out of date"
+ },
+ "demo selected put no id, bad body": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo ID required"
+ },
+ "demo selected put bad id": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "demo selected revisions": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "108"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    "allow-scripts"
+   ]
+  ],
+  "body": "{\"demo_id\": \"<ID>\", \"format\": \"mesh-scene-v1\", \"current\": 2, \"versions\": [1, 2]}"
+ },
+ "demo selected revisions legacy": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "demo selected revisions extra key": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid revisions request"
+ },
+ "demo selected revisions none": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid revisions request"
+ },
+ "demo restore": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "122"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 3, \"title\": \"Named\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo restore stale": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "24"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo version out of date"
+ },
+ "demo restore missing revision": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo missing"
+ },
+ "demo restore zero": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo revision"
+ },
+ "demo restore float": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "122"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 4, \"title\": \"Named\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo restore bool": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo revision"
+ },
+ "demo restore legacy": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "demo restore id not text": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "20"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo restore"
+ },
+ "demo restore extra key": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "20"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo restore"
+ },
+ "demo restore 257 bytes": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "39"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 256 exceeded."
+ },
+ "demo restore not JSON": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "20"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo restore"
+ },
+ "demo selected after restore": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "122"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 4, \"title\": \"Named\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "GET /api/demo-scene/@self: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "118"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 7, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "GET /api/demo-scene/@self: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/revisions: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/revisions: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/revisions: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/revisions: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/revisions: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/revisions: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "79"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"current\": 7, \"versions\": [0, 1, 2, 3, 4, 5, 6, 7]}"
+ },
+ "GET /api/demo-scene/@self/revisions: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "PUT /api/demo-scene/@self: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "PUT /api/demo-scene/@self: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "PUT /api/demo-scene/@self: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "PUT /api/demo-scene/@self: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "PUT /api/demo-scene/@self: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "PUT /api/demo-scene/@self: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "PUT /api/demo-scene/@self: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/catalog: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/catalog: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/catalog: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/catalog: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/catalog: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/catalog: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "122"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "[{\"id\": \"legacy\", \"title\": \"T\", \"version\": 7}, {\"id\": \"<ID>\", \"title\": \"Named\", \"version\": 4}]"
+ },
+ "GET /api/demo-scene/@self/catalog: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/@self/catalog: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/@self/catalog: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/@self/catalog: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/@self/catalog: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/@self/catalog: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/@self/catalog: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "POST /api/demo-scene/@self/catalog: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/selected?demo_id=legacy: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/selected?demo_id=legacy: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/selected?demo_id=legacy: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/selected?demo_id=legacy: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/selected?demo_id=legacy: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/selected?demo_id=legacy: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "118"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 7, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "GET /api/demo-scene/@self/selected?demo_id=legacy: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "PUT /api/demo-scene/@self/selected?demo_id=legacy: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "PUT /api/demo-scene/@self/selected?demo_id=legacy: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "PUT /api/demo-scene/@self/selected?demo_id=legacy: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "PUT /api/demo-scene/@self/selected?demo_id=legacy: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "PUT /api/demo-scene/@self/selected?demo_id=legacy: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "PUT /api/demo-scene/@self/selected?demo_id=legacy: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "PUT /api/demo-scene/@self/selected?demo_id=legacy: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/selected/revisions?demo_id=legacy: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/selected/revisions?demo_id=legacy: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/selected/revisions?demo_id=legacy: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/selected/revisions?demo_id=legacy: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/selected/revisions?demo_id=legacy: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/@self/selected/revisions?demo_id=legacy: foreign origin": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "GET /api/demo-scene/@self/selected/revisions?demo_id=legacy: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/@self/selected/restore: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/@self/selected/restore: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/@self/selected/restore: token of no live session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/@self/selected/restore: the owner's bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/@self/selected/restore: the owner's cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/@self/selected/restore: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "POST /api/demo-scene/@self/selected/restore: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "demo owner": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "118"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 7, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo owner HEAD": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "118"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": ""
+ },
+ "demo owner version 1": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "118"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 1, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo owner version 0": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "88"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 0, \"title\": \"Demo\", \"theme\": \"dark\", \"nodes\": []}"
+ },
+ "demo owner version -1": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo revision"
+ },
+ "demo owner version 99": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo revision unavailable"
+ },
+ "demo owner version huge": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo revision unavailable"
+ },
+ "demo owner version spaced": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo revision unavailable"
+ },
+ "demo owner version abc": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "demo owner version empty": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "demo owner no created": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "demo owner created nan": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "demo owner created inf": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "demo owner created exponent": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "118"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 7, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo owner created other": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo session replaced"
+ },
+ "demo owner created int": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "88"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 0, \"title\": \"Demo\", \"theme\": \"dark\", \"nodes\": []}"
+ },
+ "demo owner created float of int": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "88"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 0, \"title\": \"Demo\", \"theme\": \"dark\", \"nodes\": []}"
+ },
+ "demo owner created text": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "demo owner bad name": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "demo owner dead session": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo session replaced"
+ },
+ "demo owner flip": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo session replaced"
+ },
+ "demo owner catalog flip": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo session replaced"
+ },
+ "frame flip": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo session replaced"
+ },
+ "demo owner, host refuses": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "host refused"
+ },
+ "demo owner, host refuses second": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "host refused"
+ },
+ "demo owner, host error not text": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "demo owner, host object": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo session replaced"
+ },
+ "demo owner, host number": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "demo owner, host down": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "demo owner catalog": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "122"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "[{\"id\": \"legacy\", \"title\": \"T\", \"version\": 7}, {\"id\": \"<ID>\", \"title\": \"Named\", \"version\": 4}]"
+ },
+ "demo owner catalog b1": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "2"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "[]"
+ },
+ "demo owner catalog no created": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "demo owner catalog stale": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo session replaced"
+ },
+ "demo owner selected": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "122"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 4, \"title\": \"Named\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo owner selected version 2": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "314"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    "allow-scripts"
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v1\", \"version\": 2, \"title\": \"I\", \"theme\": \"light\", \"initial\": \"a\", \"states\": [{\"id\": \"a\", \"view\": {\"format\": \"mesh-view-v1\", \"nodes\": [{\"type\": \"text\", \"text\": \"x\"}]}, \"choices\": [{\"label\": \"go\", \"target\": \"b\"}]}, {\"id\": \"b\", \"view\": {\"format\": \"mesh-view-v1\", \"nodes\": []}, \"choices\": []}]}"
+ },
+ "demo owner selected version 0": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo revision"
+ },
+ "demo owner selected version 50": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo revision unavailable"
+ },
+ "demo owner selected legacy": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "118"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 1, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo owner selected no id": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo ID required"
+ },
+ "demo owner selected no created first": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "demo owner selected bad version": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "demo owner revisions": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "114"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"demo_id\": \"<ID>\", \"format\": \"mesh-scene-v0\", \"current\": 4, \"versions\": [1, 2, 3, 4]}"
+ },
+ "demo owner revisions extra": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid revisions request"
+ },
+ "demo owner revisions no id": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid revisions request"
+ },
+ "demo owner revisions bad name": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "demo owner restore": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "24"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo version out of date"
+ },
+ "demo owner restore by cookie, same origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "122"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 5, \"title\": \"Named\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "demo owner restore extra query": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid restore request"
+ },
+ "demo owner restore bad body": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "20"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo restore"
+ },
+ "demo owner restore oversize first": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "39"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 256 exceeded."
+ },
+ "demo owner restore bad name": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "GET /api/demo-scene/agent1?created=1700000000.5: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1?created=1700000000.5: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1?created=1700000000.5: forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1?created=1700000000.5: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1?created=1700000000.5: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "118"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 7, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "GET /api/demo-scene/agent1?created=1700000000.5: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "GET /api/demo-scene/agent1/catalog?created=1700000000.5: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1/catalog?created=1700000000.5: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1/catalog?created=1700000000.5: forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1/catalog?created=1700000000.5: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1/catalog?created=1700000000.5: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "122"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "[{\"id\": \"legacy\", \"title\": \"T\", \"version\": 7}, {\"id\": \"<ID>\", \"title\": \"Named\", \"version\": 5}]"
+ },
+ "GET /api/demo-scene/agent1/catalog?created=1700000000.5: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "GET /api/demo-scene/agent1/selected?created=1700000000.5&demo_id=legacy: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1/selected?created=1700000000.5&demo_id=legacy: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1/selected?created=1700000000.5&demo_id=legacy: forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1/selected?created=1700000000.5&demo_id=legacy: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1/selected?created=1700000000.5&demo_id=legacy: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "118"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "x-mesh-frame-sandbox",
+    ""
+   ]
+  ],
+  "body": "{\"format\": \"mesh-scene-v0\", \"version\": 7, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+ },
+ "GET /api/demo-scene/agent1/selected?created=1700000000.5&demo_id=legacy: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "GET /api/demo-scene/agent1/selected/revisions?created=1700000000.5&demo_id=legacy: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1/selected/revisions?created=1700000000.5&demo_id=legacy: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1/selected/revisions?created=1700000000.5&demo_id=legacy: forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1/selected/revisions?created=1700000000.5&demo_id=legacy: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/demo-scene/agent1/selected/revisions?created=1700000000.5&demo_id=legacy: foreign origin": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "GET /api/demo-scene/agent1/selected/revisions?created=1700000000.5&demo_id=legacy: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "POST /api/demo-scene/agent1/selected/restore?created=1700000000.5: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/agent1/selected/restore?created=1700000000.5: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/agent1/selected/restore?created=1700000000.5: forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/agent1/selected/restore?created=1700000000.5: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/demo-scene/agent1/selected/restore?created=1700000000.5: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "POST /api/demo-scene/agent1/selected/restore?created=1700000000.5: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "frame v0": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "2364"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-1/V3C/PMPOxRfStnj8fQillA8tv5wsy4Ud3yK8Wv7lM='; sandbox; object-src 'none'; navigate-to 'none'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ],
+   [
+    "cross-origin-resource-policy",
+    "same-origin"
+   ],
+   [
+    "referrer-policy",
+    "no-referrer"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ]
+  ],
+  "body": "<!doctype html><html lang=en><head><meta charset=utf-8><title>T</title><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#11151c;color:#e7edf6;font:16px/1.45 system-ui}body.light{background:#f5f7fa;color:#17212e}main{max-width:1100px;margin:auto}h1{font-size:28px;margin:0 0 20px}h2{font-size:22px;margin:0 0 12px}.card{border:1px solid #74809266;border-radius:14px;padding:18px;margin:8px;background:#7894b414}.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1 1 180px}.column{display:grid;gap:12px}.badge{display:inline-block;background:#68d6a633;border:1px solid #68d6a6;border-radius:99px;padding:4px 10px}.shape{display:grid;place-items:center;min-height:90px;border:2px solid #68d6a6;border-radius:24px;padding:16px;text-align:center}.metric{border:1px solid #74809266;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.metric-label{font-size:13px;opacity:.75}.metric-value{font-size:28px;font-weight:700;line-height:1.2;margin-top:3px}.status{display:flex;align-items:center;gap:9px;border:1px solid #74809266;border-radius:10px;padding:10px 12px;margin:12px 0;overflow-wrap:anywhere}.status::before{content:\"\";width:10px;height:10px;border-radius:50%;background:#73a7e8;flex:none}.status-success::before{background:#68d6a6}.status-warning::before{background:#f0b95d}.status-danger::before{background:#e77f88}details{border:1px solid #74809266;border-radius:10px;padding:10px 14px;margin:12px 0}summary{cursor:pointer;font-weight:650;padding:4px 0;overflow-wrap:anywhere}details[open]>summary{margin-bottom:10px}.checklist{display:grid;gap:8px;border:1px solid #74809266;border-radius:10px;padding:12px;margin:12px 0}.checklist label{display:flex;gap:9px;align-items:flex-start;overflow-wrap:anywhere}.checklist input{margin-top:4px;accent-color:#68d6a6}.progress{margin:12px 0}.progress-label{display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}.progress-track{height:10px;border-radius:99px;background:#74809266;overflow:hidden;margin-top:5px}.progress-fill{height:100%;background:#68d6a6;border-radius:inherit}p{white-space:pre-wrap;overflow-wrap:anywhere}hr{border:0;border-top:1px solid #74809266;margin:16px 0}header{font-size:12px;opacity:.7;margin-bottom:16px}</style></head><body class=\"dark\"><main><header>Static demo Â· revision 1</header><h1>T</h1><h2>Hi</h2></main></body></html>"
+ },
+ "frame HEAD": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "2364"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-1/V3C/PMPOxRfStnj8fQillA8tv5wsy4Ud3yK8Wv7lM='; sandbox; object-src 'none'; navigate-to 'none'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ],
+   [
+    "cross-origin-resource-policy",
+    "same-origin"
+   ],
+   [
+    "referrer-policy",
+    "no-referrer"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ]
+  ],
+  "body": ""
+ },
+ "frame v1": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "10179"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-/EAzyKdTmVKiRMuSbN1sogJBwgkfK6GgKeb09i3u68c='; script-src 'sha256-QpxPrZRc301VsTwQ3N9CtWvXs+S43BfZt+7m6o0TwMk='; sandbox allow-scripts; connect-src 'none'; img-src 'none'; font-src 'none'; object-src 'none'; navigate-to 'none'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ],
+   [
+    "cross-origin-resource-policy",
+    "same-origin"
+   ],
+   [
+    "referrer-policy",
+    "no-referrer"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ]
+  ],
+  "body": "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>I</title><style>/*\n * SPDX-License-Identifier: AGPL-3.0-or-later\n * Copyright (c) 2026 Atacama <contact@atacama.tech>\n */\n\n* { box-sizing: border-box; min-width: 0; }\nbody { margin: 0; padding: 20px; background: #11151c; color: #e7edf6; font: 16px/1.45 system-ui; }\nbody.light { background: #f5f7fa; color: #17212e; }\nmain { max-width: 1100px; margin: auto; min-width: 0; }\noutput { display: block; overflow-wrap: anywhere; }\nheader { font-size: 12px; opacity: .7; margin-bottom: 14px; }\nh1 { font-size: clamp(24px, 6vw, 30px); margin: 0 0 18px; overflow-wrap: anywhere; }\nh2 { font-size: 22px; margin: 0 0 12px; overflow-wrap: anywhere; }\np { white-space: pre-wrap; overflow-wrap: anywhere; }\n.card { border: 1px solid #74809266; border-radius: 14px; padding: 16px; margin: 8px 0; min-width: 0; }\n.row { display: flex; gap: 12px; flex-wrap: wrap; min-width: 0; }\n.row > * { flex: 1 1 180px; min-width: 0; }\n.column { display: grid; gap: 12px; min-width: 0; }\n.badge { display: inline-block; background: #68d6a633; border: 1px solid #68d6a6; border-radius: 99px; padding: 4px 10px; overflow-wrap: anywhere; }\n.shape { display: grid; place-items: center; min-height: 90px; border: 2px solid #68d6a6; border-radius: 24px; padding: 16px; text-align: center; overflow-wrap: anywhere; }\n.gear { display: inline-block; width: 1.25em; color: #68d6a6; font-size: clamp(40px, 12vw, 72px); line-height: 1; text-align: center; transform: rotate(var(--mesh-gear-angle)); }\nhr { border: 0; border-top: 1px solid #74809266; margin: 16px 0; }\n.choices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }\n.choices button { min-height: 44px; min-width: 44px; max-width: 100%; border: 1px solid #68d6a6; border-radius: 10px; padding: 10px 14px; background: #68d6a61a; color: inherit; font: inherit; overflow-wrap: anywhere; cursor: pointer; }\n.choices button:focus-visible { outline: 3px solid #8af1c6; outline-offset: 2px; }\n@media (max-width: 390px) { body { padding: 14px; } .choices { display: grid; } .choices button { width: 100%; } }\n@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }\n</style></head><body data-mesh-scene=\"eyJmb3JtYXQiOiJtZXNoLXNjZW5lLXYxIiwidmVyc2lvbiI6MiwidGl0bGUiOiJJIiwidGhlbWUiOiJsaWdodCIsImluaXRpYWwiOiJhIiwic3RhdGVzIjpbeyJpZCI6ImEiLCJ2aWV3Ijp7ImZvcm1hdCI6Im1lc2gtdmlldy12MSIsIm5vZGVzIjpbeyJ0eXBlIjoidGV4dCIsInRleHQiOiJ4In1dfSwiY2hvaWNlcyI6W3sibGFiZWwiOiJnbyIsInRhcmdldCI6ImIifV19LHsiaWQiOiJiIiwidmlldyI6eyJmb3JtYXQiOiJtZXNoLXZpZXctdjEiLCJub2RlcyI6W119LCJjaG9pY2VzIjpbXX1dfQ==\"><main id=mesh-demo-root></main><script>var MeshDemoView=(()=>{var k=Object.defineProperty;var G=Object.getOwnPropertyDescriptor;var W=Object.getOwnPropertyNames;var _=Object.prototype.hasOwnProperty;var H=(e,n)=>{for(var r in n)k(e,r,{get:n[r],enumerable:!0})},R=(e,n,r,i)=>{if(n&&typeof n==\"object\"||typeof n==\"function\")for(let t of W(n))!_.call(e,t)&&t!==r&&k(e,t,{get:()=>n[t],enumerable:!(i=G(n,t))||i.enumerable});return e};var $=e=>R(k({},\"__esModule\",{value:!0}),e);var X={};H(X,{decodeView:()=>I,mountScene:()=>B,readScene:()=>O,readView:()=>v,renderView:()=>S});var g=Object.freeze({maxTextBytes:2e3,maxNodes:100,maxDepth:6,maxChildren:30,maxOutputBytes:65536}),C=new TextEncoder,K=new Set([\"heading\",\"text\",\"badge\",\"shape\"]),F=new Set([\"card\",\"row\",\"column\"]);function p(e,n){if(!e||typeof e!=\"object\"||Array.isArray(e))return!1;let r=Object.keys(e).sort(),i=[...n].sort();return r.length===i.length&&r.every((t,d)=>t===i[d])}function V(e,n=g.maxTextBytes){if(typeof e!=\"string\"||C.encode(e).byteLength>n||/[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/u.test(e))return!1;for(let r=0;r<e.length;r+=1){let i=e.charCodeAt(r);if(i>=55296&&i<=56319){let t=e.charCodeAt(r+1);if(!(t>=56320&&t<=57343))return!1;r+=1}else if(i>=56320&&i<=57343)return!1}return!0}function N(e,n=g.maxTextBytes){return typeof e==\"string\"&&Array.from(e).length<=n&&!Array.from(e).some(r=>r.charCodeAt(0)<32&&r!==`\n`&&r!==\"\t\")}function j(e,n,r,i){if(i.value+=1,!e||typeof e!=\"object\"||Array.isArray(e)||i.value>g.maxNodes||r>g.maxDepth)return!1;let t=e;return K.has(String(t.type))?p(t,[\"type\",\"text\"])&&(n===1?N(t.text):V(t.text)):t.type===\"divider\"?p(t,[\"type\"]):t.type===\"gear\"?n===2&&p(t,[\"type\",\"angle\"])&&Number.isSafeInteger(t.angle)&&!Object.is(t.angle,-0)&&Number(t.angle)>=0&&Number(t.angle)<=359:!F.has(String(t.type))||!p(t,[\"type\",\"children\"])||!Array.isArray(t.children)||t.children.length>g.maxChildren?!1:t.children.every(d=>j(d,n,r+1,i))}function E(e,n,r){if(!p(e,[\"format\",\"nodes\"])||!Array.isArray(e.nodes)||e.nodes.length>g.maxChildren||e.format!==\"mesh-view-v1\"&&e.format!==\"mesh-view-v2\"||e.format!==n)return null;let i=e.format===\"mesh-view-v1\"?1:2;return e.nodes.every(t=>j(t,i,0,r))?e:null}function v(e,n){if(!e||typeof e!=\"object\"||Array.isArray(e))return null;let r=e.format;return r!==\"mesh-view-v1\"&&r!==\"mesh-view-v2\"||n!==void 0&&r!==n?null:E(e,r,{value:0})}var s=()=>Error(\"invalid view encoding\"),J=512,Z=2*g.maxDepth+3;function T(e,n){if(n&&C.encode(e).byteLength>2*1024*1024+8192)throw s();let r=n===\"project\"?1048576:J,i=n===\"project\"?64:Z,t=0,d=0,o=()=>{for(;t<e.length&&/[\\t\\n\\r ]/.test(e[t]);)t+=1},h=f=>{if(e[t]!==f)throw s();t+=1},u=()=>{h('\"');let f=\"\";for(;t<e.length;){let a=e[t++];if(a==='\"')return f;if(a===\"\\\\\"){if(t>=e.length)throw s();let c=e[t++],m={'\"':'\"',\"\\\\\":\"\\\\\",\"/\":\"/\",b:\"\\b\",f:\"\\f\",n:`\n`,r:\"\\r\",t:\"\t\"};if(Object.hasOwn(m,c))f+=m[c];else if(c===\"u\"){let x=e.slice(t,t+4);if(!/^[0-9a-fA-F]{4}$/.test(x))throw s();let w=Number.parseInt(x,16);if(t+=4,w>=55296&&w<=56319){if(e.slice(t,t+2)!==\"\\\\u\")throw s();let D=e.slice(t+2,t+6);if(!/^[0-9a-fA-F]{4}$/.test(D))throw s();let A=Number.parseInt(D,16);if(A<56320||A>57343)throw s();f+=String.fromCodePoint(65536+(w-55296)*1024+A-56320),t+=6}else{if(w>=56320&&w<=57343)throw s();f+=String.fromCharCode(w)}}else throw s()}else{if(a<\" \")throw s();if(a>=\"\\uD800\"&&a<=\"\\uDBFF\"){let c=e[t];if(c===void 0||c<\"\\uDC00\"||c>\"\\uDFFF\")throw s();f+=a+c,t+=1}else{if(a>=\"\\uDC00\"&&a<=\"\\uDFFF\")throw s();f+=a}}}throw s()},l=f=>{if(f>i)throw s();if(o(),e[t]==='\"')return u();if(e[t]===\"{\"){h(\"{\"),o();let m=Object.create(null),x=new Set;if(e[t]===\"}\")return t+=1,m;for(;;){if(o(),e[t]!=='\"')throw s();let w=u();if(x.has(w)||(x.add(w),o(),h(\":\"),m[w]=l(f+1),d+=1,d>r))throw s();if(o(),e[t]===\"}\")return t+=1,m;h(\",\")}}if(e[t]===\"[\"){h(\"[\"),o();let m=[];if(e[t]===\"]\")return t+=1,m;for(;;){if(m.push(l(f+1)),d+=1,d>r)throw s();if(o(),e[t]===\"]\")return t+=1,m;h(\",\")}}if(e.startsWith(\"true\",t))return t+=4,!0;if(e.startsWith(\"false\",t))return t+=5,!1;if(e.startsWith(\"null\",t))return t+=4,null;let a=e.slice(t).match(n===\"project\"?/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?/:/^-?(?:0|[1-9]\\d*)/);if(!a)throw s();t+=a[0].length;let c=Number(a[0]);if(n===\"project\"?!Number.isFinite(c):!Number.isSafeInteger(c)||Object.is(c,-0))throw s();return c};o();let y=l(0);if(o(),t!==e.length)throw s();return y}function I(e,n){if(typeof e!=\"string\"||C.encode(e).byteLength>g.maxOutputBytes)throw s();let r=v(T(e),n);if(!r)throw Error(\"invalid view schema\");return r}function L(e,n){if(n.type===\"divider\")return e.createElement(\"hr\");if(n.type===\"card\"||n.type===\"row\"||n.type===\"column\"){let t=e.createElement(\"div\");return t.className=n.type,t.append(...n.children.map(d=>L(e,d))),t}if(n.type===\"gear\"){let t=e.createElement(\"span\");return t.className=\"gear\",t.textContent=\"\\u2699\",t.style.setProperty(\"--mesh-gear-angle\",`${n.angle}deg`),t}let r=n.type===\"heading\"?\"h2\":n.type===\"text\"?\"p\":\"div\",i=e.createElement(r);return n.type!==\"heading\"&&n.type!==\"text\"&&(i.className=n.type),i.textContent=n.text,i}function S(e,n){let r=v(n,n.format);if(!r)throw Error(\"invalid view schema\");e.replaceChildren(...r.nodes.map(i=>L(e.ownerDocument,i)))}var M=e=>typeof e==\"string\"&&/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(e),z=(e,n)=>(n?V(e,120):N(e,120))?Array.from(e).some(r=>!/^\\p{White_Space}$/u.test(r)):!1;function O(e){if(!p(e,[\"format\",\"version\",\"title\",\"theme\",\"initial\",\"states\"])||e.format!==\"mesh-scene-v1\"&&e.format!==\"mesh-scene-v2\"||!Number.isSafeInteger(e.version)||Number(e.version)<0||!(e.format===\"mesh-scene-v1\"?N(e.title,120):V(e.title,120))||e.theme!==\"dark\"&&e.theme!==\"light\"||!M(e.initial)||!Array.isArray(e.states)||e.states.length<1||e.states.length>16)return null;let n=e.format===\"mesh-scene-v1\"?\"mesh-view-v1\":\"mesh-view-v2\",r=0,i={value:0},t=new Set,d=[];for(let o of e.states){if(!p(o,[\"id\",\"view\",\"choices\"])||!M(o.id)||t.has(o.id)||!Array.isArray(o.choices))return null;let h=E(o.view,n,i);if(!h)return null;let u=[];for(let l of o.choices){if(!p(l,[\"label\",\"target\"])||!z(l.label,e.format===\"mesh-scene-v2\")||!M(l.target))return null;u.push({label:l.label,target:l.target})}if(r+=u.length,r>32)return null;t.add(o.id),d.push({id:o.id,view:h,choices:u})}return!t.has(e.initial)||d.some(o=>o.choices.some(h=>!t.has(h.target)))?null:e}var b=(e,n,r)=>{let i=e.createElement(n);return r&&(i.className=r),i};function B(e,n){let r=e.ownerDocument;r.body.className=n.theme;let i=n.initial,t=d=>{let o=n.states.find(a=>a.id===i);if(!o)return;let h=r.createDocumentFragment(),u=b(r,\"header\");u.textContent=`Interactive demo \\xB7 revision ${n.version}`;let l=b(r,\"h1\");l.textContent=n.title;let y=b(r,\"section\",\"state-view\");y.setAttribute(\"aria-live\",\"polite\"),S(y,o.view);let f=b(r,\"nav\",\"choices\");f.setAttribute(\"aria-label\",\"Demo choices\");for(let a of o.choices){let c=b(r,\"button\");c.type=\"button\",c.textContent=a.label,c.addEventListener(\"click\",()=>{i=a.target,t(!0)}),f.append(c)}if(h.append(u,l,y,f),e.replaceChildren(h),d){let a=y.querySelector(\"h2\")??y;a.tabIndex=-1,a.focus({preventScroll:!0})}};t(!1)}function P(){let e=document.getElementById(\"mesh-demo-root\"),n=document.body.dataset.meshScene;if(!(!e||!n))try{let r=Uint8Array.from(atob(n),d=>d.charCodeAt(0)),i=new TextDecoder(\"utf-8\",{fatal:!0}).decode(r),t=O(T(i));if(!t)throw new Error(\"invalid scene\");B(e,t)}catch{e.textContent=\"Invalid demo scene.\"}}typeof document<\"u\"&&P();return $(X);})();\n</script></body></html>"
+ },
+ "frame v2": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "10211"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-/EAzyKdTmVKiRMuSbN1sogJBwgkfK6GgKeb09i3u68c='; script-src 'sha256-QpxPrZRc301VsTwQ3N9CtWvXs+S43BfZt+7m6o0TwMk='; sandbox allow-scripts; connect-src 'none'; img-src 'none'; font-src 'none'; object-src 'none'; navigate-to 'none'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ],
+   [
+    "cross-origin-resource-policy",
+    "same-origin"
+   ],
+   [
+    "referrer-policy",
+    "no-referrer"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ]
+  ],
+  "body": "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>I</title><style>/*\n * SPDX-License-Identifier: AGPL-3.0-or-later\n * Copyright (c) 2026 Atacama <contact@atacama.tech>\n */\n\n* { box-sizing: border-box; min-width: 0; }\nbody { margin: 0; padding: 20px; background: #11151c; color: #e7edf6; font: 16px/1.45 system-ui; }\nbody.light { background: #f5f7fa; color: #17212e; }\nmain { max-width: 1100px; margin: auto; min-width: 0; }\noutput { display: block; overflow-wrap: anywhere; }\nheader { font-size: 12px; opacity: .7; margin-bottom: 14px; }\nh1 { font-size: clamp(24px, 6vw, 30px); margin: 0 0 18px; overflow-wrap: anywhere; }\nh2 { font-size: 22px; margin: 0 0 12px; overflow-wrap: anywhere; }\np { white-space: pre-wrap; overflow-wrap: anywhere; }\n.card { border: 1px solid #74809266; border-radius: 14px; padding: 16px; margin: 8px 0; min-width: 0; }\n.row { display: flex; gap: 12px; flex-wrap: wrap; min-width: 0; }\n.row > * { flex: 1 1 180px; min-width: 0; }\n.column { display: grid; gap: 12px; min-width: 0; }\n.badge { display: inline-block; background: #68d6a633; border: 1px solid #68d6a6; border-radius: 99px; padding: 4px 10px; overflow-wrap: anywhere; }\n.shape { display: grid; place-items: center; min-height: 90px; border: 2px solid #68d6a6; border-radius: 24px; padding: 16px; text-align: center; overflow-wrap: anywhere; }\n.gear { display: inline-block; width: 1.25em; color: #68d6a6; font-size: clamp(40px, 12vw, 72px); line-height: 1; text-align: center; transform: rotate(var(--mesh-gear-angle)); }\nhr { border: 0; border-top: 1px solid #74809266; margin: 16px 0; }\n.choices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }\n.choices button { min-height: 44px; min-width: 44px; max-width: 100%; border: 1px solid #68d6a6; border-radius: 10px; padding: 10px 14px; background: #68d6a61a; color: inherit; font: inherit; overflow-wrap: anywhere; cursor: pointer; }\n.choices button:focus-visible { outline: 3px solid #8af1c6; outline-offset: 2px; }\n@media (max-width: 390px) { body { padding: 14px; } .choices { display: grid; } .choices button { width: 100%; } }\n@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }\n</style></head><body data-mesh-scene=\"eyJmb3JtYXQiOiJtZXNoLXNjZW5lLXYyIiwidmVyc2lvbiI6MywidGl0bGUiOiJJIiwidGhlbWUiOiJsaWdodCIsImluaXRpYWwiOiJhIiwic3RhdGVzIjpbeyJpZCI6ImEiLCJ2aWV3Ijp7ImZvcm1hdCI6Im1lc2gtdmlldy12MiIsIm5vZGVzIjpbeyJ0eXBlIjoidGV4dCIsInRleHQiOiJ4In1dfSwiY2hvaWNlcyI6W3sibGFiZWwiOiJnbyIsInRhcmdldCI6ImIifV19LHsiaWQiOiJiIiwidmlldyI6eyJmb3JtYXQiOiJtZXNoLXZpZXctdjIiLCJub2RlcyI6W3sidHlwZSI6ImdlYXIiLCJhbmdsZSI6OTB9XX0sImNob2ljZXMiOltdfV19\"><main id=mesh-demo-root></main><script>var MeshDemoView=(()=>{var k=Object.defineProperty;var G=Object.getOwnPropertyDescriptor;var W=Object.getOwnPropertyNames;var _=Object.prototype.hasOwnProperty;var H=(e,n)=>{for(var r in n)k(e,r,{get:n[r],enumerable:!0})},R=(e,n,r,i)=>{if(n&&typeof n==\"object\"||typeof n==\"function\")for(let t of W(n))!_.call(e,t)&&t!==r&&k(e,t,{get:()=>n[t],enumerable:!(i=G(n,t))||i.enumerable});return e};var $=e=>R(k({},\"__esModule\",{value:!0}),e);var X={};H(X,{decodeView:()=>I,mountScene:()=>B,readScene:()=>O,readView:()=>v,renderView:()=>S});var g=Object.freeze({maxTextBytes:2e3,maxNodes:100,maxDepth:6,maxChildren:30,maxOutputBytes:65536}),C=new TextEncoder,K=new Set([\"heading\",\"text\",\"badge\",\"shape\"]),F=new Set([\"card\",\"row\",\"column\"]);function p(e,n){if(!e||typeof e!=\"object\"||Array.isArray(e))return!1;let r=Object.keys(e).sort(),i=[...n].sort();return r.length===i.length&&r.every((t,d)=>t===i[d])}function V(e,n=g.maxTextBytes){if(typeof e!=\"string\"||C.encode(e).byteLength>n||/[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/u.test(e))return!1;for(let r=0;r<e.length;r+=1){let i=e.charCodeAt(r);if(i>=55296&&i<=56319){let t=e.charCodeAt(r+1);if(!(t>=56320&&t<=57343))return!1;r+=1}else if(i>=56320&&i<=57343)return!1}return!0}function N(e,n=g.maxTextBytes){return typeof e==\"string\"&&Array.from(e).length<=n&&!Array.from(e).some(r=>r.charCodeAt(0)<32&&r!==`\n`&&r!==\"\t\")}function j(e,n,r,i){if(i.value+=1,!e||typeof e!=\"object\"||Array.isArray(e)||i.value>g.maxNodes||r>g.maxDepth)return!1;let t=e;return K.has(String(t.type))?p(t,[\"type\",\"text\"])&&(n===1?N(t.text):V(t.text)):t.type===\"divider\"?p(t,[\"type\"]):t.type===\"gear\"?n===2&&p(t,[\"type\",\"angle\"])&&Number.isSafeInteger(t.angle)&&!Object.is(t.angle,-0)&&Number(t.angle)>=0&&Number(t.angle)<=359:!F.has(String(t.type))||!p(t,[\"type\",\"children\"])||!Array.isArray(t.children)||t.children.length>g.maxChildren?!1:t.children.every(d=>j(d,n,r+1,i))}function E(e,n,r){if(!p(e,[\"format\",\"nodes\"])||!Array.isArray(e.nodes)||e.nodes.length>g.maxChildren||e.format!==\"mesh-view-v1\"&&e.format!==\"mesh-view-v2\"||e.format!==n)return null;let i=e.format===\"mesh-view-v1\"?1:2;return e.nodes.every(t=>j(t,i,0,r))?e:null}function v(e,n){if(!e||typeof e!=\"object\"||Array.isArray(e))return null;let r=e.format;return r!==\"mesh-view-v1\"&&r!==\"mesh-view-v2\"||n!==void 0&&r!==n?null:E(e,r,{value:0})}var s=()=>Error(\"invalid view encoding\"),J=512,Z=2*g.maxDepth+3;function T(e,n){if(n&&C.encode(e).byteLength>2*1024*1024+8192)throw s();let r=n===\"project\"?1048576:J,i=n===\"project\"?64:Z,t=0,d=0,o=()=>{for(;t<e.length&&/[\\t\\n\\r ]/.test(e[t]);)t+=1},h=f=>{if(e[t]!==f)throw s();t+=1},u=()=>{h('\"');let f=\"\";for(;t<e.length;){let a=e[t++];if(a==='\"')return f;if(a===\"\\\\\"){if(t>=e.length)throw s();let c=e[t++],m={'\"':'\"',\"\\\\\":\"\\\\\",\"/\":\"/\",b:\"\\b\",f:\"\\f\",n:`\n`,r:\"\\r\",t:\"\t\"};if(Object.hasOwn(m,c))f+=m[c];else if(c===\"u\"){let x=e.slice(t,t+4);if(!/^[0-9a-fA-F]{4}$/.test(x))throw s();let w=Number.parseInt(x,16);if(t+=4,w>=55296&&w<=56319){if(e.slice(t,t+2)!==\"\\\\u\")throw s();let D=e.slice(t+2,t+6);if(!/^[0-9a-fA-F]{4}$/.test(D))throw s();let A=Number.parseInt(D,16);if(A<56320||A>57343)throw s();f+=String.fromCodePoint(65536+(w-55296)*1024+A-56320),t+=6}else{if(w>=56320&&w<=57343)throw s();f+=String.fromCharCode(w)}}else throw s()}else{if(a<\" \")throw s();if(a>=\"\\uD800\"&&a<=\"\\uDBFF\"){let c=e[t];if(c===void 0||c<\"\\uDC00\"||c>\"\\uDFFF\")throw s();f+=a+c,t+=1}else{if(a>=\"\\uDC00\"&&a<=\"\\uDFFF\")throw s();f+=a}}}throw s()},l=f=>{if(f>i)throw s();if(o(),e[t]==='\"')return u();if(e[t]===\"{\"){h(\"{\"),o();let m=Object.create(null),x=new Set;if(e[t]===\"}\")return t+=1,m;for(;;){if(o(),e[t]!=='\"')throw s();let w=u();if(x.has(w)||(x.add(w),o(),h(\":\"),m[w]=l(f+1),d+=1,d>r))throw s();if(o(),e[t]===\"}\")return t+=1,m;h(\",\")}}if(e[t]===\"[\"){h(\"[\"),o();let m=[];if(e[t]===\"]\")return t+=1,m;for(;;){if(m.push(l(f+1)),d+=1,d>r)throw s();if(o(),e[t]===\"]\")return t+=1,m;h(\",\")}}if(e.startsWith(\"true\",t))return t+=4,!0;if(e.startsWith(\"false\",t))return t+=5,!1;if(e.startsWith(\"null\",t))return t+=4,null;let a=e.slice(t).match(n===\"project\"?/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?/:/^-?(?:0|[1-9]\\d*)/);if(!a)throw s();t+=a[0].length;let c=Number(a[0]);if(n===\"project\"?!Number.isFinite(c):!Number.isSafeInteger(c)||Object.is(c,-0))throw s();return c};o();let y=l(0);if(o(),t!==e.length)throw s();return y}function I(e,n){if(typeof e!=\"string\"||C.encode(e).byteLength>g.maxOutputBytes)throw s();let r=v(T(e),n);if(!r)throw Error(\"invalid view schema\");return r}function L(e,n){if(n.type===\"divider\")return e.createElement(\"hr\");if(n.type===\"card\"||n.type===\"row\"||n.type===\"column\"){let t=e.createElement(\"div\");return t.className=n.type,t.append(...n.children.map(d=>L(e,d))),t}if(n.type===\"gear\"){let t=e.createElement(\"span\");return t.className=\"gear\",t.textContent=\"\\u2699\",t.style.setProperty(\"--mesh-gear-angle\",`${n.angle}deg`),t}let r=n.type===\"heading\"?\"h2\":n.type===\"text\"?\"p\":\"div\",i=e.createElement(r);return n.type!==\"heading\"&&n.type!==\"text\"&&(i.className=n.type),i.textContent=n.text,i}function S(e,n){let r=v(n,n.format);if(!r)throw Error(\"invalid view schema\");e.replaceChildren(...r.nodes.map(i=>L(e.ownerDocument,i)))}var M=e=>typeof e==\"string\"&&/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(e),z=(e,n)=>(n?V(e,120):N(e,120))?Array.from(e).some(r=>!/^\\p{White_Space}$/u.test(r)):!1;function O(e){if(!p(e,[\"format\",\"version\",\"title\",\"theme\",\"initial\",\"states\"])||e.format!==\"mesh-scene-v1\"&&e.format!==\"mesh-scene-v2\"||!Number.isSafeInteger(e.version)||Number(e.version)<0||!(e.format===\"mesh-scene-v1\"?N(e.title,120):V(e.title,120))||e.theme!==\"dark\"&&e.theme!==\"light\"||!M(e.initial)||!Array.isArray(e.states)||e.states.length<1||e.states.length>16)return null;let n=e.format===\"mesh-scene-v1\"?\"mesh-view-v1\":\"mesh-view-v2\",r=0,i={value:0},t=new Set,d=[];for(let o of e.states){if(!p(o,[\"id\",\"view\",\"choices\"])||!M(o.id)||t.has(o.id)||!Array.isArray(o.choices))return null;let h=E(o.view,n,i);if(!h)return null;let u=[];for(let l of o.choices){if(!p(l,[\"label\",\"target\"])||!z(l.label,e.format===\"mesh-scene-v2\")||!M(l.target))return null;u.push({label:l.label,target:l.target})}if(r+=u.length,r>32)return null;t.add(o.id),d.push({id:o.id,view:h,choices:u})}return!t.has(e.initial)||d.some(o=>o.choices.some(h=>!t.has(h.target)))?null:e}var b=(e,n,r)=>{let i=e.createElement(n);return r&&(i.className=r),i};function B(e,n){let r=e.ownerDocument;r.body.className=n.theme;let i=n.initial,t=d=>{let o=n.states.find(a=>a.id===i);if(!o)return;let h=r.createDocumentFragment(),u=b(r,\"header\");u.textContent=`Interactive demo \\xB7 revision ${n.version}`;let l=b(r,\"h1\");l.textContent=n.title;let y=b(r,\"section\",\"state-view\");y.setAttribute(\"aria-live\",\"polite\"),S(y,o.view);let f=b(r,\"nav\",\"choices\");f.setAttribute(\"aria-label\",\"Demo choices\");for(let a of o.choices){let c=b(r,\"button\");c.type=\"button\",c.textContent=a.label,c.addEventListener(\"click\",()=>{i=a.target,t(!0)}),f.append(c)}if(h.append(u,l,y,f),e.replaceChildren(h),d){let a=y.querySelector(\"h2\")??y;a.tabIndex=-1,a.focus({preventScroll:!0})}};t(!1)}function P(){let e=document.getElementById(\"mesh-demo-root\"),n=document.body.dataset.meshScene;if(!(!e||!n))try{let r=Uint8Array.from(atob(n),d=>d.charCodeAt(0)),i=new TextDecoder(\"utf-8\",{fatal:!0}).decode(r),t=O(T(i));if(!t)throw new Error(\"invalid scene\");B(e,t)}catch{e.textContent=\"Invalid demo scene.\"}}typeof document<\"u\"&&P();return $(X);})();\n</script></body></html>"
+ },
+ "frame unicode": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "2398"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-1/V3C/PMPOxRfStnj8fQillA8tv5wsy4Ud3yK8Wv7lM='; sandbox; object-src 'none'; navigate-to 'none'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ],
+   [
+    "cross-origin-resource-policy",
+    "same-origin"
+   ],
+   [
+    "referrer-policy",
+    "no-referrer"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ]
+  ],
+  "body": "<!doctype html><html lang=en><head><meta charset=utf-8><title>ÃnÃ¯code â ð</title><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#11151c;color:#e7edf6;font:16px/1.45 system-ui}body.light{background:#f5f7fa;color:#17212e}main{max-width:1100px;margin:auto}h1{font-size:28px;margin:0 0 20px}h2{font-size:22px;margin:0 0 12px}.card{border:1px solid #74809266;border-radius:14px;padding:18px;margin:8px;background:#7894b414}.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1 1 180px}.column{display:grid;gap:12px}.badge{display:inline-block;background:#68d6a633;border:1px solid #68d6a6;border-radius:99px;padding:4px 10px}.shape{display:grid;place-items:center;min-height:90px;border:2px solid #68d6a6;border-radius:24px;padding:16px;text-align:center}.metric{border:1px solid #74809266;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.metric-label{font-size:13px;opacity:.75}.metric-value{font-size:28px;font-weight:700;line-height:1.2;margin-top:3px}.status{display:flex;align-items:center;gap:9px;border:1px solid #74809266;border-radius:10px;padding:10px 12px;margin:12px 0;overflow-wrap:anywhere}.status::before{content:\"\";width:10px;height:10px;border-radius:50%;background:#73a7e8;flex:none}.status-success::before{background:#68d6a6}.status-warning::before{background:#f0b95d}.status-danger::before{background:#e77f88}details{border:1px solid #74809266;border-radius:10px;padding:10px 14px;margin:12px 0}summary{cursor:pointer;font-weight:650;padding:4px 0;overflow-wrap:anywhere}details[open]>summary{margin-bottom:10px}.checklist{display:grid;gap:8px;border:1px solid #74809266;border-radius:10px;padding:12px;margin:12px 0}.checklist label{display:flex;gap:9px;align-items:flex-start;overflow-wrap:anywhere}.checklist input{margin-top:4px;accent-color:#68d6a6}.progress{margin:12px 0}.progress-label{display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}.progress-track{height:10px;border-radius:99px;background:#74809266;overflow:hidden;margin-top:5px}.progress-fill{height:100%;background:#68d6a6;border-radius:inherit}p{white-space:pre-wrap;overflow-wrap:anywhere}hr{border:0;border-top:1px solid #74809266;margin:16px 0}header{font-size:12px;opacity:.7;margin-bottom:16px}</style></head><body class=\"dark\"><main><header>Static demo Â· revision 4</header><h1>ÃnÃ¯code â ð</h1><h2>Hi</h2></main></body></html>"
+ },
+ "frame version 0": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "2359"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-1/V3C/PMPOxRfStnj8fQillA8tv5wsy4Ud3yK8Wv7lM='; sandbox; object-src 'none'; navigate-to 'none'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ],
+   [
+    "cross-origin-resource-policy",
+    "same-origin"
+   ],
+   [
+    "referrer-policy",
+    "no-referrer"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ]
+  ],
+  "body": "<!doctype html><html lang=en><head><meta charset=utf-8><title>Demo</title><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#11151c;color:#e7edf6;font:16px/1.45 system-ui}body.light{background:#f5f7fa;color:#17212e}main{max-width:1100px;margin:auto}h1{font-size:28px;margin:0 0 20px}h2{font-size:22px;margin:0 0 12px}.card{border:1px solid #74809266;border-radius:14px;padding:18px;margin:8px;background:#7894b414}.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1 1 180px}.column{display:grid;gap:12px}.badge{display:inline-block;background:#68d6a633;border:1px solid #68d6a6;border-radius:99px;padding:4px 10px}.shape{display:grid;place-items:center;min-height:90px;border:2px solid #68d6a6;border-radius:24px;padding:16px;text-align:center}.metric{border:1px solid #74809266;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.metric-label{font-size:13px;opacity:.75}.metric-value{font-size:28px;font-weight:700;line-height:1.2;margin-top:3px}.status{display:flex;align-items:center;gap:9px;border:1px solid #74809266;border-radius:10px;padding:10px 12px;margin:12px 0;overflow-wrap:anywhere}.status::before{content:\"\";width:10px;height:10px;border-radius:50%;background:#73a7e8;flex:none}.status-success::before{background:#68d6a6}.status-warning::before{background:#f0b95d}.status-danger::before{background:#e77f88}details{border:1px solid #74809266;border-radius:10px;padding:10px 14px;margin:12px 0}summary{cursor:pointer;font-weight:650;padding:4px 0;overflow-wrap:anywhere}details[open]>summary{margin-bottom:10px}.checklist{display:grid;gap:8px;border:1px solid #74809266;border-radius:10px;padding:12px;margin:12px 0}.checklist label{display:flex;gap:9px;align-items:flex-start;overflow-wrap:anywhere}.checklist input{margin-top:4px;accent-color:#68d6a6}.progress{margin:12px 0}.progress-label{display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}.progress-track{height:10px;border-radius:99px;background:#74809266;overflow:hidden;margin-top:5px}.progress-fill{height:100%;background:#68d6a6;border-radius:inherit}p{white-space:pre-wrap;overflow-wrap:anywhere}hr{border:0;border-top:1px solid #74809266;margin:16px 0}header{font-size:12px;opacity:.7;margin-bottom:16px}</style></head><body class=\"dark\"><main><header>Static demo Â· revision 0</header><h1>Demo</h1></main></body></html>"
+ },
+ "frame missing version": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo revision unavailable"
+ },
+ "frame negative": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "frame 2^31": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "frame 2^31-1": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo revision unavailable"
+ },
+ "frame underscore": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "2364"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-1/V3C/PMPOxRfStnj8fQillA8tv5wsy4Ud3yK8Wv7lM='; sandbox; object-src 'none'; navigate-to 'none'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ],
+   [
+    "cross-origin-resource-policy",
+    "same-origin"
+   ],
+   [
+    "referrer-policy",
+    "no-referrer"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ]
+  ],
+  "body": "<!doctype html><html lang=en><head><meta charset=utf-8><title>T</title><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#11151c;color:#e7edf6;font:16px/1.45 system-ui}body.light{background:#f5f7fa;color:#17212e}main{max-width:1100px;margin:auto}h1{font-size:28px;margin:0 0 20px}h2{font-size:22px;margin:0 0 12px}.card{border:1px solid #74809266;border-radius:14px;padding:18px;margin:8px;background:#7894b414}.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1 1 180px}.column{display:grid;gap:12px}.badge{display:inline-block;background:#68d6a633;border:1px solid #68d6a6;border-radius:99px;padding:4px 10px}.shape{display:grid;place-items:center;min-height:90px;border:2px solid #68d6a6;border-radius:24px;padding:16px;text-align:center}.metric{border:1px solid #74809266;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.metric-label{font-size:13px;opacity:.75}.metric-value{font-size:28px;font-weight:700;line-height:1.2;margin-top:3px}.status{display:flex;align-items:center;gap:9px;border:1px solid #74809266;border-radius:10px;padding:10px 12px;margin:12px 0;overflow-wrap:anywhere}.status::before{content:\"\";width:10px;height:10px;border-radius:50%;background:#73a7e8;flex:none}.status-success::before{background:#68d6a6}.status-warning::before{background:#f0b95d}.status-danger::before{background:#e77f88}details{border:1px solid #74809266;border-radius:10px;padding:10px 14px;margin:12px 0}summary{cursor:pointer;font-weight:650;padding:4px 0;overflow-wrap:anywhere}details[open]>summary{margin-bottom:10px}.checklist{display:grid;gap:8px;border:1px solid #74809266;border-radius:10px;padding:12px;margin:12px 0}.checklist label{display:flex;gap:9px;align-items:flex-start;overflow-wrap:anywhere}.checklist input{margin-top:4px;accent-color:#68d6a6}.progress{margin:12px 0}.progress-label{display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}.progress-track{height:10px;border-radius:99px;background:#74809266;overflow:hidden;margin-top:5px}.progress-fill{height:100%;background:#68d6a6;border-radius:inherit}p{white-space:pre-wrap;overflow-wrap:anywhere}hr{border:0;border-top:1px solid #74809266;margin:16px 0}header{font-size:12px;opacity:.7;margin-bottom:16px}</style></head><body class=\"dark\"><main><header>Static demo Â· revision 1</header><h1>T</h1><h2>Hi</h2></main></body></html>"
+ },
+ "frame text": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "frame no created": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "frame bad name": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "frame stale": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo session replaced"
+ },
+ "frame named": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "2372"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-1/V3C/PMPOxRfStnj8fQillA8tv5wsy4Ud3yK8Wv7lM='; sandbox; object-src 'none'; navigate-to 'none'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ],
+   [
+    "cross-origin-resource-policy",
+    "same-origin"
+   ],
+   [
+    "referrer-policy",
+    "no-referrer"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ]
+  ],
+  "body": "<!doctype html><html lang=en><head><meta charset=utf-8><title>Named</title><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#11151c;color:#e7edf6;font:16px/1.45 system-ui}body.light{background:#f5f7fa;color:#17212e}main{max-width:1100px;margin:auto}h1{font-size:28px;margin:0 0 20px}h2{font-size:22px;margin:0 0 12px}.card{border:1px solid #74809266;border-radius:14px;padding:18px;margin:8px;background:#7894b414}.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1 1 180px}.column{display:grid;gap:12px}.badge{display:inline-block;background:#68d6a633;border:1px solid #68d6a6;border-radius:99px;padding:4px 10px}.shape{display:grid;place-items:center;min-height:90px;border:2px solid #68d6a6;border-radius:24px;padding:16px;text-align:center}.metric{border:1px solid #74809266;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.metric-label{font-size:13px;opacity:.75}.metric-value{font-size:28px;font-weight:700;line-height:1.2;margin-top:3px}.status{display:flex;align-items:center;gap:9px;border:1px solid #74809266;border-radius:10px;padding:10px 12px;margin:12px 0;overflow-wrap:anywhere}.status::before{content:\"\";width:10px;height:10px;border-radius:50%;background:#73a7e8;flex:none}.status-success::before{background:#68d6a6}.status-warning::before{background:#f0b95d}.status-danger::before{background:#e77f88}details{border:1px solid #74809266;border-radius:10px;padding:10px 14px;margin:12px 0}summary{cursor:pointer;font-weight:650;padding:4px 0;overflow-wrap:anywhere}details[open]>summary{margin-bottom:10px}.checklist{display:grid;gap:8px;border:1px solid #74809266;border-radius:10px;padding:12px;margin:12px 0}.checklist label{display:flex;gap:9px;align-items:flex-start;overflow-wrap:anywhere}.checklist input{margin-top:4px;accent-color:#68d6a6}.progress{margin:12px 0}.progress-label{display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}.progress-track{height:10px;border-radius:99px;background:#74809266;overflow:hidden;margin-top:5px}.progress-fill{height:100%;background:#68d6a6;border-radius:inherit}p{white-space:pre-wrap;overflow-wrap:anywhere}hr{border:0;border-top:1px solid #74809266;margin:16px 0}header{font-size:12px;opacity:.7;margin-bottom:16px}</style></head><body class=\"dark\"><main><header>Static demo Â· revision 1</header><h1>Named</h1><h2>Hi</h2></main></body></html>"
+ },
+ "frame named v1": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "10179"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-/EAzyKdTmVKiRMuSbN1sogJBwgkfK6GgKeb09i3u68c='; script-src 'sha256-QpxPrZRc301VsTwQ3N9CtWvXs+S43BfZt+7m6o0TwMk='; sandbox allow-scripts; connect-src 'none'; img-src 'none'; font-src 'none'; object-src 'none'; navigate-to 'none'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ],
+   [
+    "cross-origin-resource-policy",
+    "same-origin"
+   ],
+   [
+    "referrer-policy",
+    "no-referrer"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ]
+  ],
+  "body": "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>I</title><style>/*\n * SPDX-License-Identifier: AGPL-3.0-or-later\n * Copyright (c) 2026 Atacama <contact@atacama.tech>\n */\n\n* { box-sizing: border-box; min-width: 0; }\nbody { margin: 0; padding: 20px; background: #11151c; color: #e7edf6; font: 16px/1.45 system-ui; }\nbody.light { background: #f5f7fa; color: #17212e; }\nmain { max-width: 1100px; margin: auto; min-width: 0; }\noutput { display: block; overflow-wrap: anywhere; }\nheader { font-size: 12px; opacity: .7; margin-bottom: 14px; }\nh1 { font-size: clamp(24px, 6vw, 30px); margin: 0 0 18px; overflow-wrap: anywhere; }\nh2 { font-size: 22px; margin: 0 0 12px; overflow-wrap: anywhere; }\np { white-space: pre-wrap; overflow-wrap: anywhere; }\n.card { border: 1px solid #74809266; border-radius: 14px; padding: 16px; margin: 8px 0; min-width: 0; }\n.row { display: flex; gap: 12px; flex-wrap: wrap; min-width: 0; }\n.row > * { flex: 1 1 180px; min-width: 0; }\n.column { display: grid; gap: 12px; min-width: 0; }\n.badge { display: inline-block; background: #68d6a633; border: 1px solid #68d6a6; border-radius: 99px; padding: 4px 10px; overflow-wrap: anywhere; }\n.shape { display: grid; place-items: center; min-height: 90px; border: 2px solid #68d6a6; border-radius: 24px; padding: 16px; text-align: center; overflow-wrap: anywhere; }\n.gear { display: inline-block; width: 1.25em; color: #68d6a6; font-size: clamp(40px, 12vw, 72px); line-height: 1; text-align: center; transform: rotate(var(--mesh-gear-angle)); }\nhr { border: 0; border-top: 1px solid #74809266; margin: 16px 0; }\n.choices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }\n.choices button { min-height: 44px; min-width: 44px; max-width: 100%; border: 1px solid #68d6a6; border-radius: 10px; padding: 10px 14px; background: #68d6a61a; color: inherit; font: inherit; overflow-wrap: anywhere; cursor: pointer; }\n.choices button:focus-visible { outline: 3px solid #8af1c6; outline-offset: 2px; }\n@media (max-width: 390px) { body { padding: 14px; } .choices { display: grid; } .choices button { width: 100%; } }\n@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }\n</style></head><body data-mesh-scene=\"eyJmb3JtYXQiOiJtZXNoLXNjZW5lLXYxIiwidmVyc2lvbiI6MiwidGl0bGUiOiJJIiwidGhlbWUiOiJsaWdodCIsImluaXRpYWwiOiJhIiwic3RhdGVzIjpbeyJpZCI6ImEiLCJ2aWV3Ijp7ImZvcm1hdCI6Im1lc2gtdmlldy12MSIsIm5vZGVzIjpbeyJ0eXBlIjoidGV4dCIsInRleHQiOiJ4In1dfSwiY2hvaWNlcyI6W3sibGFiZWwiOiJnbyIsInRhcmdldCI6ImIifV19LHsiaWQiOiJiIiwidmlldyI6eyJmb3JtYXQiOiJtZXNoLXZpZXctdjEiLCJub2RlcyI6W119LCJjaG9pY2VzIjpbXX1dfQ==\"><main id=mesh-demo-root></main><script>var MeshDemoView=(()=>{var k=Object.defineProperty;var G=Object.getOwnPropertyDescriptor;var W=Object.getOwnPropertyNames;var _=Object.prototype.hasOwnProperty;var H=(e,n)=>{for(var r in n)k(e,r,{get:n[r],enumerable:!0})},R=(e,n,r,i)=>{if(n&&typeof n==\"object\"||typeof n==\"function\")for(let t of W(n))!_.call(e,t)&&t!==r&&k(e,t,{get:()=>n[t],enumerable:!(i=G(n,t))||i.enumerable});return e};var $=e=>R(k({},\"__esModule\",{value:!0}),e);var X={};H(X,{decodeView:()=>I,mountScene:()=>B,readScene:()=>O,readView:()=>v,renderView:()=>S});var g=Object.freeze({maxTextBytes:2e3,maxNodes:100,maxDepth:6,maxChildren:30,maxOutputBytes:65536}),C=new TextEncoder,K=new Set([\"heading\",\"text\",\"badge\",\"shape\"]),F=new Set([\"card\",\"row\",\"column\"]);function p(e,n){if(!e||typeof e!=\"object\"||Array.isArray(e))return!1;let r=Object.keys(e).sort(),i=[...n].sort();return r.length===i.length&&r.every((t,d)=>t===i[d])}function V(e,n=g.maxTextBytes){if(typeof e!=\"string\"||C.encode(e).byteLength>n||/[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/u.test(e))return!1;for(let r=0;r<e.length;r+=1){let i=e.charCodeAt(r);if(i>=55296&&i<=56319){let t=e.charCodeAt(r+1);if(!(t>=56320&&t<=57343))return!1;r+=1}else if(i>=56320&&i<=57343)return!1}return!0}function N(e,n=g.maxTextBytes){return typeof e==\"string\"&&Array.from(e).length<=n&&!Array.from(e).some(r=>r.charCodeAt(0)<32&&r!==`\n`&&r!==\"\t\")}function j(e,n,r,i){if(i.value+=1,!e||typeof e!=\"object\"||Array.isArray(e)||i.value>g.maxNodes||r>g.maxDepth)return!1;let t=e;return K.has(String(t.type))?p(t,[\"type\",\"text\"])&&(n===1?N(t.text):V(t.text)):t.type===\"divider\"?p(t,[\"type\"]):t.type===\"gear\"?n===2&&p(t,[\"type\",\"angle\"])&&Number.isSafeInteger(t.angle)&&!Object.is(t.angle,-0)&&Number(t.angle)>=0&&Number(t.angle)<=359:!F.has(String(t.type))||!p(t,[\"type\",\"children\"])||!Array.isArray(t.children)||t.children.length>g.maxChildren?!1:t.children.every(d=>j(d,n,r+1,i))}function E(e,n,r){if(!p(e,[\"format\",\"nodes\"])||!Array.isArray(e.nodes)||e.nodes.length>g.maxChildren||e.format!==\"mesh-view-v1\"&&e.format!==\"mesh-view-v2\"||e.format!==n)return null;let i=e.format===\"mesh-view-v1\"?1:2;return e.nodes.every(t=>j(t,i,0,r))?e:null}function v(e,n){if(!e||typeof e!=\"object\"||Array.isArray(e))return null;let r=e.format;return r!==\"mesh-view-v1\"&&r!==\"mesh-view-v2\"||n!==void 0&&r!==n?null:E(e,r,{value:0})}var s=()=>Error(\"invalid view encoding\"),J=512,Z=2*g.maxDepth+3;function T(e,n){if(n&&C.encode(e).byteLength>2*1024*1024+8192)throw s();let r=n===\"project\"?1048576:J,i=n===\"project\"?64:Z,t=0,d=0,o=()=>{for(;t<e.length&&/[\\t\\n\\r ]/.test(e[t]);)t+=1},h=f=>{if(e[t]!==f)throw s();t+=1},u=()=>{h('\"');let f=\"\";for(;t<e.length;){let a=e[t++];if(a==='\"')return f;if(a===\"\\\\\"){if(t>=e.length)throw s();let c=e[t++],m={'\"':'\"',\"\\\\\":\"\\\\\",\"/\":\"/\",b:\"\\b\",f:\"\\f\",n:`\n`,r:\"\\r\",t:\"\t\"};if(Object.hasOwn(m,c))f+=m[c];else if(c===\"u\"){let x=e.slice(t,t+4);if(!/^[0-9a-fA-F]{4}$/.test(x))throw s();let w=Number.parseInt(x,16);if(t+=4,w>=55296&&w<=56319){if(e.slice(t,t+2)!==\"\\\\u\")throw s();let D=e.slice(t+2,t+6);if(!/^[0-9a-fA-F]{4}$/.test(D))throw s();let A=Number.parseInt(D,16);if(A<56320||A>57343)throw s();f+=String.fromCodePoint(65536+(w-55296)*1024+A-56320),t+=6}else{if(w>=56320&&w<=57343)throw s();f+=String.fromCharCode(w)}}else throw s()}else{if(a<\" \")throw s();if(a>=\"\\uD800\"&&a<=\"\\uDBFF\"){let c=e[t];if(c===void 0||c<\"\\uDC00\"||c>\"\\uDFFF\")throw s();f+=a+c,t+=1}else{if(a>=\"\\uDC00\"&&a<=\"\\uDFFF\")throw s();f+=a}}}throw s()},l=f=>{if(f>i)throw s();if(o(),e[t]==='\"')return u();if(e[t]===\"{\"){h(\"{\"),o();let m=Object.create(null),x=new Set;if(e[t]===\"}\")return t+=1,m;for(;;){if(o(),e[t]!=='\"')throw s();let w=u();if(x.has(w)||(x.add(w),o(),h(\":\"),m[w]=l(f+1),d+=1,d>r))throw s();if(o(),e[t]===\"}\")return t+=1,m;h(\",\")}}if(e[t]===\"[\"){h(\"[\"),o();let m=[];if(e[t]===\"]\")return t+=1,m;for(;;){if(m.push(l(f+1)),d+=1,d>r)throw s();if(o(),e[t]===\"]\")return t+=1,m;h(\",\")}}if(e.startsWith(\"true\",t))return t+=4,!0;if(e.startsWith(\"false\",t))return t+=5,!1;if(e.startsWith(\"null\",t))return t+=4,null;let a=e.slice(t).match(n===\"project\"?/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?/:/^-?(?:0|[1-9]\\d*)/);if(!a)throw s();t+=a[0].length;let c=Number(a[0]);if(n===\"project\"?!Number.isFinite(c):!Number.isSafeInteger(c)||Object.is(c,-0))throw s();return c};o();let y=l(0);if(o(),t!==e.length)throw s();return y}function I(e,n){if(typeof e!=\"string\"||C.encode(e).byteLength>g.maxOutputBytes)throw s();let r=v(T(e),n);if(!r)throw Error(\"invalid view schema\");return r}function L(e,n){if(n.type===\"divider\")return e.createElement(\"hr\");if(n.type===\"card\"||n.type===\"row\"||n.type===\"column\"){let t=e.createElement(\"div\");return t.className=n.type,t.append(...n.children.map(d=>L(e,d))),t}if(n.type===\"gear\"){let t=e.createElement(\"span\");return t.className=\"gear\",t.textContent=\"\\u2699\",t.style.setProperty(\"--mesh-gear-angle\",`${n.angle}deg`),t}let r=n.type===\"heading\"?\"h2\":n.type===\"text\"?\"p\":\"div\",i=e.createElement(r);return n.type!==\"heading\"&&n.type!==\"text\"&&(i.className=n.type),i.textContent=n.text,i}function S(e,n){let r=v(n,n.format);if(!r)throw Error(\"invalid view schema\");e.replaceChildren(...r.nodes.map(i=>L(e.ownerDocument,i)))}var M=e=>typeof e==\"string\"&&/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(e),z=(e,n)=>(n?V(e,120):N(e,120))?Array.from(e).some(r=>!/^\\p{White_Space}$/u.test(r)):!1;function O(e){if(!p(e,[\"format\",\"version\",\"title\",\"theme\",\"initial\",\"states\"])||e.format!==\"mesh-scene-v1\"&&e.format!==\"mesh-scene-v2\"||!Number.isSafeInteger(e.version)||Number(e.version)<0||!(e.format===\"mesh-scene-v1\"?N(e.title,120):V(e.title,120))||e.theme!==\"dark\"&&e.theme!==\"light\"||!M(e.initial)||!Array.isArray(e.states)||e.states.length<1||e.states.length>16)return null;let n=e.format===\"mesh-scene-v1\"?\"mesh-view-v1\":\"mesh-view-v2\",r=0,i={value:0},t=new Set,d=[];for(let o of e.states){if(!p(o,[\"id\",\"view\",\"choices\"])||!M(o.id)||t.has(o.id)||!Array.isArray(o.choices))return null;let h=E(o.view,n,i);if(!h)return null;let u=[];for(let l of o.choices){if(!p(l,[\"label\",\"target\"])||!z(l.label,e.format===\"mesh-scene-v2\")||!M(l.target))return null;u.push({label:l.label,target:l.target})}if(r+=u.length,r>32)return null;t.add(o.id),d.push({id:o.id,view:h,choices:u})}return!t.has(e.initial)||d.some(o=>o.choices.some(h=>!t.has(h.target)))?null:e}var b=(e,n,r)=>{let i=e.createElement(n);return r&&(i.className=r),i};function B(e,n){let r=e.ownerDocument;r.body.className=n.theme;let i=n.initial,t=d=>{let o=n.states.find(a=>a.id===i);if(!o)return;let h=r.createDocumentFragment(),u=b(r,\"header\");u.textContent=`Interactive demo \\xB7 revision ${n.version}`;let l=b(r,\"h1\");l.textContent=n.title;let y=b(r,\"section\",\"state-view\");y.setAttribute(\"aria-live\",\"polite\"),S(y,o.view);let f=b(r,\"nav\",\"choices\");f.setAttribute(\"aria-label\",\"Demo choices\");for(let a of o.choices){let c=b(r,\"button\");c.type=\"button\",c.textContent=a.label,c.addEventListener(\"click\",()=>{i=a.target,t(!0)}),f.append(c)}if(h.append(u,l,y,f),e.replaceChildren(h),d){let a=y.querySelector(\"h2\")??y;a.tabIndex=-1,a.focus({preventScroll:!0})}};t(!1)}function P(){let e=document.getElementById(\"mesh-demo-root\"),n=document.body.dataset.meshScene;if(!(!e||!n))try{let r=Uint8Array.from(atob(n),d=>d.charCodeAt(0)),i=new TextDecoder(\"utf-8\",{fatal:!0}).decode(r),t=O(T(i));if(!t)throw new Error(\"invalid scene\");B(e,t)}catch{e.textContent=\"Invalid demo scene.\"}}typeof document<\"u\"&&P();return $(X);})();\n</script></body></html>"
+ },
+ "frame named legacy": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "10179"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-/EAzyKdTmVKiRMuSbN1sogJBwgkfK6GgKeb09i3u68c='; script-src 'sha256-QpxPrZRc301VsTwQ3N9CtWvXs+S43BfZt+7m6o0TwMk='; sandbox allow-scripts; connect-src 'none'; img-src 'none'; font-src 'none'; object-src 'none'; navigate-to 'none'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ],
+   [
+    "cross-origin-resource-policy",
+    "same-origin"
+   ],
+   [
+    "referrer-policy",
+    "no-referrer"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ]
+  ],
+  "body": "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>I</title><style>/*\n * SPDX-License-Identifier: AGPL-3.0-or-later\n * Copyright (c) 2026 Atacama <contact@atacama.tech>\n */\n\n* { box-sizing: border-box; min-width: 0; }\nbody { margin: 0; padding: 20px; background: #11151c; color: #e7edf6; font: 16px/1.45 system-ui; }\nbody.light { background: #f5f7fa; color: #17212e; }\nmain { max-width: 1100px; margin: auto; min-width: 0; }\noutput { display: block; overflow-wrap: anywhere; }\nheader { font-size: 12px; opacity: .7; margin-bottom: 14px; }\nh1 { font-size: clamp(24px, 6vw, 30px); margin: 0 0 18px; overflow-wrap: anywhere; }\nh2 { font-size: 22px; margin: 0 0 12px; overflow-wrap: anywhere; }\np { white-space: pre-wrap; overflow-wrap: anywhere; }\n.card { border: 1px solid #74809266; border-radius: 14px; padding: 16px; margin: 8px 0; min-width: 0; }\n.row { display: flex; gap: 12px; flex-wrap: wrap; min-width: 0; }\n.row > * { flex: 1 1 180px; min-width: 0; }\n.column { display: grid; gap: 12px; min-width: 0; }\n.badge { display: inline-block; background: #68d6a633; border: 1px solid #68d6a6; border-radius: 99px; padding: 4px 10px; overflow-wrap: anywhere; }\n.shape { display: grid; place-items: center; min-height: 90px; border: 2px solid #68d6a6; border-radius: 24px; padding: 16px; text-align: center; overflow-wrap: anywhere; }\n.gear { display: inline-block; width: 1.25em; color: #68d6a6; font-size: clamp(40px, 12vw, 72px); line-height: 1; text-align: center; transform: rotate(var(--mesh-gear-angle)); }\nhr { border: 0; border-top: 1px solid #74809266; margin: 16px 0; }\n.choices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }\n.choices button { min-height: 44px; min-width: 44px; max-width: 100%; border: 1px solid #68d6a6; border-radius: 10px; padding: 10px 14px; background: #68d6a61a; color: inherit; font: inherit; overflow-wrap: anywhere; cursor: pointer; }\n.choices button:focus-visible { outline: 3px solid #8af1c6; outline-offset: 2px; }\n@media (max-width: 390px) { body { padding: 14px; } .choices { display: grid; } .choices button { width: 100%; } }\n@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }\n</style></head><body data-mesh-scene=\"eyJmb3JtYXQiOiJtZXNoLXNjZW5lLXYxIiwidmVyc2lvbiI6MiwidGl0bGUiOiJJIiwidGhlbWUiOiJsaWdodCIsImluaXRpYWwiOiJhIiwic3RhdGVzIjpbeyJpZCI6ImEiLCJ2aWV3Ijp7ImZvcm1hdCI6Im1lc2gtdmlldy12MSIsIm5vZGVzIjpbeyJ0eXBlIjoidGV4dCIsInRleHQiOiJ4In1dfSwiY2hvaWNlcyI6W3sibGFiZWwiOiJnbyIsInRhcmdldCI6ImIifV19LHsiaWQiOiJiIiwidmlldyI6eyJmb3JtYXQiOiJtZXNoLXZpZXctdjEiLCJub2RlcyI6W119LCJjaG9pY2VzIjpbXX1dfQ==\"><main id=mesh-demo-root></main><script>var MeshDemoView=(()=>{var k=Object.defineProperty;var G=Object.getOwnPropertyDescriptor;var W=Object.getOwnPropertyNames;var _=Object.prototype.hasOwnProperty;var H=(e,n)=>{for(var r in n)k(e,r,{get:n[r],enumerable:!0})},R=(e,n,r,i)=>{if(n&&typeof n==\"object\"||typeof n==\"function\")for(let t of W(n))!_.call(e,t)&&t!==r&&k(e,t,{get:()=>n[t],enumerable:!(i=G(n,t))||i.enumerable});return e};var $=e=>R(k({},\"__esModule\",{value:!0}),e);var X={};H(X,{decodeView:()=>I,mountScene:()=>B,readScene:()=>O,readView:()=>v,renderView:()=>S});var g=Object.freeze({maxTextBytes:2e3,maxNodes:100,maxDepth:6,maxChildren:30,maxOutputBytes:65536}),C=new TextEncoder,K=new Set([\"heading\",\"text\",\"badge\",\"shape\"]),F=new Set([\"card\",\"row\",\"column\"]);function p(e,n){if(!e||typeof e!=\"object\"||Array.isArray(e))return!1;let r=Object.keys(e).sort(),i=[...n].sort();return r.length===i.length&&r.every((t,d)=>t===i[d])}function V(e,n=g.maxTextBytes){if(typeof e!=\"string\"||C.encode(e).byteLength>n||/[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/u.test(e))return!1;for(let r=0;r<e.length;r+=1){let i=e.charCodeAt(r);if(i>=55296&&i<=56319){let t=e.charCodeAt(r+1);if(!(t>=56320&&t<=57343))return!1;r+=1}else if(i>=56320&&i<=57343)return!1}return!0}function N(e,n=g.maxTextBytes){return typeof e==\"string\"&&Array.from(e).length<=n&&!Array.from(e).some(r=>r.charCodeAt(0)<32&&r!==`\n`&&r!==\"\t\")}function j(e,n,r,i){if(i.value+=1,!e||typeof e!=\"object\"||Array.isArray(e)||i.value>g.maxNodes||r>g.maxDepth)return!1;let t=e;return K.has(String(t.type))?p(t,[\"type\",\"text\"])&&(n===1?N(t.text):V(t.text)):t.type===\"divider\"?p(t,[\"type\"]):t.type===\"gear\"?n===2&&p(t,[\"type\",\"angle\"])&&Number.isSafeInteger(t.angle)&&!Object.is(t.angle,-0)&&Number(t.angle)>=0&&Number(t.angle)<=359:!F.has(String(t.type))||!p(t,[\"type\",\"children\"])||!Array.isArray(t.children)||t.children.length>g.maxChildren?!1:t.children.every(d=>j(d,n,r+1,i))}function E(e,n,r){if(!p(e,[\"format\",\"nodes\"])||!Array.isArray(e.nodes)||e.nodes.length>g.maxChildren||e.format!==\"mesh-view-v1\"&&e.format!==\"mesh-view-v2\"||e.format!==n)return null;let i=e.format===\"mesh-view-v1\"?1:2;return e.nodes.every(t=>j(t,i,0,r))?e:null}function v(e,n){if(!e||typeof e!=\"object\"||Array.isArray(e))return null;let r=e.format;return r!==\"mesh-view-v1\"&&r!==\"mesh-view-v2\"||n!==void 0&&r!==n?null:E(e,r,{value:0})}var s=()=>Error(\"invalid view encoding\"),J=512,Z=2*g.maxDepth+3;function T(e,n){if(n&&C.encode(e).byteLength>2*1024*1024+8192)throw s();let r=n===\"project\"?1048576:J,i=n===\"project\"?64:Z,t=0,d=0,o=()=>{for(;t<e.length&&/[\\t\\n\\r ]/.test(e[t]);)t+=1},h=f=>{if(e[t]!==f)throw s();t+=1},u=()=>{h('\"');let f=\"\";for(;t<e.length;){let a=e[t++];if(a==='\"')return f;if(a===\"\\\\\"){if(t>=e.length)throw s();let c=e[t++],m={'\"':'\"',\"\\\\\":\"\\\\\",\"/\":\"/\",b:\"\\b\",f:\"\\f\",n:`\n`,r:\"\\r\",t:\"\t\"};if(Object.hasOwn(m,c))f+=m[c];else if(c===\"u\"){let x=e.slice(t,t+4);if(!/^[0-9a-fA-F]{4}$/.test(x))throw s();let w=Number.parseInt(x,16);if(t+=4,w>=55296&&w<=56319){if(e.slice(t,t+2)!==\"\\\\u\")throw s();let D=e.slice(t+2,t+6);if(!/^[0-9a-fA-F]{4}$/.test(D))throw s();let A=Number.parseInt(D,16);if(A<56320||A>57343)throw s();f+=String.fromCodePoint(65536+(w-55296)*1024+A-56320),t+=6}else{if(w>=56320&&w<=57343)throw s();f+=String.fromCharCode(w)}}else throw s()}else{if(a<\" \")throw s();if(a>=\"\\uD800\"&&a<=\"\\uDBFF\"){let c=e[t];if(c===void 0||c<\"\\uDC00\"||c>\"\\uDFFF\")throw s();f+=a+c,t+=1}else{if(a>=\"\\uDC00\"&&a<=\"\\uDFFF\")throw s();f+=a}}}throw s()},l=f=>{if(f>i)throw s();if(o(),e[t]==='\"')return u();if(e[t]===\"{\"){h(\"{\"),o();let m=Object.create(null),x=new Set;if(e[t]===\"}\")return t+=1,m;for(;;){if(o(),e[t]!=='\"')throw s();let w=u();if(x.has(w)||(x.add(w),o(),h(\":\"),m[w]=l(f+1),d+=1,d>r))throw s();if(o(),e[t]===\"}\")return t+=1,m;h(\",\")}}if(e[t]===\"[\"){h(\"[\"),o();let m=[];if(e[t]===\"]\")return t+=1,m;for(;;){if(m.push(l(f+1)),d+=1,d>r)throw s();if(o(),e[t]===\"]\")return t+=1,m;h(\",\")}}if(e.startsWith(\"true\",t))return t+=4,!0;if(e.startsWith(\"false\",t))return t+=5,!1;if(e.startsWith(\"null\",t))return t+=4,null;let a=e.slice(t).match(n===\"project\"?/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?/:/^-?(?:0|[1-9]\\d*)/);if(!a)throw s();t+=a[0].length;let c=Number(a[0]);if(n===\"project\"?!Number.isFinite(c):!Number.isSafeInteger(c)||Object.is(c,-0))throw s();return c};o();let y=l(0);if(o(),t!==e.length)throw s();return y}function I(e,n){if(typeof e!=\"string\"||C.encode(e).byteLength>g.maxOutputBytes)throw s();let r=v(T(e),n);if(!r)throw Error(\"invalid view schema\");return r}function L(e,n){if(n.type===\"divider\")return e.createElement(\"hr\");if(n.type===\"card\"||n.type===\"row\"||n.type===\"column\"){let t=e.createElement(\"div\");return t.className=n.type,t.append(...n.children.map(d=>L(e,d))),t}if(n.type===\"gear\"){let t=e.createElement(\"span\");return t.className=\"gear\",t.textContent=\"\\u2699\",t.style.setProperty(\"--mesh-gear-angle\",`${n.angle}deg`),t}let r=n.type===\"heading\"?\"h2\":n.type===\"text\"?\"p\":\"div\",i=e.createElement(r);return n.type!==\"heading\"&&n.type!==\"text\"&&(i.className=n.type),i.textContent=n.text,i}function S(e,n){let r=v(n,n.format);if(!r)throw Error(\"invalid view schema\");e.replaceChildren(...r.nodes.map(i=>L(e.ownerDocument,i)))}var M=e=>typeof e==\"string\"&&/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(e),z=(e,n)=>(n?V(e,120):N(e,120))?Array.from(e).some(r=>!/^\\p{White_Space}$/u.test(r)):!1;function O(e){if(!p(e,[\"format\",\"version\",\"title\",\"theme\",\"initial\",\"states\"])||e.format!==\"mesh-scene-v1\"&&e.format!==\"mesh-scene-v2\"||!Number.isSafeInteger(e.version)||Number(e.version)<0||!(e.format===\"mesh-scene-v1\"?N(e.title,120):V(e.title,120))||e.theme!==\"dark\"&&e.theme!==\"light\"||!M(e.initial)||!Array.isArray(e.states)||e.states.length<1||e.states.length>16)return null;let n=e.format===\"mesh-scene-v1\"?\"mesh-view-v1\":\"mesh-view-v2\",r=0,i={value:0},t=new Set,d=[];for(let o of e.states){if(!p(o,[\"id\",\"view\",\"choices\"])||!M(o.id)||t.has(o.id)||!Array.isArray(o.choices))return null;let h=E(o.view,n,i);if(!h)return null;let u=[];for(let l of o.choices){if(!p(l,[\"label\",\"target\"])||!z(l.label,e.format===\"mesh-scene-v2\")||!M(l.target))return null;u.push({label:l.label,target:l.target})}if(r+=u.length,r>32)return null;t.add(o.id),d.push({id:o.id,view:h,choices:u})}return!t.has(e.initial)||d.some(o=>o.choices.some(h=>!t.has(h.target)))?null:e}var b=(e,n,r)=>{let i=e.createElement(n);return r&&(i.className=r),i};function B(e,n){let r=e.ownerDocument;r.body.className=n.theme;let i=n.initial,t=d=>{let o=n.states.find(a=>a.id===i);if(!o)return;let h=r.createDocumentFragment(),u=b(r,\"header\");u.textContent=`Interactive demo \\xB7 revision ${n.version}`;let l=b(r,\"h1\");l.textContent=n.title;let y=b(r,\"section\",\"state-view\");y.setAttribute(\"aria-live\",\"polite\"),S(y,o.view);let f=b(r,\"nav\",\"choices\");f.setAttribute(\"aria-label\",\"Demo choices\");for(let a of o.choices){let c=b(r,\"button\");c.type=\"button\",c.textContent=a.label,c.addEventListener(\"click\",()=>{i=a.target,t(!0)}),f.append(c)}if(h.append(u,l,y,f),e.replaceChildren(h),d){let a=y.querySelector(\"h2\")??y;a.tabIndex=-1,a.focus({preventScroll:!0})}};t(!1)}function P(){let e=document.getElementById(\"mesh-demo-root\"),n=document.body.dataset.meshScene;if(!(!e||!n))try{let r=Uint8Array.from(atob(n),d=>d.charCodeAt(0)),i=new TextDecoder(\"utf-8\",{fatal:!0}).decode(r),t=O(T(i));if(!t)throw new Error(\"invalid scene\");B(e,t)}catch{e.textContent=\"Invalid demo scene.\"}}typeof document<\"u\"&&P();return $(X);})();\n</script></body></html>"
+ },
+ "frame named zero": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo revision"
+ },
+ "frame named bad id": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "frame named unknown": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo missing"
+ },
+ "GET /demo-scene/agent1/1?created=1700000000.5: no credential": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /demo-scene/agent1/1?created=1700000000.5: wrong bearer": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /demo-scene/agent1/1?created=1700000000.5: forged cookie": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /demo-scene/agent1/1?created=1700000000.5: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /demo-scene/agent1/1?created=1700000000.5: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "2364"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-1/V3C/PMPOxRfStnj8fQillA8tv5wsy4Ud3yK8Wv7lM='; sandbox; object-src 'none'; navigate-to 'none'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ],
+   [
+    "cross-origin-resource-policy",
+    "same-origin"
+   ],
+   [
+    "referrer-policy",
+    "no-referrer"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ]
+  ],
+  "body": "<!doctype html><html lang=en><head><meta charset=utf-8><title>T</title><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#11151c;color:#e7edf6;font:16px/1.45 system-ui}body.light{background:#f5f7fa;color:#17212e}main{max-width:1100px;margin:auto}h1{font-size:28px;margin:0 0 20px}h2{font-size:22px;margin:0 0 12px}.card{border:1px solid #74809266;border-radius:14px;padding:18px;margin:8px;background:#7894b414}.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1 1 180px}.column{display:grid;gap:12px}.badge{display:inline-block;background:#68d6a633;border:1px solid #68d6a6;border-radius:99px;padding:4px 10px}.shape{display:grid;place-items:center;min-height:90px;border:2px solid #68d6a6;border-radius:24px;padding:16px;text-align:center}.metric{border:1px solid #74809266;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.metric-label{font-size:13px;opacity:.75}.metric-value{font-size:28px;font-weight:700;line-height:1.2;margin-top:3px}.status{display:flex;align-items:center;gap:9px;border:1px solid #74809266;border-radius:10px;padding:10px 12px;margin:12px 0;overflow-wrap:anywhere}.status::before{content:\"\";width:10px;height:10px;border-radius:50%;background:#73a7e8;flex:none}.status-success::before{background:#68d6a6}.status-warning::before{background:#f0b95d}.status-danger::before{background:#e77f88}details{border:1px solid #74809266;border-radius:10px;padding:10px 14px;margin:12px 0}summary{cursor:pointer;font-weight:650;padding:4px 0;overflow-wrap:anywhere}details[open]>summary{margin-bottom:10px}.checklist{display:grid;gap:8px;border:1px solid #74809266;border-radius:10px;padding:12px;margin:12px 0}.checklist label{display:flex;gap:9px;align-items:flex-start;overflow-wrap:anywhere}.checklist input{margin-top:4px;accent-color:#68d6a6}.progress{margin:12px 0}.progress-label{display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}.progress-track{height:10px;border-radius:99px;background:#74809266;overflow:hidden;margin-top:5px}.progress-fill{height:100%;background:#68d6a6;border-radius:inherit}p{white-space:pre-wrap;overflow-wrap:anywhere}hr{border:0;border-top:1px solid #74809266;margin:16px 0}header{font-size:12px;opacity:.7;margin-bottom:16px}</style></head><body class=\"dark\"><main><header>Static demo Â· revision 1</header><h1>T</h1><h2>Hi</h2></main></body></html>"
+ },
+ "GET /demo-scene/agent1/1?created=1700000000.5: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "GET /demo-scene/agent1/{ID}/1?created=1700000000.5: no credential": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /demo-scene/agent1/{ID}/1?created=1700000000.5: wrong bearer": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /demo-scene/agent1/{ID}/1?created=1700000000.5: forged cookie": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /demo-scene/agent1/{ID}/1?created=1700000000.5: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /demo-scene/agent1/{ID}/1?created=1700000000.5: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "2372"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-1/V3C/PMPOxRfStnj8fQillA8tv5wsy4Ud3yK8Wv7lM='; sandbox; object-src 'none'; navigate-to 'none'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ],
+   [
+    "cross-origin-resource-policy",
+    "same-origin"
+   ],
+   [
+    "referrer-policy",
+    "no-referrer"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ]
+  ],
+  "body": "<!doctype html><html lang=en><head><meta charset=utf-8><title>Named</title><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#11151c;color:#e7edf6;font:16px/1.45 system-ui}body.light{background:#f5f7fa;color:#17212e}main{max-width:1100px;margin:auto}h1{font-size:28px;margin:0 0 20px}h2{font-size:22px;margin:0 0 12px}.card{border:1px solid #74809266;border-radius:14px;padding:18px;margin:8px;background:#7894b414}.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1 1 180px}.column{display:grid;gap:12px}.badge{display:inline-block;background:#68d6a633;border:1px solid #68d6a6;border-radius:99px;padding:4px 10px}.shape{display:grid;place-items:center;min-height:90px;border:2px solid #68d6a6;border-radius:24px;padding:16px;text-align:center}.metric{border:1px solid #74809266;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.metric-label{font-size:13px;opacity:.75}.metric-value{font-size:28px;font-weight:700;line-height:1.2;margin-top:3px}.status{display:flex;align-items:center;gap:9px;border:1px solid #74809266;border-radius:10px;padding:10px 12px;margin:12px 0;overflow-wrap:anywhere}.status::before{content:\"\";width:10px;height:10px;border-radius:50%;background:#73a7e8;flex:none}.status-success::before{background:#68d6a6}.status-warning::before{background:#f0b95d}.status-danger::before{background:#e77f88}details{border:1px solid #74809266;border-radius:10px;padding:10px 14px;margin:12px 0}summary{cursor:pointer;font-weight:650;padding:4px 0;overflow-wrap:anywhere}details[open]>summary{margin-bottom:10px}.checklist{display:grid;gap:8px;border:1px solid #74809266;border-radius:10px;padding:12px;margin:12px 0}.checklist label{display:flex;gap:9px;align-items:flex-start;overflow-wrap:anywhere}.checklist input{margin-top:4px;accent-color:#68d6a6}.progress{margin:12px 0}.progress-label{display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}.progress-track{height:10px;border-radius:99px;background:#74809266;overflow:hidden;margin-top:5px}.progress-fill{height:100%;background:#68d6a6;border-radius:inherit}p{white-space:pre-wrap;overflow-wrap:anywhere}hr{border:0;border-top:1px solid #74809266;margin:16px 0}header{font-size:12px;opacity:.7;margin-bottom:16px}</style></head><body class=\"dark\"><main><header>Static demo Â· revision 1</header><h1>Named</h1><h2>Hi</h2></main></body></html>"
+ },
+ "GET /demo-scene/agent1/{ID}/1?created=1700000000.5: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "docs": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<length>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "[\"<home>/notes/many/m44.md\", \"<home>/notes/many/m43.md\", \"<home>/notes/many/m42.md\", \"<home>/notes/many/m41.md\", \"<home>/notes/many/m40.md\", \"<home>/notes/many/m39.md\", \"<home>/notes/many/m38.md\", \"<home>/notes/many/m37.md\", \"<home>/notes/many/m36.md\", \"<home>/notes/many/m35.md\", \"<home>/notes/many/m34.md\", \"<home>/notes/many/m33.md\", \"<home>/notes/many/m32.md\", \"<home>/notes/many/m31.md\", \"<home>/notes/many/m30.md\", \"<home>/notes/many/m29.md\", \"<home>/notes/many/m28.md\", \"<home>/notes/many/m27.md\", \"<home>/notes/many/m26.md\", \"<home>/notes/many/m25.md\", \"<home>/notes/many/m24.md\", \"<home>/notes/many/m23.md\", \"<home>/notes/many/m22.md\", \"<home>/notes/many/m21.md\", \"<home>/notes/many/m20.md\", \"<home>/notes/many/m19.md\", \"<home>/notes/many/m18.md\", \"<home>/notes/many/m17.md\", \"<home>/notes/many/m16.md\", \"<home>/notes/many/m15.md\", \"<home>/notes/many/m14.md\", \"<home>/notes/many/m13.md\", \"<home>/notes/many/m12.md\", \"<home>/notes/many/m11.md\", \"<home>/notes/many/m10.md\", \"<home>/notes/many/m09.md\", \"<home>/notes/many/m08.md\", \"<home>/notes/many/m07.md\", \"<home>/notes/many/m06.md\", \"<home>/notes/many/m05.md\"]"
+ },
+ "docs by cookie": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<length>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "[\"<home>/notes/many/m44.md\", \"<home>/notes/many/m43.md\", \"<home>/notes/many/m42.md\", \"<home>/notes/many/m41.md\", \"<home>/notes/many/m40.md\", \"<home>/notes/many/m39.md\", \"<home>/notes/many/m38.md\", \"<home>/notes/many/m37.md\", \"<home>/notes/many/m36.md\", \"<home>/notes/many/m35.md\", \"<home>/notes/many/m34.md\", \"<home>/notes/many/m33.md\", \"<home>/notes/many/m32.md\", \"<home>/notes/many/m31.md\", \"<home>/notes/many/m30.md\", \"<home>/notes/many/m29.md\", \"<home>/notes/many/m28.md\", \"<home>/notes/many/m27.md\", \"<home>/notes/many/m26.md\", \"<home>/notes/many/m25.md\", \"<home>/notes/many/m24.md\", \"<home>/notes/many/m23.md\", \"<home>/notes/many/m22.md\", \"<home>/notes/many/m21.md\", \"<home>/notes/many/m20.md\", \"<home>/notes/many/m19.md\", \"<home>/notes/many/m18.md\", \"<home>/notes/many/m17.md\", \"<home>/notes/many/m16.md\", \"<home>/notes/many/m15.md\", \"<home>/notes/many/m14.md\", \"<home>/notes/many/m13.md\", \"<home>/notes/many/m12.md\", \"<home>/notes/many/m11.md\", \"<home>/notes/many/m10.md\", \"<home>/notes/many/m09.md\", \"<home>/notes/many/m08.md\", \"<home>/notes/many/m07.md\", \"<home>/notes/many/m06.md\", \"<home>/notes/many/m05.md\"]"
+ },
+ "docs HEAD": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<length>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": ""
+ },
+ "docs with a query and a body": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<length>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "[\"<home>/notes/many/m44.md\", \"<home>/notes/many/m43.md\", \"<home>/notes/many/m42.md\", \"<home>/notes/many/m41.md\", \"<home>/notes/many/m40.md\", \"<home>/notes/many/m39.md\", \"<home>/notes/many/m38.md\", \"<home>/notes/many/m37.md\", \"<home>/notes/many/m36.md\", \"<home>/notes/many/m35.md\", \"<home>/notes/many/m34.md\", \"<home>/notes/many/m33.md\", \"<home>/notes/many/m32.md\", \"<home>/notes/many/m31.md\", \"<home>/notes/many/m30.md\", \"<home>/notes/many/m29.md\", \"<home>/notes/many/m28.md\", \"<home>/notes/many/m27.md\", \"<home>/notes/many/m26.md\", \"<home>/notes/many/m25.md\", \"<home>/notes/many/m24.md\", \"<home>/notes/many/m23.md\", \"<home>/notes/many/m22.md\", \"<home>/notes/many/m21.md\", \"<home>/notes/many/m20.md\", \"<home>/notes/many/m19.md\", \"<home>/notes/many/m18.md\", \"<home>/notes/many/m17.md\", \"<home>/notes/many/m16.md\", \"<home>/notes/many/m15.md\", \"<home>/notes/many/m14.md\", \"<home>/notes/many/m13.md\", \"<home>/notes/many/m12.md\", \"<home>/notes/many/m11.md\", \"<home>/notes/many/m10.md\", \"<home>/notes/many/m09.md\", \"<home>/notes/many/m08.md\", \"<home>/notes/many/m07.md\", \"<home>/notes/many/m06.md\", \"<home>/notes/many/m05.md\"]"
+ },
+ "GET /api/docs: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/docs: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/docs: forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/docs: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "GET /api/docs: foreign origin": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<length>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "[\"<home>/notes/many/m44.md\", \"<home>/notes/many/m43.md\", \"<home>/notes/many/m42.md\", \"<home>/notes/many/m41.md\", \"<home>/notes/many/m40.md\", \"<home>/notes/many/m39.md\", \"<home>/notes/many/m38.md\", \"<home>/notes/many/m37.md\", \"<home>/notes/many/m36.md\", \"<home>/notes/many/m35.md\", \"<home>/notes/many/m34.md\", \"<home>/notes/many/m33.md\", \"<home>/notes/many/m32.md\", \"<home>/notes/many/m31.md\", \"<home>/notes/many/m30.md\", \"<home>/notes/many/m29.md\", \"<home>/notes/many/m28.md\", \"<home>/notes/many/m27.md\", \"<home>/notes/many/m26.md\", \"<home>/notes/many/m25.md\", \"<home>/notes/many/m24.md\", \"<home>/notes/many/m23.md\", \"<home>/notes/many/m22.md\", \"<home>/notes/many/m21.md\", \"<home>/notes/many/m20.md\", \"<home>/notes/many/m19.md\", \"<home>/notes/many/m18.md\", \"<home>/notes/many/m17.md\", \"<home>/notes/many/m16.md\", \"<home>/notes/many/m15.md\", \"<home>/notes/many/m14.md\", \"<home>/notes/many/m13.md\", \"<home>/notes/many/m12.md\", \"<home>/notes/many/m11.md\", \"<home>/notes/many/m10.md\", \"<home>/notes/many/m09.md\", \"<home>/notes/many/m08.md\", \"<home>/notes/many/m07.md\", \"<home>/notes/many/m06.md\", \"<home>/notes/many/m05.md\"]"
+ },
+ "GET /api/docs: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "<length>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "pipelined": [
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "166"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"elements\": [{\"id\": \"r\", \"type\": \"rectangle\", \"version\": 2}, {\"id\": \"t\", \"type\": \"text\", \"text\": \"\\u00e9\", \"version\": 1}], \"appState\": {}, \"files\": {}, \"version\": 2}"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "118"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ],
+    [
+     "x-mesh-frame-sandbox",
+     ""
+    ]
+   ],
+   "body": "{\"format\": \"mesh-scene-v0\", \"version\": 7, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid demo scene"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "<length>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "[\"<home>/notes/many/m44.md\", \"<home>/notes/many/m43.md\", \"<home>/notes/many/m42.md\", \"<home>/notes/many/m41.md\", \"<home>/notes/many/m40.md\", \"<home>/notes/many/m39.md\", \"<home>/notes/many/m38.md\", \"<home>/notes/many/m37.md\", \"<home>/notes/many/m36.md\", \"<home>/notes/many/m35.md\", \"<home>/notes/many/m34.md\", \"<home>/notes/many/m33.md\", \"<home>/notes/many/m32.md\", \"<home>/notes/many/m31.md\", \"<home>/notes/many/m30.md\", \"<home>/notes/many/m29.md\", \"<home>/notes/many/m28.md\", \"<home>/notes/many/m27.md\", \"<home>/notes/many/m26.md\", \"<home>/notes/many/m25.md\", \"<home>/notes/many/m24.md\", \"<home>/notes/many/m23.md\", \"<home>/notes/many/m22.md\", \"<home>/notes/many/m21.md\", \"<home>/notes/many/m20.md\", \"<home>/notes/many/m19.md\", \"<home>/notes/many/m18.md\", \"<home>/notes/many/m17.md\", \"<home>/notes/many/m16.md\", \"<home>/notes/many/m15.md\", \"<home>/notes/many/m14.md\", \"<home>/notes/many/m13.md\", \"<home>/notes/many/m12.md\", \"<home>/notes/many/m11.md\", \"<home>/notes/many/m10.md\", \"<home>/notes/many/m09.md\", \"<home>/notes/many/m08.md\", \"<home>/notes/many/m07.md\", \"<home>/notes/many/m06.md\", \"<home>/notes/many/m05.md\"]"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "2364"
+    ],
+    [
+     "content-security-policy",
+     "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'sha256-1/V3C/PMPOxRfStnj8fQillA8tv5wsy4Ud3yK8Wv7lM='; sandbox; object-src 'none'; navigate-to 'none'"
+    ],
+    [
+     "content-type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "cross-origin-resource-policy",
+     "same-origin"
+    ],
+    [
+     "referrer-policy",
+     "no-referrer"
+    ],
+    [
+     "x-content-type-options",
+     "nosniff"
+    ]
+   ],
+   "body": "<!doctype html><html lang=en><head><meta charset=utf-8><title>T</title><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#11151c;color:#e7edf6;font:16px/1.45 system-ui}body.light{background:#f5f7fa;color:#17212e}main{max-width:1100px;margin:auto}h1{font-size:28px;margin:0 0 20px}h2{font-size:22px;margin:0 0 12px}.card{border:1px solid #74809266;border-radius:14px;padding:18px;margin:8px;background:#7894b414}.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1 1 180px}.column{display:grid;gap:12px}.badge{display:inline-block;background:#68d6a633;border:1px solid #68d6a6;border-radius:99px;padding:4px 10px}.shape{display:grid;place-items:center;min-height:90px;border:2px solid #68d6a6;border-radius:24px;padding:16px;text-align:center}.metric{border:1px solid #74809266;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.metric-label{font-size:13px;opacity:.75}.metric-value{font-size:28px;font-weight:700;line-height:1.2;margin-top:3px}.status{display:flex;align-items:center;gap:9px;border:1px solid #74809266;border-radius:10px;padding:10px 12px;margin:12px 0;overflow-wrap:anywhere}.status::before{content:\"\";width:10px;height:10px;border-radius:50%;background:#73a7e8;flex:none}.status-success::before{background:#68d6a6}.status-warning::before{background:#f0b95d}.status-danger::before{background:#e77f88}details{border:1px solid #74809266;border-radius:10px;padding:10px 14px;margin:12px 0}summary{cursor:pointer;font-weight:650;padding:4px 0;overflow-wrap:anywhere}details[open]>summary{margin-bottom:10px}.checklist{display:grid;gap:8px;border:1px solid #74809266;border-radius:10px;padding:12px;margin:12px 0}.checklist label{display:flex;gap:9px;align-items:flex-start;overflow-wrap:anywhere}.checklist input{margin-top:4px;accent-color:#68d6a6}.progress{margin:12px 0}.progress-label{display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}.progress-track{height:10px;border-radius:99px;background:#74809266;overflow:hidden;margin-top:5px}.progress-fill{height:100%;background:#68d6a6;border-radius:inherit}p{white-space:pre-wrap;overflow-wrap:anywhere}hr{border:0;border-top:1px solid #74809266;margin:16px 0}header{font-size:12px;opacity:.7;margin-bottom:16px}</style></head><body class=\"dark\"><main><header>Static demo Â· revision 1</header><h1>T</h1><h2>Hi</h2></main></body></html>"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "122"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ],
+    [
+     "x-mesh-frame-sandbox",
+     ""
+    ]
+   ],
+   "body": "{\"format\": \"mesh-scene-v0\", \"version\": 5, \"title\": \"Named\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+  }
+ ],
+ "sequence: a refusal before the body": [
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "16"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Demo ID required"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "23"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid restore request"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "118"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ],
+    [
+     "x-mesh-frame-sandbox",
+     ""
+    ]
+   ],
+   "body": "{\"format\": \"mesh-scene-v0\", \"version\": 7, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+  }
+ ],
+ "sequence: after a 413": [
+  {
+   "status": 413,
+   "headers": [
+    [
+     "content-length",
+     "41"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Maximum request body size 65536 exceeded."
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "122"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ],
+    [
+     "x-mesh-frame-sandbox",
+     ""
+    ]
+   ],
+   "body": "{\"format\": \"mesh-scene-v0\", \"version\": 5, \"title\": \"Named\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}"
+  }
+ ],
+ "sequence: after a 413 of a restore": [
+  {
+   "status": 413,
+   "headers": [
+    [
+     "content-length",
+     "39"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Maximum request body size 256 exceeded."
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "166"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"elements\": [{\"id\": \"r\", \"type\": \"rectangle\", \"version\": 2}, {\"id\": \"t\", \"type\": \"text\", \"text\": \"\\u00e9\", \"version\": 1}], \"appState\": {}, \"files\": {}, \"version\": 2}"
+  }
+ ],
+ "sequence: after an early refusal of a large body": [
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "16"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Demo ID required"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "<length>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "[\"<home>/notes/many/m44.md\", \"<home>/notes/many/m43.md\", \"<home>/notes/many/m42.md\", \"<home>/notes/many/m41.md\", \"<home>/notes/many/m40.md\", \"<home>/notes/many/m39.md\", \"<home>/notes/many/m38.md\", \"<home>/notes/many/m37.md\", \"<home>/notes/many/m36.md\", \"<home>/notes/many/m35.md\", \"<home>/notes/many/m34.md\", \"<home>/notes/many/m33.md\", \"<home>/notes/many/m32.md\", \"<home>/notes/many/m31.md\", \"<home>/notes/many/m30.md\", \"<home>/notes/many/m29.md\", \"<home>/notes/many/m28.md\", \"<home>/notes/many/m27.md\", \"<home>/notes/many/m26.md\", \"<home>/notes/many/m25.md\", \"<home>/notes/many/m24.md\", \"<home>/notes/many/m23.md\", \"<home>/notes/many/m22.md\", \"<home>/notes/many/m21.md\", \"<home>/notes/many/m20.md\", \"<home>/notes/many/m19.md\", \"<home>/notes/many/m18.md\", \"<home>/notes/many/m17.md\", \"<home>/notes/many/m16.md\", \"<home>/notes/many/m15.md\", \"<home>/notes/many/m14.md\", \"<home>/notes/many/m13.md\", \"<home>/notes/many/m12.md\", \"<home>/notes/many/m11.md\", \"<home>/notes/many/m10.md\", \"<home>/notes/many/m09.md\", \"<home>/notes/many/m08.md\", \"<home>/notes/many/m07.md\", \"<home>/notes/many/m06.md\", \"<home>/notes/many/m05.md\"]"
+  }
+ ]
+}
