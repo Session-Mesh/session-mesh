@@ -231,7 +231,10 @@ the only parser of the list. An empty list is valid: nothing is built and no var
    fails when a probe is missing, even when the test that uses it would skip.
 
 The browser and Python jobs do not receive the probes. A browser test that needs a probe also
-needs the same two steps in `browser_parts`.
+needs the same two steps in `browser_parts`. The `ocaml` job and the macOS job build their own
+programs and do not receive the artifact either: each builds the probes its Node tests run (today
+`MESH_LAUNCH_HELPERS_PROBE`) from a copy of the list reduced to those entries, with the same `build`
+and `env` commands, in its step "Build the launch helpers probe".
 
 **In a test.** Resolve the program with `nativeProbe('MESH_X_CMD')` from `tests/native-probe.ts`.
 When the variable is set, it must be the absolute path of an executable file, with no arguments.
@@ -247,8 +250,9 @@ program, or a variable that is not in the list, throws: the test fails, and is n
 2. Read the program from `nativeProbe`, or from the same variable in the test's own code.
 3. Run `bash scripts/native-probes.sh list` to check the line.
 
-No workflow change is needed. A probe that the macOS job must run is a separate change: that job
-builds its own programs, and reads `tests/macos-ci-tests.txt` only.
+No workflow change is needed. A probe that a test of the `ocaml` job or of the macOS job (which
+reads `tests/macos-ci-tests.txt` only) must run is a separate change: add its entry to that job's
+reduced list.
 
 **The harness backend.** The libraries that start a web server for Node tests
 (`tests/mesh-server-lib.ts`, `tests/terminal-browser-lib.ts` and `tests/http-harness.ts`) start

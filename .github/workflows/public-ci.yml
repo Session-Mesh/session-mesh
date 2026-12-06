@@ -623,6 +623,19 @@ jobs:
           export TMPDIR=/tmp
           mesh_prepare_test_tmpdir
           bash scripts/bootstrap.sh
+      # The native test probe the next step's test runs (tests/native-probes.txt), built from the
+      # bootstrapped switch with scripts/native-probes.sh as in the native job and set as in the
+      # frontend job: a missing probe fails this step.
+      - name: Build the launch helpers probe
+        run: |
+          probes="$RUNNER_TEMP/native-probes"
+          list="$RUNNER_TEMP/native-probes-ocaml.txt"
+          grep -E '^MESH_LAUNCH_HELPERS_PROBE[[:space:]]' tests/native-probes.txt > "$list"
+          [ "$(wc -l < "$list")" -eq 1 ] || { echo "MESH_LAUNCH_HELPERS_PROBE is not listed once in tests/native-probes.txt" >&2; exit 1; }
+          NATIVE_PROBES_LIST="$list" bash scripts/native-probes.sh build "$probes" opam exec -- dune
+          NATIVE_PROBES_LIST="$list" bash scripts/native-probes.sh env "$probes" > "$RUNNER_TEMP/native-probes.env"
+          cat "$RUNNER_TEMP/native-probes.env"
+          cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
       # Skipped in the frontend job (no opam there); here it must run.
       - name: Board MCP switch convention (needs the bootstrapped switch)
         run: |
