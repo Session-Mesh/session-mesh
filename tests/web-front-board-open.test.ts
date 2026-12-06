@@ -1,26 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The routes that write to the queue and the registry the listing serves, answered by the front on its
-// state hub (ocaml/web/g2_routes.ml write_routes, g3_routes.ml opens_routes, web/test/front_listing_web.exe)
-// against server.py: PUT /api/board/@self and /api/board/{name}, the two board revision/restore routes,
-// POST /api/demo-scene/@self/open-named, POST /api/open and POST /api/stat. Every vector, sent to server.py
-// on its port and to the front, must get the same status, fields and body, byte for byte. The front runs
-// WITHOUT server.py behind it: a forwarded request is answered 502, so an equal answer proves the front
-// answered it, refusals included. Each side has its own scripted PTY host, its own stores seeded the same
-// way and its own home with the same documents. The vectors run in order.
+// The routes that write to the queue and the registry the listing serves, answered by mesh-web on its state hub
+// (ocaml/web/g2_routes.ml write_routes, g3_routes.ml opens_routes): PUT /api/board/@self and /api/board/{name}, the two
+// board revision/restore routes, POST /api/demo-scene/@self/open-named, POST /api/open and POST /api/stat. Every
+// vector, run in order, must get the status, fields and body recorded in tests/fixtures/golden/web-front-board-open.json,
+// server.py's answers byte for byte (the home and scratch directories, the demo id and the capability MACs as placeholders), and
+// so must the queue and registry the pages read afterwards, the table of session-opened documents and the board
+// store. The server has a scripted PTY host, seeded stores and a home with documents. MESH_WRITE_VECTORS=1 rewrites
+// the file from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it
+// exists).
 import assert from 'node:assert/strict';
-import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
+import {spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
 import {removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {nativeProbe} from './native-probe.ts';
-import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
+import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
 
-const FRONT_LISTING_WEB = nativeProbe('MESH_FRONT_LISTING_WEB');
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-board-open.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const HISTORY = process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe');
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
@@ -82,7 +85,7 @@ function credentials(auth: Auth, token: string): string {
   }
 }
 
-type Side = {where: Scratch; host: Host; id: string; front?: ChildProcess; output?: () => string};
+type Side = {where: Scratch; host: Host; id: string};
 
 function requestOf(v: Vector, token: string, side: Side, ver: number, keep = false): Buffer {
   const fill = (s: string): string => s.replaceAll('{ID}', side.id).replaceAll('{VER}', String(ver))
@@ -234,7 +237,7 @@ type Normal = {status: number; headers: [string, string][]; body: string};
 type Reply = {shown: Normal; parsed: Parsed} | {shown: string; parsed?: undefined};
 
 function normalise(response: Parsed, side: Side, sentAt: number, receivedAt: number): Normal {
-  let body = response.body.toString('latin1').replaceAll(side.where.scratch, '<scratch>');
+  let body = response.body.toString('latin1').replaceAll(side.where.home, '<home>').replaceAll(side.where.scratch, '<scratch>');
   if (side.id) body = body.replaceAll(side.id, '<ID>');
   body = body.replace(/\/view\/v2\.d\.(\d+)\.[0-9a-f]{32}/g, (_capability, expiry: string) => {
     const expiresAt = Number(expiry);
@@ -266,121 +269,81 @@ async function send(side: Side, v: Vector, token: string): Promise<Reply> {
   return {shown: normalise(parsed, side, sentAt, receivedAt), parsed};
 }
 
-async function startFront(side: Side): Promise<void> {
-  let output = '';
-  const child = spawn(FRONT_LISTING_WEB, [path.join(REPO, 'static')], {env: side.where.env, stdio: ['ignore', 'pipe', 'pipe']});
-  child.stdout!.on('data', chunk => { output += chunk; });
-  child.stderr!.on('data', chunk => { output += chunk; });
-  side.front = child;
-  side.output = () => output;
-  for (let attempt = 0; attempt < 400; attempt += 1) {
-    if (child.exitCode !== null) break;
-    if (output.includes('mesh-web on') && await accepts(side.where.port)) return;
-    await sleep(25);
-  }
-  throw new Error(`front_listing_web did not listen:\n${output}`);
-}
-
-test('mesh-web answers the board writes and the opens as server.py does', {timeout: 600_000}, async () => {
-  const direct = await scratchHome('front-bo-direct-');
-  const front = await scratchHome('front-bo-native-');
-  let python: ChildProcess | undefined;
-  const hosts: Host[] = [];
-  let mesh: ChildProcess | undefined;
+test('mesh-web answers the board writes and the opens as recorded', {timeout: 600_000}, async () => {
+  const where = await scratchHome('front-bo-');
+  let started: Awaited<ReturnType<typeof runServer>> | undefined;
+  let host: Host | undefined;
   try {
-    for (const where of [direct, front]) {
-      where.env.MESH_MESH_HISTORY_CMD = HISTORY;
-      fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
-      seedBoard(where.confDir);
-      seedDocs(where.home);
-      hosts.push(await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock')));
-    }
-    const started = await runServer(direct);
-    python = started.child;
+    where.env.MESH_MESH_HISTORY_CMD = HISTORY;
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    seedBoard(where.confDir);
+    seedDocs(where.home);
+    host = await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'));
+    started = await runServer(where);
     assert.equal(started.result.listened, true, started.result.output);
-    const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
-    fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    const sides: [Side, Side] = [{where: direct, host: hosts[0]!, id: ''}, {where: front, host: hosts[1]!, id: ''}];
-    await startFront(sides[1]);
-    mesh = sides[1].front;
-
-    const failures: string[] = [];
+    const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
+    const side: Side = {where, host, id: ''};
+    const observed: Record<string, unknown> = {};
     const statuses = new Map<number, number>();
-    let compared = 0;
     for (const v of VECTORS) {
-      const expected = await send(sides[0], v, token);
-      const actual = await send(sides[1], v, token);
+      const reply = await send(side, v, token);
       if (v.name === 'create a demo') {
-        for (const [side, r] of [[sides[0], expected], [sides[1], actual]] as const) {
-          assert.ok(r.parsed, `${v.name}: response parsed`);
-          assert.equal(r.parsed.status, 200, `${v.name}: created`);
-          side.id = JSON.parse(r.parsed.body.toString('utf8')).id;
-          if (side.id) r.shown.body = r.shown.body.replaceAll(side.id, '<ID>');
-        }
+        assert.ok(reply.parsed, `${v.name}: response parsed`);
+        assert.equal(reply.parsed.status, 200, `${v.name}: created`);
+        side.id = JSON.parse(reply.parsed.body.toString('utf8')).id;
+        if (side.id) reply.shown.body = reply.shown.body.replaceAll(side.id, '<ID>');
       }
       if (v.known) {
-        assert.deepEqual([expected.parsed?.status, actual.parsed?.status], [v.known.python, v.known.front], v.name);
+        // server.py raises KeyError on a board open that has no target (a 500); mesh-web skips that entry
+        if (!WRITE) assert.equal(reply.parsed?.status, v.known.front, v.name);
         continue;
       }
-      compared += 1;
-      const code = expected.parsed?.status ?? 0;
+      const code = reply.parsed?.status ?? 0;
       statuses.set(code, (statuses.get(code) ?? 0) + 1);
-      try { assert.deepEqual(actual.shown, expected.shown); }
-      catch { failures.push(`${v.name}:\n  python ${JSON.stringify(expected.shown).slice(0, 700)}\n  front  ${JSON.stringify(actual.shown).slice(0, 700)}`); }
+      observed[v.name] = reply.shown;
     }
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} differ\n${failures.join('\n')}`);
-    console.log(`compared ${compared} vectors, 0 differ; statuses ${JSON.stringify([...statuses].sort((a, b) => a[0] - b[0]))}`);
     assert.ok((statuses.get(200) ?? 0) >= 15, 'the successful paths ran, not only the refusals');
 
     // Open a fresh target just before reading the bounded queue that pages receive.
-    for (const side of sides) {
-      const opened = await send(side, {name: 'open the broadcast document', method: 'POST', path: '/api/open',
-        auth: 'owner', body: open({target: `{HOME}/${BROADCAST_DOC}`})}, token);
-      assert.equal(opened.parsed?.status, 200);
-      assert.match(JSON.parse(opened.parsed!.body.toString('utf8')).url, /^\/view\//);
-    }
+    const opened = await send(side, {name: 'open the broadcast document', method: 'POST', path: '/api/open',
+      auth: 'owner', body: open({target: `{HOME}/${BROADCAST_DOC}`})}, token);
+    assert.equal(opened.parsed?.status, 200);
+    assert.match(JSON.parse(opened.parsed!.body.toString('utf8')).url, /^\/view\//);
 
-    // the pages read the queue and the registry from GET /api/sessions: the same entries on both sides
-    const shape = (side: Side, value: unknown): unknown => JSON.parse(JSON.stringify(value, (key, v) =>
+    // the pages read the queue and the registry from GET /api/sessions
+    const shape = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (key, v) =>
       key === 'seq' || key === 'at' ? 0 : typeof v === 'number' && key.endsWith('_until') ? 0 : v)
-      .replaceAll(side.where.scratch, '<scratch>'));
-    const pages = async (side: Side): Promise<unknown> => {
-      const r = await send(side, {name: 'sessions', method: 'GET', path: '/api/sessions', auth: 'owner'}, token);
-      assert.equal(r.parsed?.status, 200, 'GET /api/sessions');
-      const body = JSON.parse(r.parsed!.body.toString('utf8')) as {
-        opens: {kind: string; target?: string}[]; signals: unknown[];
-      };
-      const target = fs.realpathSync(path.join(side.where.home, BROADCAST_DOC));
-      const document = body.opens.find(entry => entry.kind === 'file' && entry.target === target);
-      assert.ok(document, 'the newly opened document is broadcast to pages');
-      assert.equal(Object.hasOwn(document, 'url'), false, 'the broadcast entry has no signed URL');
-      return shape(side, {opens: body.opens, signals: body.signals});
-    };
-    const [seenPython, seenFront] = [await pages(sides[0]), await pages(sides[1])];
-    assert.ok((seenPython as {opens: unknown[]; signals: unknown[]}).opens.length >= 3, 'queued entries are listed');
-    assert.ok((seenPython as {signals: unknown[]}).signals.length >= 1, 'a board.updated reference is listed');
-    assert.deepEqual(seenFront, seenPython, 'GET /api/sessions: opens and signals');
-    // the table the front now writes: the same documents, the same shape
-    const table = (side: Side): unknown => JSON.parse(JSON.stringify(shape(side, JSON.parse(
-      fs.readFileSync(path.join(side.where.confDir, 'session-opened-documents.json'), 'utf8')))),
+      .replaceAll(where.home, '<home>').replaceAll(where.scratch, '<scratch>'));
+    const r = await send(side, {name: 'sessions', method: 'GET', path: '/api/sessions', auth: 'owner'}, token);
+    assert.equal(r.parsed?.status, 200, 'GET /api/sessions');
+    const body = JSON.parse(r.parsed!.body.toString('utf8')) as {opens: {kind: string; target?: string}[]; signals: unknown[]};
+    const target = fs.realpathSync(path.join(where.home, BROADCAST_DOC));
+    const document = body.opens.find(entry => entry.kind === 'file' && entry.target === target);
+    assert.ok(document, 'the newly opened document is broadcast to pages');
+    assert.equal(Object.hasOwn(document, 'url'), false, 'the broadcast entry has no signed URL');
+    assert.ok(body.opens.length >= 3, 'queued entries are listed');
+    assert.ok(body.signals.length >= 1, 'a board.updated reference is listed');
+    observed['GET /api/sessions: opens and signals'] = shape({opens: body.opens, signals: body.signals});
+    // the table of session-opened documents: the same documents, the same shape
+    observed['session-opened-documents.json'] = JSON.parse(JSON.stringify(shape(JSON.parse(
+      fs.readFileSync(path.join(where.confDir, 'session-opened-documents.json'), 'utf8')))),
     (_key, v) => (typeof v === 'number' && v > 1e6 ? 1 : v));
-    assert.deepEqual(table(sides[1]), table(sides[0]), 'session-opened-documents.json');
+    // what the writes changed is what the pages read
+    for (const p of ['/api/board/agent1', '/api/board/agent1/revisions'])
+      observed[`afterwards: GET ${p}`] = (await send(side, {name: p, method: 'GET', path: p, auth: 'owner'}, token)).shown;
 
-    // what the writes changed is what the pages read: the board store the front wrote is the one server.py reads
-    for (const p of ['/api/board/agent1', '/api/board/agent1/revisions']) {
-      const [a, b] = await Promise.all(sides.map(s => send(s, {name: p, method: 'GET', path: p, auth: 'owner'}, token)));
-      assert.deepEqual(b!.shown, a!.shown, `${p} reads the same on both`);
+    if (WRITE) {
+      fs.writeFileSync(GOLDEN, `${JSON.stringify(observed, null, 1)}\n`);
+      return;
     }
+    const recorded = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
+    const failures = Object.keys(recorded).filter(label => !isDeepStrictEqual(observed[label], recorded[label]))
+      .map(label => `${label}:\n  recorded ${JSON.stringify(recorded[label]).slice(0, 700)}\n  mesh-web ${JSON.stringify(observed[label]).slice(0, 700)}`);
+    assert.deepEqual(failures, [], `${failures.length} of ${Object.keys(recorded).length} differ\n${failures.join('\n')}`);
   } finally {
-    if (mesh && mesh.exitCode === null) {
-      const closed = new Promise(resolve => mesh!.on('close', resolve));
-      mesh.kill('SIGTERM');
-      await closed;
-    }
-    if (python) await stopServer(python);
-    for (const h of hosts) h.server.close();
-    removeScratch(direct.scratch);
-    removeScratch(front.scratch);
+    if (started) await stopServer(started.child);
+    host?.server.close();
+    removeScratch(where.scratch);
   }
 });

@@ -1,0 +1,1762 @@
+{
+ "open, owner": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "308"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"kind\": \"file\", \"target\": \"<home>/notes/a.md\", \"url\": \"/view/v2.d.<exp>.<MAC><home>/notes/a.md\", \"ext\": \".md\", \"sandbox\": \"allow-scripts allow-downloads\", \"inert\": false, \"opens_links\": true, \"opens_sessions\": true, \"keeps_scroll\": true}"
+ },
+ "open, owner, watch": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "308"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"kind\": \"file\", \"target\": \"<home>/notes/a.md\", \"url\": \"/view/v2.d.<exp>.<MAC><home>/notes/a.md\", \"ext\": \".md\", \"sandbox\": \"allow-scripts allow-downloads\", \"inert\": false, \"opens_links\": true, \"opens_sessions\": true, \"keeps_scroll\": true}"
+ },
+ "open, owner, relative to a base": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "308"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"kind\": \"file\", \"target\": \"<home>/notes/a.md\", \"url\": \"/view/v2.d.<exp>.<MAC><home>/notes/a.md\", \"ext\": \".md\", \"sandbox\": \"allow-scripts allow-downloads\", \"inert\": false, \"opens_links\": true, \"opens_sessions\": true, \"keeps_scroll\": true}"
+ },
+ "open, session": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "66"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"kind\": \"file\", \"target\": \"<home>/notes/a.md\"}"
+ },
+ "open, session, html": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "68"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"kind\": \"file\", \"target\": \"<home>/notes/b.html\"}"
+ },
+ "open, session, a directory index": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "72"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"kind\": \"file\", \"target\": \"<home>/notes/index.html\"}"
+ },
+ "open, no target": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid target"
+ },
+ "open, a number target": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid target"
+ },
+ "open, an empty target": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "9"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Not found"
+ },
+ "open, a web page": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "57"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "A web page does not open in a panel; open it in a browser"
+ },
+ "open, a missing file": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "50"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Not found: <home>/notes/none.md"
+ },
+ "open, outside the roots": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "27"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Outside the allowed folders"
+ },
+ "open, not JSON": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid JSON body"
+ },
+ "open, a list": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "20"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "open, empty": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid JSON body"
+ },
+ "open, over 256 KiB": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "42"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 262144 exceeded."
+ },
+ "/api/open: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/open: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/open: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/open: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "/api/open: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "stat, owner": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "170"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"mtimes\": {\"<home>/notes/a.md\": \"1000000001500000000\", \"<home>/notes/none.md\": null, \"https://x.test/\": null, \"/etc/passwd\": null}}"
+ },
+ "stat, session: only what it opened": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "186"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"mtimes\": {\"<home>/notes/a.md\": \"1000000001500000000\", \"<home>/notes/b.html\": \"1000000002000000000\", \"<home>/notes/c.md\": null}}"
+ },
+ "stat, no targets": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "31"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "targets: list of paths expected"
+ },
+ "stat, not a list": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "31"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "targets: list of paths expected"
+ },
+ "stat, a number": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "31"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "targets: list of paths expected"
+ },
+ "stat, 21 targets": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "31"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "targets: list of paths expected"
+ },
+ "stat, 20 targets": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "262"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"mtimes\": {\"t0\": null, \"t1\": null, \"t2\": null, \"t3\": null, \"t4\": null, \"t5\": null, \"t6\": null, \"t7\": null, \"t8\": null, \"t9\": null, \"t10\": null, \"t11\": null, \"t12\": null, \"t13\": null, \"t14\": null, \"t15\": null, \"t16\": null, \"t17\": null, \"t18\": null, \"t19\": null}}"
+ },
+ "stat, empty list": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"mtimes\": {}}"
+ },
+ "stat, not JSON": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid JSON body"
+ },
+ "/api/stat: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/stat: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/stat: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/stat: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "/api/stat: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "put self": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "105"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"a\", \"type\": \"rectangle\", \"version\": 1}], \"appState\": {}, \"files\": {}, \"version\": 3}"
+ },
+ "put self, stale": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "13"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "409: Conflict"
+ },
+ "put self, not JSON": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "20"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "put self, a list": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "20"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "put self, empty body": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "20"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "put self, not a document": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "27"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid Excalidraw document"
+ },
+ "put self, over 1 MiB": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "43"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 1048576 exceeded."
+ },
+ "/api/board/@self: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/@self: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/@self: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/@self: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "/api/board/@self: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/@self: the owner": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "put agent1": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "105"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"b\", \"type\": \"rectangle\", \"version\": 1}], \"appState\": {}, \"files\": {}, \"version\": 4}"
+ },
+ "put agent1, stale": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "13"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "409: Conflict"
+ },
+ "put a bad name": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "put a bad name, no body": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "put a long name": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "put a session that is not live": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "put a live session without a board": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "105"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"e\", \"type\": \"rectangle\", \"version\": 1}], \"appState\": {}, \"files\": {}, \"version\": 1}"
+ },
+ "put a session replaced between the lists": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "39"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session replaced: reload the whiteboard"
+ },
+ "put agent1, not JSON": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "20"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "/api/board/agent1: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/agent1: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/agent1: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/agent1: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "/api/board/agent1: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD,PUT"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "/api/board/agent1: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "restore self": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "105"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"r\", \"type\": \"rectangle\", \"version\": 0}], \"appState\": {}, \"files\": {}, \"version\": 5}"
+ },
+ "restore self, stale": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "30"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Whiteboard version out of date"
+ },
+ "restore self, no such revision": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "31"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Whiteboard revision unavailable"
+ },
+ "restore self, a missing key": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "restore self, an extra key": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "restore self, a float": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "30"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Whiteboard version out of date"
+ },
+ "restore self, a boolean": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "restore self, negative": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "restore self, above 1e9": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "restore self, a string": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "restore self, not an object": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "20"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "/api/board/@self/revision/restore: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/@self/revision/restore: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/@self/revision/restore: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/@self/revision/restore: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "/api/board/@self/revision/restore: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/@self/revision/restore: the owner": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "restore agent1": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "105"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"r\", \"type\": \"rectangle\", \"version\": 0}], \"appState\": {}, \"files\": {}, \"version\": 6}"
+ },
+ "restore agent1, stale": {
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "30"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Whiteboard version out of date"
+ },
+ "restore a bad name": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "restore a session that is not live": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found"
+ },
+ "/api/board/agent1/revision/restore: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/agent1/revision/restore: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/agent1/revision/restore: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/board/agent1/revision/restore: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "/api/board/agent1/revision/restore: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "/api/board/agent1/revision/restore: a session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "open named, no demo": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo missing"
+ },
+ "open named, a bad id": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo missing"
+ },
+ "open named, legacy": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"ok\": true}"
+ },
+ "create a demo": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "171"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"id\": \"<ID>\", \"scene\": {\"format\": \"mesh-scene-v0\", \"version\": 1, \"title\": \"T\", \"theme\": \"dark\", \"nodes\": [{\"type\": \"heading\", \"text\": \"Hi\"}]}}"
+ },
+ "open named": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"ok\": true}"
+ },
+ "open named, again": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"ok\": true}"
+ },
+ "open named, a number": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "open named, another key": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "open named, no key": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "open named, not JSON": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "open named, empty": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid demo ID"
+ },
+ "open named, 129 bytes": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "39"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 128 exceeded."
+ },
+ "open named, 128 bytes": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Demo missing"
+ },
+ "/api/demo-scene/@self/open-named: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/demo-scene/@self/open-named: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/demo-scene/@self/open-named: forged token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/demo-scene/@self/open-named: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "/api/demo-scene/@self/open-named: wrong method": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "/api/demo-scene/@self/open-named: the owner": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "queue a board open": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"ok\": true}"
+ },
+ "GET /api/sessions: opens and signals": {
+  "opens": [
+   {
+    "kind": "file",
+    "target": "<home>/notes/a.md",
+    "ext": ".md",
+    "sandbox": "allow-scripts allow-downloads",
+    "inert": false,
+    "opens_links": true,
+    "opens_sessions": true,
+    "keeps_scroll": true,
+    "seq": 0,
+    "at": 0,
+    "session": null,
+    "reload": false,
+    "watch": false
+   },
+   {
+    "kind": "file",
+    "target": "<home>/notes/a.md",
+    "ext": ".md",
+    "sandbox": "allow-scripts allow-downloads",
+    "inert": false,
+    "opens_links": true,
+    "opens_sessions": true,
+    "keeps_scroll": true,
+    "seq": 0,
+    "at": 0,
+    "session": null,
+    "reload": true,
+    "watch": true,
+    "mtime": "1000000001500000000"
+   },
+   {
+    "kind": "file",
+    "target": "<home>/notes/a.md",
+    "ext": ".md",
+    "sandbox": "allow-scripts allow-downloads",
+    "inert": false,
+    "opens_links": true,
+    "opens_sessions": true,
+    "keeps_scroll": true,
+    "seq": 0,
+    "at": 0,
+    "session": null,
+    "reload": false,
+    "watch": false
+   },
+   {
+    "kind": "file",
+    "target": "<home>/notes/a.md",
+    "ext": ".md",
+    "sandbox": "allow-scripts allow-downloads",
+    "inert": false,
+    "opens_links": true,
+    "opens_sessions": true,
+    "keeps_scroll": true,
+    "seq": 0,
+    "at": 0,
+    "session": "agent1",
+    "reload": true,
+    "watch": false
+   },
+   {
+    "kind": "file",
+    "target": "<home>/notes/b.html",
+    "ext": ".html",
+    "sandbox": "allow-scripts allow-downloads",
+    "inert": false,
+    "opens_links": false,
+    "opens_sessions": true,
+    "keeps_scroll": false,
+    "seq": 0,
+    "at": 0,
+    "session": "agent1",
+    "reload": true,
+    "watch": true,
+    "mtime": "1000000002000000000"
+   },
+   {
+    "kind": "file",
+    "target": "<home>/notes/index.html",
+    "ext": ".html",
+    "sandbox": "allow-scripts allow-downloads",
+    "inert": false,
+    "opens_links": false,
+    "opens_sessions": true,
+    "keeps_scroll": false,
+    "seq": 0,
+    "at": 0,
+    "session": "agent1",
+    "reload": false,
+    "watch": false
+   },
+   {
+    "kind": "file",
+    "target": "<home>/notes/open-broadcast.md",
+    "ext": ".md",
+    "sandbox": "allow-scripts allow-downloads",
+    "inert": false,
+    "opens_links": true,
+    "opens_sessions": true,
+    "keeps_scroll": true,
+    "seq": 0,
+    "at": 0,
+    "session": null,
+    "reload": false,
+    "watch": false
+   }
+  ],
+  "signals": [
+   {
+    "v": 0,
+    "type": "board.updated",
+    "source": "b1",
+    "object": {
+     "kind": "board",
+     "id": "b1",
+     "version": 1
+    },
+    "at": 0
+   },
+   {
+    "v": 0,
+    "type": "board.updated",
+    "source": "agent1",
+    "object": {
+     "kind": "board",
+     "id": "agent1",
+     "version": 6
+    },
+    "at": 0
+   }
+  ]
+ },
+ "session-opened-documents.json": {
+  "version": 1,
+  "all_until": 0,
+  "paths": {
+   "<home>/notes/a.md": 1,
+   "<home>/notes/b.html": 1,
+   "<home>/notes/index.html": 1
+  }
+ },
+ "afterwards: GET /api/board/agent1": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "105"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"elements\": [{\"id\": \"r\", \"type\": \"rectangle\", \"version\": 0}], \"appState\": {}, \"files\": {}, \"version\": 6}"
+ },
+ "afterwards: GET /api/board/agent1/revisions": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "610"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"revisions\": [{\"version\": 0, \"element_count\": 0, \"status\": \"available\", \"provenance\": \"legacy-unknown\"}, {\"version\": 1, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"owner\"}, {\"version\": 2, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"owner\"}, {\"version\": 3, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"mcp-session\"}, {\"version\": 4, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"owner\"}, {\"version\": 5, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"mcp-session\"}, {\"version\": 6, \"element_count\": 1, \"status\": \"available\", \"provenance\": \"owner\"}]}"
+ }
+}
