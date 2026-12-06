@@ -62,6 +62,8 @@ const data = process.env.XDG_DATA_HOME;
 const {DatabaseSync} = require('node:sqlite');
 fs.mkdirSync(path.join(data, 'opencode'), {recursive: true, mode: 0o700});
 const db = new DatabaseSync(path.join(data, 'opencode', 'opencode.db'));
+// two sessions of one profile start together on its store: wait for the other's write instead of failing on it
+db.exec('PRAGMA busy_timeout = 10000');
 db.exec('CREATE TABLE IF NOT EXISTS session_v2 (id TEXT PRIMARY KEY, directory TEXT, parent_id TEXT, ' +
   'time_archived INTEGER, time_updated INTEGER, time_busy INTEGER, time_idle INTEGER)');
 db.prepare('INSERT OR IGNORE INTO session_v2 (id, directory, time_updated) VALUES (?, ?, ?)').run(sid, process.cwd(), Date.now());
@@ -111,6 +113,7 @@ const nativeId = 'ses_' + crypto.createHash('sha256').update(request.conversatio
 const {DatabaseSync} = require('node:sqlite');
 fs.mkdirSync(path.join(target.roots.data, 'opencode'), {recursive: true, mode: 0o700});
 const db = new DatabaseSync(path.join(target.roots.data, 'opencode', 'opencode.db'));
+db.exec('PRAGMA busy_timeout = 10000');
 db.exec('CREATE TABLE IF NOT EXISTS session_v2 (id TEXT PRIMARY KEY, directory TEXT, parent_id TEXT, ' +
   'time_archived INTEGER, time_updated INTEGER, time_busy INTEGER, time_idle INTEGER)');
 db.prepare('INSERT OR IGNORE INTO session_v2 (id, directory, time_updated) VALUES (?, ?, ?)').run(nativeId, request.workspace, Date.now());
@@ -477,10 +480,7 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
       if (process.env.REQ_DEBUG) console.log(`--- ${f.side.label} output\n${f.side.output()}`);
       await f.side.stopServer();
       await f.side.stopHost();
-      // the fakes' pids (their command lines carry only their name)
-      for (const file of fs.readdirSync(f.bin).filter(n => n.startsWith('launches.log.') && !n.endsWith('.reports'))) {
-        try { process.kill(Number(fs.readFileSync(path.join(f.bin, file), 'utf8')), 'SIGKILL'); } catch { /* gone */ }
-      }
+      await f.side.endSessions();
       fs.rmSync(f.bin, {recursive: true, force: true});
       removeScratch(f.side.where.scratch);
     }
