@@ -1,25 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// POST /api/event answered on the front's state hub (ocaml/front_state, ocaml/web/state_routes.ml) against
-// server.py. mesh-web keeps the route forwarded while server.py owns the event state its listing reads; the
-// test server web/test/front_state_web.exe binds it, with no server.py behind it (a forwarded request is a
-// 502). Both servers get the same requests in the same order, on one scripted PTY host, so each process's
-// event state (token buckets, deduplication, ordering) goes through the same sequence: every answer must be
-// equal byte for byte, but for the headers each server writes for itself (date, server, connection).
+// POST /api/event answered on mesh-web's state hub (ocaml/front_state, ocaml/web/state_routes.ml), on one
+// scripted PTY host: the requests go in a fixed order, so the event state (token buckets, deduplication,
+// ordering) goes through the same sequence on every run. Every answer must equal, byte for byte but for the
+// headers a server writes for itself (date, server, connection), the one recorded in
+// tests/fixtures/golden/web-front-state.json, which holds server.py's answers. MESH_WRITE_VECTORS=1 rewrites the
+// file from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
 import assert from 'node:assert/strict';
-import {spawn, type ChildProcess} from 'node:child_process';
+import {type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
-import {freePort, removeScratch, REPO, runServer, scratchHome, stopServer} from './mesh-server-lib.ts';
-import {nativeProbe} from './native-probe.ts';
-import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
+import {removeScratch, runServer, scratchHome, stopServer} from './mesh-server-lib.ts';
+import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
 
-const FRONT_STATE_WEB = nativeProbe('MESH_FRONT_STATE_WEB');
-const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);   // as the other front differential tests
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-state.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
+const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
 
 const nonce = (c: string): string => c.repeat(32);
@@ -148,45 +150,18 @@ function responses(data: Buffer): Normal[] {
   return out;
 }
 
-async function startStateFront(env: NodeJS.ProcessEnv, port: number): Promise<{stop: () => Promise<void>; output: () => string}> {
-  let output = '';
-  const child: ChildProcess = spawn(FRONT_STATE_WEB, [path.join(REPO, 'static')], {env, stdio: ['ignore', 'pipe', 'pipe']});
-  child.stdout!.on('data', chunk => { output += chunk; });
-  child.stderr!.on('data', chunk => { output += chunk; });
-  const stop = async (): Promise<void> => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    const closed = new Promise(resolve => child.on('close', resolve));
-    child.kill('SIGTERM');
-    await closed;
-  };
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (child.exitCode !== null) break;
-    if (output.includes('mesh-web on') && await accepts(port)) return {stop, output: () => output};
-    await sleep(25);
-  }
-  await stop();
-  throw new Error(`front_state_web did not listen:\n${output}`);
-}
-
-test('the hub answers POST /api/event as server.py does', {timeout: 600_000}, async () => {
+test('the hub answers POST /api/event as recorded', {timeout: 600_000}, async t => {
   const where = await scratchHome('front-state-');
-  let python: ChildProcess | undefined;
-  let front: {stop: () => Promise<void>; output: () => string} | undefined;
+  let server: ChildProcess | undefined;
   let host: Host | undefined;
   try {
     host = await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'));
     const started = await runServer(where);
-    python = started.child;
+    server = started.child;
     assert.equal(started.result.listened, true, started.result.output);
     const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
     const generation = path.join(where.confDir, 'cookie-generation');
     if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
-    const frontPort = await freePort();
-    front = await startStateFront({...where.env, MESH_PORT: String(frontPort)}, frontPort);
-
-    const control = parseResponse((await exchange(frontPort, requestOf({name: 'control', auth: 'bearer', method: 'GET',
-      path: '/api/sessions'}, token))).data);
-    assert.equal(control.status, 502, 'the front has no backend: /api/sessions stays forwarded');
 
     const now = (): number => Date.now() / 1000;
     const ev = (fields: Record<string, unknown>): string => JSON.stringify({v: 0, ...fields});
@@ -270,7 +245,7 @@ test('the hub answers POST /api/event as server.py does', {timeout: 600_000}, as
       body: ev({type: 'working', detail: {source: 'pi', pid: 4242}})}));
     steps.push(...hostSteps);
 
-    const failures: string[] = [];
+    const observed: Record<string, unknown> = {};
     for (const make of steps) {
       const step = make();
       const request = requestOf(step, token);
@@ -285,14 +260,11 @@ test('the hub answers POST /api/event as server.py does', {timeout: 600_000}, as
         // finished turn also starts server.py's wake dispatcher, which lists the host on its own schedule)
         return step.host ? {response, routeRead: host!.lists.count >= 2} : {response};
       };
-      const expected = await observe(where.port);
-      const actual = await observe(frontPort);
-      try { assert.deepEqual(actual, expected); }
-      catch { failures.push(`${step.name}\n  python ${JSON.stringify(expected).slice(0, 600)}\n  front  ${JSON.stringify(actual).slice(0, 600)}`); }
+      assert.ok(!Object.hasOwn(observed, step.name), `one step per name: ${step.name}`);
+      observed[step.name] = await observe(where.port);
     }
     host.mode.value = 'normal';
-    assert.deepEqual(failures, [], failures.join('\n'));
-    assert.ok(host.ops.includes('cancel_submit'), `a turn after a finished one withdraws the notice on both: ${[...new Set(host.ops)]}`);
+    assert.ok(host.ops.includes('cancel_submit'), `a turn after a finished one withdraws the notice: ${[...new Set(host.ops)]}`);
 
     // Writers and readers on one keep-alive connection: an applied event, its duplicate, an invalid one, a stale one.
     const X = {source: 'codex'};
@@ -303,33 +275,37 @@ test('the hub answers POST /api/event as server.py does', {timeout: 600_000}, as
       requestOf({name: '', auth: 'agent2', body: ev({type: 'done', id: `${prefix}2`, detail: X})}, token, true),
       requestOf({name: '', auth: 'agent2', body: ev({type: 'working', id: `${prefix}3`, at: now() - 50, detail: X})}, token),
     ]);
-    const viaPython = responses((await exchange(where.port, batch('k'), {quiet: 3000})).data);
-    const viaFront = responses((await exchange(frontPort, batch('k'), {quiet: 3000})).data);
-    assert.equal(viaPython.length, 5);
-    assert.deepEqual(viaFront, viaPython, 'pipelined');
+    const pipelined = responses((await exchange(where.port, batch('k'), {quiet: 3000})).data);
+    assert.equal(pipelined.length, 5);
+    observed.pipelined = pipelined;
 
     // The token bucket: 30 at once, then 429 before the body is read, on a pipelined burst. The refill
-    // (10 per second) depends on each server's speed: the first 30 answers are compared one by one, and
-    // each of the rest must be one of the two answers (400 until the refill, 429), with a 429 among them.
+    // (10 per second) depends on the server's speed: the first 30 answers are compared one by one, and each
+    // of the rest must be one of the two recorded answers (400 until the refill, 429), with a 429 among them.
     const burst = (name: string): Buffer => Buffer.concat(Array.from({length: 45}, (_, i) =>
       requestOf({name: '', auth: name, body: '{"type":"nope"}'}, token, i < 44)));
-    const burstPython = responses((await exchange(where.port, burst('burst1'), {quiet: 3000})).data);
-    const burstFront = responses((await exchange(frontPort, burst('burst2'), {quiet: 3000})).data);
-    assert.equal(burstPython.length, 45);
-    assert.equal(burstFront.length, 45);
-    assert.deepEqual(burstFront.slice(0, 30), burstPython.slice(0, 30), 'the bucket holds 30');
-    const kinds = (list: Normal[]): string[] => [...new Set(list.map(r => JSON.stringify(r)))].sort();
-    const allowed = new Set(kinds(burstPython.slice(30)).concat(kinds(burstFront.slice(30))));
-    assert.ok(allowed.size <= 2, 'only the 400 and the 429 answers');
-    for (const list of [burstPython, burstFront]) {
-      for (const r of list.slice(30)) assert.ok(r.status === 400 || r.status === 429, 'a tail answer is a 400 or a 429');
-      assert.ok(list.some(r => r.status === 429), 'the bucket empties');
-    }
-    const limited = burstPython.find(r => r.status === 429)!;
+    const answers = responses((await exchange(where.port, burst('burst1'), {quiet: 3000})).data);
+    assert.equal(answers.length, 45);
+    observed['burst: the first 30'] = answers.slice(0, 30);
+    assert.ok(answers.some(r => r.status === 429), 'the bucket empties');
+    const limited = answers.find(r => r.status === 429)!;
     assert.deepEqual(limited.headers.find(([n]) => n === 'retry-after'), ['retry-after', '1']);
+    for (const r of answers.slice(30))
+      assert.ok(isDeepStrictEqual(r, answers[0]) || isDeepStrictEqual(r, limited), `a tail answer is the 400 or the 429: ${JSON.stringify(r)}`);
+    observed['burst: the 429'] = limited;
+
+    if (WRITE) {
+      fs.writeFileSync(GOLDEN, `${JSON.stringify(observed, null, 1)}\n`);
+      return;
+    }
+    const recorded = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
+    const failures = Object.keys(recorded).filter(name => !isDeepStrictEqual(observed[name], recorded[name]))
+      .map(name => `${name}:\n  recorded ${JSON.stringify(recorded[name]).slice(0, 600)}\n  mesh-web ${JSON.stringify(observed[name]).slice(0, 600)}`);
+    t.diagnostic(`${Object.keys(recorded).length} answers checked`);
+    assert.deepEqual(failures, [], failures.join('\n'));
   } finally {
-    await front?.stop();
-    if (python) await stopServer(python);
+    if (server) await stopServer(server);
     host?.server.close();
     removeScratch(where.scratch);
   }

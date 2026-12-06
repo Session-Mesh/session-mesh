@@ -1,0 +1,1779 @@
+{
+ "no credential": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  }
+ },
+ "master bearer": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  }
+ },
+ "owner cookie": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  }
+ },
+ "dead session": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  }
+ },
+ "other nonce": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  }
+ },
+ "forged token": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  }
+ },
+ "session and cookie": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "58"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"foreign_source\"}"
+  }
+ },
+ "GET": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  }
+ },
+ "empty body": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "20"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "JSON object expected"
+  }
+ },
+ "not json": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "20"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "JSON object expected"
+  }
+ },
+ "array": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "20"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "JSON object expected"
+  }
+ },
+ "NaN": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "20"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "JSON object expected"
+  }
+ },
+ "NaN in detail": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "20"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "JSON object expected"
+  }
+ },
+ "Infinity date": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "20"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "JSON object expected"
+  }
+ },
+ "bad utf-8": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "20"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "JSON object expected"
+  }
+ },
+ "unknown field": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "19"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Unknown event field"
+  }
+ },
+ "version 1": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "21"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event version"
+  }
+ },
+ "version 0.0": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "58"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"foreign_source\"}"
+  }
+ },
+ "version false": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "21"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event version"
+  }
+ },
+ "version string": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "21"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event version"
+  }
+ },
+ "no type": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  }
+ },
+ "bad type": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  }
+ },
+ "date string": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event date"
+  }
+ },
+ "date too old": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event date"
+  }
+ },
+ "date future": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event date"
+  }
+ },
+ "date bool": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event date"
+  }
+ },
+ "id invalid": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "16"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event ID"
+  }
+ },
+ "id too long": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "16"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event ID"
+  }
+ },
+ "id number": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "16"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event ID"
+  }
+ },
+ "detail list": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "14"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid detail"
+  }
+ },
+ "detail key": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "14"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid detail"
+  }
+ },
+ "detail nested": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "14"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid detail"
+  }
+ },
+ "detail nine": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "14"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid detail"
+  }
+ },
+ "detail value long": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "14"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid detail"
+  }
+ },
+ "detail too large": {
+  "response": {
+   "status": 413,
+   "headers": [
+    [
+     "content-length",
+     "40"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Maximum request body size 2048 exceeded."
+  }
+ },
+ "body too large": {
+  "response": {
+   "status": 413,
+   "headers": [
+    [
+     "content-length",
+     "40"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Maximum request body size 8192 exceeded."
+  }
+ },
+ "body at the bound": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "58"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"foreign_source\"}"
+  }
+ },
+ "text/plain": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "58"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"foreign_source\"}"
+  }
+ },
+ "agent1 working e1": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "agent1 duplicate e1": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "53"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"duplicate\"}"
+  }
+ },
+ "agent1 no source": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "58"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"foreign_source\"}"
+  }
+ },
+ "agent1 done e2": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "agent1 older e3": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "agent1 working after done": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "agent1 waiting question": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "agent1 error": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "agent2 foreign source": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "58"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"foreign_source\"}"
+  }
+ },
+ "agent2 own source": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "agent2 foreign conversation": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "fresh shell, pi source": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "58"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"foreign_source\"}"
+  }
+ },
+ "pi1 pi source, no process": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "59"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"foreign_process\"}"
+  }
+ },
+ "pi1 pi source, pid text": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "59"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"foreign_process\"}"
+  }
+ },
+ "pi1 no source": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "58"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"foreign_source\"}"
+  }
+ },
+ "gem1 session claim": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "agy1 known agent": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "mix1 opencode": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "mix1 opencode done": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "mix1 opencode repeat m1": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "53"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"duplicate\"}"
+  }
+ },
+ "mix1 opencode after done": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "agent1 done again": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ },
+ "agent1 stale done": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "49"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"stale\"}"
+  }
+ },
+ "host refused": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "list refused"
+  },
+  "routeRead": true
+ },
+ "host refused-not-text": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "55"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "routeRead": true
+ },
+ "host down": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "content-length",
+     "67"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+  },
+  "routeRead": true
+ },
+ "host dict": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "55"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "routeRead": true
+ },
+ "host empty-text": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  "routeRead": true
+ },
+ "host text": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "55"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "routeRead": true
+ },
+ "host number": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "55"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "routeRead": true
+ },
+ "host non-object-before": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "55"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "routeRead": true
+ },
+ "host non-object-after": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  "routeRead": true
+ },
+ "host meta-list": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "55"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "routeRead": true
+ },
+ "host meta-zero": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  "routeRead": true
+ },
+ "host meta-empty-list": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  "routeRead": true
+ },
+ "host known-empty": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  "routeRead": true
+ },
+ "host known-zero": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  "routeRead": true
+ },
+ "host agent-number": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  "routeRead": true
+ },
+ "host no-match": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  "routeRead": true
+ },
+ "host pid-text": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "59"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"foreign_process\"}"
+  },
+  "routeRead": true
+ },
+ "pipelined": [
+  {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "53"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": false, \"reason\": \"duplicate\"}"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "20"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "JSON object expected"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"applied\": true}"
+  }
+ ],
+ "burst: the first 30": [
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "18"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid event type"
+  }
+ ],
+ "burst: the 429": {
+  "status": 429,
+  "headers": [
+   [
+    "content-length",
+    "22"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "retry-after",
+    "1"
+   ]
+  ],
+  "body": "429: Too Many Requests"
+ }
+}
