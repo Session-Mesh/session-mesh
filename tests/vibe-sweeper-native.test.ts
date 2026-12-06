@@ -3,8 +3,7 @@
 
 // The sweeper of Vibe's per-launch hooks directories, run by mesh-web itself (ocaml/web/vibe_sweeper.ml), with no
 // server.py: the start-up round deletes what no session of the PTY host claims and is old enough, never follows a
-// link, and deletes nothing while the host does not give a usable list. tests/vibe-sweeper.test.ts keeps the Python
-// server's sweeper; tests/vibe-sweeper-differential.test.ts compares the two.
+// link, and deletes nothing while the host does not give a usable list.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
