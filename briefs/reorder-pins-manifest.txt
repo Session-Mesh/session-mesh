@@ -18,3 +18,5 @@ briefs/
 specs/reorder-pins.md
 skills-meta/friction.jsonl
 tests/dictation-state.test.ts
+ocaml/launch_effects/test/test_default_root_listable.ml
+tests/projects-workspace.test.ts

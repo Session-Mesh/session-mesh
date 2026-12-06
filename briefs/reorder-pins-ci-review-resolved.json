@@ -1,0 +1,12 @@
+[
+  {
+    "severity": "MEDIUM",
+    "path": "tests/projects-workspace.test.ts",
+    "line": 243,
+    "category": "test-robustness",
+    "summary": "The lost-ack fixture promise could remain pending without running teardown on the enclosing test timeout",
+    "evidence": "Initial reviewed version resolved savedWithoutAcknowledgement only after route.fetch, assertion and route.abort succeeded, with no rejection or local timeout. The finalizer closing browser/server/host cannot execute while the async body remains suspended on that promise. Independent Node reproduction exited 1 as expected and logged cleanup after enclosing test timeout: false (/tmp/reorder-pins-reviewer-resume-timeout.log).",
+    "status": "resolved",
+    "resolution": "Parent replaced the manual promise with page.waitForEvent('requestfailed') restricted to the project_create endpoint and timeout:30000. Handler still performs the real fetch, asserts HTTP200 and aborts the browser acknowledgement. Independent Chromium primitive check confirms the bounded wait rejects and reaches finally (exit0); full dedicated Projects file passes5/5, zero skips, exit0. Logs: /tmp/reorder-pins-reviewer-resume-timeout-fixed.log and /tmp/reorder-pins-reviewer-resume-projects-fixed.log."
+  }
+]
