@@ -20,8 +20,8 @@ secrets in an issue. A maintainer can change the label.
 
 ## A pull request at a glance
 
-1. Branch from `main` and open the pull request against `main`, whatever it changes
-   ([Branches and versions](#branches-and-versions)).
+1. Branch from `main` and open the pull request against `main`. For dependent changes, follow
+   [Stacked pull requests](#stacked-pull-requests).
 2. Run `scripts/test-local.sh` before pushing ([Tests](#tests)).
 3. Accept the CLA once by adding your line to [CLA-SIGNATORIES.md](CLA-SIGNATORIES.md) in a commit
    of your own ([How to accept it](#how-to-accept-it)).
@@ -31,7 +31,7 @@ secrets in an issue. A maintainer can change the label.
    editing `CHANGELOG.md` ([changelog.d/README.md](changelog.d/README.md)). A change no user sees
    (tests, CI, internal documentation) needs none: say `Changelog: none: <reason>` on a line of
    the description.
-6. Keep the branch a straight line on top of `main`: rebase, never merge `main` into it
+6. Keep the branch a straight line by rebasing on its base branch
    ([How a pull request is merged](#how-a-pull-request-is-merged)).
 7. Wait for the required checks below, the automatic CodeRabbit review and a maintainer's review.
    A maintainer merges with "Rebase and merge", the only merge method the repository allows, by hand or through the
@@ -168,10 +168,12 @@ Without it the test is skipped, unless `MESH_REQUIRE_ITF_ADAPTER=1` is set, in w
 
 ### Branches and versions
 
-Every pull request targets `main`, whatever it changes. Releases of a series that is already
-published (0.1.x while `main` prepares 0.2) are cut from one moving maintenance branch, `release/latest`,
-which points at the current minor line (today the tag `v0.1.0`; the maintainers move it to the new tag at each minor release). It is filled by backports: a contributor opens a pull request
-against it by hand only when the backport workflow reports a conflict, as described below.
+Standalone pull requests and the bottom of a [stack](#stacked-pull-requests) target `main`.
+Releases of a series that is already published (0.1.x while `main` prepares 0.2) are cut from one
+moving maintenance branch, `release/latest`, which points at the current minor line (today the tag
+`v0.1.0`; the maintainers move it to the new tag at each minor release). It is filled by backports:
+a contributor opens a pull request against it by hand only when the backport workflow reports a
+conflict, as described below.
 
 - **One label per pull request.** A pull request to `main` carries exactly one of
   `semver: patch` (a fix that the maintenance branch should also get) and `semver: minor`
@@ -219,6 +221,34 @@ The public CI runs on every push to `release/**` as it does on `main`, and CodeR
 pull requests to `release/**`. The maintainers' setup of the backport workflow is in
 [docs/development.md](docs/development.md#backports-to-the-maintenance-branch).
 
+### Stacked pull requests
+
+Use a [native GitHub stack](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-stacked-pull-requests)
+when a change depends on another open pull request and merits its own review. Start the bottom
+branch from `main` and each subsequent branch from the one below it. Set each pull request's base
+to that branch so the diff shows just its own change. Choose **Create stack** in GitHub or use the
+official `gh stack` extension (`gh stack init`, `gh stack add`, `gh stack submit`). For existing
+pull requests whose bases already line up, GitHub offers to link them into a stack.
+
+- Keep all branches of a native stack in the same repository. For a dependency across forks, link
+  the prerequisite in the dependent pull request and keep it in draft until it can be rebased on
+  `main` after the prerequisite lands.
+- Each layer gets its own description, validation steps, `semver:` label and changelog entry or
+  exemption. Use `semver: patch` only if the change can be applied to `release/latest` after its
+  prerequisites have landed there.
+- Make review fixes in the branch that introduces the change, then rebase the branches above it.
+  Use **Rebase stack** in GitHub, or `gh stack rebase` followed by `gh stack push`. If a rebase
+  conflicts, resolve it locally and continue with `gh stack rebase --continue`.
+- Merge or queue only the lowest open pull request, using **Rebase and merge**. GitHub rebases
+  the remaining branches and retargets the next pull request to `main`. Check its diff, label and
+  fresh checks against `main` before merging or queueing it. Follow the
+  [merge queue restrictions](#merge-queue) for changes that require a manual merge. If you track
+  the stack locally with the extension, use `gh stack sync` after the merge.
+
+Selecting a higher pull request to merge or auto-merge can include every open pull request below
+it. Merge one layer at a time here because the queue's branch-policy check reads a single pull
+request and the backport workflows handle individual pull requests merged to `main`.
+
 ### How a pull request is merged
 
 Pull requests are merged with **"Rebase and merge" only**: GitHub replays the commits of the pull
@@ -256,6 +286,9 @@ set to a maximum of one concurrent build and a group of one
 ([docs/development.md](docs/development.md#the-merge-queue)): with more concurrent builds an entry
 is built on the entry ahead of it instead. A change that no longer passes on the tip of `main`
 leaves the queue and the pull request stays open.
+
+For a [stacked pull request](#stacked-pull-requests), queue only the lowest open layer after it
+targets `main` and its checks have run against `main`.
 
 For a contributor nothing changes: open the pull request, keep it a straight line of commits
 and wait for the checks. On the queue's commit:
