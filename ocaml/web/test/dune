@@ -336,3 +336,11 @@
  (modules codex_wake_account_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front alcotest yojson))
+
+; One codex queue run (Codex_wake.run_queue): the time and output limits.
+
+(test
+ (name codex_wake_run_test)
+ (modules codex_wake_run_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front alcotest unix))
