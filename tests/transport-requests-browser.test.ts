@@ -16,8 +16,13 @@
 //     or after start leaves the page unavailable (start() rejects in the first two cases), and polling
 //     stops; dispose() aborts the request in flight and is called last;
 //   - no listing data is kept in this browser's storage, and pins use the start's storagePrefix.
-// The fixture serves only the page and the static files it names: any other request reaching it, a
-// WebSocket upgrade included, is a request that bypassed the adapter, and fails the test.
+//   - the adapter's capabilities are read once: changing them after start opens nothing from the page's
+//     origin; dispose() is still called when an earlier step of the disposal throws, or when onUnavailable
+//     returned something other than a function.
+// What may load from the page's origin under any adapter is the application's own code
+// (static/transport-contract.ts): the page, what static/index.html names, the interface catalogues and the
+// modules in SHIPPED_MODULES, with no query but the client version (and an import attempt number). Any
+// other request reaching the fixture, a WebSocket upgrade included, bypassed the adapter and fails the test.
 // Needs MESH_CHROMIUM (skipped without it; MESH_REQUIRE_BROWSER=1 makes the absence a failure).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -35,6 +40,46 @@ const STATIC = path.join(ROOT, 'static');
 const CHROMIUM = process.env.MESH_CHROMIUM ?? '';
 const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 const en = JSON.parse(fs.readFileSync(path.join(STATIC, 'i18n/en.json'), 'utf8')) as Record<string, string>;
+const INDEX = fs.readFileSync(path.join(STATIC, 'index.html'), 'utf8');
+
+// The application code the page imports from its origin after start (static/app.js): immutable files the
+// app ships, which carry no session content. A module added here is one the owner's rule allows
+// (static/transport-contract.ts); anything else under /static/ (/static/board.html, for one) still fails.
+const SHIPPED_MODULES = new Set(['/static/projects.js', '/static/work-view.js', '/static/flow-view.js']);
+// What static/index.html loads itself, path and query exactly as the file writes them.
+const INDEX_ASSETS = new Set([...INDEX.matchAll(/(?:src|href)="(\/[^"#]*)"/g)].map(match => match[1]!));
+// The client version the page's URLs may carry (the fixture serves index.html unstamped).
+const CLIENT_VERSION = /<meta name="client-version" content="([^"]*)">/.exec(INDEX)![1]!;
+const CATALOG = /^\/static\/i18n\/[a-z-]+\.json$/;
+// Whether a request that reached the page's origin (its path and query, as sent) is application code.
+function originLoadAllowed(url: string): boolean {
+  if (url === '/' || url === '/favicon.ico' || /^\/test\/(?:transport|entry)\.js$/.test(url) || INDEX_ASSETS.has(url)) return true;
+  const parsed = new URL(url, 'http://fixture');
+  if (parsed.pathname + parsed.search !== url) return false;   // no dot segments or other rewriting
+  const keys = [...parsed.searchParams.keys()];
+  if (new Set(keys).size !== keys.length) return false;
+  const query = (allowed: readonly string[]) => [...parsed.searchParams].every(([key, value]) => allowed.includes(key)
+    && (key === 'v' ? value === CLIENT_VERSION : /^[0-9]{1,6}$/.test(value)));
+  if (SHIPPED_MODULES.has(parsed.pathname)) return query(['v', 'attempt']);
+  if (CATALOG.test(parsed.pathname)) return query(['v']);
+  return false;
+}
+
+test('the origin allow-list names application code only', () => {
+  for (const url of ['/', '/static/app.js', '/static/i18n.js?v=' + CLIENT_VERSION, '/static/i18n/fr.json',
+    '/static/i18n/en.json?v=' + CLIENT_VERSION, '/static/flow-view.js?v=' + CLIENT_VERSION,
+    `/static/projects.js?v=${CLIENT_VERSION}&attempt=3`, `/static/work-view.js?v=${CLIENT_VERSION}&attempt=1`]) {
+    assert.equal(originLoadAllowed(url), true, url);
+  }
+  for (const url of ['/static/board.html', `/static/board.html?v=${CLIENT_VERSION}&session=alpha`, '/static/work-view.js?session=alpha',
+    '/static/projects.js?v=other', `/static/work-view.js?v=${CLIENT_VERSION}&attempt=1&session=alpha`,
+    `/static/work-view.js?v=${CLIENT_VERSION}&v=${CLIENT_VERSION}`, '/static/flow-view.js?attempt=alpha',
+    '/static/flow-view.js/alpha', '/static/i18n/en.json?attempt=1', '/static/i18n/../board.html', '/static/sw.js',
+    '/api/sessions', '/viewlib/marked.min.js', '/view/v2.f.capability/tmp/notes.md', '/ws', '/login', '/test/other.js']) {
+    assert.equal(originLoadAllowed(url), false, url);
+  }
+  for (const module of SHIPPED_MODULES) assert.ok(fs.existsSync(path.join(ROOT, module.slice(1))), module);
+});
 
 const LAYOUTS = [
   {name: 'desktop', options: {viewport: {width: 1000, height: 700}}},
@@ -106,6 +151,10 @@ declare function localMeshEffectsAllowed(): boolean;
 declare function requestLocal(input: string, init?: RequestInit): Promise<Response>;
 declare function openMeshDocumentTab(url: string): void;
 declare function setProjects(on: boolean): void;
+declare function setLegacyProjects(on: boolean, temporary?: boolean): void;
+declare function setFlow(on: boolean): Promise<void>;
+declare function documentsSupported(): boolean;
+declare function pushSupported(): boolean;
 declare function togglePin(agent: string, id: string, label: string): void;
 declare function t(key: string): string;
 declare const workController: unknown;
@@ -133,7 +182,7 @@ describe('transport adapter requests', {skip}, () => {
     transportScript = bundle.outputFiles[0]!.text;
     server = http.createServer((request, response) => {
       const pathname = new URL(request.url ?? '/', 'http://fixture').pathname;
-      reached.push(pathname);
+      reached.push(request.url ?? '');
       if (pathname === '/test/transport.js' || pathname === '/test/entry.js') {
         response.setHeader('Content-Type', 'text/javascript');
         response.end(pathname === '/test/entry.js' ? ENTRY : transportScript);
@@ -161,17 +210,9 @@ describe('transport adapter requests', {skip}, () => {
     server?.close();
   });
 
-  // What may reach the fixture: the page, the files static/index.html names (its scripts, styles and
-  // icons), the interface catalogs i18n.js reads before start, the icon the browser asks for, and the test
-  // scripts. Anything else (/static/board.html, /viewlib, /view, /api, /ws, /login) bypassed the adapter.
-  // Page code the page imports itself after start is named here too: the Projects bundle, which the
-  // session marker of the rows loads once the first listing is in (tickSessionMarker in static/app.js).
-  const PAGE_STATIC = new Set(['/', '/favicon.ico', '/static/work-view.js',
-    ...[...fs.readFileSync(path.join(STATIC, 'index.html'), 'utf8').matchAll(/(?:src|href)="(\/[^"?#]*)/g)].map(match => match[1]!)]);
-  const CATALOG = /^\/static\/i18n\/[a-z-]+\.json$/;
+  // Anything that reached the fixture and is not application code (originLoadAllowed) bypassed the adapter.
   const assertNoBypass = (from: number) => {
-    const bypassed = reached.slice(from).filter(pathname => !PAGE_STATIC.has(pathname) && !CATALOG.test(pathname)
-      && !pathname.startsWith('/test/'));
+    const bypassed = reached.slice(from).filter(url => !originLoadAllowed(url));
     assert.deepEqual(bypassed, [], 'no request bypasses the adapter');
     assert.deepEqual(upgrades, [], 'no WebSocket reaches the page origin');
   };
@@ -188,6 +229,15 @@ describe('transport adapter requests', {skip}, () => {
     return {page, errors, sockets};
   }
   const requests = (page: Page) => page.evaluate(() => testTransport.requests.map(request => ({...request})));
+  // Waits until a request whose path is `pathname` reached the fixture since `from`.
+  const reachedPath = async (pathname: string, from: number) => {
+    const deadline = Date.now() + 10_000;
+    const seen = () => reached.slice(from).some(url => new URL(url, 'http://fixture').pathname === pathname);
+    while (!seen()) {
+      assert.ok(Date.now() < deadline, `${pathname} was never loaded`);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  };
 
   for (const layout of LAYOUTS) {
     test(`${layout.name}: workflows use the adapter; terminals and documents are reported, not opened`, {timeout: 60_000}, async () => {
@@ -375,6 +425,50 @@ return {routes, documents: 'unsupported'};`);
       await page.context().close();
     });
 
+    test(`${layout.name}: the Projects and flow modules load from the page's origin as application code`, {timeout: 30_000}, async () => {
+      const from = reached.length;
+      const {page, errors} = await open(layout, `return {routes, documents: 'unsupported'};`);
+      assert.equal(await page.evaluate(() => startOutcome), 'started');
+      // The legacy Projects view imports /static/projects.js, the flow view /static/flow-view.js: both are
+      // checked by assertNoBypass against the named list, their queries included.
+      await page.evaluate(() => { setProjects(true); setLegacyProjects(true, true); });
+      await reachedPath('/static/projects.js', from);
+      await page.evaluate(() => { void setFlow(true); });
+      await reachedPath('/static/flow-view.js', from);
+      await page.waitForTimeout(500);
+      assertNoBypass(from);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
+
+    test(`${layout.name}: capabilities changed by the adapter after start open nothing from the page's origin`, {timeout: 30_000}, async () => {
+      const from = reached.length;
+      const {page, errors} = await open(layout, `return {routes, documents: 'unsupported', push: false, mutableCapabilities: true};`);
+      const popups: string[] = [];
+      page.context().on('page', popup => popups.push(popup.url()));
+      assert.equal(await page.evaluate(() => startOutcome), 'started');
+      await page.evaluate(() => {
+        const capabilities = testTransport.transport.capabilities as {documents: string; push: boolean};
+        capabilities.documents = 'same-origin';
+        capabilities.push = true;
+      });
+      assert.equal(await page.evaluate(() => testTransport.transport.capabilities.documents), 'same-origin');
+      assert.equal(await page.evaluate(() => documentsSupported()), false);
+      assert.equal(await page.evaluate(() => pushSupported()), false);
+      await page.evaluate(() => openMeshDocumentTab('/view/v2.f.capability/tmp/notes.md'));
+      await page.waitForFunction(text => document.querySelector('#flash')?.textContent === text, en['transport.documentsUnsupported']);
+      await page.evaluate(() => openWeb('/tmp/notes.md'));
+      await page.locator('.transport-unsupported').first().waitFor();
+      await page.waitForTimeout(500);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('iframe, img')]
+        .map(node => node.getAttribute('src')).filter(src => src && !src.startsWith('data:'))), []);
+      assert.deepEqual(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then(list => list.length)), 0);
+      assert.deepEqual(popups, [], 'no new tab');
+      assertNoBypass(from);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
+
     test(`${layout.name}: no listing data is kept in this browser; pins use the storage prefix`, {timeout: 30_000}, async () => {
       const from = reached.length;
       const {page, errors} = await open(layout, `return {routes};`);
@@ -419,6 +513,31 @@ return {routes, documents: 'unsupported'};`);
     assert.equal((await requests(page)).length, count, 'no request after the transport became unavailable');
     assert.ok(!(await page.evaluate(() => testTransport.events)).some(event => event.startsWith('refused')),
       'the page does not even try the adapter again');
+    assertNoBypass(from);
+    assert.deepEqual(errors, []);
+    await page.context().close();
+  });
+
+  test('dispose() is still called when an earlier step of the disposal throws', {timeout: 30_000}, async () => {
+    const from = reached.length;
+    const {page} = await open(LAYOUTS[0], `return {routes};`);
+    assert.equal(await page.evaluate(() => startOutcome), 'started');
+    await page.evaluate('retirePageInput = () => { throw new Error("step failed"); }');
+    assert.equal(await page.evaluate(() => started.then(control => control.dispose()).then(() => 'disposed', error => error.message)),
+      'step failed');
+    assert.deepEqual((await page.evaluate(() => testTransport.events)).slice(-2), ['unsubscribe', 'dispose']);
+    assert.equal(await page.evaluate(() => localMeshEffectsAllowed()), false);
+    assertNoBypass(from);
+    await page.context().close();
+  });
+
+  test('onUnavailable returning something other than a function: dispose() is still called', {timeout: 30_000}, async () => {
+    const from = reached.length;
+    const {page, errors} = await open(LAYOUTS[0], `return {routes, subscriptionHandle: {unsubscribe: 'not a function'}};`);
+    assert.equal(await page.evaluate(() => startOutcome), 'started');
+    await page.evaluate(() => started.then(control => control.dispose()));
+    assert.equal((await page.evaluate(() => testTransport.events)).at(-1), 'dispose');
+    assert.ok(!(await page.evaluate(() => testTransport.events)).includes('unsubscribe'));
     assertNoBypass(from);
     assert.deepEqual(errors, []);
     await page.context().close();

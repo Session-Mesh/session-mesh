@@ -37,6 +37,10 @@ export interface TestTransportOptions {
   openHeld?: boolean;
   /** onUnavailable calls the listener before it returns (the far end was already gone). */
   unavailableOnSubscribe?: boolean;
+  /** capabilities is a plain object the test may change after start (the UI must not read it again). */
+  mutableCapabilities?: boolean;
+  /** onUnavailable returns this instead of its unsubscribe function (an adapter that breaks the contract). */
+  subscriptionHandle?: unknown;
   /** By path name; a missing route answers 404. */
   routes?: Record<string, Route>;
 }
@@ -102,10 +106,11 @@ export function createTestTransport(options: TestTransportOptions = {}) {
   const routes = options.routes ?? {};
   let releaseOpen = () => {};
   const openGate = options.openHeld ? new Promise<void>(resolve => { releaseOpen = resolve; }) : null;
+  const capabilities = {documents: options.documents ?? 'unsupported', push: options.push ?? false};
 
   const transport: MeshTransport = {
     version: 1,
-    capabilities: Object.freeze({documents: options.documents ?? 'unsupported', push: options.push ?? false}),
+    capabilities: options.mutableCapabilities ? capabilities : Object.freeze(capabilities),
     async open() {
       events.push('open');
       if (openGate) await openGate;
@@ -165,6 +170,7 @@ export function createTestTransport(options: TestTransportOptions = {}) {
         events.push('unavailable');
         listener('gone before subscribe returned');
       }
+      if ('subscriptionHandle' in options) return options.subscriptionHandle as () => void;
       return () => { events.push('unsubscribe'); listeners.delete(listener); };
     },
     dispose() {

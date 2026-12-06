@@ -53,7 +53,13 @@ const localTransport = Object.freeze({
 // Under another adapter, the parts it does not carry yet are refused with a message, never sent to
 // this page's origin instead: terminals, and documents when the adapter declares them unsupported.
 const terminalsSupported = () => meshContext?.transport === localTransport;
-const documentsSupported = () => meshContext?.transport.capabilities.documents === "same-origin";
+const documentsSupported = () => meshContext?.capabilities.documents === "same-origin";
+// The adapter's capabilities, read once at start into a frozen copy that every guard reads: a value the
+// adapter changes afterwards has no effect. A value other than the v1 ones reads as the closed one.
+function snapshotCapabilities(capabilities) {
+  const { documents, push } = capabilities;
+  return Object.freeze({ documents: documents === "same-origin" ? "same-origin" : "unsupported", push: push === true });
+}
 // The listing is cached in this browser (knownSessions, shown before the first answer) only for the local
 // mesh: under another adapter the sessions it lists stay in the page's memory and are never written.
 const listingCacheAllowed = () => meshContext?.transport === localTransport;
@@ -7363,7 +7369,7 @@ async function loadWorkView() {
     const module = await importWorkModule();
     if (!projecting || issue !== workGeneration || legacyProjects() || !localMeshEffectsAllowed()) return;
     workController ||= module.mountWorkView({ root: $("#work-root"), rail: $("#work-rail"), onRailChoice: closeDrawerAfterChoice,
-      request: requestLocal, translate: t, documents: meshContext.transport.capabilities.documents,
+      request: requestLocal, translate: t, documents: meshContext.capabilities.documents,
       onLegacy: () => setLegacyProjects(true, true),
       onOpenQuestions: (count) => showOpenQuestions(count, module.counterText(count)) });
     const target = pendingWorkTarget ?? undefined;
@@ -10145,7 +10151,7 @@ document.addEventListener("keydown", (e) => {
 const pushBtn = $("#btn-push");
 const pushDetailRow = $("#push-detail-row"), pushDetailBox = $("#push-detail");
 let pushDetail = false;   // this device's choice: the detailed notification (agent text, command, choices); minimal by default
-const pushSupported = () => localMeshEffectsAllowed() && meshContext.transport.capabilities.push && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const pushSupported = () => localMeshEffectsAllowed() && meshContext.capabilities.push && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 async function currentSub() {
   requireLocalMesh();
   const reg = await navigator.serviceWorker.getRegistration("/");
@@ -10528,16 +10534,18 @@ whenTranslated(() => {
 
 async function startMesh(context) {
   if (meshContext !== null) throw new Error("Mesh already started");
-  meshContext = Object.freeze(context);
-  const { transport } = meshContext;
+  meshContext = Object.freeze({ ...context, capabilities: snapshotCapabilities(context.transport.capabilities) });
+  const { transport, capabilities } = meshContext;
   // The page's Markdown helpers (static/project-markdown.ts, bundled apart) read this: no /viewlib script
   // is loaded from this page's origin when the adapter declares documents unsupported.
-  if (transport.capabilities.documents !== "same-origin") document.documentElement.dataset.meshDocuments = "unsupported";
+  if (capabilities.documents !== "same-origin") document.documentElement.dataset.meshDocuments = "unsupported";
   // Until open() settles, onUnavailable only records the fact: the page is disposed once, after the
   // unsubscribe handle is held and open() has settled (open() is not called at all when the adapter
   // reported itself unavailable while subscribing).
   let settled = false, reported = false;
-  meshTransportUnsubscribe = transport.onUnavailable(() => { if (settled) transportUnavailable(); else reported = true; });
+  const unsubscribe = transport.onUnavailable(() => { if (settled) transportUnavailable(); else reported = true; });
+  // An adapter whose onUnavailable returns no function has nothing to unsubscribe.
+  meshTransportUnsubscribe = typeof unsubscribe === "function" ? unsubscribe : null;
   // No effect before the transport is open; one that cannot open leaves the page unavailable. The
   // local adapter opens at once, so its effects (the English configuration while the catalogs load,
   // for one) are allowed as early as before.
@@ -10564,7 +10572,7 @@ async function startMesh(context) {
   initializeLocalInputTab();
   startDictation();
   sessionRequestTab = sessionRequestTabNonce();
-  if (transport.capabilities.push && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if (capabilities.push && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   navigator.serviceWorker?.addEventListener("message", handleLocalServiceWorkerMessage);
   for (const button of document.querySelectorAll("[data-close-dialog]")) {
     button.addEventListener("click", () => {
@@ -10624,24 +10632,29 @@ function retirePageInput(preserveDraft = false) {
 function disposeLocalPage() {
   meshPageFinal = true; meshStopped = true; meshPageEpoch++;
   meshPageCache = null;
-  disposeBackendAccountSettings();
-  flowGeneration++; flowing = false; flowController?.close();
-  projectsGeneration++; workGeneration++;
-  projectsController?.close(); workController?.close();
-  retirePageInput();
-  dictation?.dispose();
-  inlineDictation?.dispose(); inlineDictationView?.dispose();
-  inventoryPoller?.stop(); listBatch.cancel(); sessionsStatus.dispose(); pageSignals?.dispose();
-  navigator.serviceWorker?.removeEventListener("message", handleLocalServiceWorkerMessage);
-  for (const pane of panes) {pane.invalidateActionView(); pane.detach();}
-  for (const handle of localTerminalHandles) handle.dispose();
-  disposeLocalInputScopes();
-  disposeTransport();
+  // The transport is disposed last, even when an earlier step throws.
+  try {
+    disposeBackendAccountSettings();
+    flowGeneration++; flowing = false; flowController?.close();
+    projectsGeneration++; workGeneration++;
+    projectsController?.close(); workController?.close();
+    retirePageInput();
+    dictation?.dispose();
+    inlineDictation?.dispose(); inlineDictationView?.dispose();
+    inventoryPoller?.stop(); listBatch.cancel(); sessionsStatus.dispose(); pageSignals?.dispose();
+    navigator.serviceWorker?.removeEventListener("message", handleLocalServiceWorkerMessage);
+    for (const pane of panes) {pane.invalidateActionView(); pane.detach();}
+    for (const handle of localTerminalHandles) handle.dispose();
+    disposeLocalInputScopes();
+  } finally {
+    disposeTransport();
+  }
 }
 function disposeTransport() {
   if (!meshContext || meshTransportDisposed) return;
   meshTransportDisposed = true;
-  meshTransportUnsubscribe?.(); meshTransportUnsubscribe = null;
+  const unsubscribe = meshTransportUnsubscribe; meshTransportUnsubscribe = null;
+  if (unsubscribe) try { unsubscribe(); } catch (error) { console.error("session-mesh: transport unsubscribe", error); }
   try { meshContext.transport.dispose(); } catch (error) { console.error("session-mesh: transport dispose", error); }
 }
 function suspendLocalPage() {
