@@ -203,6 +203,34 @@ def test_default_root_listable_needs_a_readable_folder(tmp_path, monkeypatch, ki
     assert server._default_root_listable(kind) is False          # no identifiable default account
 
 
+@pytest.mark.parametrize("kind", ["claude", "codex"])
+def test_default_root_listable_refuses_a_transcript_past_path_max(tmp_path, monkeypatch, kind):
+    """A transcript whose full path is longer than PATH_MAX cannot be inspected (``glob`` misses it): its folder
+    can be listed, but the missing transcript proves nothing."""
+    sid = SID if kind == "claude" else SID2
+    variable, _, data, pattern = server._conversation_layout(kind, sid)
+    for name in server.accountswitch._OVERRIDES[kind]:
+        monkeypatch.delenv(name, raising=False)
+    name = pattern[-1].replace("*", "fixture")
+    below_root = os.path.join(data, *["project" if c == "*" else c for c in pattern[:-1]])
+    root = str(tmp_path)
+    while len(os.path.join(root, below_root, name)) <= 4100:   # past PATH_MAX (4096 with its NUL on Linux)
+        room = 4100 - len(os.path.join(root, below_root, name))
+        root = os.path.join(root, "r" * max(1, min(200, room)))
+    leaf = os.path.join(root, below_root)
+    assert len(os.path.join(leaf, os.curdir)) < 4095           # the folder itself can be entered and listed
+    os.makedirs(leaf)
+    monkeypatch.setenv(variable, root)
+    assert server._default_root_listable(kind) is True
+    folder = os.open(leaf, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.close(os.open(name, os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=folder))
+    finally:
+        os.close(folder)
+    assert server._conversation_missing(kind, sid, bound_default_root=root) is True
+    assert server._default_root_listable(kind) is False
+
+
 @pytest.mark.parametrize('kind', ['claude', 'codex'])
 def test_bound_default_transcript_is_not_satisfied_by_ambient_home(tmp_path, monkeypatch, kind):
     sid = SID if kind == 'claude' else SID2
