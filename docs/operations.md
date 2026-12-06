@@ -732,10 +732,12 @@ click, so an agent launched with permissive options never comes back on its own.
    its conversation is claimed by another session (contested)`; the restore result carries the same
    reason. A new conversation is never started in its place. A Claude or Codex session of the default
    account comes back as a plain shell only when its transcript is missing from the default account's
-   folder and that folder can be listed; when the folder is absent or unreadable, the conversation is
-   contested or unknown, or the default account changed since the session ran, the restore is refused
-   and the offer kept. A session of a named account whose conversation is missing is refused the same
-   way. A guarded restore (below) refuses such an
+   folder and that folder can be listed; when the folder is absent or unreadable (an entry that cannot
+   be inspected included), the conversation is contested or unknown, or the default account changed
+   since the session ran, the restore is refused and the offer kept. A session of a named account whose
+   conversation is missing is refused the same way when its offer records the account's context, or
+   when native backend profiles are on; an older offer without that record, with native backend
+   profiles off, still comes back as a plain shell. A guarded restore (below) refuses such an
    offer instead (`not-resumable`), and refuses with `expected-mismatch` when the registry names
    another conversation than the expected one, or names one when the offer expected none.
 

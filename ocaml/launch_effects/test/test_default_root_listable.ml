@@ -6,8 +6,8 @@
 (******************************************************************************)
 
 (* Restore_launch.default_root_listable: true only when the default account's
-   folder can be entered and the data folder and every folder of the
-   transcript pattern can be listed. *)
+   folder can be entered and listed, the data folder and every folder of the
+   transcript pattern can be listed, and every entry of them inspected. *)
 
 let check name expected actual =
   if expected <> actual then (
@@ -48,5 +48,34 @@ let () =
     Unix.chmod (Filename.concat claude "projects") 0o000;
     let unreadable = listable "claude" claude in
     Unix.chmod (Filename.concat claude "projects") 0o700;
-    check "claude, data folder unreadable" false unreadable);
+    check "claude, data folder unreadable" false unreadable;
+    (* a root that can be entered but not listed *)
+    Unix.chmod claude 0o100;
+    let unreadable = listable "claude" claude in
+    Unix.chmod claude 0o700;
+    check "claude, root not listable" false unreadable;
+    (* links whose targets lie below a folder that cannot be entered: a project folder, and the
+       transcript itself in the leaf folder *)
+    let locked = Filename.concat base "locked" in
+    mkdir locked;
+    mkdir (Filename.concat locked "inner");
+    let project_link = Filename.concat claude "projects/linked" in
+    Unix.symlink (Filename.concat locked "inner") project_link;
+    Unix.chmod locked 0o000;
+    let unreadable = listable "claude" claude in
+    Unix.chmod locked 0o700;
+    Unix.unlink project_link;
+    check "claude, a project folder link unreachable" false unreadable;
+    let transcript_link = Filename.concat claude "projects/proj/sid.jsonl" in
+    Unix.symlink (Filename.concat locked "sid.jsonl") transcript_link;
+    Unix.chmod locked 0o000;
+    let unreadable = listable "claude" claude in
+    Unix.chmod locked 0o700;
+    Unix.unlink transcript_link;
+    check "claude, a transcript link unreachable" false unreadable;
+    (* a dangling link is no transcript, not an error *)
+    Unix.symlink (Filename.concat base "nowhere.jsonl") transcript_link;
+    let dangling = listable "claude" claude in
+    Unix.unlink transcript_link;
+    check "claude, a dangling link" true dangling);
   print_endline "default_root_listable: ok"
