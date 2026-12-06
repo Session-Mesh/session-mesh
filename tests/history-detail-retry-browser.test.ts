@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // A failed History detail is retried by an explicit same-item sidebar click.
-// Replaces tests/browser/test_history_detail_retry.py. Needs MESH_CHROMIUM and MESH_PTYHOST_CMD (skipped without the browser).
+// Needs MESH_CHROMIUM and MESH_PTYHOST_CMD (skipped without the browser).
 import assert from 'node:assert/strict';
 import {after, afterEach, before, describe, test} from 'node:test';
 import type {Browser, BrowserContext, Locator, Page} from 'playwright-core';

@@ -3,7 +3,7 @@
 
 // A session renamed B and resumed from the History must come back as B, not under the name it was started with.
 // "Rename" is an organisation label (mesh.json): the PTY host's session name never changes, so the new
-// incarnation, which reuses the free generated name A, used to show A. Real server.py and native PTY host.
+// incarnation, which reuses the free generated name A, used to show A. Real mesh-web and native PTY host.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -140,11 +140,11 @@ test('pi: a label given while the conversation is ambiguous (after /new) is not 
   assert.equal((await lab.resumed('pi', answer.id!)).label, 'label of A');
 }));
 
-// Not only the failures that were expected (OSError, ValueError, a refusal): any exception while the label is
+// Not only the failures that were expected (an unusable host list, a refusal): any fault while the label is
 // restored leaves the resume at 200, since the agent is running by now. Here the label of a live session in
-// mesh.json is a list (a file edited by hand): only the step that compares the labels needs it hashable, so it
-// raises a TypeError after the session was started, which no narrow except clause would catch.
-test('an unexpected exception while the label is restored (TypeError) still returns the session (200)', () => withHistoryLab(async lab => {
+// mesh.json is a list (a file edited by hand), which only the step that compares the labels reads, after the
+// session was started.
+test('a malformed label of another session while the label is restored still returns the session (200)', () => withHistoryLab(async lab => {
   await lab.closedRenamed('claude', 'chosen name');
   await lab.shell('other', 'a label');
   const file = path.join(lab.where.confDir, 'mesh.json');
@@ -156,14 +156,13 @@ test('an unexpected exception while the label is restored (TypeError) still retu
   fs.writeFileSync(file, healthy);   // the checks below read mesh.json too
   assert.equal(answer.status, 200, answer.text);
   assert.ok(answer.id, 'the name of the session started is returned');
-  assert.match(lab.serverOutput(), /history resume: label of \S+ not restored: TypeError/);
-  assert.doesNotMatch(lab.serverOutput(), /Traceback/);
+  assert.doesNotMatch(lab.serverOutput(), /Traceback|Fatal error/);
   assert.equal((await lab.resumed('claude', answer.id!)).label, null, 'the label was not applied, the session runs');
 }));
 
 // The host's list is read again once the session is started (so that a name is never shown twice). A reply that
 // is not a list of sessions must never fail the resume: the agent is running, a second click would start another.
-const LABEL_REFUSED = /history resume: label of \S+ not restored: ValueError\("the host's list is not usable"\)/;
+const LABEL_REFUSED = /history resume: label of \S+ not restored: .*the host'+s list is not usable/;
 
 for (const [title, malformed] of [
   ['null instead of a list', 'null'],
@@ -181,7 +180,7 @@ for (const [title, malformed] of [
       assert.ok(created, 'the list was malformed after the session was created');
       assert.ok(answer.id, 'the name of the session started is returned');
       assert.match(lab.serverOutput(), LABEL_REFUSED);
-      assert.doesNotMatch(lab.serverOutput(), /Traceback/);
+      assert.doesNotMatch(lab.serverOutput(), /Traceback|Fatal error/);
       assert.equal((await lab.resumed('claude', answer.id!)).label, null, 'nothing is applied from an unusable list');
     }, request => {
       if (!armed) return undefined;

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // A History resume must give back the name the owner chose. Shared by history-resume-name.test.ts: a real
-// server.py, a real native PTY host (MESH_PTYHOST_CMD) and fake claude / codex / pi agents that only
+// mesh-web, a real native PTY host (MESH_PTYHOST_CMD) and fake claude / codex / pi agents that only
 // make themselves identifiable the way the real ones are (a pid file, an open rollout, a fresh transcript).
 import assert from 'node:assert/strict';
 import {type ChildProcess, spawn} from 'node:child_process';

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // What an approved restart or account switch does when the agent cannot be restarted in its own terminal
-// (server.py replace_session, relaunch_in_place): a real server, a real native PTY host behind a proxy
+// (replace the session, or relaunch it in place): a real mesh-web, a real native PTY host behind a proxy
 // (ptyhost-proxy-lib) that records every operation and can play an older host or a refusing or slow one, and the
 // fake `codex` of fake-codex-lib.
 // - an older PTY host (no agent_relaunch_v1): the session is replaced by a new one, as before, and stop_agent_if is
