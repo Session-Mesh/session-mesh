@@ -1,0 +1,28 @@
+{
+  "reviewed_sha": "ea02cfa354c42d3f528d59b717d8cc0d13f3339f",
+  "external_comments": [
+    4818750871,
+    4818750877,
+    4818750879,
+    4818750887
+  ],
+  "resolved": [
+    {
+      "severity": "LOW",
+      "confidence": 5,
+      "path": "specs/reorder-pins.md",
+      "line": 213,
+      "category": "traceability",
+      "summary": "The filtered unchanged-slot example was attributed to CHECK-9 although it runs in CHECK-7",
+      "evidence": "Initial dirty delta described B-after-A preserving A,X,B,Y,C under CHECK-9. The executable assertions for hidden identities and moving away/back occur in the CHECK-7 block, while CHECK-7 was linked only to AC-10. The full browser run passed, but invoking the documented CHECK-9 alone would not exercise this example.",
+      "fix": "Move the example description to CHECK-7 and add AC-12 to its runnable-check and claims metadata links.",
+      "fingerprint": "pins-reorder-filtered-noop-check-trace",
+      "specialist": "reviewer",
+      "status": "resolved",
+      "resolution_evidence": "Parent corrected the source in the same round. Independently reread specs/reorder-pins.md:211 and claims record at320: CHECK-7 now names AC-10 and AC-12 plus the B-after-A example; CHECK-9 has its actual generic boundary/no-op scope. git diff --check exits0. No production/test code changed for this correction; previously executed71-test run still applies."
+    }
+  ],
+  "red_log": "/tmp/reorder-pins-review-red.log",
+  "green_log": "/tmp/reorder-pins-review-green.log",
+  "independent_spec_log": "/tmp/reorder-pins-cycle2-spec-final-tests.log"
+}

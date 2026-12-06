@@ -4,6 +4,22 @@
 **Mode:** full
 **Status:** COMPLETED — feature implemented and independently reviewed; complete QA is NO-GO.
 
+## Review follow-up implementation checkpoint
+
+The CodeRabbit review of `3102efb6` identified four additional issues. They are implemented
+and ready for independent re-review: defined theme colors for focus/drop markers; refusal and
+redraw before pickup from a stale displayed order; accessible click pickup/commit without
+double-handling keyboard/pointer events; explicit precedence of the unchanged-visible-order
+rule. A fifth regression found by independent spec verification now preserves the storage
+error after a deferred active-session redraw.
+
+New browser assertions failed before the corresponding fixes in CHECK-1, CHECK-4, CHECK-6
+and CHECK-9. The final ten browser checks pass with zero skips, alongside seven pure tests,
+strict type/bundle checks and JavaScript lint. The filtered fixture now asserts that hidden
+records really are absent from the DOM before checking no-op and full-list insertion.
+See `/tmp/reorder-pins-review-red.log` and `/tmp/reorder-pins-review-green.log`.
+This checkpoint does not advance the global QA verdict; final independent review and CI remain.
+
 ## Modified files
 
 | Files | Change and reason |

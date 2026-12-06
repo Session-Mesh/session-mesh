@@ -1,25 +1,49 @@
 {
   "task": "reorder-pins",
-  "date": "2026-12-06T19:22:53.756Z",
+  "date": "2026-12-06T20:57:41.924Z",
   "status": "GO",
   "auto_fixes_applied": [
     {
+      "path": "tests/projects-workspace.test.ts",
+      "line": 242,
+      "category": "test-robustness",
+      "description": "Bound the lost-ack wait so failures execute fixture teardown."
+    },
+    {
+      "path": "specs/reorder-pins.md",
+      "line": 211,
+      "category": "spec",
+      "description": "Map the filtered no-op assertion to CHECK-7 and AC-12."
+    },
+    {
+      "path": "specs/reorder-pins.md",
+      "line": 130,
+      "category": "spec",
+      "description": "State unchanged-visible-order precedence over full-list insertion."
+    },
+    {
       "path": "static/pins-reorder.ts",
-      "line": 146,
+      "line": 161,
       "category": "correctness",
-      "description": "Use ordinary focus hold after deliberate keyboard departure; independent red and green reproduction."
-    },
-    {
-      "path": "tests/dictation-state.test.ts",
-      "line": 38,
-      "category": "regression",
-      "description": "Supply and test pin reorder reload hold."
+      "description": "Reject pickup from a stale displayed identity sequence and redraw before a new pickup."
     },
     {
       "path": "static/pins-reorder.ts",
-      "line": 40,
-      "category": "regression",
-      "description": "Name phase event callback onPhase; displayed messages remain localized."
+      "line": 267,
+      "category": "accessibility",
+      "description": "Handle assistive click activation while suppressing pointer and keyboard click tails."
+    },
+    {
+      "path": "static/style.css",
+      "line": 623,
+      "category": "ux",
+      "description": "Use the defined foreground theme color for focus and drop feedback."
+    },
+    {
+      "path": "static/app.js",
+      "line": 5012,
+      "category": "correctness",
+      "description": "Report failed persistence after the held list redraw so its error remains visible."
     }
   ],
   "findings": [],
@@ -29,7 +53,7 @@
     "high": 0,
     "medium": 0,
     "low": 0,
-    "auto_fixed": 3
+    "auto_fixed": 7
   },
   "no_go_reason": {
     "type": null,
@@ -38,25 +62,25 @@
   },
   "no_go_round": 0,
   "round": 1,
-  "cycle": 1,
+  "cycle": 2,
   "rounds_audit": [
     {
       "round": 1,
-      "reviewed_sha": "9deb3d04",
-      "fix_sha": null,
-      "fix_sha_reason": "dirty-tree",
+      "reviewed_sha": "ea02cfa354c42d3f528d59b717d8cc0d13f3339f",
+      "fix_sha": "ea02cfa354c42d3f528d59b717d8cc0d13f3339f",
+      "fix_sha_reason": null,
       "specialists_run": [
         {
           "name": "reviewer",
-          "selection_reason": "Required correctness/security review; actual build and focused gates."
+          "selection_reason": "Correctness and security of CI fixes and external review corrections; independent focused gates."
         },
         {
           "name": "spec-compliance",
-          "selection_reason": "Feature specification exists; 41 requirements and 15 acceptance criteria audited with ten direct checks."
+          "selection_reason": "41 requirements and 15 acceptance criteria; filtered no-op trace corrected and all dedicated checks rerun."
         },
         {
           "name": "architect",
-          "selection_reason": "New public module and more than three changed source files."
+          "selection_reason": "Gesture, render and focus coordination changed; independent boundary audit and focused gates."
         }
       ],
       "strike": false,
