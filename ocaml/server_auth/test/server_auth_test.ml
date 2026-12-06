@@ -715,6 +715,7 @@ let test_registry_matches_server_py () =
     List.filter_map
       (fun (Route.Route r) ->
         match Route.pattern r with
+        | Route.Parts [ Literal "/api/pins" ] -> None (* native-only *)
         | Route.Parts _
           when List.mem
                  (Route.pattern_text (Route.pattern r))

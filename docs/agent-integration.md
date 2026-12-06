@@ -202,7 +202,9 @@ folder and the timestamps come from, and whether token counts are recorded.
    Mesh's launch can reach: Mesh-started Gemini has its own home) and `deletable` (only when one transcript
    file is the whole conversation). The resume argv is the one in `resumeargs.py`; the id is validated
    by `SID_RE` and is never put in a shell string.
-4. **Pin it**: add the agent to `PIN_HISTORY_AGENTS` in `static/app.js`, and, if its hooks and process can
+4. **Pin it**: add the agent to `PIN_HISTORY_AGENTS` in `static/app.js` and to `agents` in
+   `ocaml/web/shared_pins.ml` so both device-only and shared pins recognize its conversation IDs.
+   If its hooks and process can
    name no conversation, to `_HISTORY_IDENTITY` in `server.py` so that the history index supplies the one
    conversation written in the session's folder since it started. If the agent truly exposes no id, say so
    here and in `docs/features.md`; do not guess.
