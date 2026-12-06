@@ -1,30 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// POST /api/history/resume, and the detail's account fields, on the front's History owner
-// (ocaml/web/history_resume.ml) against server.py. The test server web/test/front_history_resume_web.exe has no
-// server.py behind it and a stub launch that refuses the way this test's PTY host does ("launch refused by the
-// test host", a 400): every check before the launch is compared, and the launch's refusal too. A resume that is
-// started is covered by ocaml/web/test/history_resume_test.ml (the guards around a start need a launch that
-// succeeds, which would start a real session here).
+// POST /api/history/resume, and the detail's account fields, answered by mesh-web's History owner
+// (ocaml/web/history_resume.ml). The test's PTY host refuses every launch ("launch refused by the test host", a
+// 400): every check before the launch is covered, and the launch's refusal too. A resume that is started is covered
+// by ocaml/web/test/history_resume_test.ml (the guards around a start need a launch that succeeds, which would
+// start a real session here).
 //
-// The two servers run one after the other on the same HOME, rebuilt the same way before each, with the native
-// account profiles off then on (a profile "work" whose folder holds some of the conversations, the real
-// mesh-platform program), and get the same script. Every answer must be equal byte for byte but for the fields
-// each server writes for itself (date, server, connection).
+// The server runs on a HOME rebuilt the same way before each run, with the native account profiles off then on (a
+// profile "work" whose folder holds some of the conversations, the real mesh-platform program), and gets the same
+// script. Every answer (status, fields but date, server and connection, body) must equal the one recorded in
+// tests/fixtures/golden/web-front-history-resume.json, which holds server.py's answers to the same script; HOME is
+// recorded as <home>, the scratch folder as <scratch>, a generation number as G. MESH_WRITE_VECTORS=1 rewrites the file from
+// the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
 import assert from 'node:assert/strict';
-import {spawn, type ChildProcess} from 'node:child_process';
 import {createHmac} from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
+import {isDeepStrictEqual} from 'node:util';
 import {buildCorpus, CODEX_SID, corpusEnv, jl, PI_SID, put, SID, SID2, T0} from './history-corpus-lib.ts';
-import {freePort, removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {nativeProbe} from './native-probe.ts';
-import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
+import {GOLDEN_DIR} from './helpers/golden.ts';
+import {removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
 
-const FRONT = nativeProbe('MESH_FRONT_HISTORY_RESUME_WEB');
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-history-resume.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const HELPER = process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe');
 const PLATFORM = process.env.MESH_MESH_PLATFORM_CMD || path.join(REPO, 'ocaml/_build/default/platform/cli/mesh_platform_main.exe');
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
@@ -203,41 +205,12 @@ async function script(send: Send, native: boolean): Promise<void> {
   assert.equal(listing.status, 200, listing.body.slice(0, 500));
   await send('detail after the listing', 'GET', `/api/history/claude/${SID_ACCOUNT}`);
 }
-
-async function startFrontServer(env: NodeJS.ProcessEnv, port: number): Promise<{stop: () => Promise<void>}> {
-  let output = '';
-  const child: ChildProcess = spawn(FRONT, [path.join(REPO, 'static')], {env, stdio: ['ignore', 'pipe', 'pipe']});
-  child.stdout!.on('data', chunk => { output += chunk; });
-  child.stderr!.on('data', chunk => { output += chunk; });
-  const stop = async (): Promise<void> => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    const closed = new Promise(resolve => child.on('close', resolve));
-    child.kill('SIGTERM');
-    await closed;
-  };
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (child.exitCode !== null) break;
-    if (output.includes('mesh-web on') && await accepts(port)) return {stop};
-    await sleep(25);
-  }
-  await stop();
-  throw new Error(`front_history_resume_web did not listen:\n${output}`);
-}
-
-async function run(kind: 'python' | 'front', where: Scratch, native: boolean): Promise<Normal[]> {
+async function run(where: Scratch, native: boolean): Promise<Normal[]> {
   resetHome(where, native);
   const env: NodeJS.ProcessEnv = {...where.env, ...corpusEnv(where.home), MESH_HISTORY_DB_DISABLE: '1',
     MESH_MESH_HISTORY_CMD: HELPER, MESH_MESH_PLATFORM_CMD: PLATFORM, PATH: process.env.PATH};
-  const port = kind === 'python' ? where.port : await freePort();
-  let stop: () => Promise<void>;
-  if (kind === 'python') {
-    const started = await runServer({...where, env});
-    assert.equal(started.result.listened, true, started.result.output);
-    const child = started.child;
-    stop = () => stopServer(child);
-  } else {
-    stop = (await startFrontServer({...env, MESH_PORT: String(port)}, port)).stop;
-  }
+  const started = await runServer({...where, env});
+  assert.equal(started.result.listened, true, started.result.output);
   const results: Normal[] = [];
   try {
     const send: Send = async (name, method, target, options = {}) => {
@@ -250,7 +223,7 @@ async function run(kind: 'python' | 'front', where: Scratch, native: boolean): P
         (options.origin === undefined ? '' : `Origin: ${options.origin}\r\n`) +
         (options.body === undefined ? '' : `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(payload)}\r\n`) +
         `Connection: close\r\n\r\n${payload}`;
-      const {data} = await exchange(port, request, {quiet: 30_000});
+      const {data} = await exchange(where.port, request, {quiet: 30_000});
       let normal: Normal;
       try { normal = normalise(name, parseResponse(data, method === 'HEAD')); }
       catch (error) { normal = {name, status: 0, headers: [], body: `unparsed (${(error as Error).message}): ${data.toString('latin1').slice(0, 200)}`}; }
@@ -259,59 +232,64 @@ async function run(kind: 'python' | 'front', where: Scratch, native: boolean): P
     };
     await script(send, native);
   } finally {
-    await stop();
+    await stopServer(started.child);
   }
   return results;
 }
 
-function compare(python: Normal[], front: Normal[], label: string): void {
-  assert.equal(front.length, python.length, `${label}: the same number of answers`);
-  const failures: string[] = [];
-  for (let i = 0; i < python.length; i += 1) {
-    try { assert.deepEqual(front[i], python[i]); }
-    catch { failures.push(`${python[i]!.name}\n  python ${JSON.stringify(python[i]).slice(0, 400)}\n  front  ${JSON.stringify(front[i]).slice(0, 400)}`); }
-  }
-  assert.deepEqual(failures, [], `${label}:\n${failures.join('\n')}`);
+/** An answer as recorded: HOME as <home>, the scratch folder as <scratch>, a length that is the body's as such. */
+function stable(answer: Normal, where: Scratch): Normal {
+  const body = answer.body.replaceAll(where.home, '<home>').replaceAll(where.scratch, '<scratch>');
+  const headers = answer.headers.map(([name, value]): [string, string] =>
+    [name, name === 'content-length' && Number(value) === Buffer.byteLength(answer.body, 'latin1') ? '<the body>' : value]);
+  return {...answer, headers, body};
 }
 
-test('POST /api/history/resume answers as server.py does', {timeout: 900_000}, async (t) => {
+test('POST /api/history/resume answers as recorded', {timeout: 900_000}, async (t) => {
   assert.ok(fs.existsSync(PLATFORM), `mesh-platform at ${PLATFORM}`);
   const where = await scratchHome('front-history-resume-');
   const host = await refusingHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'));
+  const observed: Record<string, unknown> = {};
   try {
-    resetHome(where, false);
-    const boot = await runServer({...where, env: {...where.env, ...corpusEnv(where.home), MESH_HISTORY_DB_DISABLE: '1', MESH_MESH_HISTORY_CMD: HELPER}});
-    assert.equal(boot.result.listened, true, boot.result.output);
-    await stopServer(boot.child);
-    const generation = path.join(where.confDir, 'cookie-generation');
-    if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
     let total = 0;
     for (const native of [false, true]) {
       await t.test(native ? 'native account profiles on' : 'native account profiles off', async () => {
-        const python = await run('python', where, native);
-        const front = await run('front', where, native);
-        compare(python, front, native ? 'profiles on' : 'profiles off');
-        total += python.length;
-        // the answers carry what they are compared for
-        const body = (name: string): string => python.find(r => r.name === name)!.body;
+        const answers = await run(where, native);
+        for (const answer of answers) {
+          const key = `${native ? 'profiles on' : 'profiles off'}: ${answer.name}`;
+          assert.ok(!Object.hasOwn(observed, key), `two answers named ${key}`);
+          observed[key] = stable(answer, where);
+        }
+        total += answers.length;
+        // the answers carry what they are recorded for
+        const body = (name: string): string => answers.find(r => r.name === name)!.body;
         const offered = '"accounts": [{"id": "work", "label": "Work"}]';
         assert.equal(body(`detail claude ${SID_ACCOUNT}`).includes(offered), native, 'the profile holding it is offered');
         assert.equal(body(`detail claude ${SID_ACCOUNT}`).includes('"in_default_account": false'), native);
         assert.equal(body(`detail claude ${SID_BOTH}`).includes('"in_default_account": true'), native);
         assert.ok(!body(`detail claude ${SID}`).includes('"accounts"'), 'a conversation no profile holds: no field');
-        const status = (name: string): number => python.find(r => r.name === name)!.status;
+        const status = (name: string): number => answers.find(r => r.name === name)!.status;
         if (native) {
           assert.equal(status('claude, not in the profile'), 409);
           assert.equal(status('codex, in the profile'), 400, 'the profile holds it: the launch is reached');
           assert.ok(body('codex, in the profile').includes(LAUNCH_REFUSAL));
         } else assert.equal(status('account for claude'), 409);
-        const refused = python.find(r => r.name === 'the launch is refused (claude)')!;
+        const refused = answers.find(r => r.name === 'the launch is refused (claude)')!;
         assert.equal(refused.status, 400, refused.body);
         assert.ok(refused.body.includes(LAUNCH_REFUSAL), refused.body);
       });
     }
-    assert.ok(total > 100, `${total} answers compared`);
-    t.diagnostic(`${total} answers compared, 0 differ`);
+    assert.ok(total > 100, `${total} answers`);
+    if (WRITE) {
+      fs.writeFileSync(GOLDEN, `${JSON.stringify(observed, null, 1)}\n`);
+      return;
+    }
+    const recorded = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
+    const failures = Object.keys(recorded).filter(key => !isDeepStrictEqual(observed[key], recorded[key]))
+      .map(key => `${key}:\n  recorded ${JSON.stringify(recorded[key]).slice(0, 400)}\n  mesh-web ${JSON.stringify(observed[key]).slice(0, 400)}`);
+    assert.deepEqual(failures, [], failures.join('\n'));
+    t.diagnostic(`${total} answers as recorded`);
   } finally {
     host.close();
     removeScratch(where.scratch);

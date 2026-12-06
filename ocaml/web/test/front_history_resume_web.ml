@@ -7,7 +7,7 @@
 
 (* Test server only, never installed: mesh-web with the History routes and
    POST /api/history/resume answered on a History owner and the native account
-   profiles, for tests/web-front-history-resume-differential.test.ts. The
+   profiles, first written for the resume differential test. The
    launch is a stub (the lifecycle owner's new_session is not instantiated in
    the front yet) that refuses as the PTY host the test runs server.py against
    does, so the test compares every answer up to the launch. No session is

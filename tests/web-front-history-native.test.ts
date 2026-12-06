@@ -146,7 +146,7 @@ test('the History routes on the front\'s owners, on a real PTY host', {timeout: 
       assert.equal(listing.status, 200, `${side.label}: ${listing.body.slice(0, 300)}`);
     }
 
-    // the refusals before the launch, one of each class (tests/web-front-history-resume-differential.test.ts has them all)
+    // the refusals before the launch, one of each class (tests/web-front-history-resume.test.ts has them all)
     await both('no credential', () => Buffer.from(`POST /api/history/resume HTTP/1.1\r\nHost: ${HOST}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`));
     await both('a cookie from another origin', side => browser(side, 'POST', '/api/history/resume', JSON.stringify({agent: 'claude', id: SID_A}), 'https://other.example'));
     await resume('unknown agent', {agent: 'nobody', id: SID_A});
