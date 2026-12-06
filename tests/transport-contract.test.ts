@@ -27,12 +27,41 @@ function adapter(overrides: Record<string, unknown> = {}): Record<string, unknow
 }
 
 describe('transport contract v1', () => {
-  test('a complete adapter is returned unchanged', () => {
+  test('a complete adapter is returned as a frozen copy of what was checked', () => {
     assert.equal(MESH_TRANSPORT_VERSION, 1);
-    const value = adapter();
-    assert.equal(checkTransport(value), value);
-    const unsupported = adapter({capabilities: {documents: 'unsupported', push: true}});
-    assert.equal(checkTransport(unsupported), unsupported);
+    for (const capabilities of [{documents: 'same-origin', push: false}, {documents: 'unsupported', push: true}]) {
+      const value = adapter({capabilities});
+      const checked = checkTransport(value);
+      assert.notEqual(checked, value);
+      assert.ok(Object.isFrozen(checked) && Object.isFrozen(checked.capabilities));
+      assert.equal(checked.version, 1);
+      assert.deepEqual({...checked.capabilities}, capabilities);
+    }
+  });
+
+  test('each property is read once: a getter or a later change cannot alter what was checked', async () => {
+    const reads: Record<string, number> = {};
+    const counted = <T>(name: string, answers: T[]) => () => { reads[name] = (reads[name] ?? 0) + 1; return answers[Math.min(reads[name]! - 1, answers.length - 1)]; };
+    const capabilities = {};
+    Object.defineProperty(capabilities, 'documents', {get: counted('documents', ['unsupported', 'same-origin']), enumerable: true});
+    Object.defineProperty(capabilities, 'push', {get: counted('push', [false, true]), enumerable: true});
+    const calls: unknown[] = [];
+    const value: Record<string, unknown> = {version: 1};
+    Object.defineProperty(value, 'capabilities', {get: counted('capabilities', [capabilities, {documents: 'same-origin', push: true}]), enumerable: true});
+    for (const method of ['open', 'request', 'openTerminal', 'onUnavailable', 'dispose']) {
+      const original = function (this: unknown, ...args: unknown[]) { calls.push([method, this, ...args]); return method; };
+      Object.defineProperty(value, method, {get: counted(method, [original, () => 'replaced']), enumerable: true});
+    }
+    const checked = checkTransport(value);
+    assert.deepEqual(reads, {capabilities: 1, documents: 1, push: 1, open: 1, request: 1, openTerminal: 1, onUnavailable: 1, dispose: 1});
+    assert.deepEqual({...checked.capabilities}, {documents: 'unsupported', push: false});
+    assert.deepEqual({...checked.capabilities}, {documents: 'unsupported', push: false}, 'read again: unchanged');
+    (value as {version: unknown}).version = 2;
+    assert.equal(checked.version, 1);
+    assert.equal(checked.request('/api/sessions', {method: 'GET'}) as unknown, 'request');
+    checked.dispose();
+    assert.deepEqual(calls, [['request', value, '/api/sessions', {method: 'GET'}], ['dispose', value]]);
+    assert.equal(reads.request, 1, 'the method read at the check is the one called');
   });
 
   test('anything else is refused with a TypeError whose code names the mismatch', () => {
@@ -118,8 +147,9 @@ globalThis.bundled = MeshPaneActions.transport;`, context);
     const bundled = context.bundled as {MESH_TRANSPORT_VERSION: number; checkTransport: (value: unknown) => unknown;
       TransportUnavailableError: new () => Error};
     assert.equal(bundled.MESH_TRANSPORT_VERSION, 1);
-    const value = adapter();
-    assert.equal(bundled.checkTransport(value), value);
+    const checked = bundled.checkTransport(adapter({capabilities: {documents: 'unsupported', push: false}})) as {capabilities: unknown};
+    assert.deepEqual({...checked.capabilities as object}, {documents: 'unsupported', push: false});
+    assert.ok(Object.isFrozen(checked));
     assert.throws(() => bundled.checkTransport(adapter({version: 2})), /transport-invalid:version=2$/);
     assert.equal(new bundled.TransportUnavailableError().name, 'TransportUnavailableError');
   });
