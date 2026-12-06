@@ -40,6 +40,9 @@ let traces =
     "lx_streams_stopPausedReader.itf.json";
     "lx_streams_stopPastBound.itf.json";
     "lx_streams_replayWithdrawn.itf.json";
+    "lx_streams_replayRestored.itf.json";
+    "lx_streams_replayRetired.itf.json";
+    "lx_streams_logoutAllUnread.itf.json";
     "lx_streams_relaunchMidStream.itf.json";
     "lx_streams_stalledReaderIsolated.itf.json";
     "lx_streams_ownerActions.itf.json";
@@ -106,6 +109,7 @@ type t = {
   socket_path : string;
   store_path : string;
   binding : string ref;
+  binding_fails : bool ref;  (** the read of the sign-in fails *)
   live : S.live list ref;
   mock : Eio_mock.Clock.t;
   observers : observer list ref;
@@ -122,11 +126,11 @@ type t = {
   mutable stopped : bool;
 }
 
-let config ~socket_path ~store_path ~binding ~live ~observers ~history ~mock =
+let config ~socket_path ~store_path ~binding ~binding_fails ~live ~observers ~history ~mock =
   {
     S.socket_path;
     store_path;
-    binding = (fun () -> Some !binding);
+    binding = (fun () -> if !binding_fails then None else Some !binding);
     live = (fun () -> Some !live);
     observe =
       (fun ~sw:_ session ~replay ->
@@ -281,7 +285,7 @@ let create () =
   let run = Filename.concat dir "run" in
   Unix.mkdir run 0o700;
   let store_path = Filename.concat dir "local-clients.json" in
-  let binding = ref "binding-0" in
+  let binding = ref "binding-0" and binding_fails = ref false in
   (* both clients paired, every right granted on the first incarnation *)
   let client c =
     let cred = credential c in
@@ -300,7 +304,7 @@ let create () =
   let observers = ref [] and history = ref "" and mock = Eio_mock.Clock.make () in
   let socket_path = Filename.concat run "session-mesh/extension-7.sock" in
   let server =
-    match S.start ~sw:env.sw (config ~socket_path ~store_path ~binding ~live ~observers ~history ~mock) with
+    match S.start ~sw:env.sw (config ~socket_path ~store_path ~binding ~binding_fails ~live ~observers ~history ~mock) with
     | Ok t -> t
     | Error m -> failwith m
   in
@@ -311,6 +315,7 @@ let create () =
         socket_path;
         store_path;
         binding;
+        binding_fails;
         live;
         mock;
         observers;
@@ -334,12 +339,15 @@ let create () =
   List.iter (connect w) w.clients;
   w
 
+(* The clients go first: a trace that failed may leave one paused behind a
+   full socket, whose final frames the stop would wait for on the mock clock,
+   which no longer moves. *)
 let close w =
+  List.iter (fun c -> c.close ()) w.clients;
   if not w.stopped then begin
     w.stopped <- true;
     S.stop w.server
   end;
-  List.iter (fun c -> c.close ()) w.clients;
   settle w.env;
   remove w.dir
 
@@ -447,7 +455,12 @@ let do_step w (step : Itf.Step.t) =
       | Error _ -> w.result <- "error")
   | "logout_all" ->
       w.binding := "binding-after-logout";
-      S.check_binding w.server
+      S.logout_all w.server
+  | "logout_all_unread" ->
+      (* the logout moved the generation, and the read that follows fails *)
+      w.binding := "binding-after-logout";
+      w.binding_fails := true;
+      S.logout_all w.server
   | "exit" ->
       let session = incarnation w.live_inc in
       w.live := [];
