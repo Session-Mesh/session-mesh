@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Atacama <contact@atacama.tech>
+#
+# The route table: every route the web server answers, with its admission class. A route added to
+# mesh-web is classified here in the same change. tests/http-harness.ts parses this file as text
+# (parseRouteTable); tests/http-route-table.test.ts and tests/http-auth.test.ts send real requests for every
+# route, so a class cannot be claimed without being true.
+#
+# Classes
+#   PUBLIC   no credential needed (the handler or its own capability does the checking)
+#   COOKIE   the mesh_auth cookie or the master Bearer token; a session token is 401
+#   COOKIE_ONLY  an authenticated browser cookie; every Authorization header is 401
+#   SESSION  as COOKIE, and also a valid MeshSession token
+#   SESSION_ONLY  a valid MeshSession token, never a broader mesh credential
+
+PUBLIC, COOKIE, COOKIE_ONLY, SESSION, SESSION_ONLY = (
+    "public", "cookie", "cookie-only", "session", "session-only")
+
+
+# (method, canonical path of the resource) -> class. HEAD is derived from GET.
+EXPECTED = {
+    ("GET", "/login"): PUBLIC,
+    ("POST", "/login"): PUBLIC,
+    ("GET", "/favicon.svg"): PUBLIC,
+    ("GET", "/manifest.webmanifest"): PUBLIC,
+    ("GET", "/sw.js"): PUBLIC,
+    ("GET", "/view/{tail}"): PUBLIC,            # signed capability, checked by view.py
+    ("GET", "/viewlib/monaco/{tail}"): PUBLIC,  # vendored libraries, no secret
+    ("GET", "/viewlib/{name}"): PUBLIC,
+    ("GET", "/"): COOKIE,
+    ("GET", "/static"): COOKIE,                 # except the icons and login assets in server.PUBLIC
+    ("GET", "/api/sessions"): COOKIE,
+    ("GET", "/api/portfolio/diff/{selector}"): COOKIE,
+    ("GET", "/api/dirs"): COOKIE,
+    ("POST", "/api/dirs/recent"): COOKIE_ONLY,
+    ("POST", "/api/projects/v1"): COOKIE,
+    ("POST", "/api/work/v1"): COOKIE,           # its write op (answer) is cookie-only: tests/work-write-api.test.ts
+    ("POST", "/api/projects/artifacts/v1"): COOKIE,
+    ("POST", "/api/projects/issues/v1"): COOKIE,
+    ("GET", "/api/docs"): COOKIE,
+    ("GET", "/api/history"): COOKIE,
+    ("GET", "/api/history/search"): COOKIE,
+    ("GET", "/api/history/{agent}/{sid}"): COOKIE,
+    ("DELETE", "/api/history/{agent}/{sid}"): COOKIE,
+    ("POST", "/api/history/resume"): COOKIE,
+    ("GET", "/api/push/key"): COOKIE,
+    ("POST", "/api/push/subscribe"): COOKIE,
+    ("POST", "/api/push/unsubscribe"): COOKIE,
+    ("POST", "/api/push/detail"): COOKIE,
+    ("POST", "/api/push/act"): COOKIE,
+    ("POST", "/api/logout"): COOKIE,
+    ("POST", "/api/logout-all"): COOKIE,
+    ("GET", "/api/transcribe/config"): COOKIE,
+    ("POST", "/api/transcribe"): COOKIE,
+    ("GET", "/api/transcribe/request/{request_id}"): COOKIE,
+    ("GET", "/api/transcribe/{job_id}"): COOKIE,
+    ("POST", "/api/transcribe/{job_id}/cancel"): COOKIE,
+    ("POST", "/api/transcribe/{job_id}/settle"): COOKIE,
+    ("POST", "/api/new"): COOKIE,
+    ("POST", "/api/adopt"): COOKIE,
+    ("POST", "/api/kill/{name}"): COOKIE,
+    ("GET", "/api/demo-scene/{name}"): COOKIE,
+    ("GET", "/api/demo-scene/{name}/catalog"): COOKIE,
+    ("GET", "/api/demo-scene/{name}/selected"): COOKIE,
+    ("GET", "/api/demo-scene/{name}/selected/revisions"): COOKIE,
+    ("POST", "/api/demo-scene/{name}/selected/restore"): COOKIE,
+    ("GET", "/demo-scene/{name}/{version}"): COOKIE,
+    ("GET", "/demo-scene/{name}/{demo_id}/{version}"): COOKIE,
+    ("GET", "/api/board/{name}"): COOKIE,
+    ("PUT", "/api/board/{name}"): COOKIE,
+    ("GET", "/api/board/{name}/revisions"): COOKIE,
+    ("GET", "/api/board/{name}/revision"): COOKIE,
+    ("GET", "/api/board/{name}/revision/diff"): COOKIE,
+    ("POST", "/api/board/{name}/revision/restore"): COOKIE,
+    ("GET", "/api/board/@self"): SESSION_ONLY,
+    ("PUT", "/api/board/@self"): SESSION_ONLY,
+    ("GET", "/api/board/@self/revisions"): SESSION_ONLY,
+    ("GET", "/api/board/@self/revision"): SESSION_ONLY,
+    ("GET", "/api/board/@self/revision/diff"): SESSION_ONLY,
+    ("GET", "/api/board/@self/latest-change"): SESSION_ONLY,
+    ("POST", "/api/board/@self/open"): SESSION_ONLY,
+    ("POST", "/api/board/@self/refresh"): SESSION_ONLY,
+    ("POST", "/api/board/@self/revision/restore"): SESSION_ONLY,
+    ("GET", "/api/demo-scene/@self"): SESSION_ONLY,
+    ("PUT", "/api/demo-scene/@self"): SESSION_ONLY,
+    ("GET", "/api/demo-scene/@self/revisions"): SESSION_ONLY,
+    ("POST", "/api/demo-scene/@self/open"): SESSION_ONLY,
+    ("POST", "/api/demo-scene/@self/open-named"): SESSION_ONLY,
+    ("GET", "/api/demo-scene/@self/catalog"): SESSION_ONLY,
+    ("POST", "/api/demo-scene/@self/catalog"): SESSION_ONLY,
+    ("GET", "/api/demo-scene/@self/selected"): SESSION_ONLY,
+    ("PUT", "/api/demo-scene/@self/selected"): SESSION_ONLY,
+    ("GET", "/api/demo-scene/@self/selected/revisions"): SESSION_ONLY,
+    ("POST", "/api/demo-scene/@self/selected/restore"): SESSION_ONLY,
+    # The mailbox is bound to the verified caller identity. A cookie/master
+    # credential cannot speak for an arbitrary session.
+    ("GET", "/api/agent-mail/@self/peers"): SESSION_ONLY,
+    ("GET", "/api/agent-mail/@self/inbox"): SESSION_ONLY,
+    ("POST", "/api/agent-mail/@self/read"): SESSION_ONLY,
+    ("POST", "/api/agent-mail/@self/send"): SESSION_ONLY,
+    ("POST", "/api/agent-mail/@self/reply"): SESSION_ONLY,
+    ("POST", "/api/agent-mail/@self/ack"): SESSION_ONLY,
+    ("GET", "/api/agent-mail/@self/pi-wakes"): SESSION_ONLY,
+    ("POST", "/api/agent-mail/@self/pi-wake-ack"): SESSION_ONLY,
+    ("GET", "/api/agent-mail/consent"): COOKIE_ONLY,
+    ("GET", "/api/agent-mail/overview"): COOKIE_ONLY,
+    ("GET", "/api/agent-mail/messages"): COOKIE_ONLY,
+    ("GET", "/api/flow/events"): COOKIE_ONLY,
+    ("GET", "/api/update/notes"): COOKIE_ONLY,
+    ("GET", "/api/update/image"): COOKIE_ONLY,
+    ("GET", "/api/config"): COOKIE_ONLY,
+    ("POST", "/api/config/elevate"): COOKIE_ONLY,
+    ("POST", "/api/config/elevate/revoke"): COOKIE_ONLY,
+    ("POST", "/api/config/launch"): COOKIE_ONLY,
+    ("POST", "/api/config/launch-options"): COOKIE_ONLY,
+    ("POST", "/api/agent-mail/consent/{request_id}/decision"): COOKIE_ONLY,
+    ("POST", "/api/agent-mail/consent/revoke"): COOKIE_ONLY,
+    ("GET", "/api/accounts/profiles"): COOKIE_ONLY,      # tests/accounts-routes.test.ts
+    ("POST", "/api/accounts/profiles/create"): COOKIE_ONLY,
+    ("POST", "/api/accounts/profiles/provision"): COOKIE_ONLY,
+    ("GET", "/api/accounts/profiles/provision-inspect"): COOKIE_ONLY,
+    ("GET", "/api/accounts/profiles/provision-receipts"): COOKIE_ONLY,
+    ("POST", "/api/accounts/profiles/provision-acknowledge"): COOKIE_ONLY,
+    ("POST", "/api/accounts/profiles/provision-forget-receipt"): COOKIE_ONLY,
+    ("GET", "/api/accounts/consent"): COOKIE_ONLY,
+    ("POST", "/api/accounts/consent/set-global"): COOKIE_ONLY,
+    ("POST", "/api/accounts/consent/set-pair"): COOKIE_ONLY,
+    ("POST", "/api/accounts/consent/remove-pair"): COOKIE_ONLY,
+    ("POST", "/api/accounts/consent/reset"): COOKIE_ONLY,
+    ("GET", "/api/session-actions/@self/request"): SESSION_ONLY,
+    ("POST", "/api/session-actions/@self/request"): SESSION_ONLY,
+    ("GET", "/api/session-actions/@self/accounts"): SESSION_ONLY,
+    ("POST", "/api/session-actions/operator/switch"): COOKIE_ONLY,
+    ("GET", "/api/session-actions/operator/switch/{request_id}"): COOKIE_ONLY,
+    ("POST", "/api/session-actions/{request_id}/claim"): COOKIE,
+    ("POST", "/api/session-actions/{request_id}/recover-fence"): COOKIE,
+    ("POST", "/api/session-actions/{request_id}/decision"): COOKIE,
+    ("POST", "/api/organize"): COOKIE,
+    ("POST", "/api/restore"): COOKIE,
+    ("POST", "/api/restore/discard"): COOKIE,
+    ("POST", "/api/restore/rebind"): COOKIE_ONLY,
+    ("GET", "/api/restore/rebind"): COOKIE_ONLY,
+    ("POST", "/api/upload"): COOKIE,
+    ("POST", "/api/view"): COOKIE,
+    ("POST", "/api/ls"): COOKIE,
+    ("POST", "/api/external-open"): COOKIE,
+    ("GET", "/ws/{name}"): COOKIE,
+    ("POST", "/api/open"): SESSION,
+    ("POST", "/api/stat"): SESSION,
+    ("POST", "/api/event"): SESSION_ONLY,
+}

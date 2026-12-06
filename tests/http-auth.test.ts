@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Black-box authentication matrix: for every route of the table (tests/test_route_auth_table.py), real HTTP
+// Black-box authentication matrix: for every route of the table (tests/fixtures/route-auth-table.txt), real HTTP
 // requests with each credential a client can hold (none, owner cookie, master Bearer token, session token)
 // and the outcome its class requires. Both sides are exact: a refused credential gets 401 (or the redirect to
 // /login for a page without any credential); an accepted one gets the exact answer recorded for that route in
