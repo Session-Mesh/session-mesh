@@ -325,8 +325,8 @@ Tests:
   - `tests/web-front-differential.test.ts`;
   - `tests/web-front-auth-differential.test.ts`, every route with refused and admitted
     credentials;
-  - `tests/web-front-g4-g7a-differential.test.ts`, the G4 and G7a routes answered by the front
-    and by `server.py` on the same files (vectors in `tests/web-front-g4-g7a-vectors.json`);
+  - `tests/web-front-g4-g7a.test.ts`, the G4 and G7a routes answered by mesh-web, against
+    `server.py`'s recorded answers (vectors in `tests/web-front-g4-g7a-vectors.json`);
   - `tests/web-front-static.test.ts`, every file under `static/`, conditional requests and
     ranges;
   - `tests/web-front-g8-differential.test.ts`, the G8 page and app files answered by the front
