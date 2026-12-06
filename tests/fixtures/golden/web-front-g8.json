@@ -1,0 +1,3159 @@
+{
+ "/ by cookie [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+  "rest": ""
+ },
+ "/ by bearer [bearer]": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+  "rest": ""
+ },
+ "/ HEAD [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<the file>"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/ with a query [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+  "rest": ""
+ },
+ "/ for a browser [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+  "rest": ""
+ },
+ "/ same origin [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+  "rest": ""
+ },
+ "/ foreign origin [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+  "rest": ""
+ },
+ "/ no credential [none]": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login"
+   ]
+  ],
+  "body": "302: Found",
+  "rest": ""
+ },
+ "/ no credential, HEAD [none]": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/ wrong bearer [wrong-bearer]": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login"
+   ]
+  ],
+  "body": "302: Found",
+  "rest": ""
+ },
+ "/ forged cookie [forged-cookie]": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login"
+   ]
+  ],
+  "body": "302: Found",
+  "rest": ""
+ },
+ "/ session token [session-token]": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "rest": ""
+ },
+ "/ POST [cookie]": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed",
+  "rest": ""
+ },
+ "/sw.js GET [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js HEAD [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the file>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js with a query [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js If-None-Match: its ETag [none]": {
+  "status": 304,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js If-None-Match: weak [none]": {
+  "status": 304,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js If-None-Match: another [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js If-None-Match: * [none]": {
+  "status": 304,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js If-Modified-Since: its date [none]": {
+  "status": 304,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js If-Modified-Since: 1990 [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js If-Match: another [none]": {
+  "status": 412,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "0"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js If-Match: its ETag [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js If-Unmodified-Since: 1990 [none]": {
+  "status": 412,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "0"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js Range: the first 10 bytes [none]": {
+  "status": 206,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-range",
+    "bytes 0-9/<the file>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js bytes 0-9>",
+  "rest": ""
+ },
+ "/sw.js Range: the last 5 bytes [none]": {
+  "status": 206,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-range",
+    "bytes <end-5>-<end-1>/<the file>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js bytes <end-5>-<end-1>>",
+  "rest": ""
+ },
+ "/sw.js Range: past the end [none]": {
+  "status": 416,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-range",
+    "bytes */<the file>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "transfer-encoding",
+    "chunked"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js Range: malformed [none]": {
+  "status": 416,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-range",
+    "bytes */<the file>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "transfer-encoding",
+    "chunked"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js If-Range: an old date [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js Accept-Encoding: gzip, br [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js POST [none]": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed",
+  "rest": ""
+ },
+ "/sw.js a foreign Origin [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/manifest.webmanifest GET [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/manifest.webmanifest>",
+  "rest": ""
+ },
+ "/manifest.webmanifest HEAD [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the file>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/manifest.webmanifest with a query [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/manifest.webmanifest>",
+  "rest": ""
+ },
+ "/manifest.webmanifest If-None-Match: its ETag [none]": {
+  "status": 304,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/manifest.webmanifest If-None-Match: weak [none]": {
+  "status": 304,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/manifest.webmanifest If-None-Match: another [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/manifest.webmanifest>",
+  "rest": ""
+ },
+ "/manifest.webmanifest If-None-Match: * [none]": {
+  "status": 304,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/manifest.webmanifest If-Modified-Since: its date [none]": {
+  "status": 304,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/manifest.webmanifest If-Modified-Since: 1990 [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/manifest.webmanifest>",
+  "rest": ""
+ },
+ "/manifest.webmanifest If-Match: another [none]": {
+  "status": 412,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "0"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/manifest.webmanifest If-Match: its ETag [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/manifest.webmanifest>",
+  "rest": ""
+ },
+ "/manifest.webmanifest If-Unmodified-Since: 1990 [none]": {
+  "status": 412,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "0"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/manifest.webmanifest Range: the first 10 bytes [none]": {
+  "status": 206,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-range",
+    "bytes 0-9/<the file>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/manifest.webmanifest bytes 0-9>",
+  "rest": ""
+ },
+ "/manifest.webmanifest Range: the last 5 bytes [none]": {
+  "status": 206,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-range",
+    "bytes <end-5>-<end-1>/<the file>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/manifest.webmanifest bytes <end-5>-<end-1>>",
+  "rest": ""
+ },
+ "/manifest.webmanifest Range: past the end [none]": {
+  "status": 416,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-range",
+    "bytes */<the file>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "transfer-encoding",
+    "chunked"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/manifest.webmanifest Range: malformed [none]": {
+  "status": 416,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-range",
+    "bytes */<the file>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "transfer-encoding",
+    "chunked"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/manifest.webmanifest If-Range: an old date [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/manifest.webmanifest>",
+  "rest": ""
+ },
+ "/manifest.webmanifest Accept-Encoding: gzip, br [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/manifest.webmanifest>",
+  "rest": ""
+ },
+ "/manifest.webmanifest POST [none]": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed",
+  "rest": ""
+ },
+ "/manifest.webmanifest a foreign Origin [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/manifest+json"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/manifest.webmanifest>",
+  "rest": ""
+ },
+ "/favicon.svg GET [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg HEAD [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the file>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg with a query [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg If-None-Match: its ETag [none]": {
+  "status": 304,
+  "headers": [
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg If-None-Match: weak [none]": {
+  "status": 304,
+  "headers": [
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg If-None-Match: another [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg If-None-Match: * [none]": {
+  "status": 304,
+  "headers": [
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg If-Modified-Since: its date [none]": {
+  "status": 304,
+  "headers": [
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg If-Modified-Since: 1990 [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg If-Match: another [none]": {
+  "status": 412,
+  "headers": [
+   [
+    "content-length",
+    "0"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg If-Match: its ETag [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg If-Unmodified-Since: 1990 [none]": {
+  "status": 412,
+  "headers": [
+   [
+    "content-length",
+    "0"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg Range: the first 10 bytes [none]": {
+  "status": 206,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-range",
+    "bytes 0-9/<the file>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg bytes 0-9>",
+  "rest": ""
+ },
+ "/favicon.svg Range: the last 5 bytes [none]": {
+  "status": 206,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-range",
+    "bytes <end-5>-<end-1>/<the file>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg bytes <end-5>-<end-1>>",
+  "rest": ""
+ },
+ "/favicon.svg Range: past the end [none]": {
+  "status": 416,
+  "headers": [
+   [
+    "content-range",
+    "bytes */<the file>"
+   ],
+   [
+    "content-type",
+    "application/octet-stream"
+   ],
+   [
+    "transfer-encoding",
+    "chunked"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg Range: malformed [none]": {
+  "status": 416,
+  "headers": [
+   [
+    "content-range",
+    "bytes */<the file>"
+   ],
+   [
+    "content-type",
+    "application/octet-stream"
+   ],
+   [
+    "transfer-encoding",
+    "chunked"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg If-Range: an old date [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg Accept-Encoding: gzip, br [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg POST [none]": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed",
+  "rest": ""
+ },
+ "/favicon.svg a foreign Origin [none]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/sw.js GET [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js HEAD [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the file>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js with a query [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js If-None-Match: its ETag [cookie]": {
+  "status": 304,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js If-None-Match: weak [cookie]": {
+  "status": 304,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js If-None-Match: another [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js If-None-Match: * [cookie]": {
+  "status": 304,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js If-Modified-Since: its date [cookie]": {
+  "status": 304,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js If-Modified-Since: 1990 [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js If-Match: another [cookie]": {
+  "status": 412,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "0"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js If-Match: its ETag [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js If-Unmodified-Since: 1990 [cookie]": {
+  "status": 412,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "0"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js Range: the first 10 bytes [cookie]": {
+  "status": 206,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-range",
+    "bytes 0-9/<the file>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js bytes 0-9>",
+  "rest": ""
+ },
+ "/sw.js Range: the last 5 bytes [cookie]": {
+  "status": 206,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-range",
+    "bytes <end-5>-<end-1>/<the file>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js bytes <end-5>-<end-1>>",
+  "rest": ""
+ },
+ "/sw.js Range: past the end [cookie]": {
+  "status": 416,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-range",
+    "bytes */<the file>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "transfer-encoding",
+    "chunked"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js Range: malformed [cookie]": {
+  "status": 416,
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-range",
+    "bytes */<the file>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "transfer-encoding",
+    "chunked"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/sw.js If-Range: an old date [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js Accept-Encoding: gzip, br [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/sw.js POST [cookie]": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed",
+  "rest": ""
+ },
+ "/sw.js a foreign Origin [cookie]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/javascript; charset=utf-8"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/sw.js>",
+  "rest": ""
+ },
+ "/favicon.svg GET [wrong-bearer]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg HEAD [wrong-bearer]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the file>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg with a query [wrong-bearer]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg If-None-Match: its ETag [wrong-bearer]": {
+  "status": 304,
+  "headers": [
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg If-None-Match: weak [wrong-bearer]": {
+  "status": 304,
+  "headers": [
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg If-None-Match: another [wrong-bearer]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg If-None-Match: * [wrong-bearer]": {
+  "status": 304,
+  "headers": [
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg If-Modified-Since: its date [wrong-bearer]": {
+  "status": 304,
+  "headers": [
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg If-Modified-Since: 1990 [wrong-bearer]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg If-Match: another [wrong-bearer]": {
+  "status": 412,
+  "headers": [
+   [
+    "content-length",
+    "0"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg If-Match: its ETag [wrong-bearer]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg If-Unmodified-Since: 1990 [wrong-bearer]": {
+  "status": 412,
+  "headers": [
+   [
+    "content-length",
+    "0"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg Range: the first 10 bytes [wrong-bearer]": {
+  "status": 206,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-range",
+    "bytes 0-9/<the file>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg bytes 0-9>",
+  "rest": ""
+ },
+ "/favicon.svg Range: the last 5 bytes [wrong-bearer]": {
+  "status": 206,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-range",
+    "bytes <end-5>-<end-1>/<the file>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg bytes <end-5>-<end-1>>",
+  "rest": ""
+ },
+ "/favicon.svg Range: past the end [wrong-bearer]": {
+  "status": 416,
+  "headers": [
+   [
+    "content-range",
+    "bytes */<the file>"
+   ],
+   [
+    "content-type",
+    "application/octet-stream"
+   ],
+   [
+    "transfer-encoding",
+    "chunked"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg Range: malformed [wrong-bearer]": {
+  "status": 416,
+  "headers": [
+   [
+    "content-range",
+    "bytes */<the file>"
+   ],
+   [
+    "content-type",
+    "application/octet-stream"
+   ],
+   [
+    "transfer-encoding",
+    "chunked"
+   ]
+  ],
+  "body": "",
+  "rest": ""
+ },
+ "/favicon.svg If-Range: an old date [wrong-bearer]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg Accept-Encoding: gzip, br [wrong-bearer]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "/favicon.svg POST [wrong-bearer]": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed",
+  "rest": ""
+ },
+ "/favicon.svg a foreign Origin [wrong-bearer]": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "image/svg+xml"
+   ],
+   [
+    "etag",
+    "<etag>"
+   ],
+   [
+    "last-modified",
+    "<last-modified>"
+   ]
+  ],
+  "body": "<static/favicon.svg>",
+  "rest": ""
+ },
+ "one connection (pipelined: false)": [
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<the body>"
+    ],
+    [
+     "content-security-policy",
+     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "content-type",
+     "text/html; charset=utf-8"
+    ]
+   ],
+   "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+   "rest": ""
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "accept-ranges",
+     "bytes"
+    ],
+    [
+     "cache-control",
+     "no-cache"
+    ],
+    [
+     "content-length",
+     "<the file>"
+    ],
+    [
+     "content-type",
+     "text/javascript; charset=utf-8"
+    ],
+    [
+     "etag",
+     "<etag>"
+    ],
+    [
+     "last-modified",
+     "<last-modified>"
+    ]
+   ],
+   "body": "",
+   "rest": ""
+  },
+  {
+   "status": 304,
+   "headers": [
+    [
+     "cache-control",
+     "no-cache"
+    ],
+    [
+     "content-type",
+     "text/javascript; charset=utf-8"
+    ],
+    [
+     "etag",
+     "<etag>"
+    ],
+    [
+     "last-modified",
+     "<last-modified>"
+    ]
+   ],
+   "body": "",
+   "rest": ""
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<the file>"
+    ],
+    [
+     "content-security-policy",
+     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "content-type",
+     "text/html; charset=utf-8"
+    ]
+   ],
+   "body": "",
+   "rest": ""
+  },
+  {
+   "status": 206,
+   "headers": [
+    [
+     "accept-ranges",
+     "bytes"
+    ],
+    [
+     "cache-control",
+     "no-cache"
+    ],
+    [
+     "content-length",
+     "<the body>"
+    ],
+    [
+     "content-range",
+     "bytes 0-9/<the file>"
+    ],
+    [
+     "content-type",
+     "application/manifest+json"
+    ],
+    [
+     "etag",
+     "<etag>"
+    ],
+    [
+     "last-modified",
+     "<last-modified>"
+    ]
+   ],
+   "body": "<static/manifest.webmanifest bytes 0-9>",
+   "rest": ""
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "accept-ranges",
+     "bytes"
+    ],
+    [
+     "content-length",
+     "<the body>"
+    ],
+    [
+     "content-type",
+     "image/svg+xml"
+    ],
+    [
+     "etag",
+     "<etag>"
+    ],
+    [
+     "last-modified",
+     "<last-modified>"
+    ]
+   ],
+   "body": "<static/favicon.svg>",
+   "rest": ""
+  },
+  {
+   "status": 302,
+   "headers": [
+    [
+     "content-length",
+     "<the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ],
+    [
+     "location",
+     "/login"
+    ]
+   ],
+   "body": "302: Found",
+   "rest": ""
+  }
+ ],
+ "one connection (pipelined: true)": [
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<the body>"
+    ],
+    [
+     "content-security-policy",
+     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "content-type",
+     "text/html; charset=utf-8"
+    ]
+   ],
+   "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+   "rest": ""
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "accept-ranges",
+     "bytes"
+    ],
+    [
+     "cache-control",
+     "no-cache"
+    ],
+    [
+     "content-length",
+     "<the file>"
+    ],
+    [
+     "content-type",
+     "text/javascript; charset=utf-8"
+    ],
+    [
+     "etag",
+     "<etag>"
+    ],
+    [
+     "last-modified",
+     "<last-modified>"
+    ]
+   ],
+   "body": "",
+   "rest": ""
+  },
+  {
+   "status": 304,
+   "headers": [
+    [
+     "cache-control",
+     "no-cache"
+    ],
+    [
+     "content-type",
+     "text/javascript; charset=utf-8"
+    ],
+    [
+     "etag",
+     "<etag>"
+    ],
+    [
+     "last-modified",
+     "<last-modified>"
+    ]
+   ],
+   "body": "",
+   "rest": ""
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<the file>"
+    ],
+    [
+     "content-security-policy",
+     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "content-type",
+     "text/html; charset=utf-8"
+    ]
+   ],
+   "body": "",
+   "rest": ""
+  },
+  {
+   "status": 206,
+   "headers": [
+    [
+     "accept-ranges",
+     "bytes"
+    ],
+    [
+     "cache-control",
+     "no-cache"
+    ],
+    [
+     "content-length",
+     "<the body>"
+    ],
+    [
+     "content-range",
+     "bytes 0-9/<the file>"
+    ],
+    [
+     "content-type",
+     "application/manifest+json"
+    ],
+    [
+     "etag",
+     "<etag>"
+    ],
+    [
+     "last-modified",
+     "<last-modified>"
+    ]
+   ],
+   "body": "<static/manifest.webmanifest bytes 0-9>",
+   "rest": ""
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "accept-ranges",
+     "bytes"
+    ],
+    [
+     "content-length",
+     "<the body>"
+    ],
+    [
+     "content-type",
+     "image/svg+xml"
+    ],
+    [
+     "etag",
+     "<etag>"
+    ],
+    [
+     "last-modified",
+     "<last-modified>"
+    ]
+   ],
+   "body": "<static/favicon.svg>",
+   "rest": ""
+  },
+  {
+   "status": 302,
+   "headers": [
+    [
+     "content-length",
+     "<the body>"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ],
+    [
+     "location",
+     "/login"
+    ]
+   ],
+   "body": "302: Found",
+   "rest": ""
+  }
+ ]
+}
