@@ -1,23 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// GET /api/sessions and POST /api/event answered on the front's state hub with the native listing producer
-// (ocaml/front_listing, web/test/front_listing_web.exe) against server.py. Each server has its own home (its
-// configuration folder is written by its round: recovery snapshot, identity registry, mesh.json, witnessed
-// stops, conversation names) seeded alike, and its own scripted PTY host process, both driven by one control
-// file, so that they list the same real processes (sleeping shells, a fake Claude, Codex, Gemini and Antigravity started by
-// this test) in the same order. The front runs with no server.py behind it.
+// GET /api/sessions and POST /api/event answered by mesh-web's state hub with the native listing producer
+// (ocaml/front_listing). The server has its own home (its configuration folder is written by its round: recovery
+// snapshot, identity registry, mesh.json, witnessed stops, conversation names) and a scripted PTY host process
+// driven by a control file, listing real processes (sleeping shells, a fake Claude, Codex, Gemini and Antigravity
+// started by this test).
 //
-// Every answer is compared on its status, its headers (but those each server writes for itself) and its body:
-// byte for byte once every number is masked (key order, formatting, strings), then as values, where the
-// clocks of the two processes (now, observation times and windows, lifecycle durations) must agree within
-// 30 s and generations are compared as offsets from each server's first answer. At the end the files of both
-// configuration folders are compared as JSON with the same rule.
+// Every answer, and at the end the files of the configuration folder, must equal the ones recorded in
+// tests/fixtures/golden/web-front-listing.json, which holds server.py's answers to the same script: the status, the
+// headers (but those the server writes for itself), the body's text once every clock, generation and measured
+// value is masked (key order, formatting, strings), and the body as values. A clock of the run (now, observation
+// times and windows, lifecycle durations) is recorded as an offset from the scenario's start and must agree within
+// 30 s; a generation as an offset from the first one; a process the test started by its role (<pid:claude>);
+// HOME as <HOME>, the folders the sessions run in as <work>.
 //
 // discover.external_sessions describes every terminal of the machine: the test re-runs itself in a new PID
-// namespace (unshare -Urpf --mount-proc) so that both servers see the same processes, the test's own only.
-// Where namespaces are refused, it runs in place and compares the external terminals started by the test
-// alone (the other rows of `external` and the generations are then not compared).
+// namespace (unshare -Urpf --mount-proc) so that the server sees the test's processes only. Where namespaces are
+// refused (or with MESH_LISTING_IN_PLACE=1), it runs in place and checks the external terminals started by the test
+// alone (the other rows of `external`, the generations and the text are then not checked), against the answers
+// recorded in place: there the restart of the host reads differently (a lost session's source is restart-recovery,
+// not observed-stop), for server.py as for mesh-web. MESH_WRITE_VECTORS=1 rewrites the section of the file of the
+// run from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
 import assert from 'node:assert/strict';
 import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -25,15 +29,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {freePort, removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {nativeProbe} from './native-probe.ts';
-import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
+import {GOLDEN_DIR} from './helpers/golden.ts';
+import {removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
 
-const FRONT_LISTING_WEB = nativeProbe('MESH_FRONT_LISTING_WEB');
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-listing.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
-// server.py's listing observes the conversation names through mesh-history (the CI sets the variable)
+// the listing observes the conversation names through mesh-history (the CI sets the variable)
 const MESH_HISTORY = process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe');
 const INSIDE = process.env.MESH_LISTING_NAMESPACE === '1';
+// the run in place even where namespaces are allowed: to record (or check) the answers of that run
+const IN_PLACE = process.env.MESH_LISTING_IN_PLACE === '1';
 
 function namespaces(): boolean {
   const probe = spawnSync('unshare', ['-Urpf', '--mount-proc', 'true'], {stdio: 'ignore'});
@@ -101,8 +108,9 @@ function sessionToken(master: string, name: string, n: string): string {
   return `ms1.${name}.${n}.${mac}`;
 }
 
-type Side = {name: string; where: Scratch; token: string; port: number; host?: Host; front?: ChildProcess;
-  python?: ChildProcess; base?: number; output: () => string; last?: Record<string, any>};
+/** The server and what its answers are read with: the folders to mask, the processes by role, the run's start. */
+type Side = {where: Scratch; token: string; port: number; host?: Host; server?: ChildProcess; base?: number;
+  output: () => string; last?: Record<string, any>; work: string; pids: Map<number, string>; start: number};
 
 type Auth = {kind: 'bearer'} | {kind: 'none'} | {kind: 'cookie'} | {kind: 'session'; name: string; nonce: string};
 
@@ -122,31 +130,51 @@ function request(side: Side, method: string, target: string, auth: Auth, body = 
     (keepAlive ? '' : 'Connection: close\r\n') + '\r\n' + body, 'utf8');
 }
 
-// ---------------------------------------------------------------- comparison
+// ---------------------------------------------------------------- recorded form and comparison
 
 type Normal = {status: number; headers: [string, string][]; skeleton: string; value: unknown};
-const TIME_KEYS = new Set(['now', 'observed_at', 'start', 'end', 'lost_at', 'at', 'observed_stopped_at', 'seen', 'closed_at', 'received', 'time']);
+const TIME_KEYS = new Set(['now', 'observed_at', 'start', 'end', 'lost_at', 'at', 'observed_stopped_at', 'seen', 'closed_at', 'received', 'time', 'started']);
 const CLOCK_SLACK = 30;
+/** A clock within this many seconds of the scenario's start is the run's: recorded as an offset from it. */
+const RUN_CLOCK = 3600;
 
-/** The revision of a side's default account root (its own home): hashed as the producers do, then masked. */
+/** The revision of the default account root (the server's own home): hashed as the producers do, then masked. */
 function defaultRevision(side: Side, kind: string): string {
   const root = path.join(side.where.home, kind === 'codex' ? '.codex' : '.claude');
   return crypto.createHash('sha256').update(`mesh-default-v1\0${kind}\0${root}`).digest('hex');
 }
-function maskRevisions(text: string, side: Side): string {
-  return ['codex', 'claude'].reduce((t, kind) => t.split(defaultRevision(side, kind)).join('<DEFAULT-REVISION>'), text);
+function maskText(text: string, side: Side): string {
+  return ['codex', 'claude'].reduce((t, kind) => t.split(defaultRevision(side, kind)).join('<DEFAULT-REVISION>'), text)
+    .split(side.where.home).join('<HOME>').split(side.work).join('<work>');
+}
+
+const isPidKey = (key: string): boolean => /pid/.test(key);
+
+function clock(value: number, side: Side): unknown {
+  return Math.abs(value - side.start) <= RUN_CLOCK ? {elapsed: value - side.start} : {clock: value};
 }
 
 function mask(value: unknown, side: Side, isolated: boolean, own: Set<number>, key = '', parent?: Record<string, unknown>): unknown {
   if (typeof value === 'string') {
-    // each side has its own scripted host process: its identity (pid:start ticks) differs
+    // the scripted host process's identity (pid:start ticks) is the run's
     if (key === 'host' && /^[0-9]+:[0-9]+$/.test(value)) return '<HOST>';
-    return maskRevisions(value, side).split(side.where.home).join('<HOME>');
+    // a terminal of the machine: its device, and its id by its process
+    if (key === 'tty' && /^\/dev\/pts\/[0-9]+$/.test(value)) return '<pty>';
+    if (key === 'id' && /^t[0-9]+$/.test(value) && side.pids.has(Number(value.slice(1)))) return `t<pid:${side.pids.get(Number(value.slice(1)))}>`;
+    return maskText(value, side);
   }
   if (typeof value === 'number') {
-    if (TIME_KEYS.has(key)) return {clock: value};
-    if (key === 'value' && parent && parent.source === 'management-lifecycle') return {clock: value};
+    if (TIME_KEYS.has(key)) return clock(value, side);
+    // a duration from the start of its window (a fixed creation time) to the observation: recorded as its offset
+    // from the run's start
+    if (key === 'value' && parent && parent.source === 'management-lifecycle') {
+      const from = (parent.window as {start?: unknown} | null | undefined)?.start;
+      return typeof from === 'number' ? {elapsed: value + from - side.start} : clock(value, side);
+    }
+    // a size read from /proc: the run's
+    if (key === 'value' && parent && typeof parent.source === 'string' && parent.source.startsWith('procfs')) return '<measured>';
     if (key === 'generation' && parent && 'instance' in parent) return isolated ? value - (side.base ?? value) : '<G>';
+    if (isPidKey(key) && side.pids.has(value)) return `<pid:${side.pids.get(value)}>`;
     return value;
   }
   if (Array.isArray(value)) return value.map(item => mask(item, side, isolated, own, key, parent));
@@ -157,7 +185,7 @@ function mask(value: unknown, side: Side, isolated: boolean, own: Set<number>, k
       if (k === 'instance' && typeof v === 'string') { assert.match(v, /^[0-9a-f]{16}$/); out[k] = '<I>'; continue; }
       if (k === 'external' && !isolated && Array.isArray(v)) {
         // a delta carries `external` for the rows that changed, and the machine's other terminals change at any
-        // time: only a full answer is compared, on the test's own rows
+        // time: only a full answer is checked, on the test's own rows
         if (object.full === true) out[k] = v.filter(row => own.has((row as {pid: number}).pid)).map(row => mask(row, side, isolated, own, '', object));
         continue;
       }
@@ -174,22 +202,24 @@ function mask(value: unknown, side: Side, isolated: boolean, own: Set<number>, k
   return value;
 }
 
-/** The skeleton of a JSON text: every number token masked, the home folder replaced. */
-/** The skeleton of a JSON text: the home folder and the instance token replaced, and the numbers that are clocks
- * (or generations, or measured values) masked; every other number is compared as written. */
-const MASKED = /("(?:now|observed_at|start|end|lost_at|at|observed_stopped_at|seen|closed_at|received|time|value|generation)": )-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+/** The skeleton of a JSON text: the folders, the instance token and the processes replaced, and the numbers that
+ * are clocks (or generations, or measured values) masked; every other number is compared as written. */
+const MASKED = /("(?:now|observed_at|start|end|lost_at|at|observed_stopped_at|seen|closed_at|received|time|started|value|generation)": )-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 function skeleton(text: string, side: Side): string {
-  return maskRevisions(text, side).split(side.where.home).join('<HOME>').replace(/"instance": "[0-9a-f]{16}"/g, '"instance": "<I>"')
-    .replace(MASKED, '$1#');
+  return maskText(text, side).replace(/"instance": "[0-9a-f]{16}"/g, '"instance": "<I>"')
+    .replace(MASKED, '$1#')
+    .replace(/("[a-z_]*pid[a-z_]*": )(\d+)/g, (whole, head: string, pid: string) => (side.pids.has(Number(pid)) ? `${head}"<pid:${side.pids.get(Number(pid))}>"` : whole))
+    .replace(/("host": )"[0-9]+:[0-9]+"/g, '$1"<HOST>"')
+    .replace(/("tty": )"\/dev\/pts\/[0-9]+"/g, '$1"<pty>"')
+    .replace(/("id": )"t([0-9]+)"/g, (whole, head: string, pid: string) => (side.pids.has(Number(pid)) ? `${head}"t<pid:${side.pids.get(Number(pid))}>"` : whole));
 }
 
 function normalise(response: Parsed, side: Side, isolated: boolean, own: Set<number>): Normal {
   const text = response.body.toString('utf8');
   let value: unknown = text;
   try { value = mask(JSON.parse(text), side, isolated, own); } catch { /* not JSON: compared as text */ }
-  // Without the namespace the machine's other terminals come and go between the two requests, so one side may
-  // carry `external` rows the other lacks: the byte-level skeleton is never compared in place, on either side,
-  // whatever the response holds (the masked values still are).
+  // Without the namespace the machine's other terminals come and go, so an answer may carry `external` rows the
+  // recording lacks: the byte-level skeleton is not checked in place (the masked values still are).
   const skel = isolated ? skeleton(text, side) : '<not compared>';
   return {status: response.status,
     headers: response.headers.filter(([name]) => !VOLATILE.has(name))
@@ -199,21 +229,21 @@ function normalise(response: Parsed, side: Side, isolated: boolean, own: Set<num
     skeleton: skel, value};
 }
 
-/** Deep equality where {clock} values agree within CLOCK_SLACK seconds. */
+/** Deep equality where clocks ({clock} or {elapsed}) agree within CLOCK_SLACK seconds. */
 function same(a: unknown, b: unknown, where = '$'): string | undefined {
-  const clock = (v: unknown): number | undefined =>
-    v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && 'clock' in v ? (v as {clock: number}).clock : undefined;
-  const ca = clock(a), cb = clock(b);
-  if (ca !== undefined || cb !== undefined) {
-    if (ca === undefined || cb === undefined) return `${where}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
-    if (Number.isInteger(ca) !== Number.isInteger(cb) && Math.abs(ca - cb) > 1e-9) { /* kinds may differ only with the value */ }
-    return Math.abs(ca - cb) <= CLOCK_SLACK ? undefined : `${where}: clocks ${ca} vs ${cb}`;
+  const time = (v: unknown): [string, number] | undefined =>
+    v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && ('clock' in v || 'elapsed' in v)
+      ? Object.entries(v)[0] as [string, number] : undefined;
+  const ta = time(a), tb = time(b);
+  if (ta !== undefined || tb !== undefined) {
+    if (ta === undefined || tb === undefined || ta[0] !== tb[0]) return `${where}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
+    return Math.abs(ta[1] - tb[1]) <= CLOCK_SLACK ? undefined : `${where}: clocks ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
   }
   if (Array.isArray(a) || Array.isArray(b)) {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
-      // the whole of both sides, never a prefix: a prefix of a long row hides which row or field differs
+      // the whole of both, never a prefix: a prefix of a long row hides which row or field differs
       const size = (v: unknown) => (Array.isArray(v) ? `${v.length} items` : typeof v);
-      return `${where}: ${size(a)} vs ${size(b)}\n  python ${JSON.stringify(a)}\n  front  ${JSON.stringify(b)}`;
+      return `${where}: ${size(a)} vs ${size(b)}\n  recorded ${JSON.stringify(a)}\n  mesh-web ${JSON.stringify(b)}`;
     }
     for (let i = 0; i < a.length; i += 1) { const d = same(a[i], b[i], `${where}[${i}]`); if (d) return d; }
     return undefined;
@@ -227,16 +257,16 @@ function same(a: unknown, b: unknown, where = '$'): string | undefined {
   return Object.is(a, b) ? undefined : `${where}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
 }
 
-function compareResponses(name: string, python: Normal, front: Normal): string | undefined {
-  if (python.status !== front.status) return `${name}: status ${python.status} vs ${front.status}`;
-  const headers = same(python.headers, front.headers, 'headers');
+function compareResponses(name: string, recorded: Normal, actual: Normal, isolated: boolean): string | undefined {
+  if (recorded.status !== actual.status) return `${name}: status ${recorded.status} vs ${actual.status}`;
+  const headers = same(recorded.headers, actual.headers, 'headers');
   if (headers) return `${name}: ${headers}`;
-  if (python.skeleton !== front.skeleton) {
+  if (isolated && recorded.skeleton !== actual.skeleton) {
     let i = 0;
-    while (python.skeleton[i] === front.skeleton[i]) i += 1;
-    return `${name}: text differs at ${i}\n  python …${python.skeleton.slice(Math.max(0, i - 200), i + 200)}\n  front  …${front.skeleton.slice(Math.max(0, i - 200), i + 200)}`;
+    while (recorded.skeleton[i] === actual.skeleton[i]) i += 1;
+    return `${name}: text differs at ${i}\n  recorded …${recorded.skeleton.slice(Math.max(0, i - 200), i + 200)}\n  mesh-web …${actual.skeleton.slice(Math.max(0, i - 200), i + 200)}`;
   }
-  const body = same(python.value, front.value, 'body');
+  const body = same(recorded.value, actual.value, 'body');
   return body ? `${name}: ${body}` : undefined;
 }
 
@@ -294,29 +324,6 @@ function seedConf(confDir: string, sessions: Session[]): void {
 
 // ---------------------------------------------------------------- the scenario
 
-async function startFront(side: Side): Promise<void> {
-  let output = '';
-  const child = spawn(FRONT_LISTING_WEB, [path.join(REPO, 'static')], {env: side.where.env, stdio: ['ignore', 'pipe', 'pipe']});
-  child.stdout!.on('data', chunk => { output += chunk; });
-  child.stderr!.on('data', chunk => { output += chunk; });
-  side.front = child;
-  side.output = () => output;
-  for (let attempt = 0; attempt < 400; attempt += 1) {
-    if (child.exitCode !== null) break;
-    if (output.includes('mesh-web on') && await accepts(side.port)) return;
-    await sleep(25);
-  }
-  throw new Error(`front_listing_web did not listen:\n${output}`);
-}
-
-async function stopFront(side: Side): Promise<void> {
-  const child = side.front;
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  const closed = new Promise(resolve => child.on('close', resolve));
-  child.kill('SIGTERM');
-  await closed;
-}
-
 function readJson(file: string): unknown {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return '<missing>'; }
 }
@@ -324,7 +331,8 @@ function readJson(file: string): unknown {
 async function scenario(isolated: boolean): Promise<void> {
   const children: ChildProcess[] = [];
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'listing-work-'));
-  const sides: Side[] = [];
+  const pids = new Map<number, string>();
+  let side: Side | undefined;
   try {
     const dirA = path.join(work, 'alpha');
     fs.mkdirSync(dirA, {recursive: true});
@@ -335,16 +343,22 @@ async function scenario(isolated: boolean): Promise<void> {
     for (const agent of ['claude', 'codex', 'gemini', 'agy']) {
       fs.writeFileSync(path.join(bin, agent), '#!/bin/sh\nsleep 1000\n', {mode: 0o755});
     }
-    const shellPid = startLeader('sleep', ['1000'], dirA, children);
-    const claudePid = startLeader(path.join(bin, 'claude'), [], dirB, children);
-    const codexPid = startLeader(path.join(bin, 'codex'), [], dirA, children);
-    const noticePid = startLeader('sleep', ['1001'], dirB, children);
-    const accountPid = startLeader('sleep', ['1002'], dirA, children);
+    const leader = (role: string, command: string, args: string[], cwd: string): number => {
+      const pid = startLeader(command, args, cwd, children);
+      pids.set(pid, role);
+      return pid;
+    };
+    const shellPid = leader('shell', 'sleep', ['1000'], dirA);
+    const claudePid = leader('claude', path.join(bin, 'claude'), [], dirB);
+    const codexPid = leader('codex', path.join(bin, 'codex'), [], dirA);
+    const noticePid = leader('notice', 'sleep', ['1001'], dirB);
+    const accountPid = leader('account', 'sleep', ['1002'], dirA);
     const own = new Set<number>();
     if (spawnSync('sh', ['-c', 'command -v script'], {stdio: 'ignore'}).status === 0) {
       // an external terminal: a shell on a pseudo-terminal whose parent is `script`
       const terminal = spawn('script', ['-qfc', 'sh -c "sleep 1000; exit"', '/dev/null'], {cwd: dirA, stdio: 'ignore', detached: true});
       children.push(terminal);
+      pids.set(terminal.pid!, 'terminal');
       await sleep(300);
       for (const entry of fs.readdirSync('/proc')) {
         if (!/^[0-9]+$/.test(entry)) continue;
@@ -354,6 +368,7 @@ async function scenario(isolated: boolean): Promise<void> {
           if (Number(fields[1]) === terminal.pid) own.add(Number(entry));
         } catch { /* gone */ }
       }
+      [...own].sort((a, b) => a - b).forEach((pid, i) => pids.set(pid, `external-${i}`));
     }
     await sleep(200);   // the shells have started sleep, the scripts have exec'd
 
@@ -374,60 +389,47 @@ async function scenario(isolated: boolean): Promise<void> {
     };
     setHost('normal', sessions);
 
-    for (const name of ['python', 'front']) {
-      const where = await scratchHome(`listing-${name}-`, {MESH_MESH_HISTORY_CMD: MESH_HISTORY});
-      seedHome(where.home, claudePid, dirB);
-      fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
-      const token = crypto.randomBytes(32).toString('hex');
-      fs.writeFileSync(path.join(where.confDir, 'token'), token + '\n', {mode: 0o600});
-      fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-      seedConf(where.confDir, sessions);
-      sides.push({name, where, token, port: where.port, output: () => ''});
-    }
-    const [py, fr] = sides as [Side, Side];
-    const socketOf = (side: Side): string => path.join(side.where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock');
-    for (const side of sides) side.host = await startHost(socketOf(side), control);
-    const started = await runServer(py.where);
-    py.python = started.child;
-    py.output = started.output;
+    const where = await scratchHome('listing-', {MESH_MESH_HISTORY_CMD: MESH_HISTORY});
+    seedHome(where.home, claudePid, dirB);
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    const token = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(path.join(where.confDir, 'token'), token + '\n', {mode: 0o600});
+    fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    seedConf(where.confDir, sessions);
+    side = {where, token, port: where.port, output: () => '', work, pids, start: Date.now() / 1000};
+    const s = side;
+    const socket = path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock');
+    s.host = await startHost(socket, control);
+    const started = await runServer(where);
+    s.server = started.child;
+    s.output = started.output;
     assert.equal(started.result.listened, true, started.result.output);
-    await startFront(fr);
 
-    const failures: string[] = [];
-    let compared = 0;
-    // the front's answers (parsed bodies), for the checks that the scenario covers what it claims
+    const observed: Record<string, unknown> = {};
+    const keep = (key: string, value: unknown): void => {
+      assert.ok(!Object.hasOwn(observed, key), `two answers recorded under ${key}`);
+      observed[key] = value;
+    };
+    // the answers (parsed bodies), for the checks that the scenario covers what it claims
     const one = async (name: string, make: (side: Side) => Buffer, pipelined = false): Promise<Record<string, any>[]> => {
-      const answers: Normal[][] = [];
-      let fronts: Record<string, any>[] = [];
-      for (const side of sides) {
-        const {data} = await exchange(side.port, make(side), {quiet: 90_000});
-        const parsed = responses(data);
-        for (const p of parsed) {
-          const text = p.body.toString('utf8');
-          if (side.base === undefined && /"instance"/.test(text)) side.base = (JSON.parse(text) as {generation: number}).generation;
-        }
-        answers.push(parsed.map(p => normalise(p, side, isolated, own)));
-        for (const p of parsed) { try { const v = JSON.parse(p.body.toString('utf8')); if ('generation' in v) side.last = v; } catch { /* not JSON */ } }
-        if (side === sides[1]) fronts = parsed.map(p => { try { return JSON.parse(p.body.toString('utf8')); } catch { return {}; } });
+      const {data} = await exchange(s.port, make(s), {quiet: 90_000});
+      const parsed = responses(data);
+      for (const p of parsed) {
+        const text = p.body.toString('utf8');
+        if (s.base === undefined && /"instance"/.test(text)) s.base = (JSON.parse(text) as {generation: number}).generation;
       }
-      const [a, b] = answers as [Normal[], Normal[]];
-      if (a.length !== b.length || a.length === 0 || (pipelined && a.length < 2)) {
-        failures.push(`${name}: ${a.length} answers vs ${b.length}`);
-        return fronts;
-      }
-      for (let i = 0; i < a.length; i += 1) {
-        compared += 1;
-        const d = compareResponses(`${name}${a.length > 1 ? `#${i}` : ''}`, a[i]!, b[i]!);
-        if (d) failures.push(d);
-      }
-      return fronts;
+      const answers = parsed.map(p => normalise(p, s, isolated, own));
+      for (const p of parsed) { try { const v = JSON.parse(p.body.toString('utf8')); if ('generation' in v) s.last = v; } catch { /* not JSON */ } }
+      assert.ok(answers.length > 0 && (!pipelined || answers.length >= 2), `${name}: ${answers.length} answers`);
+      keep(name, answers);
+      return parsed.map(p => { try { return JSON.parse(p.body.toString('utf8')); } catch { return {}; } });
     };
     const get = (target = '/api/sessions', auth: Auth = {kind: 'bearer'}) =>
       (side: Side): Buffer => request(side, 'GET', target, auth);
     const event = (session: string, nonceValue: string, body: Record<string, unknown>) => (side: Side): Buffer =>
       request(side, 'POST', '/api/event', {kind: 'session', name: session, nonce: nonceValue}, JSON.stringify({v: 0, ...body}));
 
-    // authentication of the listing: refused as before
+    // authentication of the listing
     await one('no credential', get('/api/sessions', {kind: 'none'}));
     await one('agent token', get('/api/sessions', {kind: 'session', name: 'shell1', nonce: nonce('a')}));
     await one('POST on the listing', side => request(side, 'POST', '/api/sessions', {kind: 'bearer'}, '{}'));
@@ -461,8 +463,8 @@ async function scenario(isolated: boolean): Promise<void> {
     await one('second listing', get());
     // a delta with nothing changed, an unknown generation, a malformed since
     {
-      const gens = sides.map(side => side.last!.generation);
-      await one('since current', side => request(side, 'GET', `/api/sessions?since=${gens[sides.indexOf(side)]}`, {kind: 'bearer'}));
+      const gen = s.last!.generation;
+      await one('since current', side => request(side, 'GET', `/api/sessions?since=${gen}`, {kind: 'bearer'}));
       await one('since unknown', get('/api/sessions?since=1'));
       await one('since malformed', get('/api/sessions?since=12a'));
     }
@@ -473,26 +475,26 @@ async function scenario(isolated: boolean): Promise<void> {
     await one('listing after events', get());
     // a session ends, another starts: the delta names the removal
     {
-      // the generations of the last full answers, before the change
-      const gens = sides.map(side => side.last!.generation);
-      const newPid = startLeader('sleep', ['1003'], dirB, children);
+      // the generation of the last full answer, before the change
+      const gen = s.last!.generation;
+      const newPid = leader('new', 'sleep', ['1003'], dirB);
       await sleep(100);
-      sessions = [...sessions.filter(s => s.name !== 'codex1'),
+      sessions = [...sessions.filter(x => x.name !== 'codex1'),
         {name: 'new1', created: base + 6, pid: newPid, cwd: dirB, meta: {nonce: nonce('9'), agent: 'shell'}}];
       setHost('normal', sessions);
       await one('listing after a change', get());
-      const [delta] = await one('since before the change', side => request(side, 'GET', `/api/sessions?since=${gens[sides.indexOf(side)]}`, {kind: 'bearer'}));
+      const [delta] = await one('since before the change', side => request(side, 'GET', `/api/sessions?since=${gen}`, {kind: 'bearer'}));
       assert.equal(delta!.full, false);
       assert.deepEqual(delta!.removed, ['codex1']);
       assert.ok(delta!.mesh.some((r: {name: string}) => r.name === 'new1'));
     }
     // the host restarts without two sessions: they become offers to restore
     {
-      // the hosts stop before the list changes: no round reads the new list from the old host
-      for (const side of sides) await stopHost(side.host);
-      sessions = sessions.filter(s => s.name !== 'shell1' && s.name !== 'acct1');
+      // the host stops before the list changes: no round reads the new list from the old host
+      await stopHost(s.host);
+      sessions = sessions.filter(x => x.name !== 'shell1' && x.name !== 'acct1');
       setHost('normal', sessions);
-      for (const side of sides) side.host = await startHost(socketOf(side), control);
+      s.host = await startHost(socket, control);
       const [restarted] = await one('listing after a host restart', get());
       assert.deepEqual(restarted!.restorable.map((r: {name: string}) => r.name).sort(), ['acct1', 'shell1']);
       await one('listing after a host restart, again', get());
@@ -516,8 +518,8 @@ async function scenario(isolated: boolean): Promise<void> {
 
     // agents described by their own readers: a Gemini (its start time) and an Antigravity named by --conversation
     {
-      const geminiPid = startLeader(path.join(bin, 'gemini'), [], dirA, children);
-      const agyPid = startLeader(path.join(bin, 'agy'), ['--conversation', 'agyconversation01'], dirB, children);
+      const geminiPid = leader('gemini', path.join(bin, 'gemini'), [], dirA);
+      const agyPid = leader('agy', path.join(bin, 'agy'), ['--conversation', 'agyconversation01'], dirB);
       await sleep(200);
       sessions = [...sessions,
         {name: 'gem1', created: base + 7, pid: geminiPid, cwd: dirA, meta: {nonce: nonce('8'), agent: 'gemini'}},
@@ -530,35 +532,49 @@ async function scenario(isolated: boolean): Promise<void> {
       await one('listing with Gemini and Antigravity, again', get());
     }
 
-    // the files each round wrote
-    const files = ['sessions-snapshot.json', 'session-identities.json', 'mesh.json', 'management-sessions.json', 'conversation-names.json'];
-    for (const file of files) {
-      const values = sides.map(side => mask(readJson(path.join(side.where.confDir, file)), side, true, own));
-      const d = same(values[0], values[1], file);
-      compared += 1;
-      if (d) failures.push(`file ${d}`);
+    // the files the rounds wrote, and the layout of the two written with json.dumps(indent=1): their text, clocks
+    // and generations masked
+    for (const file of ['sessions-snapshot.json', 'session-identities.json', 'mesh.json', 'management-sessions.json', 'conversation-names.json'])
+      keep(`file ${file}`, mask(readJson(path.join(where.confDir, file)), s, true, own));
+    for (const file of ['sessions-snapshot.json', 'session-identities.json'])
+      keep(`file text ${file}`, isolated ? skeleton(fs.readFileSync(path.join(where.confDir, file), 'utf8'), s) : '<not compared>');
+
+    const section = isolated ? 'in a PID namespace' : 'in place';
+    if (WRITE) {
+      // each section is recorded by a run of its own (MESH_LISTING_IN_PLACE=1 for the second)
+      const kept = fs.existsSync(GOLDEN) ? JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown> : {};
+      fs.writeFileSync(GOLDEN, `${JSON.stringify({...kept, [section]: observed}, null, 1)}\n`);
+      return;
     }
-    // the layout of the files both write with json.dumps(indent=1): their text, clocks and generations masked
-    for (const file of ['sessions-snapshot.json', 'session-identities.json']) {
-      const texts = sides.map(side => skeleton(fs.readFileSync(path.join(side.where.confDir, file), 'utf8'), side)
-        .replace(/("(?:host)": )"[0-9]+:[0-9]+"/g, '$1"<HOST>"'));
-      compared += 1;
-      if (texts[0] !== texts[1]) {
-        let i = 0;
-        while (texts[0]![i] === texts[1]![i]) i += 1;
-        failures.push(`file text ${file} differs at ${i}:\n  python …${texts[0]!.slice(Math.max(0, i - 300), i + 300)}\n  front  …${texts[1]!.slice(Math.max(0, i - 300), i + 300)}`);
+    const recorded = (JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, Record<string, unknown>>)[section]!;
+    assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
+    const failures: string[] = [];
+    for (const key of Object.keys(recorded)) {
+      if (key.startsWith('file text ')) {
+        if (isolated && observed[key] !== recorded[key]) {
+          const [a, b] = [recorded[key] as string, observed[key] as string];
+          let i = 0;
+          while (a[i] === b[i]) i += 1;
+          failures.push(`${key} differs at ${i}:\n  recorded …${a.slice(Math.max(0, i - 300), i + 300)}\n  mesh-web …${b.slice(Math.max(0, i - 300), i + 300)}`);
+        }
+      } else if (key.startsWith('file ')) {
+        const d = same(recorded[key], observed[key], key);
+        if (d) failures.push(d);
+      } else {
+        const [a, b] = [recorded[key] as Normal[], observed[key] as Normal[]];
+        if (a.length !== b.length) { failures.push(`${key}: ${a.length} answers recorded, ${b.length} given`); continue; }
+        for (let i = 0; i < a.length; i += 1) {
+          const d = compareResponses(`${key}${a.length > 1 ? `#${i}` : ''}`, a[i]!, b[i]!, isolated);
+          if (d) failures.push(d);
+        }
       }
     }
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}\n--- python output\n${py.output().slice(-3000)}\n--- front output\n${fr.output().slice(-3000)}`);
-
-    console.log(`listing differential: ${compared} compared, 0 differ (${isolated ? 'own PID namespace' : 'in place'})`);
+    assert.deepEqual(failures, [], `${failures.length} of ${Object.keys(recorded).length} differ:\n${failures.join('\n')}\n--- server output\n${s.output().slice(-3000)}`);
+    console.log(`listing: ${Object.keys(recorded).length} answers and files as recorded (${isolated ? 'own PID namespace' : 'in place'})`);
   } finally {
-    for (const side of sides) {
-      await stopFront(side);
-      if (side.python) await stopServer(side.python);
-      await stopHost(side.host);
-      removeScratch(side.where.scratch);
-    }
+    if (side?.server) await stopServer(side.server);
+    await stopHost(side?.host);
+    if (side) removeScratch(side.where.scratch);
     for (const child of children) {
       try { process.kill(-child.pid!, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } }
     }
@@ -567,12 +583,12 @@ async function scenario(isolated: boolean): Promise<void> {
 }
 
 if (INSIDE) {
-  test('the native listing answers as server.py does (in a PID namespace)', {timeout: 900_000}, async () => {
+  test('the native listing answers as recorded (in a PID namespace)', {timeout: 900_000}, async () => {
     await scenario(true);
   });
 } else {
-  test('the native listing answers as server.py does', {timeout: 900_000}, async () => {
-    if (!namespaces()) { await scenario(false); return; }
+  test('the native listing answers as recorded', {timeout: 900_000}, async () => {
+    if (IN_PLACE || !namespaces()) { await scenario(false); return; }
     // a test file run by node --test from inside a test is skipped unless it is told it is not one
     const inner: NodeJS.ProcessEnv = {...process.env, MESH_LISTING_NAMESPACE: '1'};
     delete inner.NODE_TEST_CONTEXT;
@@ -583,6 +599,6 @@ if (INSIDE) {
     child.stderr!.on('data', chunk => { output += chunk; process.stderr.write(chunk); });
     const code = await new Promise<number | null>(resolve => child.on('close', resolve));
     assert.equal(code, 0, 'the scenario in its own PID namespace');
-    assert.match(output, /listing differential: [0-9]+ compared, 0 differ/, 'the scenario ran');
+    assert.match(output, WRITE ? /the native listing answers as recorded/ : /listing: [0-9]+ answers and files as recorded/, 'the scenario ran');
   });
 }

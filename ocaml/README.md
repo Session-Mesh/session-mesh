@@ -57,8 +57,8 @@ where Python's `str.split` and `int` accept any Unicode white space and decimal 
 `mesh-web` runs it with its default composition (`Front_composition.mesh_web`), with `server.py` behind it under
 `MESH_FRONT_OWNS_STATE=1`, which then runs no round of its own; a front without that composition does not run it,
 since its round would write the files `server.py`'s own round writes. The test server `web/test/front_listing_web.exe` (`Front_main.run ~native_listing:true`) runs it
-with both routes native and no `server.py`, and `tests/web-front-listing-differential.test.ts` compares it with
-`server.py` byte for byte, in its own PID namespace. The same test server answers
+with both routes native and no `server.py`; `tests/web-front-listing.test.ts` checks mesh-web against `server.py`'s
+recorded answers byte for byte, in its own PID namespace. The same test server answers
 `GET /api/portfolio/diff/{selector}` (`web/portfolio_diff_route.ml`) on the store the round mints its selectors
 with, and `tests/web-front-portfolio-diff.test.ts` checks mesh-web against `server.py`'s recorded answers, run
 from a scratch install root with fake Git observers. Python removed at: final cutover.
