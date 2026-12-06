@@ -145,6 +145,32 @@ let full_window_reads_do_not_copy_it () =
   if allocated > float_of_int (1024 * 1024) then
     Alcotest.failf "100 reads into a full replay allocated %.0f bytes" allocated
 
+(* [replay_from]: nothing fed before the mark, everything fed after it. *)
+let replay_from_a_mark () =
+  let window = L.create () in
+  Alcotest.(check string) "empty" "" (L.replay_from window (L.position window));
+  L.feed window "before\n";
+  let mark = L.position window in
+  Alcotest.(check int) "position counts bytes" 7 mark;
+  Alcotest.(check string) "nothing since the mark" "" (L.replay_from window mark);
+  L.feed window "after\n";
+  Alcotest.(check string) "only what follows the mark" "after\n"
+    (L.replay_from window mark);
+  Alcotest.(check string) "from 0 is the whole replay" (L.replay window)
+    (L.replay_from window 0);
+  (* Once the window has moved past the mark, every retained byte follows it. *)
+  let line = String.make 65535 'y' ^ "\n" in
+  for _ = 1 to 40 do
+    L.feed window line
+  done;
+  Alcotest.(check bool) "trimmed" true (L.birth_bytes window = None);
+  Alcotest.(check string) "a passed mark gives the whole replay" (L.replay window)
+    (L.replay_from window mark);
+  let late = L.position window in
+  L.feed window "late\n";
+  Alcotest.(check string) "a mark inside a trimmed window" "late\n"
+    (L.replay_from window late)
+
 let () =
   Alcotest.run "PTY replay window"
     [
@@ -156,5 +182,6 @@ let () =
             single_feed_larger_than_capacity;
           Alcotest.test_case "a read into a full window copies no window" `Quick
             full_window_reads_do_not_copy_it;
+          Alcotest.test_case "a replay from a mark" `Quick replay_from_a_mark;
         ] );
     ]

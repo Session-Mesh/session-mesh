@@ -15,6 +15,8 @@ type t = {
   mutable off : int;
   mutable len : int;
   mutable trimmed : bool;
+  mutable fed : int;
+      (** Bytes fed since creation: the window ends at this offset. *)
   modes : Mesh_pty_modes.t;
       (** The modes of the bytes trimmed so far: those of the window start. *)
 }
@@ -28,6 +30,7 @@ let create () =
     off = 0;
     len = 0;
     trimmed = false;
+    fed = 0;
     modes = Mesh_pty_modes.create ();
   }
 
@@ -102,6 +105,7 @@ let feed t data =
   reserve t (String.length data);
   Bytes.blit_string data 0 t.window (t.off + t.len) (String.length data);
   t.len <- t.len + String.length data;
+  t.fed <- t.fed + String.length data;
   if t.len > capacity then (
     t.trimmed <- true;
     let base = t.off in
@@ -223,3 +227,12 @@ let replay t =
     Bytes.blit_string prefix 0 bytes 0 length;
     Bytes.blit t.window (t.off + skip) bytes length (t.len - skip);
     Bytes.unsafe_to_string bytes
+
+let position t = t.fed
+
+(* The window holds the bytes fed at [t.fed - t.len .. t.fed - 1]. *)
+let replay_from t mark =
+  let window_from = t.fed - t.len in
+  if mark <= window_from then replay t
+  else if mark >= t.fed then ""
+  else Bytes.sub_string t.window (t.off + (mark - window_from)) (t.fed - mark)

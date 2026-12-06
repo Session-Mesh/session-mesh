@@ -495,3 +495,13 @@
  (action
   (run %{test} %{exe:../bin/mesh_board_mcp_main.exe}
    %{dep:mesh_trace_plugin_fixture.cmxs} %{dep:../trace/mesh_mcp_trace_plugin.cmxs})))
+
+; The read-only observe operation of the PTY host, over its socket.
+
+(test
+ (name ptyhost_observe_op_test)
+ (modules ptyhost_observe_op_test)
+ (libraries ptyhost_blackbox test_scratch mesh_pty_support alcotest unix yojson)
+ (deps ../mesh_wire/test/wire-vectors-v1.json)
+ (action
+  (run %{test} %{exe:../bin/mesh_ptyhost_main.exe})))
