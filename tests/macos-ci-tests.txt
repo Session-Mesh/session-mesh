@@ -196,7 +196,6 @@ tests/terminal-compat-input.test.ts
 tests/terminal-links.test.ts
 tests/terminal-local-handle.test.ts
 tests/terminal-replay.test.ts
-tests/test-local-python.test.ts
 tests/themes.test.ts
 tests/third-party-licenses.test.ts
 tests/third-party.test.ts
