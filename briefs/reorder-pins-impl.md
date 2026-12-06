@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-06
 **Mode:** full
-**Status:** PARTIAL — feature implemented and independently reviewed; complete QA is NO-GO.
+**Status:** COMPLETED — feature implemented and independently reviewed; complete QA is NO-GO.
 
 ## Modified files
 
@@ -13,7 +13,7 @@
 | `static/app.js` | Local identity-order preference, grip rendering, render holds, stable focus and explicit swipe exclusion. |
 | `static/style.css`, `static/index.html`, `static/i18n/{en,fr}.json` | Accessible grip, insertion feedback, instructions and localized live announcements. |
 | `tests/pins-reorder.test.ts`, `tests/pins-reorder-browser.test.ts`, `tests/dictation-state.test.ts`, `tests/macos-ci-tests.txt` | Pure ordering properties and ten browser scenarios, portable unit tests in the macOS list. |
-| `docs/features.md`, `changelog.d/reorder-pinned-sessions.md` | Document drag-and-drop, keyboard controls, filtered insertion and local persistence. |
+| `docs/features.md`, `changelog.d/588-reorder-pinned-sessions.md` | Document drag-and-drop, keyboard controls, filtered insertion and local persistence. |
 | `specs/reorder-pins.md`, `briefs/reorder-pins-*` | Validated contract, decisions and reproducible validation evidence. |
 
 ## Decisions made

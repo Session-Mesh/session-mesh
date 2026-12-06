@@ -19,7 +19,7 @@ routes, the PTY host, shared/device membership, or ordinary session/folder order
 - tests/pins-reorder-browser.test.ts (existing red acceptance tests, extend supplemental cases)
 - tests/macos-ci-tests.txt
 - docs/features.md
-- changelog.d/reorder-pinned-sessions.md (rename to PR number after creation)
+- changelog.d/588-reorder-pinned-sessions.md
 - package.json only if a narrow check registration is necessary
 - briefs/, specs/reorder-pins.md, skills-meta/friction.jsonl
 
