@@ -101,18 +101,14 @@ tests/harness-backend.test.ts
 tests/historical-migration-workflow.test.ts
 tests/historical-release-selection.test.ts
 tests/history-agents-db.test.ts
-tests/history-agents.test.ts
 tests/history-db-protocol.test.ts
 tests/history-review2-fixes.test.ts
 tests/history-review3-fixes.test.ts
-tests/history-review4-fixes.test.ts
-tests/history-review5-fixes.test.ts
 tests/history-review-fixes.test.ts
 tests/host-loopback.test.ts
 tests/human-input-review-lease.test.ts
 tests/i18n-coverage.test.ts
 tests/i18n.test.ts
-tests/idle-observable.test.ts
 tests/index-html-structure.test.ts
 tests/install-bundle.test.ts
 tests/install-local.test.ts
@@ -125,7 +121,6 @@ tests/install-release-programs.test.ts
 tests/install-release.test.ts
 tests/install-release-units.test.ts
 tests/install-safety.test.ts
-tests/launch-line-argv.test.ts
 tests/leak-guard-allow.test.ts
 tests/leak-guard-gitleaks-adapter.test.ts
 tests/leak-guard-hooks.test.ts
@@ -141,13 +136,8 @@ tests/mesh-attach-name-taken.test.ts
 tests/mesh-attach-not-responding.test.ts
 tests/mobile-actions-focus.test.ts
 tests/native-host-alignment.test.ts
-tests/opencode-config-merge.test.ts
 tests/opencode-events.test.ts
-tests/opencode-executable.test.ts
-tests/opencode-launch-once.test.ts
 tests/opencode-lineage-real.test.ts
-tests/opencode-quiet-turn.test.ts
-tests/opencode-resume.test.ts
 tests/opencode-v2-events.test.ts
 tests/opencode-v2-mailbox.test.ts
 tests/opencode-v2-real.test.ts
@@ -201,7 +191,6 @@ tests/release-scripts.test.ts
 tests/release-sqlite.test.ts
 tests/release-workflow-scripts.test.ts
 tests/release-workflow.test.ts
-tests/respawn-hooked-conversation.test.ts
 tests/restore-organisation-race.test.ts
 tests/restore-page-shell.test.ts
 tests/server-messages-drift.test.ts
@@ -228,7 +217,6 @@ tests/vendor-checksums.test.ts
 tests/vibe-config-merge.test.ts
 tests/vibe-events.test.ts
 tests/vibe-real.test.ts
-tests/vibe-resume.test.ts
 tests/view-hardening.test.ts
 tests/web-front-local-extension.test.ts
 tests/web-page-panel.test.ts
@@ -331,12 +319,6 @@ tests/test_view_review.py
 #
 # Failed on the hosted macos-15 runner (run 44377336319, Node 24, Python 3.12) after passing on the
 # Mac this list was derived on. Evidence: the assertion messages of that run.
-# - Waiting for a killed process to exit: discover.read_stat has no /proc off Linux and asks a PTY
-#   host socket; these tests run no host there, so the killed child is never reported gone and the
-#   server answers 409 after 10 s ("The process did not stop; nothing was restarted"). Whether the
-#   first Mac reached a host already running on the default socket is not established.
-# tests/opencode-v2-gate.test.ts
-# tests/vibe-launch.test.ts
 # - A shell started with env {PATH: /nonexistent} wrote "Error: $HOME must be set to run brew." to
 #   stderr where the test expects it empty. Where that line comes from on the runner is not
 #   established.
@@ -369,13 +351,10 @@ tests/test_view_review.py
 # tests/config-host-states.test.ts
 # tests/copilot-adopt.test.ts
 # tests/copilot-presets.test.ts
-# tests/hook-conversation-rules.test.ts
 # tests/http-auth.test.ts
 # tests/http-route-table.test.ts
 # tests/leak-guard-pr-body.test.ts
-# tests/opencode-discover.test.ts
 # tests/opencode-presets.test.ts
-# tests/opencode-store-readonly.test.ts
 # tests/opencode-v2-presets.test.ts
 # tests/ptyhost-session-lifecycle.test.ts
 # tests/ptyhost-startup.test.ts
@@ -383,7 +362,6 @@ tests/test_view_review.py
 # tests/restore-exact-uncertain.test.ts
 # tests/restore-exact-wave2.test.ts
 # tests/session-mesh-env.test.ts
-# tests/stale-hook-report.test.ts
 # tests/test_agent_states.py
 # tests/test_discover_codex.py
 # tests/test_discover_smoke.py
@@ -396,7 +374,6 @@ tests/test_view_review.py
 # tests/test_respawn_organisation.py
 # tests/test_restore_api.py
 # tests/test_server_ptyhost_compat.py
-# tests/vibe-discover.test.ts
 # tests/view-filename-sandbox.test.ts
 # tests/wake-idle-gate.test.ts
 tests/pi-native-switch-real.test.ts

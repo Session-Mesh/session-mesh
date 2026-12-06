@@ -6,7 +6,7 @@
 // OpenCode 1.18.35: alternate buffer, mouse tracking "any"). Then no scrollback setting is needed (there is
 // no "Enable Codex scrollback" equivalent): the wheel and a touch swipe reach the program, which scrolls its own
 // view, and the phone input line pastes "/status" as one bracketed block followed by Enter.
-// A real PTY host, server.py and Chromium (MESH_CHROMIUM; skipped without it).
+// A real PTY host, mesh-web and Chromium (MESH_CHROMIUM; skipped without it).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

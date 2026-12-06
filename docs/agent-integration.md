@@ -207,7 +207,8 @@ folder and the timestamps come from, and whether token counts are recorded.
    conversation written in the session's folder since it started. If the agent truly exposes no id, say so
    here and in `docs/features.md`; do not guess.
 5. **Test it** with a synthetic home built from the documented format: listing, title, search hit,
-   an incremental update, a malformed file, the resume argv (`tests/history-agents.test.ts`), and a pin
+   an incremental update, a malformed file, the resume argv (`ocaml/history/test/test_history.ml` and
+   `ocaml/launch/test/args/test_launch_args.ml`), and a pin
    (`tests/pins-agents-browser.test.ts`).
 
 If the agent keeps no readable conversation at all (an encrypted store, no id), record `impossible` or
