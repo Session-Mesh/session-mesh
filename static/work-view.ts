@@ -130,7 +130,8 @@ class WorkView implements WorkViewController {
     this.announcer.setAttribute('aria-live', 'polite');
     options.root.classList.add('work-root');
     options.root.replaceChildren(el('div', 'work-toolbar', refresh), this.content, this.announcer);
-    this.docs = mountDocPanel({ root: options.root, request: options.request, translate: this.t });
+    this.docs = mountDocPanel({ root: options.root, request: options.request, translate: this.t,
+      ...(options.documents ? { documents: options.documents } : {}) });
     this.memory = createViewMemory({ root: options.root, scroller: () => scrollerOf(options.root), current: scroll => this.placeNow(scroll) });
     const { rail, questionsOpen, filters } = this.memory.place();
     this.rail = new WorkRail({ root: options.rail ?? el('div', ''), t: this.t, open: rail, folded: () => this.memory.note(),

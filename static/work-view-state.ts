@@ -14,6 +14,7 @@
  */
 
 import { readProductFilters } from './work-product-filters.ts';
+import { browserStorage } from './page-persistence.ts';
 import type { ProductFilters } from './work-product-filters.ts';
 
 /** The sessionStorage key. static/login.js removes it by this name too. */
@@ -210,7 +211,7 @@ export function clearState(storage: () => StoragePort | null): void {
   try { storage()?.removeItem(STATE_KEY); } catch { /* nothing stored, or nothing reachable */ }
 }
 
-/** The page's sessionStorage, or null when the browser refuses it. */
+/** The page's sessionStorage (in the page's memory under another adapter: static/page-persistence.ts), or null when the browser refuses it. */
 export function pageStorage(): StoragePort | null {
-  try { return window.sessionStorage; } catch { return null; }
+  try { return browserStorage(window, 'session') ?? null; } catch { return null; }
 }

@@ -15,6 +15,9 @@ export type WorkViewOptions = Readonly<{
   root: HTMLElement;
   request: WorkFetch;
   translate: Translate;
+  /** The transport adapter's document mode (static/transport-contract.ts); 'same-origin' by default. Under
+   *  'unsupported' the document panel shows a notice and loads no frame, image or new tab from the page's origin. */
+  documents?: 'same-origin' | 'unsupported';
   /** Called when the owner asks for the old workspace (from an empty state). */
   onLegacy: () => void;
   /** Called when the reader program is not installed; returns true when the host took over (the view then shows nothing more). */

@@ -70,7 +70,7 @@ export function dismiss(notice: UpdateNotice, store: Store | null): void {
 export function forgetDismissals(): void { dismissedOnThisPage = ""; }
 
 function build(root: HTMLElement, notice: UpdateNotice, t: Translate, language: string, request: NotesRequest,
-  onClose: () => void): void {
+  notesShown: boolean, onClose: () => void): void {
   const doc = root.ownerDocument;
   const text = doc.createElement("span");
   text.className = "update-notice-text";
@@ -93,7 +93,7 @@ function build(root: HTMLElement, notice: UpdateNotice, t: Translate, language: 
   close.textContent = "×";
   close.addEventListener("click", onClose);
   const parts: (Node | string)[] = [text, " "];
-  if (notice.notes) {
+  if (notice.notes && notesShown) {
     const whatsNew = doc.createElement("button");
     whatsNew.type = "button";
     whatsNew.className = "update-notice-whatsnew";
@@ -108,8 +108,12 @@ function build(root: HTMLElement, notice: UpdateNotice, t: Translate, language: 
 // Draws or hides the banner for the latest /api/sessions answer. The markup is rebuilt only when
 // the release or the language changes, so a poll does not take focus away from the close button.
 // `request` reads the release notes when "What's new" is clicked (static/app.js passes requestLocal).
+// `documents`: false when the page's transport adapter cannot load documents from the page's origin
+// (static/transport-contract.ts). The notes dialog loads the Markdown libraries (/viewlib) and the
+// notes' images (/api/update/image) from that origin, so "What's new" is not offered; the link to the
+// release page stays.
 export function render(root: HTMLElement, raw: unknown, t: Translate, store: Store | null, language: string,
-  request: NotesRequest): void {
+  request: NotesRequest, documents = true): void {
   const notice = parseNotice(raw);
   if (!notice || !shouldShow(notice, store)) {
     root.hidden = true;
@@ -117,9 +121,9 @@ export function render(root: HTMLElement, raw: unknown, t: Translate, store: Sto
     delete root.dataset.shown;
     return;
   }
-  const key = `${notice.latest}|${notice.security}|${notice.notes}|${notice.upgradeCommand}|${language}`;
+  const key = `${notice.latest}|${notice.security}|${notice.notes && documents}|${notice.upgradeCommand}|${language}`;
   if (root.dataset.shown !== key) {
-    build(root, notice, t, language, request, () => {
+    build(root, notice, t, language, request, documents, () => {
       dismiss(notice, store);
       root.hidden = true;
       root.replaceChildren();
