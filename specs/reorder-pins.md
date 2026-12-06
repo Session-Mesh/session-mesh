@@ -127,7 +127,7 @@ navigation constraints. No change to the requested drag-and-drop direction is pr
 - **FR-009** [US-1, US-2, US-3]: Cancellation MUST discard the preview without writing an order.
 - **FR-010** [US-1, US-2, US-3]: A rejected storage write MUST leave the original order visible.
 - **FR-011** [US-1, US-2, US-3]: A rejected storage write MUST show the localized storage error.
-- **FR-012** [US-1, US-2, US-3]: Filtered reordering MUST insert the dragged pin directly before/after its visible target in the complete list, preserving every other pin's relative order.
+- **FR-012** [US-1, US-2, US-3]: When a filtered move changes the visible order, reordering MUST insert the dragged pin directly before/after its visible target in the complete list, preserving every other pin's relative order. FR-008 takes precedence when the visible order is unchanged: preserve the entire original order and do not write, including hidden neighbours.
 - **FR-013** [US-1, US-2, US-3]: An active reorder MUST cancel when the query changes.
 - **FR-014** [US-1, US-2, US-3]: An active reorder MUST cancel when visible ordered identities change.
 - **FR-015** [US-1, US-2, US-3]: An active reorder MUST cancel and show current data when complete ordered identities change.
@@ -177,7 +177,7 @@ navigation constraints. No change to the requested drag-and-drop direction is pr
 - **AC-9** [US-1]: Outside release or Escape → transient preview removed without storage changes or activation.
 - **AC-10** [US-1]: Filtered Gamma-before-Alpha move → Gamma, Alpha, Hidden-1, Beta, Hidden-2 after clearing search.
 - **AC-11** [US-2]: Edge drag → scrolling/reachable last position; ending, second contact or cancellation stops scrolling; interruption never commits.
-- **AC-12** [US-1, US-3]: First/last boundary, empty/singleton or unchanged position → no unintended movement or order write.
+- **AC-12** [US-1, US-3]: First/last boundary, empty/singleton or unchanged visible position → no unintended movement or order write. With complete order A,X,B,Y,C and visible order A,B,C, dropping B after A keeps A,X,B,Y,C exactly, with no write.
 - **AC-13** [US-3]: French keyboard pickup/move/Escape → French feedback, original order, retained grip focus and open drawer.
 - **AC-14** [US-2]: Ordinary row scroll/long press and drawer swipe remain functional; grip gestures never become drawer navigation.
 - **AC-15** [US-1, US-2, US-3]: Duplicate labels, changing live-session ids and mixed scopes → correct stable identity, preserved metadata/scope and unchanged session/folder/API behavior.
@@ -185,7 +185,7 @@ navigation constraints. No change to the requested drag-and-drop direction is pr
 ## Edge Cases
 
 - EC-1 [US-1]: The server refreshes during a drag with unchanged identities → hold the dragged row; preserve latest metadata at commit.
-- EC-2 [US-1]: Another tab removes/reorders/adds a pin → cancel rather than write stale membership/order.
+- EC-2 [US-1]: Another tab removes/reorders/adds a pin → cancel rather than write stale membership/order. Before pickup, displayed identities must match the current snapshot; a deferred redraw must be synchronized before the user can begin a move from it.
 - EC-3 [US-1]: Rename changes filter membership → cancel even if complete identities do not change.
 - EC-4 [US-2]: Pointer capture is lost, second contact begins, or width changes → cancel; no stale autoscroll.
 - EC-5 [US-3]: Focus moves intentionally → cancel and respect its destination.
@@ -208,9 +208,9 @@ test runner's ambiguous exit-1 convention.
 - **CHECK-4** [AC-4]: `node --experimental-strip-types tests/pins-reorder-browser.test.ts CHECK-4` → filter and cross-tab order/removal cancellation; compatible rename preservation and filter-membership rename cancellation.
 - **CHECK-5** [AC-6, AC-7]: `node --experimental-strip-types tests/pins-reorder-browser.test.ts CHECK-5` → exact Tab destination, forward/backward/search focus fallbacks and deliberate search navigation.
 - **CHECK-6** [AC-8, AC-9]: `node --experimental-strip-types tests/pins-reorder-browser.test.ts CHECK-6` → pointer preview, cancellation and pointer/keyboard storage-write rejection.
-- **CHECK-7** [AC-10]: `node --experimental-strip-types tests/pins-reorder-browser.test.ts CHECK-7` → insertion in the complete list, with the other pins' relative order retained after clearing search and reloading.
+- **CHECK-7** [AC-10, AC-12]: `node --experimental-strip-types tests/pins-reorder-browser.test.ts CHECK-7` → insertion in the complete list, with the other pins' relative order retained after clearing search and reloading; B-after-A preserves complete A,X,B,Y,C without writing when visible A,B,C is unchanged.
 - **CHECK-8** [AC-5, AC-11, AC-12, AC-14]: `node --experimental-strip-types tests/pins-reorder-browser.test.ts CHECK-8` → real-touch long-list autoscroll, teardown, multitouch, pointer cancellation/lost capture, resize and ordinary scroll/long press/swipe.
-- **CHECK-9** [AC-5, AC-12, AC-15]: `node --experimental-strip-types tests/pins-reorder-browser.test.ts CHECK-9` → no-op/boundary/singleton/empty no-write, duplicate labels across agents, new/unpin/re-pin lifecycle.
+- **CHECK-9** [AC-5, AC-12, AC-15]: `node --experimental-strip-types tests/pins-reorder-browser.test.ts CHECK-9` → no-op/boundary/singleton/empty no-write, duplicate labels across agents and new/unpin/re-pin lifecycle.
 - **CHECK-10** [AC-1, AC-4, AC-15]: `node --experimental-strip-types tests/pins-reorder-browser.test.ts CHECK-10` → live/closed pins, stable conversation identity across live incarnation changes and unchanged ordinary session order.
 - Mixed shared/device membership and #530 integration are checked against the peer branches in the isolated integration report, because main does not yet include shared pins.
 
@@ -317,7 +317,7 @@ combined mobile and mixed-scope regression checks on the peer integration base.
 {"record":"check","id":"CHECK-4","for":["AC-4"]}
 {"record":"check","id":"CHECK-5","for":["AC-6","AC-7"]}
 {"record":"check","id":"CHECK-6","for":["AC-8","AC-9"]}
-{"record":"check","id":"CHECK-7","for":["AC-10"]}
+{"record":"check","id":"CHECK-7","for":["AC-10","AC-12"]}
 {"record":"check","id":"CHECK-8","for":["AC-5","AC-11","AC-12","AC-14"]}
 {"record":"check","id":"CHECK-9","for":["AC-5","AC-12","AC-15"]}
 {"record":"check","id":"CHECK-10","for":["AC-1","AC-4","AC-15"]}

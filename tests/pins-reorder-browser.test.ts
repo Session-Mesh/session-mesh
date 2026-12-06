@@ -182,7 +182,30 @@ async function reloadOrder(page: Page, expected: string[], mobile = false): Prom
 const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture: Fixture) => Promise<void>}> = {
   'CHECK-1': {check: async f => {
     const {page} = f;
+    await (await grip(page, 'pin Gamma')).focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    const focusStyle = await (await grip(page, 'pin Gamma')).evaluate(el => {
+      const style = getComputedStyle(el), color = document.createElement('span');
+      color.style.color = 'var(--fg)'; document.body.append(color);
+      const foreground = getComputedStyle(color).color; color.remove();
+      return {visible: el.matches(':focus-visible'), style: style.outlineStyle, width: style.outlineWidth,
+        outlineColor: style.outlineColor, gripColor: style.color, foreground};
+    });
+    await startDrag(page, 'pin Gamma', 'pin Alpha');
+    const beforeShadow = await row(page, 'pin Alpha').evaluate(el => getComputedStyle(el).boxShadow);
+    await page.keyboard.press('Escape'); await page.mouse.up();
+    await startDrag(page, 'pin Alpha', 'pin Gamma', 0.9);
+    const afterShadow = await row(page, 'pin Gamma').evaluate(el => getComputedStyle(el).boxShadow);
+    await page.keyboard.press('Escape'); await page.mouse.up();
+    assert.deepEqual({focusVisible: focusStyle.visible, outlineStyle: focusStyle.style, outlineWidth: focusStyle.width,
+      outlineColor: focusStyle.outlineColor, gripColor: focusStyle.gripColor,
+      beforeVisible: beforeShadow.includes(focusStyle.foreground) && beforeShadow.includes('inset'),
+      afterVisible: afterShadow.includes(focusStyle.foreground) && afterShadow.includes('inset')},
+    {focusVisible: true, outlineStyle: 'solid', outlineWidth: '2px', outlineColor: focusStyle.foreground,
+      gripColor: focusStyle.foreground, beforeVisible: true, afterVisible: true}, 'focus and insertion markers use the visible foreground color');
     await mouseDrop(page, 'pin Gamma', 'pin Alpha');
+    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a drag click tail cannot pick up the grip again');
     await waitOrder(page, ['pin Gamma', 'pin Alpha', 'pin Beta']);
     assert.deepEqual(await page.evaluate(() => pinnedSessions()), [pins[2], pins[0], pins[1]], 'identity and metadata preserved');
     await unchangedContext(f);
@@ -196,7 +219,13 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
   }},
   'CHECK-2': {phone: true, check: async f => {
     const {page} = f;
+    // Let the drawer enter before Playwright scrolls the tap target into view.
+    await position(await grip(page, 'pin Gamma'));
+    await (await grip(page, 'pin Gamma')).tap();
+    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a touch tap does not become an assistive pickup');
+    await waitOrder(page, pins.map(p => p.label));
     await touchDrag(page, 'pin Gamma', 'pin Alpha');
+    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a touch drag click tail cannot pick up the grip again');
     await waitOrder(page, ['pin Gamma', 'pin Alpha', 'pin Beta']);
     assert.equal(await page.evaluate(() => document.body.classList.contains('drawer')), true);
     assert.equal(await page.locator('.ctx-menu').count(), 0);
@@ -254,6 +283,26 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     await other.goto(page.url());
     await other.waitForFunction(() => !restoringWorkspace);
     try {
+      await orderWrites(page);
+      await (await grip(page, 'pin Beta')).focus();
+      await other.evaluate(value => localStorage.setItem('mesh.pinOrder.v1', JSON.stringify(value)),
+        [pins[2], pins[1], pins[0]].map(p => `${p!.agent}:${p!.id}`));
+      await page.waitForFunction(id => pinnedSessions()[0]?.id === id, pins[2]!.id);
+      assert.deepEqual(await names(page), pins.map(p => p.label), 'focused DOM still shows the previous order before pickup');
+      await page.keyboard.press('Space');
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Enter');
+      await noOrderWrites(page);
+      await page.keyboard.press('Escape');
+      await waitOrder(page, ['pin Gamma', 'pin Beta', 'pin Alpha']);
+      await (await grip(page, 'pin Beta')).focus();
+      await page.keyboard.press('Space');
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Enter');
+      await waitOrder(page, ['pin Beta', 'pin Gamma', 'pin Alpha']);
+      await unchangedContext(f);
+      await page.evaluate(() => localStorage.removeItem('mesh.pinOrder.v1'));
+      await seed(page, pins);
       await startDrag(page, 'pin Gamma', 'pin Alpha');
       const renamed = pins.map(p => p.id === pins[1]!.id ? {...p, label: 'pin Beta renamed'} : p);
       await other.evaluate(value => localStorage.setItem('mesh.pinnedSessions', JSON.stringify(value)), renamed);
@@ -340,38 +389,59 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
   }},
   'CHECK-6': {check: async f => {
     const {page} = f;
-    await startDrag(page, 'pin Gamma', 'pin Alpha');
-    assert.deepEqual(await page.evaluate(() => pinnedSessions()), pins, 'preview does not persist');
-    await page.keyboard.press('Escape');
-    await page.mouse.up();
-    await waitOrder(page, pins.map(p => p.label));
-    await startDrag(page, 'pin Gamma', 'pin Alpha');
-    await page.mouse.move(1100, 700);
-    await page.mouse.up();
-    await waitOrder(page, pins.map(p => p.label));
-    await page.evaluate(() => {
-      Storage.prototype.setItem = function () { throw new DOMException('fixture storage full', 'QuotaExceededError'); };
-    });
-    await mouseDrop(page, 'pin Gamma', 'pin Alpha');
-    await waitOrder(page, pins.map(p => p.label));
-    assert.deepEqual(await page.evaluate(() => pinnedSessions()), pins);
-    assert.match(await page.locator('#flash').innerText(), /storage unavailable/i);
-    await (await grip(page, 'pin Gamma')).focus();
-    await page.keyboard.press('Space');
-    await page.keyboard.press('ArrowUp');
-    await page.keyboard.press('Enter');
-    await waitOrder(page, pins.map(p => p.label));
-    assert.deepEqual(await page.evaluate(() => pinnedSessions()), pins, 'keyboard storage rejection retains the original order');
-    assert.match(await page.locator('#flash').innerText(), /storage unavailable/i);
-    assert.equal(await (await grip(page, 'pin Gamma')).evaluate(el => el === document.activeElement), true);
-    await unchangedContext(f);
+    let working = false;
+    await sessionsFixture(page, () => working ? [{...liveSession(pins[0]!, 'working-pin', 'pin Alpha'),
+      agent: {type: 'claude', session_id: pins[0]!.id, status: 'busy'}}] : []);
+    try {
+      await startDrag(page, 'pin Gamma', 'pin Alpha');
+      assert.deepEqual(await page.evaluate(() => pinnedSessions()), pins, 'preview does not persist');
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      await waitOrder(page, pins.map(p => p.label));
+      await startDrag(page, 'pin Gamma', 'pin Alpha');
+      await page.mouse.move(1100, 700);
+      await page.mouse.up();
+      await waitOrder(page, pins.map(p => p.label));
+      await page.evaluate(() => {
+        Storage.prototype.setItem = function () { throw new DOMException('fixture storage full', 'QuotaExceededError'); };
+      });
+      await startDrag(page, 'pin Gamma', 'pin Alpha');
+      working = true;
+      await page.evaluate(async () => { await refresh(); renderList(); });
+      await page.mouse.up();
+      await waitOrder(page, pins.map(p => p.label));
+      assert.deepEqual(await page.evaluate(() => pinnedSessions()), pins);
+      assert.match(await page.locator('#flash').innerText(), /storage unavailable/i);
+      await (await grip(page, 'pin Gamma')).focus();
+      await page.keyboard.press('Space');
+      await page.keyboard.press('ArrowUp');
+      working = false;
+      await page.evaluate(async () => { await refresh(); renderList(); });
+      await page.keyboard.press('Enter');
+      await waitOrder(page, pins.map(p => p.label));
+      assert.deepEqual(await page.evaluate(() => pinnedSessions()), pins, 'keyboard storage rejection retains the original order');
+      assert.match(await page.locator('#flash').innerText(), /storage unavailable/i);
+      assert.equal(await (await grip(page, 'pin Gamma')).evaluate(el => el === document.activeElement), true);
+      await unchangedContext(f);
+    } finally { await page.unrouteAll({behavior: 'ignoreErrors'}); }
   }},
   'CHECK-7': {check: async f => {
     const {page} = f;
-    const hidden = (n: number): Pin => ({agent: 'codex', id: `hidden-pin-${n}`, label: `Hidden-${n}`});
+    const hidden = (n: number): Pin => ({agent: 'codex', id: `hidden-conversation-${n}`, label: `Hidden-${n}`});
     const all = [pins[0]!, hidden(1), pins[1]!, hidden(2), pins[2]!];
     await seed(page, all);
     await page.locator('#filter').fill('pin ');
+    await waitOrder(page, pins.map(p => p.label));
+    await orderWrites(page);
+    await mouseDrop(page, 'pin Beta', 'pin Alpha', 0.9);
+    assert.deepEqual(await page.evaluate(() => pinnedSessions()), all, 'same visible slot cannot move hidden neighbors');
+    await (await grip(page, 'pin Beta')).focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await page.evaluate(() => pinnedSessions()), all, 'moving away and back retains the complete original order');
+    await noOrderWrites(page);
     await mouseDrop(page, 'pin Gamma', 'pin Alpha');
     await page.locator('#filter').fill('');
     await waitOrder(page, ['pin Gamma', 'pin Alpha', 'Hidden-1', 'pin Beta', 'Hidden-2']);
@@ -488,6 +558,26 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
   }},
   'CHECK-9': {check: async f => {
     const {page} = f;
+    await (await grip(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
+    assert.equal(await page.evaluate(() => pinReorder.active()), true, 'assistive detail-zero click picks up without a preceding keydown');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    await (await grip(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
+    await waitOrder(page, ['pin Gamma', 'pin Alpha', 'pin Beta']);
+    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'second assistive click commits keyboard reorder');
+    await page.keyboard.down('Space');
+    await (await grip(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
+    await page.keyboard.up('Space');
+    assert.equal(await page.evaluate(() => pinReorder.active()), true, 'click accompanying a Space keydown cannot commit its pickup');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.down('Enter');
+    await (await grip(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
+    await page.keyboard.up('Enter');
+    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'click accompanying Enter cannot start another pickup after committing');
+    await waitOrder(page, ['pin Alpha', 'pin Gamma', 'pin Beta']);
+    await unchangedContext(f);
+    await page.evaluate(() => localStorage.removeItem('mesh.pinOrder.v1'));
+    await seed(page, pins);
     await orderWrites(page);
     for (const [label, arrow] of [['pin Alpha', 'ArrowUp'], ['pin Gamma', 'ArrowDown']]) {
       await (await grip(page, label!)).focus();
