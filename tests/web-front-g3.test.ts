@@ -95,8 +95,23 @@ function normalise(token: string, parsed: Parsed): Answer {
     const scope = mode === 'f' ? target : path.dirname(target);
     return mac(token, mode, Number(exp), scope) === given ? `/view/v2.${mode}.<exp>.<mac>${rest}` : all;
   });
+  fields = fields.map(([n, v]) => [n, checkoutTime(n, v)]);
   fields.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return {status: parsed.status, headers: fields, body: text, sized: {raw, shown: text}};
+}
+
+/** The validators of a file of the checkout (static/, the /viewlib libraries) depend on when it was checked out: its
+ * modification time in the ETag and Last-Modified is recorded as <mtime>, its size kept. The documents the test
+ * writes have the fixed time FIXED, and their validators are compared as they are. A conditional GET with the
+ * served ETag is checked apart (304). */
+function checkoutTime(name: string, value: string): string {
+  // the ETag's time is in nanoseconds; the fixed time set through utimes may differ from FIXED in the last digits
+  const fixed = (time: string) => Math.abs(Number(BigInt(`0x${time}`) / 1_000_000n) - FIXED.getTime()) <= 1;
+  const fixedDate = new Date(Math.ceil(FIXED.getTime() / 1000) * 1000).toUTCString();
+  if (name === 'etag') return value.replace(/^(W\/)?"([0-9a-f]+)-([0-9a-f]+)"$/, (all, weak, time, size) =>
+    fixed(time) ? all : `${weak ?? ''}"<mtime>-${size}"`);
+  if (name === 'last-modified') return value === fixedDate ? value : '<mtime>';
+  return value;
 }
 
 /** Recorded, not compared: mesh-web answers a symbolic link loop with a 500 where server.py answers 404 (an open
@@ -609,6 +624,15 @@ test('mesh-web answers the G3 view routes as recorded', {timeout: 300_000}, asyn
 
     const all = vectors(docs, token);
     for (const v of all) recorded.check(v.name, await observe(where, token, v));
+
+    // the validators recorded as <mtime>: the ETag served for a library answers a conditional GET with a 304
+    const library = parseResponse((await exchange(where.port,
+      `GET /viewlib/diff-view.js HTTP/1.1\r\nHost: ${HOST}\r\nConnection: close\r\n\r\n`)).data);
+    const served = library.headers.find(([n]) => n === 'etag')?.[1];
+    assert.ok(library.status === 200 && served && library.headers.some(([n]) => n === 'last-modified'), 'a library has validators');
+    const again = parseResponse((await exchange(where.port,
+      `GET /viewlib/diff-view.js HTTP/1.1\r\nHost: ${HOST}\r\nIf-None-Match: ${served}\r\nConnection: close\r\n\r\n`)).data);
+    assert.equal(again.status, 304, 'its ETag answers a conditional GET with a 304');
 
     // several requests on one connection: in turn and pipelined, whatever framing each response has
     const byName = (name: string): Vector => all.find(v => v.name === name)!;
