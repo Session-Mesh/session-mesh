@@ -9,8 +9,8 @@
    answered on Front_lifecycle (Lifecycle_routes.routes), for
    the lifecycle differential tests. mesh-web binds them in its
    production composition. The bound
-   session-action routes (Session_action_routes.routes) too, for
-   tests/web-front-session-actions-differential.test.ts. *)
+   session-action routes (Session_action_routes.routes) too; mesh-web binds
+   them as well (tests/web-front-session-actions.test.ts checks mesh-web). *)
 
 let extra_native ~sw ~env ~config =
   Lifecycle_routes.extra_native ~sw ~env ~config @ Session_action_routes.extra_native ~sw ~env ~config

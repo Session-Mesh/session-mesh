@@ -880,9 +880,9 @@ implementation yet are a parameter, `PENDING`: the session listing (`_describe_w
 effects, the account, settings and profile programs, flow events, the OpenCode checkpoint repair. `Unwired` fails
 each closed. `web/lifecycle/session_action_routes.ml` writes the HTTP side.
 
-The test server `front_lifecycle_web.exe` binds the two routes whose every branch runs on a real effect, and
-`tests/web-front-session-actions-differential.test.ts` compares it with `server.py` (the front opens the database
-`server.py` wrote). On `Unwired`, approved requests are not scheduled at start. With the listing's owners and
+The test server `front_lifecycle_web.exe` binds the two routes whose every branch runs on a real effect;
+`tests/web-front-session-actions.test.ts` checks mesh-web's answers and database against `server.py`'s, recorded in
+`tests/fixtures/golden/web-front-session-actions.json`. On `Unwired`, approved requests are not scheduled at start. With the listing's owners and
 the launch owner of `POST /api/new` and `POST /api/restore` (`Session_action_routes.with_launch`, in the
 production composition below, which builds one launch owner for all of them), `web/lifecycle/session_self_accounts.ml` also
 answers `GET /api/session-actions/@self/accounts` on the server's alias cache (`View_accounts`, `_ACCOUNTS`), compared
