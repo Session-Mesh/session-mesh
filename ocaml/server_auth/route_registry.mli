@@ -70,6 +70,7 @@ val post_api_agent_mail_self_read : Auth.agent Auth.request Route.t
 val post_api_agent_mail_self_send : Auth.agent Auth.request Route.t
 val post_api_agent_mail_self_reply : Auth.agent Auth.request Route.t
 val post_api_agent_mail_self_ack : Auth.agent Auth.request Route.t
+val post_api_forge_watch_self : Auth.agent Auth.request Route.t
 val get_api_update_notes : Auth.browser_owner Auth.request Route.t
 val get_api_update_image : Auth.browser_owner Auth.request Route.t
 val get_api_agent_mail_consent : Auth.browser_owner Auth.request Route.t

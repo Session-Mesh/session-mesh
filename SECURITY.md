@@ -833,3 +833,16 @@ nothing in the server: it still listens only on loopback, and the proxy must kee
   fetched from the address checked, at most three redirects each checked the same way, PNG, JPEG, GIF or WebP whose
   bytes match the type (never SVG), at most 5 MiB, no cookie or credential sent, 60 fetches per ten
   minutes at most. The browser itself never contacts GitHub; another image becomes a link.
+
+### Forge watch pilot
+
+The optional native forge watch route accepts only a session token and binds
+registration, inbox and acknowledgement to the authenticated live incarnation.
+The operator grants an exact request URL and a dedicated private credential file
+to that incarnation. The connector uses bounded HTTPS GET calls to the approved
+forge API paths. Mesh never forwards a session token to the forge. Connector
+notices and receipts are stored separately from peer mail. Notice reads and
+wakes require a current operator grant that permits notices. Wakes use a fixed
+inbox prompt through the existing incarnation-aware transports. An uncertain
+wake stays reserved rather than being repeated. A receipt survives acceptance
+and acknowledgement to prevent duplicate notices.

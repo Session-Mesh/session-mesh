@@ -235,7 +235,11 @@ let targets t =
 let refusal reason = { Wake.ok = false; accepted = false; reason = Some reason }
 
 (* wake_notify *)
-let notify t (r : Wake.request) =
+let notify ?(on_definite_refusal = ignore) t (r : Wake.request) =
+  let definitely_refused reason =
+    on_definite_refusal ();
+    refusal reason
+  in
   match r.agent with
   | "pi" ->
       let notified =
@@ -246,9 +250,12 @@ let notify t (r : Wake.request) =
       Ok
         (match notified with
         | Pi.Accepted -> { Wake.ok = true; accepted = true; reason = None }
-        | Pi.Not_connected -> refusal "not_connected"
+        | Pi.Not_connected -> definitely_refused "not_connected"
         | Pi.Not_confirmed -> refusal "not_confirmed")
-  | "codex" -> Ok (Codex_wake.post t.deps.codex r ~wake:(List.assoc_opt "wake_codex" r.extras))
+  | "codex" ->
+      let reply = Codex_wake.post t.deps.codex r ~wake:(List.assoc_opt "wake_codex" r.extras) in
+      if not reply.accepted && reply.reason = Some "throttled" then on_definite_refusal ();
+      Ok reply
   | _ -> (
       let name = Name.to_string r.name and created = Stamp.to_float r.created in
       let socket =
@@ -267,22 +274,27 @@ let notify t (r : Wake.request) =
       (* No keystroke: one fixed line on the session's own socket; once a line
          was written for this batch nothing is ever typed for it. None (no
          line could be written) falls back to the typed notice. *)
+      let notification_id = Hex32.to_string r.notification_id in
+      let holds () =
+        Claude_poster.holds t.deps.claude ~name ~created ~notification_id
+      in
       let posted =
         if
-          socket <> None
-          || Claude_poster.holds t.deps.claude ~name ~created
-               ~notification_id:(Hex32.to_string r.notification_id)
+          socket <> None || holds ()
         then
           Claude_poster.post t.deps.claude ~name ~created:(Stamp.to_json r.created)
-            ~notification_id:(Hex32.to_string r.notification_id) ~count:r.count socket
+            ~notification_id ~count:r.count socket
         else None
       in
       match posted with
       | Some Claude_poster.Accepted -> Ok { Wake.ok = true; accepted = true; reason = None }
-      | Some (Claude_poster.Refused reason) -> Ok (refusal reason)
+      | Some (Claude_poster.Refused reason) ->
+          (* A busy turn can also defer a line that has already been sent. *)
+          if reason = "not_idle" && not (holds ()) then Ok (definitely_refused reason)
+          else Ok (refusal reason)
       | None ->
       match List.assoc_opt "idle_since" r.extras with
-      | None | Some `Null -> Ok (refusal "not_idle")
+      | None | Some `Null -> Ok (definitely_refused "not_idle")
       | Some _ -> (
           let message =
             match Wake.request_to_json r with
@@ -304,6 +316,14 @@ let notify t (r : Wake.request) =
               match Wake.reply_of_json reply with
               | None -> Error `Transport_failure
               | Some result ->
+                  (* These replies happen before a notice can enter the PTY
+                     queue, including enqueue_submit returning false. *)
+                  (if not result.accepted && not result.ok
+                     && List.mem result.reason
+                        [ Some "human_dirty"; Some "switch_input_fenced";
+                          Some "unsupported_foreground"; Some "input_refused";
+                          Some "not_idle" ]
+                   then on_definite_refusal ());
                   (if result.ok && result.accepted then
                      let generation =
                        match List.assoc_opt "idle_generation" r.extras with
@@ -326,6 +346,40 @@ let notify t (r : Wake.request) =
                                  ("created", Stamp.to_json r.created);
                                ])));
                   Ok result)))
+
+let connector_notice t ~(recipient : Identity.t) ~reserve ~defer =
+  Eio.Mutex.use_ro t.lock (fun () ->
+      match targets t with
+      | None -> ()
+      | Some entries ->
+          let target =
+            List.find_map (fun item ->
+                match Wake.target_of_json item with
+                | Some target when Identity.equal target.identity recipient
+                    && target.wake_capable && not target.wake_unsupported -> Some target
+                | Some _ | None -> None) entries
+          in
+          match target with
+          | None -> ()
+          | Some target ->
+              match reserve () with
+              | None -> ()
+              | Some (batch, ids) -> (
+                  match Hex32.of_string (String.sub batch 0 32) with
+                  | None -> ()
+                  | Some notification_id ->
+                      let request =
+                        {
+                          Wake.name = recipient.name;
+                          created = recipient.created;
+                          agent = recipient.agent;
+                          notification_id;
+                          count = List.length ids;
+                          through_seq = 1;
+                          extras = target.extras;
+                        }
+                      in
+                      ignore (notify ~on_definite_refusal:(fun () -> defer ids) t request)))
 
 let pass t =
   (* before the host's list: the pass prunes by it (Mesh_agent_mail.Live) *)

@@ -64,6 +64,7 @@
   mesh_session_state
   mesh_pty_client
   mesh_agent_mail
+  mesh_watch_store
   mesh_claude_wake
   test_scratch
   alcotest
@@ -344,3 +345,22 @@
  (modules codex_wake_run_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front alcotest unix))
+
+(test
+ (name forge_watch_route_test)
+ (modules forge_watch_route_test)
+ (build_if %{lib-available:cohttp-eio})
+ (action (run %{test} %{exe:../../bin/mesh_board_mcp_main.exe}))
+ (libraries
+  mesh_web_front
+  mesh_watch_dispatch
+  mesh_watch_store
+  mesh_agent_mail
+  mesh_server_auth
+  mesh_wire
+  mesh_websocket_http
+  test_scratch
+  alcotest
+  eio_main
+  unix
+  yojson))

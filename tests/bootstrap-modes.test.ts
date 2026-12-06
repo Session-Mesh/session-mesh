@@ -175,6 +175,21 @@ describe('scripts/bootstrap.sh modes', () => {
     assert.ok(tests >= 0 && tests < install, run.calls.join('\n'));
   });
 
+  test('the dependency phase pins both forge clients and their libraries before installing', () => {
+    const run = bootstrap(['--deps-only'], withoutPytest);
+    assert.equal(run.status, 0, run.output);
+    const installsDeps = run.calls.findIndex((call) => call.includes('--deps-only --with-test'));
+    assert.ok(installsDeps >= 0);
+    const pins = run.calls.slice(0, installsDeps);
+    for (const name of ['hand-json', 'rw-kind', 'ocaml-gitlab', 'ocaml-github']) {
+      const source = `git+https://gitlab.com/nomadic-labs/ai-harness/${name}.git#`;
+      const prefix = `pin add --switch=fake-switch --no-action --yes ${name}.0.1.0 ${source}`;
+      const matching = pins.filter((call) => call.startsWith(prefix));
+      assert.equal(matching.length, 1, `Missing or duplicate forge source pin for ${name}`);
+      assert.match(matching[0].slice(prefix.length), /^[a-f0-9]{40}$/);
+    }
+  });
+
   test('quint-connect comes from opam: no pin is added, and a stale ocaml-quint-connect pin is removed first', () => {
     const clean = bootstrap(['--deps-only'], withPytest);
     assert.equal(clean.status, 0, clean.output);

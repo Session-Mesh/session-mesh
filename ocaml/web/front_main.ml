@@ -607,11 +607,29 @@ let run ?(extra_native : extra_native option)
         | true, None | false, _ -> None
       in
       let dictation = ref None in
+      let forge_watch =
+        match Sys.getenv_opt "MESH_FORGE_WATCH_CONFIG" with
+        | None | Some "" -> []
+        | Some path ->
+            let identity =
+              {
+                G4_routes.host = (fun body -> Host_request.request pty ~clock body);
+                mail;
+                blocking = (fun f -> Eio_unix.run_in_systhread ~label:"forge-watch" f);
+              }
+            in
+            match Forge_watch_runtime.start ~sw ~net ~clock ~conf_dir:config.conf_dir ~identity ~wake:!wake path with
+            | Ok backend -> [ Forge_watch_route.route backend ]
+            | Error message ->
+                prerr_endline ("mesh-web: " ^ message);
+                []
+      in
       let native =
         signin @ state @ extra @ history_routes
         @ (if native_local_extension then
              Local_extension_routes.routes ~proxy_trust (fun () -> local_extension)
            else [])
+        @ forge_watch
         @ (if native_push then push_routes ~sw ~net ~clock ?push_listing config
            else [])
         @ G1_routes.routes

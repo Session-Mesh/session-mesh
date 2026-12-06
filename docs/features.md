@@ -24,6 +24,7 @@ Interface labels are quoted as they appear in the English interface.
 - [Conversation history](#conversation-history)
 - [Whiteboard and demos](#whiteboard-and-demos)
 - [Messages and requests from agents](#messages-and-requests-from-agents)
+- [Watch a pull or merge request](#watch-a-pull-or-merge-request)
 - [Pi sessions](#pi-sessions)
 - [OpenCode sessions](#opencode-sessions)
 - [Gemini CLI sessions](#gemini-cli-sessions)
@@ -1050,6 +1051,13 @@ approvals)" session: that request is refused.
 Not verified: whether the `mesh-board` MCP server can reach the mesh from inside Codex's default
 sandbox (the "Codex" preset). It was not tested with an authenticated Codex; if the sandbox blocks
 its local connection, messages, whiteboard and requests are unavailable to that Codex session.
+
+## Watch a pull or merge request
+
+When an operator grants a session access to a specific GitHub pull request or GitLab merge
+request, the agent can register it with the `mesh-board` watch tools. New comments and status
+changes appear in that session's watch inbox when the grant allows notices. See
+[Forge watch configuration](configuration.md#forge-watch-pilot).
 
 ## Pi sessions
 

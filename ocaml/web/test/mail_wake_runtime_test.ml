@@ -202,18 +202,9 @@ let listed_session ~name ~pid ~created ~agent ~nonce ~capable =
 
 type deferral = Capability | Transport
 
-let trigger_storm deferral () =
-  with_directory @@ fun directory ->
-  Eio_mock.Backend.run @@ fun () ->
-  Eio.Switch.run @@ fun sw ->
-  let clock = Eio_mock.Clock.make () in
-  let mono () = Eio.Time.now clock in
-  let hub = create_hub clock in
-  Front_state.start ~sw hub;
-  Fun.protect ~finally:(fun () -> Front_state.shutdown hub) @@ fun () ->
-  let nonce = "0123456789abcdef0123456789abcdef" in
+let finished_turn hub ~name ~nonce =
   let incarnation =
-    Mesh_session_state.Event_state.Incarnation.make ~name:"beta" ~nonce
+    Mesh_session_state.Event_state.Incarnation.make ~name ~nonce
   in
   let event =
     match
@@ -225,7 +216,19 @@ let trigger_storm deferral () =
   in
   ignore
     (Front_state.call hub
-       (Front_state.Record { incarnation; event; pi_process = None }));
+       (Front_state.Record { incarnation; event; pi_process = None }))
+
+let trigger_storm deferral () =
+  with_directory @@ fun directory ->
+  Eio_mock.Backend.run @@ fun () ->
+  Eio.Switch.run @@ fun sw ->
+  let clock = Eio_mock.Clock.make () in
+  let mono () = Eio.Time.now clock in
+  let hub = create_hub clock in
+  Front_state.start ~sw hub;
+  Fun.protect ~finally:(fun () -> Front_state.shutdown hub) @@ fun () ->
+  let nonce = "0123456789abcdef0123456789abcdef" in
+  finished_turn hub ~name:"beta" ~nonce;
   let alpha = session ~name:"alpha" ~created:1. ~agent:"codex" in
   let beta = session ~name:"beta" ~created:2. ~agent:"claude" in
   let live = Mail.Live.make ~listed_at:infinity [ alpha; beta ] in
@@ -336,6 +339,146 @@ let trigger_storm deferral () =
     "no claimed wake remains after acceptance" true
     (mail_ok (Mail.Dispatch.claim_wake mail ~target:beta ~live) = None)
 
+let connector_wake ~refusals ~lost_reply () =
+  let module Store = Mesh_watch_store in
+  let store_ok = function
+    | Ok x -> x
+    | Error _ -> Alcotest.fail "expected successful watch storage"
+  in
+  with_directory @@ fun directory ->
+  Eio_mock.Backend.run @@ fun () ->
+  Eio.Switch.run @@ fun sw ->
+  let clock = Eio_mock.Clock.make () in
+  let mono () = Eio.Time.now clock in
+  let hub = create_hub clock in
+  Front_state.start ~sw hub;
+  Fun.protect ~finally:(fun () -> Front_state.shutdown hub) @@ fun () ->
+  let nonce = "0123456789abcdef0123456789abcdef" in
+  let recipient = session ~name:"beta" ~created:2. ~agent:"claude" in
+  finished_turn hub ~name:"beta" ~nonce;
+  let store =
+    Store.open_store (Filename.concat directory "watch.sqlite3") |> store_ok
+  in
+  Fun.protect ~finally:(fun () -> Store.close store) @@ fun () ->
+  let watch =
+    Store.register store ~recipient ~binding:"scope" ~baseline:[] |> store_ok
+  in
+  store_ok
+    (Store.observe store watch
+       [ { key = "comment:1"; text = "link-only notice" } ]);
+  (match store_ok (Store.pending store watch) with
+  | [ delivery ] ->
+      Alcotest.(check bool)
+        "delivery claimed" true
+        (store_ok (Store.claim store watch delivery));
+      Alcotest.(check bool)
+        "notice stored" true
+        (store_ok (Store.accept_notice store watch delivery))
+  | _ -> Alcotest.fail "expected one pending notice");
+  let mail =
+    Mail.create
+      {
+        file = Filename.concat directory "agent-mail.json";
+        now = (fun () -> 3.);
+        token = Mail.default_token;
+        offers = (fun () -> None);
+      }
+  in
+  let attempts = ref [] and refusals_left = ref refusals in
+  let host request =
+    match Json.member "op" request with
+    | `String "list" ->
+        Host_request.Reply
+          (`List
+             [
+               listed_session ~name:"beta" ~pid:2 ~created:2. ~agent:"claude"
+                 ~nonce ~capable:true;
+             ])
+    | `String "notify_if" -> (
+        attempts := request :: !attempts;
+        match !refusals_left with
+        | reason :: rest ->
+            refusals_left := rest;
+            Host_request.Reply
+              (`Assoc [ ("ok", `Bool false); ("reason", `String reason) ])
+        | [] when lost_reply -> Host_request.Unreachable
+        | [] ->
+            Host_request.Reply
+              (`Assoc [ ("ok", `Bool true); ("accepted", `Bool true) ]))
+    | _ -> Host_request.Refused "unexpected host operation"
+  in
+  ignore (seed_poster directory);
+  let wake =
+    Mail_wake.create
+      {
+        hub;
+        mail;
+        host;
+        mono;
+        blocking = (fun f -> f ());
+        within =
+          (fun seconds f ->
+            Eio.Time.with_timeout clock seconds (fun () -> Ok (f ())) = Ok ());
+        log = ignore;
+        claude = new_poster directory ~clock:mono ~send:(fun ~path:_ _ -> false);
+        codex =
+          Codex_wake.create
+            {
+              conf_dir = directory;
+              getenv = (fun _ -> None);
+              host_list = (fun () -> None);
+              account_home = (fun _ -> None);
+              blocking = (fun f -> f ());
+              log = ignore;
+            };
+      }
+  in
+  let reservations = ref 0 in
+  let notify recipient =
+    Mail_wake.connector_notice wake ~recipient
+      ~reserve:(fun () ->
+        incr reservations;
+        Store.claim_notice_wake store watch |> store_ok)
+      ~defer:(fun ids -> Store.defer_notice_wake store watch ids |> store_ok)
+  in
+  notify recipient;
+  Alcotest.(check int)
+    "unapproved notice does not send" 0 (List.length !attempts);
+  Alcotest.(check int) "live recipient reached consent check" 1 !reservations;
+  store_ok (Store.decide_notices store watch ~allow:true);
+  notify (session ~name:"beta" ~created:3. ~agent:"claude");
+  Alcotest.(check int) "replacement never reserves the notice" 1 !reservations;
+  Alcotest.(check int) "replacement never wakes" 0 (List.length !attempts);
+  List.iter (fun _ -> notify recipient) refusals;
+  notify recipient;
+  notify recipient;
+  let check_request request =
+    Alcotest.(check string)
+      "target name" "beta"
+      (Json.member "name" request |> Json.to_string);
+    Alcotest.(check (float 0.))
+      "target creation time" 2.
+      (Json.member "created" request |> Json.to_float);
+    Alcotest.(check int)
+      "count only" 1
+      (Json.member "count" request |> Json.to_int);
+    Alcotest.(check bool)
+      "no stored notice text" true
+      (Json.member "text" request = `Null)
+  in
+  Alcotest.(check int)
+    "retry only proven refusals, stop after acceptance or a lost reply"
+    (List.length refusals + 1)
+    (List.length !attempts);
+  List.iter check_request !attempts;
+  let ids =
+    List.map
+      (fun r -> Json.member "notification_id" r |> Json.to_string)
+      !attempts
+    |> List.sort_uniq String.compare
+  in
+  Alcotest.(check int) "retry keeps the same lot identifier" 1 (List.length ids)
+
 let () =
   Alcotest.run "native mail wake runtime"
     [
@@ -351,5 +494,22 @@ let () =
             (trigger_storm Capability);
           Alcotest.test_case "transport retry holds its deadline" `Quick
             (trigger_storm Transport);
+          Alcotest.test_case "connector wake respects consent and incarnation"
+            `Quick
+            (connector_wake ~refusals:[] ~lost_reply:false);
+          Alcotest.test_case "connector wake retries definite PTY refusals"
+            `Quick
+            (connector_wake
+               ~refusals:
+                 [
+                   "human_dirty";
+                   "switch_input_fenced";
+                   "unsupported_foreground";
+                   "input_refused";
+                 ]
+               ~lost_reply:false);
+          Alcotest.test_case
+            "connector wake retains claim when the reply is lost" `Quick
+            (connector_wake ~refusals:[] ~lost_reply:true);
         ] );
     ]

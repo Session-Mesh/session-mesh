@@ -178,6 +178,10 @@ let post_api_agent_mail_self_ack =
   make Http_method.Post ~head:false
     (Parts [ Literal "/api/agent-mail/@self/ack" ]) Auth.Session_token_only
 
+let post_api_forge_watch_self =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/forge-watch/@self" ]) Auth.Session_token_only
+
 let get_api_update_notes =
   make Http_method.Get ~head:true (Parts [ Literal "/api/update/notes" ])
     Auth.Owner_browser
@@ -687,6 +691,7 @@ let all =
     Route.Route post_api_agent_mail_self_send;
     Route.Route post_api_agent_mail_self_reply;
     Route.Route post_api_agent_mail_self_ack;
+    Route.Route post_api_forge_watch_self;
     Route.Route get_api_update_notes;
     Route.Route get_api_update_image;
     Route.Route get_api_agent_mail_consent;

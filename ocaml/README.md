@@ -1274,11 +1274,13 @@ The dependencies are declared in `dune-project`; `session_mesh.opam` is generate
 - **`mesh-web` (`web/`):** `cohttp-eio`, a test dependency in `dune-project` while nothing starts `mesh-web` by
   default (the library is built only where it is installed); for the push notifier's HTTPS client, which is
   production code, `tls-eio`, `tls`, `ca-certs`, `domain-name` and `mirage-crypto-rng`, runtime dependencies.
+- **Forge watch:** `ocaml-github` and `ocaml-gitlab` with their transitive dependencies `hand-json`
+  and `rw-kind`. The clients are built into `mesh-web` and used when forge watch is configured.
 - **`project_reads` and `work_api`:** `eio` and `eio_main`, `digestif` (source digests and diff-selector MACs), `base64`, `ptime` (the `observed_at` of an issue page).
 - **Libraries checked by the tests:** `base64` (demo artifacts).
 - **Tests only:** `alcotest`, `qcheck-core`, `ppx_hook` (pinned, below), `quint-connect` 0.3.0 or later (the opam package that installs the `ocaml-quint-connect` library).
 
-`scripts/bootstrap.sh` pins three packages in the switch it uses; everything else comes from the
+`scripts/bootstrap.sh` pins packages in the switch it uses. The other packages come from the
 opam repository at the commit fixed in `scripts/release-pins.sh`, which the bootstrap selects for
 that switch only (repository `session-mesh` in the opam root), whatever the host's own
 repositories hold:
@@ -1292,8 +1294,9 @@ repositories hold:
   (`fsync_backup`, `fsync_journal`) becomes a `let%hook`, compiles it with `--hook-enable`, and
   checks that the copy with its hooks erased is the production source
   (`dune build @fault_tests/runtest`).
+- `ocaml-github`, `ocaml-gitlab`, `hand-json` and `rw-kind` to public source revisions.
 
-The exact revision is in `scripts/bootstrap.sh`. The `mcp-kit` and `ppx_hook` pins are provisional, until a release
+The exact revisions are in `scripts/bootstrap.sh`. The `mcp-kit` and `ppx_hook` pins are provisional, until a release
 has that API (mcp-kit) or exists (ppx_hook). `quint-connect` (ITF replay of the PTY host lifecycle) comes from opam; a switch
 prepared by an earlier version still pins `ocaml-quint-connect` to a Git revision, and the script
 removes that stale pin because the two packages conflict.
