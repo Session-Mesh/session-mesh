@@ -71,6 +71,24 @@ class _EchoAttach:
             reply["pty_capabilities"] = ["acknowledged_input_v1"]
         return reader, Writer(), reply
 
+    async def wait_for_release(self, typed, timeout=10.0):
+        """Wait until the latest attachment carried ``typed`` and then released its lease.
+
+        The page shows the echo once the I frames are acknowledged, but the
+        releasing H(dirty:false) frame is sent asynchronously after them: reading
+        the record as soon as the echo appears races that frame.  On timeout this
+        returns and the caller's assertions report the frames actually received.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while loop.time() < deadline:
+            frames = [(kind, payload) for kind, payload in self.attachments[-1] if kind in (b"H", b"D", b"I")]
+            sent = b"".join(payload[4:] for kind, payload in frames if kind == b"I")
+            if (typed in sent and frames and frames[-1][0] == b"H"
+                    and json.loads(frames[-1][1])["dirty"] is False):
+                return
+            await asyncio.sleep(0.02)
+
 
 def _terminal_text_script(marker):
     return """marker => {
@@ -192,6 +210,7 @@ async def test_current_attach_orders_advisory_lease_around_input(browser, mesh, 
         await _type_terminal(tab, False, "ordered")
         script, argument = _terminal_text_script("ordered")
         await tab.wait_for_function(script, arg=argument)
+        await fake.wait_for_release(b"ordered\r")
         relevant = [(kind, json.loads(payload) if kind == b"H" else payload)
                     for kind, payload in fake.attachments[-1] if kind in (b"H", b"D", b"I")]
         acquired = next(index for index, (kind, payload) in enumerate(relevant)
