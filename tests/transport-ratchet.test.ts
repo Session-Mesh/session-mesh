@@ -198,7 +198,9 @@ describe('transport ratchet', () => {
     const app = fs.readFileSync(path.join(STATIC, 'app.js'), 'utf8');
     const funnel = app.slice(app.indexOf('function requestLocal('), app.indexOf('\n}\n', app.indexOf('function requestLocal(')));
     assert.match(funnel, /return meshContext\.transport\.request\(\.\.\.args\);$/);
-    assert.match(app, /const localTransport = Object\.freeze\(\{ request: localRequest \}\);/);
-    assert.match(app, /startMesh\(\{[^}]*transport: localTransport \}\)/);
+    assert.match(app, /const localTransport = Object\.freeze\(\{[^]*?open: \(\) => Promise\.resolve\(\), request: localRequest,/);
+    // MeshUI.start: without a transport option, the local adapter; with one, the checked adapter. No other.
+    assert.match(app, /const transport = local \? localTransport : MeshPaneActions\.transport\.checkTransport\(options\.transport\);/);
+    assert.match(app, /startMesh\(\{ inventory: loadLocalInventory, storagePrefix, transport, unauthenticated \}\)/);
   });
 });
