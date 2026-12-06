@@ -710,10 +710,42 @@ let python_routes () =
   in
   read []
 
+(* The registry's routes server.py never had: an explicit, closed exception to
+   the parity below, a bridge while server.py still exists (the parity test
+   goes with it). Each is a cookie-only (owner_browser) native route of
+   mesh-web: the operator's side of the local session extension
+   (docs/local-extension.md). A route added here must be added to
+   Route_registry.native_only as well, and the other way round. *)
+let native_only_routes =
+  [
+    "GET /api/local-clients";
+    "POST /api/local-clients/pairing";
+    "POST /api/local-clients/grant";
+    "POST /api/local-clients/unpair";
+  ]
+
+let test_native_only_exception () =
+  let ids = List.map (fun (Route.Route r) -> Route.id r) Route_registry.native_only in
+  Alcotest.(check (list string)) "native_only = the exception list" native_only_routes ids;
+  let theirs =
+    List.map (function m :: p :: _ -> m ^ " " ^ p | _ -> "") (python_routes ())
+  in
+  List.iter
+    (fun (Route.Route r) ->
+      let id = Route.id r in
+      Alcotest.(check bool) (id ^ " is in the registry") true
+        (List.exists (fun (Route.Route q) -> Route.id q = id) Route_registry.all);
+      Alcotest.(check bool) (id ^ " is not server.py's") false (List.mem id theirs);
+      Alcotest.(check string) (id ^ " is cookie only") "owner_browser"
+        (Auth.class_name (Route.auth r)))
+    Route_registry.native_only
+
 let test_registry_matches_server_py () =
   let ours =
     List.filter_map
       (fun (Route.Route r) ->
+        if List.mem (Route.id r) native_only_routes then None
+        else
         match Route.pattern r with
         | Route.Parts _
           when List.mem
@@ -1195,6 +1227,8 @@ let () =
         [
           Alcotest.test_case "matches server.py" `Quick
             test_registry_matches_server_py;
+          Alcotest.test_case "native-only exception list" `Quick
+            test_native_only_exception;
           Alcotest.test_case "never weaker than server.py" `Quick
             test_registry_not_weaker;
           Alcotest.test_case "agrees with admission" `Quick

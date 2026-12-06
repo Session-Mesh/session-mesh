@@ -203,6 +203,32 @@ let test_int_param () =
       ("40", 40);
     ]
 
+(* The local session extension is off unless MESH_LOCAL_EXTENSION is exactly
+   "1"; on, its socket is extension-<port>.sock beside the PTY host's. *)
+let test_local_extension () =
+  let runtime = Unix.realpath (Filename.temp_dir "lx" "") in
+  Unix.chmod runtime 0o700;
+  let read extension =
+    let env =
+      [
+        ("MESH_RUNTIME_DIR", runtime);
+        ("MESH_PORT", "7701");
+        ("MESH_CONF_DIR", "/home/u/.config/session-mesh");
+      ]
+      @ match extension with Some v -> [ ("MESH_LOCAL_EXTENSION", v) ] | None -> []
+    in
+    match Front_env.read ~getenv:(fun k -> List.assoc_opt k env) with
+    | Ok c -> c.Front_env.local_extension
+    | Error e -> Alcotest.fail (Front_env.error_message e)
+  in
+  Alcotest.(check (option string)) "unset: off" None (read None);
+  List.iter
+    (fun v -> Alcotest.(check (option string)) (Printf.sprintf "%S: off" v) None (read (Some v)))
+    [ "0"; ""; "true"; "yes"; " 1"; "1 " ];
+  Alcotest.(check (option string)) "1: on"
+    (Some (runtime ^ "/session-mesh/extension-7701.sock")) (read (Some "1"));
+  Unix.rmdir runtime
+
 let () =
   Alcotest.run "front_env"
     [
@@ -212,6 +238,7 @@ let () =
           Alcotest.test_case "port" `Quick test_port;
           Alcotest.test_case "peer" `Quick test_peer;
           Alcotest.test_case "per-peer cap key" `Quick test_cap_key;
+          Alcotest.test_case "local extension off by default" `Quick test_local_extension;
         ] );
       ( "static",
         [

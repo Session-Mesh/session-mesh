@@ -190,6 +190,17 @@ val get_api_history_search : Auth.owner Auth.request Route.t
 val post_api_history_resume : Auth.owner Auth.request Route.t
 val get_api_history_agent_sid : Auth.owner Auth.request Route.t
 val delete_api_history_agent_sid : Auth.owner Auth.request Route.t
+val get_api_local_clients : Auth.browser_owner Auth.request Route.t
+val post_api_local_clients_pairing : Auth.browser_owner Auth.request Route.t
+val post_api_local_clients_grant : Auth.browser_owner Auth.request Route.t
+val post_api_local_clients_unpair : Auth.browser_owner Auth.request Route.t
+
+val native_only : Route.packed list
+(** The routes above that [server.py] never had: the operator's side of the
+    local session extension, answered by [mesh-web] alone. They are in {!all}
+    (admission needs them) and are the only routes of {!all} absent from
+    [server.py]'s table. *)
+
 val get_ws_name : Auth.owner Auth.request Route.t
 val get_favicon_svg : Auth.unauthenticated Auth.request Route.t
 val get_static_login_js : Auth.unauthenticated Auth.request Route.t

@@ -103,6 +103,7 @@ val run :
   ?native_signin:bool ->
   ?native_dictation:bool ->
   ?native_vibe_sweeper:bool ->
+  ?native_local_extension:bool ->
   native_events:bool ->
   unit ->
   unit
@@ -130,6 +131,13 @@ val run :
 
     [native_vibe_sweeper] (default [false]): run {!Vibe_sweeper} on the PTY
     host's list, every minute, from the start.
+
+    [native_local_extension] (default [false]): bind the four routes of the
+    local session extension ({!Local_extension_routes}) and, when
+    [MESH_LOCAL_EXTENSION=1] ({!Front_env.t.local_extension}), serve its socket
+    ({!Local_extension_wiring}); a failure to serve it is one line on stderr,
+    and the web server runs without it. [mesh-web]'s composition passes
+    [true].
 
     [native_signin] (default [false]): also answer [GET]/[POST /login],
     [POST /api/logout] and [POST /api/logout-all] ({!Signin_routes}); its
