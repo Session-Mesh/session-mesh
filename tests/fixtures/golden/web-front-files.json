@@ -1,0 +1,3438 @@
+{
+ "upload: a name": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/a.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: the same name again": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "87"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/a-2.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: and a third time": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "87"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/a-3.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: no name": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "84"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/file\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: an empty name": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "86"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/file-2\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a name without its value": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "86"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/file-3\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: the first of two names": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "87"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/one.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: another parameter first": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/b.bin\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a path": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "86"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/passwd\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a path ending in a slash": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "83"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/sub\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: dot dot": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "86"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/file-4\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a dot file": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "86"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/hidden\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: runs of other characters": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "93"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/a_b_c_.tar.gz\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: plus signs": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/a_b+c\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: kept punctuation": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "97"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/me@host_1-2_3.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: leading and trailing dots and underscores": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "81"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/x\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: only separators": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "86"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/file-5\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: accents": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "97"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/\\u00e9t\\u00e9.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a combining mark": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "86"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/e_.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: scripts and numbers": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "120"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/\\u4e2d\\u6587\\u0663\\u00b2\\u2167\\u2460.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: an emoji": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "85"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/x.png\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a letter of Unicode 16": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "87"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/a_b.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: invalid UTF-8": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "83"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a truncated sequence": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "83"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/x_y\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a bad escape": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "84"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/zz_4\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a NUL": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "83"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/a_b\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a name too long for the file system": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "55"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: an empty body": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "10"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Empty file"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a chunked body": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "91"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/chunked.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/chunked.txt 600 bb1262c1cf29a3e8",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: an empty chunked body": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "10"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Empty file"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/chunked.txt 600 bb1262c1cf29a3e8",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: binary data": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "83"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/bin\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/bin 600 3ef507a309a311c8",
+   "F <today>/chunked.txt 600 bb1262c1cf29a3e8",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a body of 1 MiB and one byte": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "83"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/big\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/big 600 4a3f0c0c213adea1",
+   "F <today>/bin 600 3ef507a309a311c8",
+   "F <today>/chunked.txt 600 bb1262c1cf29a3e8",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a declared length over 200 MiB": {
+  "response": {
+   "status": 413,
+   "headers": [
+    [
+     "content-length",
+     "45"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Maximum request body size 209715200 exceeded."
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/big 600 4a3f0c0c213adea1",
+   "F <today>/bin 600 3ef507a309a311c8",
+   "F <today>/chunked.txt 600 bb1262c1cf29a3e8",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: bearer": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "90"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/bearer.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/bearer.txt 600 2d711642b726b044",
+   "F <today>/big 600 4a3f0c0c213adea1",
+   "F <today>/bin 600 3ef507a309a311c8",
+   "F <today>/chunked.txt 600 bb1262c1cf29a3e8",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: no credential": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/bearer.txt 600 2d711642b726b044",
+   "F <today>/big 600 4a3f0c0c213adea1",
+   "F <today>/bin 600 3ef507a309a311c8",
+   "F <today>/chunked.txt 600 bb1262c1cf29a3e8",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a session token": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/bearer.txt 600 2d711642b726b044",
+   "F <today>/big 600 4a3f0c0c213adea1",
+   "F <today>/bin 600 3ef507a309a311c8",
+   "F <today>/chunked.txt 600 bb1262c1cf29a3e8",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: GET": {
+  "response": {
+   "status": 405,
+   "headers": [
+    [
+     "allow",
+     "POST"
+    ],
+    [
+     "content-length",
+     "23"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "405: Method Not Allowed"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/bearer.txt 600 2d711642b726b044",
+   "F <today>/big 600 4a3f0c0c213adea1",
+   "F <today>/bin 600 3ef507a309a311c8",
+   "F <today>/chunked.txt 600 bb1262c1cf29a3e8",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: a symbolic link in the place of the file": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "92"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/linked-2.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/bearer.txt 600 2d711642b726b044",
+   "F <today>/big 600 4a3f0c0c213adea1",
+   "F <today>/bin 600 3ef507a309a311c8",
+   "F <today>/chunked.txt 600 bb1262c1cf29a3e8",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/linked-2.txt 600 2d711642b726b044",
+   "L <today>/linked.txt -> <scratch>/outside/target",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08"
+  ],
+  "outside": [
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: old days are removed, not their links' targets": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "95"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/after-clean.txt\"}"
+  },
+  "uploads": [
+   "D 2000-01-02 700",
+   "D 2000-01-02/sub 755",
+   "D 2000-01-03 700",
+   "F 2000-01-03/recent.txt 644 454349e422f05297",
+   "L 2000-01-04 -> <scratch>/outside/old-day",
+   "D <today> 700",
+   "F <today>/a-2.txt 600 16367aacb67a4a01",
+   "F <today>/a-3.txt 600 b1e99324505bd32d",
+   "F <today>/a.txt 600 5891b5b522d5df08",
+   "F <today>/a_b 600 5891b5b522d5df08",
+   "F <today>/a_b+c 600 5891b5b522d5df08",
+   "F <today>/a_b.txt 600 5891b5b522d5df08",
+   "F <today>/a_b_c_.tar.gz 600 5891b5b522d5df08",
+   "F <today>/after-clean.txt 600 2d711642b726b044",
+   "F <today>/b.bin 600 5891b5b522d5df08",
+   "F <today>/bearer.txt 600 2d711642b726b044",
+   "F <today>/big 600 4a3f0c0c213adea1",
+   "F <today>/bin 600 3ef507a309a311c8",
+   "F <today>/chunked.txt 600 bb1262c1cf29a3e8",
+   "F <today>/e_.txt 600 5891b5b522d5df08",
+   "F <today>/file 600 5891b5b522d5df08",
+   "F <today>/file-2 600 5891b5b522d5df08",
+   "F <today>/file-3 600 5891b5b522d5df08",
+   "F <today>/file-4 600 5891b5b522d5df08",
+   "F <today>/file-5 600 5891b5b522d5df08",
+   "F <today>/hidden 600 5891b5b522d5df08",
+   "F <today>/linked-2.txt 600 2d711642b726b044",
+   "L <today>/linked.txt -> <scratch>/outside/target",
+   "F <today>/me@host_1-2_3.txt 600 5891b5b522d5df08",
+   "F <today>/one.txt 600 5891b5b522d5df08",
+   "F <today>/passwd 600 5891b5b522d5df08",
+   "F <today>/sub 600 5891b5b522d5df08",
+   "F <today>/txt 600 5891b5b522d5df08",
+   "F <today>/x 600 5891b5b522d5df08",
+   "F <today>/x.png 600 5891b5b522d5df08",
+   "F <today>/x_y 600 5891b5b522d5df08",
+   "F <today>/zz_4 600 5891b5b522d5df08",
+   "F <today>/été.txt 600 5891b5b522d5df08",
+   "F <today>/中文٣²Ⅷ①.txt 600 5891b5b522d5df08",
+   "F stray-file 644 043a718774c572bd"
+  ],
+  "outside": [
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: the day directory is a link": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "55"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "uploads": [
+   "D 2000-01-02 700",
+   "D 2000-01-02/sub 755",
+   "D 2000-01-03 700",
+   "F 2000-01-03/recent.txt 644 454349e422f05297",
+   "L 2000-01-04 -> <scratch>/outside/old-day",
+   "L <today> -> <scratch>/outside/day",
+   "F stray-file 644 043a718774c572bd"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: the day directory is a file": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "55"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "uploads": [
+   "D 2000-01-02 700",
+   "D 2000-01-02/sub 755",
+   "D 2000-01-03 700",
+   "F 2000-01-03/recent.txt 644 454349e422f05297",
+   "L 2000-01-04 -> <scratch>/outside/old-day",
+   "F <today> 644 3b2a43e3a5b13459",
+   "F stray-file 644 043a718774c572bd"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b"
+  ],
+  "opened": null
+ },
+ "upload: the uploads directory is a link": {
+  "response": {
+   "status": 500,
+   "headers": [
+    [
+     "content-length",
+     "55"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "500 Internal Server Error\n\nServer got itself in trouble"
+  },
+  "uploads": [],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "upload: the uploads directory is made again, private": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "89"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/fresh.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "upload: a group-readable uploads directory is made private": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "88"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"path\": \"<scratch>/home/.cache/session-mesh/uploads/<today>/mode.txt\"}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: a URL": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://example.com/a?b=1#c\n"
+ },
+ "external-open: http": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttp://example.com\n"
+ },
+ "external-open: upper-case scheme": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nHTTPS://EXAMPLE.COM/\n"
+ },
+ "external-open: a leading blank": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\n  https://example.com/\n"
+ },
+ "external-open: a trailing blank": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://example.com/ \n"
+ },
+ "external-open: DEL": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://example.com/\n"
+ },
+ "external-open: a control character": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: a newline": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: ftp": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: no network location": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: an empty network location": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: no scheme": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: a scheme with a digit first": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: credentials": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://user:pass@example.com/\n"
+ },
+ "external-open: IPv6": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://[::1]/\n"
+ },
+ "external-open: IPv6 and a port": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://[2001:db8::1]:8443/x\n"
+ },
+ "external-open: IPv6 with a scope": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://[fe80::1%25eth0]/\n"
+ },
+ "external-open: IPv6 with an IPv4 tail": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://[::ffff:10.0.0.1]/\n"
+ },
+ "external-open: IPv6, too many parts": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: IPv6, two gaps": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: IPv6, a leading colon": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: IPv6, a hextet too long": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: IPv6, an IPv4 tail with a leading zero": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: IPv4 in brackets": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: IPvFuture": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://[v1.fe]/\n"
+ },
+ "external-open: IPvFuture without a dot": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: an opening bracket alone": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: a closing bracket alone": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: text before the bracket": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: text after the bracket": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: brackets in the credentials": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: an accent in the host": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://exámple.com/\n"
+ },
+ "external-open: a character NFKC makes \"a/c\"": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: a full-width solidus": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: a full-width colon in the credentials": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: a full-width solidus in the path": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://example.com/／\n"
+ },
+ "external-open: a letter of Unicode 16 in the host": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://aᲉ.com/\n"
+ },
+ "external-open: 16384 code points": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://e.com/éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\n"
+ },
+ "external-open: 16385 code points": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: not a string": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: null": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: a list": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: no url field": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: a repeated key": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://example.com/\n"
+ },
+ "external-open: NaN": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "29"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Absolute http(s) URL expected"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: not JSON": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid JSON body"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: an empty body": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid JSON body"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: not UTF-8": {
+  "response": {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid JSON body"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: a body of 1 MiB and one byte": {
+  "response": {
+   "status": 413,
+   "headers": [
+    [
+     "content-length",
+     "43"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Maximum request body size 1048576 exceeded."
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: no content type": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://example.com/\n"
+ },
+ "external-open: a session token": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: bearer": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "xdg-open\nhttps://example.com/\n"
+ },
+ "external-open: no credential": {
+  "response": {
+   "status": 401,
+   "headers": [
+    [
+     "content-length",
+     "17"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "401: Unauthorized"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: gio only": {
+  "response": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "12"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true}"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": "gio\nopen\nhttps://example.com/gio\n"
+ },
+ "external-open: no opener": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "content-length",
+     "27"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "No system browser available"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: an opener that is not executable": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "content-length",
+     "27"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "No system browser available"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ },
+ "external-open: the opener again": {
+  "response": {
+   "status": 503,
+   "headers": [
+    [
+     "content-length",
+     "27"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "No system browser available"
+  },
+  "uploads": [
+   "D <today> 700",
+   "F <today>/fresh.txt 600 2d711642b726b044",
+   "F <today>/mode.txt 600 2d711642b726b044"
+  ],
+  "outside": [
+   "D day 755",
+   "D old-day 755",
+   "F old-day/keep.txt 644 8254c329a92850f6",
+   "F target 644 31207a2065f46a5b",
+   "D uploads 755"
+  ],
+  "opened": null
+ }
+}
