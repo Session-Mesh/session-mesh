@@ -3,22 +3,18 @@
 # Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 # Run the complete local-mode test suite: the OCaml build and tests (the native
-# PTY host that every other test starts), frontend checks, Node tests, ruff, the
-# Python and browser suite, then the native ptyhost gate.
+# PTY host that every other test starts), frontend checks, the Node and browser
+# tests, then the native project gate.
 #   scripts/test-local.sh            everything
-#   scripts/test-local.sh -k menu    extra arguments go to pytest
 #   scripts/test-local.sh --preflight-only   check prerequisites only
-#   scripts/test-local.sh test-ui|test-server|test-node|test-ptyhost
+#   scripts/test-local.sh test-ui|test-node|test-ptyhost
 #   scripts/test-local.sh test-node tests/example.test.ts
-#   scripts/test-local.sh test-server-parallel   split pytest by browser marker
 #   scripts/test-local.sh test-diff <commit-or-branch>
-# Python: MESH_PYTHON when set, otherwise .venv/, created from the pinned
-# requirements, or completed when its install did not finish
-# (scripts/test-local-python.sh). Chromium: MESH_CHROMIUM when set, otherwise the
-# newest Playwright build under ~/.cache/ms-playwright, installed when absent.
+# Chromium: MESH_CHROMIUM when set, otherwise the newest Playwright build under
+# ~/.cache/ms-playwright, installed with the playwright-core of package-lock.json when absent.
 # OCaml: MESH_OPAM_SWITCH (see scripts/bootstrap.sh), otherwise the current
 # opam switch. Tests are discovered by name, so adding one needs no edit here:
-# tests/**/*.test.{ts,mjs,cjs} for Node and tests/**/test_*.py for pytest.
+# tests/**/*.test.{ts,mjs,cjs}.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # The hosts take MESH_RUNTIME_DIR before XDG_RUNTIME_DIR: a caller's value would let a test
@@ -49,11 +45,11 @@ case "${1:-}" in
       set -- "${inputs[@]:1}"
     fi
     ;;
-  test-ui|test-server|test-server-parallel|test-node|test-ptyhost) target="$1"; shift ;;
+  test-ui|test-node|test-ptyhost) target="$1"; shift ;;
   test-*) echo 'test-local: unknown test target.' >&2; exit 2 ;;
 esac
-if [ "$target" != all ] && [ "$target" != test-server ] && [ "$target" != test-node ] && [ "$#" -ne 0 ]; then
-  echo 'test-local: only test-server and test-node accept extra arguments.' >&2
+if [ "$target" != test-node ] && [ "$#" -ne 0 ] && [ "${1:-}" != --preflight-only ]; then
+  echo 'test-local: only test-node accepts extra arguments.' >&2
   exit 2
 fi
 if [ "${1:-}" = --preflight-only ]; then
@@ -64,7 +60,7 @@ fi
 
 require_tools() {
   local tool
-  for tool in node npm git opam python3 jq; do
+  for tool in node npm git opam jq; do
     command -v "$tool" >/dev/null 2>&1 || { echo "test-local: missing required tool: $tool" >&2; exit 1; }
   done
   local version major minor
@@ -88,8 +84,6 @@ require_tools() {
   fi
 }
 
-# select_python: MESH_PYTHON, otherwise .venv/, created or completed as needed.
-source scripts/test-local-python.sh
 # node_tests: every tests/**/*.test.{ts,mjs,cjs}; a failing find fails the run.
 source scripts/test-local-node.sh
 
@@ -111,13 +105,16 @@ newest_chromium() {
 
 select_chromium() {
   local chrome
-  # The tests pin Playwright's browsers to ~/.cache/ms-playwright (tests/conftest.py), which is
-  # Playwright's own default on Linux only (macOS: ~/Library/Caches): install and look there.
+  # The tests pin Playwright's browsers to ~/.cache/ms-playwright, which is Playwright's own
+  # default on Linux only (macOS: ~/Library/Caches): install and look there.
   export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
   if [ -z "${MESH_CHROMIUM:-}" ]; then
     chrome="$(newest_chromium)"
     if [ -z "$chrome" ] && [ "$preflight_only" -eq 0 ]; then
-      "$PY" -m playwright install chromium
+      # The Playwright of package-lock.json; the node_modules of an earlier run of this script.
+      [ -f node_modules/playwright-core/cli.js ] \
+        || { echo 'test-local: no Chromium and no node_modules/playwright-core: install the Node dependencies first, or set MESH_CHROMIUM.' >&2; exit 1; }
+      node node_modules/playwright-core/cli.js install chromium
       chrome="$(newest_chromium)"
     fi
     [ -n "$chrome" ] && export MESH_CHROMIUM="$chrome"
@@ -172,11 +169,10 @@ build_native_host() {
 
 ptyhost_gate() {
   MESH_NATIVE_PTYHOST="$NATIVE_HOST" MESH_REQUIRE_NATIVE_PROJECTS=1 \
-    MESH_PYTHON="$PY" node --experimental-strip-types --test tests/projects-workspace.test.ts
+    node --experimental-strip-types --test tests/projects-workspace.test.ts
 }
 
 require_tools
-select_python
 select_chromium
 if [ "$preflight_only" -eq 1 ]; then
   echo 'test-local: preflight OK'
@@ -195,14 +191,6 @@ if [ "$target" != all ]; then
       npm ci --ignore-scripts --no-audit --no-fund
       node_tests "$@"
       ;;
-    test-server)
-      "$PY" -m ruff check .
-      "$PY" -m pytest -q "$@"
-      ;;
-    test-server-parallel)
-      "$PY" -m ruff check .
-      parallel_pytest
-      ;;
     test-ptyhost) ptyhost_gate ;;
   esac
   echo "test-local: PASS ($target)"
@@ -213,10 +201,8 @@ build_native_host
 frontend_checks
 node_tests
 # These slow polling scenarios use their own fixture so the general browser suite remains isolated.
-MESH_ENTRY_REFRESH_TEST=1 MESH_REQUIRE_BROWSER=1 MESH_REQUIRE_WORK_READ=1 MESH_PYTHON="$PY" \
+MESH_ENTRY_REFRESH_TEST=1 MESH_REQUIRE_BROWSER=1 MESH_REQUIRE_WORK_READ=1 \
   node --experimental-strip-types --test --test-name-pattern='entry task refresh preserves|isolated question disappearance' \
   tests/work-view-state-browser.test.ts
-"$PY" -m ruff check .
-"$PY" -m pytest -q "$@"
 ptyhost_gate
 echo 'test-local: PASS'
