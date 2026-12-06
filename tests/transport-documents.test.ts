@@ -45,13 +45,14 @@ describe('document mode "request"', () => {
     const asked: [string, TransportRequestInit | undefined][] = [];
     const request = async (input: string, init?: TransportRequestInit) => { asked.push([input, init]); return new Response('x'.repeat(10), {status: 404}); };
     const file = (url: string, ext: string, source = false): DocumentSource => ({kind: 'file', url, ext, inert: false, source});
-    for (const source of [file('/view/c/a.md', '.md'), file('/view/c/a.html', '.html'), file('/view/c/a.py?source=1', '.py', true),
+    for (const source of [file('/view/c/a.md', '.md'), file('/view/c/a.html', '.html'), file('/view/c/a.svg', '.svg'), file('/view/c/a.py?source=1', '.py', true),
       file('/view/c/a.md?source=1', '.md', true), {kind: 'demo', url: '/demo-scene/a/3?created=1', sandbox: ''} as const]) {
       assert.deepEqual(await readDocument(request, source, texts), {ok: false, refusal: 'failed'}, 'an HTTP error is a refusal');
     }
     assert.deepEqual(asked.map(([input, init]) => [input, init?.method, init?.redirect, init?.destination]), [
       ['/view/c/a.md?raw=1', 'GET', 'error', 'empty'],
       ['/view/c/a.html?static=1', 'GET', 'error', 'empty'],
+      ['/view/c/a.svg?raw=1', 'GET', 'error', 'empty'],
       ['/view/c/a.py?raw=1', 'GET', 'error', 'empty'],
       ['/view/c/a.md?raw=1', 'GET', 'error', 'empty'],
       ['/demo-scene/a/3?created=1', 'GET', 'error', 'iframe'],

@@ -68,11 +68,13 @@
 // - the view: the UI asks for the view it shows with a query flag, never through Sec-Fetch-Dest: a Markdown
 //   file's source (`?raw`, rendered and sanitized in the page by the viewer's parser and sanitizer, loaded
 //   from /viewlib/marked.min.js and /viewlib/purify.min.js on the page's origin: application code that
-//   carries no session data), an HTML or SVG file with `?static` (no script), any other UTF-8 text file
-//   with `?raw` (shown as text); an image, a PDF, binary content or a folder is refused with a message;
+//   carries no session data), an HTML file with `?static` (no script), any other UTF-8 text file, SVG
+//   included, with `?raw` (shown as text); an image, a PDF, binary content or a folder is refused with a
+//   message;
 // - relative links and resources: not followed. A srcdoc frame resolves them against the page's address, so
-//   every URL attribute and every loading element is removed and the frame says so; images are not shown
-//   (the page's policy refuses data: images, and a sandboxed frame cannot read the page's blob: URLs);
+//   the document is written out again from an allowlist of plain HTML elements and attributes, with no URL
+//   attribute, no loading element and no live link (a link becomes text), and the frame says so; images
+//   are not shown (the page's policy refuses data: images, and a sandboxed frame cannot read the page's blob: URLs);
 // - the origin checks: the frame posts nothing (it runs no script), so the page's frame history and message
 //   listeners, which accept only the page's origin, ignore it;
 // - a new tab and a download: refused with the message transport.documentsInPane, as are the Projects
