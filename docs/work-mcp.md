@@ -6,7 +6,7 @@ The server is a separate program from `mesh-board-mcp` and does not talk to the 
 
 ## Registration
 
-The web server gives this server, under the name `mesh-work`, to every agent that receives the `mesh-board` server, in the same per-session configuration and without changing the user's own files. One function, `agentmcp.mesh_servers`, lists the servers an agent receives, in order, and each agent's adapter only writes them in that agent's format. One rule applies to every agent:
+The web server gives this server, under the name `mesh-work`, to every agent that receives the `mesh-board` server, in the same per-session configuration and without changing the user's own files. One function, `Launch_install.servers` (`ocaml/launch`), lists the servers an agent receives, in order, and each agent's adapter only writes them in that agent's format. One rule applies to every agent:
 
 - without the board bridge (`mesh-board-mcp`), an agent receives neither server, and Pi is not launched, as before;
 - with the board, the tracker is added when `work-mcp` is installed. The program is found like `mesh-board-mcp`: `$MESH_BIN_DIR/work-mcp` in a bundle, `app/bin/work-mcp` (a link to the release's own) in a release installed from its native programs, else the `bin` of the opam switch. Without it (an installation older than this server), the launch is byte for byte what it was before.
@@ -28,7 +28,7 @@ The entry is the program with no argument and one written value, `WL_AGENT`, the
 
 Antigravity reads the plugin only at installation: a plugin installed before `work-mcp` was there has no `mesh-work` entry until it is installed again with `scripts/agy-setup.sh`.
 
-**Reserved names and the user's own settings.** `mesh-board` and `mesh-work` are reserved (`agentmcp.MESH_SERVER_NAMES`). A definition the user writes under one of them (a command, arguments, an environment) is replaced by Mesh's, at launch and when a saved command is restored or resumed; an older `mesh-work` entry in a saved command is removed and the current one written once. A restriction the user sets on either server is kept:
+**Reserved names and the user's own settings.** `mesh-board` and `mesh-work` are reserved (`mesh_server_names` in `ocaml/launch/launch_codex_config.ml`). A definition the user writes under one of them (a command, arguments, an environment) is replaced by Mesh's, at launch and when a saved command is restored or resumed; an older `mesh-work` entry in a saved command is removed and the current one written once. A restriction the user sets on either server is kept:
 
 | Agent | Restriction kept |
 |---|---|

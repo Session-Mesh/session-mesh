@@ -50,9 +50,8 @@ These come from incidents on this project. They are not optional.
   stricter permission or removes a server, the mesh must not undo it.
 - **Tests run in a clean environment**: `env -i` with a temporary `HOME`, `XDG_RUNTIME_DIR` and
   `TMPDIR` under a short path (a long path overflows the 108-byte Unix socket limit), no `MESH_*`
-  variable from the caller, and a virtual environment made from `/usr/bin/python3`.
-- **No new Python file.** Minimal changes to existing Python files are allowed; new tests are
-  TypeScript, new native code is OCaml.
+  variable from the caller.
+- **No Python.** Tests are TypeScript, native code is OCaml.
 
 ## Step 0: identify the agent and decide whether it fits
 
@@ -126,20 +125,25 @@ evidence and the order in which to integrate what was found, is in
 The integration touches a small set of files. Find them by searching for how an existing agent,
 OpenCode being the most recent, appears.
 
-- **`agentcap.py`**: the capability matrix. Start every feature as `unavailable` or `unknown` and
-  promote it only with evidence.
-- **`launchplan.py`**: the launch command and the preset.
-- **`resumeargs.py`**: which options survive a resumption. List the options explicitly. A safety
-  option (read-only, a permission mode, a disabled tool) that cannot be read back must make the
-  resumption refuse. An option the mesh adds must never be more permissive than the user's.
-- **`discover.py`**: recognising the agent in the foreground and reading its state.
-- **`agentmcp.py`**: the MCP configuration, and how the user's own configuration is merged.
-- **The wake paths**: `AGENT_WAKE_PRESETS` in `server.py` (the agents the server types a wake notice
-  into) and the agent pattern of `notify_if` in `ocaml/lib/mesh_ptyhost.ml` (the native PTY host
-  refuses a conditional notice for any other agent). Three agents are also woken without typing,
-  each on its own path: Claude Code on its messaging socket (`claudewake`; it is in
-  `AGENT_WAKE_PRESETS` too, where the typed notice is the fallback), Pi through its extension and
-  the `pi-wakes` stream, and Codex through `codex queue` (`agentwake.CodexQueue`), only for an
+- **`Mesh_agentcap`** (`ocaml/claude_wake/mesh_agentcap.ml`): the capability matrix (`status`) and
+  the entry points recognised on an agent's command line. Start every feature as `unavailable` or
+  `unknown` and promote it only with evidence.
+- **`Launch_agent` and `Launch_plan`** (`ocaml/launch/`): the preset and the launch command.
+- **`Launch_resume`** (`ocaml/launch/launch_resume.ml`): which options survive a resumption. List
+  the options explicitly. A safety option (read-only, a permission mode, a disabled tool) that
+  cannot be read back must make the resumption refuse. An option the mesh adds must never be more
+  permissive than the user's.
+- **`ocaml/discover/` and `Mesh_agent_discover`** (`ocaml/mesh_sessions/discover/`): recognising the
+  agent in the foreground (`Agents`) and reading its state for the session list.
+- **`Launch_install` and `Launch_inject`** (`ocaml/launch/`): the MCP configuration, and how the
+  user's own configuration is merged.
+- **The wake paths**: `wake_presets` in `ocaml/web/mail_wake.ml` (the agents the web server types a
+  wake notice into) and the agent pattern of `notify_if` in `ocaml/lib/mesh_ptyhost.ml` (the native
+  PTY host refuses a conditional notice for any other agent). Three agents are also woken without
+  typing, each on its own path: Claude Code on its messaging socket (`ocaml/claude_wake`, the
+  `mesh-claude-wake` program; it is in `wake_presets` too, where the typed notice is the fallback),
+  Pi through its extension and the `pi-wakes` stream (`Mesh_pi_wake`, `ocaml/agent_mail`), and Codex
+  through `codex queue` (`Mesh_agent_wake.Codex_queue`, `ocaml/agent_mail`), only for an
   exact conversation, and unless the owner turned it off (`MESH_CODEX_QUEUE_WAKE=0`; on by owner decision
   although the criterion 8 trial has not been done on a real session). An agent on none of these paths is never woken: its messages wait in the
   inbox until it reads them (Copilot CLI and Antigravity today).
@@ -190,21 +194,29 @@ it lives (and the environment variable that moves it), its format (append-only J
 each save, SQLite), the conversation id and the pattern that id must match, where the title, the working
 folder and the timestamps come from, and whether token counts are recorded.
 
-1. **Index it** in `history.py`: an append-only file gets a feed function (`_<agent>_line`) and is read from
-   where the last pass stopped; a file that is rewritten (Vibe's `meta.json` and chunk store, handled in `_parse`) or a source that is not a file of lines gets a planner in `_WHOLE_TEXTS` of `history_db.py`; a database is opened
-   read-only (`mode=ro`, a timeout, only the tables you need) and each conversation becomes an entry
-   refreshed when its update time moves. Add the agent to `history.AGENTS` (the server's
-   `HISTORY_AGENTS` and the capability matrix follow it).
-2. **Search it**: the transcripts' directories go in `_search_roots`; for a database, add the query to
-   `search_db`. A hit in a file other than the indexed one needs a mapping in `search_ids`.
+The History index is the library `ocaml/history`.
+
+1. **Index it**: an append-only file gets a line reader in `Mesh_history_readers.feed_line` and is
+   read from where the last pass stopped (`Mesh_history_readers.parse`); a file that is rewritten
+   (Vibe's `meta.json` and chunk store: `vibe_plan`, `vibe_chunk`) or a source that is not a file of
+   lines is synchronised whole into the History database (`sync_whole` in `Mesh_history_db_sync`,
+   used today for Vibe and OpenCode); a database is opened read-only (a timeout, only the tables you
+   need; OpenCode's is in `Mesh_history_opencode`) and each conversation becomes an entry refreshed
+   when its update time moves. Add the agent to `Mesh_history_state.Agent` (`t`, `all`,
+   `of_string`), and declare its History feature in `Mesh_agentcap`.
+2. **Search it**: the transcripts' directories go in `Mesh_history_index.search_roots`; for a
+   database, add the query beside `Mesh_history_index.search_opencode`. A hit in a file other than
+   the indexed one needs a mapping in `Mesh_history_index.search_ids`.
 3. **Say what Mesh can do with it**: `resumable` (the agent resumes from a folder Mesh knows, in a store
-   Mesh's launch can reach: Mesh-started Gemini has its own home) and `deletable` (only when one transcript
-   file is the whole conversation). The resume argv is the one in `resumeargs.py`; the id is validated
-   by `SID_RE` and is never put in a shell string.
+   Mesh's launch can reach: Mesh-started Gemini has its own home; computed in `Mesh_history_index`) and
+   `deletable` (`Mesh_history_state.Agent.deletable`; only when one transcript file is the whole
+   conversation). The resume argv is the one `Launch_resume` builds; the id is validated by
+   `Front_history.Sid` (`ocaml/front_history`) and is never put in a shell string.
 4. **Pin it**: add the agent to `PIN_HISTORY_AGENTS` in `static/app.js` and to `agents` in
    `ocaml/web/shared_pins.ml` so both device-only and shared pins recognize its conversation IDs.
-   If its hooks and process can
-   name no conversation, to `_HISTORY_IDENTITY` in `server.py` so that the history index supplies the one
+   If its hooks and process can name no conversation, add it to `history_kinds` in
+   `ocaml/front_listing/listing_routes.ml`
+   (`apply_history_identity`) so that the history index supplies the one
    conversation written in the session's folder since it started. If the agent truly exposes no id, say so
    here and in `docs/features.md`; do not guess.
 5. **Test it** with a synthetic home built from the documented format: listing, title, search hit,
@@ -229,8 +241,8 @@ If the agent keeps no readable conversation at all (an encrypted store, no id), 
 3. Wake: with the recipient idle, approve a message and check its wake mechanism, if supported.
    For a typed wake, a one-line notice must be typed at the prompt and submitted, with no message
    text in it. While the agent is working, nothing must be typed. Check this against the native
-   PTY host (`MESH_PTYHOST_CMD`); `ptyhost.py` is only the client module the web server uses to
-   reach it.
+   PTY host (`MESH_PTYHOST_CMD`), which the web server reaches through its client library
+   (`ocaml/pty_client`).
 4. Check that the message text was never injected into the terminal and that the agent does not
    treat permission to read as permission to act on the message.
 
