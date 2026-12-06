@@ -1,0 +1,147 @@
+{
+ "subscribe ok, test": {
+  "answer": {
+   "status": 200,
+   "text": "{\"ok\": true, \"sent\": 1, \"detail\": false}"
+  },
+  "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}]",
+  "delivered": [
+   "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/ok\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Session Mesh\\\", \\\"body\\\": \\\"Notifications enabled.\\\", \\\"id\\\": \\\"\\\"}\"}"
+  ]
+ },
+ "subscribe gone, test": {
+  "answer": {
+   "status": 200,
+   "text": "{\"ok\": true, \"sent\": 0, \"detail\": false}"
+  },
+  "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}]",
+  "delivered": [
+   "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/gone\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Session Mesh\\\", \\\"body\\\": \\\"Notifications enabled.\\\", \\\"id\\\": \\\"\\\"}\"}"
+  ]
+ },
+ "subscribe err, test": {
+  "answer": {
+   "status": 200,
+   "text": "{\"ok\": true, \"sent\": 0, \"detail\": false}"
+  },
+  "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/err\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}]",
+  "delivered": [
+   "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/err\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Session Mesh\\\", \\\"body\\\": \\\"Notifications enabled.\\\", \\\"id\\\": \\\"\\\"}\"}"
+  ]
+ },
+ "subscribe moved, test": {
+  "answer": {
+   "status": 200,
+   "text": "{\"ok\": true, \"sent\": 0, \"detail\": false}"
+  },
+  "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/err\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/moved\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}]",
+  "delivered": [
+   "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/moved\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Session Mesh\\\", \\\"body\\\": \\\"Notifications enabled.\\\", \\\"id\\\": \\\"\\\"}\"}"
+  ]
+ },
+ "subscribe: another CA": {
+  "answer": {
+   "status": 200,
+   "text": "{\"ok\": true, \"sent\": 0, \"detail\": false}"
+  },
+  "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/err\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/moved\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://updates.push.services.mozilla.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}]",
+  "delivered": []
+ },
+ "subscribe: another name": {
+  "answer": {
+   "status": 200,
+   "text": "{\"ok\": true, \"sent\": 0, \"detail\": false}"
+  },
+  "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/err\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/moved\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://updates.push.services.mozilla.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://web.push.apple.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}]",
+  "delivered": []
+ },
+ "subscribe ok1, details": {
+  "answer": {
+   "status": 200,
+   "text": "{\"ok\": true, \"sent\": null, \"detail\": true}"
+  },
+  "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/err\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/moved\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://updates.push.services.mozilla.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://web.push.apple.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok1\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": true}]",
+  "delivered": []
+ },
+ "subscribe ok2, details": {
+  "answer": {
+   "status": 200,
+   "text": "{\"ok\": true, \"sent\": null, \"detail\": true}"
+  },
+  "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/err\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/moved\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://updates.push.services.mozilla.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://web.push.apple.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok1\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": true}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok2\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": true}]",
+  "delivered": []
+ },
+ "subscribe ok3, details": {
+  "answer": {
+   "status": 200,
+   "text": "{\"ok\": true, \"sent\": null, \"detail\": true}"
+  },
+  "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/err\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/moved\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://updates.push.services.mozilla.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://web.push.apple.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok1\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": true}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok2\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": true}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok3\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": true}]",
+  "delivered": []
+ },
+ "the question": [
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/err\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question\\\", \\\"body\\\": \\\"is waiting for you · question\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"question\\\"}\"}",
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/moved\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question\\\", \\\"body\\\": \\\"is waiting for you · question\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"question\\\"}\"}",
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/ok\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question\\\", \\\"body\\\": \\\"is waiting for you · question\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"question\\\"}\"}",
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/ok1\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question (claude)\\\", \\\"body\\\": \\\"is waiting for you · ❓ Which one?\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"question\\\", \\\"token\\\": \\\"<token>\\\", \\\"actions\\\": [{\\\"action\\\": \\\"0\\\", \\\"title\\\": \\\"Left\\\"}, {\\\"action\\\": \\\"1\\\", \\\"title\\\": \\\"Right side\\\"}]}\"}",
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/ok2\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question (claude)\\\", \\\"body\\\": \\\"is waiting for you · ❓ Which one?\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"question\\\", \\\"token\\\": \\\"<token>\\\", \\\"actions\\\": [{\\\"action\\\": \\\"0\\\", \\\"title\\\": \\\"Left\\\"}, {\\\"action\\\": \\\"1\\\", \\\"title\\\": \\\"Right side\\\"}]}\"}",
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/ok3\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question (claude)\\\", \\\"body\\\": \\\"is waiting for you · ❓ Which one?\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"question\\\", \\\"token\\\": \\\"<token>\\\", \\\"actions\\\": [{\\\"action\\\": \\\"0\\\", \\\"title\\\": \\\"Left\\\"}, {\\\"action\\\": \\\"1\\\", \\\"title\\\": \\\"Right side\\\"}]}\"}"
+ ],
+ "push.json after the question": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/err\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/moved\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://updates.push.services.mozilla.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://web.push.apple.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok1\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": true}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok2\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": true}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok3\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": true}]",
+ "act: not a choice (the token is spent)": {
+  "answer": {
+   "status": 400,
+   "text": "Invalid action"
+  },
+  "typed": ""
+ },
+ "act: a spent token": {
+  "answer": {
+   "status": 410,
+   "text": "Action expired: open the session"
+  },
+  "typed": ""
+ },
+ "act: an unknown token": {
+  "answer": {
+   "status": 410,
+   "text": "Action expired: open the session"
+  },
+  "typed": ""
+ },
+ "act: the second choice": {
+  "answer": {
+   "status": 410,
+   "text": "Action expired: open the session"
+  },
+  "typed": ""
+ },
+ "act: no longer waiting": {
+  "answer": {
+   "status": 410,
+   "text": "Action expired: open the session"
+  },
+  "typed": ""
+ },
+ "finished": [
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/err\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question\\\", \\\"body\\\": \\\"finished\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"finished\\\"}\"}",
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/moved\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question\\\", \\\"body\\\": \\\"finished\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"finished\\\"}\"}",
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/ok\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question\\\", \\\"body\\\": \\\"finished\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"finished\\\"}\"}",
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/ok1\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question (claude)\\\", \\\"body\\\": \\\"finished · ❓ Which one?\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"finished\\\"}\"}",
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/ok2\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question (claude)\\\", \\\"body\\\": \\\"finished · ❓ Which one?\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"finished\\\"}\"}",
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/ok3\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question (claude)\\\", \\\"body\\\": \\\"finished · ❓ Which one?\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"finished\\\"}\"}"
+ ],
+ "push.json at the end": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/err\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/moved\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://updates.push.services.mozilla.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://web.push.apple.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok1\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": true}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok2\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": true}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok3\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": true}]",
+ "push.json, every device removed": "[]",
+ "subscribe again": {
+  "answer": {
+   "status": 200,
+   "text": "{\"ok\": true, \"sent\": null, \"detail\": false}"
+  },
+  "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/<side>/ok\", \"p256dh\": \"<p256dh>\", \"auth\": \"<auth>\", \"added\": <t>, \"detail\": false}]",
+  "delivered": []
+ },
+ "the device subscribed again": [
+  "{\"method\":\"POST\",\"path\":\"/fcm/send/<side>/ok\",\"host\":\"fcm.googleapis.com\",\"ttl\":\"3600\",\"urgency\":\"high\",\"encoding\":\"aes128gcm\",\"type\":\"application/octet-stream\",\"length\":\"<the body>\",\"vapid\":{\"header\":{\"typ\":\"JWT\",\"alg\":\"ES256\"},\"verified\":true,\"announced\":true,\"claims\":{\"aud\":\"https://fcm.googleapis.com\",\"exp\":\"<now + 12 h>\",\"sub\":\"mailto:session-mesh@invalid\"}},\"plain\":\"512:{\\\"title\\\": \\\"Fake question\\\", \\\"body\\\": \\\"is waiting for you · question\\\", \\\"id\\\": \\\"q1\\\", \\\"kind\\\": \\\"question\\\"}\"}"
+ ]
+}
