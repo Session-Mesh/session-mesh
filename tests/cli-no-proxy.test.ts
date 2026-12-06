@@ -14,8 +14,6 @@ import path from 'node:path';
 import {after, before, beforeEach, describe, test} from 'node:test';
 import {nativeMeshCommand} from './helpers/native-cli.ts';
 
-const REPO = path.resolve(import.meta.dirname, '..');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const MASTER = 'master-token-for-the-test';
 const SESSION = 'session-token-for-the-test';
 const PROXY_VARIABLES = ['http_proxy', 'HTTP_PROXY', 'all_proxy', 'ALL_PROXY', 'https_proxy', 'HTTPS_PROXY'];
@@ -166,7 +164,7 @@ function environment(extra: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 function runCli(name: string, args: string[], extra: NodeJS.ProcessEnv = {}): Promise<{code: number | null; output: string}> {
   return new Promise(resolve => {
-    const argv = ['mesh-open', 'mesh-logout-all'].includes(name) ? nativeMeshCommand(name) : [PYTHON, path.join(REPO, 'bin', name)];
+    const argv = nativeMeshCommand(name);
     const child = spawn(argv[0], [...argv.slice(1), ...args],
       {cwd: scratch, env: environment(extra), stdio: ['ignore', 'pipe', 'pipe']});
     let output = '';
@@ -179,20 +177,6 @@ function runCli(name: string, args: string[], extra: NodeJS.ProcessEnv = {}): Pr
 function assertDirect(expected: Seen[]): void {
   assert.equal(proxyConnections, 0, 'the proxy received a connection');
   assert.deepEqual(seenByMesh, expected);
-}
-
-// The test's own Python, with an empty MESH_PORT: for checks that resolve the
-// port without running a CLI, so nothing ever reaches the real default port.
-function runPython(code: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(PYTHON, ['-c', code], {cwd: REPO, env: {...process.env, MESH_PORT: ''},
-      stdio: ['ignore', 'pipe', 'pipe']});
-    let output = '';
-    child.stdout.on('data', chunk => { output += chunk; });
-    child.stderr.on('data', chunk => { output += chunk; });
-    child.on('error', reject);
-    child.on('close', exit => exit === 0 ? resolve(output) : reject(new Error(output)));
-  });
 }
 
 describe('mesh CLIs ignore proxy variables for the local mesh', () => {
@@ -336,7 +320,7 @@ describe('mesh-logout-all keeps the master token and the generation file to itse
     const result = await runCli('mesh-logout-all', [], {MESH_CONF_DIR: odd});
     assert.equal(result.code, 1, result.output);
     assert.match(result.output, /^mesh-logout-all: unreadable token \(.*token.*\)$/m);
-    assert.doesNotMatch(result.output, /Traceback/);
+    assert.doesNotMatch(result.output, /Traceback|Fatal error|exception/i);
     assert.ok(!fs.existsSync(path.join(odd, 'cookie-generation')), 'the generation file was written');
     assertDirect([]);
   });
@@ -348,7 +332,7 @@ describe('mesh CLIs without a token', () => {
     const result = await runCli('mesh-open', ['page.md'], {MESH_SESSION: 's1'});
     assert.equal(result.code, 1, result.output);
     assert.match(result.output, /^mesh-open: .*MESH_SESSION_TOKEN/m);
-    assert.doesNotMatch(result.output, /Traceback/);
+    assert.doesNotMatch(result.output, /Traceback|Fatal error|exception/i);
     assert.ok(!result.output.includes(MASTER), 'the master token was printed');
     assertDirect([]);
   });
@@ -365,7 +349,7 @@ describe('mesh CLIs without a token', () => {
     });
     assert.equal(result.code, 1, result.output);
     assert.match(result.output, /^mesh-open: .*mesh session s1.*MESH_SESSION_TOKEN/m);
-    assert.doesNotMatch(result.output, /Traceback/);
+    assert.doesNotMatch(result.output, /Traceback|Fatal error|exception/i);
     assert.ok(!result.output.includes(MASTER), 'the master token was printed');
     assertDirect([]);
   });
@@ -396,7 +380,7 @@ describe('mesh CLIs without a token', () => {
     const result = await runCli('mesh-rename', ['-s', 's1', 'new', 'name'], {MESH_CONF_DIR: empty});
     assert.equal(result.code, 1, result.output);
     assert.match(result.output, /^mesh-rename: session-mesh token not found .*is session-mesh installed for this user\?$/m);
-    assert.doesNotMatch(result.output, /Traceback/);
+    assert.doesNotMatch(result.output, /Traceback|Fatal error|exception/i);
     assertDirect([]);
   });
 });
@@ -427,7 +411,7 @@ describe('mesh CLIs accept only a port number in MESH_PORT', () => {
         assert.deepEqual(seenByMesh, [], `MESH_PORT=${port}`);
         assert.equal(proxyConnections, 0);
         assert.match(result.output, /MESH_PORT must be a port number/, `MESH_PORT=${port}`);
-        assert.doesNotMatch(result.output, /Traceback/);
+        assert.doesNotMatch(result.output, /Traceback|Fatal error|exception/i);
         // a hook never fails its agent; every other CLI reports the error
         if (name === 'mesh-event') assert.equal(result.code, 0);
         else assert.notEqual(result.code, 0, `MESH_PORT=${port}: ${result.output}`);
@@ -439,24 +423,6 @@ describe('mesh CLIs accept only a port number in MESH_PORT', () => {
       }
     });
   }
-
-  // An empty MESH_PORT falls back to the default port 7690, silently. Both parsers are
-  // checked by resolving that fallback in the test's Python, no process runs and the
-  // default port is never contacted: it may be the live mesh of the machine running
-  // the suite, to which no test must ever send a credential.
-  test('an empty MESH_PORT means the default port, not an error', async () => {
-    const snippet = `import meshpaths\n`
-      + `print(meshpaths.local_url('/api/open'))`;
-    const resolved = await runPython(snippet);
-    assert.equal(resolved.trim(), 'http://127.0.0.1:7690/api/open');
-
-    const loader = `import importlib.machinery, importlib.util\n`
-      + `loader = importlib.machinery.SourceFileLoader('mesh_event_for_the_test', ${JSON.stringify(path.join(REPO, 'bin', 'mesh-event'))})\n`
-      + `spec = importlib.util.spec_from_loader(loader.name, loader)\n`
-      + `hook = importlib.util.module_from_spec(spec)\n`
-      + `spec.loader.exec_module(hook)\n`
-      + `print(hook.local_url('/api/event'))`;
-    const hookResolved = await runPython(loader);
-    assert.equal(hookResolved.trim(), 'http://127.0.0.1:7690/api/event');
-  });
+  // An empty MESH_PORT means the default port 7690 (Mesh_paths.port, which every CLI above uses): checked in
+  // ocaml/test/mesh_cli_paths_test.ml, never by running a CLI, which would reach the default port.
 });

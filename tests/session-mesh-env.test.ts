@@ -11,10 +11,10 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {after, describe, test} from 'node:test';
+import {ensureMasterToken, serverArgv} from './helpers/harness-backend.ts';
 import {ptyhostArgv} from './ptyhost-command.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'session-mesh-env-'));
 const children: ChildProcess[] = [];
 after(async () => {
@@ -60,7 +60,8 @@ async function startMesh(relocated: boolean) {
   for (const key of ['MESH_CONF_DIR', 'MESH_CACHE_DIR', 'MESH_HOST', 'MESH_SESSION', 'MESH_SESSION_TOKEN']) delete env[key];
   const confDir = path.join(home, '.config', 'session-mesh');
   if (relocated) env.MESH_CONF_DIR = confDir;
-  for (const argv of [ptyhostArgv(), [PYTHON, 'server.py']]) {
+  ensureMasterToken(confDir);
+  for (const argv of [ptyhostArgv(), serverArgv(undefined, REPO, env)]) {
     children.push(spawn(argv[0], argv.slice(1), {cwd: REPO, env, stdio: 'ignore'}));
   }
   const token = await until('the master token', () =>

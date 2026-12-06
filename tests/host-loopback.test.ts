@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// server.py refuses, before listening and before creating anything in its config dir, a MESH_HOST outside
+// The web server (mesh-web) refuses, before listening and before creating anything in its config dir, a MESH_HOST outside
 // loopback (the empty value included: it would listen on every interface; IPv4-mapped and scoped IPv6 forms
 // too). Only MESH_ALLOW_NON_LOOPBACK=1 lets one through, with a warning.
 import assert from 'node:assert/strict';
@@ -11,9 +11,9 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {after, describe, test} from 'node:test';
+import {ensureMasterToken, serverArgv} from './helpers/harness-backend.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const REFUSAL = /refusing MESH_HOST=/;
 const WARNING = /WARNING: listening on .*outside loopback/;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'host-loopback-'));
@@ -78,15 +78,20 @@ async function acceptsOwnServer(home: string, port: number): Promise<boolean> {
 }
 
 // Everything under `home` except the runtime dir the test made itself.
+// (The master token is made before the start: mesh-web reads it and never creates it.)
 function createdUnder(home: string): string[] {
   return (fs.readdirSync(home, {recursive: true}) as string[]).filter(entry => entry !== 'run').sort();
 }
 
-// Starts server.py, waits until it either exits or accepts a connection on a loopback, then stops it.
+// Starts mesh-web, waits until it either exits or accepts a connection on a loopback, then stops it.
 async function start(host: string | undefined, extra: NodeJS.ProcessEnv = {}): Promise<Outcome> {
   const port = await freePort();
   const home = fs.mkdtempSync(path.join(scratch, 'home-'));
-  const child = spawn(PYTHON, ['server.py'], {cwd: REPO, env: environment(home, host, port, extra), stdio: ['ignore', 'pipe', 'pipe']});
+  const env = environment(home, host, port, extra);
+  ensureMasterToken(env.MESH_CONF_DIR!);
+  const before = createdUnder(home);
+  const argv = serverArgv(undefined, REPO, env);
+  const child = spawn(argv[0]!, argv.slice(1), {cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe']});
   let output = '';
   let code: number | null = null;
   let exited = false;
@@ -100,7 +105,7 @@ async function start(host: string | undefined, extra: NodeJS.ProcessEnv = {}): P
   }
   if (!exited) child.kill('SIGTERM');
   await closed;
-  return {code: listened ? null : code, output, listened, created: createdUnder(home)};
+  return {code: listened ? null : code, output, listened, created: createdUnder(home).filter(entry => !before.includes(entry))};
 }
 
 describe('MESH_HOST is refused outside loopback', () => {
@@ -110,7 +115,7 @@ describe('MESH_HOST is refused outside loopback', () => {
       assert.equal(outcome.listened, false, outcome.output);
       assert.notEqual(outcome.code, 0, outcome.output);
       assert.match(outcome.output, REFUSAL);
-      assert.doesNotMatch(outcome.output, /Traceback/);
+      assert.doesNotMatch(outcome.output, /Traceback|Fatal error|exception/i);
       assert.deepEqual(outcome.created, [], 'files created before the refusal');
     });
   }

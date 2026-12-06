@@ -5,8 +5,9 @@
 // - an empty XDG_RUNTIME_DIR counts as unset, never as a socket path relative to the cwd;
 // - a regular file at the socket path is not the host's to delete: it refuses to start;
 // - the host refuses a missing (or otherwise unusable) runtime directory with one line and
-//   status 1;
-// - the Python client resolves an empty XDG_RUNTIME_DIR as unset too.
+//   status 1.
+// An empty XDG_RUNTIME_DIR counting as unset for every native client is tested in
+// ocaml/platform/test/test_runtime_dir.ml.
 // Host under test: see ptyhost-command.ts. Every host runs in its own scratch runtime directory.
 // (Running out of descriptors is tested in ocaml/test/ptyhost_robustness_test.ml.)
 import assert from 'node:assert/strict';
@@ -17,8 +18,6 @@ import path from 'node:path';
 import {after, describe, test} from 'node:test';
 import {ptyhostArgv} from './ptyhost-command.ts';
 
-const REPO = path.resolve(import.meta.dirname, '..');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const HOST_ARGV = ptyhostArgv();
 
 const scratches: string[] = [];
@@ -51,14 +50,6 @@ describe('PTY host start-up', () => {
     assert.match(result.stderr, /not starting: socket target exists and is not a socket/);
     assert.doesNotMatch(result.stderr, /Traceback|Fatal error|exception/i);
     assert.equal(fs.readFileSync(where.socketPath, 'utf8'), 'not a socket');
-  });
-
-  test('an empty XDG_RUNTIME_DIR counts as unset (the Python client)', () => {
-    const where = scratch();
-    // The module only, not the host: the default runtime directory is the account's real one.
-    const probe = run([PYTHON, '-c', 'import ptyhost; print(ptyhost.SOCK)'], {...where.env, XDG_RUNTIME_DIR: ''}, REPO);
-    assert.equal(probe.status, 0, probe.stderr);
-    assert.equal(probe.stdout.trim(), `/run/user/${process.getuid!()}/session-mesh/ptyhost.sock`);
   });
 
   test('a missing runtime directory: one line and status 1', () => {

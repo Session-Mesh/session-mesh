@@ -59,7 +59,6 @@ tests/cla-check.test.ts
 tests/claude-config-layout.test.ts
 tests/codex-queue-wake-state.test.ts
 tests/compile-demo-tsx-mounts.test.ts
-tests/cookiegen-cache.test.ts
 tests/conversation-registry-corruption.test.ts
 tests/conversation-registry-environment.test.ts
 tests/conversation-registry-legacy-history.test.ts
@@ -192,7 +191,6 @@ tests/project-work-inspector.test.ts
 tests/project-work-preview.test.ts
 tests/ptyhost-lost-sighup.test.ts
 tests/ptyhost-python-removed.test.ts
-tests/ptyhost-runtime-dir.test.ts
 tests/public-ci-workflow-cla.test.ts
 tests/public-ci-workflow-macos.test.ts
 tests/public-ci-workflow.test.ts
