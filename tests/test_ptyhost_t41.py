@@ -3,10 +3,13 @@
 
 """Disposable control-plane evidence for the native ptyhost; no attach/replay or owner runtime."""
 import asyncio
+import fcntl
 import json
 import os
 import signal
+import struct
 import tempfile
+import termios
 from pathlib import Path
 
 import pytest
@@ -39,6 +42,10 @@ async def test_shutdown_cancels_incomplete_control_connection(daemon):
     try:
         writer.write(b"C\x00")
         await writer.drain()
+        # The host must hold the incomplete frame when it stops: a Unix socket closed with unread bytes resets its
+        # peer instead of ending it. TIOCOUTQ counts the bytes the host has not read yet (Linux).
+        sock = writer.get_extra_info("socket")
+        await wait_until(lambda: struct.unpack("i", fcntl.ioctl(sock.fileno(), termios.TIOCOUTQ, b"\0" * 4))[0] == 0)
         daemon.proc.send_signal(signal.SIGTERM)
         await wait_until(lambda: daemon.proc.poll() is not None, timeout=5)
         assert daemon.proc.returncode == 0, daemon.stderr()
