@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The session-token check when the PTY host's list reply is not a list: server.py (auth_mw, server.host,
-// sessionauth) and mesh-web's admission (ocaml/web/front_auth.ml) share one scripted PTY host and must
-// answer the same status, fields and body. The front has no server.py behind it: every request here is
-// refused, or would be forwarded (502), before it reaches a backend.
+// The session-token check when the PTY host's list reply is not a list: mesh-web's admission
+// (ocaml/web/front_auth.ml), with a scripted PTY host, must answer each request with the status, fields and body
+// recorded in tests/fixtures/golden/web-front-admission-host.json, the answers of server.py (auth_mw, server.host,
+// sessionauth). MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
+// (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
 import assert from 'node:assert/strict';
-import {type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
-import {freePort, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {exchange, parseResponse, startFront, type Front, type Parsed, MESH_FORWARD_WEB} from './web-front-lib.ts';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
+import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
+
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-admission-host.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const NONCE = '1a'.repeat(16);
@@ -73,25 +78,17 @@ function normalise(response: Parsed, where: Scratch): {status: number; headers: 
   return {status: response.status, headers, body: response.body.toString('utf8').replaceAll(where.scratch, '<scratch>')};
 }
 
-test('the session-token check answers a refused or odd PTY host list as server.py does', {timeout: 300_000}, async () => {
+test('the session-token check answers a refused or odd PTY host list as recorded', {timeout: 300_000}, async () => {
   const where = await scratchHome('front-admission-host-');
   const mode = {value: 'an empty list'};
-  let python: ChildProcess | undefined;
-  let mesh: Front | undefined;
   let host: net.Server | undefined;
+  let started: Awaited<ReturnType<typeof runServer>> | undefined;
   try {
     host = await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), mode);
-    const started = await runServer(where);
-    python = started.child;
+    started = await runServer(where);
     assert.equal(started.result.listened, true, started.result.output);
     const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
-    const generation = path.join(where.confDir, 'cookie-generation');
-    if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
-    const frontPort = await freePort();
-    mesh = await startFront({...where.env, MESH_PORT: String(frontPort)}, frontPort, '127.0.0.1', [], undefined, MESH_FORWARD_WEB);
-
-    const failures: string[] = [];
-    let compared = 0;
+    const observed: Record<string, unknown> = {};
     for (const name of Object.keys(REPLIES)) {
       for (const [route, accept] of [['GET /api/agent-mail/@self/peers', ''], ['POST /api/event', ''],
         ['GET /api/agent-mail/@self/inbox', 'text/html,*/*']] as const) {
@@ -100,24 +97,24 @@ test('the session-token check answers a refused or odd PTY host list as server.p
         const request = `${method} ${target} HTTP/1.1\r\nHost: mesh.test\r\nAuthorization: MeshSession ${sessionToken(token)}\r\n` +
           (accept ? `Accept: ${accept}\r\n` : '') + (body ? `Content-Type: application/json\r\nContent-Length: ${body.length}\r\n` : '') +
           `Connection: close\r\n\r\n${body}`;
-        const observe = async (port: number): Promise<unknown> => {
-          mode.value = name;
-          const {data} = await exchange(port, request, {quiet: 3000});
-          try { return normalise(parseResponse(data), where); }
-          catch (error) { return `unparsed (${(error as Error).message})`; }
-        };
-        const expected = await observe(where.port);
-        const actual = await observe(frontPort);
-        compared += 1;
-        try { assert.deepEqual(actual, expected); }
-        catch { failures.push(`${name}, ${route}:\n  python ${JSON.stringify(expected)}\n  front  ${JSON.stringify(actual)}`); }
+        mode.value = name;
+        const {data} = await exchange(where.port, request, {quiet: 3000});
+        try { observed[`${name}, ${route}`] = normalise(parseResponse(data), where); }
+        catch (error) { observed[`${name}, ${route}`] = `unparsed (${(error as Error).message})`; }
       }
     }
+    if (WRITE) {
+      fs.writeFileSync(GOLDEN, `${JSON.stringify(observed, null, 1)}\n`);
+      return;
+    }
+    const recorded = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
+    const failures = Object.keys(recorded).filter(label => !isDeepStrictEqual(observed[label], recorded[label]))
+      .map(label => `${label}:\n  recorded ${JSON.stringify(recorded[label])}\n  mesh-web ${JSON.stringify(observed[label])}`);
     assert.deepEqual(failures, [], failures.join('\n'));
-    assert.equal(compared, Object.keys(REPLIES).length * 3);
+    assert.equal(Object.keys(recorded).length, Object.keys(REPLIES).length * 3);
   } finally {
-    await mesh?.stop();
-    if (python) await stopServer(python);
+    if (started) await stopServer(started.child);
     host?.close();
     removeScratch(where.scratch);
   }
