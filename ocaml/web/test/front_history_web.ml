@@ -7,7 +7,7 @@
 
 (* Test server only, never installed: mesh-web with GET /api/history, its
    search, and GET and DELETE /api/history/{agent}/{sid} answered on a History
-   owner (History_routes), for tests/web-front-history-differential.test.ts.
+   owner (History_routes), first written for the History differential test.
    mesh-web itself keeps them forwarded while server.py owns the index its
    listing reads. *)
 

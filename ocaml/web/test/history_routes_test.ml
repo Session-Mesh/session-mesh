@@ -5,8 +5,8 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(* History_routes: the routes it binds, and what the differential test of
-   tests/web-front-history-differential.test.ts cannot reach (a DELETE of a
+(* History_routes: the routes it binds, and what
+   tests/web-front-history.test.ts cannot reach (a DELETE of a
    conversation that runs in a session: the test server knows no session). *)
 
 let history ?(opencode = Mesh_history_index.no_opencode) home =

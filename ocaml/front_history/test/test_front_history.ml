@@ -7,8 +7,8 @@
 
 (* The History owner (Front_history) on a temporary home: the scan and the
    requests, the database served in process, the literal search replaced by a
-   newer one, the lifecycle. The HTTP answers are compared with server.py in
-   tests/web-front-history-differential.test.ts. *)
+   newer one, the lifecycle. The HTTP answers are checked against server.py's recorded answers in
+   tests/web-front-history.test.ts. *)
 
 module H = Front_history
 module I = Mesh_history_index
