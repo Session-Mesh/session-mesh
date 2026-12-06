@@ -655,6 +655,12 @@ input.rename { width: 100%; padding: 1px 4px; background: var(--bg); color: var(
 
 .pin-row { display: flex; align-items: center; }
 .pin-row .item { flex: 1; min-width: 0; }
+.pin-drag-handle { flex: none; display: grid; place-items: center; width: 32px; min-height: 44px; color: var(--mute); cursor: grab; touch-action: none; user-select: none; }
+.pin-drag-handle:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; color: var(--text); }
+.pin-drag-handle[data-dragging] { cursor: grabbing; color: var(--text); }
+.pin-row.pin-drop-before { box-shadow: inset 0 2px var(--text); }
+.pin-row.pin-drop-after { box-shadow: inset 0 -2px var(--text); }
+@media (pointer: coarse) { .pin-drag-handle { width: 44px; } }
 .pin-remove { flex: none; border: 0; background: transparent; color: var(--mute); cursor: pointer; padding: 12px; }
 .pin-remove:hover, .pin-remove:focus-visible { color: var(--text); }
 

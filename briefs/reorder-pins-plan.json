@@ -1,0 +1,45 @@
+{
+  "task": "reorder-pins",
+  "mode": "full",
+  "schema_version": "1.0",
+  "steps": [
+    {
+      "id": "step-1",
+      "skill": "roster-implement",
+      "inputs": [
+        "briefs/reorder-pins-implementer.md"
+      ],
+      "outputs": [
+        "briefs/reorder-pins-impl.md"
+      ],
+      "hook": false
+    },
+    {
+      "id": "step-2",
+      "skill": "roster-review",
+      "inputs": [
+        "briefs/reorder-pins-reviewer.md"
+      ],
+      "outputs": [
+        "briefs/reorder-pins-review.json"
+      ],
+      "hook": false
+    },
+    {
+      "id": "step-3",
+      "skill": "roster-qa",
+      "inputs": [
+        "briefs/reorder-pins-qa-scope.md"
+      ],
+      "outputs": [
+        "briefs/reorder-pins-qa.md"
+      ],
+      "hook": false
+    }
+  ],
+  "quality_gates": {
+    "build": "bash scripts/bootstrap.sh",
+    "test": "LANG=C.UTF-8 LANGUAGE=en scripts/test-local.sh",
+    "lint": "npm run lint:js"
+  }
+}

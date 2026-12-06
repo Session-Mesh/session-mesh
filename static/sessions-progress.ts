@@ -17,3 +17,4 @@ export * from "./host-silence.ts";
 export * from "./open-replay.ts";
 export * from "./keyed-render.ts";
 export * from "./list-window.ts";
+export * from "./pins-reorder.ts";

@@ -5092,7 +5092,7 @@ function devicePins() {
 function samePin(a, b) { return a.agent === b.agent && a.id === b.id; }
 function pinnedSessions() {
   const device = devicePins();
-  if (!persistsInBrowser()) return device;
+  if (!persistsInBrowser()) return Progress.orderPins(device, store.get("pinOrder.v1", []));
   // A device pin requested while the shared list is unknown is only an intent until
   // a successful read establishes that it does not shadow a shared pin.
   const local = device.filter(p => !p.pendingUnshare && !p.pendingDevicePin);
@@ -5103,10 +5103,17 @@ function pinnedSessions() {
     .filter(p => p.pendingUnshareKeep !== false)
     .map(({pendingUnshare, pendingUnshareKeep, confirmedUnshare, pendingDevicePin, pendingDeviceAttempt,
       pendingDeviceAttemptFailed, ...p}) => ({...p, scope: "device"}));
-  return [...sharedPins.filter(p => !local.some(d => samePin(p, d))), ...local, ...confirmedLocal,
+  return Progress.orderPins([...sharedPins.filter(p => !local.some(d => samePin(p, d))), ...local, ...confirmedLocal,
     ...pending.filter(p => !isConfirmedUnpin(p) && !sharedPinsKnown)
       .map(({pendingUnshare, pendingUnshareKeep, confirmedUnshare, pendingDevicePin, pendingDeviceAttempt,
-        pendingDeviceAttemptFailed, ...p}) => ({...p, scope: "shared"}))];
+        pendingDeviceAttemptFailed, ...p}) => ({...p, scope: "shared"}))], store.get("pinOrder.v1", []));
+}
+// Position preferences contain identities only; pin metadata and scope remain authoritative.
+function savePinOrder(order) {
+  if (localActionUnavailable()) return false;
+  try { localStorage.setItem(`${meshContext.storagePrefix}.pinOrder.v1`, JSON.stringify(order)); }
+  catch { flash(t("pins.storageUnavailable")); return false; }
+  return true;
 }
 function findPin(agent, id) { return pinnedSessions().find(p => samePin(p, {agent, id})); }
 function writeDevicePin(pin, remove = false) {
@@ -5356,7 +5363,10 @@ function removePin(agent, id, scope) {
 }
 window.addEventListener("storage", e => {
   if (!meshContext) return;
-  if (e.key === pinsKey()) pinFeedback(false);
+  if (e.key === null || e.key === `${meshContext.storagePrefix}.pinOrder.v1`) {
+    pinReorder.refresh();
+    pinFeedback(false);
+  } else if (e.key === pinsKey()) pinFeedback(false);
   else if (e.key === pinsRevisionKey()) {
     pinsRequestGeneration++;
     sharedPinsKnown = false;
@@ -5390,7 +5400,8 @@ function pinnedHtml(query) {
       const scope = p.scope === "device" ? "device" : "shared";
       const scopeLabel = t(scope === "device" ? "pins.scopeDevice" : "pins.scopeShared");
       const changeLabel = t(scope === "device" ? "pins.makeShared" : "pins.makeDevice");
-      return `<div class="pin-row"><button class="item hitem" data-id="${esc(id)}"><div class="top"><span class="dot ${live ? state(live) : "hist"}"></span><span class="name">${esc(shownLabel)}</span>${live?.kind === "mesh" ? accountBadgeHtml(live) : ""}<span class="tag">${esc(p.agent)}</span></div><div class="meta">${esc(hint)} · ${esc(scopeLabel)}</div></button>${persistsInBrowser() ? `<button class="pin-remove pin-scope" data-pin-scope-agent="${esc(p.agent)}" data-pin-scope-id="${esc(p.id)}" data-pin-scope="${scope === "device" ? "shared" : "device"}" aria-label="${esc(changeLabel)}" title="${esc(changeLabel)}">⇄</button>` : ""}<button class="pin-remove" data-unpin-agent="${esc(p.agent)}" data-unpin-id="${esc(p.id)}" data-unpin-scope="${scope}" aria-label="${esc(t("pins.unpinLabel", { label: shownLabel }))}" title="${esc(t("pins.unpin"))}">×</button></div>`;
+      const key = esc(Progress.pinKey(p));
+      return `<div class="pin-row" data-pin-key="${key}"><span class="pin-drag-handle" data-pin-key="${key}" tabindex="0" role="button" aria-label="${esc(t("pins.reorderLabel", { label: shownLabel }))}" aria-describedby="pin-reorder-help" title="${esc(t("pins.reorderHelp"))}">⠿</span><button class="item hitem" data-id="${esc(id)}"><div class="top"><span class="dot ${live ? state(live) : "hist"}"></span><span class="name">${esc(shownLabel)}</span>${live?.kind === "mesh" ? accountBadgeHtml(live) : ""}<span class="tag">${esc(p.agent)}</span></div><div class="meta">${esc(hint)} · ${esc(scopeLabel)}</div></button>${persistsInBrowser() ? `<button class="pin-remove pin-scope" data-pin-scope-agent="${esc(p.agent)}" data-pin-scope-id="${esc(p.id)}" data-pin-scope="${scope === "device" ? "shared" : "device"}" aria-label="${esc(changeLabel)}" title="${esc(changeLabel)}">⇄</button>` : ""}<button class="pin-remove" data-unpin-agent="${esc(p.agent)}" data-unpin-id="${esc(p.id)}" data-unpin-scope="${scope}" aria-label="${esc(t("pins.unpinLabel", { label: shownLabel }))}" title="${esc(t("pins.unpin"))}">×</button></div>`;
     }).join("")) + `</section>`;
 }
 
@@ -5690,13 +5701,14 @@ function statusHtml(st, list) {
 }
 
 let listBusy = false;   // dragging or renaming: don't re-render under the pointer
+let pinReorderBusy = false;
 let listPointerHeld = false;
 let pendingListRender = false;
 let renderedActiveOrder = null;
 
 function releaseListReorder() {
   queueMicrotask(() => {
-    if (listPointerHeld || listBusy || document.activeElement?.closest?.("#list .item, #list .pin-remove")) return;
+    if (listPointerHeld || listBusy || pinReorderBusy || document.activeElement?.closest?.("#list .item, #list .pin-remove, #list .pin-drag-handle")) return;
     if (pendingListRender) renderList();
   });
 }
@@ -5709,7 +5721,7 @@ document.addEventListener("pointercancel", () => { listPointerHeld = false; rele
 // The focus leaving a row for another one (Tab, the arrows) keeps the render held back: run between the
 // two, it would replace the row about to get the focus, and the focus would fall to the page.
 $("#list").addEventListener("focusout", (event) => {
-  if (event.relatedTarget?.closest?.("#list .item, #list .pin-remove")) return;
+  if (event.relatedTarget?.closest?.("#list .item, #list .pin-remove, #list .pin-drag-handle")) return;
   releaseListReorder();
 });
 
@@ -5721,7 +5733,7 @@ let listModel = null;
 // A folder's toolbar holds its inline rename editor: kept like a row while the editor is open.
 const listWindow = Progress.createListWindow({ box: $("#list"), rowSelector: ".item", holderSelector: ".item, .pin-row, .row-wrap, .folder-toolbar",
   editingSelector: "input.rename", idOf: (el) => el.getAttribute("data-id"), escape: esc });
-const LIST_MORPH = { keyAttributes: ["data-id", "data-group", "data-folder", "data-folder-head", "data-retry", "data-unpin-id", "data-pin-scope-agent", "data-pin-scope-id",
+const LIST_MORPH = { keyAttributes: ["data-pin-key", "data-id", "data-group", "data-folder", "data-folder-head", "data-retry", "data-unpin-id", "data-pin-scope-agent", "data-pin-scope-id",
   "data-add-folder", ...Progress.WINDOW_KEY_ATTRIBUTES], isLeaf: (el) => el.tagName === "BUTTON" || el.matches(".pin-row, .row-wrap") };
 const frames = { request: (run) => requestAnimationFrame(run), cancel: (handle) => cancelAnimationFrame(handle) };
 const listBatch = Progress.createFrameBatcher(() => renderLists(), frames);
@@ -5751,11 +5763,13 @@ function drawList(fromScroll = false) {
 }
 
 function renderList(completedDrop = false) {
+  pinReorder.refresh();
   const provenanceFocus = document.activeElement?.matches("#list .portfolio-provenance summary");
-  const focusedRow = document.activeElement?.closest?.("#list .item, #list .pin-remove");
+  const focusedRow = document.activeElement?.closest?.("#list .item, #list .pin-remove, #list .pin-drag-handle");
+  const restorePinKey = completedDrop && focusedRow?.matches(".pin-drag-handle") ? focusedRow.dataset.pinKey : null;
   const restoreFocusId = completedDrop ? focusedRow?.dataset.id : null;
   const retriedId = document.activeElement?.closest?.("#list .row-retry")?.dataset.retry;   // its row may lose the button
-  if (listBusy || listPointerHeld || (focusedRow && !completedDrop)) {
+  if (listBusy || listPointerHeld || pinReorderBusy || (focusedRow && !completedDrop)) {
     syncAccountBadges();
     pendingListRender = true;
     return;
@@ -5792,10 +5806,38 @@ function renderList(completedDrop = false) {
   pendingListRender = false;
   renderedActiveOrder = activeOrder;
   if (restoreFocusId) listItem(restoreFocusId)?.focus({ preventScroll: true });
+  if (restorePinKey) Array.from($("#list").querySelectorAll(".pin-drag-handle"))
+    .find(el => el.dataset.pinKey === restorePinKey)?.focus({ preventScroll: true });
   if (retriedId && !$("#list").contains(document.activeElement)) listItem(retriedId)?.focus({ preventScroll: true });
   if (provenanceFocus) $(".portfolio-provenance summary")?.focus({ preventScroll: true });
   if (batchOwed) { renderHistList(); if (exploring) renderExplorer(); }
 }
+
+const pinReorder = Progress.createPinReorder({
+  list: $("#list"), filter: $("#filter"),
+  snapshot: () => {
+    const pins = pinnedSessions(), query = $("#filter").value.trim().toLowerCase();
+    const shown = localMeshEffectsAllowed() && tab === "live" && !folded.has("pins")
+      && (!narrow() || document.body.classList.contains("drawer"));
+    return { order: pins.map(Progress.pinKey), query,
+      visible: shown ? pins.filter(p => !query || `${pinLabel(p)} ${p.agent} ${p.id}`.toLowerCase().includes(query)).map(Progress.pinKey) : [] };
+  },
+  canStart: () => !listBusy && !localActionUnavailable() && tab === "live"
+    && (!narrow() || document.body.classList.contains("drawer")),
+  hold: held => { pinReorderBusy = held; },
+  render: () => { listPointerHeld = false; renderList(true); },
+  commit: savePinOrder,
+  announce: (phase, key, position, total) => {
+    if (phase === "error") return; // savePinOrder already reports storage failure
+    const pin = pinnedSessions().find(p => Progress.pinKey(p) === key);
+    const live = pin && liveOf(pin.id, pin.agent);
+    const name = live?.kind === "mesh" ? label(live) : pin ? pinLabel(pin) : "";
+    const message = t(`pins.reorder.${phase}`, { label: name, position, total });
+    const status = $("#pin-reorder-status");
+    status.textContent = "";
+    requestAnimationFrame(() => { status.textContent = message; });
+  },
+});
 
 // the count of sessions needing me, where it is seen without opening the menu
 function showTodoCount(n) {
@@ -6493,7 +6535,7 @@ function reloadHolds() {
   for (const pane of paneMenuHolds) add("pane-menu", t("reload.hold.paneMenu", { pane: pane.id || t("reload.hold.noSession") }), pane);
   if (paneStopHolds.size) add("stop", t("reload.hold.stop"));
   if (ctxMenu) add("context-menu", t("reload.hold.contextMenu"));
-  if (listBusy) add("list", t("reload.hold.list"));
+  if (listBusy || pinReorderBusy) add("list", t("reload.hold.list"));
   if (document.querySelector("dialog[open]")) add("dialog", t("reload.hold.dialog"));
   return holds;
 }
@@ -7844,7 +7886,7 @@ syncMobileChrome();
 {
   let gesture = null;
   const pointers = new Set();
-  const excluded = target => target.closest('input,textarea,select,button,a,[contenteditable],iframe,dialog,.project-followup,.project-followup-chart,#keys,#line,.gutter,.pane-resize,.p-actions');
+  const excluded = target => target.closest('input,textarea,select,button,a,[contenteditable],iframe,dialog,.project-followup,.project-followup-chart,#keys,#line,.gutter,.pane-resize,.p-actions,.pin-drag-handle');
   const selected = () => String(getSelection() ?? '') || active?.term?.hasSelection();
   const reset = () => { gesture = null; };
   document.addEventListener('pointerdown', event => {
