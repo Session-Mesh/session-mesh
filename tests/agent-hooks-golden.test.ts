@@ -6,16 +6,20 @@
 // revision), except for the project context hook, which is added only where the table wires it, only
 // when work-read is installed and only while MESH_PROJECT_HOOKS is not 0, and for the Claude `tui` setting, which
 // the fixture records as "fullscreen" now that it is the default (it was "default"; MESH_CLAUDE_TUI restores it).
+// The configurations come from the native launch code (tests/agent-hooks-generated-lib.ts); in every case of its
+// SCENARIOS they must equal what the Python generators answered, recorded once in
+// tests/fixtures/golden/agent-hooks-generated.json (the installation directory as @BIN@).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {after, describe, test} from 'node:test';
 
-import {claudeSettings, generated, removeTemporary, REPO, stubBin, type Generated} from './agent-hooks-generated-lib.ts';
+import {answer, claudeSettings, generated, GOLDEN_FILE, removeTemporary, REPO, SCENARIOS, stubBin, type Generated} from './agent-hooks-generated-lib.ts';
 
 after(removeTemporary);
 
 const BEFORE = JSON.parse(fs.readFileSync(path.join(REPO, 'tests/fixtures/agent-hooks-model/generated-before.json'), 'utf8')) as Generated;
+const RECORDED = JSON.parse(fs.readFileSync(GOLDEN_FILE, 'utf8')) as Record<string, unknown>;
 const PROJECT = '{"hooks":[{"type":"command","command":"@BIN@/work-read context --format claude","timeout":5}]}';
 const VIBE_PROJECT = '[[hooks]]\nname = "session-mesh-project-context"\ntype = "session_start"\n'
   + 'command = "@BIN@/work-read context --format vibe"\ntimeout = 5\n';
@@ -26,6 +30,18 @@ function withSessionStart(settings: string, existing: string | null): string {
   parsed.hooks.SessionStart = existing === null ? [hook] : [...(parsed.hooks.SessionStart ?? []), hook];
   return JSON.stringify(parsed);
 }
+
+describe('the native generators answer as the Python generators did', () => {
+  test('every case has a recorded answer, and every answer a case', () => {
+    assert.deepEqual(Object.keys(RECORDED).sort(), SCENARIOS.map(scenario => scenario.name).sort());
+  });
+
+  for (const scenario of SCENARIOS) {
+    test(scenario.name, () => {
+      assert.deepEqual(answer(scenario, name => RECORDED[name] as string), RECORDED[scenario.name]);
+    });
+  }
+});
 
 describe('generated hook configurations', () => {
   test('without work-read installed, every agent gets exactly the configuration it got before', () => {
