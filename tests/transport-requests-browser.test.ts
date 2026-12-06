@@ -100,9 +100,13 @@ globalThis.testRoutes = options.routes;
 globalThis.NO_DESTINATION = () => ({kind: 'compose', owner: {revision: 0, target: {displayName: 'alpha'}, acceptsUpload: () => false}});
 globalThis.testTransport = MeshTestTransport.createTestTransport(options);
 globalThis.unauthenticatedCalls = 0;
-globalThis.started = MeshUI.start({transport: testTransport.transport, storagePrefix: 'adapter',
+// The storage prefix is 'adapter' unless the options name one (null: the option is left out).
+const prefix = options.storagePrefix === undefined ? {storagePrefix: 'adapter'}
+  : options.storagePrefix === null ? {} : {storagePrefix: options.storagePrefix};
+globalThis.started = MeshUI.start({transport: testTransport.transport, ...prefix,
   unauthenticated: () => { globalThis.unauthenticatedCalls++; }});
 globalThis.startOutcome = started.then(() => 'started', error => error?.name ?? String(error));
+globalThis.startMessage = started.then(() => null, error => error?.message ?? null);
 `;
 
 // Bytes no UTF-8 decoder would round-trip.
@@ -145,6 +149,7 @@ const UPDATE = {status: 'available', latest: 'v9.9.9', security: false, notes: t
 declare const testTransport: ReturnType<typeof createTestTransport>;
 declare const testRoutes: Record<string, (request: RecordedRequest) => unknown>;
 declare const startOutcome: Promise<string>;
+declare const startMessage: Promise<string | null>;
 declare const started: Promise<{dispose(): void; refresh(): Promise<void>}>;
 declare const unauthenticatedCalls: number;
 declare const active: {conn?: {initializing: boolean}} | null;
@@ -314,6 +319,28 @@ describe('transport adapter requests', {skip}, () => {
       assert.deepEqual(errors, []);
       await page.context().close();
     });
+
+    // The local mesh keeps its pins with their labels and marks under "mesh"; another adapter keeps {agent, id}
+    // and rewrites what it reads. Without a prefix of its own it would strip the local pins: start() refuses it
+    // before any effect, and calls nothing of the adapter.
+    for (const [label, prefix] of [['left out', 'null'], ['"mesh"', "'mesh'"]] as const) {
+      test(`${layout.name}: another adapter with the storage prefix ${label} is refused and leaves the local pins unchanged`, async () => {
+        const from = reached.length;
+        const pins = JSON.stringify([{agent: 'claude', id: 'localconv-0001', label: 'Local label', guessed: true},
+          {agent: 'codex', id: 'localconv-0002', label: 'Second local label'}]);
+        const {page, errors} = await open(layout, `localStorage.setItem('mesh.pinnedSessions', ${JSON.stringify(pins)});
+return {routes, storagePrefix: ${prefix}};`);
+        assert.equal(await page.evaluate(() => startOutcome), 'TransportUnavailableError');
+        assert.match(await page.evaluate(() => startMessage) ?? '', /storagePrefix of its own/);
+        assert.equal(await page.evaluate(() => localStorage.getItem('mesh.pinnedSessions')), pins);
+        assert.deepEqual(await page.evaluate(() => testTransport.events), []);
+        assert.deepEqual(await requests(page), []);
+        assert.equal(await page.evaluate(() => localMeshEffectsAllowed()), false);
+        assertNoBypass(from);
+        assert.deepEqual(errors, []);
+        await page.context().close();
+      });
+    }
 
     test(`${layout.name}: an adapter that cannot open leaves the page unavailable and sends nothing`, async () => {
       const from = reached.length;

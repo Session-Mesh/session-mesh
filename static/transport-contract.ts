@@ -8,7 +8,10 @@
 // terminal socket of static/ behind that adapter.
 //
 // MeshUI.start({transport}) (static/app.js) takes an adapter, runs checkTransport on it once and keeps
-// the frozen copy it returns for the page's life; without one the local adapter is used. checkTransport
+// the frozen copy it returns for the page's life; without one the local adapter is used. An adapter needs a
+// storagePrefix other than the local mesh's "mesh": start() rejects it with TransportUnavailableError, so that
+// it never rewrites the local mesh's pins. The rejection comes after checkTransport has read the adapter's
+// properties (a getter among them runs), and before any call to the adapter's methods and any effect. checkTransport
 // reads each property, `capabilities` and its fields included, once: every later decision reads what was
 // checked, and a value the adapter changes afterwards (or a getter that answers differently) has no
 // effect. Under another adapter than the local one, nothing the listing, the sessions or the documents
