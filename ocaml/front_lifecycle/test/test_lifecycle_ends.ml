@@ -213,6 +213,97 @@ let discard_waits_for_the_organisation_lock () =
   Alcotest.(check bool) "the lock is free again" true (Eio.Mutex.try_lock App_locks.organisation);
   Eio.Mutex.unlock App_locks.organisation
 
+(* A board store that is missing or fails (MESH_MESH_HISTORY_CMD naming a helper that refuses
+   the frame, has no lifetime signal or crashes) does not skip the rest of a kill or a discard:
+   the session's board hint and board and demo opens are forgotten, the snapshot entry or the
+   offer goes, and both answer 200. The board itself stays where it was, since the store never
+   took the frame. The helper answers the conversation-name operations, so that only the board
+   store fails. MESH_MESH_HISTORY_CMD stays set for the rest of the process: these cases run last. *)
+let board_store_failing () =
+  let helper_dir = Filename.temp_dir "lifecycle-ends-helper-" "" in
+  let helper body =
+    let path = Filename.concat helper_dir "mesh-history" in
+    write path
+      (Printf.sprintf
+         "#!/bin/sh\n\
+          case \"$1\" in\n\
+          --board-store) cat >/dev/null; %s;;\n\
+          *) cat >/dev/null; echo '{\"version\":1,\"error\":\"registry_unreadable\"}';;\n\
+          esac\n"
+         body);
+    Unix.chmod path 0o700;
+    path
+  in
+  let cases =
+    [
+      ("refusing the frame (exit 64)", Some "exit 64");
+      ("without lifetime signal (exit 75)", Some "exit 75");
+      ("crashing", Some "kill -SEGV $$");
+      ("missing", None);
+    ]
+  in
+  List.iter
+    (fun (label, body) ->
+      let command =
+        match body with Some b -> helper b | None -> Filename.concat helper_dir "no-such-helper"
+      in
+      Unix.putenv "MESH_MESH_HISTORY_CMD" command;
+      Eio_main.run @@ fun env ->
+      let clock = Eio.Stdenv.clock env in
+      Eio.Switch.run @@ fun sw ->
+      let conf = Filename.temp_dir "lifecycle-ends-failing-" "" in
+      let snapshot = Filename.concat conf "sessions-snapshot.json" and boards = Filename.concat conf "board.json" in
+      write snapshot
+        (Yojson.Safe.to_string
+           (`Assoc
+              [
+                ("version", `Int 1);
+                ("host", `Null);
+                ("live", `List [ entry ~cwd:conf "s1" 5.; entry ~cwd:conf "s2" 8. ]);
+                ("lost", `List [ entry ~cwd:conf ~lost_at:1. "old3" 7.; entry ~cwd:conf ~lost_at:1. "old1" 9. ]);
+              ]));
+      write boards
+        (Yojson.Safe.to_string
+           (`Assoc [ ("version", `Int 1); ("boards", `Assoc [ ("s1", board 5.); ("old3", board 7.) ]) ]));
+      let hub = Front_state.create (effects ~clock:(clock :> float Eio.Time.clock_ty Eio.Resource.t)) in
+      Front_state.start ~sw hub;
+      Fun.protect ~finally:(fun () -> Front_state.shutdown hub) @@ fun () ->
+      let listing = { Lifecycle_ends.hub; describe = (fun ~prune:_ rows -> rows) } in
+      let call r = Front_state.call hub r in
+      let publish name created = ignore (call (Front_state.Publish_signal (envelope name, created))) in
+      let opened session identity command = ignore (call (Front_state.Open_record { session; identity; command })) in
+      let signals () =
+        List.sort compare (List.map (fun (r : Mesh_server_state.Signal_bus.reference) -> r.id) (call Front_state.Signals))
+      in
+      let opens () = List.length (call (Front_state.Open_snapshot None)) in
+      let conf_dir = Lifecycle_stores.conf_dir conf in
+      let requests = ref [] in
+      let what s = label ^ ": " ^ s in
+      (* the kill: with no helper at all the conversation names cannot be observed either, and
+         the kill is refused before anything is stopped *)
+      (match body with
+      | Some _ ->
+          publish "s1" 5.;
+          opened "s1" 5. Open_queue.Board_open;
+          opened "s1" 5. (Open_queue.Demo_open None);
+          ok (what "kill")
+            (Lifecycle_ends.kill_on (host ~created:5. ~requests) conf_dir listing ~name:"s1" ~body:{|{"created": 5.0}|});
+          Alcotest.(check (list string)) (what "the kill's hint discarded") [] (signals ());
+          Alcotest.(check int) (what "the kill's opens discarded") 0 (opens ());
+          Alcotest.(check (list string)) (what "the live entry forgotten") [ "s2" ] (names_of "live" snapshot)
+      | None -> ());
+      (* the discard *)
+      publish "old3" 7.;
+      publish "old1" 9.;
+      opened "old3" 7. Open_queue.Board_open;
+      ok (what "discard")
+        (Lifecycle_ends.discard_on (host ~created:5. ~requests) conf_dir listing ~body:{|{"names": ["old3"]}|});
+      Alcotest.(check (list string)) (what "the offer dropped") [ "old1" ] (names_of "lost" snapshot);
+      Alcotest.(check (list string)) (what "the offer's hint discarded") [ "old1" ] (signals ());
+      Alcotest.(check int) (what "the offer's board open discarded") 0 (opens ());
+      Alcotest.(check (list string)) (what "the store never took the frames") [ "old3"; "s1" ] (names_of "boards" boards))
+    cases
+
 let () =
   Alcotest.run "lifecycle_ends"
     [
@@ -221,4 +312,6 @@ let () =
           Alcotest.test_case "kill and discard" `Quick ends;
           Alcotest.test_case "a discard waits for the organisation lock" `Quick discard_waits_for_the_organisation_lock;
         ] );
+      ( "failing board store (last: sets MESH_MESH_HISTORY_CMD)",
+        [ Alcotest.test_case "kill and discard still forget the rest" `Quick board_store_failing ] );
     ]
