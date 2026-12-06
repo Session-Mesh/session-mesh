@@ -1,217 +1,149 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Agent mail across a host loss and a restoration: retention while a restore offer is valid,
-// the exact old->new transfer, the start-up hold and the refusal of an ambiguous mapping.
+// Agent mail across a restoration (POST /api/restore), on a real mesh-web and a real PTY host (restore-exact-lib.ts):
+// the mail of the offered incarnation (its messages, wakes, consent requests and permanent permissions) moves to the
+// restored one, and only that incarnation's; a transfer that fails keeps the mail for the old identity and the offer;
+// an exact restore whose transfer failed completes on its retry. The store's own rules (pruning, the hold, the merge
+// of permissions) are the vectors of ocaml/agent_mail/test; the route's reactions to a stubbed transfer are the
+// vectors of ocaml/g7b/test (restore.json).
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {describe, test} from 'node:test';
-import {FAKE_HOST, runPython} from './helpers/mail-continuity-python.ts';
+import {ALPHA_CREATED, Lab, type LabOptions} from './restore-exact-lib.ts';
+import {waitFor} from './ptyhost-wire-lib.ts';
 
-describe('retention of mail addressed to a vanished incarnation', () => {
-  test('(a) another agent reading its inbox does not erase mail for an incarnation with a restore offer', () => {
-    const result = runPython<{alice: number; carol: number}>(`
-alice, bob, carol = ident('alice', 1.0), ident('bob', 3.0), ident('carol', 7.0)
-seed([message(1, bob, alice), message(2, bob, carol)])
-# the host was lost: the snapshot still lists alice as live (lost_at None), carol as lost just now
-snapshot(live=[entry('alice', 1.0, '/tmp')], lost=[entry('carol', 7.0, '/tmp', lost_at=time.time())])
-agentmail.inbox(bob, [bob])
-msgs = stored()['messages']
-out({'alice': sum(m['target'] == alice for m in msgs), 'carol': sum(m['target'] == carol for m in msgs)})
-`);
-    assert.deepEqual(result, {alice: 1, carol: 1});
-  });
+type Identity = {id: string; created: number; agent: string};
+const ident = (id: string, created: number, agent = 'claude'): Identity => ({id, created, agent});
+const OLD = ident('alpha', ALPHA_CREATED);
+const BOB = ident('bob', 3);
+const CAROL = ident('carol', 7);
+const OTHER = ident('alpha', ALPHA_CREATED - 100);   // the same name, another incarnation: not the offered one
+const id32 = (c: string) => c.repeat(32);
 
-  test('(a2) mail for an incarnation with no offer is still pruned', () => {
-    const left = runPython<number>(`
-alice, bob = ident('alice', 1.0), ident('bob', 3.0)
-seed([message(1, bob, alice)])
-snapshot()
-agentmail.inbox(bob, [bob])
-out(len(stored()['messages']))
-`);
-    assert.equal(left, 0);
-  });
+function message(n: number, source: Identity, target: Identity) {
+  return {id: String(n).repeat(32), conversation_id: id32('b'), source, target, kind: 'message', text: `hello ${n}`,
+    created: 4, seq: n};
+}
 
-  test('(c) once the retention of a lost entry has ended the normal purge resumes; a live entry never expires', () => {
-    const result = runPython<{inside: number; lost: number; live: number}>(`
-alice, bob = ident('alice', 1.0), ident('bob', 3.0)
-def left(**kw):
-    seed([message(1, bob, alice)])
-    snapshot(**kw)
-    if kw.get('mtime') is not None:
-        os.utime(respawn.FILE, (kw['mtime'], kw['mtime']))
-    agentmail.inbox(bob, [bob])
-    return len(stored()['messages'])
-now = time.time()
-day = respawn.MAIL_RETENTION_SECONDS
-assert day == 24 * 3600
-inside = left(lost=[entry('alice', 1.0, '/tmp', lost_at=now - day + 600)])
-lost = left(lost=[entry('alice', 1.0, '/tmp', lost_at=now - day - 600)])
-# a live entry does not expire by the age of the snapshot file: update() dates its loss
-seed([message(1, bob, alice)])
-snapshot(live=[entry('alice', 1.0, '/tmp')])
-os.utime(respawn.FILE, (now - day - 600, now - day - 600))
-agentmail.inbox(bob, [bob])
-out({'inside': inside, 'lost': lost, 'live': len(stored()['messages'])})
-`);
-    assert.deepEqual(result, {inside: 1, lost: 0, live: 1});
-  });
+/** Mail for the offered incarnation (a message, its wake, its consent request, a permission it gave), for another
+ *  identity and for another incarnation of the same name. */
+function seedMail(confDir: string): void {
+  fs.writeFileSync(path.join(confDir, 'agent-mail.json'), JSON.stringify({version: 4, next_seq: 4,
+    messages: [message(1, BOB, OLD), message(2, BOB, CAROL), message(3, BOB, OTHER)],
+    wakes: [{notification_id: id32('c'), target: OLD, from_seq: 1, through_seq: 1, count: 1, seqs: [1], state: 'pending'}],
+    consent_requests: [{id: id32('d'), message_id: message(1, BOB, OLD).id, source: BOB, target: OLD, created: 5, state: 'granted'}],
+    always_policies: [{id: id32('e'), source: OLD, target: BOB, created: 6}]}), {mode: 0o600});
+}
 
-  test('(d) nothing is pruned while start-up holds it, or while the offers cannot be read', () => {
-    const result = runPython<Record<string, number>>(`
-alice, bob = ident('alice', 1.0), ident('bob', 3.0)
-res = {}
-seed([message(1, bob, alice)])
-snapshot()   # no offer at all: normal pruning would delete the message
-agentmail.hold_pruning()
-agentmail.inbox(bob, [bob])          # the web server has not read the PTY list yet
-res['held'] = len(stored()['messages'])
-agentmail.release_pruning()
-respawn.FILE.write_text('{not json')  # offers unreadable: in doubt, keep
-agentmail.inbox(bob, [bob])
-res['unreadable'] = len(stored()['messages'])
-snapshot()
-agentmail.inbox(bob, [bob])
-res['released'] = len(stored()['messages'])
-out(res)
-`);
-    assert.deepEqual(result, {held: 1, unreadable: 1, released: 0});
-  });
+type Stored = {messages: {id: string; target: Identity}[]; wakes: {target: Identity}[];
+  consent_requests: {target: Identity}[]; always_policies: {source: Identity}[]};
+function stored(lab: Lab): Stored {
+  return JSON.parse(fs.readFileSync(path.join(lab.mesh.confDir, 'agent-mail.json'), 'utf8')) as Stored;
+}
+const targetOf = (lab: Lab, n: number) => stored(lab).messages.find(m => m.id === String(n).repeat(32))!.target;
 
-  test('(d2) the first successful snapshot of the web server releases the hold', () => {
-    const result = runPython<{during: number; after: number}>(`
-${FAKE_HOST}
-import tempfile
-alice, bob = ident('alice', 1.0), ident('bob', 3.0)
-seed([message(1, bob, alice)])
-agentmail.hold_pruning()
-install(FakeHost([live_session('bob', 3.0)]))
-agentmail.inbox(bob, [bob])
-during = len(stored()['messages'])
-asyncio.run(server.sessions())
-agentmail.inbox(bob, [bob])
-out({'during': during, 'after': len(stored()['messages'])})
-`);
-    assert.deepEqual(result, {during: 1, after: 0});
-  });
+/** The identity of the live session `name`, as the PTY host lists it. */
+async function liveIdentity(lab: Lab, name: string): Promise<Identity> {
+  const live = (await lab.listed()).filter(s => s.name === name);
+  assert.equal(live.length, 1, `one live ${name}`);
+  return ident(name, live[0]!.created);
+}
+
+/** While on, the lock of the mail store cannot be opened: every operation of the store fails (a storage error) and
+ *  leaves the mail file as it is; nothing else is touched. (An unreadable mail file would be set aside as corrupt.) */
+function blockMail(lab: Lab, on: boolean): void {
+  const lock = path.join(lab.mesh.confDir, 'agent-mail.json.lock');
+  if (on) fs.closeSync(fs.openSync(lock, 'a', 0o600));
+  fs.chmodSync(lock, on ? 0o000 : 0o600);
+}
+
+async function withMailLab(body: (lab: Lab) => Promise<void>, options: LabOptions = {}): Promise<void> {
+  const lab = await Lab.start({...options, prepare: (home, confDir) => { seedMail(confDir); options.prepare?.(home, confDir); }});
+  try { await body(lab); } finally {
+    try { blockMail(lab, false); } catch { /* already removed */ }
+    await lab.stop();
+  }
+}
+
+const TIMEOUT = {timeout: 120_000};
+// root opens a mode-000 lock: the failure cannot be caused that way
+const UNPRIVILEGED = {...TIMEOUT, skip: process.getuid?.() === 0 ? 'requires an unprivileged user to exercise EACCES' : false};
+
+describe('the restored session receives the mail of its old incarnation', () => {
+  for (const mode of ['page', 'exact'] as const) {
+    test(`${mode} restore: messages, wakes, consents and permissions move; other identities and incarnations keep theirs`, TIMEOUT,
+      () => withMailLab(async lab => {
+        const answer = mode === 'page' ? await lab.post({names: ['alpha']}) : await lab.exact(lab.offers.alpha);
+        assert.equal(answer.status, 200, answer.text);
+        const result = mode === 'page' ? answer.json.results.alpha : answer.json;
+        const fresh = await liveIdentity(lab, 'alpha');
+        assert.notEqual(fresh.created, ALPHA_CREATED, 'a new incarnation');
+        if (mode === 'page') assert.deepEqual(result, {ok: true, id: 'alpha', resumed: true});
+        else assert.deepEqual([result.ok, result.guarded, result.created], [true, true, fresh.created], answer.text);
+        const state = stored(lab);
+        assert.deepEqual(targetOf(lab, 1), fresh);
+        assert.deepEqual(targetOf(lab, 2), CAROL, 'another identity keeps its mail');
+        assert.deepEqual(targetOf(lab, 3), OTHER, 'another incarnation of the name keeps its mail');
+        assert.deepEqual(state.wakes.map(w => w.target), [fresh]);
+        assert.deepEqual(state.consent_requests.map(r => r.target), [fresh]);
+        assert.deepEqual(state.always_policies.map(p => p.source), [fresh]);
+        assert.deepEqual(lab.snapshotLost().map(e => e.name), ['bravo'], 'the offer ends');
+      }));
+  }
+
+  test('a restore under another name says so and carries the mail to that name', TIMEOUT, () => withMailLab(async lab => {
+    await lab.newShell('alpha');   // the name is taken by another session
+    const answer = await lab.post({names: ['alpha']});
+    assert.equal(answer.status, 200, answer.text);
+    const result = answer.json.results.alpha as {ok: boolean; id: string; warnings: string[]};
+    assert.equal(result.ok, true, answer.text);
+    assert.notEqual(result.id, 'alpha');
+    assert.deepEqual(result.warnings, [`restored under another name: ${result.id}`]);
+    assert.deepEqual(targetOf(lab, 1), await liveIdentity(lab, result.id), 'the exact mapping, despite the new name');
+  }));
+
+  test('mail found after the retention ended is still carried, with no warning', TIMEOUT, () => withMailLab(async lab => {
+    const answer = await lab.post({names: ['alpha']});
+    assert.equal(answer.status, 200, answer.text);
+    assert.deepEqual(answer.json.results.alpha, {ok: true, id: 'alpha', resumed: true});
+    assert.deepEqual(targetOf(lab, 1), await liveIdentity(lab, 'alpha'));
+  }, {alphaExtra: {lost_at: Date.now() / 1000 - 2 * 86400}}));
 });
 
-describe('transfer to the restored incarnation', () => {
-  const restoreScenario = `
-${FAKE_HOST}
-import tempfile
-cwd = tempfile.mkdtemp()
-alice, bob, carol = ident('alice', 1.0), ident('bob', 3.0), ident('carol', 7.0)
-mid = message(1, bob, alice)['id']
-def mail():
-    return [message(1, bob, alice), message(2, bob, carol)]
-policy = [{'id': 'e' * 32, 'source': alice, 'target': bob, 'created': 6.0}]
-wake = [{'notification_id': 'c' * 32, 'target': alice, 'from_seq': 1, 'through_seq': 1, 'count': 1,
-         'seqs': [1], 'state': 'pending'}]
-request = [{'id': 'd' * 32, 'message_id': mid, 'source': bob, 'target': alice, 'created': 5.0, 'state': 'granted'}]
-`;
+describe('a transfer that fails keeps the mail for the old identity', () => {
+  test('page restore: the session exists, a warning says the mail stayed, the offer is kept', UNPRIVILEGED, () => withMailLab(async lab => {
+    blockMail(lab, true);
+    const answer = await lab.post({names: ['alpha']});
+    blockMail(lab, false);
+    assert.equal(answer.status, 200, answer.text);
+    assert.deepEqual(answer.json.results.alpha,
+      {ok: true, id: 'alpha', resumed: true, warnings: ['agent mail not transferred (kept for the old identity)']});
+    await liveIdentity(lab, 'alpha');
+    assert.deepEqual(targetOf(lab, 1), OLD);
+    assert.deepEqual(lab.snapshotLost().map(e => e.name).sort(), ['alpha', 'bravo'], 'the offer stays');
+  }));
 
-  test('(b) a restored session reads the mail of its old incarnation and keeps its policies', () => {
-    const result = runPython<Record<string, unknown>>(`
-${restoreScenario}
-seed(mail(), wake, request, policy)
-snapshot(lost=[entry('alice', 1.0, cwd, lost_at=time.time()), entry('carol', 7.0, cwd, lost_at=time.time())])
-fake = FakeHost([live_session('bob', 3.0)])
-install(fake)
-result = asyncio.run(restore('alice'))
-new = ident('alice', 5001.0)
-live = [ident('bob', 3.0), new]
-inbox = agentmail.inbox(new, live)
-agentmail.inbox(ident('bob', 3.0), live)          # a later prune by someone else
-state = stored()
-out({'result': result, 'inbox': [m['id'] for m in inbox], 'wake': state['wakes'][0]['target'],
-     'request': state['consent_requests'][0]['target'], 'policy': state['always_policies'][0]['source'],
-     'sender': state['messages'][0]['source'], 'again': agentmail.transfer_incarnation(alice, new)})
-`);
-    assert.deepEqual(result.result, {ok: true, id: 'alice', resumed: true});
-    assert.equal((result.inbox as string[]).length, 1);
-    assert.deepEqual(result.wake, {id: 'alice', created: 5001.0, agent: 'claude'});
-    assert.deepEqual(result.request, {id: 'alice', created: 5001.0, agent: 'claude'});
-    assert.deepEqual(result.policy, {id: 'alice', created: 5001.0, agent: 'claude'});
-    assert.deepEqual(result.sender, {id: 'bob', created: 3.0, agent: 'claude'});
-    assert.equal(result.again, false);   // idempotent: nothing left to move
-  });
-
-  test('(e) partial restore: the restored session gets its mail, the other offer keeps its own', () => {
-    const result = runPython<Record<string, unknown>>(`
-${restoreScenario}
-seed(mail())
-snapshot(lost=[entry('alice', 1.0, cwd, lost_at=time.time()), entry('carol', 7.0, cwd, sid=SID2, lost_at=time.time())])
-install(FakeHost([live_session('bob', 3.0)]))
-asyncio.run(restore('alice'))
-new = ident('alice', 5001.0)
-agentmail.inbox(ident('bob', 3.0), [ident('bob', 3.0), new])
-targets = {m['id'][-1]: m['target'] for m in stored()['messages']}
-out(targets)
-`);
-    assert.deepEqual(result['1'], {id: 'alice', created: 5001.0, agent: 'claude'});
-    assert.deepEqual(result['2'], {id: 'carol', created: 7.0, agent: 'claude'});
-  });
-
-  test('(f) a mapping that is not exact transfers nothing', () => {
-    const result = runPython<Record<string, unknown>>(`
-${restoreScenario}
-seed(mail())
-off = entry('alice', 1.0, cwd)
-def attempt(listed, nonce=None):
-    warning = asyncio.run(server._transfer_restored_mail(off, 'alice', listed, nonce))
-    return [warning is not None, [m['target']['created'] for m in stored()['messages'] if m['id'] == mid]]
-res = {}
-res['other_nonce'] = attempt([live_session('alice', 9.0, nonce='n2')], 'n1')
-res['other_agent'] = attempt([live_session('alice', 9.0, agent='codex')])
-res['same_incarnation'] = attempt([live_session('alice', 1.0)])
-res['same_name_twice'] = attempt([live_session('alice', 9.0), live_session('alice', 10.0)])
-res['absent'] = attempt([live_session('bob', 3.0)])
-off['agent']['session_id'] = None     # restarted as a plain shell: no conversation to continue
-res['not_resumable'] = attempt([live_session('alice', 9.0)])
-off['agent']['session_id'] = SID
-res['exact'] = attempt([live_session('alice', 9.0, nonce='n1')], 'n1')
-try:
-    agentmail.transfer_incarnation(alice, ident('alice', 9.0, 'codex'))
-    res['kind_mismatch'] = 'accepted'
-except agentmail.MailInvalidRequest:
-    res['kind_mismatch'] = 'refused'
-out(res)
-`);
-    for (const key of ['other_nonce', 'other_agent', 'same_incarnation', 'same_name_twice', 'absent']) {
-      assert.deepEqual(result[key], [true, [1.0]], key);
-    }
-    assert.deepEqual(result.not_resumable, [false, [1.0]]);
-    assert.deepEqual(result.exact, [false, [9.0]]);
-    assert.equal(result.kind_mismatch, 'refused');
-  });
-
-  test('(f2) the transfer moves one exact incarnation, never every incarnation of the name', () => {
-    const result = runPython<number[]>(`
-${restoreScenario}
-other = ident('alice', 4.0)    # same name, another incarnation: not the offered one
-seed([message(1, bob, alice), message(2, bob, other)])
-agentmail.transfer_incarnation(alice, ident('alice', 9.0))
-out([m['target']['created'] for m in stored()['messages']])
-`);
-    assert.deepEqual(result, [9.0, 4.0]);
-  });
-
-  test('a restore that cannot be exact, or lands under another name, says so in its result', () => {
-    const result = runPython<Record<string, unknown>>(`
-${restoreScenario}
-seed(mail())
-snapshot(lost=[entry('alice', 1.0, cwd, lost_at=time.time())])
-install(FakeHost([live_session('alice', 8.0, agent=None)]))   # the name is taken by another session
-result = asyncio.run(restore('alice'))
-new = ident(result['id'], 5001.0)
-agentmail.inbox(ident('bob', 3.0), [ident('bob', 3.0), new])
-out({'result': result, 'target': stored()['messages'][0]['target']})
-`);
-    const outcome = result.result as {ok: boolean; id: string; warnings: string[]};
-    assert.equal(outcome.ok, true);
-    assert.notEqual(outcome.id, 'alice');
-    assert.deepEqual(outcome.warnings, [`restored under another name: ${outcome.id}`]);
-    assert.equal((result.target as {id: string}).id, outcome.id);   // exact mapping despite the new name
-  });
+  test('exact restore: completion-failed with the intent kept; the retry completes it without a second session', UNPRIVILEGED,
+    () => withMailLab(async lab => {
+      blockMail(lab, true);
+      const first = await lab.exact(lab.offers.alpha);
+      blockMail(lab, false);
+      assert.equal(first.status, 200, first.text);
+      assert.deepEqual([first.json.ok, first.json.code, first.json.phase, first.json.id],
+        [false, 'completion-failed', 'created', 'alpha'], first.text);
+      const kept = lab.snapshotLost().find(e => e.name === 'alpha');
+      assert.ok(kept, 'the offer stays');
+      assert.match(kept.restoring?.nonce, /^[0-9a-f]{32}$/, 'the intent stays');
+      assert.deepEqual(targetOf(lab, 1), OLD, 'the mail waits for the old identity');
+      const second = await lab.exact(lab.offers.alpha);
+      assert.equal(second.json?.ok, true, second.text);
+      const fresh = await liveIdentity(lab, 'alpha');
+      assert.deepEqual(targetOf(lab, 1), fresh);
+      assert.deepEqual(stored(lab).wakes.map(w => w.target), [fresh]);
+      assert.deepEqual(lab.snapshotLost().map(e => e.name), ['bravo']);
+      await waitFor('the fake agent started', 10000, () => lab.starts() >= 1);
+      assert.equal(lab.starts(), 1, 'the retry created no second session');
+    }));
 });
