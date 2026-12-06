@@ -19,6 +19,9 @@ import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from '.
 import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
 
 const GOLDEN = path.join(GOLDEN_DIR, 'web-front-g1.json');
+// lengths in the answers (Content-Length) count the scratch folder's path: it is made under /tmp, as when the
+// answers were recorded
+process.env.TMPDIR = '/tmp';
 const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 
 type Body = {text?: string; size?: number; repeat?: string; latin1?: boolean};

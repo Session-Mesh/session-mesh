@@ -87,11 +87,11 @@ test('with MESH_HARNESS_BACKEND=native, startMesh runs mesh-web alone and its to
   });
 });
 
+// a copied source tree is served by mesh-web (its static/): only another Python program is refused
 test('with MESH_HARNESS_BACKEND=native, a test that starts another Python program is refused', async () => {
   await withBackend('native', async () => {
     const where = await scratchHome('harness-native-');
     try {
-      await assert.rejects(runServer(where, path.join(where.scratch, 'older-checkout')), /needs the python backend/);
       await assert.rejects(runServer(where, REPO, undefined, ['other.py']), /needs the python backend/);
     } finally {
       removeScratch(where.scratch);

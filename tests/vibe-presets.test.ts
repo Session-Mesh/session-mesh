@@ -18,6 +18,7 @@ import {after, before, describe, test} from 'node:test';
 import {REPO, type Mesh, removeScratch, startMesh} from './mesh-server-lib.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {approveMail} from './helpers/agent-mail-mesh.ts';
+import {nativeProbe} from './native-probe.ts';
 
 const CONVERSATION = 'e98ebb44-7316-c2a7-62cf-582ea59f42f6';
 const MARKER = 'VIBE-TEST-CREDENTIAL';
@@ -66,7 +67,7 @@ before(async () => {
   fs.mkdirSync(userHome);
   // The board bridge only has to exist and be executable: this test never talks MCP.
   fs.writeFileSync(path.join(meshBin, 'mesh-board-mcp'), '#!/bin/sh\nexit 0\n', {mode: 0o755});
-  fs.symlinkSync(path.join(REPO, 'bin', 'mesh-event'), path.join(meshBin, 'mesh-event'));
+  fs.symlinkSync(nativeProbe('MESH_EVENT_CMD'), path.join(meshBin, 'mesh-event'));
   // A stricter choice of the user on the board: the injected entry replaces theirs by name and must repeat it.
   fs.writeFileSync(path.join(userHome, 'config.toml'),
     '[[mcp_servers]]\nname = "mesh-board"\ntransport = "stdio"\ncommand = "/bin/false"\ndisabled_tools = ["agent_message_send"]\n');

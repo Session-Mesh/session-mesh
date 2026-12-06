@@ -86,7 +86,8 @@ describe('modes', () => {
   });
 
   test('a document directly in /tmp is file mode', async () => {
-    const dir = fs.realpathSync(os.tmpdir());
+    // /tmp itself, whatever TMPDIR says: the file-mode rule is about a document directly in /tmp
+    const dir = fs.realpathSync('/tmp');
     const page = doc(dir, `smesh-cap-${process.pid}.html`, '<p>x</p>');
     const image = doc(dir, `smesh-cap-${process.pid}.png`, 'png');
     try {

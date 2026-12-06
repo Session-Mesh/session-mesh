@@ -5,9 +5,9 @@
 // kept under a key in a JSON file of tests/fixtures/golden, so the OCaml side can still be checked against it
 // once server.py is gone.
 // - MESH_WRITE_VECTORS=1: the oracle runs and the file is rewritten from its answers (review the diff).
-// - server.py present (and MESH_GOLDEN_ONLY unset): the oracle runs, and its answer must equal the recorded
-//   one; the test goes on with the live answer.
-// - server.py absent, or MESH_GOLDEN_ONLY=1: the recorded answer is used and the oracle never runs.
+// - MESH_GOLDEN_LIVE=1 (server.py present): the oracle runs, and its answer must equal the recorded one; the test
+//   goes on with the live answer.
+// - otherwise: the recorded answer is used and the oracle never runs, so the tests need no Python.
 // Paths that change from run to run (a scratch directory, the checkout) are recorded as placeholders: every
 // occurrence of the path in the answer's JSON text is replaced by its placeholder, and back when it is read.
 import assert from 'node:assert/strict';
@@ -33,7 +33,7 @@ export class Golden {
   readonly file: string;
   readonly write = process.env.MESH_WRITE_VECTORS === '1';
   /** Whether the oracle runs (recording, or checking its answers against the recorded ones). */
-  readonly live = this.write || (process.env.MESH_GOLDEN_ONLY !== '1' && fs.existsSync(path.join(REPO, 'server.py')));
+  readonly live = this.write || (process.env.MESH_GOLDEN_LIVE === '1' && fs.existsSync(path.join(REPO, 'server.py')));
   private readonly answers: Record<string, unknown>;
   private readonly placeholders: [string, string][];
   private readonly derived: Derived[];

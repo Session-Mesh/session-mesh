@@ -20,11 +20,11 @@
    ],
    [
     "etag",
-    "\"18eebbf960e44734-3fe\""
+    "<etag>"
    ],
    [
     "last-modified",
-    "Sun, 06 Dec 2026 17:59:42 GMT"
+    "<last-modified>"
    ]
   ],
   "body": "<!doctype html>\n<!--\n  SPDX-License-Identifier: AGPL-3.0-or-later\n  Copyright (c) 2026 Atacama <contact@atacama.tech>\n-->\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Session Mesh</title>\n<link rel=\"icon\" href=\"/favicon.svg\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#11151c\">\n<link rel=\"apple-touch-icon\" href=\"/static/icons/icon-192.png\">\n<link rel=\"stylesheet\" href=\"/static/login.css\">\n</head>\n<body>\n<form method=\"post\" action=\"/login\">\n  <h1><span>â¯</span> session mesh</h1>\n  <p data-i18n=\"login.tokenHint\">Token in ~/.config/session-mesh/token</p>\n  <input name=\"token\" type=\"password\" placeholder=\"access token\" data-i18n-placeholder=\"login.tokenPlaceholder\" autofocus autocomplete=\"current-password\">\n  <button data-i18n=\"login.enter\">Enter</button>\n  <div class=\"bad\" id=\"bad\" data-i18n=\"login.refused\">Token refused.</div>\n</form>\n<script src=\"/static/login.js\"></script>\n</body>\n</html>\n"
@@ -50,11 +50,11 @@
    ],
    [
     "etag",
-    "\"18eebbf960e44734-3fe\""
+    "<etag>"
    ],
    [
     "last-modified",
-    "Sun, 06 Dec 2026 17:59:42 GMT"
+    "<last-modified>"
    ]
   ],
   "body": ""
@@ -84,11 +84,11 @@
    ],
    [
     "etag",
-    "\"18eebbf960e44734-3fe\""
+    "<etag>"
    ],
    [
     "last-modified",
-    "Sun, 06 Dec 2026 17:59:42 GMT"
+    "<last-modified>"
    ]
   ],
   "body": "<!doctype "
@@ -102,11 +102,11 @@
    ],
    [
     "etag",
-    "\"18eebbf960e44734-3fe\""
+    "<etag>"
    ],
    [
     "last-modified",
-    "Sun, 06 Dec 2026 17:59:42 GMT"
+    "<last-modified>"
    ]
   ],
   "body": ""
@@ -242,11 +242,11 @@
    ],
    [
     "etag",
-    "\"18eebbf960e44734-3fe\""
+    "<etag>"
    ],
    [
     "last-modified",
-    "Sun, 06 Dec 2026 17:59:42 GMT"
+    "<last-modified>"
    ]
   ],
   "body": "<!doctype html>\n<!--\n  SPDX-License-Identifier: AGPL-3.0-or-later\n  Copyright (c) 2026 Atacama <contact@atacama.tech>\n-->\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Session Mesh</title>\n<link rel=\"icon\" href=\"/favicon.svg\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#11151c\">\n<link rel=\"apple-touch-icon\" href=\"/static/icons/icon-192.png\">\n<link rel=\"stylesheet\" href=\"/static/login.css\">\n</head>\n<body>\n<form method=\"post\" action=\"/login\">\n  <h1><span>â¯</span> session mesh</h1>\n  <p data-i18n=\"login.tokenHint\">Token in ~/.config/session-mesh/token</p>\n  <input name=\"token\" type=\"password\" placeholder=\"access token\" data-i18n-placeholder=\"login.tokenPlaceholder\" autofocus autocomplete=\"current-password\">\n  <button data-i18n=\"login.enter\">Enter</button>\n  <div class=\"bad\" id=\"bad\" data-i18n=\"login.refused\">Token refused.</div>\n</form>\n<script src=\"/static/login.js\"></script>\n</body>\n</html>\n"
@@ -272,11 +272,11 @@
    ],
    [
     "etag",
-    "\"18eebbf960e44734-3fe\""
+    "<etag>"
    ],
    [
     "last-modified",
-    "Sun, 06 Dec 2026 17:59:42 GMT"
+    "<last-modified>"
    ]
   ],
   "body": "<!doctype html>\n<!--\n  SPDX-License-Identifier: AGPL-3.0-or-later\n  Copyright (c) 2026 Atacama <contact@atacama.tech>\n-->\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Session Mesh</title>\n<link rel=\"icon\" href=\"/favicon.svg\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#11151c\">\n<link rel=\"apple-touch-icon\" href=\"/static/icons/icon-192.png\">\n<link rel=\"stylesheet\" href=\"/static/login.css\">\n</head>\n<body>\n<form method=\"post\" action=\"/login\">\n  <h1><span>â¯</span> session mesh</h1>\n  <p data-i18n=\"login.tokenHint\">Token in ~/.config/session-mesh/token</p>\n  <input name=\"token\" type=\"password\" placeholder=\"access token\" data-i18n-placeholder=\"login.tokenPlaceholder\" autofocus autocomplete=\"current-password\">\n  <button data-i18n=\"login.enter\">Enter</button>\n  <div class=\"bad\" id=\"bad\" data-i18n=\"login.refused\">Token refused.</div>\n</form>\n<script src=\"/static/login.js\"></script>\n</body>\n</html>\n"
@@ -302,11 +302,11 @@
    ],
    [
     "etag",
-    "\"18eebbf960e44734-3fe\""
+    "<etag>"
    ],
    [
     "last-modified",
-    "Sun, 06 Dec 2026 17:59:42 GMT"
+    "<last-modified>"
    ]
   ],
   "body": "<!doctype html>\n<!--\n  SPDX-License-Identifier: AGPL-3.0-or-later\n  Copyright (c) 2026 Atacama <contact@atacama.tech>\n-->\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Session Mesh</title>\n<link rel=\"icon\" href=\"/favicon.svg\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#11151c\">\n<link rel=\"apple-touch-icon\" href=\"/static/icons/icon-192.png\">\n<link rel=\"stylesheet\" href=\"/static/login.css\">\n</head>\n<body>\n<form method=\"post\" action=\"/login\">\n  <h1><span>â¯</span> session mesh</h1>\n  <p data-i18n=\"login.tokenHint\">Token in ~/.config/session-mesh/token</p>\n  <input name=\"token\" type=\"password\" placeholder=\"access token\" data-i18n-placeholder=\"login.tokenPlaceholder\" autofocus autocomplete=\"current-password\">\n  <button data-i18n=\"login.enter\">Enter</button>\n  <div class=\"bad\" id=\"bad\" data-i18n=\"login.refused\">Token refused.</div>\n</form>\n<script src=\"/static/login.js\"></script>\n</body>\n</html>\n"
@@ -332,11 +332,11 @@
    ],
    [
     "etag",
-    "\"18eebbf960e44734-3fe\""
+    "<etag>"
    ],
    [
     "last-modified",
-    "Sun, 06 Dec 2026 17:59:42 GMT"
+    "<last-modified>"
    ]
   ],
   "body": "<!doctype html>\n<!--\n  SPDX-License-Identifier: AGPL-3.0-or-later\n  Copyright (c) 2026 Atacama <contact@atacama.tech>\n-->\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Session Mesh</title>\n<link rel=\"icon\" href=\"/favicon.svg\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#11151c\">\n<link rel=\"apple-touch-icon\" href=\"/static/icons/icon-192.png\">\n<link rel=\"stylesheet\" href=\"/static/login.css\">\n</head>\n<body>\n<form method=\"post\" action=\"/login\">\n  <h1><span>â¯</span> session mesh</h1>\n  <p data-i18n=\"login.tokenHint\">Token in ~/.config/session-mesh/token</p>\n  <input name=\"token\" type=\"password\" placeholder=\"access token\" data-i18n-placeholder=\"login.tokenPlaceholder\" autofocus autocomplete=\"current-password\">\n  <button data-i18n=\"login.enter\">Enter</button>\n  <div class=\"bad\" id=\"bad\" data-i18n=\"login.refused\">Token refused.</div>\n</form>\n<script src=\"/static/login.js\"></script>\n</body>\n</html>\n"
