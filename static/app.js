@@ -4591,12 +4591,22 @@ $("#keys").addEventListener("click", (e) => {
 // what it is before it is resumed; the card also holds the agent's exact resume command. A pin from such a
 // guess (identity_source "history_cwd") is stored with guessed: true and the card says so: it never resumes
 // by itself, and the server treats a guessed id as display-only (server._resume_argv, live_where).
+//
+// Under another transport adapter than the local one, a stored pin is {agent, id} only: its label (a
+// session's name or a conversation's title) and its guessed mark come from the listing. The label shown is
+// the live session's or the History entry's in the page's memory, else the id; the guessed mark is kept in
+// the page's memory. A pin stored with more is read and rewritten as {agent, id}; locally, a pin stored
+// without a label is shown with its id.
 const PIN_HISTORY_AGENTS = ["claude", "codex", "pi", "opencode", "gemini", "agy", "copilot", "vibe"];
 const PIN_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{7,63}$/;
 function validPin(p) {
-  return Boolean(p) && typeof p.id === "string" && typeof p.label === "string" && p.label.length <= 256
-    && PIN_HISTORY_AGENTS.includes(p.agent) && PIN_ID.test(p.id) && (p.guessed === undefined || p.guessed === true);
+  return Boolean(p) && typeof p.id === "string" && PIN_HISTORY_AGENTS.includes(p.agent) && PIN_ID.test(p.id)
+    && (!persistsInBrowser() || (p.label === undefined || typeof p.label === "string" && p.label.length <= 256)
+      && (p.guessed === undefined || p.guessed === true));
 }
+// The guessed marks of the pins made in this page, under another adapter ("agent:id").
+const pinsGuessed = new Set();
+let pinsRewritten = false;
 // What a live session may be pinned as, or null: {agent, id, guessed} (guessed: the id comes from the folder's history).
 function pinIdentity(s) {
   const a = s?.agent, id = a?.session_id;
@@ -4609,19 +4619,42 @@ const pinsKey = () => `${meshContext.storagePrefix}.pinnedSessions`;
 function pinnedSessions() {
   const value = store.get("pinnedSessions", []);
   if (!Array.isArray(value)) return [];
-  return value.filter(validPin).slice(0, 100);
+  const pins = value.filter(validPin).slice(0, 100);
+  // Locally, a pin stored as {agent, id} (by another adapter started with the same storagePrefix) shows its id.
+  if (persistsInBrowser()) return pins.map(p => p.label === undefined ? { ...p, label: p.id } : p);
+  const bare = pins.map(p => ({ agent: p.agent, id: p.id }));
+  // Pins stored with more than their identity (a label, a mark) are rewritten without it at the first read.
+  if (!pinsRewritten) {
+    pinsRewritten = true;
+    if (JSON.stringify(bare) !== JSON.stringify(value)) try { localStorage.setItem(pinsKey(), JSON.stringify(bare)); } catch {}
+  }
+  return bare;
 }
+// The label a pin is shown with: the stored one locally; under another adapter, the live session's or
+// the History entry's in the page's memory, else the conversation id.
+function pinLabel(p) {
+  if (persistsInBrowser()) return p.label;
+  const live = liveOf(p.id, p.agent);
+  if (live?.kind === "mesh") return label(live);
+  const d = hist.by.get(`h:${p.agent}:${p.id}`);
+  return d ? String(histTitle(MeshHistoryState.decorate(d, hist.names))) : p.id;   // as its History card names it
+}
+const pinGuessed = (p) => persistsInBrowser() ? p.guessed === true : pinsGuessed.has(`${p.agent}:${p.id}`);
 function isPinned(agent, id) { return pinnedSessions().some(p => p.agent === agent && p.id === id); }
 function togglePin(agent, id, label, guessed = false) {
   if (localActionUnavailable()) return;
   const pins = pinnedSessions();
   const exists = pins.some(p => p.agent === agent && p.id === id);
   if (!exists && pins.length >= 100) return flash(t("pins.limit", { max: 100 }));
-  const pin = { agent, id, label: String(label || id).slice(0, 256), ...(guessed ? { guessed: true } : {}) };
+  const pin = persistsInBrowser() ? { agent, id, label: String(label || id).slice(0, 256), ...(guessed ? { guessed: true } : {}) }
+    : { agent, id };
   if (!exists && !validPin(pin)) return;   // never store what a pin could not reopen
   const next = exists ? pins.filter(p => p.agent !== agent || p.id !== id) : [pin, ...pins];
   try { localStorage.setItem(pinsKey(), JSON.stringify(next)); }
   catch { flash(t("pins.storageUnavailable")); return; }
+  if (!persistsInBrowser()) {
+    if (!exists && guessed) pinsGuessed.add(`${agent}:${id}`); else pinsGuessed.delete(`${agent}:${id}`);
+  }
   // An explicit pin change must update the sidebar even when its item retains
   // keyboard focus; passive refreshes normally defer while an item is focused.
   renderList(true);
@@ -4633,7 +4666,7 @@ function togglePin(agent, id, label, guessed = false) {
 window.addEventListener("storage", e => { if (meshContext && e.key === pinsKey()) renderLists(); });
 
 function pinnedHtml(query) {
-  const pins = pinnedSessions().filter(p => !query || `${p.label} ${p.agent} ${p.id}`.toLowerCase().includes(query));
+  const pins = pinnedSessions().filter(p => !query || `${pinLabel(p)} ${p.agent} ${p.id}`.toLowerCase().includes(query));
   if (!pins.length) return "";
   const f = folded.has("pins");
   return `<section class="pinned-sessions"><button class="group ${f ? "folded" : ""}" data-group="pins" title="${esc(t("pins.groupTitle"))}">
@@ -4641,8 +4674,8 @@ function pinnedHtml(query) {
     (f ? "" : pins.map(p => {
       const live = liveOf(p.id, p.agent);
       const id = live?.kind === "mesh" ? live.id : `h:${p.agent}:${p.id}`;
-      const shownLabel = live?.kind === "mesh" ? label(live) : p.label;
-      const hint = live?.kind === "mesh" ? t("pins.running") : p.guessed ? t("pins.guessed") : t("pins.openCard");
+      const shownLabel = live?.kind === "mesh" ? label(live) : pinLabel(p);
+      const hint = live?.kind === "mesh" ? t("pins.running") : pinGuessed(p) ? t("pins.guessed") : t("pins.openCard");
       return `<div class="pin-row"><button class="item hitem" data-id="${esc(id)}"><div class="top"><span class="dot ${live ? state(live) : "hist"}"></span><span class="name">${esc(shownLabel)}</span>${live?.kind === "mesh" ? accountBadgeHtml(live) : ""}<span class="tag">${esc(p.agent)}</span></div><div class="meta">${esc(hint)}</div></button><button class="pin-remove" data-unpin-agent="${esc(p.agent)}" data-unpin-id="${esc(p.id)}" aria-label="${esc(t("pins.unpinLabel", { label: shownLabel }))}" title="${esc(t("pins.unpin"))}">×</button></div>`;
     }).join("")) + `</section>`;
 }
@@ -5149,6 +5182,8 @@ function renameSession(id, el) {
   const s = find(id);
   if (s?.kind === "mesh" && !rowAuthoritative(s)) return;   // a session not listed as observed fact yet
   if (s?.kind === "mesh") editInline(el, label(s), (v) => organize({ op: "rename", id, label: v }, (result) => {
+    // Under another adapter, a pin keeps no label: the list shows the renamed session's.
+    if (!persistsInBrowser()) return;
     const agent = s.agent?.type, sid = s.agent?.session_id;
     const pins = pinnedSessions();
     const pin = pins.find(p => p.agent === agent && p.id === sid);
@@ -7170,7 +7205,7 @@ function histCardHtml(d, live) {
     <div class="sub"><span class="tag ${esc(d.agent)}">${esc(d.agent)}</span>${d.branch ? `<span class="br">${esc(d.branch)}</span>` : ""}
       <span>${esc(short(d.cwd))}</span><span>· ${esc(ago(d.updated))}</span>${d.name && d.title ? `<span>· ${esc(d.title)}</span>` : ""}</div>
     ${live ? `<div class="warn">${esc(live.kind === "mesh" ? t("history.card.runningInMesh") : t("history.card.runningIn", { host: live.host }))}</div>` : ""}
-    ${pinnedSessions().some(p => p.guessed && p.agent === d.agent && p.id === d.id) ? `<div class="warn">${esc(t("history.card.pinGuessed"))}</div>` : ""}
+    ${pinnedSessions().some(p => pinGuessed(p) && p.agent === d.agent && p.id === d.id) ? `<div class="warn">${esc(t("history.card.pinGuessed"))}</div>` : ""}
     ${d.recap ? `<div class="recap"><div class="lbl">${esc(t("history.card.recap"))}</div>${esc(d.recap)}</div>` : ""}
     <div class="cols">
       <div><div class="lbl">${esc(t("history.card.session"))}</div><dl>
@@ -7214,7 +7249,8 @@ async function histAction(pane, act, btn) {
   if (act === "goto") { setActive(pane); return openSession(btn.dataset.to); }
   if (!d) return;
   if (act === "pin") {
-    togglePin(d.agent, d.id, histTitle(d), pinnedSessions().find(p => p.agent === d.agent && p.id === d.id)?.guessed);
+    const pinned = pinnedSessions().find(p => p.agent === d.agent && p.id === d.id);
+    togglePin(d.agent, d.id, histTitle(d), pinned ? pinGuessed(pinned) : false);
   } else if (act === "copy") {
     try { await navigator.clipboard.writeText(btn.dataset.cmd); flash(t("history.commandCopied")); } catch { flash(t("history.copyRefused")); }
   } else if (act === "resume" || act === "resume-col") {
@@ -10400,7 +10436,7 @@ async function bootMesh() {
 // - unauthenticated: called when the mesh answers 401; the local mesh's default leaves for /login,
 //   another transport's default does nothing.
 // Resolves to {refresh, dispose} once the first listing is in; rejects with TransportUnavailableError
-// when the transport's open() fails.
+// when the transport's onUnavailable or open() fails (what it threw is the error's cause).
 const START_OPTIONS = new Set(["transport", "storagePrefix", "unauthenticated"]);
 function start(options = {}) {
   if (typeof options !== "object" || options === null) throw new TypeError("start-options");
@@ -10575,22 +10611,25 @@ async function startMesh(context) {
   if (!persistsInBrowser()) document.documentElement.dataset.meshStorage = "memory";
   // Until open() settles, onUnavailable only records the fact: the page is disposed once, after the
   // unsubscribe handle is held and open() has settled (open() is not called at all when the adapter
-  // reported itself unavailable while subscribing).
-  let settled = false, reported = false;
-  const unsubscribe = transport.onUnavailable(() => { if (settled) transportUnavailable(); else reported = true; });
+  // reported itself unavailable, or threw, while subscribing). What onUnavailable or open() threw is the
+  // cause of start()'s TransportUnavailableError.
+  let settled = false, reported = false, failure = null;
+  let unsubscribe = null;
+  try { unsubscribe = transport.onUnavailable(() => { if (settled) transportUnavailable(); else reported = true; }); }
+  catch (error) { reported = true; failure = { cause: error }; }
   // An adapter whose onUnavailable returns no function has nothing to unsubscribe.
   meshTransportUnsubscribe = typeof unsubscribe === "function" ? unsubscribe : null;
   // No effect before the transport is open; one that cannot open leaves the page unavailable. The
   // local adapter opens at once, so its effects (the English configuration while the catalogs load,
   // for one) are allowed as early as before.
   let opened = !reported;
-  if (opened) try { await transport.open(); } catch { opened = false; }
+  if (opened) try { await transport.open(); } catch (error) { opened = false; failure = { cause: error }; }
   settled = true;
   if (!opened || reported) transportUnavailable();
   else meshTransportOpen = true;
   await MeshI18n.ready;
   for (const init of translatedInits.splice(0)) init();
-  if (!opened || meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError();
+  if (!opened || meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError(undefined, failure ?? undefined);
   // All eager store reads above used defaults while pending. Hydrate only the
   // selected namespace, before workspace/panes or any selected-context effect.
   fontSize = store.get("font", touch ? 12 : 13.5);

@@ -150,6 +150,12 @@ describe('pins of every History agent', {skip}, () => {
     assert.deepEqual((await page.evaluate(() => pinnedSessions())).map(p => p.label), ['old copilot', 'old opencode']);
   });
 
+  test('a pin stored as {agent, id} by another transport adapter is kept, shown with its id', async () => {
+    const {page} = await board([]);
+    await page.evaluate(uuid => localStorage.setItem('mesh.pinnedSessions', JSON.stringify([{agent: 'claude', id: uuid}])), UUID);
+    assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{agent: 'claude', id: UUID, label: UUID}]);
+  });
+
   test('the French interface says it in French', async () => {
     const {page} = await board([{id: 'gem', type: 'gemini', session_id: UUID, identity_source: 'gemini_hook'}], 'fr');
     await page.locator('#list .item[data-id="gem"]').click({button: 'right'});
