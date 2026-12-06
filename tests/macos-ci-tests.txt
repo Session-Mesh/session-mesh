@@ -25,6 +25,7 @@
 # arm64 host.
 # The harness backend test uses Node APIs and mesh-web from this tree's build; no macOS run is claimed.
 # The observability vectors test reads a committed file with Node APIs only (no Python by default); no macOS run is claimed.
+# The local extension vectors copy test only reads two files; no macOS run is claimed.
 #
 # Node tests
 tests/agentcap-history.test.ts
@@ -128,6 +129,7 @@ tests/leak-guard-gitleaks-adapter.test.ts
 tests/leak-guard-hooks.test.ts
 tests/leak-guard-secret-exceptions.test.ts
 tests/leak-guard.test.ts
+tests/local-extension-vectors-copy.test.ts
 tests/loopback-listener.test.ts
 tests/mailbox-panel.test.ts
 tests/mcp-trace-launch.test.ts
