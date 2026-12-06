@@ -643,6 +643,9 @@ of every device, or a replacement of the token
 ([Logging out devices](#logging-out-devices-and-replacing-the-token)), forgets every paired client:
 each must pair again. Deleting the file while `mesh-web` is stopped does the same. The extension is
 not a sandbox: what it does not protect against is in [SECURITY.md](../SECURITY.md#the-local-session-extension).
+The [pairing steps in the page](local-extension.md#pairing) and the
+[conformance client](local-extension.md#checking-a-listener-against-the-examples) are described
+with the contract.
 
 ## Restoring sessions after a PTY host restart
 

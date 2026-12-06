@@ -1,14 +1,15 @@
 # The local session extension, version 1
 
-> **Served without the page's panel.** `mesh-web` serves the socket when
-> `MESH_LOCAL_EXTENSION=1` ([Enabling it](#enabling-it)): every operation below works, and the
-> operator answers pairings and sets grants through four routes of the page's API
-> ([below](#the-operators-routes)). The page's panel comes in a later change.
-
 The local session extension lets a program on the same machine (a test client, another terminal
 viewer) list some sessions and read their output, with operator-approved permissions. It is
-read-only: no operation writes to a terminal, resizes it, starts, stops or renames a session. A
-session-mesh without the extension enabled works exactly as before.
+read-only: no operation writes to a terminal, resizes it, starts, stops or renames a session. It is
+off by default, and a session-mesh without it enabled works exactly as before.
+
+For the operator, the path is: turn it on ([Enabling it](#enabling-it)), approve the program in the
+page's **Local clients** panel ([Pairing](#pairing)), then grant it the sessions it may read
+([Permissions](#permissions)). For a client's author, this page is the contract, the
+[conformance examples](#conformance-examples) show it frame by frame, and
+[a conformance client](#checking-a-listener-against-the-examples) plays them against a listener.
 
 The contract has two parts that change together: this page, and the examples in
 [local-extension/vectors-v1.jsonl](local-extension/vectors-v1.jsonl). The OCaml codec
@@ -20,7 +21,9 @@ implement it; their tests decode and re-encode every example frame.
 The extension decides what a paired client may ask the mesh. It is not a sandbox. Any process that
 runs as the same operating-system user can read the mesh's master token and connect to the PTY host
 socket, which give it full control of every session. Permissions here constrain clients that use
-this interface; they make no claim about other access the same user already has.
+this interface; they make no claim about other access the same user already has. The threat model,
+and what the extension does against a client that misbehaves, are in
+[SECURITY.md](../SECURITY.md#the-local-session-extension).
 
 ## Enabling it
 
@@ -96,6 +99,20 @@ refusal ends the request with `pair_refused`, an expiry with `pair_expired`.
 A paired client presents its credential in `hello` on every later connection, including after a
 restart of the web server.
 
+In the page, the operator:
+
+1. opens **Local clients** in the top bar (on a phone, under **Actions**); the button counts the
+   waiting requests;
+2. reads the request: the name the program gave itself, in quotes; the code; and, marked
+   "Hint, not verified", the process and the session it was probably started from;
+3. checks that the program shows the same code, then chooses **Approve** or **Refuse**;
+4. under **Paired clients**, picks a running session for the new client, ticks what it may read
+   (the list, the output from now on, the history) and saves.
+
+The label and the hint are what a program says about itself or what its ancestors suggest: neither
+proves where the request comes from. The code does, as long as the operator compares it with what
+the program shows.
+
 ### Output streams
 
 `output.open` delivers the bytes the terminal writes, in `output.data` events:
@@ -106,11 +123,20 @@ restart of the web server.
   in events with `"replay": true`;
   live output follows with `"replay": false`. Nothing is dropped or truncated: a stream either
   delivers every byte in order or ends with an error;
-- the stream ends with `{reason: "ended"}` when the incarnation exits, after the output it had
-  already produced; `{reason: "cancelled"}` after `cancel`; or an error, without the output still
-  waiting: `revoked`, `slow_consumer`, `unavailable` (the PTY host is gone), `shutting_down`. A
-  revocation, a `cancel` or a stop that comes while an ended stream still sends its output replaces
-  `ended`, and the rest of that output is dropped.
+- the stream ends with one final frame, as in the table below.
+
+| Final frame | When | Output still waiting |
+|---|---|---|
+| `{ok: true, reason: "ended"}` | The incarnation exited. | Delivered first. |
+| `{ok: true, reason: "cancelled"}` | The client sent `cancel` naming the stream. | Dropped. |
+| error `revoked` | The operator removed `output` (or `replay` while the history is being sent), revoked the client, or logged out every device. | Dropped. |
+| error `slow_consumer` | The stream's pending output passed its bound ([Bounds](#bounds)). | Dropped. |
+| error `unavailable` | The PTY host is gone, or the extension was disabled. | Dropped. |
+| error `shutting_down` | The web server is stopping. | Dropped. |
+
+A revocation, a `cancel` or a stop that comes while an ended stream still sends its output replaces
+`ended`, and the rest of that output is dropped. A client that wants the output again opens a new
+stream, with `"replay": "snapshot"` when it holds the `replay` right.
 
 The server reads the host's output as it comes and never waits for the client on live output: a
 stream whose pending output passes its bound ends with `slow_consumer` (see [Bounds](#bounds)). The
@@ -300,3 +326,27 @@ refused input, malformed fields, stream ordering and cancellation, revocation du
 slow consumer, the end of a session, a
 version mismatch, pairing (approved, refused and expired), and a restart after which a new
 incarnation of a granted name is not listed.
+
+### Checking a listener against the examples
+
+[tools/local-extension-conformance.ts](../tools/local-extension-conformance.ts) is a conformance
+client in TypeScript. It plays each example on the extension socket: it sends the client's frames
+as written in the file (a number such as `9007199254740993` keeps its digits), compares every
+frame the server sends with the example's, and hands the steps outside the protocol (sessions to
+start, the operator's answers, a session's exit, a restart) to a driver. Values listed in
+`generated` are checked for their form, not their content; everything else, error messages
+included, must be equal. A step it does not know fails the example.
+
+`tests/local-extension-conformance.test.ts` is the driver for `mesh-web` in front of the native
+PTY host: each example runs in its own temporary home and runtime directory, on a free port, and
+the sessions record any input or size change they receive, so the "no input, no resize" step is
+observed. The pairing example waits out the real 120 s expiry. To run it from a checkout, after
+building the OCaml programs (`scripts/bootstrap.sh`):
+
+```sh
+MESH_PTYHOST_CMD=$PWD/ocaml/_build/default/bin/mesh_ptyhost_main.exe \
+  node --experimental-strip-types --test tests/local-extension-conformance.test.ts
+```
+
+Another listener is checked by writing a driver for it: the `Driver` interface in the client lists
+what it must do.

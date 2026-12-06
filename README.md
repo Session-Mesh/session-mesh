@@ -69,6 +69,8 @@ install and remote access are in [docs/install.md](docs/install.md).
 - [Installing](docs/install.md) and [configuring](docs/configuration.md) session-mesh
 - [Supported agents](docs/agents.md) and [features](docs/features.md)
 - [Operations](docs/operations.md): upgrades, restores, HTTPS through a reverse proxy, removal
+- [The local session extension](docs/local-extension.md): off by default, it lets another program
+  of your user list the sessions you grant it and read their output, never type into them
 - [Security](SECURITY.md): session-mesh gives whoever holds the token a shell as your user; read
   the threat model before exposing it, and report vulnerabilities privately as described there
 - [Contributing](CONTRIBUTING.md) and [development](docs/development.md)
