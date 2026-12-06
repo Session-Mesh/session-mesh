@@ -262,19 +262,30 @@ class LocalClientsPanel {
     body.append(this.el("h3", "mailbox-heading", t("localClients.pendingTitle")));
     if (state.pending.length === 0) body.append(this.el("p", "mute", t("localClients.noPending")));
     else {
-      body.append(this.el("p", "mute local-clients-hint", t("localClients.pendingHint")));
       const list = this.el("ul", "mailbox-list");
       for (const p of state.pending) {
         const item = this.el("li", "mailbox-request local-pending");
         item.dataset.code = p.code;
-        item.append(this.el("p", "local-label", inertText(p.label)));
+        // The label is free text chosen by the program: shown quoted, on its own line, under a caption
+        // saying so, never in the same element as what the server derived.
+        const named = this.el("p", "local-label-line");
+        named.append(this.el("span", "mailbox-meta local-label-caption", t("localClients.labelCaption")), " ",
+          this.el("q", "local-label", inertText(p.label)));
+        item.append(named);
         const code = this.el("p", "local-code");
         code.append(t("localClients.code") + " ", this.el("strong", "local-code-value", p.code));
         item.append(code);
+        item.append(this.el("p", "local-code-check", t("localClients.pendingHint")));
+        // The process and the session come from the requester's /proc ancestors: another program of
+        // the same user can fake both (a reused PID, a renamed process), so they are a hint, not a fact.
         const from: string[] = [];
+        if (p.session) from.push(t("localClients.probablyFrom", { session: this.sessionText(p.session) }));
         if (p.process) from.push(inertText(p.process));
-        if (p.session) from.push(t("localClients.insideSession", { session: this.sessionText(p.session) }));
-        if (from.length) item.append(this.el("p", "mailbox-meta local-process", from.join(" · ")));
+        if (from.length) {
+          const hint = this.el("p", "mailbox-meta local-hint");
+          hint.append(this.el("span", "local-hint-tag", t("localClients.hintTag")), " ", from.join(" · "));
+          item.append(hint);
+        }
         const countdown = this.el("p", "mailbox-meta local-expires");
         this.countdowns.push({ node: countdown, deadline: deadlines.get(p.code) ?? Date.now(), code: p.code });
         item.append(countdown);

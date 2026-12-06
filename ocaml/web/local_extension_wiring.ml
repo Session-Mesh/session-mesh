@@ -124,7 +124,8 @@ let start ~sw ~net ~clock (config : Front_env.t) ~socket_path =
                   None);
           observe = observe pty ~clock;
           peer = Lx_server.socket_peer;
-          process = Lx_server.describe_process;          ancestors = Lx_server.process_ancestors;
+          process = Lx_server.describe_process;
+          ancestors = Lx_server.process_ancestors;
           clock;
           now = Unix.gettimeofday;
           random = random_bytes;

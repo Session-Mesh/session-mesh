@@ -2548,7 +2548,9 @@
   "localClients.noPending": "No program is asking to pair.",
   "localClients.pendingHint": "Approve only if the program shows the same code.",
   "localClients.code": "Code:",
-  "localClients.insideSession": "inside {session}",
+  "localClients.labelCaption": "Name given by the program:",
+  "localClients.hintTag": "Hint, not verified:",
+  "localClients.probablyFrom": "probably started from {session}",
   "localClients.expiresIn": {
     "one": "Expires in {n} second",
     "other": "Expires in {n} seconds"
