@@ -10,9 +10,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {describe, test} from 'node:test';
+import {nativeProbe} from './native-probe.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const SID = '0b9a1c2e-1111-4222-8333-444455556666';
+// scripts/agy-setup.sh writes the plugin with mesh-platform; the probe gives its files (tests/agy-plugin-native.test.ts).
+const PLATFORM = process.env.MESH_MESH_PLATFORM_CMD
+  || path.join(REPO, 'ocaml', '_build', 'default', 'platform', 'cli', 'mesh_platform_main.exe');
+
+function pluginFiles(env: NodeJS.ProcessEnv): Record<string, string> {
+  const output = execFileSync(nativeProbe('MESH_AGY_PLUGIN_PROBE'), [], {input: JSON.stringify({source_dir: REPO}),
+    env: {PATH: process.env.PATH, HOME: process.env.HOME, ...env}, encoding: 'utf8'});
+  return (JSON.parse(output) as {ok: Record<string, string>}).ok;
+}
 
 function python(code: string, env: NodeJS.ProcessEnv = {}, lastLine = false): unknown {
   const output = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', `import sys; sys.path.insert(0, ${JSON.stringify(REPO)})\n${code}`],
@@ -140,8 +150,7 @@ print(json.dumps({"row": {f.value: s.value for f, s in agentcap.MATRIX["agy"].it
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-bin-'));
     try {
       fs.writeFileSync(path.join(bin, 'mesh-board-mcp'), '#!/bin/sh\n', {mode: 0o755});
-      const files = python('import json, agentmcp; print(json.dumps(agentmcp.agy_plugin_files()))',
-        {MESH_BIN_DIR: bin, MESH_SESSION_TOKEN: 'ms1.must-not-appear', GEMINI_API_KEY: 'must-not-appear'}) as Record<string, string>;
+      const files = pluginFiles({MESH_BIN_DIR: bin, MESH_SESSION_TOKEN: 'ms1.must-not-appear', GEMINI_API_KEY: 'must-not-appear'});
       assert.deepEqual(Object.keys(files).sort(), ['hooks.json', 'mcp_config.json', 'plugin.json']);
       assert.deepEqual(JSON.parse(files['mcp_config.json']), {mcpServers: {'mesh-board': {command: path.join(bin, 'mesh-board-mcp'), args: []}}});
       const hooks = JSON.parse(files['hooks.json'])['session-mesh'] as Record<string, {command: string; timeout: number}[]>;
@@ -157,7 +166,7 @@ print(json.dumps({"row": {f.value: s.value for f, s in agentcap.MATRIX["agy"].it
   test('without the bridge the plugin carries the hooks only', () => {
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-empty-'));
     try {
-      const files = python('import json, agentmcp; print(json.dumps(agentmcp.agy_plugin_files()))', {MESH_BIN_DIR: empty}) as Record<string, string>;
+      const files = pluginFiles({MESH_BIN_DIR: empty});
       assert.deepEqual(Object.keys(files).sort(), ['hooks.json', 'plugin.json']);
     } finally {
       fs.rmSync(empty, {recursive: true, force: true});
@@ -173,7 +182,7 @@ print(json.dumps({"row": {f.value: s.value for f, s in agentcap.MATRIX["agy"].it
     try {
       const run = spawnSync(path.join(REPO, 'scripts', 'agy-setup.sh'), ['install'], {encoding: 'utf8', cwd: scratch, env: {
         PATH: process.env.PATH, HOME: scratch, TMPDIR: scratch, MESH_BIN_DIR: empty, MESH_AGY: path.join(scratch, 'agy'),
-        MESH_PYTHON: process.env.MESH_PYTHON || 'python3'}});
+        MESH_MESH_PLATFORM_CMD: PLATFORM}});
       assert.notEqual(run.status, 0, 'a missing bridge is an error, not a warning');
       assert.match(run.stderr, /no executable .*mesh-board-mcp/);
       assert.ok(!fs.existsSync(calls), 'agy was never asked to validate or install anything');
@@ -214,7 +223,7 @@ describe('agy plugin accepted by the real agy', {skip: !fs.existsSync(AGY) && 'n
     fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, 'mesh-board-mcp'), '#!/bin/sh\n', {mode: 0o755});
     const env = {PATH: process.env.PATH, HOME: scratch, XDG_RUNTIME_DIR: scratch, TMPDIR: scratch, LANG: 'C.UTF-8', MESH_BIN_DIR: bin,
-      MESH_AGY: AGY, MESH_PYTHON: process.env.MESH_PYTHON || 'python3'};
+      MESH_AGY: AGY, MESH_MESH_PLATFORM_CMD: PLATFORM};
     try {
       const install = spawnSync(path.join(REPO, 'scripts', 'agy-setup.sh'), ['install'], {env, encoding: 'utf8', cwd: scratch});
       assert.equal(install.status, 0, install.stdout + install.stderr);

@@ -17,22 +17,47 @@
 # ~/.gemini/config/import_manifest.json ({"imports": null}) and an empty plugins/ directory.
 # Reinstall after moving the checkout or the installed binaries: the plugin names their absolute paths.
 #
-# Variables: MESH_AGY (the agy executable, default `agy` from PATH), MESH_PYTHON (default python3).
+# The plugin's files are written by `mesh-platform agy-plugin` (ocaml/launch/launch_agy_plugin.ml). mesh-platform
+# is MESH_MESH_PLATFORM_CMD when set, else the one beside the bridge (MESH_BIN_DIR), the release's (../bin of this
+# checkout), the one on PATH, or the one scripts/bootstrap.sh installed.
+#
+# Variables: MESH_AGY (the agy executable, default `agy` from PATH), MESH_MESH_PLATFORM_CMD (mesh-platform).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AGY="${MESH_AGY:-agy}"
-PY="${MESH_PYTHON:-python3}"
 NAME="session-mesh"
 
 die() { echo "agy-setup: $*" >&2; exit 1; }
 command -v "$AGY" >/dev/null 2>&1 || [ -x "$AGY" ] || die "no agy executable ($AGY)"
 
+# The mesh-platform program that writes the plugin (see above); empty when none is found.
+platform() {
+  local candidate
+  if [ -n "${MESH_MESH_PLATFORM_CMD:-}" ]; then
+    echo "$MESH_MESH_PLATFORM_CMD"
+    return
+  fi
+  for candidate in "${MESH_BIN_DIR:+$MESH_BIN_DIR/mesh-platform}" "$ROOT/../bin/mesh-platform" \
+      "$(command -v mesh-platform 2>/dev/null || true)"; do
+    if [ -n "$candidate" ] && [ -f "$candidate" ] && [ -x "$candidate" ]; then
+      echo "$candidate"
+      return
+    fi
+  done
+  candidate="$(bash "$ROOT/scripts/bootstrap.sh" --print-bin 2>/dev/null || true)"
+  if [ -n "$candidate" ] && [ -x "$candidate/mesh-platform" ]; then
+    echo "$candidate/mesh-platform"
+  fi
+}
+
 case "${1:-}" in
   install)
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
-    "$PY" -I "$ROOT/agentmcp.py" agy-plugin "$work/$NAME"
+    helper="$(platform)"
+    [ -n "$helper" ] || die "no mesh-platform program: build it (scripts/bootstrap.sh) or set MESH_MESH_PLATFORM_CMD"
+    "$helper" agy-plugin "$ROOT" "$work/$NAME"
     "$AGY" plugin validate --strict "$work/$NAME"
     "$AGY" plugin install "$work/$NAME"
     ;;
