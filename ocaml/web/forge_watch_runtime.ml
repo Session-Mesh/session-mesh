@@ -17,7 +17,7 @@ type entry = {
   request : string;
   token_file : string;
   allow_notices : bool;
-  poll : token:string -> http -> (Store.occurrence list, unit) result;
+  poll : token:string -> http -> (string option * Store.occurrence list, unit) result;
 }
 
 let poll_batch_size = 16
@@ -225,21 +225,27 @@ let scope entry =
     resource = project;
   }
 
-let encode (events : Store.occurrence list) =
-  `List
+let encode (title, (events : Store.occurrence list)) =
+  `List [ (match title with None -> `Null | Some value -> `String value); `List
     (List.map
        (fun (e : Store.occurrence) -> `List [ `String e.key; `String e.text ])
-       events)
+       events) ]
 
-let decode = function
-  | `List events ->
+let decode ~grant = function
+  | `List [ title; `List events ] ->
       let rec loop acc = function
         | [] -> Ok (List.rev acc)
         | `List [ `String key; `String text ] :: rest ->
             loop ({ Store.key; text } :: acc) rest
         | _ -> Error ()
       in
-      loop [] events
+      let observation display_title =
+        Result.map (fun events -> { Watch.events; display_title }) (loop [] events)
+      in
+      (match title with
+       | `Null -> observation None
+       | `String title -> observation (Some { Store.grant; title })
+       | _ -> Error ())
   | _ -> Error ()
 
 let connector ~entries ~current ~(identity : G4_routes.backends) ~execute =
@@ -316,7 +322,7 @@ let hooks ~store ~entries ~current ~live ~(identity : G4_routes.backends)
             `Null
         with
         | Error _ -> Error ()
-        | Ok events -> decode events)
+        | Ok events -> decode ~grant:(digest entry.token_file) events)
   in
   let deliver (sub : Store.subscription) delivery =
     if not (authorize ~recipient:sub.recipient ~binding:sub.binding) then

@@ -6,10 +6,12 @@ module Store = Mesh_watch_store
 type outcome = Accepted | Not_delivered | Unknown
 type error = Denied | Forge_failed | Storage of Store.error
 
+type observation = { events : Store.occurrence list; display_title : Store.display_title option }
+
 type hooks = {
   blocking : 'a. (unit -> 'a) -> 'a;
   authorize : recipient:Mesh_mail_ids.Identity.t -> binding:string -> bool;
-  read : recipient:Mesh_mail_ids.Identity.t -> binding:string -> (Store.occurrence list, unit) result;
+  read : recipient:Mesh_mail_ids.Identity.t -> binding:string -> (observation, unit) result;
   deliver : Store.subscription -> Store.delivery -> outcome;
   receipt : Store.subscription -> Store.delivery -> outcome;
 }

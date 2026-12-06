@@ -74,6 +74,36 @@ let lifecycle () =
           | Error Revoked -> ()
           | _ -> Alcotest.fail "revoked watch accepted events"))
 
+let display_metadata () =
+  with_path (fun path ->
+      let owner = recipient 1. and binding = "https://git.example/group/repo/pull/7" in
+      let store = ok (open_store path) in
+      let watch = ok (register store ~recipient:owner ~binding ~baseline:[]) in
+      close store;
+      (* Original v1 databases predate the optional metadata table. *)
+      let db = Sqlite3.db_open path in
+      assert (Sqlite3.exec db "DROP TABLE watch_titles" = Sqlite3.Rc.OK);
+      assert (Sqlite3.db_close db);
+      let store = ok (open_store path) in
+      let rows store owner = ok (active_displays store ~recipient:owner) in
+      Alcotest.(check bool) "old active binding still visible" true
+        (rows store owner = [ (binding, None) ]);
+      let display_title = { grant = "scope"; title = "Release <candidate>" } in
+      ok (observe ~display_title store watch [ occurrence "new" ]);
+      let update = { display_title with title = "Partial title" } in
+      Alcotest.(check bool) "invalid events roll back metadata and deliveries" true
+        (observe ~display_title:update store watch [ occurrence "" ] = Error Invalid);
+      close store;
+      let store = ok (open_store path) in
+      Fun.protect ~finally:(fun () -> close store) (fun () ->
+        Alcotest.(check bool) "restart retained complete observation" true
+          (rows store owner = [ (binding, Some display_title) ]);
+        Alcotest.(check bool) "same name, different incarnation" true
+          (rows store (recipient 2.) = []);
+        ok (revoke store watch);
+        Alcotest.(check bool) "revoked watch is immediately absent" true
+          (rows store owner = [])))
+
 let dispatcher () =
   let module Dispatch = Mesh_watch_dispatch in
   with_path (fun path ->
@@ -89,7 +119,8 @@ let dispatcher () =
             {
               blocking = (fun f -> f ());
               authorize = (fun ~recipient:_ ~binding:_ -> !allow);
-              read = (fun ~recipient:_ ~binding:_ -> !read);
+              read = (fun ~recipient:_ ~binding:_ -> Result.map
+                (fun events -> { Dispatch.events; display_title = None }) !read);
               deliver =
                 (fun _ d ->
                   sent := d.id :: !sent;
@@ -138,7 +169,7 @@ let dispatcher () =
             (List.length (ok (claimed store watch)));
           let read_revoked ~recipient:_ ~binding:_ =
             allow := false;
-            Ok [ occurrence "new-after-revoke" ]
+            Ok { Dispatch.events = [ occurrence "new-after-revoke" ]; display_title = None }
           in
           match Dispatch.poll { hooks with read = read_revoked } store sub with
           | Error Denied ->
@@ -346,6 +377,7 @@ let () =
         [
           Alcotest.test_case "baseline, crash, dedup and revocation" `Quick
             lifecycle;
+          Alcotest.test_case "legacy and atomic display metadata" `Quick display_metadata;
           Alcotest.test_case "poll and reconcile through callbacks" `Quick
             dispatcher;
           Alcotest.test_case "atomic notice receipt and incarnation" `Quick

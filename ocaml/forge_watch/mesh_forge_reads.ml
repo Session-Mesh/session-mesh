@@ -33,7 +33,7 @@ let gitlab ~host ~project number =
 
 type kind = Comment | Transition of string
 type event = { stream : string; id : string; at : Ptime.t; kind : kind; url : string }
-type snapshot = { state : string; events : event list }
+type snapshot = { state : string; title : string option; events : event list }
 type error = Failed_read | Incomplete_read | Invalid_response
 
 type executor =
@@ -108,7 +108,23 @@ let order a b =
   | 0 -> compare (a.stream, a.id) (b.stream, b.id)
   | n -> n
 
-let finish ?(normalize = Fun.id) state events =
+let display target =
+  match target with
+  | Github { host; owner; repo; number } ->
+      (Printf.sprintf "%s/%s #%d" owner repo number,
+       Printf.sprintf "https://%s/%s/%s/pull/%d" host owner repo number)
+  | Gitlab { host; project; number } ->
+      (Printf.sprintf "%s #%d" project number,
+       Printf.sprintf "https://%s/%s/-/merge_requests/%d" host project number)
+
+let title json =
+  match string "title" json with
+  | Some s when String.length s <= 1024 && String.trim s <> ""
+                && String.is_valid_utf_8 s
+                && String.for_all (fun c -> c >= ' ' && c <> '\127') s -> Some s
+  | _ -> None
+
+let finish ?(normalize = Fun.id) ~title state events =
   let seen = Hashtbl.create 32 in
   let* unique =
     traverse
@@ -120,7 +136,7 @@ let finish ?(normalize = Fun.id) state events =
         | Some _ -> Error Invalid_response)
       events
   in
-  Ok { state; events = List.sort order (normalize unique) }
+  Ok { state; title; events = List.sort order (normalize unique) }
 
 let combine_merge_events transitions =
   let rec combine acc = function
@@ -145,7 +161,7 @@ let read_github ~host ~owner ~repo ~number ~token execute =
   in
   let pull = Printf.sprintf "/pulls/%d" number in
   let issue = Printf.sprintf "/issues/%d" number in
-  let page = Printf.sprintf "https://%s/%s/%s/pull/%d" host owner repo number in
+  let page = snd (display (Github { host; owner; repo; number })) in
   let* pr = get pull in
   let* state =
     match (string "state" pr, field "merged" pr) with
@@ -170,7 +186,7 @@ let read_github ~host ~owner ~repo ~number ~token execute =
       (transition ~stream:"issue-event" ~page
          [ "closed"; "reopened"; "merged"; "ready_for_review"; "convert_to_draft" ])
   in
-  finish ~normalize:combine_merge_events state (discussion @ inline @ reviews @ transitions)
+  finish ~normalize:combine_merge_events ~title:(title pr) state (discussion @ inline @ reviews @ transitions)
 
 let read_gitlab ~host ~project ~number ~token execute =
   let base_url = "https://" ^ host in
@@ -181,7 +197,7 @@ let read_gitlab ~host ~project ~number ~token execute =
     |> Result.map_error (fun _ -> Failed_read)
   in
   let mr = Printf.sprintf "/merge_requests/%d" number in
-  let page = Printf.sprintf "%s/%s/-/merge_requests/%d" base_url project number in
+  let page = snd (display (Gitlab { host; project; number })) in
   let* data = get mr in
   let* state = required (string "state" data) in
   let notes json =
@@ -204,7 +220,7 @@ let read_gitlab ~host ~project ~number ~token execute =
         | _ -> Error Invalid_response)
   in
   let* transitions = pages get (mr ^ "/resource_state_events") state_event in
-  finish state (comments @ transitions)
+  finish ~title:(title data) state (comments @ transitions)
 
 let read target ~token execute =
   let scoped ~meth ~url ~headers ~body =

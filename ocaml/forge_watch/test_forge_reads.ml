@@ -40,7 +40,7 @@ let test_github () =
   in
   let routes =
     [
-      ("/pulls/7", Ok {|{"state":"closed","merged":true}|});
+      ("/pulls/7", Ok {|{"state":"closed","merged":true,"title":"<draft>","html_url":"https://other.invalid"}|});
       (page "/issues/7/comments", Ok {|[{"id":11,"created_at":"2026-01-01T10:00:00Z","html_url":"http://other.example/"}]|});
       (page "/pulls/7/comments", Ok {|[{"id":11,"created_at":"2026-01-01T11:00:00+01:00"}]|});
       (page "/pulls/7/reviews", Ok {|[{"id":11,"state":"COMMENTED","body":"comment","submitted_at":"2026-01-01T10:00:00Z"}]|});
@@ -49,6 +49,8 @@ let test_github () =
     ]
   in
   let snapshot = ok (read ~base target routes) in
+  Alcotest.(check (option string)) "PR title" (Some "<draft>") snapshot.title;
+  Alcotest.(check (pair string string)) "PR destination" ("test/project #7", "https://github.com/test/project/pull/7") (display target);
   check "stable and separate IDs"
     [ "issue-comment:11"; "review:11"; "review-comment:11"; "issue-event:22";
       "issue-event:23"; "issue-event:24" ]
@@ -76,7 +78,7 @@ let test_gitlab () =
   let second = "/merge_requests/3/discussions?per_page=100&page=2" in
   let routes =
       [
-        ("/merge_requests/3", Ok {|{"state":"opened"}|});
+        ("/merge_requests/3", Ok {|{"state":"opened","title":"A nested MR"}|});
         (page "/merge_requests/3/discussions", Ok first_page);
         (second, Ok ("[" ^ notes ^ {|,{"notes":[{"id":42,"system":false,"created_at":"2026-01-01T10:03:00Z"}]}]|}));
         (page "/merge_requests/3/resource_state_events", Ok {|[
@@ -88,6 +90,8 @@ let test_gitlab () =
   | Error Failed_read -> ()
   | _ -> Alcotest.fail "second page failure produced a partial snapshot");
   let snapshot = read ~base target routes |> ok in
+  Alcotest.(check (option string)) "MR title" (Some "A nested MR") snapshot.title;
+  Alcotest.(check (pair string string)) "MR destination" ("group/sub/project #3", "https://gitlab.com/group/sub/project/-/merge_requests/3") (display target);
   check "stable IDs across pages"
     [ "mr-note:4"; "mr-state:5"; "mr-state:6"; "mr-note:42" ]
     (List.map (fun e -> e.stream ^ ":" ^ e.id) snapshot.events);
