@@ -81,17 +81,6 @@ backend_socket_path() { printf '%s/session-mesh/web-%s.sock' "$1" "$((10#$PORT))
 # The backend's restricted socket need only answer HTTP; its root may return
 # 404. Transport errors still mean that the backend is not ready.
 backend_health() { curl --noproxy '*' -s -o /dev/null --max-time "${2:-2}" --unix-socket "$1" http://localhost/; }
-# Initial installation only: the backend must initialize before the front starts. Later service
-# restarts remain independent; the installer falls back when this bounded wait fails.
-initial_backend_ready() {
-  local socket=$1 attempt
-  for attempt in $(seq 20); do
-    backend_health "$socket" 1 && return 0
-    sleep 0.3
-  done
-  return 1
-}
-
 # Pair mode (scripts/install-linux-pair.sh, scripts/install-macos-pair.sh). FRONT: the mesh-web
 # the front service runs, checked before any change. A bundle's (and a bundle
 # release's) is its bin/mesh-web wrapper, which runs libexec/mesh-web with the bundle's
@@ -165,18 +154,29 @@ pair_check_release() {
 # (MESH_CONF_DIR when the installer's environment sets it, as a service manager environment that
 # sets it gives it to the services; else the default, ~/.config/session-mesh).
 # server.py and mesh-web take a non-blocking flock on it while they own the store; the probe takes
-# and drops the same flock with the web server's Python. A lock file that does not exist is free,
-# and the probe never creates it. Waits up to 15 s (a stopping mesh-web may take 10 s).
-store_lock_free() {
-  local lock=$1/session-requests.sqlite3.lock python=${PYTHON:-}
-  if [[ -z $python ]]; then
-    if [[ -x $CURRENT/bin/mesh-python ]]; then python=$CURRENT/bin/mesh-python; else python=$(command -v python3 || true); fi
+# and drops the same flock: with flock(1) (util-linux) when it is there, else with perl (macOS has
+# it, not flock(1)), else with a Python. A lock file that does not exist is free, and the probe never
+# creates it. Waits up to 15 s (a stopping mesh-web may take 10 s).
+lock_probe() {
+  local python=${PYTHON:-}
+  if [[ ! -L $1 ]] && command -v flock >/dev/null; then
+    flock -n -x "$1" true 2>/dev/null
+  elif command -v perl >/dev/null; then
+    perl -e 'use Fcntl qw(:flock O_RDONLY O_NOFOLLOW); sysopen(my $f, $ARGV[0], O_RDONLY | O_NOFOLLOW) or exit 1; flock($f, LOCK_EX | LOCK_NB) or exit 1' "$1" 2>/dev/null
+  else
+    if [[ -z $python ]]; then
+      if [[ -x $CURRENT/bin/mesh-python ]]; then python=$CURRENT/bin/mesh-python; else python=$(command -v python3 || true); fi
+    fi
+    [[ -n $python ]] && "$python" -c 'import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)' "$1" 2>/dev/null
   fi
+}
+store_lock_free() {
+  local lock=$1/session-requests.sqlite3.lock
   for _ in $(seq 30); do
     [[ -e $lock || -L $lock ]] || return 0
-    if [[ -n $python ]] && "$python" -c 'import fcntl, os, sys
-fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)' "$lock" 2>/dev/null; then
+    if lock_probe "$lock"; then
       return 0
     fi
     sleep 0.5

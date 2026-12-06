@@ -2,14 +2,16 @@
 # Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 # shellcheck shell=bash disable=SC2034,SC2153,SC2154 # shares its variables with install.sh and scripts/install-macos.sh
-# session-mesh installer, macOS: the pair mode, mesh-web in front of server.py, as launchd agents.
+# session-mesh installer, macOS: the pair mode, mesh-web on the web port, as a launchd agent.
 # Sourced by scripts/install-macos.sh; never run on its own. Written for the bash 3.2 of macOS.
 #
 # As on Linux (scripts/install-linux-pair.sh), two modes, never both loaded:
 #   standalone  io.session-mesh.web runs server.py on the web port (boot-time daemons, --pair disable).
-#   pair        io.session-mesh.front runs mesh-web on the web port, and io.session-mesh.backend
-#               runs server.py behind it (MESH_FRONT=1, MESH_FRONT_OWNS_STATE=1).
-# The mode is the presence of the pair's plists. Every run without --pair that installs launchd
+#   pair        io.session-mesh.front runs mesh-web on the web port, alone: it answers every route,
+#               so no Python server runs. An earlier installer also wrote io.session-mesh.backend
+#               (server.py behind mesh-web): every run that leaves the pair installed unloads and
+#               removes it.
+# The mode is the presence of the pair's plists (mesh-web's, or the backend's of an earlier pair). Every run without --pair that installs launchd
 # agents (a first install, a rerun, the second stage of --upgrade) writes them and removes the web
 # job's plist, which launchd would otherwise load at the next login beside them: a standalone
 # install is migrated to the pair with the same port, configuration directory and data, so the
@@ -21,7 +23,7 @@
 # launchd has no ordering between jobs and no equivalent of systemd's Conflicts= or
 # RestartPreventExitStatus=: the installer unloads the jobs of the mode it leaves itself
 # (mesh-web first, with ExitTimeOut above its 10 s bounded stop), checks that the store's lock is
-# free, then loads the backend before mesh-web. A mesh-web refused on the store's lock exits 75 and
+# free, then loads mesh-web. A mesh-web refused on the store's lock exits 75 and
 # KeepAlive retries it after ThrottleInterval (30 s), not in a tight loop. Pair mode is available
 # for launchd agents only: --at-boot daemons stay standalone.
 
@@ -59,12 +61,15 @@ mac_pair_init() {
   if ((PAIR_TARGET)) && [[ $FORM == daemon ]]; then
     refuse "pair mode is available for launchd agents only, not for boot-time daemons; nothing was changed"
   fi
-  # The plist that holds server.py, and the port: the web job's, or the backend's in pair mode.
+  # The plist that holds the web server, and the port: the web job's (server.py), or in pair mode
+  # mesh-web's (the backend's, server.py, for a pair an earlier installer wrote).
   SERVER_PLIST=$WEB_PLIST
-  ((PAIR_NOW == 0)) || SERVER_PLIST=$BACKEND_PLIST
+  if ((PAIR_NOW)); then
+    if present "$BACKEND_PLIST"; then SERVER_PLIST=$BACKEND_PLIST; else SERVER_PLIST=$FRONT_PLIST; fi
+  fi
 }
 mac_pair_present() { present "$BACKEND_PLIST" || present "$FRONT_PLIST"; }
-pair_mode_name() { if (($1)); then echo "pair mode (mesh-web in front of server.py)"; else echo "standalone mode (server.py alone)"; fi; }
+pair_mode_name() { if (($1)); then echo "pair mode (mesh-web)"; else echo "standalone mode (server.py alone)"; fi; }
 
 # --pair status: the mode and each job's state; nothing is changed.
 mac_pair_status() {
@@ -79,36 +84,24 @@ mac_pair_status() {
     if present "$plist"; then echo "  $label: $state"; else echo "  $label: not installed${domain:+ ($state)}"; fi
   done
   if ((PAIR_NOW)); then echo "Back to standalone: $command --pair disable"
-  else echo "To run mesh-web in front of server.py: $command --pair enable"; fi
+  else echo "To run mesh-web: $command --pair enable"; fi
   exit 0
 }
 
-# Pair mode, before any change: the pair's plists are regular files, mesh-web is there, and the
-# backend's socket path fits in sun_path.
+# Pair mode, before any change: mesh-web's plist is a regular file and mesh-web is there.
 mac_pair_checks() {
-  local plist socket bytes
+  local plist
   ((PAIR_TARGET)) || return 0
-  for plist in "$BACKEND_PLIST" "$FRONT_PLIST"; do
+  for plist in "$FRONT_PLIST"; do
     ! present "$plist" || [[ -f $plist && ! -L $plist ]] || refuse "$plist is not a regular file (a symbolic link is refused); nothing was changed"
   done
   find_front
-  ((PAIR_TARGET)) || return 0
-  socket=$RUNTIME_DIR/session-mesh/web-$PORT.sock
-  bytes=$(LC_ALL=C; echo "${#socket}")
-  if ((bytes > 103 && PAIR_DEFAULT)); then
-    pair_default_off "the socket path of server.py behind mesh-web, $socket, is $bytes bytes, over macOS's 103-byte limit (set MESH_RUNTIME_DIR to a shorter private directory)"
-    return 0
-  fi
-  ((bytes <= 103)) || refuse "the socket path of server.py behind mesh-web, $socket, is $bytes bytes, over macOS's 103-byte limit: set MESH_RUNTIME_DIR to a shorter private directory; nothing was changed"
 }
 
-# Staged with the web job's plist (mac_stage_plists): BACKEND_STAGED and FRONT_STAGED.
+# Staged with the web job's plist (mac_stage_plists): FRONT_STAGED.
 mac_pair_stage() {
-  BACKEND_STAGED='' FRONT_STAGED=''
+  FRONT_STAGED=''
   ((PAIR_TARGET)) || return 0
-  stage_plist "$BACKEND_LABEL" "$LOG_DIR/backend.log" "$PYTHON" "$APP_ROOT/server.py" -- "${JOB_ENV[@]}" \
-    "MESH_PORT=$PORT" MESH_FRONT=1 MESH_FRONT_OWNS_STATE=1 ${OPAM_SWITCH:+"MESH_OPAM_SWITCH=$OPAM_SWITCH"}
-  BACKEND_STAGED=$STAGED
   # On SIGTERM mesh-web cancels the running session actions within 10 s; launchd waits 30 s
   # before SIGKILL.
   EXIT_TIMEOUT=30 stage_plist "$FRONT_LABEL" "$LOG_DIR/front.log" "$FRONT" "$APP_ROOT/static" -- "${JOB_ENV[@]}" \
@@ -116,17 +109,21 @@ mac_pair_stage() {
   FRONT_STAGED=$STAGED
 }
 
-# Agents only (pair mode is refused for daemons). In pair mode the pair's plists replace the web
-# job's, whose text is kept for going back (mac_pair_switch_failed); in standalone mode the
-# pair's plists stay until the pair is unloaded (mac_pair_remove).
-WEB_PLIST_TEXT=''
+# Agents only (pair mode is refused for daemons). In pair mode mesh-web's plist replaces the web
+# job's, whose text is kept for going back (mac_pair_switch_failed), and the backend plist of an
+# earlier pair goes (mac_pair_restart has unloaded it); in standalone mode the pair's plists stay
+# until the pair is unloaded (mac_pair_remove).
+WEB_PLIST_TEXT='' BACKEND_PLIST_TEXT='' BACKEND_REMOVED=0
 mac_pair_install() {
   ((PAIR_TARGET)) || { mv -f -- "$WEB_STAGED" "$WEB_PLIST"; return 0; }
-  touch "$LOG_DIR/backend.log" "$LOG_DIR/front.log" || refuse "cannot create the logs in $LOG_DIR"
+  touch "$LOG_DIR/front.log" || refuse "cannot create the logs in $LOG_DIR"
   WEB_PLIST_TEXT=$(cat -- "$WEB_STAGED")
-  mv -f -- "$BACKEND_STAGED" "$BACKEND_PLIST"
   mv -f -- "$FRONT_STAGED" "$FRONT_PLIST"
-  rm -f -- "$WEB_PLIST" "$WEB_STAGED"
+  if present "$BACKEND_PLIST"; then
+    BACKEND_REMOVED=1
+    BACKEND_PLIST_TEXT=$(cat -- "$BACKEND_PLIST")
+  fi
+  rm -f -- "$WEB_PLIST" "$WEB_STAGED" "$BACKEND_PLIST"
 }
 
 # boot_in without the refusal: a bootstrap failure returns to mac_pair_switch_failed, which
@@ -140,7 +137,7 @@ mac_pair_boot_in() {
 }
 
 # Loads the jobs of PAIR_TARGET's mode (mac_restart_web): the other mode unloaded first, mesh-web
-# before the backend, the store's lock free, then the backend before mesh-web. Status 1 when the
+# before the backend of an earlier pair, the store's lock free, then mesh-web. Status 1 when the
 # lock is still held.
 mac_pair_restart() {
   boot_out "$FRONT_LABEL"
@@ -148,10 +145,7 @@ mac_pair_restart() {
   boot_out "$WEB_LABEL"
   store_lock_free "${MESH_CONF_DIR:-$PW_HOME/.config/session-mesh}" || return 1
   if ((PAIR_TARGET)); then
-    mac_pair_boot_in "$BACKEND_PLIST" || return 1
-    if ((PAIR_DEFAULT && !PAIR_MIGRATE)); then
-      initial_backend_ready "$(backend_socket_path "$RUNTIME_DIR")" || return 1
-    fi
+    if present "$BACKEND_PLIST"; then mac_pair_boot_in "$BACKEND_PLIST" || return 1; fi
     mac_pair_boot_in "$FRONT_PLIST" || return 1
   else
     mac_pair_boot_in "$WEB_PLIST" || return 1
@@ -176,6 +170,10 @@ mac_pair_switch_failed() {
   PAIR_TARGET=$PAIR_NOW
   if ((PAIR_TARGET)); then
     rm -f -- "$WEB_PLIST"
+    if [[ -n $BACKEND_PLIST_TEXT ]]; then
+      { printf '%s\n' "$BACKEND_PLIST_TEXT" > "$BACKEND_PLIST" && chmod 644 "$BACKEND_PLIST"; } \
+        || refuse "cannot write $BACKEND_PLIST back"
+    fi
   else
     { printf '%s\n' "$WEB_PLIST_TEXT" > "$WEB_PLIST" && chmod 644 "$WEB_PLIST"; } || refuse "cannot write $WEB_PLIST back"
   fi
@@ -194,11 +192,11 @@ mac_pair_switch_failed() {
   fi
   mac_pair_remove
   if ((PAIR_DEFAULT)); then
-    pair_default_off "$wanted did not answer on 127.0.0.1:$PORT (logs: $LOG_DIR/front.log, backend.log)"
+    pair_default_off "$wanted did not answer on 127.0.0.1:$PORT (logs: $LOG_DIR/front.log)"
     PAIR_FELL_BACK=1
     return 0
   fi
-  refuse "$wanted was not kept: it did not answer on 127.0.0.1:$PORT, and $before runs again (logs: $LOG_DIR/front.log, backend.log)"
+  refuse "$wanted was not kept: it did not answer on 127.0.0.1:$PORT, and $before runs again (logs: $LOG_DIR/front.log)"
 }
 
 # After the web server answers.
@@ -207,7 +205,8 @@ mac_pair_report() {
     if ((PAIR_MIGRATE)); then
       echo "moved from standalone mode to pair mode: same port, configuration directory and data (the token and the browsers signed in are kept)"
     fi
-    echo "pair mode: mesh-web ($FRONT_LABEL) on 127.0.0.1:$PORT, server.py ($BACKEND_LABEL) behind it; back to standalone: $INSTALL_COMMAND --pair disable"
+    ((BACKEND_REMOVED == 0)) || echo "removed $BACKEND_LABEL: mesh-web answers every route, no Python server runs behind it"
+    echo "pair mode: mesh-web ($FRONT_LABEL) on 127.0.0.1:$PORT, no Python server; back to standalone: $INSTALL_COMMAND --pair disable"
   elif ((PAIR_NOW)); then
     echo "standalone mode: server.py ($WEB_LABEL) on 127.0.0.1:$PORT; the pair's jobs are removed"
   fi

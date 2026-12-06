@@ -2,15 +2,16 @@
 # Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 # shellcheck shell=bash disable=SC2034,SC2153,SC2154 # shares its variables with scripts/install-linux.sh and install.sh
-# session-mesh installer, Linux: the pair mode, mesh-web in front of server.py. Sourced by
+# session-mesh installer, Linux: the pair mode, mesh-web on the web port. Sourced by
 # scripts/install-linux.sh; never run on its own.
 #
 # Two modes, never both running:
 #   standalone  session-mesh.service runs server.py on the web port.
-#   pair        session-mesh-web.service runs mesh-web on the web port (the default of a first install), and
-#               session-mesh-backend.service runs server.py behind it (MESH_FRONT=1,
-#               MESH_FRONT_OWNS_STATE=1) on its socket <runtime dir>/session-mesh/web-<port>.sock.
-#               mesh-web is then the only owner of the session-request store.
+#   pair        session-mesh-web.service runs mesh-web on the web port (the default of a first install),
+#               alone: it answers every route and owns the session-request store, so no Python server
+#               runs. An earlier installer also wrote session-mesh-backend.service (server.py behind
+#               mesh-web, MESH_FRONT=1): every run that leaves the pair installed stops, disables and
+#               removes it. A unit file of it put back by a rollback (roll_back_web) is started again.
 # The mode is the presence of the pair's unit files. Every run without --pair that installs (a
 # first install, a rerun, the second stage of --upgrade) writes them: a standalone install is
 # migrated to the pair, on the same port, configuration directory and data, so the token and the
@@ -29,7 +30,7 @@
 BACKEND_UNIT=session-mesh-backend.service
 FRONT_UNIT=session-mesh-web.service
 
-# PAIR_NOW: 1 when the pair is installed. PAIR_TARGET: the mode this run leaves the account in.
+# PAIR_NOW: 1 when the pair is installed (mesh-web's unit, or the backend unit of an earlier pair). PAIR_TARGET: the mode this run leaves the account in.
 PAIR_NOW=0
 for _unit in "$BACKEND_UNIT" "$FRONT_UNIT"; do
   if [[ -e $UNIT_DIR/$_unit || -L $UNIT_DIR/$_unit ]]; then PAIR_NOW=1; fi
@@ -52,7 +53,7 @@ esac
 if ((UPGRADE && PAIR_NOW)) && [[ $PAIR_ACTION == disable ]]; then
   refuse "--upgrade --pair disable keeps a standalone install standalone; this account runs in pair mode: switch first ($CURRENT/install.sh --pair disable), then upgrade; nothing was changed"
 fi
-pair_mode_name() { if (($1)); then echo "pair mode (mesh-web in front of server.py)"; else echo "standalone mode (server.py alone)"; fi; }
+pair_mode_name() { if (($1)); then echo "pair mode (mesh-web)"; else echo "standalone mode (server.py alone)"; fi; }
 
 # --pair status: the mode and the state of each unit; nothing is changed.
 pair_status() {
@@ -66,15 +67,16 @@ pair_status() {
   if ((PAIR_NOW)); then
     echo "Back to standalone: ${INSTALL_COMMAND_HINT:-./install.sh} --pair disable"
   else
-    echo "To run mesh-web in front of server.py: ${INSTALL_COMMAND_HINT:-./install.sh} --pair enable"
+    echo "To run mesh-web: ${INSTALL_COMMAND_HINT:-./install.sh} --pair enable"
   fi
   exit 0
 }
 
-# The pair's units must be the installer's own: regular files, no drop-in.
+# mesh-web's unit must be the installer's own: a regular file, no drop-in. The backend unit of an
+# earlier pair is removed whatever it holds.
 check_pair_units() {
   local name
-  for name in "$BACKEND_UNIT" "$FRONT_UNIT"; do
+  for name in "$FRONT_UNIT"; do
     [[ -e $UNIT_DIR/$name || -L $UNIT_DIR/$name ]] || continue
     observe_unit "$name" "$name"
     [[ -f $UNIT_DIR/$name && ! -L $UNIT_DIR/$name && $fragment == "$UNIT_DIR/$name" && -z $dropins && ! -e $UNIT_DIR/$name.d ]] \
@@ -92,17 +94,19 @@ check_pair_dropins() {
     pair_default_off "${found%%$'\n'*}, a drop-in of $UNIT, sets the command or the environment of the web server, which the pair's units would not get"
     return 0
   fi
-  refuse "${found%%$'\n'*}, a drop-in of $UNIT, sets the command or the environment of the web server: the pair's units ($BACKEND_UNIT, $FRONT_UNIT) would not get it. Move it aside, run systemctl --user daemon-reload, then rerun; nothing was changed"
+  refuse "${found%%$'\n'*}, a drop-in of $UNIT, sets the command or the environment of the web server: the pair's unit ($FRONT_UNIT) would not get it. Move it aside, run systemctl --user daemon-reload, then rerun; nothing was changed"
 }
 
-# The pair's unit files, rendered (pair mode) after their content before, for roll_back_web.
+# mesh-web's unit file, rendered (pair mode) after its content before, for roll_back_web; the
+# backend unit of an earlier pair is kept aside the same way, then removed.
 BACKEND_UNIT_BEFORE='' FRONT_UNIT_BEFORE=''
 pair_write_units() {
   ((PAIR_TARGET)) || return 0
   BACKEND_UNIT_BEFORE=$(cat "$UNIT_DIR/$BACKEND_UNIT" 2>/dev/null || true)
   FRONT_UNIT_BEFORE=$(cat "$UNIT_DIR/$FRONT_UNIT" 2>/dev/null || true)
+  # disabled while its file exists (its links go with it); it keeps running until pair_restart stops it
+  [[ -z $BACKEND_UNIT_BEFORE ]] || systemctl --user disable "$BACKEND_UNIT" >/dev/null 2>&1 || true
   rm -f -- "$UNIT_DIR/$BACKEND_UNIT" "$UNIT_DIR/$FRONT_UNIT"
-  render_unit "$HERE/systemd/$BACKEND_UNIT.in" > "$UNIT_DIR/$BACKEND_UNIT"
   render_unit "$HERE/systemd/$FRONT_UNIT.in" > "$UNIT_DIR/$FRONT_UNIT"
 }
 pair_restore_units() {
@@ -110,11 +114,13 @@ pair_restore_units() {
   [[ -z $FRONT_UNIT_BEFORE ]] || printf '%s\n' "$FRONT_UNIT_BEFORE" > "$UNIT_DIR/$FRONT_UNIT"
 }
 
-# The units started at login: the pair's or session-mesh.service, with the PTY host's.
+# The units started at login: mesh-web's or session-mesh.service, with the PTY host's (and the
+# backend unit of an earlier pair when a rollback put its file back).
 pair_enable_units() {
   if ((PAIR_TARGET)); then
     systemctl --user disable "$UNIT" >/dev/null 2>&1 || true
-    systemctl --user enable "$PTY_UNIT" "$BACKEND_UNIT" "$FRONT_UNIT" >/dev/null
+    systemctl --user enable "$PTY_UNIT" "$FRONT_UNIT" >/dev/null
+    [[ ! -f $UNIT_DIR/$BACKEND_UNIT ]] || systemctl --user enable "$BACKEND_UNIT" >/dev/null
   else
     systemctl --user enable "$PTY_UNIT" "$UNIT" >/dev/null
   fi
@@ -139,20 +145,13 @@ pair_stop() {
 }
 
 # Starts the web server of PAIR_TARGET's mode (restart_web): the other mode stopped first, the
-# store's lock free, then the backend before mesh-web. Status 1 when the lock is still held.
+# store's lock free, then mesh-web (after the backend of an earlier pair, only when a rollback put
+# its unit file back). Status 1 when the lock is still held.
 pair_restart() {
   if ((PAIR_TARGET)); then
     systemctl --user stop "$UNIT" || true
     pair_stop || return 1
-    systemctl --user start "$BACKEND_UNIT" || true
-    # On a fresh install the backend initializes state needed by the front. systemd's
-    # Type=simple start only means the process was spawned; wait for its HTTP socket.
-    # This applies only while installing the default pair, not to later service starts.
-    if ((PAIR_DEFAULT && !PAIR_MIGRATE)); then
-      local socket
-      socket=$(pair_backend_socket) || return 1
-      initial_backend_ready "$socket" || return 1
-    fi
+    [[ ! -f $UNIT_DIR/$BACKEND_UNIT ]] || systemctl --user start "$BACKEND_UNIT" || true
     systemctl --user start "$FRONT_UNIT" || true
   else
     pair_stop || return 1
@@ -199,7 +198,8 @@ pair_report() {
     if ((PAIR_MIGRATE)); then
       echo "moved from standalone mode to pair mode: same port, configuration directory and data (the token and the browsers signed in are kept)"
     fi
-    echo "pair mode: mesh-web ($FRONT_UNIT) on 127.0.0.1:$PORT, server.py ($BACKEND_UNIT) behind it; back to standalone: $1 --pair disable"
+    if [[ -n $BACKEND_UNIT_BEFORE ]]; then echo "removed $BACKEND_UNIT: mesh-web answers every route, no Python server runs behind it"; fi
+    echo "pair mode: mesh-web ($FRONT_UNIT) on 127.0.0.1:$PORT, no Python server; back to standalone: $1 --pair disable"
   elif ((PAIR_NOW)); then
     echo "standalone mode: server.py ($UNIT) on 127.0.0.1:$PORT; the pair's units are removed"
   fi

@@ -246,11 +246,13 @@ mac_restart_web() {
     boot_out "$WEB_LABEL"
     boot_in "$WEB_PLIST"
   fi
+  local backend_socket=''
+  if ((PAIR_TARGET)) && present "$BACKEND_PLIST"; then backend_socket=$(backend_socket_path "$RUNTIME_DIR"); fi
   for _ in $(seq 20); do
-    health && { ((PAIR_TARGET == 0)) || backend_health "$(backend_socket_path "$RUNTIME_DIR")"; } && return 0
+    health && { [[ -z $backend_socket ]] || backend_health "$backend_socket"; } && return 0
     sleep 0.3
   done
-  health && { ((PAIR_TARGET == 0)) || backend_health "$(backend_socket_path "$RUNTIME_DIR")"; }
+  health && { [[ -z $backend_socket ]] || backend_health "$backend_socket"; }
 }
 
 # Status 1 when the web server does not answer (the caller decides between exit and rollback).
@@ -274,7 +276,7 @@ mac_lifetime_note() {
     warn "the agents belong to your graphical login (gui/$EUID): logging out stops them, and with them every mesh session; launchd starts them again at the next graphical login"
   else
     local web="launchctl bootstrap user/$EUID '$WEB_PLIST'"
-    ((PAIR_TARGET == 0)) || web="launchctl bootstrap user/$EUID '$BACKEND_PLIST' && launchctl bootstrap user/$EUID '$FRONT_PLIST'"
+    ((PAIR_TARGET == 0)) || web="launchctl bootstrap user/$EUID '$FRONT_PLIST'"
     warn "no graphical login: the agents are loaded in the background domain user/$EUID. They run until the Mac restarts, and are not loaded again after a restart until you rerun ./install.sh or run: launchctl bootstrap user/$EUID '$PTY_PLIST' && $web"
     warn "to start them at boot with nobody logged in, install them once as boot-time daemons (needs sudo, asked first): ./install.sh --uninstall; launchctl bootout user/$EUID/$PTY_LABEL (this ends every mesh session); rm '$PTY_PLIST'; ./install.sh --at-boot"
   fi
