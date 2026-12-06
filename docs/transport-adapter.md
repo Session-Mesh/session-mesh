@@ -1,0 +1,230 @@
+# Transport adapter
+
+The web interface reaches the mesh through one interface, the transport adapter: every request,
+every terminal connection and every document goes through it or is refused. The default adapter
+is the local one, which talks to the page's own origin; nothing needs to be configured for it.
+This page is for someone who writes another adapter (to drive the interface in a test, or to
+integrate another client): what the interface guarantees, what an adapter must do, what an
+adapter cannot do in version 1, and which test checks each of these points.
+
+The authoritative types and their comments are in
+[`static/transport-contract.ts`](../static/transport-contract.ts). This page summarises them and
+does not replace them; where the two differ, the source is right and this page is out of date.
+
+## Starting the interface with an adapter
+
+The page loads `static/app.js`, which defines `globalThis.MeshUI`. The local mesh's entry script,
+[`static/local-entry.js`](../static/local-entry.js), calls `MeshUI.startLocalMesh()`. Another
+integration replaces that script with its own, which calls `MeshUI.start`:
+
+```js
+const started = MeshUI.start({
+  transport: myAdapter,        // a MeshTransport, version 1
+  storagePrefix: "my-client",  // required for any adapter but the local one
+  unauthenticated: () => {},   // called on a 401; null for none
+});
+started.then(({refresh, dispose}) => { /* the first listing is in */ },
+             (error) => { /* TransportUnavailableError, its cause is what the adapter threw */ });
+```
+
+| Option | Meaning |
+|---|---|
+| `transport` | The adapter. `start` runs `checkTransport` on it once and keeps the frozen copy it returns for the page's life. Left out, the local adapter is used. |
+| `storagePrefix` | The namespace of this browser's saved state: 1 to 64 characters among `A-Z a-z 0-9 _ -`. The local mesh uses `"mesh"`. Any other adapter must give its own prefix: left out or `"mesh"`, `start` rejects, so that the adapter never rewrites the local mesh's pinned sessions. |
+| `unauthenticated` | Called when the mesh answers 401. The local mesh's default leaves for `/login`; another adapter's default does nothing. `null` turns the hook off. |
+
+Any other option, or a value of the wrong type, throws a `TypeError` at once: a programming
+error, never shown to the user. A transport that fails `checkTransport` throws a `TypeError` whose
+message is a code such as `transport-invalid:capabilities.documents`.
+
+`start` returns a promise that resolves to `{refresh, dispose}` once the first session listing is
+in. It rejects with `TransportUnavailableError` when `open()` rejects, when the adapter reports
+itself unavailable during startup, or when the storage prefix is missing as above. The interface
+then shows that the transport is unavailable and sends nothing. It never falls back to another
+adapter.
+
+## What an adapter implements
+
+```ts
+interface MeshTransport {
+  readonly version: 1;
+  readonly capabilities: { documents: "same-origin" | "unsupported" | "request"; push: boolean };
+  open(): Promise<void>;
+  request(input: string, init?: TransportRequestInit): Promise<Response>;
+  openTerminal(spec: TerminalOpen, events: TerminalEvents): TerminalChannel;
+  onUnavailable(listener: (reason: string) => void): () => void;
+  dispose(): void;
+}
+```
+
+`checkTransport` reads each property once, `capabilities` and its fields included. A value the
+adapter changes afterwards, or a getter that answers differently on a second read, has no effect.
+
+### Lifecycle
+
+1. The interface calls `open()` before any effect. Until it resolves, nothing is requested and no
+   terminal is opened. A rejection leaves the page unavailable.
+2. It subscribes with `onUnavailable` once. The listener fires at most once; afterwards every
+   `request` rejects and every terminal channel closes with the reason `"unavailable"`.
+3. When the page is disposed, the interface first disposes its terminal handles, then calls the
+   function `onUnavailable` returned, then `dispose()`. `dispose()` is called last, even when an
+   earlier step of the disposal throws or `onUnavailable` returned something other than a function.
+
+### Requests
+
+`request` has the shape of `fetch`. `input` is a path, or an absolute URL on the page's origin.
+
+- The answer is a standard `Response`: every status and header unchanged
+  (`RESPONSE_HEADERS` lists those the interface reads), and the body a `ReadableStream` filled as
+  the reader pulls, never buffered whole.
+- Request bodies are a string, a `Blob` or `File`, a `Uint8Array`, or a `ReadableStream` sent as it
+  is read.
+- `signal` aborts the request, before the response or while its body is read; the promise or the
+  read rejects with a `DOMException` named `"AbortError"`, and the adapter stops the transfer.
+- `redirect: "error"` is binding: a 3xx rejects.
+- `destination` is what the request is for, as the browser's `Sec-Fetch-Dest` header names it.
+  An adapter that is not the page's own `fetch` sends it to the server as `Sec-Fetch-Dest`, `"empty"`
+  included, because the server reads a missing header as `"document"`. The `/view` routes choose
+  between a viewer page and a file's bytes from it.
+- A failure rejects and is never turned into an HTTP status, because the interface reads a 4xx as a
+  refusal and a 5xx as an uncertain outcome. The rejections are `AbortError`,
+  `TransportNetworkError` (a `TypeError`, as `fetch` rejects) and `TransportUnavailableError`;
+  `transportErrorKind` classifies them.
+- Once unavailable or disposed, every request rejects. An adapter never falls back to another path,
+  such as the page's own `fetch`.
+- The contract sets no size limit and no cache: limits belong to the caller and the server, and an
+  adapter keeps no response beyond the request that asked for it.
+
+### Terminal channel
+
+The interface opens one channel per attachment with `openTerminal(spec, events)`. The `spec`
+carries the session name, its geometry (`rows`, `cols`), the session incarnation to bind to
+(`created`, or `null`) and the input acknowledgment state (`inputAck`, version 1 or 2). The
+interface keeps the binding checks, replay handling and input acknowledgment; the channel only
+carries frames.
+
+| Member | Contract |
+|---|---|
+| `events.opened()` | The channel is open. |
+| `events.frame(data)` | Every server frame, text or binary, once, in arrival order, never coalesced or split. |
+| `events.closed({opened, code, reason})` | Fires exactly once, and never after the adapter's `dispose()` returned. `opened: false` means the channel never opened; the interface reads it as a refused attachment. |
+| `channel.state` | `"connecting"`, `"open"`, `"closing"` or `"closed"`. |
+| `channel.send(frame)` | Throws unless open. Returning means queued locally, not delivered. |
+| `channel.close()` | Closes the channel; `closed` follows. |
+
+An adapter calls no event during `openTerminal` itself. One that does is not lost: the interface
+delivers it, in order, once `openTerminal` has returned.
+
+The close reason decides what the interface does next. The adapter never reconnects, resends, or
+creates or drops acknowledgments on its own.
+
+| Reason | Meaning | The interface |
+|---|---|---|
+| `"closed"` | Either end closed the channel. | Opens another channel through the same adapter, with a backoff. |
+| `"restarting"` | The server is restarting (close code 1012 on the local socket). | Opens another, with a backoff, and notes the restart. |
+| `"unavailable"` | The transport is gone. | Opens none. |
+| `"disposed"` | `dispose()` closed the channel before returning. | Nothing. |
+
+A `send` that throws leaves acknowledged input uncertain. The interface never resends that input
+by itself after a reconnection.
+
+### Document modes
+
+Frames, new tabs and downloads are loaded by the browser, not by a script, so a request wrapper
+does not see that traffic. `capabilities.documents` says how an adapter handles them.
+
+| Mode | Panes (file, whiteboard, demo) | New tab, Ctrl/Cmd-click, download | What the adapter must carry |
+|---|---|---|---|
+| `"same-origin"` | The browser loads the frame from the page's origin, as the local mesh does. | Loaded from the page's origin. | Nothing beyond requests: the browser reaches the origin itself. |
+| `"unsupported"` | Show the message `transport.documentsUnsupported` and set no frame source. The Projects document panel and the pane's reload do the same. | Refused with that message. | Nothing. `POST /api/view`, which describes a document, still goes through `request`. |
+| `"request"` | The interface reads the document through `request` and shows it in a `srcdoc` frame with an empty sandbox (no script, no access to the page) and its own Content-Security-Policy that allows inline style only. Markdown is rendered and sanitized in the page; HTML is shown without its scripts; other UTF-8 text, SVG included, as text. Images, PDFs, binary files, the whiteboard and interactive demo scenes are refused with a message; a static demo scene is shown. | Refused with `transport.documentsInPane`. | `GET` of the `/view/<capability>/<path>` URLs that `/api/view` returns, with the query flags `raw` and `static` and the destination `"empty"`; `GET` of `/demo-scene/...` with the destination `"iframe"`. Each body streamed, every status and header unchanged. |
+
+In `"request"` mode the frame's document is written out again from an allowlist of plain HTML
+elements and attributes: no URL attribute, no loading element and no live link (a link becomes
+text). Relative links and images are therefore not followed, and the frame says so.
+
+The interface reads any mode it does not know as `"unsupported"`. `/view` itself does not change
+with the mode.
+
+### Push
+
+`capabilities.push` says whether the interface registers the push service worker (`/sw.js`) and
+offers Web Push. That worker is the local mesh's and talks to the page's origin directly, outside
+the adapter: an adapter that does not carry it declares `push: false`. The interface then
+registers no worker and offers no push, even if the adapter changes its capabilities later.
+
+## Bounds
+
+| Bound | Value | Where |
+|---|---|---|
+| Document read in `"request"` mode | 4 MiB, counted on the stream and on a declared `Content-Length`; a larger document is refused with a message | `DOCUMENT_MAX_BYTES`, [`static/transport-documents.ts`](../static/transport-documents.ts) |
+| Request and response bodies | No limit from the contract; callers bound what they read | `static/transport-contract.ts` |
+| `storagePrefix` | 1 to 64 characters among `A-Z a-z 0-9 _ -`; not `"mesh"` under another adapter | `start`, [`static/app.js`](../static/app.js) |
+| Saved state | Under another adapter, nothing from the listing, the sessions or the documents is kept in browser storage, the URL or its history; pins keep only `{agent, id}` | [`static/page-persistence.ts`](../static/page-persistence.ts) |
+
+## What an adapter cannot do in version 1
+
+The browser does some things for a document it loads itself that a document rebuilt from a
+`request` response (a `blob:` URL or `srcdoc`) does not get. Each row names the limit, what the
+interface does about it, and the test that checks that behaviour. Test names are those of
+`node:test`; in the browser tests, each test runs once per layout (desktop 1000×700, phone 390×800
+with touch), and the layout prefix (`desktop: `, `phone: `) is left out here.
+`tests/transport-docs.test.ts` fails when a test named here no longer exists.
+
+| Limit | What the interface does | Checked by |
+|---|---|---|
+| The response headers that confine a document (its Content-Security-Policy, the `sandbox` directive, `nosniff`) are lost when a document is rebuilt from a response. | `"request"` mode supplies its own: an empty sandbox attribute and a frame policy that allows inline style only. | `tests/transport-documents.test.ts` › the frame gets every sandbox restriction and a policy that allows inline style only<br>`tests/transport-documents-browser.test.ts` › documents are read through the adapter into a sandboxed srcdoc frame, and nothing loads from the origin |
+| The browser's `Sec-Fetch-Dest`, from which `/view` chooses between the viewer page and the file's bytes, is not set by a script. | The adapter sends `destination` as `Sec-Fetch-Dest`; `"request"` mode asks for each view with a query flag. | `tests/transport-contract.test.ts` › request destinations are Sec-Fetch-Dest values covering what the /view routes distinguish<br>`tests/transport-documents.test.ts` › each file gets the view it is shown with, read through the adapter as GET with no redirect |
+| Relative links and resources (the image next to a Markdown file) resolve only in a document the browser loads from its capability URL. | `"same-origin"` keeps them; `"request"` mode does not follow them, and no URL stays live in the frame. | `tests/transport-documents-browser.test.ts` › a Markdown file with a relative image and link loads in its pane<br>`tests/transport-documents-browser.test.ts` › mutation XSS: the frame has no live URL, and a Ctrl, Shift or middle click on a link's text opens nothing |
+| The origin checks (`frame-src 'self'`, the frame history and message listeners) accept only the page's origin. | Documents are never served from another origin in version 1. Under `"unsupported"`, nothing is loaded from the page's origin either. | `tests/transport-documents-browser.test.ts` › every document entry point shows the message and loads nothing from the page's origin<br>`tests/transport-documents-browser.test.ts` › under "same-origin" the same entry points load their frames from the page's origin |
+| A new tab, a Ctrl/Cmd-click on a path and a download are loaded by the browser with no script in between. | Refused with a message under `"unsupported"` and `"request"`. | `tests/transport-requests-browser.test.ts` › update notes, the Projects document panel and new tabs load nothing from the page's origin<br>`tests/transport-requests-browser.test.ts` › a Projects text link to the page's own origin stays text when documents are unsupported |
+| The application's own code (the page, its scripts and style sheets, the interface catalogues, the Projects, work and flow modules) is loaded from the page's origin, not through `request`. | These URLs carry at most the client version and an attempt number, never session data; any other load from the origin fails the test. | `tests/transport-requests-browser.test.ts` › the origin allow-list names application code only<br>`tests/transport-requests-browser.test.ts` › the Projects and flow modules load from the page's origin as application code |
+| A few files of `static/` reach the network outside the adapter: the interface catalogues, the push worker and the whiteboard's own document. | Each is listed with its reason; any other `fetch` or socket fails the test. | `tests/transport-ratchet.test.ts` › no request or socket outside the local adapter and the allow-list<br>`tests/transport-ratchet.test.ts` › no raw terminal socket use outside the local adapter |
+| The push service worker talks to the page's origin outside the adapter. | Under `push: false`, no worker is registered and no push is offered, even when the adapter changes its capabilities later. | `tests/transport-requests-browser.test.ts` › capabilities changed by the adapter after start open nothing from the page's origin |
+| A document larger than 4 MiB is not shown in `"request"` mode. | It is refused with a message; the bound is counted on the stream. | `tests/transport-documents.test.ts` › the bound is counted on the stream and on a declared length<br>`tests/transport-documents.test.ts` › refusals: scripts, binary content, an oversize body and a failed request |
+| Browser storage is shared with the local mesh on the same origin. | Another adapter needs its own `storagePrefix` and keeps no session data in storage or the URL. | `tests/transport-requests-browser.test.ts` › another adapter with the storage prefix … is refused and leaves the local pins unchanged<br>`tests/transport-requests-browser.test.ts` › nothing from the listing, sessions or documents is kept in the browser or the URL; pins use the storage prefix |
+| An unavailable adapter is not replaced by another path. | The page shows that the transport is unavailable, sends nothing, and stops polling. | `tests/transport-requests-browser.test.ts` › an adapter that cannot open leaves the page unavailable and sends nothing<br>`tests/transport-requests-browser.test.ts` › onUnavailable after start shows the banner, disposes the adapter and stops polling<br>`tests/transport-terminal.test.ts` › unavailable stops the retries, whether the channel or onUnavailable comes first |
+| A terminal send whose outcome is unknown cannot be confirmed by the interface. | The input stays uncertain and is not resent after a reconnection. | `tests/transport-terminal.test.ts` › a send that throws leaves the input uncertain, and the reconnection resends nothing |
+
+## Checking an adapter
+
+The conformance suite drives the real interface with an in-memory adapter,
+[`tests/helpers/test-transport.ts`](../tests/helpers/test-transport.ts). It is the reference for
+the contract: it records every request with its body bytes, answers from routes, can refuse to
+open, fail or hold a request, become unavailable, and acts as the far end of each terminal
+channel. Read it next to the contract when writing an adapter.
+
+| File | Kind | What it checks |
+|---|---|---|
+| `tests/transport-contract.test.ts` | Node | `checkTransport`, the error classes, destinations and response headers |
+| `tests/transport-ratchet.test.ts` | Node | No request or socket in `static/` outside the adapter and its allow-list |
+| `tests/transport-terminal.test.ts` | Node (`node:vm`) | Terminal frames, acknowledgments, reconnection, close reasons, disposal, the local adapter |
+| `tests/transport-documents.test.ts` | Node | The `"request"` mode's frame, views, bound and refusals |
+| `tests/transport-requests-browser.test.ts` | Browser | Startup, requests, storage, unavailability and disposal, on desktop and phone |
+| `tests/transport-terminal-browser.test.ts` | Browser | Attach, type and reconnect through an adapter, on desktop and phone |
+| `tests/transport-documents-browser.test.ts` | Browser | The three document modes, on desktop and phone |
+| `tests/transport-docs.test.ts` | Node | Every test this page names exists |
+
+Run them one file at a time, in English (the browser tests compare English interface text):
+
+```sh
+node --experimental-strip-types --test tests/transport-contract.test.ts
+LANG=C.UTF-8 LANGUAGE=en node --experimental-strip-types --test tests/transport-requests-browser.test.ts
+```
+
+The browser tests need a Chromium (see [development.md](development.md#test-tools-on-a-fresh-machine))
+and are skipped without one: check that the output reports them as passed, not skipped.
+
+The browser tests serve the real `static/index.html` with their own entry script in place of
+`static/local-entry.js`. That script builds the test adapter and calls
+`MeshUI.start({transport, storagePrefix, unauthenticated})`; production code has no test hook. To
+run the interface on another adapter, follow the same pattern: an entry script that builds the
+adapter and calls `MeshUI.start`. The suite itself always runs on the test adapter; it checks the
+interface's side of the contract, and the adapter's side is the contract above.
+
+## Versioning
+
+The values on this page are those of version 1 (`MESH_TRANSPORT_VERSION`). A later version may
+add fields, document modes or destinations; the meaning of the version 1 values does not change,
+so a version 1 adapter stays valid. `checkTransport` rejects a value the running interface does
+not know, rather than ignore it.

@@ -111,6 +111,10 @@ that need git to run those hooks are reported as skipped with that reason. The h
 for contributors. The CI leak check scans the files of your pull request, not its commit messages
 or identities.
 
+The `tests/transport-*.test.ts` files are the conformance suite of the transport adapter, the
+interface through which the web interface reaches the mesh. [transport-adapter.md](transport-adapter.md)
+describes the contract, its limits and the test that checks each of them, and how to run them.
+
 ## Test tools on a fresh machine
 
 | Distribution | Command |

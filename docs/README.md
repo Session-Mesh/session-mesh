@@ -11,6 +11,7 @@
 | [pair-cutover-runbook.md](pair-cutover-runbook.md) | Historical: how installations switched from `server.py` to `mesh-web` with `server.py` behind it, and back, before `server.py` was retired |
 | [binary-bundles.md](binary-bundles.md) | The contents of a release bundle and how it is built |
 | [development.md](development.md) | Running the test suite and preparing a development machine |
+| [transport-adapter.md](transport-adapter.md) | The transport adapter through which the web interface reaches the mesh: `MeshUI.start`, requests, terminal channels, document modes, limits and conformance tests |
 | [sessions-api.md](sessions-api.md) | The `GET /api/sessions` contract: background rounds, `since`, `generation`, skeleton rows |
 | [changelog-fragments.md](changelog-fragments.md) | Changelog entries as one file per pull request, and how a release is cut |
 | [agent-integration.md](agent-integration.md) | Adding support for another agent |
