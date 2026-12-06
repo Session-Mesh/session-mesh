@@ -747,8 +747,9 @@ routes on the front.
 `web/state_routes.ml` answers `GET /api/sessions` and `POST /api/event` on the hub. `mesh-web` does not bind them
 yet: `server.py`'s listing reads its own event state, and its round writes the recovery snapshot and the
 organisation, so the two routes move with the listing producer, the board and demo open requests and
-`GET /api/portfolio/diff/{selector}`. The test server `web/test/front_state_web.exe` binds `POST /api/event`, and
-`tests/web-front-state-differential.test.ts` compares it with `server.py` byte for byte. Python removed at: final
+`GET /api/portfolio/diff/{selector}`. The test server `web/test/front_state_web.exe` binds `POST /api/event`;
+`tests/web-front-state.test.ts` checks mesh-web's answers byte for byte against `server.py`'s, recorded in
+`tests/fixtures/golden/web-front-state.json`. Python removed at: final
 cutover.
 
 ## Lifecycle routes on the front
