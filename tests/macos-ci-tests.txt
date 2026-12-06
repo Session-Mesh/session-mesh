@@ -33,7 +33,6 @@
 # Node tests
 tests/agent-guide-copy.test.ts
 tests/agent-hooks-fixtures.test.ts
-tests/agent-mail-policy-pair.test.ts
 tests/agy-setup-discovery.test.ts
 tests/backend-profile-launch-http.test.ts
 tests/backport-register-replay.test.ts
@@ -70,7 +69,6 @@ tests/dictation-inline-view.test.ts
 tests/dictation-lifecycle.test.ts
 tests/dictation-native-editor.test.ts
 tests/dictation-owner-signals.test.ts
-tests/dictation-python-compat.test.ts
 tests/dictation-projects-lifecycle.test.ts
 tests/dictation-review-fixtures.test.ts
 tests/dictation-review-lifecycle.test.ts
@@ -171,7 +169,6 @@ tests/projects-workspace.test.ts
 tests/project-work-inspector.test.ts
 tests/project-work-preview.test.ts
 tests/ptyhost-lost-sighup.test.ts
-tests/ptyhost-python-removed.test.ts
 tests/public-ci-workflow-cla.test.ts
 tests/public-ci-workflow-macos.test.ts
 tests/public-ci-workflow.test.ts
@@ -254,8 +251,6 @@ tests/wrapped-links.test.ts
 # Sessions driven through a fake agent or the PTY host that did not start or were not discovered on
 # the host, and other assertion failures, not diagnosed one by one: each is a candidate finding.
 # tests/agent-mail-restore-continuity.test.ts
-# tests/agent-mail-restore-exact.test.ts
-# tests/agent-mail-restore-failures.test.ts
 # tests/agy-config-resume.test.ts
 # tests/claude-socket-wake-bridge.test.ts
 # tests/claude-socket-wake-root.test.ts

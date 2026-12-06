@@ -30,8 +30,7 @@ test('no test starts ptyhost.py as the host', () => {
     for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
       const file = path.join(dir, entry.name);
       if (entry.isDirectory()) { visit(file); continue; }
-      if (!/\.(ts|mjs|cjs)$/.test(entry.name) || entry.name === path.basename(import.meta.filename)
-        || entry.name === 'ptyhost-python-removed.test.ts') continue;
+      if (!/\.(ts|mjs|cjs)$/.test(entry.name) || entry.name === path.basename(import.meta.filename)) continue;
       const text = fs.readFileSync(file, 'utf8');
       if (/'ptyhost\.py'\)|, 'ptyhost\.py'\]/.test(text)) offenders.push(path.relative(REPO, file));
     }
