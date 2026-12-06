@@ -24,3 +24,32 @@
   (chdir
    %{project_root}/local_extension/test
    (run %{test}))))
+
+; The traces of lx_streams.qnt replayed on the listener. The opam package
+; quint-connect (a test dependency) installs the findlib library
+; ocaml-quint-connect: the replay runs where it is installed and is skipped
+; elsewhere. tools/check-local-extension-streams.ts checks the model and that
+; the traces are the ones it generates.
+
+(test
+ (name lx_streams_itf)
+ (modules lx_streams_itf)
+ (build_if %{lib-available:ocaml-quint-connect})
+ (libraries
+  mesh_local_extension_server
+  mesh_local_extension
+  lx_vectors
+  mesh_jsonl_rpc
+  mesh_jsonl
+  ocaml-quint-connect
+  eio
+  eio.unix
+  eio.mock
+  eio_main
+  base64
+  str
+  yojson
+  unix)
+ (deps
+  lx_streams.qnt
+  (glob_files lx_streams_*.itf.json)))

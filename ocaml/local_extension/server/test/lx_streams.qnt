@@ -1,0 +1,712 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+// Grants and output streams of the local session extension
+// (docs/local-extension.md, "Output streams" and "Permissions"): a bounded
+// model of what ocaml/local_extension/server/lx_server.ml decides.
+//
+// Two paired clients, one session with at most two incarnations, at most
+// MAX_STREAMS streams. A stream holds a queue of abstract chunks (the replay,
+// then live output), each carrying a marker; the writer takes one chunk at a
+// time and checks the grant right before it begins the data frame. The owner
+// grants, revokes, unpairs or logs every device out, and each action is
+// acknowledged when its function returns.
+//
+// Two step relations:
+// - [step] interleaves the environment's actions with the writer's, one chunk
+//   at a time: the invariants are checked on it by simulation;
+// - [replayStep] runs one environment action, then lets the writers run to
+//   quiescence (a client that reads takes everything; a paused client whose
+//   socket is full takes nothing). Its traces are replayed on the OCaml server
+//   (lx_streams_itf.ml), which can force every one of its actions.
+//
+// BUG selects a deliberately broken variant, for the checker to show that
+// the invariants catch it:
+// - "none": the server as it is;
+// - "check_before_lock": the grant checked in one step, the frame begun in a
+//   later one, as a check made before taking the connection's write lock;
+// - "retired_skips_revoke": the owner's revocation skips the streams of an
+//   incarnation already retired (left the host's list);
+// - "ended_not_overridden": only a revocation replaces a decided [ended], so
+//   a stop leaves a stream that still drains with a writer that cannot make
+//   progress;
+// - "stop_no_drain": a stop closes the connections without waiting for the
+//   clients that are behind (a fixed number of turns), so a paused client
+//   that resumes within the stop's bound loses its final frame.
+module lx_streams {
+  const BUG: str
+
+  pure val CLIENTS = Set("a", "b")
+  pure val INCARNATIONS = Set(1, 2)
+  pure val MAX_STREAMS = 3
+  // live chunks a stream holds before slow_consumer, its replay aside
+  pure val QMAX = 2
+  pure val RIGHT_SETS = Set(Set(), Set("list"), Set("list", "output"), Set("list", "output", "replay"))
+
+  type Chunk = { kind: str, mark: int }
+
+  type Stream = {
+    client: str,
+    inc: int,
+    snapshot: bool,
+    stamp: int,
+    queue: List[Chunk],
+    seq: int,
+    delivered: List[int],
+    seen: List[int],
+    ending: str,
+    final: str,
+    finalSeen: str,
+    finals: int,
+    observer: bool,
+    retired: bool,
+    checked: bool,
+    sawLive: bool,
+    ackRevoked: bool,
+    ackReplay: bool,
+    dataAfterAck: bool,
+    replayBad: bool,
+    orderBad: bool,
+    // ghost: closed by a stop without its final frame, its client reading
+    // within the bound
+    cutByStop: bool,
+  }
+
+  type Grant = { rights: Set[str], stamp: int, since: int }
+
+  type St = {
+    paired: Set[str],
+    connected: Set[str],
+    closing: Set[str],
+    reading: Set[str],
+    full: Set[str],
+    liveInc: int,
+    maxInc: int,
+    grants: (str, int) -> Grant,
+    nextStamp: int,
+    streams: int -> Stream,
+    nextSid: int,
+    stopping: bool,
+    stopped: bool,
+    marks: int,
+    stuck: bool,
+    turns: int,
+  }
+
+  type Act = { name: str, client: str, sid: int, inc: int, rights: Set[str], snapshot: bool }
+
+  type View = { final: str, observer: bool, seen: List[int] }
+
+  type Obs = { result: str, streams: int -> View }
+
+  var st: St
+  var act: Act
+  var obs: Obs
+
+  // ------------------------------------------------------------ the policy
+
+  pure def rightsOf(s: St, c: str, i: int): Set[str] =
+    if (s.grants.keys().contains((c, i))) s.grants.get((c, i)).rights else Set()
+
+  // Lx_grants.still_admitted: the grant still holds output, under the stamp
+  // the stream was admitted with
+  pure def stillAdmitted(s: St, x: Stream): bool =
+    rightsOf(s, x.client, x.inc).contains("output") and s.grants.get((x.client, x.inc)).stamp == x.stamp
+
+  // the check right before a chunk is written
+  pure def admitted(s: St, x: Stream, kind: str): bool = and {
+    s.paired.contains(x.client),
+    not(s.closing.contains(x.client)),
+    not(s.stopping),
+    x.retired or (stillAdmitted(s, x) and (kind == "live" or rightsOf(s, x.client, x.inc).contains("replay"))),
+  }
+
+  // Only [ended] keeps the queue; any other decided ending stands, and
+  // [ended] is replaced by any other ending.
+  pure def finish(x: Stream, e: str): Stream =
+    val overridable =
+      x.ending == "none" or (x.ending == "ended" and e != "ended" and (BUG != "ended_not_overridden" or e == "revoked"))
+    // (a chunk already checked, in the broken variant, stays in hand)
+    if (overridable) { ...x, ending: e, queue: if (e == "ended") x.queue else if (x.checked) [x.queue.head()] else List() } else x
+
+  // ------------------------------------------------------------ the writer
+
+  // A data frame is begun: the ghost flags record what the invariants forbid.
+  pure def deliver(x: Stream, c: Chunk): Stream = {
+    ...x,
+    queue: x.queue.tail(),
+    seq: x.seq + 1,
+    delivered: x.delivered.append(c.mark),
+    checked: false,
+    sawLive: x.sawLive or c.kind == "live",
+    dataAfterAck: x.dataAfterAck or x.ackRevoked,
+    replayBad: x.replayBad or (c.kind == "replay" and (not(x.snapshot) or x.ackReplay)),
+    orderBad: x.orderBad or (c.kind == "replay" and x.sawLive),
+  }
+
+  pure def writable(x: Stream): bool = x.final == "" and x.ending != "broken"
+
+  // One turn of the writer of stream [x]: a data frame (the check and the
+  // frame in one step, under the lock), the ending decided when the check
+  // fails, or the final frame. [stuck]: the check failed and nothing changed.
+  pure def writeOne(s: St, x: Stream): (Stream, bool) =
+    if (not(writable(x))) (x, false)
+    else if (x.queue.length() > 0 and (x.ending == "none" or x.ending == "ended")) {
+      val c = x.queue.head()
+      if (admitted(s, x, c.kind)) (deliver(x, c), false)
+      else {
+        val y = finish(x, if (s.stopping) "shutting_down" else "revoked")
+        (y, y == x)
+      }
+    }
+    else if (x.ending != "none") ({ ...x, final: x.ending, finals: x.finals + 1, observer: false }, false)
+    else (x, false)
+
+  // the writer runs until it waits (at most a replay chunk, QMAX live ones
+  // and the final frame)
+  pure def drainStream(s: St, x: Stream): (Stream, bool) =
+    range(0, QMAX + 3).foldl((x, false), (acc, _i) => {
+      if (acc._2) acc
+      else {
+        val r = writeOne(s, acc._1)
+        (r._1, r._2)
+      }
+    })
+
+  pure def canWrite(s: St, x: Stream): bool = s.connected.contains(x.client) and not(s.full.contains(x.client))
+
+  // every writer that can write runs to quiescence; a client that reads sees
+  // what was written; a connection closed by an unpairing goes once its
+  // streams' final frames are written
+  pure def flush(s: St): St =
+    val drained = s.streams.keys().fold(s, (acc, k) => {
+      val x = acc.streams.get(k)
+      if (canWrite(acc, x)) {
+        val r = drainStream(acc, x)
+        { ...acc, streams: acc.streams.set(k, r._1), stuck: acc.stuck or r._2 }
+      } else acc
+    })
+    val seen = { ...drained, streams: drained.streams.keys().mapBy(k => {
+      val x = drained.streams.get(k)
+      if (drained.reading.contains(x.client) and drained.connected.contains(x.client))
+        { ...x, seen: x.delivered, finalSeen: x.final }
+      else x
+    }) }
+    val gone = seen.closing.filter(c => seen.streams.keys().forall(k => {
+      val x = seen.streams.get(k)
+      x.client != c or not(writable(x))
+    }))
+    { ...seen, connected: seen.connected.exclude(gone), closing: seen.closing.exclude(gone),
+      reading: seen.reading.exclude(gone), full: seen.full.exclude(gone) }
+
+  // ---------------------------------------------------- the environment
+
+  pure def mapStreams(s: St, f: (Stream) => Stream): St =
+    { ...s, streams: s.streams.keys().mapBy(k => f(s.streams.get(k))) }
+
+  pure def noStream(c: str, i: int, snap: bool, stamp: int, mark: int): Stream = {
+    client: c, inc: i, snapshot: snap, stamp: stamp,
+    queue: if (snap) [{ kind: "replay", mark: mark }] else List(),
+    seq: 0, delivered: List(), seen: List(), ending: "none", final: "", finalSeen: "", finals: 0,
+    observer: true, retired: false, checked: false, sawLive: false,
+    ackRevoked: false, ackReplay: false, dataAfterAck: false, replayBad: false, orderBad: false,
+    cutByStop: false,
+  }
+
+  // output.open: the refusal it is answered with, or the new stream
+  pure def openStream(s: St, c: str, snap: bool): (St, str) =
+    val r = rightsOf(s, c, s.liveInc)
+    if (not(s.paired.contains(c))) (s, "not_paired")
+    else if (s.liveInc == 0 or not(r.contains("list"))) (s, "not_found")
+    else if (not(r.contains("output"))) (s, "forbidden")
+    else if (snap and not(r.contains("replay"))) (s, "forbidden")
+    else {
+      val x = noStream(c, s.liveInc, snap, s.grants.get((c, s.liveInc)).stamp, 100 + s.nextSid)
+      ({ ...s, streams: s.streams.put(s.nextSid, x), nextSid: s.nextSid + 1 }, "ok")
+    }
+
+  // The host writes to one observer: a little output to a client that reads;
+  // a flood (more than the socket holds) to a paused one, which fills its
+  // socket; past the bound, slow_consumer.
+  pure def output(s: St, k: int): St =
+    val x = s.streams.get(k)
+    val mark = s.marks + 1
+    val chunk = { kind: "live", mark: mark }
+    val paused = not(s.reading.contains(x.client))
+    val over =
+      if (paused) s.full.contains(x.client) and x.queue.select(c => c.kind == "live").length() > 0
+      else x.queue.select(c => c.kind == "live").length() >= QMAX
+    val y = if (over) finish(x, "slow_consumer") else { ...x, queue: x.queue.append(chunk) }
+    { ...s, streams: s.streams.set(k, y), marks: mark,
+      full: if (paused and not(over)) s.full.union(Set(x.client)) else s.full }
+
+  // set_grant: the policy changes, then its streams end before the answer
+  pure def setGrant(s: St, c: str, i: int, rights: Set[str]): (St, str) =
+    if (not(s.paired.contains(c))) (s, "not_found")
+    else if (rights != Set() and i != s.liveInc) (s, "not_found")
+    else {
+      val old = s.grants.get((c, i))
+      val keep = old.rights.contains("output") and rights.contains("output")
+      val stamp = if (keep) old.stamp else if (rights.contains("output")) s.nextStamp else 0
+      val g = { rights: rights, stamp: stamp, since: if (rights == Set()) old.since else i }
+      val s1 = { ...s, grants: s.grants.set((c, i), g),
+                 nextStamp: if (not(keep) and rights.contains("output")) s.nextStamp + 1 else s.nextStamp }
+      val marked = mapStreams(s1, x =>
+        if (x.client == c and x.inc == i)
+          { ...x, ackRevoked: x.ackRevoked or not(rights.contains("output")),
+                  ackReplay: x.ackReplay or not(rights.contains("replay")) }
+        else x)
+      val enforced = mapStreams(marked, x =>
+        if (not(x.retired) and x.final == "" and not(stillAdmitted(marked, x))) finish(x, "revoked")
+        else if (x.retired and BUG != "retired_skips_revoke" and x.client == c and x.inc == i
+                 and not(rights.contains("output"))) finish(x, "revoked")
+        else x)
+      (enforced, "ok")
+    }
+
+  // unpair and the logout of every device: the client's grants go, its
+  // streams end with revoked, its connection closes once their final frames
+  // are written
+  pure def unpairOne(s: St, c: str): St =
+    val s1 = { ...s, paired: s.paired.exclude(Set(c)),
+               grants: s.grants.keys().mapBy(k => if (k._1 == c) { ...s.grants.get(k), rights: Set(), stamp: 0 } else s.grants.get(k)),
+               closing: if (s.connected.contains(c)) s.closing.union(Set(c)) else s.closing }
+    mapStreams(s1, x => if (x.client == c) finish({ ...x, ackRevoked: true, ackReplay: true }, "revoked") else x)
+
+  // the host's X for the live incarnation, or a new incarnation replacing it
+  pure def endLive(s: St): St =
+    mapStreams(s, x => if (x.inc == s.liveInc and x.ending == "none") finish(x, "ended") else x)
+
+  // sessions.list: the grants of incarnations that left the host's list are
+  // dropped, and their streams are retired
+  pure def listSessions(s: St): St =
+    val stale = s.grants.keys().filter(k => k._2 != s.liveInc and s.grants.get(k).rights != Set())
+    if (stale == Set()) s
+    else {
+      val s1 = { ...s, grants: s.grants.keys().mapBy(k =>
+        if (stale.contains(k)) { ...s.grants.get(k), rights: Set(), stamp: 0 } else s.grants.get(k)) }
+      mapStreams(s1, x => if (x.inc != s.liveInc) { ...x, retired: true } else x)
+    }
+
+  pure def disconnect(s: St, c: str): St =
+    val s1 = { ...s, connected: s.connected.exclude(Set(c)), reading: s.reading.exclude(Set(c)),
+               full: s.full.exclude(Set(c)), closing: s.closing.exclude(Set(c)) }
+    mapStreams(s1, x => if (x.client == c and writable(x)) { ...x, ending: "broken", queue: List(), observer: false } else x)
+
+  pure def stopEnv(s: St): St =
+    mapStreams({ ...s, stopping: true }, x => if (writable(x)) finish(x, "shutting_down") else x)
+
+  // ------------------------------------------------------------ the state
+
+  pure val init0: St = {
+    paired: CLIENTS, connected: CLIENTS, closing: Set(), reading: CLIENTS, full: Set(),
+    liveInc: 1, maxInc: 1,
+    // the owner granted every right on the first incarnation to both clients
+    grants: tuples(CLIENTS, INCARNATIONS).mapBy(k =>
+      if (k._2 == 1) { rights: Set("list", "output", "replay"), stamp: if (k._1 == "a") 1 else 2, since: 1 }
+      else { rights: Set(), stamp: 0, since: 0 }),
+    nextStamp: 3, streams: Map(), nextSid: 0, stopping: false, stopped: false, marks: 0, stuck: false, turns: 0,
+  }
+
+  pure val noAct: Act = { name: "init", client: "", sid: -1, inc: 0, rights: Set(), snapshot: false }
+
+  pure def observe(s: St, result: str): Obs = {
+    result: result,
+    streams: s.streams.keys().mapBy(k => {
+      val x = s.streams.get(k)
+      { final: x.finalSeen, observer: x.observer, seen: x.seen }
+    }),
+  }
+
+  action init = all {
+    st' = init0,
+    act' = noAct,
+    obs' = observe(init0, "ok"),
+  }
+
+  // one environment action: [s] the state it leads to before the writers
+  // run, [r] its answer
+  action env(name: str, c: str, k: int, i: int, rights: Set[str], snap: bool, s: St, r: str, quiesce: bool): bool =
+    val s1 = { ...(if (quiesce) flush(s) else s), turns: s.turns + 1 }
+    all {
+      st' = s1,
+      act' = { name: name, client: c, sid: k, inc: i, rights: rights, snapshot: snap },
+      obs' = observe(s1, r),
+    }
+
+  // a stream, or a placeholder for an id not yet used
+  pure def streamOr(s: St, k: int): Stream =
+    if (s.streams.keys().contains(k)) s.streams.get(k) else { ...noStream("", 0, false, 0, 0), final: "none" }
+
+  // a paused client opens only what it will not be refused: the refusal
+  // could not be read before it reads again
+  def openable(c: str, snap: bool): bool = and {
+    not(st.stopping), st.paired.contains(c), st.connected.contains(c), not(st.closing.contains(c)),
+    st.nextSid < MAX_STREAMS, st.reading.contains(c) or openStream(st, c, snap)._2 == "ok",
+  }
+
+  def reads(c: str): bool = st.reading.contains(c) and st.connected.contains(c)
+
+  // The environment's actions, one by one; [q]: let the writers run to
+  // quiescence after it.
+  action doOpen(c: str, snap: bool, q: bool): bool = all {
+    not(st.stopping), openable(c, snap),
+    val r = openStream(st, c, snap)
+    env("open", c, -1, st.liveInc, Set(), snap, r._1, r._2, q),
+  }
+
+  action doOutput(k: int, q: bool): bool = all {
+    not(st.stopping), st.streams.keys().contains(k),
+    val x = streamOr(st, k)
+    all {
+      x.ending == "none", x.observer, x.inc == st.liveInc, st.connected.contains(x.client),
+      env("output", x.client, k, x.inc, Set(), false, output(st, k), "ok", q),
+    },
+  }
+
+  action doPause(c: str, q: bool): bool = all {
+    not(st.stopping), reads(c), not(st.closing.contains(c)),
+    env("pause", c, -1, 0, Set(), false, { ...st, reading: st.reading.exclude(Set(c)) }, "ok", q),
+  }
+
+  action doResume(c: str, q: bool): bool = all {
+    not(st.stopping), st.connected.contains(c), not(st.reading.contains(c)),
+    env("resume", c, -1, 0, Set(), false,
+        { ...st, reading: st.reading.union(Set(c)), full: st.full.exclude(Set(c)) }, "ok", q),
+  }
+
+  action doGrant(c: str, i: int, rights: Set[str], q: bool): bool = all {
+    not(st.stopping), i <= st.maxInc,
+    val r = setGrant(st, c, i, rights)
+    env("grant", c, -1, i, rights, false, r._1, r._2, q),
+  }
+
+  action doUnpair(c: str, q: bool): bool = all {
+    not(st.stopping), st.paired.contains(c),
+    env("unpair", c, -1, 0, Set(), false, unpairOne(st, c), "ok", q),
+  }
+
+  action doLogoutAll(q: bool): bool = all {
+    not(st.stopping), st.paired != Set(),
+    env("logout_all", "", -1, 0, Set(), false,
+        CLIENTS.fold(st, (acc, d) => if (acc.paired.contains(d)) unpairOne(acc, d) else acc), "ok", q),
+  }
+
+  action doExit(q: bool): bool = all {
+    not(st.stopping), st.liveInc > 0,
+    env("exit", "", -1, st.liveInc, Set(), false, { ...endLive(st), liveInc: 0 }, "ok", q),
+  }
+
+  action doRelaunch(q: bool): bool = all {
+    not(st.stopping), st.maxInc < 2,
+    env("relaunch", "", -1, st.maxInc + 1, Set(), false,
+        { ...endLive(st), liveInc: st.maxInc + 1, maxInc: st.maxInc + 1 }, "ok", q),
+  }
+
+  action doList(c: str, q: bool): bool = all {
+    not(st.stopping), reads(c), st.paired.contains(c), not(st.closing.contains(c)),
+    env("list", c, -1, 0, Set(), false, listSessions(st), "ok", q),
+  }
+
+  action doCancel(k: int, q: bool): bool = all {
+    not(st.stopping), st.streams.keys().contains(k),
+    val x = streamOr(st, k)
+    all {
+      reads(x.client), writable(x),
+      env("cancel", x.client, k, 0, Set(), false, { ...st, streams: st.streams.set(k, finish(x, "cancelled")) }, "ok", q),
+    },
+  }
+
+  action doDisconnect(c: str, q: bool): bool = all {
+    not(st.stopping), st.connected.contains(c),
+    env("disconnect", c, -1, 0, Set(), false, disconnect(st, c), "ok", q),
+  }
+
+  action doReconnect(c: str, q: bool): bool = all {
+    not(st.stopping), not(st.connected.contains(c)), st.paired.contains(c),
+    env("reconnect", c, -1, 0, Set(), false,
+        { ...st, connected: st.connected.union(Set(c)), reading: st.reading.union(Set(c)) }, "ok", q),
+  }
+
+  action envStep(q: bool): bool = {
+    nondet c = CLIENTS.oneOf()
+    nondet k = 0.to(MAX_STREAMS - 1).oneOf()
+    nondet i = INCARNATIONS.oneOf()
+    nondet rights = RIGHT_SETS.oneOf()
+    nondet snap = Set(true, false).oneOf()
+    any {
+      doOpen(c, snap, q), doOutput(k, q), doPause(c, q), doResume(c, q), doGrant(c, i, rights, q),
+      all { st.turns >= LATE - 6, doUnpair(c, q) }, all { st.turns >= LATE, doLogoutAll(q) }, doExit(q), doRelaunch(q), doList(c, q),
+      doCancel(k, q), doDisconnect(c, q), doReconnect(c, q),
+    }
+  }
+
+  // a stop: the streams end, the clients take their last frames within the
+  // stop's bound, then every connection closes. [late] names a paused client
+  // whose socket is full and that does not read again before the bound ("":
+  // none): its connection closes without its final frames. Every other
+  // client, paused or not, reads within the bound.
+  action stopAll(q: bool, late: str): bool = all {
+    not(st.stopping),
+    late == "" or st.full.contains(late),
+    val s1 = stopEnv(st)
+    val lateSet = if (late == "") Set() else Set(late)
+    val s2 =
+      if (not(q)) s1
+      else if (BUG == "stop_no_drain")
+        // a fixed number of turns: only what fits in the sockets is written
+        flush({ ...s1, reading: s1.connected.exclude(s1.full) })
+      else flush({ ...s1, reading: s1.connected.exclude(lateSet), full: s1.full.intersect(lateSet) })
+    val s3 = if (q) mapStreams({ ...s2, connected: Set(), reading: Set(), closing: Set(), stopped: true },
+                               x => if (writable(x))
+                                      { ...x, ending: "broken", observer: false, cutByStop: not(lateSet.contains(x.client)) }
+                                    else x)
+             else s2
+    all {
+      st' = s3,
+      act' = { name: "stop", client: late, sid: -1, inc: 0, rights: Set(), snapshot: false },
+      obs' = observe(s3, "ok"),
+    }
+  }
+
+  // ------------------------------------------- the writer's own steps
+
+  action writer: bool = {
+    nondet k = 0.to(MAX_STREAMS - 1).oneOf()
+    doWrite(k)
+  }
+
+  // one turn of the writer of stream [k]
+  action doWrite(k: int): bool = {
+    all {
+      st.streams.keys().contains(k),
+      val x = streamOr(st, k)
+      all {
+        st.connected.contains(x.client),
+        if (BUG == "check_before_lock") {
+          // the check, then the frame in a later step without a check
+          val y =
+            if (x.checked and x.queue.length() > 0)
+              deliver(x, x.queue.head())
+            else if (writable(x) and x.queue.length() > 0 and (x.ending == "none" or x.ending == "ended")) {
+              if (admitted(st, x, x.queue.head().kind)) { ...x, checked: true }
+              else finish(x, if (st.stopping) "shutting_down" else "revoked")
+            }
+            else writeOne(st, x)._1
+          all { st' = { ...st, streams: st.streams.set(k, y) }, act' = act, obs' = obs }
+        } else {
+          val r = writeOne(st, x)
+          all { st' = { ...st, streams: st.streams.set(k, r._1), stuck: st.stuck or r._2 }, act' = act, obs' = obs }
+        },
+      },
+    }
+  }
+
+  // a stop ends the run, and the logout of every device the pairings: both
+  // wait for the run to have gone some way
+  pure val LATE = 18
+
+  action stopAny(q: bool): bool = {
+    nondet late = Set("", "a", "b").oneOf()
+    stopAll(q, late)
+  }
+
+  action step = any { envStep(false), all { st.turns >= LATE, stopAny(false) }, writer }
+
+  action replayStep = any { envStep(true), all { st.turns >= LATE, stopAny(true) } }
+
+  // ------------------------------------------------------------ invariants
+
+  def allStreams(p: (Stream) => bool): bool = st.streams.keys().forall(k => p(st.streams.get(k)))
+
+  // no data frame begins after the acknowledgement of the owner's action
+  // that took output away from that client on that incarnation, live or
+  // retired
+  val noDataAfterRevocation = allStreams(x => not(x.dataAfterAck))
+
+  // replay frames only on a stream admitted with replay, whose replay right
+  // still holds when each is begun
+  val replayOnlyIfGranted = allStreams(x => not(x.replayBad) and (x.snapshot or x.queue.select(c => c.kind == "replay").length() == 0))
+
+  // seq contiguous from 0, the replay before live output
+  val seqContiguousReplayFirst = allStreams(x => not(x.orderBad) and x.seq == x.delivered.length())
+
+  // a grant was given while its incarnation was live, never carried to a
+  // later one; an open stream belongs to the live incarnation or a retired one
+  val grantPerIncarnation = and {
+    st.grants.keys().forall(k => st.grants.get(k).rights == Set() or (st.grants.get(k).since == k._2 and k._2 <= st.maxInc)),
+    allStreams(x => x.ending != "none" or x.inc == st.liveInc),
+  }
+
+  // at most one final frame; after it, or once the connection is gone, the
+  // host's observer is released; after a stop, every observer is
+  val oneFinalObserverReleased = and {
+    allStreams(x => x.finals <= 1 and ((x.final != "" or x.ending == "broken") implies not(x.observer))),
+    st.stopped implies allStreams(x => not(x.observer) and (x.final != "" or x.ending == "broken")),
+  }
+
+  // no stream goes on for a client that is unpaired or whose connection closed
+  val noStreamWithoutPairing = allStreams(x => x.ending == "none" implies (st.paired.contains(x.client) and st.connected.contains(x.client)))
+
+  val boundsRespected = and {
+    st.streams.keys().size() <= MAX_STREAMS,
+    allStreams(x => x.queue.select(c => c.kind == "live").length() <= QMAX and x.queue.length() <= QMAX + 1),
+  }
+
+  // a writer with a chunk it may not write always decides an ending: it never
+  // turns without progress
+  val writerProgresses = not(st.stuck)
+
+  // a stop closes a connection without its final frames only when its client
+  // did not read within the bound
+  val stopDrains = allStreams(x => not(x.cutByStop))
+
+  val safety = and {
+    noDataAfterRevocation,
+    replayOnlyIfGranted,
+    seqContiguousReplayFirst,
+    grantPerIncarnation,
+    oneFinalObserverReleased,
+    noStreamWithoutPairing,
+    boundsRespected,
+    writerProgresses,
+    stopDrains,
+  }
+
+  // ------------------------------------------------------------- scenarios
+  //
+  // Each scenario holds every invariant on the server as it is, and breaks
+  // the one it names on its broken variant. The replay traces include these
+  // scenarios, run with [replayStep]'s quiescence.
+
+  def holds(bug: str, p: bool): bool = if (BUG == bug) not(p) else p
+
+  // A revocation of an incarnation that already left the host's list, while
+  // its stream still has queued output: no data after the acknowledgement.
+  run retiredThenRevokedTest =
+    init
+      .then(doOpen("a", false, true))
+      .then(doPause("a", true))
+      .then(doOutput(0, true))
+      .then(doExit(true))
+      .then(doList("b", true))
+      .then(doGrant("a", 1, Set(), true))
+      .expect(safety)
+      .then(doResume("a", true))
+      .expect(holds("retired_skips_revoke", noDataAfterRevocation))
+
+  // A stop while an ended stream still drains: the stop decides its ending,
+  // the writer never turns without progress.
+  run stopWhileEndedDrainsTest =
+    init
+      .then(doOpen("a", false, true))
+      .then(doPause("a", true))
+      .then(doOutput(0, true))
+      .then(doExit(true))
+      .expect(safety)
+      .then(stopAll(true, ""))
+      .expect(holds("ended_not_overridden", writerProgresses))
+
+  // A stop while a client is paused behind a full socket, then reads again
+  // within the bound: its final frame reaches it, whole.
+  run stopPausedReaderTest =
+    init
+      .then(doOpen("a", false, true))
+      .then(doPause("a", true))
+      .then(doOutput(0, true))
+      .expect(safety)
+      .then(stopAll(true, ""))
+      .expect(holds("stop_no_drain", stopDrains))
+
+  // The same client paused past the bound: its connection closes without
+  // the final frame, the other client's stream ends with shutting_down.
+  run stopPastBoundTest =
+    init
+      .then(doOpen("a", false, true))
+      .then(doOpen("b", false, true))
+      .then(doPause("a", true))
+      .then(doOutput(0, true))
+      .then(doOutput(1, true))
+      .then(stopAll(true, "a"))
+      .expect(safety)
+
+  // The grant checked, then revoked and acknowledged, then the frame: only a
+  // check made apart from the frame lets it through.
+  run checkThenRevokeTest =
+    init
+      .then(doOpen("a", false, false))
+      .then(doOutput(0, false))
+      .then(doWrite(0))
+      .then(doOutput(0, false))
+      .then(doWrite(0))
+      .then(doWrite(0))
+      .then(doGrant("a", 1, Set("list"), false))
+      .then(doWrite(0))
+      .then(doWrite(0))
+      .expect(holds("check_before_lock", noDataAfterRevocation))
+
+  // replay removed while the history waits behind a full socket: the history
+  // is never sent, the other stream goes on
+  run replayWithdrawnTest =
+    init
+      .then(doOpen("a", false, true))
+      .then(doPause("a", true))
+      .then(doOutput(0, true))
+      .then(doOpen("a", true, true))
+      .then(doGrant("a", 1, Set("list", "output"), true))
+      .then(doResume("a", true))
+      .then(doOutput(0, true))
+      .expect(safety)
+
+  // a relaunch mid-stream: the old incarnation's stream ends with its own
+  // output; the new incarnation needs a grant of its own
+  run relaunchMidStreamTest =
+    init
+      .then(doOpen("a", true, true))
+      .then(doOutput(0, true))
+      .then(doRelaunch(true))
+      .then(doOpen("a", false, true))
+      .then(doGrant("a", 2, Set("list", "output"), true))
+      .then(doOpen("a", false, true))
+      .then(doOutput(1, true))
+      .then(doList("b", true))
+      .expect(safety)
+
+  // a paused client does not hold up another client's stream; it loses its
+  // own with slow_consumer
+  run stalledReaderIsolatedTest =
+    init
+      .then(doOpen("a", false, true))
+      .then(doOpen("b", true, true))
+      .then(doPause("a", true))
+      .then(doOutput(0, true))
+      .then(doOutput(1, true))
+      .then(doOutput(0, true))
+      .then(doOutput(1, true))
+      .then(doResume("a", true))
+      .expect(safety)
+
+  // cancel, unpairing with output waiting, disconnect, reconnect, the
+  // logout of every device, then a stop
+  run ownerActionsTest =
+    init
+      .then(doOpen("a", false, true))
+      .then(doOpen("b", false, true))
+      .then(doOutput(1, true))
+      .then(doCancel(1, true))
+      .then(doPause("a", true))
+      .then(doOutput(0, true))
+      .then(doUnpair("a", true))
+      .then(doResume("a", true))
+      .then(doDisconnect("b", true))
+      .then(doReconnect("b", true))
+      .then(doLogoutAll(true))
+      .then(stopAll(true, ""))
+      .expect(safety)
+}
+
+module lx_streams_ok { import lx_streams(BUG = "none").* }
+module lx_streams_check_before_lock { import lx_streams(BUG = "check_before_lock").* }
+module lx_streams_retired_skips_revoke { import lx_streams(BUG = "retired_skips_revoke").* }
+module lx_streams_ended_not_overridden { import lx_streams(BUG = "ended_not_overridden").* }
+module lx_streams_stop_no_drain { import lx_streams(BUG = "stop_no_drain").* }
