@@ -1,0 +1,1525 @@
+{
+ "work: read": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "170"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+ },
+ "work: read by the browser": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "170"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+ },
+ "work: exit 3 is 404": {
+  "status": 404,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "20"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"error\":\"missing\"}\n"
+ },
+ "work: exit 2 is 400": {
+  "status": 400,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "16"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"error\":\"bad\"}\n"
+ },
+ "work: exit 8 is 409": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "21"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"error\":\"conflict\"}\n"
+ },
+ "work: exit 5 is 502": {
+  "status": 502,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "18"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"error\":\"other\"}\n"
+ },
+ "work: no complete line is 502": {
+  "status": 502,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "79"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"error\": {\"code\": \"internal\", \"message\": \"work-read gave no complete answer\"}}"
+ },
+ "work: malformed JSON reaches the program": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "169"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"program\":\"work-read\",\"bytes\":6,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+ },
+ "work: not an object": {
+  "status": 400,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "99"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"error\": {\"code\": \"invalid_input\", \"message\": \"a JSON object of at most 16384 bytes is expected\"}}"
+ },
+ "work: empty body": {
+  "status": 400,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "99"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"error\": {\"code\": \"invalid_input\", \"message\": \"a JSON object of at most 16384 bytes is expected\"}}"
+ },
+ "work: 16384 bytes": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "173"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"program\":\"work-read\",\"bytes\":16384,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+ },
+ "work: 16385 bytes": {
+  "status": 400,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "99"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"error\": {\"code\": \"invalid_input\", \"message\": \"a JSON object of at most 16384 bytes is expected\"}}"
+ },
+ "work: 200000 bytes": {
+  "status": 400,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "99"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"error\": {\"code\": \"invalid_input\", \"message\": \"a JSON object of at most 16384 bytes is expected\"}}"
+ },
+ "work: write by bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "work: write by the browser, no content type": {
+  "status": 415,
+  "headers": [
+   [
+    "content-length",
+    "37"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Content-Type must be application/json"
+ },
+ "work: write by the browser, text content type": {
+  "status": 415,
+  "headers": [
+   [
+    "content-length",
+    "37"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Content-Type must be application/json"
+ },
+ "work: write by the browser, JSON content type with parameters": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "171"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"program\":\"work-write\",\"bytes\":15,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+ },
+ "work: write by the browser with an empty Authorization": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "work: write, op repeated, the last wins": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "170"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"program\":\"work-read\",\"bytes\":31,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+ },
+ "work: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "work: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "work: forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "work: session token on an owner route": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "work: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "work: same origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "170"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+ },
+ "work: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "work: query string": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "170"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+ },
+ "projects: capabilities": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "120"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"ok\": true, \"raw\": \"{\\\"op\\\": \\\"project_capabilities\\\", \\\"x\\\": [1, 2.5, null, true, \\\"\\\\u00e9\\\\u2603\\\\ud83d\\\\ude00\\\"]}\"}"
+ },
+ "projects: by the browser": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "68"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"ok\": true, \"raw\": \"{\\\"op\\\": \\\"project_create\\\", \\\"name\\\": \\\"n\\\"}\"}"
+ },
+ "projects: numbers": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "194"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"ok\": true, \"raw\": \"{\\\"op\\\": \\\"project_capabilities\\\", \\\"n\\\": [123456789012345678901234567890, -98765432109876543210, 100000.0, -0.0, 1.5e-07, 0.1, 1e+22, Infinity, -Infinity, NaN, Infinity]}\"}"
+ },
+ "projects: escapes": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "108"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"ok\": true, \"raw\": \"{\\\"op\\\": \\\"project_capabilities\\\", \\\"s\\\": \\\"\\\\u0000\\\\u001f\\\\\\\"\\\\\\\\/x\\\\u00e9\\\\u2028\\\"}\"}"
+ },
+ "projects: valid surrogate pair escaped": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "84"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"ok\": true, \"raw\": \"{\\\"op\\\": \\\"project_capabilities\\\", \\\"s\\\": \\\"\\\\ud83d\\\\ude00\\\"}\"}"
+ },
+ "projects: deep nesting": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "466"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"ok\": true, \"raw\": \"{\\\"op\\\": \\\"project_capabilities\\\", \\\"d\\\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}\"}"
+ },
+ "projects: not UTF-8": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid project request"
+ },
+ "projects: host refuses with text": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "no such project"
+ },
+ "projects: host refuses with a number": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "projects: host refuses with a number, browser": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "145"
+   ],
+   [
+    "content-type",
+    "text/html; charset=utf-8"
+   ]
+  ],
+  "body": "<html><head><title>500 Internal Server Error</title></head><body>\n<h1>500 Internal Server Error</h1>\nServer got itself in trouble\n</body></html>\n"
+ },
+ "projects: host error empty is a reply": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "25"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"error\": \"\", \"ok\": true}"
+ },
+ "projects: host answers a list": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "26"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "[1, \"two\", {\"three\": 3.5}]"
+ },
+ "projects: host closes": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "projects: host answers another frame": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "projects: host answers non-JSON": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "projects: unsupported op": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "29"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unsupported project operation"
+ },
+ "projects: op not a string": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "29"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unsupported project operation"
+ },
+ "projects: not an object": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "29"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unsupported project operation"
+ },
+ "projects: malformed JSON": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid project request"
+ },
+ "projects: empty body": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid project request"
+ },
+ "projects: repeated op, the last wins": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "57"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"ok\": true, \"raw\": \"{\\\"op\\\": \\\"project_capabilities\\\"}\"}"
+ },
+ "projects: 131072 bytes": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "57"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"ok\": true, \"raw\": \"{\\\"op\\\": \\\"project_capabilities\\\"}\"}"
+ },
+ "projects: 131073 bytes": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "42"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 131072 exceeded."
+ },
+ "projects: 400000 bytes": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "42"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 131072 exceeded."
+ },
+ "projects: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "projects: forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "projects: session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "projects: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "projects: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "artifacts: list, host refuses with text": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "unknown project"
+ },
+ "artifacts: list, host refuses with a number": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "306"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"boot\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"machine_id\":\"m1\",\"project_id\":\"p-type\",\"source_id\":\"s1\",\"revision\":\"cfg1_1111111111111111111111111111111111111111111111111111111111111111\",\"kind\":\"mesh-project-artifact-reply\",\"version\":1,\"status\":\"failed\",\"code\":\"reader-invalid\"}"
+ },
+ "artifacts: list, host closes": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "artifacts: list, host answers": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "334"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"boot\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"machine_id\":\"m1\",\"project_id\":\"p1\",\"source_id\":\"s1\",\"revision\":\"cfg1_1111111111111111111111111111111111111111111111111111111111111111\",\"roadmap_task_id\":\"t1\",\"kind\":\"mesh-project-artifact-reply\",\"version\":1,\"status\":\"unavailable\",\"code\":\"native-unavailable\"}"
+ },
+ "artifacts: read without a ref": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid project request"
+ },
+ "artifacts: unknown field": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid project request"
+ },
+ "artifacts: duplicate field": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid project request"
+ },
+ "artifacts: malformed JSON": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid project request"
+ },
+ "artifacts: 24576 bytes": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid project request"
+ },
+ "artifacts: 24577 bytes": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "41"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 24576 exceeded."
+ },
+ "artifacts: 100000 bytes": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "41"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 24576 exceeded."
+ },
+ "artifacts: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "artifacts: session token": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "artifacts: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "artifacts: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "issues: host refuses with text": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "15"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "unknown project"
+ },
+ "issues: host refuses with a number": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "324"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"kind\":\"mesh-project-issues-reply\",\"version\":1,\"boot\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"machine_id\":\"m1\",\"project_id\":\"p-type\",\"source_id\":\"s1\",\"revision\":\"cfg1_1111111111111111111111111111111111111111111111111111111111111111\",\"page\":1,\"status\":\"unavailable\",\"code\":\"issue-reader-invalid\"}"
+ },
+ "issues: host closes": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "67"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "issues: host answers": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "318"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "body": "{\"kind\":\"mesh-project-issues-reply\",\"version\":1,\"boot\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"machine_id\":\"m1\",\"project_id\":\"p1\",\"source_id\":\"s1\",\"revision\":\"cfg1_1111111111111111111111111111111111111111111111111111111111111111\",\"page\":2,\"status\":\"unavailable\",\"code\":\"native-unavailable\"}"
+ },
+ "issues: page out of range": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "29"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid project issue request"
+ },
+ "issues: page true": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "29"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid project issue request"
+ },
+ "issues: malformed JSON": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "29"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid project issue request"
+ },
+ "issues: 8192 bytes": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "29"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid project issue request"
+ },
+ "issues: 8193 bytes": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "40"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 8192 exceeded."
+ },
+ "issues: 50000 bytes": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "40"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 8192 exceeded."
+ },
+ "issues: no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "issues: wrong bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "issues: foreign origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "issues: wrong method": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "sequence: in turn": [
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "170"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "318"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"kind\":\"mesh-project-issues-reply\",\"version\":1,\"boot\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"machine_id\":\"m1\",\"project_id\":\"p1\",\"source_id\":\"s1\",\"revision\":\"cfg1_1111111111111111111111111111111111111111111111111111111111111111\",\"page\":2,\"status\":\"unavailable\",\"code\":\"native-unavailable\"}"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "334"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"boot\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"machine_id\":\"m1\",\"project_id\":\"p1\",\"source_id\":\"s1\",\"revision\":\"cfg1_1111111111111111111111111111111111111111111111111111111111111111\",\"roadmap_task_id\":\"t1\",\"kind\":\"mesh-project-artifact-reply\",\"version\":1,\"status\":\"unavailable\",\"code\":\"native-unavailable\"}"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "120"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"raw\": \"{\\\"op\\\": \\\"project_capabilities\\\", \\\"x\\\": [1, 2.5, null, true, \\\"\\\\u00e9\\\\u2603\\\\ud83d\\\\ude00\\\"]}\"}"
+  }
+ ],
+ "sequence: pipelined": [
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "318"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"kind\":\"mesh-project-issues-reply\",\"version\":1,\"boot\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"machine_id\":\"m1\",\"project_id\":\"p1\",\"source_id\":\"s1\",\"revision\":\"cfg1_1111111111111111111111111111111111111111111111111111111111111111\",\"page\":2,\"status\":\"unavailable\",\"code\":\"native-unavailable\"}"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "170"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+  },
+  {
+   "status": 400,
+   "headers": [
+    [
+     "content-length",
+     "23"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Invalid project request"
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "68"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"ok\": true, \"raw\": \"{\\\"op\\\": \\\"project_create\\\", \\\"name\\\": \\\"n\\\"}\"}"
+  }
+ ],
+ "sequence: after a 413": [
+  {
+   "status": 413,
+   "headers": [
+    [
+     "content-length",
+     "42"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Maximum request body size 131072 exceeded."
+  },
+  {
+   "status": 413,
+   "headers": [
+    [
+     "content-length",
+     "40"
+    ],
+    [
+     "content-type",
+     "text/plain; charset=utf-8"
+    ]
+   ],
+   "body": "Maximum request body size 8192 exceeded."
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "170"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+  }
+ ],
+ "broken chunked body: status": 400
+}

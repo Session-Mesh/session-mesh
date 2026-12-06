@@ -1,5 +1,5 @@
 {
-  "about": "Requests sent to server.py on its port and to mesh-web answering the G1 routes itself (tests/web-front-g1-differential.test.ts). auth: bearer, cookie, cookie-and-empty-authorization, none, wrong-bearer, forged-cookie, session-token. body: text, or size (the text padded with spaces before its last character to that many bytes), or repeat (a character that many times); latin1: the text written one byte per character.",
+  "about": "Requests sent to mesh-web, whose answers to the G1 routes are checked against server.py's, recorded in tests/fixtures/golden/web-front-g1.json (tests/web-front-g1.test.ts). auth: bearer, cookie, cookie-and-empty-authorization, none, wrong-bearer, forged-cookie, session-token. body: text, or size (the text padded with spaces before its last character to that many bytes), or repeat (a character that many times); latin1: the text written one byte per character.",
   "vectors": [
     {"name": "work: read", "method": "POST", "path": "/api/work/v1", "auth": "bearer", "contentType": "application/json", "body": {"text": "{\"op\":\"products\"}"}},
     {"name": "work: read by the browser", "method": "POST", "path": "/api/work/v1", "auth": "cookie", "body": {"text": "{\"op\":\"projects\"}"}},
