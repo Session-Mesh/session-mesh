@@ -2563,7 +2563,9 @@
   "localClients.noPending": "Aucun programme ne demande à s’appairer.",
   "localClients.pendingHint": "N’approuvez que si le programme affiche le même code.",
   "localClients.code": "Code :",
-  "localClients.insideSession": "dans {session}",
+  "localClients.labelCaption": "Nom donné par le programme :",
+  "localClients.hintTag": "Indice, non vérifié :",
+  "localClients.probablyFrom": "probablement lancé depuis {session}",
   "localClients.expiresIn": {
     "one": "Expire dans {n} seconde",
     "other": "Expire dans {n} secondes"

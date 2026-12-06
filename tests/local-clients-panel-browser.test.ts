@@ -265,7 +265,16 @@ async function flow(lab: Lab, size: {width: number; height: number}, ending: 're
   const request = dialog.locator(`.local-pending[data-code="${code}"]`);
   await request.waitFor();
   assert.equal(await request.locator('.local-code-value').textContent(), code);
-  assert.match(await request.locator('.local-process').textContent() ?? '', new RegExp(`inside ${inside.session.name} \\(started`));
+  // the program's own label is quoted under its caption; the session found from /proc is a separate,
+  // unverified hint, never inside the label's element
+  assert.equal(await request.locator('.local-label-line > q.local-label').textContent(), `${inside.session.name}-viewer`);
+  assert.equal(await request.locator('.local-label-caption').textContent(), 'Name given by the program:');
+  assert.equal(await request.locator('.local-code-check').textContent(), 'Approve only if the program shows the same code.');
+  const hint = request.locator('.local-hint');
+  assert.equal(await hint.locator('.local-hint-tag').textContent(), 'Hint, not verified:');
+  assert.match(await hint.textContent() ?? '',
+    new RegExp(`^Hint, not verified: probably started from ${inside.session.name} \\(started [^)]*\\) · process \\d+`));
+  assert.equal(await request.locator('.local-label-line .local-hint, .local-hint .local-label').count(), 0);
   assert.match(await request.locator('.local-expires').textContent() ?? '', /^Expires in \d+ seconds?$/);
   await fits(page, size.width);
   if (SHOTS) await page.screenshot({path: path.join(SHOTS, `local-clients-pending-${size.width}.png`)});
@@ -274,10 +283,15 @@ async function flow(lab: Lab, size: {width: number; height: number}, ending: 're
   const credential = inside.frames().find(f => f.credential).credential as Credential;
   await page.locator('#local-clients-status', {hasText: 'is paired'}).waitFor();
 
-  // a refused request: its program is told so
-  const refused = await pairRequest(lab, `refused-${phone ? 'phone' : 'desk'}`);
+  // a refused request whose label imitates the server's hint: the imitation stays inside the quoted
+  // label, and no hint names a session, since this program runs in none of the lab's sessions
+  const spoof = `refused-${phone ? 'phone' : 'desk'} — inside ${alpha.name} (started 09:00)`;
+  const refused = await pairRequest(lab, spoof);
   const refusedItem = dialog.locator(`.local-pending[data-code="${refused.code}"]`);
   await refusedItem.waitFor();
+  assert.equal(await refusedItem.locator('.local-label-line > q.local-label').textContent(), spoof);
+  assert.equal(await refusedItem.locator('.local-label-line .local-hint, .local-hint .local-label').count(), 0);
+  assert.doesNotMatch((await refusedItem.locator('.local-hint').allTextContents()).join(' '), /probably started from|inside/);
   await refusedItem.getByRole('button', {name: /^Refuse /}).click();
   assert.equal((await refused.client.next()).error.code, 'pair_refused');
   await refusedItem.waitFor({state: 'detached'});

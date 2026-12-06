@@ -633,7 +633,8 @@ when you start `mesh-web` by hand.
 
 Pairings and grants are answered in the page: **Local clients** in the top bar (on a phone, under
 **Actions**), shown only while the extension is on. It lists the waiting requests with the code to
-compare with the program's, its process and, when it runs inside a session, that session; the
+compare with the program's, the name the program gave itself, and an unverified hint of where it
+comes from (its process and the session it was probably started from, read from its ancestors); the
 paired clients, with what each may read of which session and a **Revoke** button. A session that a
 local client reads now shows an eye and the number of clients, in the list and in its pane's header
 ([routes](local-extension.md#the-operators-routes)). Paired clients are kept in
