@@ -24,6 +24,7 @@ import {spawn, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
@@ -192,6 +193,18 @@ cat >>"$MESH_CONF_DIR/flow.log"; printf '\\n' >>"$MESH_CONF_DIR/flow.log"; print
   return program;
 }
 
+/** The server's environment, fixed rather than inherited: `codex queue` gets the names of an allow-list the server's
+ * environment has (recorded in codexCalls[].env), so the ambient one must not decide them. Only the MESH_* settings
+ * and the scratch locations are kept; USER, LOGNAME, LANG and SHELL get fixed values; LC_*, TMPDIR, XDG_DATA_HOME
+ * and CODEX_HOME are left out. */
+function fixedEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const user = os.userInfo().username;
+  const fixed: NodeJS.ProcessEnv = {USER: user, LOGNAME: user, LANG: 'C.UTF-8', SHELL: '/bin/bash'};
+  for (const name of ['HOME', 'PATH', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME']) fixed[name] = env[name];
+  for (const [name, value] of Object.entries(env)) if (name.startsWith('MESH_') && value !== undefined) fixed[name] = value;
+  return fixed;
+}
+
 type Rig = {where: Scratch; host: Host; wakeDir: string; lines: string[]; control: string; codex?: ChildProcess;
   socket?: net.Server};
 
@@ -297,6 +310,7 @@ test('mesh-web wakes Claude sockets, Codex queues, lease releases and withdraws 
           MESH_CLAUDE_WAKE_CONFIRM_SECONDS: '1', MESH_CODEX_QUEUE_TIMEOUT_SECONDS: '2'});
         // the flag is left unset: the Codex wake is on by default (only MESH_CODEX_QUEUE_WAKE=0 turns it off)
         delete where.env.MESH_CODEX_QUEUE_WAKE;
+        where.env = fixedEnvironment(where.env);
         // Codex in the foreground of a terminal of its own, holding its rollout open
         const codex = spawn('script', ['-qfec', path.join(bin, 'codex'), '/dev/null'],
           {cwd: where.home, env: {...where.env}, stdio: ['pipe', 'ignore', 'ignore']});
