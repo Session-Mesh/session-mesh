@@ -54,7 +54,6 @@ tests/cla-check-maintainers.test.ts
 tests/cla-check-merge.test.ts
 tests/cla-check.test.ts
 tests/claude-config-layout.test.ts
-tests/codex-queue-wake-state.test.ts
 tests/compile-demo-tsx-mounts.test.ts
 tests/conversation-registry-corruption.test.ts
 tests/conversation-registry-environment.test.ts

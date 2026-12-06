@@ -74,6 +74,12 @@ val clean_env : (string -> string option) -> (string * string) list
 val which : path:string -> string -> string option
 (** [shutil.which(name, path=path)] when absolute. *)
 
+val run_queue :
+  timeout:float -> binary:string -> thread:string -> environment:(string * string) list -> bool
+(** One [codex queue] run: [true] only for exit 0 within [timeout] seconds and
+    within the output limit on each stream; otherwise its process group is
+    killed. *)
+
 type declared = { folder : string; codex_home : string option }
 (** The home an account declares: [folder], the folder the Codex must hold
     its rollout under; [codex_home], the [CODEX_HOME] [codex queue] gets

@@ -1532,6 +1532,218 @@
      ]
     }
    ]
+  },
+  {
+   "name": "repair-marker-survives-a-restart-before-retain",
+   "ops": [
+    {
+     "call": "write_file",
+     "text": "{\"entries\": [torn"
+    },
+    {
+     "call": "create"
+    },
+    {
+     "call": "set",
+     "verify": {
+      "x": "0e6c0000-1111-4222-8333-444444444444",
+      "y": "0e6c0000-1111-4222-8333-444444444444",
+      "z": "0e6c0000-1111-4222-8333-444444444444"
+     }
+    },
+    {
+     "call": "post",
+     "name": "x",
+     "created": 1,
+     "notification_id": "#1",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "create"
+    },
+    {
+     "call": "post",
+     "name": "x",
+     "created": 1,
+     "notification_id": "#2",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "y",
+     "created": 2,
+     "notification_id": "#3",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "retain",
+     "live": [
+      [
+       "x",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "post",
+     "name": "x",
+     "created": 1,
+     "notification_id": "#4",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "z",
+     "created": 3,
+     "notification_id": "#5",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "create"
+    },
+    {
+     "call": "retain",
+     "live": [
+      [
+       "x",
+       1
+      ],
+      [
+       "z",
+       3
+      ]
+     ]
+    },
+    {
+     "call": "post",
+     "name": "x",
+     "created": 1,
+     "notification_id": "#6",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "post",
+     "name": "z",
+     "created": 3,
+     "notification_id": "#7",
+     "thread": "0e6c0000-1111-4222-8333-444444444444"
+    },
+    {
+     "call": "runs"
+    },
+    {
+     "call": "files"
+    }
+   ],
+   "expect": [
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "damaged": false,
+      "pending": true
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": {
+      "damaged": false,
+      "pending": true
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": []
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": [
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ]
+     ]
+    },
+    {
+     "ok": {
+      "damaged": false,
+      "pending": false
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "ok": false,
+      "reason": "unconfirmed"
+     }
+    },
+    {
+     "ok": {
+      "ok": true,
+      "accepted": true
+     }
+    },
+    {
+     "ok": [
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ],
+      [
+       "/usr/bin/codex",
+       "0e6c0000-1111-4222-8333-444444444444"
+      ]
+     ]
+    },
+    {
+     "ok": [
+      "codex-queue.json",
+      "codex-queue.json.damaged-N"
+     ]
+    }
+   ]
   }
  ]
 }
