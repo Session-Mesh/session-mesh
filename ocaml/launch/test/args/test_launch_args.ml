@@ -377,6 +377,57 @@ let test_install () =
     "project hook after load" 1
     (List.length (Launch_install.project_hooks later Claude))
 
+(* A source checkout without bin/mesh-event (no Python script there): the
+   state hook is the opam switch's native mesh-event, and a hook an earlier
+   launch wrote with the checkout's path is replaced, not kept beside it. *)
+let test_event_helper_source_checkout () =
+  let t = Unix.realpath (temp_dir ()) in
+  let checkout = t ^ "/checkout" and switch = t ^ "/switch" in
+  List.iter
+    (fun p -> Unix.mkdir p 0o700)
+    [ checkout; checkout ^ "/bin"; switch; switch ^ "/bin" ];
+  let executable path =
+    let oc = open_out path in
+    output_string oc "#!/bin/sh\n";
+    close_out oc;
+    Unix.chmod path 0o755
+  in
+  executable (switch ^ "/bin/mesh-event");
+  let env = function "MESH_OPAM_SWITCH" -> Some switch | _ -> None in
+  let load () =
+    match Launch_install.load ~env ~source_dir:checkout ~hooks with
+    | Ok i -> i
+    | Error e -> Alcotest.fail (Launch_install.error_message e)
+  in
+  let native = switch ^ "/bin/mesh-event" and old = checkout ^ "/bin/mesh-event" in
+  let install = load () in
+  Alcotest.(check string)
+    "no bin/mesh-event in the checkout: the switch's" native
+    (Launch_install.event_helper install);
+  let has json needle =
+    let n = String.length needle and l = String.length json in
+    let rec go i = i + n <= l && (String.sub json i n = needle || go (i + 1)) in
+    go 0
+  in
+  let earlier =
+    Printf.sprintf
+      {|{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"%s claude","timeout":5}]}]}}|}
+      old
+  in
+  (match Launch_resume.claude_args install fs [ "--settings"; earlier ] with
+  | Error e -> Alcotest.fail (Launch_resume.message e)
+  | Ok args -> (
+      match List.rev (Launch_resume.Arg.render args) with
+      | json :: _ ->
+          Alcotest.(check bool) "the checkout's hook is dropped" false (has json old);
+          Alcotest.(check bool) "the native hook is written" true
+            (has json (native ^ " claude"))
+      | [] -> Alcotest.fail "no settings"));
+  executable old;
+  Alcotest.(check string)
+    "a checkout that has bin/mesh-event keeps it" old
+    (Launch_install.event_helper (load ()))
+
 (* The decoder against Python 3.12's json.loads: [Syntax] exactly when Python
    raises; the strict refusals only for text Python reads. Nesting counts
    arrays and objects, not the scalar inside. *)
@@ -686,6 +737,8 @@ let () =
           Alcotest.test_case "JSON, floats, TOML integers" `Quick
             test_json_decode;
           Alcotest.test_case "installation" `Quick test_install;
+          Alcotest.test_case "state hook of a source checkout" `Quick
+            test_event_helper_source_checkout;
           Alcotest.test_case "long argv" `Quick test_long_argv;
           Alcotest.test_case "python vectors" `Quick test_python_vectors;
         ] );

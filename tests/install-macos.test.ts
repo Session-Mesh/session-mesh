@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
 import {FAKES, PTY, escape, SOURCE, SUPPORT, UID, WEB, changes, defaultRuntime, fixture, install, loaded, plist, plistFile,
-  readJob, stateFile, sudoCalls} from './install-macos-lib.ts';
+  readJob, stateFile, sudoCalls, writeExecutable} from './install-macos-lib.ts';
 
 describe('install.sh on macOS: launchd agents', () => {
   test('a first install writes two valid plists sharing the default runtime directory, and loads both', () => {
@@ -47,6 +47,18 @@ describe('install.sh on macOS: launchd agents', () => {
     assert.ok(!fs.existsSync(path.join(fx.home, '.local/state')));
     assert.doesNotMatch(run.calls, /^(systemctl|sudo|tailscale|install) /m);
     assert.deepEqual(fs.readdirSync(fx.root).filter((name) => name.startsWith('session-mesh-plists')), []);
+  });
+
+  test('a source install warns when mesh-event is in neither the checkout nor the opam switch, and not once the switch has it', () => {
+    const fx = fixture();
+    const missing = install(fx);
+    assert.equal(missing.status, 0, missing.stderr + missing.stdout);
+    assert.match(missing.stdout, /mesh-event is in neither \S+\/bin nor an opam switch: the agents' state hook/);
+    const built = fixture();
+    writeExecutable(path.join(built.switchBin, 'mesh-event'), 'exit 0');
+    const present = install(built);
+    assert.equal(present.status, 0, present.stderr + present.stdout);
+    assert.doesNotMatch(present.stdout, /mesh-event is in neither/);
   });
 
   test('the agents, logs, command links and default runtime directory use the user database home, not HOME', () => {

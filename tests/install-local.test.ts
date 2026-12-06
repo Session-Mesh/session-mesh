@@ -148,6 +148,30 @@ describe('install.sh: local install without Tailscale', () => {
   // A source install points installed command links to the opam switch, replacing the older Python links.
   const switchOpam = '[[ $* == "switch show" ]] && echo sw; [[ $* == "var --switch=sw bin" ]] && echo "$SWITCH_BIN"; exit 0';
 
+  // The agents' state hook: the checkout's bin/mesh-event, else the native one of the opam switch.
+  const EVENT_WARNING = /mesh-event is in neither \S+\/bin nor an opam switch: the agents' state hook/;
+  test('a source install without mesh-event in the checkout or the opam switch says how to build it', () => {
+    const fx = fixture('checkout', {...FAKES, opam: switchOpam});
+    const bin = path.join(fx.root, 'switch-bin');
+    fs.mkdirSync(bin);
+    const run = install(fx, [], {SWITCH_BIN: bin});
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, EVENT_WARNING);
+    assert.match(run.stdout, /bash scripts\/bootstrap\.sh --install-only/);
+  });
+
+  test('a source install with the native mesh-event in the opam switch, or bin/mesh-event in the checkout, does not warn', () => {
+    for (const where of ['switch', 'checkout']) {
+      const fx = fixture('checkout', {...FAKES, opam: switchOpam});
+      const bin = path.join(fx.root, 'switch-bin');
+      fs.mkdirSync(bin);
+      writeExecutable(path.join(where === 'switch' ? bin : path.join(fx.checkout, 'bin'), 'mesh-event'), 'exit 0');
+      const run = install(fx, [], {SWITCH_BIN: bin});
+      assert.equal(run.status, 0, run.stderr);
+      assert.doesNotMatch(run.stdout, /mesh-event is in neither/, where);
+    }
+  });
+
   test('a source install links both native commands from the switch, replacing older Python links', () => {
     const fx = fixture('checkout', {...FAKES, opam: switchOpam});
     const bin = path.join(fx.root, 'switch-bin');
