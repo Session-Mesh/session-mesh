@@ -1,0 +1,14 @@
+{
+ "status": 503,
+ "headers": [
+  [
+   "content-length",
+   "71"
+  ],
+  [
+   "content-type",
+   "text/plain; charset=utf-8"
+  ]
+ ],
+ "body": "Agent messages were written by a newer version, refusing to change them"
+}

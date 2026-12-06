@@ -20,6 +20,9 @@ import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from '.
 import {exchange, fakePtyHost, parseResponse} from './web-front-lib.ts';
 
 const GOLDEN = path.join(GOLDEN_DIR, 'web-front-g5.json');
+// lengths in the answers (Content-Length, a transcript's bytes) count the scratch folder's path: it is made under
+// /tmp, as when the answers were recorded
+process.env.TMPDIR = '/tmp';
 const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
@@ -212,12 +215,15 @@ async function observe(where: Scratch, helperDir: string, token: string, v: Vect
 }
 
 /** The helper's environment, one `NAME=value` a line: a value inherited from the test run (the machine's, the
- * folder it runs in) is recorded as `<run>`. */
+ * folder it runs in) is recorded as `<run>`, but LANG, which the server sets (C.UTF-8). */
 function stableEnv(env: string): string {
   return env.split('\n').map(line => {
     const at = line.indexOf('=');
     const name = line.slice(0, at);
-    return at > 0 && !line.includes('<scratch>') && process.env[name] === line.slice(at + 1) ? `${name}=<run>` : line;
+    const value = line.slice(at + 1);
+    // the folder the server runs in: the checkout's
+    if (name === 'PWD' && value === path.resolve(import.meta.dirname, '..')) return `${name}=<run>`;
+    return at > 0 && name !== 'LANG' && !line.includes('<scratch>') && process.env[name] === value ? `${name}=<run>` : line;
   }).join('\n');
 }
 
