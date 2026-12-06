@@ -78,4 +78,37 @@ let () =
     let dangling = listable "claude" claude in
     Unix.unlink transcript_link;
     check "claude, a dangling link" true dangling);
+  (* a transcript whose full path is past PATH_MAX (4096 with its NUL on Linux) is listed but cannot be inspected *)
+  let name = "11111111-2222-3333-4444-555555555555.jsonl" in
+  let below_root = "projects/proj" in
+  let created = ref [] in
+  let mkdir_tracked p =
+    mkdir p;
+    created := p :: !created
+  in
+  let rec deepen root =
+    let total = String.length (String.concat "/" [ root; below_root; name ]) in
+    if total > 4100 then root
+    else (
+      let root = Filename.concat root (String.make (max 1 (min 200 (4100 - total))) 'r') in
+      mkdir_tracked root;
+      deepen root)
+  in
+  mkdir_tracked (Filename.concat base "long");
+  let long_root = deepen (Filename.concat base "long") in
+  let leaf = Filename.concat long_root below_root in
+  mkdir_tracked (Filename.concat long_root "projects");
+  mkdir_tracked leaf;
+  check "claude, a long root" true (listable "claude" long_root);
+  (* the transcript is created and removed from its folder: its full path cannot be used *)
+  let in_leaf f =
+    let cwd = Sys.getcwd () in
+    Unix.chdir leaf;
+    Fun.protect ~finally:(fun () -> Unix.chdir cwd) f
+  in
+  in_leaf (fun () -> Unix.close (Unix.openfile name [ Unix.O_WRONLY; Unix.O_CREAT ] 0o600));
+  let past_path_max = listable "claude" long_root in
+  in_leaf (fun () -> Unix.unlink name);
+  List.iter Unix.rmdir !created;
+  check "claude, a transcript past PATH_MAX" false past_path_max;
   print_endline "default_root_listable: ok"

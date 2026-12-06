@@ -4709,11 +4709,19 @@ def _default_root_listable(kind):
         return False
     _, _, data, pattern = layout
 
+    def is_folder(entry):
+        # stat by path, never the listing's file type: a file whose full path is past PATH_MAX is listed but cannot
+        # be inspected (glob misses it). A missing target is no folder; any other error raises.
+        try:
+            return stat.S_ISDIR(entry.stat().st_mode)
+        except FileNotFoundError:
+            return False
+
     def walk(folder, depth):
         os.stat(os.path.join(folder, os.curdir))    # can be entered: glob stats the files it lists there
         with os.scandir(folder) as entries:
-            # every entry inspected, the leaf folder's too: DirEntry.is_dir raises on any error but a missing target
-            folders = [entry.path for entry in entries if entry.is_dir() and depth > 0]
+            # every entry inspected, the leaf folder's too
+            folders = [entry.path for entry in entries if is_folder(entry) and depth > 0]
         for child in folders:
             walk(child, depth - 1)
 
