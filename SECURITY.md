@@ -485,7 +485,10 @@ this interface**, nothing more:
 - Each paired client holds a 256-bit secret; the server stores only its SHA-256, in
   `local-clients.json` (mode `0600`). Pairing needs your approval in the page, through routes that
   take the login cookie only (never the master token or a session token) from the page's own
-  origin. A logout of every device or a new token forgets every paired client.
+  origin. A logout of every device or a new token forgets every paired client. What the page shows
+  of a request (its label, its process, the session it runs inside) helps you recognise it but is
+  not proof of where it comes from: a program of your user can choose its label and its ancestry.
+  Compare the code the program shows with the one in the page before approving.
 - A grant names one incarnation (a session's name and its start time) and never carries to a later
   one. The terminal's history from before the grant is a right of its own (`replay`), never given
   by the right to read live output. No operation writes to a terminal, resizes it or acts on a

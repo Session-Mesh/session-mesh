@@ -42,7 +42,32 @@ let describe_process peer =
       | Some c -> Printf.sprintf "process %d (%s)" peer.pid c
       | None -> Printf.sprintf "process %d" peer.pid)
 
-type live = { session : P.session; agent : string option }
+(* The parent of [pid] read from /proc/<pid>/stat: the fields after the
+   command name, which ends at the last ')', are "state ppid ...". *)
+let parent_of pid =
+  match
+    In_channel.with_open_bin (Printf.sprintf "/proc/%d/stat" pid) In_channel.input_all
+  with
+  | exception Sys_error _ -> None
+  | text -> (
+      match String.rindex_opt text ')' with
+      | None -> None
+      | Some i -> (
+          let rest = String.sub text (i + 1) (String.length text - i - 1) in
+          match String.split_on_char ' ' (String.trim rest) with
+          | _state :: ppid :: _ -> int_of_string_opt ppid
+          | _ -> None))
+
+let process_ancestors peer =
+  let rec walk pid depth acc =
+    if pid <= 1 || depth >= 64 || List.mem pid acc then List.rev acc
+    else
+      let acc = pid :: acc in
+      match parent_of pid with Some ppid -> walk ppid (depth + 1) acc | None -> List.rev acc
+  in
+  if peer.pid <= 0 then [] else walk peer.pid 0 []
+
+type live = { session : P.session; agent : string option; pid : int option }
 
 type observation = {
   replay_bytes : int;
@@ -62,6 +87,7 @@ type config = {
     (observation, [ `Denied | `Unavailable ]) result;
   peer : Unix.file_descr -> peer;
   process : peer -> string option;
+  ancestors : peer -> int list;
   clock : float Eio.Time.clock_ty Eio.Resource.t;
   now : unit -> float;
   random : int -> string;
@@ -123,6 +149,9 @@ type pending = {
   code : string;
   label : string;
   process : string option;
+  mutable inside : P.session option;
+      (** the live incarnation whose process is an ancestor of the requester;
+          filled by a fiber of its own once the request is waiting *)
   deadline : float;  (** on [config.clock] *)
   conn_id : int;
   resolve : outcome -> unit;
@@ -502,6 +531,24 @@ let remove_pending t code =
       t.pending <- List.filter (fun q -> q.code <> code) t.pending;
       Some p
 
+(* The live incarnation the requester runs inside: the nearest of its
+   ancestors (itself included) that is the process of a live incarnation.
+   Informative, like [process]; nothing when the chain or the host's list
+   cannot be read. *)
+let inside_session t peer =
+  match t.config.ancestors peer with
+  | [] -> None
+  | chain -> (
+      match t.config.live () with
+      | None -> None
+      | Some live ->
+          List.find_map
+            (fun pid ->
+              List.find_map
+                (fun (l : live) -> if l.pid = Some pid then Some l.session else None)
+                live)
+            chain)
+
 let pair_request t ~sw conn req ~label =
   if t.binding_unknown then
     fail t conn req P.Unavailable "the sign-in could not be checked; try again"
@@ -521,6 +568,7 @@ let pair_request t ~sw conn req ~label =
         code;
         label;
         process = t.config.process conn.peer_of;
+        inside = None;
         deadline = Eio.Time.now t.config.clock +. t.config.pairing_seconds;
         conn_id = conn.id;
         resolve;
@@ -529,6 +577,15 @@ let pair_request t ~sw conn req ~label =
     t.pending <- t.pending @ [ p ];
     conn.in_flight <- conn.in_flight + 1;
     t.answering <- t.answering + 1;
+    (* Asking the host suspends: done once the request is counted, so that
+       the bounds above hold however many requests arrive meanwhile, and
+       without delaying [pair.pending]. *)
+    Eio.Fiber.fork_daemon ~sw (fun () ->
+        (match inside_session t conn.peer_of with
+        | inside -> p.inside <- inside
+        | exception (Eio.Cancel.Cancelled _ as e) -> raise e
+        | exception _ -> ());
+        `Stop_daemon);
     Eio.Fiber.fork_daemon ~sw (fun () ->
         Fun.protect
           ~finally:(fun () ->
@@ -1109,6 +1166,24 @@ let connections t = List.length t.conns
 
 (* ---------------------------------------------------------------- operator *)
 
+let session_json (s : P.session) =
+  `Assoc [ ("name", `String s.name); ("created", `Float s.created) ]
+
+(* The incarnations a stream is reading now, and how many paired clients read
+   each: a stream whose end is decided (revoked, cancelled, ended, cut) or
+   whose incarnation was retired no longer counts. *)
+let observed t =
+  let pairs =
+    List.fold_left
+      (fun acc s ->
+        let pair = (s.session, s.client) in
+        if s.ending <> None || s.retired || List.mem pair acc then acc else acc @ [ pair ])
+      [] (all_streams t)
+  in
+  List.sort_uniq compare (List.map fst pairs)
+  |> List.map (fun session ->
+         (session, List.length (List.filter (fun (s, _) -> s = session) pairs)))
+
 let state_json t =
   let now = Eio.Time.now t.config.clock in
   `Assoc
@@ -1123,9 +1198,16 @@ let state_json t =
                    ("code", `String p.code);
                    ("label", `String p.label);
                    ("process", match p.process with Some s -> `String s | None -> `Null);
+                   ("session", match p.inside with Some s -> session_json s | None -> `Null);
                    ("expires_in", `Int (max 0 (int_of_float (Float.ceil (p.deadline -. now)))));
                  ])
              t.pending) );
+      ( "observed",
+        `List
+          (List.map
+             (fun (session, clients) ->
+               `Assoc [ ("session", session_json session); ("clients", `Int clients) ])
+             (observed t)) );
       ( "clients",
         `List
           (List.map

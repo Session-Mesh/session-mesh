@@ -42,7 +42,16 @@ val describe_process : peer -> string option
 (** What the page shows of the requesting process: its id, and on Linux its
     command name. Informative only. *)
 
-type live = { session : Lx_protocol.session; agent : string option }
+val process_ancestors : peer -> int list
+(** The requesting process and its ancestors, nearest first, read from
+    [/proc] (at most 64; [[]] when the process id is unknown, only the process
+    itself where [/proc] is absent). *)
+
+type live = {
+  session : Lx_protocol.session;
+  agent : string option;
+  pid : int option;  (** the process the PTY host started for it *)
+}
 
 (** One read-only stream of the PTY host ([observe], docs/local-extension.md). *)
 type observation = {
@@ -75,6 +84,9 @@ type config = {
           [`Unavailable] when it does not answer *)
   peer : Unix.file_descr -> peer;  (** {!socket_peer}; tests pass their own *)
   process : peer -> string option;  (** {!describe_process} *)
+  ancestors : peer -> int list;
+      (** {!process_ancestors}: a pairing request names the live incarnation
+          whose process is the nearest of them (informative only) *)
   clock : float Eio.Time.clock_ty Eio.Resource.t;
   now : unit -> float;  (** wall clock, for [paired_at] *)
   random : int -> string;  (** that many bytes from a secure source *)
@@ -115,9 +127,16 @@ val connections : t -> int
 (** {1 The operator's side, for the owner routes} *)
 
 val state_json : t -> Yojson.Safe.t
-(** [{enabled: true, pending: [{code, label, process, expires_in}],
+(** [{enabled: true, pending: [{code, label, process, session, expires_in}],
+    observed: [{session, clients}],
     clients: [{client_id, label, paired_at, grants: [{session, rights}]}]}]:
-    never a secret nor its hash. *)
+    never a secret nor its hash. A pending request's [session] is the live
+    incarnation the requester runs inside, or [null] (informative). [observed]
+    names each incarnation an output stream reads now (by name, then
+    [created]), with the number of
+    distinct clients reading it; a stream whose end is decided (a revocation
+    already acknowledged included) or whose incarnation was retired is not
+    counted. *)
 
 val decide :
   t ->

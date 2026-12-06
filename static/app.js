@@ -49,6 +49,9 @@ let workModule = null;
 let sessionMarker = null;
 // The known tracker ids behind the T-, P- and N- references of the terminals (see tickReferences).
 let references = null;
+// The local session extension's state for the owner (GET /api/local-clients, static/local-clients-panel.ts):
+// null until read, or when the server has no such route.
+let localClientsState = null;
 
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -2660,6 +2663,7 @@ class Pane {
       agentStatus: typeof s?.agent?.status === "string" ? s.agent.status : null,
       unread: !!(mesh && s && lastSeen(s) > (seen[s.id] ?? seenSince ?? Infinity) + 1),
       boardModified: !!(mesh && boardModified.has(this.id)),
+      localReaders: mesh && s ? MeshPaneActions.localReaders(localClientsState, s.name, s.created) : 0,
     });
     const badge = $(".p-account", this.el);
     showAccountBadge(badge, mesh ? s : null);
@@ -4673,6 +4677,8 @@ function itemHtml(s, opts = {}) {
   const st = state(s), mine = st === "wait" || st === "unread";
   const stText = STATE_TEXT[st] ? `<span class="st ${st}">${esc(t(STATE_TEXT[st]))}${st === "wait" && a.since ? ` · ${esc(ago(a.since))}` : ""}</span> · ` : "";
   const changed = s.kind === "mesh" && boardModified.has(s.id);
+  const readers = s.kind === "mesh" ? MeshPaneActions.localReaders(localClientsState, s.name, s.created) : 0;
+  const readersLabel = readers ? t("paneActions.header.localReaders", { n: readers }) : "";
   // what needs me shows what the agent said or asks; otherwise the last prompt
   const preview = mine ? a.said || a.last : a?.last;
   const nativeVoice = s.kind === "mesh" && inlineDictation?.peekSession(s.name, s.created);
@@ -4682,7 +4688,7 @@ function itemHtml(s, opts = {}) {
   const voiceBadge = voice?.outstanding ? `<span class="dictation-label" data-state="${esc(voice.state)}">${esc(voiceLabel)}</span>` : "";
   const rowBadge = rowSt === "ready" ? "" : `<span class="row-state ${rowSt}">${esc(t(`sessions.row.${rowSt}`))}</span>`;
   const row = `<button class="item ${here ? "sel" : shown ? "shown" : ""}${s.folder ? " in-folder" : ""}${mine ? ` ${st}` : ""}${rowSt === "ready" ? "" : ` row-${rowSt}`}" data-id="${esc(s.id)}"${opts.todo ? "" : drag}>
-    <div class="top"><span class="dot ${rowSt === "ready" ? st : "pending"}" aria-hidden="true"></span><span class="name">${esc(label(s))}</span>${accountBadgeHtml(s)}${changed ? `<span class="board-badge" aria-label="${esc(t("list.boardModified"))}" title="${esc(t("list.boardModified"))}"></span>` : ""}${s.pending ? `<span class="tag" title="${esc(t("list.pendingRestart"))}">⏳</span>` : ""}${s.wake_unconfirmed === true ? `<span class="tag wake-unconfirmed" role="img" aria-label="${esc(t("list.wakeUnconfirmed"))}" title="${esc(t("list.wakeUnconfirmed"))}">✉?</span>` : ""}${questionBadgeHtml(s)}${tag}<span class="ago">${esc(ago(lastSeen(s)))}</span></div>
+    <div class="top"><span class="dot ${rowSt === "ready" ? st : "pending"}" aria-hidden="true"></span><span class="name">${esc(label(s))}</span>${accountBadgeHtml(s)}${changed ? `<span class="board-badge" aria-label="${esc(t("list.boardModified"))}" title="${esc(t("list.boardModified"))}"></span>` : ""}${readers ? `<span class="tag local-readers" role="img" aria-label="${esc(readersLabel)}" title="${esc(readersLabel)}">\u{1F441} ${readers}</span>` : ""}${s.pending ? `<span class="tag" title="${esc(t("list.pendingRestart"))}">⏳</span>` : ""}${s.wake_unconfirmed === true ? `<span class="tag wake-unconfirmed" role="img" aria-label="${esc(t("list.wakeUnconfirmed"))}" title="${esc(t("list.wakeUnconfirmed"))}">✉?</span>` : ""}${questionBadgeHtml(s)}${tag}<span class="ago">${esc(ago(lastSeen(s)))}</span></div>
     <div class="meta">${rowBadge}${stText}${esc(where)} ${voiceBadge}</div>
     ${s.notice === "opencode-unsupported" ? `<div class="last">${esc(t("list.opencodeUnsupportedNotice"))}</div>` : ""}
     ${s.notice === "opencode-unreadable" ? `<div class="last">${esc(t("list.opencodeUnreadableNotice"))}</div>` : ""}
@@ -5879,6 +5885,83 @@ const mailboxPanel = MeshPaneActions.createMailboxPanel({
   },
 });
 
+// The local session extension (docs/local-extension.md): its panel, the count of waiting pairing
+// requests on its button, and which sessions a local client reads now. Read with the inventory (see
+// localClientsEvery) and each second while the panel is open; the button stays hidden while the extension
+// is off (or the server has no such route).
+async function localClientsAnswer(path, body) {
+  try {
+    const response = await requestLocal(path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    return response.ok ? "ok" : response.status === 404 ? "gone" : "error";
+  } catch { return "error"; }
+}
+const localClientsPanel = MeshPaneActions.createLocalClientsPanel({
+  dialog: $("#dlg-local-clients"), body: $("#local-clients-body"), status: $("#local-clients-status"),
+}, {
+  t, locale: () => MeshI18n.locale(),
+  sessions: () => data.mesh.filter((s) => typeof s.name === "string" && typeof s.created === "number")
+    .map((s) => ({ name: s.name, created: s.created, label: label(s) })),
+  decide: (code, approve) => localClientsAnswer("/api/local-clients/pairing", { code, approve }),
+  grant: (clientId, session, rights) => localClientsAnswer("/api/local-clients/grant",
+    { client_id: clientId, session: { name: session.name, created: session.created }, rights }),
+  unpair: (clientId) => localClientsAnswer("/api/local-clients/unpair", { client_id: clientId }),
+  reload: () => pollLocalClients(true),
+});
+let localClientsReading = null;
+let localClientsReadAt = 0;
+// How long to wait between two reads: short while the extension is on, longer while it is off, much longer when the
+// server has no such route (another server) or refuses it.
+let localClientsEvery = 1500;
+let localClientsAgain = false;
+const localClientsAnnounced = new Set();
+function applyLocalClients(next) {
+  const before = JSON.stringify(localClientsState?.enabled ? localClientsState.observed : []);
+  localClientsState = next;
+  const enabled = next?.enabled === true;
+  const waiting = enabled ? next.pending.length : 0;
+  for (const entry of document.querySelectorAll('#btn-local-clients, [data-mobile-action="btn-local-clients"]')) {
+    entry.hidden = !enabled;
+    const count = $(".local-clients-count", entry);
+    count.hidden = waiting === 0;
+    count.textContent = waiting ? ` (${waiting})` : "";
+  }
+  if (enabled) {
+    for (const p of next.pending) {
+      if (localClientsAnnounced.has(p.code)) continue;
+      localClientsAnnounced.add(p.code);
+      if (!localClientsPanel.isOpen) flashLong(t("localClients.newRequest", { label: MeshPaneActions.inertText(p.label) }));
+    }
+  }
+  localClientsPanel.update(next);
+  if (JSON.stringify(enabled ? next.observed : []) !== before) {
+    listBatch.request();
+    for (const pane of panes) pane.header();
+  }
+}
+function pollLocalClients(now = false) {
+  if (!localMeshEffectsAllowed()) return;
+  if (localClientsReading) { if (now) localClientsAgain = true; return; }
+  if (!now && Date.now() - localClientsReadAt < localClientsEvery) return;
+  localClientsReadAt = Date.now();
+  localClientsReading = (async () => {
+    let next = localClientsState;
+    try {
+      const response = await requestLocal("/api/local-clients", { cache: "no-store" });
+      // No such route (another server) or a refusal: the extension is not offered here.
+      next = response.ok ? MeshPaneActions.parseLocalClients(await response.json()) : null;
+      localClientsEvery = next?.enabled === true ? 1500 : response.ok ? 30_000 : 300_000;
+    } catch { /* unreachable for now: keep what was shown */ }
+    applyLocalClients(next);
+  })().finally(() => {
+    localClientsReading = null;
+    if (localClientsAgain) { localClientsAgain = false; pollLocalClients(true); }
+  });
+}
+setInterval(() => { if (localClientsPanel.isOpen) pollLocalClients(true); }, 1000);
+$("#btn-local-clients").addEventListener("click", () => localClientsPanel.open());
+
 const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config"), body: $("#config-body") }, {
   pageVersion: () => loadedVersion,
   t: (key, params) => {
@@ -6296,6 +6379,7 @@ function applyInventorySnapshot(issue, { next, identities }) {
     renderRestore();
     pollWatched();
     pollHistory();
+    pollLocalClients();
     tickSessionMarker();
     tickReferences();
   }
