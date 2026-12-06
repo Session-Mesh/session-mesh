@@ -31,7 +31,10 @@ const version = "0.32.0";
 const backend = ["--backend", "typescript"];
 const write = process.argv.includes("--write");
 
-const variants = ["ok", "check_before_lock", "retired_skips_revoke", "ended_not_overridden", "stop_no_drain"];
+const variants = [
+  "ok", "check_before_lock", "retired_skips_revoke", "ended_not_overridden", "stop_no_drain",
+  "replay_withdrawal_unenforced", "logout_needs_read",
+];
 // the scenarios replayed on the listener ([replayStep]'s quiescence)
 const scenarios = [
   "retiredThenRevoked",
@@ -39,6 +42,9 @@ const scenarios = [
   "stopPausedReader",
   "stopPastBound",
   "replayWithdrawn",
+  "replayRestored",
+  "replayRetired",
+  "logoutAllUnread",
   "relaunchMidStream",
   "stalledReaderIsolated",
   "ownerActions",
@@ -76,7 +82,7 @@ try {
 
   for (const variant of variants) {
     const stdout = run(["test", "lx_streams.qnt", ...backend, "--main", `lx_streams_${variant}`], `scenarios (${variant})`, home);
-    assert.match(stdout, /9 passing/, `scenarios (${variant}): every scenario runs\n${stdout}`);
+    assert.match(stdout, /12 passing/, `scenarios (${variant}): every scenario runs\n${stdout}`);
   }
 
   for (const step of ["step", "replayStep"]) {

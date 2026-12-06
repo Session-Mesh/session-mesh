@@ -32,7 +32,12 @@
 //   progress;
 // - "stop_no_drain": a stop closes the connections without waiting for the
 //   clients that are behind (a fixed number of turns), so a paused client
-//   that resumes within the stop's bound loses its final frame.
+//   that resumes within the stop's bound loses its final frame;
+// - "replay_withdrawal_unenforced": removing [replay] leaves a stream whose
+//   history is still queued to the per-chunk check alone, which a grant of
+//   [replay] again, or the incarnation leaving the host's list, bypasses;
+// - "logout_needs_read": the logout of every device forgets the paired
+//   clients only when the read of the sign-in succeeds.
 module lx_streams {
   const BUG: str
 
@@ -260,6 +265,12 @@ module lx_streams {
         if (not(x.retired) and x.final == "" and not(stillAdmitted(marked, x))) finish(x, "revoked")
         else if (x.retired and BUG != "retired_skips_revoke" and x.client == c and x.inc == i
                  and not(rights.contains("output"))) finish(x, "revoked")
+        // a stream that has not begun all of its history ends when [replay]
+        // goes, live or retired: neither a later grant of [replay] nor a
+        // retirement lets the rest out
+        else if (BUG != "replay_withdrawal_unenforced" and x.client == c and x.inc == i and x.final == ""
+                 and not(rights.contains("replay")) and x.queue.select(ch => ch.kind == "replay").length() > 0)
+          finish(x, "revoked")
         else x)
       (enforced, "ok")
     }
@@ -386,10 +397,17 @@ module lx_streams {
     env("unpair", c, -1, 0, Set(), false, unpairOne(st, c), "ok", q),
   }
 
-  action doLogoutAll(q: bool): bool = all {
+  // the logout of every device, acknowledged once it returns. [readOk]: the
+  // read of the sign-in that follows it succeeds; an owner decision does not
+  // depend on it (in the broken variant, a failed read leaves the clients
+  // paired, their streams going on after the acknowledgement)
+  action doLogoutAll(q: bool, readOk: bool): bool = all {
     not(st.stopping), st.paired != Set(),
-    env("logout_all", "", -1, 0, Set(), false,
-        CLIENTS.fold(st, (acc, d) => if (acc.paired.contains(d)) unpairOne(acc, d) else acc), "ok", q),
+    val s =
+      if (readOk or BUG != "logout_needs_read")
+        CLIENTS.fold(st, (acc, d) => if (acc.paired.contains(d)) unpairOne(acc, d) else acc)
+      else mapStreams(st, x => if (st.paired.contains(x.client)) { ...x, ackRevoked: true, ackReplay: true } else x)
+    env(if (readOk) "logout_all" else "logout_all_unread", "", -1, 0, Set(), false, s, "ok", q),
   }
 
   action doExit(q: bool): bool = all {
@@ -434,9 +452,10 @@ module lx_streams {
     nondet i = INCARNATIONS.oneOf()
     nondet rights = RIGHT_SETS.oneOf()
     nondet snap = Set(true, false).oneOf()
+    nondet readOk = Set(true, false).oneOf()
     any {
       doOpen(c, snap, q), doOutput(k, q), doPause(c, q), doResume(c, q), doGrant(c, i, rights, q),
-      all { st.turns >= LATE - 6, doUnpair(c, q) }, all { st.turns >= LATE, doLogoutAll(q) }, doExit(q), doRelaunch(q), doList(c, q),
+      all { st.turns >= LATE - 6, doUnpair(c, q) }, all { st.turns >= LATE, doLogoutAll(q, readOk) }, doExit(q), doRelaunch(q), doList(c, q),
       doCancel(k, q), doDisconnect(c, q), doReconnect(c, q),
     }
   }
@@ -658,6 +677,46 @@ module lx_streams {
       .then(doOutput(0, true))
       .expect(safety)
 
+  // replay removed while the history waits behind a full socket, then
+  // granted again before the client reads: no replay frame after the
+  // removal's acknowledgement
+  run replayRestoredTest =
+    init
+      .then(doOpen("a", false, true))
+      .then(doPause("a", true))
+      .then(doOutput(0, true))
+      .then(doOpen("a", true, true))
+      .then(doGrant("a", 1, Set("list", "output"), true))
+      .then(doGrant("a", 1, Set("list", "output", "replay"), true))
+      .then(doResume("a", true))
+      .expect(holds("replay_withdrawal_unenforced", replayOnlyIfGranted))
+
+  // replay removed while the history waits, then the incarnation ends and
+  // leaves the list before the client reads: the retired stream sends no
+  // replay frame either
+  run replayRetiredTest =
+    init
+      .then(doOpen("a", false, true))
+      .then(doPause("a", true))
+      .then(doOutput(0, true))
+      .then(doOpen("a", true, true))
+      .then(doGrant("a", 1, Set("list", "output"), true))
+      .then(doExit(true))
+      .then(doList("b", true))
+      .then(doResume("a", true))
+      .expect(holds("replay_withdrawal_unenforced", replayOnlyIfGranted))
+
+  // the logout of every device while the sign-in cannot be read, output
+  // queued behind a full socket: no data frame after its acknowledgement
+  run logoutAllUnreadTest =
+    init
+      .then(doOpen("a", false, true))
+      .then(doPause("a", true))
+      .then(doOutput(0, true))
+      .then(doLogoutAll(true, false))
+      .then(doResume("a", true))
+      .expect(holds("logout_needs_read", noDataAfterRevocation))
+
   // a relaunch mid-stream: the old incarnation's stream ends with its own
   // output; the new incarnation needs a grant of its own
   run relaunchMidStreamTest =
@@ -700,7 +759,7 @@ module lx_streams {
       .then(doResume("a", true))
       .then(doDisconnect("b", true))
       .then(doReconnect("b", true))
-      .then(doLogoutAll(true))
+      .then(doLogoutAll(true, true))
       .then(stopAll(true, ""))
       .expect(safety)
 }
@@ -710,3 +769,5 @@ module lx_streams_check_before_lock { import lx_streams(BUG = "check_before_lock
 module lx_streams_retired_skips_revoke { import lx_streams(BUG = "retired_skips_revoke").* }
 module lx_streams_ended_not_overridden { import lx_streams(BUG = "ended_not_overridden").* }
 module lx_streams_stop_no_drain { import lx_streams(BUG = "stop_no_drain").* }
+module lx_streams_replay_withdrawal_unenforced { import lx_streams(BUG = "replay_withdrawal_unenforced").* }
+module lx_streams_logout_needs_read { import lx_streams(BUG = "logout_needs_read").* }
