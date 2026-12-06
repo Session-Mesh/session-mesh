@@ -405,9 +405,9 @@ keeps writing. `session-opened-documents.json` is written by
 `/api/open`: by `server.py` while it answers it, by the front when the hub runs the listing (`G3_routes.opens_routes`);
 the front reads the table again before each description it signs. Every other G3 route but
 `/api/upload` and `/api/external-open` (see [Library: front_config](#library-front_config-configuration-owner-and-the-fronts-file-routes))
-stays forwarded (`g3_routes.mli` gives the reason for each). `tests/web-front-g3-differential.test.ts`
-compares the front's answers with `server.py`'s, byte for byte, with no `server.py` behind the
-front.
+stays forwarded (`g3_routes.mli` gives the reason for each). `tests/web-front-g3.test.ts`
+checks mesh-web's answers, byte for byte, against `server.py`'s, recorded in
+`tests/fixtures/golden/web-front-g3.json`.
 
 ## Library: launch
 
