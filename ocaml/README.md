@@ -97,9 +97,10 @@ still serves `/ws/<name>`). Four libraries, no program:
 No extension is negotiated: aiohttp's permessage-deflate is not ported.
 
 Tests: `dune runtest websocket` (codec properties and every refusal, a connection over loopback
-sockets, protocol vectors). `tests/ws-terminal-differential.test.ts` runs the same scenarios
-against `server.py` and the test program `websocket/test/term_relay_server.exe`, with one scripted
-PTY host, and compares what the browser and the host receive. `websocket/test/run-autobahn.sh` runs
+sockets, protocol vectors). `tests/ws-terminal.test.ts` runs the same scenarios
+against mesh-web and the test program `websocket/test/term_relay_server.exe`, with a scripted PTY
+host, and checks what the browser and the host receive against `server.py`'s observations, recorded in
+`tests/fixtures/golden/ws-terminal.json`. `websocket/test/run-autobahn.sh` runs
 the Autobahn|Testsuite fuzzing client against `websocket/test/ws_echo.exe` (docker by default).
 
 Where the port refuses what `server.py` accepts (a browser message or host frame is then dropped,
@@ -334,7 +335,7 @@ Tests:
   - `tests/web-front-g1-differential.test.ts`, the G1 routes answered by the front with no
     `server.py` behind it, against `server.py` on its port (vectors in
     `tests/web-front-g1-vectors.json`);
-  - the scenarios of `tests/ws-terminal-differential.test.ts`.
+  - the scenarios of `tests/ws-terminal.test.ts`.
 
 ## Library: claude_wake
 

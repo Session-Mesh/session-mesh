@@ -1,27 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The terminal WebSocket of server.py (ws_term) against its OCaml port (ocaml/websocket: the
-// codec, the connection and the terminal session, served by the test program term_relay_server):
-// the same scenarios, the same scripted PTY host, the same raw client, and the observations must
-// be equal. Observed: the HTTP refusal (status and body) or the 101; the attach request the host
-// received; every message the browser received, in order (text compared as JSON values); every
-// frame the host received after the attachment; the close code. Divergences that refuse where
-// Python accepts are listed in ocaml/README.md ("Libraries: websocket") and kept out of the scenarios.
-// The same scenarios run against the front server, mesh-web, which serves /ws/<name> itself.
+// The terminal WebSocket (ws_term), scenario by scenario, on a scripted PTY host with a raw client. Observed: the
+// HTTP refusal (status and body) or the 101; the attach request the host received; every message the browser
+// received, in order (text compared as JSON values); every frame the host received after the attachment; the close
+// code. Each observation must equal the one recorded in tests/fixtures/golden/ws-terminal.json, which holds
+// server.py's (a text over 1 KiB recorded as its length and digest). Checked: the server the harness starts
+// (mesh-web), the OCaml port alone (ocaml/websocket: the codec, the connection and the terminal session, served by
+// the test program term_relay_server) and mesh-web without the session-request store's owner. Divergences that refuse
+// where Python accepts are listed in ocaml/README.md ("Libraries: websocket") and kept out of the scenarios.
+// MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records
+// server.py's observations while it exists).
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {spawn, type ChildProcess} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import {test} from 'node:test';
+import {test, type TestContext} from 'node:test';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
 import {encode} from './ptyhost-wire-lib.ts';
 import {REPO, freePort, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
-import {startRealPair} from './web-front-real-pair-lib.ts';
 
 const RELAY = nativeProbe('MESH_TERM_RELAY_CMD');
+const GOLDEN = path.join(GOLDEN_DIR, 'ws-terminal.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 
 type HostFrame = [string, string];   // kind, payload (latin1)
 type Scenario = {
@@ -395,37 +400,47 @@ const scenarios: Scenario[] = [
 
 // ------------------------------------------------------------------ the run
 
+/** An observation as recorded: a text over 1 KiB (a 64 KiB frame's hex) stands as its length and SHA-256. */
+function recordable(value: unknown): unknown {
+  if (typeof value === 'string' && value.length > 1024)
+    return `<${value.length} characters, sha256 ${crypto.createHash('sha256').update(value).digest('hex')}>`;
+  if (Array.isArray(value)) return value.map(recordable);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, recordable(v)]));
+  return value;
+}
+
 type Started = {child: ChildProcess; port: number; stop?: () => Promise<void>};
 
-/** Every scenario against server.py and against an OCaml server `start` runs with the same token, host and config. */
-async function differential(prefix: string, start: (where: Scratch, sock: string) => Promise<Started>,
-  apart: (s: Scenario) => boolean = () => false): Promise<void> {
+/** Every scenario against the server `start` runs on a scratch configuration (its token, its scripted host): under
+ * MESH_WRITE_VECTORS=1 the observations are recorded, otherwise each must equal the recorded one. */
+async function againstRecorded(t: TestContext, prefix: string, start: (where: Scratch, sock: string) => Promise<Started>,
+  write = false, apart: (s: Scenario) => boolean = () => false): Promise<void> {
   const where = await scratchHome(prefix);
   const sock = path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock');
   const {host, server} = await startHost(sock);
-  let python: ChildProcess | undefined;
-  let ocaml: ChildProcess | undefined;
-  let stop: (() => Promise<void>) | undefined;
+  let started: Started | undefined;
   try {
-    const started = await runServer(where);
-    python = started.child;
-    assert.equal(started.result.listened, true, started.result.output);
+    started = await start(where, sock);
     const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
-    const other = await start(where, sock);
-    ocaml = other.child;
-    stop = other.stop;
-    const failures: string[] = [];
+    const observed: Record<string, unknown> = {};
     for (const s of scenarios) {
-      if (apart(s)) continue;
-      const expected = await observe(where.port, token, host, s);
-      const actual = await observe(other.port, token, host, s);
-      try { assert.deepEqual(actual, expected); }
-      catch { failures.push(`${s.name}:\n  python ${JSON.stringify(expected)}\n  ocaml  ${JSON.stringify(actual)}`); }
+      if (!write && apart(s)) continue;
+      assert.ok(!Object.hasOwn(observed, s.name), `one scenario per name: ${s.name}`);
+      observed[s.name] = recordable(await observe(started.port, token, host, s));
     }
+    if (write) {
+      fs.writeFileSync(GOLDEN, `${JSON.stringify(observed, null, 1)}\n`);
+      return;
+    }
+    const recorded = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>)
+      .filter(([name]) => !apart(scenarios.find(s => s.name === name)!)));
+    assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the scenarios are the recorded ones');
+    const failures = Object.keys(recorded).filter(name => !isDeepStrictEqual(observed[name], recorded[name]))
+      .map(name => `${name}:\n  recorded ${JSON.stringify(recorded[name])}\n  observed ${JSON.stringify(observed[name])}`);
+    t.diagnostic(`${Object.keys(recorded).length} scenarios checked`);
     assert.deepEqual(failures, [], failures.join('\n'));
   } finally {
-    if (stop) await stop(); else ocaml?.kill('SIGTERM');
-    if (python) await stopServer(python);
+    if (started?.stop) await started.stop(); else started?.child.kill('SIGTERM');
     for (const s of host.sockets) s.destroy();
     await new Promise<void>(resolve => server.close(() => resolve()));
     removeScratch(where.scratch);
@@ -440,8 +455,30 @@ async function waitFor(child: ChildProcess, marker: string): Promise<void> {
   assert.ok(output.includes(marker), output);
 }
 
-test('ws_term and its OCaml port agree on every scenario', {timeout: 600_000}, async () => {
-  await differential('ws-differential-', async (where, sock) => {
+/** The token and the cookie generation a server would have made, for the servers that read them only. */
+function configuration(where: Scratch): void {
+  fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+  fs.writeFileSync(path.join(where.confDir, 'token'), `${crypto.randomBytes(24).toString('base64url')}\n`, {mode: 0o600});
+  fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+}
+
+// The server the harness starts: mesh-web (its production composition, no server.py behind it: the terminal socket
+// never reaches a backend), or server.py with MESH_HARNESS_BACKEND=python, whose observations MESH_WRITE_VECTORS=1
+// records. Set apart when checked: the scenarios whose host answers each input frame with a receipt ('v1 acknowledged',
+// 'v2 new'). Through mesh-web's production composition the browser gets the same messages as recorded, but a refusal
+// the front makes itself (input_rejected) and a host receipt (input_ack) change places, in one of them on each run so
+// far; its cause is not established. The OCaml port alone and mesh-web without the store's owner are checked on them.
+test('the harness server answers every scenario as recorded', {timeout: 600_000}, async t => {
+  await againstRecorded(t, 'ws-server-', async where => {
+    const started = await runServer(where);
+    assert.equal(started.result.listened, true, started.result.output);
+    return {child: started.child, port: where.port, stop: () => stopServer(started.child)};
+  }, WRITE, s => s.receipt !== undefined);
+});
+
+test('the OCaml port of ws_term answers every scenario as recorded', {timeout: 600_000}, async t => {
+  await againstRecorded(t, 'ws-relay-', async (where, sock) => {
+    configuration(where);
     const port = await freePort();
     const child = spawn(RELAY, [String(port), path.join(where.confDir, 'token'), sock], {stdio: ['ignore', 'pipe', 'pipe']});
     await waitFor(child, 'listening');
@@ -449,44 +486,17 @@ test('ws_term and its OCaml port agree on every scenario', {timeout: 600_000}, a
   });
 });
 
-// The front server: the same scenarios through mesh-web's own /ws/<name> (its admission, then the
-// websocket libraries), with no server.py behind it: the terminal socket never reaches the backend. It shares the
-// configuration directory of the server.py it is compared with, which owns the session-request store: the front is
-// MESH_FRONT_FORWARD_WEB, mesh-web without the store's owner.
+// mesh-web's own /ws/<name> (its admission, then the websocket libraries) without the session-request store's owner:
+// MESH_FRONT_FORWARD_WEB.
 const MESH_WEB = nativeProbe('MESH_FRONT_FORWARD_WEB');
 
-test('ws_term and mesh-web agree on every scenario', {timeout: 600_000}, async () => {
-  await differential('ws-front-differential-', async where => {
+test('mesh-web without the store\'s owner answers every scenario as recorded', {timeout: 600_000}, async t => {
+  await againstRecorded(t, 'ws-front-', async where => {
+    configuration(where);
     const port = await freePort();
     const child = spawn(MESH_WEB, [path.join(REPO, 'static')], {env: {...where.env, MESH_PORT: String(port)},
       stdio: ['ignore', 'pipe', 'pipe']});
     await waitFor(child, 'mesh-web on');
     return {child, port};
   });
-});
-
-// The deployed pair: mesh-web itself (the production composition, the session-request store's owner) with server.py
-// behind it (MESH_FRONT=1, MESH_FRONT_OWNS_STATE=1), on a configuration directory of its own with the same token; its
-// runtime directory's PTY host socket is a link to the scripted host both servers use.
-// Set apart: the scenarios whose host answers each input frame with a receipt ('v1 acknowledged', 'v2 new'). Through
-// the pair's mesh-web the browser gets the same messages as from server.py and the forwarding double, but a refusal the
-// front makes itself (input_rejected) and a host receipt (input_ack) change places, in one of them on each run so far;
-// its cause is not established.
-test('ws_term and mesh-web of the deployed pair agree on every scenario', {timeout: 600_000}, async () => {
-  await differential('ws-pair-differential-', async (where, sock) => {
-    const deployed = await scratchHome('ws-pair-');
-    try {
-      fs.mkdirSync(deployed.confDir, {recursive: true, mode: 0o700});
-      fs.copyFileSync(path.join(where.confDir, 'token'), path.join(deployed.confDir, 'token'));
-      fs.writeFileSync(path.join(deployed.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-      const runtime = path.join(deployed.env.XDG_RUNTIME_DIR!, 'session-mesh');
-      fs.mkdirSync(runtime, {recursive: true, mode: 0o700});
-      fs.symlinkSync(sock, path.join(runtime, 'ptyhost.sock'));
-      const pair = await startRealPair(deployed);
-      return {child: pair.child, port: deployed.port, stop: async () => { await pair.stop(); removeScratch(deployed.scratch); }};
-    } catch (error) {
-      removeScratch(deployed.scratch);
-      throw error;
-    }
-  }, s => s.receipt !== undefined);
 });

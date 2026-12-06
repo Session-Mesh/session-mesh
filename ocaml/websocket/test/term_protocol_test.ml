@@ -6,8 +6,8 @@
 (******************************************************************************)
 
 (* The terminal protocol without a server: vectors of ws_term's behaviour
-   (each class also run against server.py by
-   tests/ws-terminal-differential.test.ts), and the JSON bounds. *)
+   (each class also checked against server.py's recorded observations by
+   tests/ws-terminal.test.ts), and the JSON bounds. *)
 
 let check = Alcotest.check
 let created = 1730000000.25

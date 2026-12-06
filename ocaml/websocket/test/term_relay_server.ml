@@ -5,8 +5,8 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(* The terminal WebSocket alone, for the differential test against server.py
-   (tests/ws-terminal-differential.test.ts). Test only, never installed: the
+(* The terminal WebSocket alone, checked against server.py's recorded
+   observations (tests/ws-terminal.test.ts). Test only, never installed: the
    authentication here is a bare master-token Bearer check standing in for
    the server's (not under test). The order of the other checks is ws_term's.
    Usage: term_relay_server.exe PORT TOKEN_FILE PTY_SOCKET *)
