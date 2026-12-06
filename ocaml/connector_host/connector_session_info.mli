@@ -5,22 +5,23 @@
 
 type row = { label : string; url : string; tooltip : string option }
 
-type 'identity provider = 'identity -> (unit -> row list)
+type 'session provider = 'session -> ('session -> row list)
 (** A trusted connector adapter reads bounded local state for the identity
-    established by the host. Its publication callback checks current read
-    authorization after all providers have finished reading. The callback
+    established by the host. Its publication callback receives the
+    revalidated session and checks current read authorization after all
+    providers have finished reading. The callback
     must finish synchronously without yielding and return no row when
     authorization cannot be established. Neither phase may use the network
     or mutate connector state. *)
 
-type 'identity t
-val empty : 'identity t
-val register : 'identity t -> 'identity provider -> 'identity t
+type 'session t
+val empty : 'session t
+val register : 'session t -> 'session provider -> 'session t
 (** Install a contribution from an enabled provider during host composition. *)
 
-type prepared
-val prepare : 'identity t -> 'identity -> prepared
+type 'session prepared
+val prepare : 'session t -> 'session -> 'session prepared
 
-val rows : prepared -> row list
+val rows : 'session prepared -> 'session -> row list
 (** Publish up to 128 distinct validated HTTPS rows in deterministic order.
     The host checks a bounded prefix of each provider's output. *)

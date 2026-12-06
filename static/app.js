@@ -845,15 +845,16 @@ function canRebindRetainedAck(entry) {
 let sessionInfoDescriptionId = 0;
 function sessionInfoRows(body) {
   if (!Array.isArray(body?.rows) || body.rows.length > 128) return [];
-  const plainText = (value) => typeof value === "string" && value.trim() !== ""
-    && value.length <= 1024 && enc.encode(value).length <= 1024
-    && !/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/u.test(value);
+  const plainText = (value, limit = 1024) => typeof value === "string" && value.trim() !== ""
+    && value.length <= limit && enc.encode(value).length <= limit
+    && !/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u.test(value);
   return body.rows.flatMap((row) => {
     if (!plainText(row?.label) || typeof row.url !== "string" || row.url.length > 2048
         || !row.url.startsWith("https://") || /[^\x21-\x7e]|[\\?#]/.test(row.url)) return [];
     try {
       const url = new URL(row.url);
-      if (url.href !== row.url || url.username || url.password || url.port) return [];
+      if (url.href !== row.url || url.username || url.password || url.port
+          || !plainText(decodeURIComponent(url.pathname), 2048)) return [];
       return [{label: row.label, url: url.href, tooltip: plainText(row.tooltip) ? row.tooltip : null}];
     } catch { return []; }
   });

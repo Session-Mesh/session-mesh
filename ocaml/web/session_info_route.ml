@@ -7,6 +7,13 @@ module Name = Mesh_mail_ids.Name
 module Stamp = Mesh_mail_ids.Stamp
 module Json = Mesh_project_reads.Pyjson
 
+type session = {
+  name : Name.t;
+  created : Stamp.t;
+  agent : string option;
+  mail_identity : Identity.t option;
+}
+
 let target_request request =
   let query = Py_request.query request in
   match List.sort compare (Py_request.query_keys query) with
@@ -30,7 +37,7 @@ let lookup host (name, created) =
     && Option.fold ~none:false ~some:unique_fields (Json.get row "meta")
   in
   let same_name row = Json.get row "name" = Some (`String (Name.to_string name)) in
-  let identify row =
+  let identify listing row =
     match Option.bind (Json.get row "created") Stamp.of_json with
     | Some current when Stamp.equal current created -> (
         let meta = Option.get (Json.get row "meta") in
@@ -39,15 +46,30 @@ let lookup host (name, created) =
           | Some value when Json.truthy value -> Some value
           | _ -> Json.get meta "agent"
         in
+        let session agent =
+          let mail_identity =
+            match G4_routes.mail_live listing with
+            | Ok recipients ->
+                List.find_map (fun item ->
+                    match G4_routes.identity_json item with
+                    | Some identity when Name.equal identity.name name
+                        && Stamp.equal identity.created current -> Some identity
+                    | _ -> None)
+                  recipients
+            | Error () | (exception Invalid_argument _) -> None
+          in
+          Ok { name; created = current; agent; mail_identity }
+        in
         match agent with
-        | Some (`String agent) -> Ok (Identity.make ~name ~created:current ~agent)
-        | _ -> Ok None)
+        | None | Some `Null -> session None
+        | Some (`String agent) when agent <> "" -> session (Some agent)
+        | Some _ -> Error (503, "session_unavailable"))
     | _ -> Error (409, "session_changed")
   in
   match host (`Assoc [ ("op", `String "list") ]) with
-  | Host_request.Reply (`List rows) when List.for_all valid_row rows -> (
+  | Host_request.Reply ((`List rows) as listing) when List.for_all valid_row rows -> (
       match List.filter same_name rows with
-      | [ row ] -> identify row
+      | [ row ] -> identify listing row
       | [] -> Error (404, "session_unavailable")
       | _ -> Error (409, "session_changed"))
   | Reply _ | Refused _ | Refused_not_text | Unreachable ->
@@ -71,12 +93,11 @@ let handle ~host providers _owner (ctx : Route_handler.context) =
     | Some target -> (
         match lookup host target with
         | Error failure -> error failure
-        | Ok None -> rows []
-        | Ok (Some identity) ->
-            let contributions = Info.prepare providers identity in
+        | Ok session ->
+            let contributions = Info.prepare providers session in
             match lookup host target with
-            | Ok (Some latest) when Identity.equal identity latest ->
-                rows (Info.rows contributions)
+            | Ok latest when session.agent = latest.agent ->
+                rows (Info.rows contributions latest)
             | Ok _ -> error (409, "session_changed")
             | Error failure -> error failure)
   in

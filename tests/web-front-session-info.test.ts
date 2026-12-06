@@ -30,8 +30,19 @@ test('native session Info uses the owner cookie and the exact live incarnation',
         tooltip: '<img src=broken onerror=alert(1)>'},
       {label: 'Reference', url: 'https://docs.example.test/reference/info-first'},
     ]});
+    const inventory = await get('/api/sessions');
+    assert.equal(inventory.status, 200);
+    assert.doesNotMatch(await inventory.text(), /docs\.example\.test|Guide <info-first>/);
     const secondRows = await (await get(infoUrl('info-second', second))).json();
     assert.equal(secondRows.rows[0].label, 'Guide <info-second>');
+    for (const [name, options] of [
+      ['info-shell', {agent: null}], ['info-notice', {agent: 'opencode', notice: 'opencode-unsupported'}],
+    ] as const) {
+      const created = await fixture.launch(name, options);
+      const response = await get(infoUrl(name, created));
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).rows[0].label, `Guide <${name}>`);
+    }
     for (const path of ['/api/session-info', sessionUrl + '&created=1',
       sessionUrl + '&host=remote', '/api/session-info?session=info-first&created=NaN',
       infoUrl('invalid/name', first)]) {

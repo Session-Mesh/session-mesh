@@ -23,9 +23,7 @@ let test_session_info =
   | None -> []
   | Some flag ->
       let module Info = Mesh_connector_host.Session_info in
-      let module Id = Mesh_mail_ids.Identity in
-      [ (fun (identity : Id.t) ->
-            let name = Mesh_mail_ids.Name.to_string identity.name in
+      [ (fun (_ : Session_info_route.session) ->
             let pause = flag ^ ".pause" in
             if Sys.file_exists pause then
               Eio_unix.run_in_systhread (fun () ->
@@ -35,7 +33,8 @@ let test_session_info =
                     Unix.sleepf 0.02
                   done;
                   if Sys.file_exists pause then failwith "session info fixture timed out");
-            fun () ->
+            fun (latest : Session_info_route.session) ->
+              let name = Mesh_mail_ids.Name.to_string latest.name in
               if not (Sys.file_exists flag) then []
               else
                 [ Info.{ label = "Guide <" ^ name ^ ">";

@@ -22,9 +22,9 @@ export async function sessionInfoFixture(provider = true) {
     }
   };
   const list = () => request(side.socket, {op: 'list'}) as Promise<{name: string; created: number}[]>;
-  const launch = async (name: string) => {
+  const launch = async (name: string, {agent = 'codex', notice}: {agent?: string | null; notice?: string} = {}) => {
     const reply = await request(side.socket, {op: 'new', name, cwd: where.home, command: null, env: {},
-      meta: {agent: 'codex', known_agent: 'codex', nonce}}) as {ok: boolean};
+      meta: {agent, known_agent: agent, nonce, notice}}) as {ok: boolean};
     assert.equal(reply.ok, true, JSON.stringify(reply));
     const row = (await list()).find(row => row.name === name);
     assert.ok(row);
