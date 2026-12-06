@@ -17,10 +17,14 @@ const whenTranslated = (init) => { translatedInits.push(init); };
 // disposal) no local request or transport is permitted.
 let meshContext = null;
 let meshStopped = false;
+// The transport's open() resolved (MeshUI.start): until then, and for good once it is unavailable, no
+// effect is permitted. The transport is disposed once, last, when the page is disposed.
+let meshTransportOpen = false, meshTransportUnavailable = false, meshTransportDisposed = false;
+let meshTransportUnsubscribe = null;
 let meshPageSuspended = false, meshPageFinal = false, meshPageEpoch = 0;
 let meshPageCache = null;
 let meshCacheFocusRevision = 0;
-function localMeshEffectsAllowed() { return meshContext !== null && !meshStopped && !meshPageSuspended; }
+function localMeshEffectsAllowed() { return meshContext !== null && meshTransportOpen && !meshStopped && !meshPageSuspended; }
 function requireLocalMesh() {
   if (!localMeshEffectsAllowed()) throw new Error(t("mesh.localStopped"));
 }
@@ -34,12 +38,27 @@ function requestLocal(...args) {
 }
 // The local transport adapter (static/transport-contract.ts), the default: requests go to this
 // page's origin with fetch. With localTerminalSocket below, it is the only code of static/ that
-// calls fetch or opens a WebSocket (tests/transport-ratchet.test.ts). Only `request` is carried
-// through the context so far; terminal sockets still open in localTerminalSocket.
+// calls fetch or opens a WebSocket (tests/transport-ratchet.test.ts). Terminal sockets still open in
+// localTerminalSocket, not through openTerminal: under another adapter, terminals are reported as
+// unsupported (terminalsSupported) and no socket is opened.
 function localRequest(...args) {
   return fetch(...args);
 }
-const localTransport = Object.freeze({ request: localRequest });
+const localTransport = Object.freeze({
+  version: 1, capabilities: Object.freeze({ documents: "same-origin", push: true }),
+  open: () => Promise.resolve(), request: localRequest,
+  openTerminal: () => { throw new Error("transport-local:openTerminal"); },   // terminals: openLocalTerminal
+  onUnavailable: () => () => {}, dispose: () => {},
+});
+// Under another adapter, the parts it does not carry yet are refused with a message, never sent to
+// this page's origin instead: terminals, and documents when the adapter declares them unsupported.
+const terminalsSupported = () => meshContext?.transport === localTransport;
+const documentsSupported = () => meshContext?.transport.capabilities.documents === "same-origin";
+// What the start options give for a 401: the local mesh leaves for its sign-in page.
+function signedOut() {
+  try { meshContext?.unauthenticated?.(); } catch (error) { console.error("session-mesh: unauthenticated hook", error); }
+}
+function leaveForLogin() { location.href = "/login"; }
 function localActionUnavailable() {
   return !localMeshEffectsAllowed();
 }
@@ -711,7 +730,7 @@ class Pane {
         activate: (e, uri) => {
           if (isExternalUrl(uri)) return openExternalTab(uri);
           const target = uri.startsWith("file://") ? decodeURIComponent(new URL(uri).pathname) : uri;
-          if (e.ctrlKey || e.metaKey) describeWeb(target).then((d) => d && window.open(viewUrl(d), "_blank", "noopener"));
+          if (e.ctrlKey || e.metaKey) describeWeb(target).then((d) => d && openMeshDocumentTab(viewUrl(d)));
           else openWeb(target);
         },
       },
@@ -966,7 +985,7 @@ class Pane {
       else if (act === "board") openBoard(this.id);
       else if (act === "reload") this.reloadWeb();
       else if (act === "watch") this.toggleWatch();
-      else if (act === "newtab") { const w = find(this.id); if (w) describeWeb(w.target).then((d) => d && window.open(viewUrl(d), "_blank", "noopener")); }
+      else if (act === "newtab") { const w = find(this.id); if (w) describeWeb(w.target).then((d) => d && openMeshDocumentTab(viewUrl(d))); }
       const mode = e.target.closest("[data-adopt]")?.dataset.adopt;
       if (mode) this.adopt(mode, e.target);
       const h = e.target.closest("[data-hact]");
@@ -2479,7 +2498,19 @@ class Pane {
     see([id]);
     this.hist = null;
     $(".empty", this.el).hidden = true;
-    if (s.kind === "web" || s.kind === "board" || s.kind === "demo") {
+    if ((s.kind === "web" || s.kind === "board" || s.kind === "demo") && !documentsSupported()) {
+      // The adapter cannot serve frame documents: say so, and load nothing from this page's origin.
+      this.detach();
+      this.termEl.hidden = true;
+      this.unloadFrame();
+      const detail = $(".detail", this.el);
+      detail.hidden = false;
+      const notice = document.createElement("p");
+      notice.className = "transport-unsupported";
+      notice.setAttribute("role", "status");
+      notice.textContent = t("transport.documentsUnsupported");
+      detail.replaceChildren(notice);
+    } else if (s.kind === "web" || s.kind === "board" || s.kind === "demo") {
       this.detach();
       this.termEl.hidden = true;
       $(".detail", this.el).hidden = true;
@@ -2935,6 +2966,8 @@ class Pane {
       // A positive cached hint opens only an ACK-bound socket. Neither an absent
       // hint nor a failed handshake can open a raw socket before the listing.
       if (c.waitingListing) return;
+      // Fail closed: a terminal never falls back to this page's origin under another adapter.
+      if (!terminalsSupported()) return this.setConn(t("transport.terminalUnsupported"), true);
       this.setConn(c.retry ? t("conn.reconnecting") : t("conn.connecting"));
       if (this.inputAck) {
         ackAttempted.add(`${name}\0${c.created}`);
@@ -3306,7 +3339,7 @@ function followLink(kind, text, e, pane) {
   if (kind === "url") return openExternalTab(text);
   const base = sessionBases(pane.id);
   if (kind === "dir") return openTree(text, base);
-  if (e.ctrlKey || e.metaKey) describeWeb(text, base).then((d) => d && window.open(viewUrl(d), "_blank", "noopener"));
+  if (e.ctrlKey || e.metaKey) describeWeb(text, base).then((d) => d && openMeshDocumentTab(viewUrl(d)));
   else openWeb(text, base);
 }
 
@@ -3322,6 +3355,12 @@ function openExternalTab(url) {
   if (localActionUnavailable()) return;
   if (!isExternalUrl(url)) return flash(t("link.invalidExternal"));
   window.open(url, "_blank", "noopener,noreferrer");
+}
+// A mesh document (/view, the board) in a new tab: loaded by the browser from this page's origin, so
+// refused with a message when the transport adapter declares documents unsupported.
+function openMeshDocumentTab(url) {
+  if (!documentsSupported()) return flash(t("transport.documentsUnsupported"));
+  window.open(url, "_blank", "noopener");
 }
 
 async function openInExternalBrowser(url) {
@@ -3876,6 +3915,7 @@ function handleOpen(o) {
 // never has it; a reload of the same src (moving panes) keeps it.
 function loadFrame(frame, src, viewAlreadyInvalidated = false) {
   requireLocalMesh();
+  if (!documentsSupported()) throw new Error(t("transport.documentsUnsupported"));
   const pane = panes.find((candidate) => $(".web", candidate.el) === frame);
   if (pane) pane.identityLoad = "loading";
   if (!viewAlreadyInvalidated) pane?.invalidateActionView();
@@ -4327,11 +4367,11 @@ async function runPaneAction(action, target) {
   else if (action === "newtab") {
     const session = find(target.id);
     if (session?.kind === "board") {
-      if (paneTargets.valid(target)) window.open(`/static/board.html?v=${encodeURIComponent(loadedVersion)}&session=${encodeURIComponent(session.session)}`, "_blank", "noopener");
+      if (paneTargets.valid(target)) openMeshDocumentTab(`/static/board.html?v=${encodeURIComponent(loadedVersion)}&session=${encodeURIComponent(session.session)}`);
       return;
     }
     const described = session && await describeWeb(session.target);
-    if (described && paneTargets.valid(target)) window.open(viewUrl(described), "_blank", "noopener");
+    if (described && paneTargets.valid(target)) openMeshDocumentTab(viewUrl(described));
   }
 }
 
@@ -6170,7 +6210,7 @@ async function loadLocalInventory(signal, attempt) {
     forgetKnownSessions();
     dictation?.dispose();
     inlineDictation?.dispose(); inlineDictationView?.cancel();
-    location.href = "/login";
+    signedOut();
     return { kind: "refused" };
   }
   if (!response.ok) return { kind: "failed", status: response.status };
@@ -6946,7 +6986,7 @@ async function fetchHistory() {
     const r = await requestLocal(`/api/history${params.size ? `?${params}` : ""}`);
     if (r.status === 401) {
       forgetKnownSessions();   // as a refused listing does: the Projects view's drafts go too
-      location.href = "/login";
+      signedOut();
       return;
     }
     if (!r.ok) throw new Error(serverText(await r.text()) || r.statusText);
@@ -10183,7 +10223,7 @@ document.addEventListener("keydown", (e) => {
 const pushBtn = $("#btn-push");
 const pushDetailRow = $("#push-detail-row"), pushDetailBox = $("#push-detail");
 let pushDetail = false;   // this device's choice: the detailed notification (agent text, command, choices); minimal by default
-const pushSupported = () => localMeshEffectsAllowed() && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const pushSupported = () => localMeshEffectsAllowed() && meshContext.transport.capabilities.push && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 async function currentSub() {
   requireLocalMesh();
   const reg = await navigator.serviceWorker.getRegistration("/");
@@ -10392,11 +10432,32 @@ async function bootMesh() {
   return { firstListing };
 }
 
-function startLocalMesh() {
-  const started = startMesh({ inventory: loadLocalInventory, storagePrefix: "mesh", transport: localTransport });
+// The explicit start of the interface. options (each optional):
+// - transport: a transport adapter (static/transport-contract.ts), checked once and kept for the page's
+//   life; the default is the local adapter. A transport that is not usable is never replaced by
+//   another: the page shows that it is unavailable and makes no request.
+// - storagePrefix: the namespace of this browser's saved state ("mesh" by default).
+// - unauthenticated: called when the mesh answers 401; the local mesh's default leaves for /login,
+//   another transport's default does nothing.
+// Resolves to {refresh, dispose} once the first listing is in; rejects with TransportUnavailableError
+// when the transport's open() fails.
+const START_OPTIONS = new Set(["transport", "storagePrefix", "unauthenticated"]);
+function start(options = {}) {
+  if (typeof options !== "object" || options === null) throw new TypeError("start-options");
+  for (const key of Object.keys(options)) if (!START_OPTIONS.has(key)) throw new TypeError(`start-options:${key}`);
+  const local = options.transport === undefined;
+  const transport = local ? localTransport : MeshPaneActions.transport.checkTransport(options.transport);
+  const storagePrefix = options.storagePrefix ?? "mesh";
+  if (typeof storagePrefix !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(storagePrefix)) throw new TypeError("start-options:storagePrefix");
+  const unauthenticated = options.unauthenticated ?? (local ? leaveForLogin : null);
+  if (unauthenticated !== null && typeof unauthenticated !== "function") throw new TypeError("start-options:unauthenticated");
+  const started = startMesh({ inventory: loadLocalInventory, storagePrefix, transport, unauthenticated });
   // the first page load after an update moves this browser's recent folders, before any sign-in page can drop them
-  void started.then(moveRecentFoldersToRunner).catch(() => {});   // resolved once the first listing gave the home folder
+  if (local) void started.then(moveRecentFoldersToRunner).catch(() => {});   // resolved once the first listing gave the home folder
   return started;
+}
+function startLocalMesh() {
+  return start({});
 }
 
 // The language setting (footer): the browser's language, or a forced one kept in
@@ -10546,8 +10607,18 @@ whenTranslated(() => {
 async function startMesh(context) {
   if (meshContext !== null) throw new Error("Mesh already started");
   meshContext = Object.freeze(context);
+  const { transport } = meshContext;
+  meshTransportUnsubscribe = transport.onUnavailable(() => transportUnavailable());
+  // No effect before the transport is open; one that cannot open leaves the page unavailable. The
+  // local adapter opens at once, so its effects (the English configuration while the catalogs load,
+  // for one) are allowed as early as before.
+  let opened = true;
+  try { await transport.open(); } catch { opened = false; }
+  if (!opened) transportUnavailable();
+  else if (!meshTransportUnavailable) meshTransportOpen = true;
   await MeshI18n.ready;
   for (const init of translatedInits.splice(0)) init();
+  if (!opened || meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError();
   // All eager store reads above used defaults while pending. Hydrate only the
   // selected namespace, before workspace/panes or any selected-context effect.
   fontSize = store.get("font", touch ? 12 : 13.5);
@@ -10563,7 +10634,7 @@ async function startMesh(context) {
   initializeLocalInputTab();
   startDictation();
   sessionRequestTab = sessionRequestTabNonce();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if (transport.capabilities.push && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   navigator.serviceWorker?.addEventListener("message", handleLocalServiceWorkerMessage);
   for (const button of document.querySelectorAll("[data-close-dialog]")) {
     button.addEventListener("click", () => {
@@ -10583,7 +10654,16 @@ async function startMesh(context) {
   });
 }
 
-globalThis.MeshUI = Object.freeze({ startLocalMesh, forgetKnownSessions });
+// The transport became unavailable (its open() failed, or onUnavailable fired): the page says so and is
+// disposed, polling and terminals included. It never retries through another path; a reload starts again.
+// The banner's text comes from its data-i18n key (static/index.html), applied once the catalogs are in.
+function transportUnavailable() {
+  if (meshStopped || meshTransportUnavailable) return;
+  meshTransportUnavailable = true; meshTransportOpen = false;
+  $("#transport-unavailable").hidden = false;
+  disposeLocalPage();
+}
+globalThis.MeshUI = Object.freeze({ start, startLocalMesh, forgetKnownSessions });
 window.addEventListener("pagehide", (event) => {
   if (event.persisted && !meshPageFinal) suspendLocalPage();
   else disposeLocalPage();
@@ -10624,6 +10704,13 @@ function disposeLocalPage() {
   for (const pane of panes) {pane.invalidateActionView(); pane.detach();}
   for (const handle of localTerminalHandles) handle.dispose();
   disposeLocalInputScopes();
+  disposeTransport();
+}
+function disposeTransport() {
+  if (!meshContext || meshTransportDisposed) return;
+  meshTransportDisposed = true;
+  meshTransportUnsubscribe?.(); meshTransportUnsubscribe = null;
+  try { meshContext.transport.dispose(); } catch (error) { console.error("session-mesh: transport dispose", error); }
 }
 function suspendLocalPage() {
   if (!localMeshEffectsAllowed()) return;
