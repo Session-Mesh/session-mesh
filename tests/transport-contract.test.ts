@@ -29,7 +29,7 @@ function adapter(overrides: Record<string, unknown> = {}): Record<string, unknow
 describe('transport contract v1', () => {
   test('a complete adapter is returned as a frozen copy of what was checked', () => {
     assert.equal(MESH_TRANSPORT_VERSION, 1);
-    for (const capabilities of [{documents: 'same-origin', push: false}, {documents: 'unsupported', push: true}]) {
+    for (const capabilities of [{documents: 'same-origin', push: false}, {documents: 'unsupported', push: true}, {documents: 'request', push: false}]) {
       const value = adapter({capabilities});
       const checked = checkTransport(value);
       assert.notEqual(checked, value);

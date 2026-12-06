@@ -9,9 +9,10 @@
 // browserStorage then returns a store kept in the page's memory, lost when the page goes. The local
 // mesh (no mark) uses the browser's own localStorage and sessionStorage, as before.
 //
-// When the adapter declares documents unsupported, app.js marks the page with
-// data-mesh-documents="unsupported": a link to this page's own origin would load a document from it
-// outside the adapter, so pageOriginRefused tells the link builders to show the text without the link.
+// When the adapter declares a document mode other than "same-origin", app.js marks the page with
+// data-mesh-documents="<mode>" ("unsupported" or "request"): a link to this page's own origin would load a
+// document from it outside the adapter, so pageOriginRefused tells the link builders to show the text
+// without the link.
 
 /** Whether the page keeps its state in memory only (another adapter than the local one). */
 export function memoryOnly(doc: Document): boolean {
@@ -47,8 +48,9 @@ export function browserStorage(win: Window | null | undefined, kind: 'local' | '
   return kind === 'local' ? win.localStorage : win.sessionStorage;
 }
 
-/** Whether a link to `href` must stay text: it names this page's own origin and the adapter carries no documents. */
+/** Whether a link to `href` must stay text: it names this page's own origin and the adapter's documents do not come from it. */
 export function pageOriginRefused(doc: Document, href: string): boolean {
-  if (doc.documentElement.dataset.meshDocuments !== 'unsupported') return false;
+  const mode = doc.documentElement.dataset.meshDocuments;
+  if (mode === undefined || mode === 'same-origin') return false;
   try { return new URL(href, doc.baseURI).origin === doc.defaultView?.location.origin; } catch { return true; }
 }

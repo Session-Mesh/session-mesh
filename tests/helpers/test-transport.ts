@@ -53,7 +53,7 @@ export type RouteAnswer = Response | {network: true} | Promise<Response | {netwo
 export type Route = (request: RecordedRequest) => RouteAnswer;
 
 export interface TestTransportOptions {
-  documents?: 'same-origin' | 'unsupported';
+  documents?: 'same-origin' | 'unsupported' | 'request';
   push?: boolean;
   /** open() rejects: the UI must stay unavailable and send nothing. */
   openFails?: boolean;

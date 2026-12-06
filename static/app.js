@@ -56,10 +56,15 @@ const localTransport = Object.freeze({
 //   - documentMode(): what a pane shows in place of a frame. Each display site switches on it, and its default
 //     branch is the unsupported message: a mode it does not handle shows nothing from the origin.
 // Under "unsupported", documents are refused with a message, never loaded from this page's origin instead.
-const DOCUMENT_MODES = Object.freeze(["same-origin", "unsupported"]);
+// Under "request", a pane reads its document through the adapter into an isolated frame (Pane.loadRequestedDocument,
+// static/transport-documents.ts); what loads from the origin (a new tab, a download) is refused as under "unsupported".
+const DOCUMENT_MODES = Object.freeze(["same-origin", "unsupported", "request"]);
 const documentMode = () => meshContext?.capabilities.documents ?? "unsupported";
 const documentsSupported = () => documentMode() === "same-origin";
-const refuseDocuments = () => flash(t("transport.documentsUnsupported"));
+const refuseDocuments = () => flash(t(documentMode() === "request" ? "transport.documentsInPane" : "transport.documentsUnsupported"));
+// Why a document read through the adapter is not shown (transportDocuments.readDocument's refusals).
+const DOCUMENT_REFUSALS = Object.freeze({ "too-large": "transport.documentTooLarge", "not-viewable": "transport.documentNotViewable",
+  "needs-scripts": "transport.documentNeedsScripts", failed: "transport.documentFailed" });
 // The adapter's capabilities, read once at start into a frozen copy that every guard reads: a value the
 // adapter changes afterwards has no effect. A value other than the v1 ones reads as the closed one.
 function snapshotCapabilities(capabilities) {
@@ -2295,6 +2300,16 @@ class Pane {
   // /view URLs expire: reload with a freshly signed one
   async reloadWeb(target = null) {
     if (target && !paneTargets.valid(target)) return;
+    if (documentMode() === "request") {
+      // Read again through the adapter, a file with a fresh description.
+      const shown = find(this.id);
+      if (!shown) return;
+      if (shown.kind !== "web") return this.loadRequestedDocument(shown, documentFrameSource(shown));
+      const plain = await describeWeb(shown.target);
+      const d = plain && shown.source ? sourceEntry(plain) : plain;
+      if (!d || this.id !== d.id || (target && !paneTargets.valid(target))) return;
+      return this.loadRequestedDocument(d, documentFrameSource(d));
+    }
     // The reload loads its frame from this page's origin without going through show(): refused here, before
     // any request, with the pane's message (loadFrame refuses as well).
     if (!documentsSupported()) return refuseDocuments();
@@ -2623,11 +2638,7 @@ class Pane {
     if (!s) return;
     this.cachedTerminalMoveBlockedId = null;
     const frame = $(".web", this.el);
-    const src = s.kind === "board" ? `/static/board.html?v=${encodeURIComponent(loadedVersion)}&session=${encodeURIComponent(s.session)}`
-      : s.kind === "demo" ? s.demoId === "legacy"
-        ? `/demo-scene/${encodeURIComponent(s.name)}/${s.version}?created=${encodeURIComponent(s.created)}`
-        : `/demo-scene/${encodeURIComponent(s.name)}/${encodeURIComponent(s.demoId)}/${s.version}?created=${encodeURIComponent(s.created)}`
-      : s.kind === "web" ? viewUrl(s) : null;
+    const src = documentFrameSource(s);
     if (force || this.id !== id || this.actionKind !== s.kind
         || (src !== null && frame.dataset.src !== src)) this.invalidateActionView();
     this.actionKind = s.kind;
@@ -2638,19 +2649,18 @@ class Pane {
     this.hist = null;
     $(".empty", this.el).hidden = true;
     const framed = s.kind === "web" || s.kind === "board" || s.kind === "demo";
-    if (framed && documentMode() !== "same-origin") {
+    if (framed && documentMode() === "request") {
+      // Read through the adapter into an isolated frame; nothing is loaded from this page's origin.
+      this.detach();
+      this.termEl.hidden = true;
+      if (force || frame.dataset.src !== src || !frame.srcdoc) this.loadRequestedDocument(s, src);
+      else { $(".detail", this.el).hidden = true; frame.hidden = false; }
+    } else if (framed && documentMode() !== "same-origin") {
       // The adapter cannot serve frame documents ("unsupported", and any mode this switch does not handle):
       // say so, and load nothing from this page's origin.
       this.detach();
       this.termEl.hidden = true;
-      this.unloadFrame();
-      const detail = $(".detail", this.el);
-      detail.hidden = false;
-      const notice = document.createElement("p");
-      notice.className = "transport-unsupported";
-      notice.setAttribute("role", "status");
-      notice.textContent = t("transport.documentsUnsupported");
-      detail.replaceChildren(notice);
+      this.showDocumentNotice(t("transport.documentsUnsupported"));
     } else if (framed) {
       this.detach();
       this.termEl.hidden = true;
@@ -2699,8 +2709,58 @@ class Pane {
     this.resetFrameHistory();
     frame.hidden = true;
     frame.removeAttribute("src");
+    // A document read through the adapter is replaced by an empty one, not removed: removing srcdoc starts a
+    // navigation to about:blank that can settle after a srcdoc set right after it, and leave the frame blank.
+    if (frame.hasAttribute("srcdoc")) frame.srcdoc = "";
+    // A document still being read through the adapter is not shown once its pane moved on.
+    this.documentLoad = (this.documentLoad ?? 0) + 1;
     delete frame.dataset.src;
     delete frame.dataset.token;
+  }
+
+  // A message in place of the pane's frame (the adapter does not serve this document, or refused it).
+  showDocumentNotice(text) {
+    this.unloadFrame();
+    const detail = $(".detail", this.el);
+    detail.hidden = false;
+    const notice = document.createElement("p");
+    notice.className = "transport-unsupported";
+    notice.setAttribute("role", "status");
+    notice.textContent = text;
+    detail.replaceChildren(notice);
+  }
+
+  // Document mode "request": reads `s` (a web document, a demo scene or the whiteboard) through the adapter
+  // and shows it in the pane's frame as a srcdoc under an empty sandbox (static/transport-documents.ts), or a
+  // message saying why it is not shown. `src` is what show() compares, never a URL the frame gets.
+  async loadRequestedDocument(s, src) {
+    const docs = MeshPaneActions.transportDocuments;
+    const frame = $(".web", this.el);
+    this.resetFrameHistory();
+    const load = this.documentLoad = (this.documentLoad ?? 0) + 1;
+    // Another document than the one shown: nothing stale stays on screen while this one is read.
+    $(".detail", this.el).hidden = true;
+    if (frame.dataset.src !== src) frame.hidden = true;
+    const source = s.kind === "board" ? { kind: "board" }
+      : s.kind === "demo" ? { kind: "demo", url: src, sandbox: typeof s.sandbox === "string" ? s.sandbox : null }
+        : s.type === "file" ? { kind: "file", url: s.url, ext: String(s.ext ?? ""), inert: s.inert === true, source: s.source === true }
+          : { kind: "other" };
+    let read;
+    try { read = await docs.readDocument(requestLocal, source, { omitted: t("transport.documentOmitted") }); }
+    catch { read = { ok: false, refusal: "failed" }; }
+    // Stale: the pane shows something else, or this load was replaced or unloaded meanwhile.
+    if (this.documentLoad !== load || this.id !== s.id || !localMeshEffectsAllowed()) return;
+    if (!read.ok) return this.showDocumentNotice(t(DOCUMENT_REFUSALS[read.refusal] ?? "transport.documentFailed",
+      { max: "4 MiB" }));
+    // The sandbox first, then the document: the attribute applies from the navigation srcdoc starts.
+    frame.removeAttribute("src");
+    frame.setAttribute("sandbox", docs.DOCUMENT_FRAME_SANDBOX);
+    frame.srcdoc = read.srcdoc;
+    frame.dataset.src = src;
+    this.identityLoad = "loading";
+    $(".detail", this.el).hidden = true;
+    frame.hidden = false;
+    this.header();
   }
 
   // a past session: its card, fetched with the long fields (summary…)
@@ -3552,6 +3612,14 @@ for (const [type, focused] of [["blur", false], ["focus", true]])
 
 // A document's URL with its line, if any: the code viewer jumps to #L<n>.
 const viewUrl = (w) => w.url + (w.line ? `#L${w.line}` : "");
+// What a document pane shows: the frame source of a web document, the whiteboard or a demo scene (null otherwise).
+function documentFrameSource(s) {
+  return s.kind === "board" ? `/static/board.html?v=${encodeURIComponent(loadedVersion)}&session=${encodeURIComponent(s.session)}`
+    : s.kind === "demo" ? s.demoId === "legacy"
+      ? `/demo-scene/${encodeURIComponent(s.name)}/${s.version}?created=${encodeURIComponent(s.created)}`
+      : `/demo-scene/${encodeURIComponent(s.name)}/${encodeURIComponent(s.demoId)}/${s.version}?created=${encodeURIComponent(s.created)}`
+    : s.kind === "web" ? viewUrl(s) : null;
+}
 
 // "file.py:42", "file.py:42:7" (a column, ignored) or "file.py:10-20" (a range)
 function splitLine(target) {
@@ -6947,8 +7015,9 @@ async function setWatch(w, on) {
 let polling = false;
 async function pollWatched() {
   if (!localMeshEffectsAllowed()) return;
-  // A watched document is reloaded from this page's origin: nothing to watch when the adapter carries no documents.
-  const watched = documentsSupported() ? panes.filter((p) => isWebPane(p.id) && webs.get(p.id)?.watch) : [];
+  // A watched document is reloaded from this page's origin, or through the adapter under "request": nothing to
+  // watch when the adapter carries no documents.
+  const watched = documentsSupported() || documentMode() === "request" ? panes.filter((p) => isWebPane(p.id) && webs.get(p.id)?.watch) : [];
   if (polling || !watched.length) return;
   polling = true;
   try {
@@ -10823,9 +10892,10 @@ async function startMesh(context) {
   if (meshContext !== null) throw new Error("Mesh already started");
   meshContext = Object.freeze({ ...context, capabilities: snapshotCapabilities(context.transport.capabilities) });
   const { transport, capabilities } = meshContext;
-  // The page's Markdown helpers (static/project-markdown.ts, bundled apart) read this: no /viewlib script
-  // is loaded from this page's origin when the adapter declares documents unsupported.
-  if (capabilities.documents !== "same-origin") document.documentElement.dataset.meshDocuments = "unsupported";
+  // The page's Markdown helpers and link builders (static/project-markdown.ts, static/page-persistence.ts,
+  // bundled apart) read this: no /viewlib script is loaded from this page's origin when the adapter declares
+  // documents unsupported, and no link leads to this page's origin under any mode but "same-origin".
+  if (capabilities.documents !== "same-origin") document.documentElement.dataset.meshDocuments = capabilities.documents;
   // The modules bundled apart keep their state in the page's memory (static/page-persistence.ts).
   if (!persistsInBrowser()) document.documentElement.dataset.meshStorage = "memory";
   // Until open() settles, onUnavailable only records the fact: the page is disposed once, after the
