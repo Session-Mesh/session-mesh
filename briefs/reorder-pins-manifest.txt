@@ -12,7 +12,7 @@ tests/pins-reorder.test.ts
 tests/pins-reorder-browser.test.ts
 tests/macos-ci-tests.txt
 docs/features.md
-changelog.d/reorder-pinned-sessions.md
+changelog.d/588-reorder-pinned-sessions.md
 package.json
 briefs/
 specs/reorder-pins.md

@@ -40,6 +40,20 @@
       "at": "2026-12-06T20:03:30.841Z",
       "by": "roster-qa",
       "reason": "Feature checks pass; complete repository and peer integration gates remain failing. See QA report."
+    },
+    {
+      "phase": "implement",
+      "outcome": "COMPLETED",
+      "at": "2026-12-06T20:07:31.768Z",
+      "by": "roster-implement",
+      "reason": "Correct the earlier PARTIAL classification: implementation is complete. Failing repository gates belong to the separate QA verdict."
+    },
+    {
+      "phase": "qa",
+      "outcome": "NO-GO",
+      "at": "2026-12-06T20:07:31.768Z",
+      "by": "roster-qa",
+      "reason": "Reaffirm the existing round 1 verdict after correcting implementation status; no new QA attempt or qualifying count. Draft PR #588 retains all documented failures."
     }
   ],
   "current_phase": "qa"
