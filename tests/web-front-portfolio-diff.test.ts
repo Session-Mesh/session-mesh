@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// GET /api/portfolio/diff/{selector} answered by the front's test server with the native listing
-// (ocaml/web/test/front_listing_web.exe, Portfolio_diff_route) against server.py's api_portfolio_diff.
+// GET /api/portfolio/diff/{selector} answered by mesh-web (web/portfolio_diff_route.ml, on the store its listing
+// mints selectors with). Every answer (status, fields but the date and the server, body) must equal the one
+// recorded in tests/fixtures/golden/web-front-portfolio-diff.json, which holds server.py's api_portfolio_diff's
+// answers to the same requests.
 //
-// Both servers look for the two Git observers in <install dir>/_opam/bin, the directory of server.py and the
-// parent of the front's static directory: the test copies the server's files and static/ into a scratch
-// install root whose _opam/bin holds a fake worktree observer (every directory observed, so the listing mints a
-// selector for it) and a fake contextual diff driven by a mode file. Each server has its own home and its own
-// scripted PTY host, both reading one control file. A selector is signed by each server's own key: each side's
-// request carries the selector of its own listing answer. Every answer is compared on its status, its headers
-// (but the date and the server) and its body, byte for byte.
+// The server looks for the two Git observers in <install dir>/_opam/bin: the test copies the server's files and
+// static/ into a scratch install root whose _opam/bin holds a fake worktree observer (every directory observed, so
+// the listing mints a selector for it) and a fake contextual diff driven by a mode file. A scripted PTY host reads
+// a control file. A selector is signed by the server's own key: each request carries the selector of the server's
+// own listing answer, and a selector in an answer is recorded as <SELECTOR>; the scratch folder of the observed
+// directories as <work>, a length that is the body's as such. MESH_WRITE_VECTORS=1 rewrites the file from the
+// server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
 import assert from 'node:assert/strict';
 import {spawn, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -18,11 +20,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
 import {removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {nativeProbe} from './native-probe.ts';
-import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
+import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
 
-const FRONT_LISTING_WEB = nativeProbe('MESH_FRONT_LISTING_WEB');
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-portfolio-diff.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const VOLATILE = new Set(['date', 'server']);
 const MESH_HISTORY = process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe');
 
@@ -104,8 +108,7 @@ async function stopHost(host: Host | undefined): Promise<void> {
   host.child.kill('SIGTERM');
   await closed;
 }
-
-// ---------------------------------------------------------------- requests and comparison
+// ---------------------------------------------------------------- requests
 
 function sessionToken(master: string, name: string, n: string): string {
   const key = crypto.createHmac('sha256', master).update('session-mesh/session-token/v1').digest();
@@ -113,8 +116,7 @@ function sessionToken(master: string, name: string, n: string): string {
   return `ms1.${name}.${n}.${mac}`;
 }
 
-type Side = {name: string; where: Scratch; token: string; host?: Host; front?: ChildProcess; python?: ChildProcess;
-  output: () => string; selectors: Map<string, string>};
+type Side = {where: Scratch; token: string; host?: Host; server?: ChildProcess; output: () => string; selectors: Map<string, string>};
 type Auth = {kind: 'bearer'} | {kind: 'none'} | {kind: 'session'; name: string; nonce: string};
 
 function credentials(auth: Auth, token: string): string {
@@ -133,40 +135,20 @@ function request(side: Side, method: string, target: string, auth: Auth = {kind:
 
 type Normal = {status: number; headers: [string, string][]; body: string};
 
-function normalise(response: Parsed, side: Side): Normal {
-  // a selector is each server's own: it is never echoed, but a leak would be masked out of a comparison
+function normalise(response: Parsed, side: Side, work: string): Normal {
+  // a selector is the server's own: it is never echoed, but a leak would be masked out of a comparison
   let body = response.body.toString('latin1');
   for (const selector of side.selectors.values()) body = body.split(selector).join('<SELECTOR>');
+  body = body.split(work).join('<work>');
   return {status: response.status,
     headers: response.headers.filter(([name]) => !VOLATILE.has(name))
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([name, value]): [string, string] =>
+        [name, name === 'content-length' && Number(value) === response.body.length ? '<the body>' : value]),
     body};
 }
 
 // ---------------------------------------------------------------- the scenario
-
-async function startFront(side: Side, staticDir: string): Promise<void> {
-  let output = '';
-  const child = spawn(FRONT_LISTING_WEB, [staticDir], {env: side.where.env, stdio: ['ignore', 'pipe', 'pipe']});
-  child.stdout!.on('data', chunk => { output += chunk; });
-  child.stderr!.on('data', chunk => { output += chunk; });
-  side.front = child;
-  side.output = () => output;
-  for (let attempt = 0; attempt < 400; attempt += 1) {
-    if (child.exitCode !== null) break;
-    if (output.includes('mesh-web on') && await accepts(side.where.port)) return;
-    await sleep(25);
-  }
-  throw new Error(`front_listing_web did not listen:\n${output}`);
-}
-
-async function stopFront(side: Side): Promise<void> {
-  const child = side.front;
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  const closed = new Promise(resolve => child.on('close', resolve));
-  child.kill('SIGTERM');
-  await closed;
-}
 
 type Session = {name: string; created: number; pid: number; cwd: string; meta: Record<string, unknown>};
 
@@ -176,10 +158,10 @@ function item(s: Session): Record<string, unknown> {
 
 const nonce = (c: string): string => c.repeat(32);
 
-test('GET /api/portfolio/diff/{selector} answers as server.py does', {timeout: 600_000}, async () => {
+test('GET /api/portfolio/diff/{selector} answers as recorded', {timeout: 600_000}, async () => {
   const children: ChildProcess[] = [];
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'portfolio-diff-work-'));
-  const sides: Side[] = [];
+  let side: Side | undefined;
   try {
     const dirA = path.join(work, 'alpha');
     const dirB = path.join(work, 'beta');
@@ -207,75 +189,60 @@ test('GET /api/portfolio/diff/{selector} answers as server.py does', {timeout: 6
     installRoot(root, modeFile);
     const diffTool = path.join(root, '_opam', 'bin', 'gitwright-contextual-diff');
 
-    for (const name of ['python', 'front']) {
-      const where = await scratchHome(`portfolio-diff-${name}-`, {MESH_MESH_HISTORY_CMD: MESH_HISTORY});
-      fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
-      const token = crypto.randomBytes(32).toString('hex');
-      fs.writeFileSync(path.join(where.confDir, 'token'), token + '\n', {mode: 0o600});
-      fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-      sides.push({name, where, token, output: () => '', selectors: new Map()});
-    }
-    const [py, fr] = sides as [Side, Side];
-    const socketOf = (side: Side): string => path.join(side.where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock');
-    for (const side of sides) side.host = await startHost(socketOf(side), control);
-    const started = await runServer(py.where, root);
-    py.python = started.child;
-    py.output = started.output;
+    const where = await scratchHome('portfolio-diff-', {MESH_MESH_HISTORY_CMD: MESH_HISTORY});
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    const token = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(path.join(where.confDir, 'token'), token + '\n', {mode: 0o600});
+    fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    side = {where, token, output: () => '', selectors: new Map()};
+    const s = side;
+    s.host = await startHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), control);
+    const started = await runServer(where, root);
+    s.server = started.child;
+    s.output = started.output;
     assert.equal(started.result.listened, true, started.result.output);
-    await startFront(fr, path.join(root, 'static'));
 
-    const failures: string[] = [];
-    let compared = 0;
-    const one = async (name: string, make: (side: Side) => Buffer, head = false): Promise<Normal[]> => {
-      const answers: Normal[] = [];
-      for (const side of sides) {
-        const {data} = await exchange(side.where.port, make(side), {quiet: 30_000});
-        const parsed = parseResponse(data, head);
-        if (parsed.rest.length !== 0) failures.push(`${name}: ${side.name} wrote ${parsed.rest.length} bytes after the answer`);
-        answers.push(normalise(parsed, side));
-      }
-      const [a, b] = answers as [Normal, Normal];
-      compared += 1;
-      if (a.status !== b.status) failures.push(`${name}: status ${a.status} vs ${b.status}`);
-      else if (JSON.stringify(a.headers) !== JSON.stringify(b.headers))
-        failures.push(`${name}: headers ${JSON.stringify(a.headers)} vs ${JSON.stringify(b.headers)}`);
-      else if (a.body !== b.body) failures.push(`${name}: body ${JSON.stringify(a.body)} vs ${JSON.stringify(b.body)}`);
-      return answers;
+    const observed: Record<string, unknown> = {};
+    const one = async (name: string, make: (side: Side) => Buffer, head = false): Promise<Normal> => {
+      const {data} = await exchange(where.port, make(s), {quiet: 30_000});
+      const parsed = parseResponse(data, head);
+      assert.equal(parsed.rest.length, 0, `${name}: bytes written after the answer`);
+      const answer = normalise(parsed, s, work);
+      assert.ok(!Object.hasOwn(observed, name), `two answers named ${name}`);
+      observed[name] = answer;
+      return answer;
     };
-    // each side's listing mints its own selectors, one per directory observed as a repository
+    // the listing mints selectors, one per directory observed as a repository
     const list = async (): Promise<void> => {
-      for (const side of sides) {
-        const {data} = await exchange(side.where.port, request(side, 'GET', '/api/sessions'), {quiet: 90_000});
-        const answer = JSON.parse(parseResponse(data).body.toString('utf8'));
-        side.selectors.clear();
-        for (const row of answer.portfolio.mesh_sessions.directories ?? []) {
-          if (typeof row.diff_selector === 'string') side.selectors.set(row.cwd, row.diff_selector);
-        }
-        assert.ok(side.selectors.has(dirA) && side.selectors.has(dirB),
-          `${side.name}: a selector for each directory: ${JSON.stringify(answer.portfolio)}`);
+      const {data} = await exchange(where.port, request(s, 'GET', '/api/sessions'), {quiet: 90_000});
+      const answer = JSON.parse(parseResponse(data).body.toString('utf8'));
+      s.selectors.clear();
+      for (const row of answer.portfolio.mesh_sessions.directories ?? []) {
+        if (typeof row.diff_selector === 'string') s.selectors.set(row.cwd, row.diff_selector);
       }
+      assert.ok(s.selectors.has(dirA) && s.selectors.has(dirB), `a selector for each directory: ${JSON.stringify(answer.portfolio)}`);
     };
     const diff = (cwd: string, suffix = '', method = 'GET', auth: Auth = {kind: 'bearer'}) => (side: Side): Buffer =>
       request(side, method, `/api/portfolio/diff/${side.selectors.get(cwd)}${suffix}`, auth);
 
     await list();
     // the tool's answers
-    const [observed] = await one('observed', diff(dirA));
-    assert.equal(observed!.status, 200);
-    assert.equal(JSON.parse(observed!.body).state, 'observed');
-    assert.ok(JSON.parse(observed!.body).unified.includes(dirA), 'the directory is the argument');
-    assert.match(observed!.body, /\\u00e9/, 'non-ASCII written as json.dumps writes it');
+    const observedDiff = await one('observed', diff(dirA));
+    assert.equal(observedDiff.status, 200);
+    assert.equal(JSON.parse(observedDiff.body).state, 'observed');
+    assert.ok(JSON.parse(observedDiff.body).unified.includes('<work>/alpha'), 'the directory is the argument');
+    assert.match(observedDiff.body, /\\u00e9/, 'non-ASCII written as json.dumps writes it');
     await one('observed, other directory', diff(dirB));
     await one('HEAD', diff(dirA, '', 'HEAD'), true);
     for (const mode of ['clean', 'over', 'extra', 'garbage', 'surrogate', 'fail']) {
       setDiff(mode);
-      const [answer] = await one(`tool ${mode}`, diff(dirA));
-      assert.equal(answer!.status, 200, mode);
+      const answer = await one(`tool ${mode}`, diff(dirA));
+      assert.equal(answer.status, 200, mode);
     }
     setDiff('observed');
     fs.chmodSync(diffTool, 0o644);
-    const [missing] = await one('tool not executable', diff(dirA));
-    assert.equal(JSON.parse(missing!.body).state, 'unavailable');
+    const missing = await one('tool not executable', diff(dirA));
+    assert.equal(JSON.parse(missing.body).state, 'unavailable');
     fs.renameSync(diffTool, diffTool + '.off');
     await one('tool missing', diff(dirA));
     fs.renameSync(diffTool + '.off', diffTool);
@@ -284,8 +251,8 @@ test('GET /api/portfolio/diff/{selector} answers as server.py does', {timeout: 6
     // a query is refused; an empty one is no query
     await list();
     for (const query of ['?a=1', '?=', '?a', '?%26', '?', '?&', '?&&']) {
-      const [answer] = await one(`query ${query}`, diff(dirA, query));
-      assert.equal(answer!.status, ['?', '?&', '?&&'].includes(query) ? 200 : 404, query);
+      const answer = await one(`query ${query}`, diff(dirA, query));
+      assert.equal(answer.status, ['?', '?&', '?&&'].includes(query) ? 200 : 404, query);
     }
     await one('valid after the queries', diff(dirA));
 
@@ -307,7 +274,6 @@ test('GET /api/portfolio/diff/{selector} answers as server.py does', {timeout: 6
       const nA = side.selectors.get(dirA)!.split('.')[0], macB = side.selectors.get(dirB)!.split('.')[1];
       return fixed(`${nA}.${macB}`)(side);
     });
-    await one('the other server\'s selector', side => fixed((side === py ? fr : py).selectors.get(dirA)!)(side));
 
     // authentication and method
     await one('no credential', diff(dirA, '', 'GET', {kind: 'none'}));
@@ -316,31 +282,36 @@ test('GET /api/portfolio/diff/{selector} answers as server.py does', {timeout: 6
 
     // revalidation against the host's list, asked at each request
     await list();
-    setHost('normal', all.filter(s => s.name !== 'a1'));
-    const [gone] = await one('session gone', diff(dirA));
-    assert.equal(gone!.status, 404);
+    setHost('normal', all.filter(x => x.name !== 'a1'));
+    const gone = await one('session gone', diff(dirA));
+    assert.equal(gone.status, 404);
     await one('other directory still there', diff(dirB));
-    setHost('normal', all.map(s => s.name === 'a1' ? {...s, created: s.created + 10} : s));
+    setHost('normal', all.map(x => x.name === 'a1' ? {...x, created: x.created + 10} : x));
     await one('session replaced', diff(dirA));
-    setHost('normal', all.map(s => s.name === 'a1' ? {...s, cwd: dirB} : s));
+    setHost('normal', all.map(x => x.name === 'a1' ? {...x, cwd: dirB} : x));
     await one('session moved', diff(dirA));
     for (const mode of ['refused', 'text', 'down']) {
       setHost(mode, all);
       await one(`host ${mode}`, diff(dirA));
     }
     setHost('normal', all);
-    const [back] = await one('session back', diff(dirA));
-    assert.equal(back!.status, 200);
+    const back = await one('session back', diff(dirA));
+    assert.equal(back.status, 200);
 
-    assert.deepEqual(failures, [], `${failures.length} of ${compared} differ:\n${failures.join('\n')}\n--- python output\n${py.output().slice(-3000)}\n--- front output\n${fr.output().slice(-3000)}`);
-    console.log(`portfolio diff differential: ${compared} compared, 0 differ`);
-  } finally {
-    for (const side of sides) {
-      await stopFront(side);
-      if (side.python) await stopServer(side.python);
-      await stopHost(side.host);
-      removeScratch(side.where.scratch);
+    if (WRITE) {
+      fs.writeFileSync(GOLDEN, `${JSON.stringify(observed, null, 1)}\n`);
+      return;
     }
+    const recorded = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
+    const failures = Object.keys(recorded).filter(key => !isDeepStrictEqual(observed[key], recorded[key]))
+      .map(key => `${key}:\n  recorded ${JSON.stringify(recorded[key])}\n  mesh-web ${JSON.stringify(observed[key])}`);
+    assert.deepEqual(failures, [], `${failures.length} of ${Object.keys(recorded).length} differ:\n${failures.join('\n')}\n--- server output\n${s.output().slice(-3000)}`);
+    console.log(`portfolio diff: ${Object.keys(recorded).length} answers as recorded`);
+  } finally {
+    if (side?.server) await stopServer(side.server);
+    await stopHost(side?.host);
+    if (side) removeScratch(side.where.scratch);
     for (const child of children) {
       try { process.kill(-child.pid!, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } }
     }
