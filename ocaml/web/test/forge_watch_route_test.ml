@@ -28,12 +28,12 @@ let poll_schedule () =
   Alcotest.(check bool) "every batch stays bounded" true
     (List.for_all (fun batch -> List.length batch <= Runtime.poll_batch_size) second)
 
-let identity created =
+let identity ?(agent = "codex") created =
   Identity.of_json
     (`Assoc
        [
          ("id", `String "agent");
-         ("agent", `String "codex");
+         ("agent", `String agent);
          ("created", `Int created);
        ])
   |> Option.get
@@ -261,7 +261,7 @@ let route_contract () =
         (fun ~recipient:_ ~binding ->
           Some (!allow_notice && (binding <> "approved:17" || not !revoke_first)));
       available = (fun r -> Identity.equal r recipient);
-      session_info = (fun _ () -> []);
+      session_info = (fun _ _ -> []);
     }
   in
   let addr = serve_backend ~env ~sw config backend in
@@ -710,7 +710,7 @@ let owner_info ~sw ~env ~master address =
         Host: localhost\r\nCookie: mesh_auth=%s\r\nConnection: close\r\n\r\n" cookie)
 
 let production_session_info binary () =
-  with_front @@ fun ~dir ~raw_master:_ ~master ~config:_ ~env ~sw ~listing:_
+  with_front @@ fun ~dir ~raw_master:_ ~master ~config:_ ~env ~sw ~listing
     ~backend_identity:_ ->
   let static = Filename.concat dir "static" in
   Unix.mkdir static 0o700;
@@ -726,7 +726,16 @@ let production_session_info binary () =
   private_write (Filename.concat dir "agent-hooks.json")
     (J.to_string (`Assoc [("consumers", `List [consumer]);
                           ("sources", `List (List.map source Launch_agent.Agent.all))]));
-  let owner = identity 1 in
+  let owner = identity ~agent:"opencode" 1 in
+  let set_notice notice =
+    let meta = [("known_agent", `String "opencode"); ("nonce", `String old_nonce)]
+               @ Option.to_list (Option.map (fun value -> ("notice", `String value)) notice) in
+    match listed ~created:1 ~nonce:old_nonce with
+    | `List [`Assoc fields] ->
+        listing := `List [`Assoc (("meta", `Assoc meta) :: List.remove_assoc "meta" fields)]
+    | _ -> assert false
+  in
+  set_notice None;
   let binding = "https://git.example/group/sub/repo/-/merge_requests/3" in
   let path = Filename.concat dir "grants.json" in
   (* The absent credential makes every background poll stop before transport. *)
@@ -762,6 +771,17 @@ let production_session_info binary () =
     let row = `Assoc [("label", `String "group/sub/repo #3"); ("url", `String binding)] in
     Alcotest.(check bool) "production activates the configured provider for a legacy watch"
       true (J.from_string body = `Assoc [("rows", `List [row])]);
+    List.iter (fun notice ->
+      set_notice (Some notice);
+      let status, body = owner_info ~sw ~env ~master address in
+      Alcotest.(check int) "generic owner route remains readable" 200 status;
+      Alcotest.(check bool) "same name/stamp/agent loses the forge read permission"
+        true (J.from_string body = `Assoc [("rows", `List [])]))
+      ["opencode-unreadable"; "opencode-unsupported"];
+    set_notice None;
+    let _, body = owner_info ~sw ~env ~master address in
+    Alcotest.(check bool) "the same watch returns when the agent is ready"
+      true (J.from_string body = `Assoc [("rows", `List [row])]);
     private_write path "[]";
     let status, body = owner_info ~sw ~env ~master address in
     Alcotest.(check int) "generic route remains installed" 200 status;
@@ -777,7 +797,7 @@ let mcp_forge_watch binary forge () =
     ~config
     ~env
     ~sw
-    ~listing:_
+    ~listing
     ~backend_identity
   ->
   let grant = Filename.concat dir "forge.json" in
@@ -804,11 +824,22 @@ let mcp_forge_watch binary forge () =
     private_write grant (J.to_string value)
   in
   set_grant ();
+  let local_reads = ref 0 and after_read = ref (fun () -> ()) in
+  let measured_identity =
+    { backend_identity with G4_routes.blocking =
+        (fun f ->
+          incr local_reads;
+          let result = backend_identity.blocking f in
+          let after = !after_read in
+          after_read := (fun () -> ());
+          after ();
+          result) }
+  in
   let with_server f =
     Eio.Switch.run @@ fun sw ->
     let backend, poll_once =
       Forge_watch_runtime.prepare ~sw ~clock:(Eio.Stdenv.clock env)
-        ~conf_dir:dir ~identity:backend_identity ~wake:None ~execute grant
+        ~conf_dir:dir ~identity:measured_identity ~wake:None ~execute grant
       |> ok_string
     in
     let address = serve_backend ~env ~sw config backend in
@@ -833,23 +864,11 @@ let mcp_forge_watch binary forge () =
   let later =
     [ "New comment: " ^ comment_link; "Request merged: " ^ request ]
   in
-  let info backend owner =
-    let previous = !calls in
-    let rows = Forge_watch_runtime.session_info backend owner () in
-    Alcotest.(check (list string)) "session info caused no forge read" previous !calls;
-    List.map (fun (r : Mesh_connector_host.Session_info.row) ->
-      (r.label, r.url, r.tooltip)) rows
-  in
-  let check_info message backend owner expected =
-    Alcotest.(check (list (triple string string (option string))))
-      message expected (info backend owner)
-  in
   let row title =
     ((match forge with Github -> "team/repo #17" | Gitlab -> "group/sub/repo #3"),
      request, title)
   in
-  let owner = identity 1 in
-  let check_browser address expected =
+  let check_info message address expected =
     let before = !calls in
     let status, body = owner_info ~sw ~env ~master address in
     Alcotest.(check int) "owner route status" 200 status;
@@ -857,26 +876,40 @@ let mcp_forge_watch binary forge () =
       `Assoc ([("label", `String label); ("url", `String url)]
         @ Option.to_list (Option.map (fun s -> ("tooltip", `String s)) tooltip))
     in
-    Alcotest.(check bool) "only public fields for authorized watch" true
+    Alcotest.(check bool) message true
       (J.from_string body = `Assoc [("rows", `List (List.map json_row expected))]);
     Alcotest.(check (list string)) "owner route never contacts forge" before !calls
   in
   let watch =
-    with_server (fun backend poll address ->
-        check_info "a configured grant is not an active watch" backend owner [];
+    with_server (fun _ poll address ->
+        check_info "a configured grant is not an active watch" address [];
         client address (fun rpc ->
             Alcotest.(check bool)
               "the public binary discovers watch" true (discover_watch rpc);
             let watch = register rpc in
-            check_browser address [row (Some "Initial title")];
-            check_info "authorized baseline" backend owner [row (Some "Initial title")];
-            let prepared = Forge_watch_runtime.session_info backend owner in
-            private_write grant "[]";
-            Alcotest.(check bool) "grant revoked after prepare" true (prepared () = []);
+            check_info "authorized baseline" address [row (Some "Initial title")];
+            let original = !listing in
+            after_read := (fun () ->
+              match original with
+              | `List [`Assoc fields] ->
+                  let meta = U.member "meta" (`Assoc fields) |> U.to_assoc in
+                  listing := `List [`Assoc (("meta", `Assoc (("notice", `String "opencode-unreadable") :: meta))
+                                             :: List.remove_assoc "meta" fields)]
+              | _ -> assert false);
+            check_info "mail permission lost before publication" address [];
+            let before = !local_reads in
+            check_info "ineligible agent cannot recover a stale projection" address [];
+            Alcotest.(check int) "ineligible preparation did not read stored titles" before !local_reads;
+            listing := original;
+            after_read := (fun () -> private_write grant "[]");
+            check_info "grant revoked after prepare" address [];
             set_grant ~allow_notices:false ();
-            check_info "display permission is independent of notice approval" backend owner [row (Some "Initial title")];
+            check_info "display permission is independent of notice approval" address [row (Some "Initial title")];
             set_grant ();
-            check_info "old grant cannot match another incarnation" backend (identity 2) [];
+            listing := listed ~created:2 ~nonce:new_nonce;
+            let status, _ = owner_info ~sw ~env ~master address in
+            Alcotest.(check int) "old grant cannot match another incarnation" 409 status;
+            listing := original;
             check_messages "existing comments form a quiet baseline" [] rpc;
             phase := Dropped_page;
             let previous_calls = List.length !calls in
@@ -886,18 +919,18 @@ let mcp_forge_watch binary forge () =
               "retry did not touch the forge" previous_calls
               (List.length !calls);
             poll ();
-            check_info "incomplete poll retained previous title" backend owner [row (Some "Initial title")];
+            check_info "incomplete poll retained previous title" address [row (Some "Initial title")];
             check_messages "failed second page delivers nothing" [] rpc;
             phase := New_events;
             poll ();
             poll ();
-            check_info "updated title" backend owner [row (Some "Reviewed <change>")];
+            check_info "updated title" address [row (Some "Reviewed <change>")];
             check_messages "both later events exactly once" later rpc;
             watch))
   in
   with_server (fun backend poll address ->
       client address (fun rpc ->
-          check_info "title persists across restart" backend owner [row (Some "Reviewed <change>")];
+          check_info "title persists across restart" address [row (Some "Reviewed <change>")];
           check_messages "after restart, unread receipts return once" later rpc;
           poll ();
           check_messages "poll after restart does not duplicate receipts" later
@@ -928,8 +961,7 @@ let mcp_forge_watch binary forge () =
             "revoked page committed no deliveries" 0
             (List.length
                (ok (Store.notices backend.store ~recipient:sub.recipient)));
-          check_browser address [];
-          check_info "withdrawn grant hides a still-active stored watch" backend owner [];
+          check_info "withdrawn grant hides a still-active stored watch" address [];
           check_messages "current grant cannot expose old content" [] rpc);
       client address (fun rpc ->
           Alcotest.(check bool)
@@ -944,11 +976,10 @@ let mcp_forge_watch binary forge () =
           poll ();
           check_messages "old acknowledged notices stay hidden" [] rpc);
       set_grant ~credential:(token_file ^ "-rotated") ();
-      check_info "replacing a configured credential withdraws the running grant" backend owner []);
-  with_server (fun backend _ address ->
-      check_browser address [row None];
+      check_info "replacing a configured credential withdraws the running grant" address []);
+  with_server (fun _ _ address ->
       check_info "newly enabled grant cannot display previous grant title"
-        backend owner [row None])
+        address [row None])
 
 let () =
   let binary = Sys.argv.(1) and web = Sys.argv.(2) in

@@ -10,7 +10,7 @@ type backend = {
   hooks : Watch.hooks;
   notice_consent : recipient:Mesh_mail_ids.Identity.t -> binding:string -> bool option;
   available : Mesh_mail_ids.Identity.t -> bool;
-  session_info : Mesh_mail_ids.Identity.t Mesh_connector_host.Session_info.provider;
+  session_info : Session_info_route.session Mesh_connector_host.Session_info.provider;
   wake : Mail_wake.t option;
 }
 
