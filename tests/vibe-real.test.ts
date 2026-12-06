@@ -17,6 +17,7 @@ import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import type {Page} from 'playwright-core';
 import {REPO, settle, skip, TerminalMesh} from './terminal-browser-lib.ts';
+import {nativeProbe} from './native-probe.ts';
 
 const VIBE = process.env.MESH_VIBE_BIN ?? '';
 const BOARD = process.env.MESH_BOARD_BIN ?? '';
@@ -102,7 +103,7 @@ before(async () => {
   fs.mkdirSync(meshBin);
   fs.copyFileSync(BOARD, path.join(meshBin, 'mesh-board-mcp'));
   fs.chmodSync(path.join(meshBin, 'mesh-board-mcp'), 0o755);
-  fs.symlinkSync(path.join(REPO, 'bin', 'mesh-event'), path.join(meshBin, 'mesh-event'));
+  fs.symlinkSync(nativeProbe('MESH_EVENT_CMD'), path.join(meshBin, 'mesh-event'));
   const port = await freePort();
   model = spawn(process.execPath, ['--experimental-strip-types', path.join(REPO, 'tests', 'fixtures', 'fake-openai-model.ts'), String(port), requests],
     {stdio: 'ignore'});

@@ -28,7 +28,9 @@ const HOST = 'mesh.test';
 type Answer = {status: number; headers: [string, string][]; body: string};
 
 function normalise(response: Parsed): Answer {
+  // a static page's validators follow the file's modification time (the checkout's): recorded as placeholders
   const headers = response.headers.filter(([name]) => !VOLATILE.has(name))
+    .map(([name, value]): [string, string] => [name, name === 'etag' || name === 'last-modified' ? `<${name}>` : value])
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return {status: response.status, headers, body: response.body.toString('latin1')};
 }

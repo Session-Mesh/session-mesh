@@ -29,6 +29,9 @@ import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
 
 const GOLDEN = path.join(GOLDEN_DIR, 'web-front-session-actions.json');
+// lengths in the answers (Content-Length) count the scratch folder's path: it is made under /tmp, as when the
+// answers were recorded
+process.env.TMPDIR = '/tmp';
 const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';

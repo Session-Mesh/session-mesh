@@ -393,7 +393,9 @@ async function observe(side: Side, v: Vector): Promise<Observed> {
     if (value) side.elevation = value === '""' ? null : value;
     response = {status: parsed.status,
       headers: parsed.headers.filter(([n]) => !VOLATILE.has(n))
-        .map(([n, h]) => [n, normalise(h, side, revisions)]).sort(([a], [b]) => (a! < b! ? -1 : a! > b! ? 1 : 0)),
+        // the body holds the checkout and scratch paths: a Content-Length that counts it exactly is recorded as such
+        .map(([n, h]) => [n, n === 'content-length' && Number(h) === parsed!.body.length ? '<length of the body>' : normalise(h, side, revisions)])
+        .sort(([a], [b]) => (a! < b! ? -1 : a! > b! ? 1 : 0)),
       body: normalise(parsed.body.toString('latin1'), side, revisions)};
   } catch (error) { response = `unparsed (${(error as Error).message}): ${JSON.stringify(data.toString('latin1').slice(0, 200))}`; }
   assert.ok(!data.includes('PRIVATE-CLAUDE-'), 'config contents never enter the response');
