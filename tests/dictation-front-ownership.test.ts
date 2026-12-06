@@ -52,7 +52,7 @@ test('behind mesh-web (front owns the state) server.py starts no worker and says
 });
 
 test('behind mesh-web without MESH_WHISPER_URL server.py stays silent about dictation', {timeout: 60_000}, async () => {
-  const output = await backendOutput(true, {});
+  const output = await backendOutput(true, {MESH_WHISPER_URL: ''});
   assert.doesNotMatch(output, /dictation disabled|MESH_WHISPER_URL is set/);
 });
 
