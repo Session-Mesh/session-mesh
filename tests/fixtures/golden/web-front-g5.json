@@ -20,7 +20,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.list\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -45,7 +45,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.list\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -70,7 +70,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.list\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -95,7 +95,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.list\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -120,7 +120,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.list\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -145,7 +145,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.list\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -195,7 +195,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.list\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -220,7 +220,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.list\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -396,7 +396,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.list\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -463,7 +463,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.list\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -488,7 +488,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -513,7 +513,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -538,7 +538,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -563,7 +563,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -588,7 +588,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -613,7 +613,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -638,7 +638,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -663,7 +663,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -688,7 +688,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -713,7 +713,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -738,7 +738,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -763,7 +763,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -788,7 +788,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -813,7 +813,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -821,7 +821,7 @@
   "response": "unparsed (no complete head in \"\"): \"\"",
   "helper": {
    "argv": "--http\nconsent.get\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -846,7 +846,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.provision-receipts\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -871,7 +871,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.provision-inspect\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -896,7 +896,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.provision-inspect\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -921,7 +921,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.create\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{\"version\":1,\"op\":\"profiles.create\",\"backend\":\"claude\",\"label\":\"A\"}"
   }
  },
@@ -946,7 +946,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.create\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{\"version\": 1}"
   }
  },
@@ -971,7 +971,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.provision\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{\"version\": 1}"
   }
  },
@@ -996,7 +996,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.provision-acknowledge\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{\"version\": 1}"
   }
  },
@@ -1021,7 +1021,7 @@
   },
   "helper": {
    "argv": "--http\nprofiles.provision-forget-receipt\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{\"version\": 1}"
   }
  },
@@ -1046,7 +1046,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.set_global\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{\"version\":1,\"global\":\"skip\",\"revision\":2}"
   }
  },
@@ -1071,7 +1071,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.set_pair\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{\"version\": 1}"
   }
  },
@@ -1096,7 +1096,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.remove_pair\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{\"version\": 1}"
   }
  },
@@ -1121,7 +1121,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.reset\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{\"version\": 1}"
   }
  },
@@ -1146,7 +1146,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.reset\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": " \t\n{\"version\":1}"
   }
  },
@@ -1221,7 +1221,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.reset\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              }"
   }
  },
@@ -1271,7 +1271,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.reset\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{\"a\": \"Ã©\"}"
   }
  },
@@ -1346,7 +1346,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.reset\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },
@@ -1442,7 +1442,7 @@
   },
   "helper": {
    "argv": "--http\nconsent.reset\n",
-   "env": "LANG=<run>\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
+   "env": "LANG=C.UTF-8\nMESH_CONF_DIR=<scratch>/home/.config/session-mesh\nPATH=/usr/bin:/bin\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n",
    "stdin": "{}"
   }
  },

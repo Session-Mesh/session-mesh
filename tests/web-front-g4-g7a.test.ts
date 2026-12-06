@@ -7,8 +7,8 @@
 // standing policy agent1 <-> agent2), recorded in tests/fixtures/golden/web-front-g4-g7a.json and put back before
 // each request; each answer (status, fields but those the server writes for itself, body) and the mailbox after it
 // must equal the ones recorded there, which hold server.py's. The scratch folder is recorded as <scratch>, a value
-// the fake programs inherit from the test run as <run>. MESH_WRITE_VECTORS=1 rewrites the file from the server the
-// harness starts (MESH_HARNESS_BACKEND=python records server.py's answers and mailbox while it exists).
+// the fake programs inherit from the test run as <run> (but LANG, which the server sets). MESH_WRITE_VECTORS=1
+// rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers and mailbox while it exists).
 import assert from 'node:assert/strict';
 import {type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -22,6 +22,10 @@ import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from '.
 import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
 
 const GOLDEN = path.join(GOLDEN_DIR, 'web-front-g4-g7a.json');
+// lengths in the answers (Content-Length, a transcript's bytes) count the scratch folder's path: it is made under
+// /tmp, as when the answers were recorded
+process.env.TMPDIR = '/tmp';
+const FUTURE = path.join(GOLDEN_DIR, 'web-front-g4-g7a-future-mailbox.json');
 const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 
 type Body = {text?: string; size?: number; repeat?: string};
@@ -189,11 +193,11 @@ esac
 }
 const keepAlive = (request: Buffer): Buffer => Buffer.from(request.toString('latin1').replace('Connection: close\r\n', ''), 'latin1');
 
-/** A text as recorded: the scratch folder as <scratch>, the test run's PATH and LANG (which the fake mesh-history
- * echoes when the server passes them on) as <run>. */
+/** A text as recorded: the scratch folder as <scratch>, the test run's PATH (which the fake mesh-history echoes
+ * when the server passes it on) as <run>; LANG is the server's own (C.UTF-8), recorded as written. */
 function stableText(text: string, where: Scratch): string {
   let out = text.replaceAll(where.scratch, '<scratch>');
-  for (const name of ['PATH', 'LANG']) {
+  for (const name of ['PATH']) {
     const value = process.env[name];
     if (value) out = out.replaceAll(`"${name.toLowerCase()}":"${value}"`, `"${name.toLowerCase()}":"<run>"`)
       .replaceAll(`\\"${name.toLowerCase()}\\":\\"${value}\\"`, `\\"${name.toLowerCase()}\\":\\"<run>\\"`);
@@ -352,6 +356,10 @@ test('owner consent refuses a future mailbox with HTTP 503 and preserves its byt
     assert.equal(response.status, 503, response.body.toString());
     assert.match(response.body.toString(), /newer version/);
     assert.deepEqual(fs.readFileSync(mailbox), bytes, 'the original mailbox is preserved');
+    // the whole answer, as server.py gave it
+    const answer = normalise(response, where);
+    if (WRITE) fs.writeFileSync(FUTURE, `${JSON.stringify(answer, null, 1)}\n`);
+    else assert.deepEqual(answer, JSON.parse(fs.readFileSync(FUTURE, 'utf8')), 'the refusal as recorded');
   } finally {
     if (server) await stopServer(server);
     host?.server.close();
