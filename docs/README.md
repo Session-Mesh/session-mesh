@@ -8,7 +8,7 @@
 | [features.md](features.md) | The interface, by task: sessions, history, documents, whiteboard, messages, notifications, phone |
 | [projects.md](projects.md) | The Projects mode: project settings, and what the native host observes |
 | [operations.md](operations.md) | Upgrades and rollback, restoring sessions, macOS, HTTPS through a reverse proxy, replacing the PTY host, complete removal |
-| [pair-cutover-runbook.md](pair-cutover-runbook.md) | Switching the web server from `server.py` on its own to `mesh-web` with `server.py` behind it, and back: drain, ownership checks, rollback |
+| [pair-cutover-runbook.md](pair-cutover-runbook.md) | Historical: how installations switched from `server.py` to `mesh-web` with `server.py` behind it, and back, before `server.py` was retired |
 | [binary-bundles.md](binary-bundles.md) | The contents of a release bundle and how it is built |
 | [development.md](development.md) | Running the test suite and preparing a development machine |
 | [sessions-api.md](sessions-api.md) | The `GET /api/sessions` contract: background rounds, `since`, `generation`, skeleton rows |

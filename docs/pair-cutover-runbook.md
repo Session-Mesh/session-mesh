@@ -1,5 +1,10 @@
 # Switching the web server to mesh-web, and back
 
+> **Historical.** `server.py` is retired: `mesh-web` is the only web server, with no Python process behind it, so
+> there is no pair to switch to or roll back from. This runbook is kept as the record of how installations moved to
+> `mesh-web`. Its rehearsal test, `tests/web-front-pair-drain-rollback.test.ts`, was removed with `server.py`; the
+> commands below are not checked any more and must not be run on a current installation.
+
 This runbook moves one installation from `server.py` on its own to the pair `mesh-web` + `server.py` behind it, and
 back again, without running an approved session action twice and without losing track of one that was cut short. It
 is for the operator of that installation. Each direction takes a few minutes; the sessions in the PTY host keep
