@@ -350,34 +350,27 @@ its input fence. Releasing the fence does not resume the switch or establish whi
 account is active. Fence receipts are private: do not publish their contents.
 
 If the request is no longer visible, use the same user and `MESH_CONF_DIR` as the
-server. From the server's application directory and Python environment, list the
-session name and its original incarnation alongside each recovery handle (no secret is printed).
+server. In a POSIX shell with `jq` installed, list the session name and its original
+incarnation alongside each recovery handle. No secret is printed. A file that is not a
+plain regular file of at most 4096 bytes is not parsed, and it is reported as unreadable,
+as is a receipt whose name is not a string or whose incarnation is not a number.
 The incarnation is the one before the stop; a successful stop advances it. The server
 checks terminal continuity using the private creation receipt, not this timestamp alone:
 
 ```sh
-python - <<'PY'
-import json, os, re, stat
-import meshpaths
-
-for path in sorted((meshpaths.CONF_DIR / 'switch-fences').glob('*.json')):
-    if not re.fullmatch(r'[0-9a-f]{64}\.json', path.name):
-        continue
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, 'rb') as stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                raise ValueError('not a regular file')
-            raw = stream.read(4097)
-        if len(raw) > 4096:
-            raise ValueError('receipt too large')
-        receipt = json.loads(raw)
-        if not isinstance(receipt.get('name'), str) or not isinstance(receipt.get('created'), (int, float)):
-            raise ValueError('invalid identity')
-        print('sha256-' + path.stem, repr(receipt['name']), receipt['created'])
-    except (OSError, ValueError, TypeError, AttributeError):
-        print('sha256-' + path.stem, 'unreadable; inspect locally')
-PY
+dir="${MESH_CONF_DIR:-$HOME/.config/session-mesh}/switch-fences"
+for path in "$dir"/*.json; do
+  stem=${path##*/}; stem=${stem%.json}
+  case "$stem" in *[!0-9a-f]*|'') continue ;; esac
+  [ "${#stem}" -eq 64 ] || continue
+  if [ ! -L "$path" ] && [ -f "$path" ] && [ "$(wc -c < "$path")" -le 4096 ] &&
+     line=$(jq -er 'if (.name | type) == "string" and (.created | type) == "number"
+                    then "\(.name | @json) \(.created)" else error end' < "$path" 2>/dev/null); then
+    printf 'sha256-%s %s\n' "$stem" "$line"
+  else
+    printf 'sha256-%s unreadable; inspect locally\n' "$stem"
+  fi
+done
 ```
 
 After identifying and inspecting the exact session, open the authenticated Mesh
