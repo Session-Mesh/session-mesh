@@ -7,8 +7,8 @@
 // tests/fixtures/golden/web-front-g8.json, which holds server.py's answers to the same requests. What depends on
 // the checkout rather than on the server is recorded as a placeholder and checked here: a body that is a file of
 // static/ (or a range of it), the page as static/index.html with the client version and the ?v= stamps (each
-// the file's modification time, in seconds), the ETag and Last-Modified of the file's first answer, a length
-// that is the body's or the file's. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
+// the file's modification time, in seconds), the file's ETag and Last-Modified (checked against its modification
+// time and size), a length that is the body's or the file's. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
 // (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -216,7 +216,12 @@ test('mesh-web answers the G8 page and app files as recorded', {timeout: 300_000
       assert.equal(first.status, 200, route);
       const etag = header(first, 'etag');
       const lastModified = header(first, 'last-modified');
-      assert.ok(etag && lastModified, `${route}: the validators`);
+      // the validators are the file's: its modification time in nanoseconds and its size, in hexadecimal, and the
+      // modification time, rounded up to the second, as an HTTP date (as aiohttp writes them)
+      const stat = fs.statSync(path.join(STATIC, FILES[route]!), {bigint: true});
+      assert.equal(etag, `"${stat.mtimeNs.toString(16)}-${stat.size.toString(16)}"`, `${route}: the ETag`);
+      assert.equal(lastModified, new Date(Math.ceil(Number(stat.mtimeMs) / 1000) * 1000).toUTCString(), `${route}: Last-Modified`);
+      assert.ok(etag && lastModified);
       ctx.validators.set(route, {etag, lastModified});
       vectors.push(...fileVectors(route, auth, etag, lastModified));
     }
