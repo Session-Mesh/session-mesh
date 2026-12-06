@@ -641,7 +641,8 @@ the database through a `mirror` record and the database reads the index through 
   `web/test/front_history_web.exe` binds the four reads and the delete, and
   `tests/web-front-history-differential.test.ts` compares them with `server.py` byte for byte;
   `web/test/front_history_resume_web.exe` binds the resume on a launch that refuses, and
-  `tests/web-front-history-resume-differential.test.ts` compares every refusal up to the launch.
+  `tests/web-front-history-resume.test.ts` checks mesh-web's refusals up to the launch against `server.py`'s
+  recorded answers.
 - `web/lifecycle/history_owner.ml`: the five History routes on the owners of the production composition
   (`Front_composition`, so `mesh-web` and `front_all_web.exe`), with the
   listing: one History owner per process, whose index gives the listing producer `history.newest_for`

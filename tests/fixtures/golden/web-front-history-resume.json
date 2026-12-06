@@ -1,0 +1,1998 @@
+{
+ "profiles off: no credential": {
+  "name": "no credential",
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "profiles off: cross-origin resume": {
+  "name": "cross-origin resume",
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "profiles off: same-origin resume": {
+  "name": "same-origin resume",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles off: HEAD is not routed": {
+  "name": "HEAD is not routed",
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": ""
+ },
+ "profiles off: GET is the detail route": {
+  "name": "GET is the detail route",
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "profiles off: empty body": {
+  "name": "empty body",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "profiles off: not JSON": {
+  "name": "not JSON",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "profiles off: an array": {
+  "name": "an array",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "profiles off: null": {
+  "name": "null",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "profiles off: a string": {
+  "name": "a string",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "profiles off: trailing text": {
+  "name": "trailing text",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "profiles off: no agent": {
+  "name": "no agent",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles off: no id": {
+  "name": "no id",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles off: unknown agent": {
+  "name": "unknown agent",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles off: agent of the wrong type": {
+  "name": "agent of the wrong type",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles off: short id": {
+  "name": "short id",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles off: id with a dash first": {
+  "name": "id with a dash first",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles off: id with a slash": {
+  "name": "id with a slash",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles off: id with a newline": {
+  "name": "id with a newline",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles off: id too long": {
+  "name": "id too long",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles off: boolean id": {
+  "name": "boolean id",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles off: float id": {
+  "name": "float id",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles off: integer id": {
+  "name": "integer id",
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session not found"
+ },
+ "profiles off: big integer id": {
+  "name": "big integer id",
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session not found"
+ },
+ "profiles off: null id": {
+  "name": "null id",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles off: unindexed": {
+  "name": "unindexed",
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session not found"
+ },
+ "profiles off: duplicate key": {
+  "name": "duplicate key",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles off: account of the wrong type": {
+  "name": "account of the wrong type",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles off: account true": {
+  "name": "account true",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles off: account list": {
+  "name": "account list",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles off: empty account": {
+  "name": "empty account",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles off: account in capitals": {
+  "name": "account in capitals",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles off: account too long": {
+  "name": "account too long",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles off: account with a dot": {
+  "name": "account with a dot",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles off: claude, not indexed as claude": {
+  "name": "claude, not indexed as claude",
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session not found"
+ },
+ "profiles off: claude, folder gone": {
+  "name": "claude, folder gone",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "The session folder no longer exists: /nonexistent/mesh-resume-folder"
+ },
+ "profiles off: codex, folder gone": {
+  "name": "codex, folder gone",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "The session folder no longer exists: /nonexistent/mesh-resume-folder"
+ },
+ "profiles off: pi, folder gone": {
+  "name": "pi, folder gone",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "The session folder no longer exists: /nonexistent/mesh-resume-folder"
+ },
+ "profiles off: antigravity, not resumable here": {
+  "name": "antigravity, not resumable here",
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Antigravity does not record this conversation's folder: resume it from its folder with the command on the card"
+ },
+ "profiles off: the launch is refused (claude)": {
+  "name": "the launch is refused (claude)",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles off: the launch is refused again": {
+  "name": "the launch is refused again",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles off: the launch is refused (claude, account null)": {
+  "name": "the launch is refused (claude, account null)",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles off: the launch is refused (codex)": {
+  "name": "the launch is refused (codex)",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles off: the launch is refused (copilot)": {
+  "name": "the launch is refused (copilot)",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles off: an unindexed conversation is not looked for in the profile": {
+  "name": "an unindexed conversation is not looked for in the profile",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles off: account for opencode": {
+  "name": "account for opencode",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "An account applies to Claude, Codex and Pi conversations only"
+ },
+ "profiles off: account for gemini": {
+  "name": "account for gemini",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "An account applies to Claude, Codex and Pi conversations only"
+ },
+ "profiles off: account for claude": {
+  "name": "account for claude",
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Account profiles are not enabled; resume refused"
+ },
+ "profiles off: account for claude, unknown alias": {
+  "name": "account for claude, unknown alias",
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Account profiles are not enabled; resume refused"
+ },
+ "profiles off: account for codex": {
+  "name": "account for codex",
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Account profiles are not enabled; resume refused"
+ },
+ "profiles off: account for pi": {
+  "name": "account for pi",
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Pi requires a bound native account profile; the session or recovery offer was not changed"
+ },
+ "profiles off: the default account is the alias \"default\"": {
+  "name": "the default account is the alias \"default\"",
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Account profiles are not enabled; resume refused"
+ },
+ "profiles off: detail claude 0a1b2c3d-1111-2222-3333-444455556666": {
+  "name": "detail claude 0a1b2c3d-1111-2222-3333-444455556666",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-444455556666\", \"cwd\": \"<home>/work\", \"branch\": \"feat\", \"version\": \"2.0\", \"title\": \"A title\", \"name\": \"My name\", \"recap\": \"\", \"first\": \"hello there, find the needle\", \"last_user\": \"after bad shape\", \"last_assistant\": \"plain\", \"started\": 1790848800.0, \"updated\": 1790848920.0, \"n_user\": 3, \"n_assistant\": 2, \"models\": [\"claude-x\"], \"tin\": 4, \"tout\": 9, \"tcr\": 2, \"tcw\": 0, \"web\": 3, \"bytes\": 1695, \"source\": \"\", \"resumable\": true, \"deletable\": true, \"summary\": \"Recap body\", \"path\": \"<home>/.claude/projects/-x/0a1b2c3d-1111-2222-3333-444455556666.jsonl\"}"
+ },
+ "profiles off: detail claude 0a1b2c3d-1111-2222-3333-44445555cccc": {
+  "name": "detail claude 0a1b2c3d-1111-2222-3333-44445555cccc",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-44445555cccc\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"a prompt\", \"last_user\": \"a prompt\", \"last_assistant\": \"an answer\", \"started\": 1790899680.0, \"updated\": 1790899740.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 1, \"tout\": 1, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 307, \"source\": \"\", \"resumable\": true, \"deletable\": true, \"summary\": \"\", \"path\": \"<home>/.claude/projects/-both/0a1b2c3d-1111-2222-3333-44445555cccc.jsonl\"}"
+ },
+ "profiles off: detail claude 0a1b2c3d-1111-2222-3333-44445555bbbb": {
+  "name": "detail claude 0a1b2c3d-1111-2222-3333-44445555bbbb",
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session not found"
+ },
+ "profiles off: detail claude 0a1b2c3d-1111-2222-3333-44445555dddd": {
+  "name": "detail claude 0a1b2c3d-1111-2222-3333-44445555dddd",
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session not found"
+ },
+ "profiles off: detail codex 019a0000-aaaa-bbbb-cccc-ddddeeeeffff": {
+  "name": "detail codex 019a0000-aaaa-bbbb-cccc-ddddeeeeffff",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"codex\", \"id\": \"019a0000-aaaa-bbbb-cccc-ddddeeeeffff\", \"cwd\": \"<home>/work\", \"branch\": \"dev\", \"version\": \"0.1\", \"title\": \"A codex title from its thread\", \"name\": \"\", \"recap\": \"\", \"first\": \"codex prompt\", \"last_user\": \"codex prompt\", \"last_assistant\": \"answer with the needle\", \"started\": 1790848800.0, \"updated\": 1790848809.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"gpt-x\"], \"tin\": 6, \"tout\": 6, \"tcr\": 4, \"tcw\": 0, \"web\": 0, \"bytes\": 853, \"source\": \"cli\", \"resumable\": true, \"deletable\": true, \"summary\": \"\", \"path\": \"<home>/.codex/sessions/2026/10/01/rollout-2026-10-01T10-00-00-019a0000-aaaa-bbbb-cccc-ddddeeeeffff.jsonl\"}"
+ },
+ "profiles off: detail codex 019a0000-aaaa-bbbb-cccc-000000000099": {
+  "name": "detail codex 019a0000-aaaa-bbbb-cccc-000000000099",
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session not found"
+ },
+ "profiles off: detail pi 5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22": {
+  "name": "detail pi 5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"pi\", \"id\": \"5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"3\", \"title\": \"\", \"name\": \"Pi session\", \"recap\": \"\", \"first\": \"pi prompt\", \"last_user\": \"pi prompt\", \"last_assistant\": \"pi answer\", \"started\": 1790845200.0, \"updated\": 1790845202.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"pi-m\"], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 504, \"source\": \"\", \"resumable\": true, \"deletable\": true, \"summary\": \"\", \"path\": \"<home>/pi/sessions/a/one.jsonl\"}"
+ },
+ "profiles off: detail agy agy-conv-0002-bbbb": {
+  "name": "detail agy agy-conv-0002-bbbb",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"agy\", \"id\": \"agy-conv-0002-bbbb\", \"cwd\": \"\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"bare agy prompt\", \"last_user\": \"bare agy prompt\", \"last_assistant\": \"\", \"started\": 1790899620.0, \"updated\": 1790899620.0, \"n_user\": 1, \"n_assistant\": 0, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 90, \"source\": \"\", \"resumable\": false, \"deletable\": false, \"summary\": \"\", \"path\": \"<home>/.gemini/antigravity-cli/brain/agy-conv-0002-bbbb/.system_generated/logs/transcript.jsonl\"}"
+ },
+ "profiles off: listing": {
+  "name": "listing",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "8372"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"gen\": G, \"full\": true, \"sessions\": [{\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-44445555cccc\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"a prompt\", \"last_user\": \"a prompt\", \"last_assistant\": \"an answer\", \"started\": 1790899680.0, \"updated\": 1790899740.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 1, \"tout\": 1, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 307, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"agy\", \"id\": \"agy-conv-0002-bbbb\", \"cwd\": \"\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"bare agy prompt\", \"last_user\": \"bare agy prompt\", \"last_assistant\": \"\", \"started\": 1790899620.0, \"updated\": 1790899620.0, \"n_user\": 1, \"n_assistant\": 0, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 90, \"source\": \"\", \"has_summary\": false, \"resumable\": false, \"deletable\": false}, {\"agent\": \"pi\", \"id\": \"5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e99\", \"cwd\": \"/nonexistent/mesh-resume-folder\", \"branch\": \"\", \"version\": \"3\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"pi prompt\", \"last_user\": \"pi prompt\", \"last_assistant\": \"\", \"started\": 1790899500.0, \"updated\": 1790899560.0, \"n_user\": 1, \"n_assistant\": 0, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 285, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"codex\", \"id\": \"019a0000-aaaa-bbbb-cccc-000000000098\", \"cwd\": \"/nonexistent/mesh-resume-folder\", \"branch\": \"\", \"version\": \"0.1\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"codex prompt\", \"last_user\": \"codex prompt\", \"last_assistant\": \"\", \"started\": 1790899380.0, \"updated\": 1790899440.0, \"n_user\": 1, \"n_assistant\": 0, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 313, \"source\": \"cli\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-44445555aaaa\", \"cwd\": \"/nonexistent/mesh-resume-folder\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"a prompt\", \"last_user\": \"a prompt\", \"last_assistant\": \"an answer\", \"started\": 1790899260.0, \"updated\": 1790899320.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 1, \"tout\": 1, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 296, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-444455556666\", \"cwd\": \"<home>/work\", \"branch\": \"feat\", \"version\": \"2.0\", \"title\": \"A title\", \"name\": \"My name\", \"recap\": \"\", \"first\": \"hello there, find the needle\", \"last_user\": \"after bad shape\", \"last_assistant\": \"plain\", \"started\": 1790848800.0, \"updated\": 1790848920.0, \"n_user\": 3, \"n_assistant\": 2, \"models\": [\"claude-x\"], \"tin\": 4, \"tout\": 9, \"tcr\": 2, \"tcw\": 0, \"web\": 3, \"bytes\": 1695, \"source\": \"\", \"has_summary\": true, \"resumable\": true, \"deletable\": true}, {\"agent\": \"codex\", \"id\": \"019a0000-aaaa-bbbb-cccc-ddddeeeeffff\", \"cwd\": \"<home>/work\", \"branch\": \"dev\", \"version\": \"0.1\", \"title\": \"A codex title from its thread\", \"name\": \"\", \"recap\": \"\", \"first\": \"codex prompt\", \"last_user\": \"codex prompt\", \"last_assistant\": \"answer with the needle\", \"started\": 1790848800.0, \"updated\": 1790848809.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"gpt-x\"], \"tin\": 6, \"tout\": 6, \"tcr\": 4, \"tcw\": 0, \"web\": 0, \"bytes\": 853, \"source\": \"cli\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"pi\", \"id\": \"5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"3\", \"title\": \"\", \"name\": \"Pi session\", \"recap\": \"\", \"first\": \"pi prompt\", \"last_user\": \"pi prompt\", \"last_assistant\": \"pi answer\", \"started\": 1790845200.0, \"updated\": 1790845202.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"pi-m\"], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 504, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"gemini\", \"id\": \"c0ffee00-1111-4222-8333-444455556666\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"Gem summary\", \"name\": \"\", \"recap\": \"\", \"first\": \"gem prompt\", \"last_user\": \"gem prompt\", \"last_assistant\": \"gem answer\", \"started\": 1790841600.0, \"updated\": 1790843460.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"gem-m\"], \"tin\": 7, \"tout\": 3, \"tcr\": 3, \"tcw\": 0, \"web\": 0, \"bytes\": 465, \"source\": \"\", \"has_summary\": false, \"resumable\": false, \"deletable\": true}, {\"agent\": \"gemini\", \"id\": \"c0ffee00-1111-4222-8333-777788889999\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"mesh gemini\", \"last_user\": \"mesh gemini\", \"last_assistant\": \"\", \"started\": 1790842200.0, \"updated\": 1790842201.0, \"n_user\": 1, \"n_assistant\": 0, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 234, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"copilot\", \"id\": \"6e4b2d63-1d4f-4a8f-8c72-4b8e9d1a2f33\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"1.2\", \"title\": \"Cop workspace\", \"name\": \"\", \"recap\": \"\", \"first\": \"cop prompt\", \"last_user\": \"cop prompt\", \"last_assistant\": \"cop answer\", \"started\": 1790838000.0, \"updated\": 1790838003.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"cop-m\"], \"tin\": 0, \"tout\": 7, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 545, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": false}, {\"agent\": \"agy\", \"id\": \"agy-conv-0001-aaaa\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"agy prompt\", \"last_user\": \"agy prompt\", \"last_assistant\": \"agy answer\", \"started\": 1790834400.0, \"updated\": 1790834405.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 168, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": false}, {\"agent\": \"vibe\", \"id\": \"vibe-session-0001\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"Vibe title\", \"name\": \"\", \"recap\": \"\", \"first\": \"vibe prompt\", \"last_user\": \"vibe prompt\", \"last_assistant\": \"vibe answer\", \"started\": 1790830800.0, \"updated\": 1790832600.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"vibe-m\"], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 456, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": false}, {\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-444455558888\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"an old conversation to delete\", \"last_user\": \"an old conversation to delete\", \"last_assistant\": \"gone soon\", \"started\": 1788256800.0, \"updated\": 1788256801.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 275, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"opencode\", \"id\": \"ses_v2aaaaaaaa1\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"2.0\", \"title\": \"A v2 conversation\", \"name\": \"\", \"recap\": \"\", \"first\": \"v2 prompt\", \"last_user\": \"v2 prompt\", \"last_assistant\": \"v2 answer\", \"started\": 1759000000.0, \"updated\": 1759000009.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": null, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": false}, {\"agent\": \"opencode\", \"id\": \"ses_v1root00001\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"1.2.3\", \"title\": \"Fix the build\", \"name\": \"\", \"recap\": \"\", \"first\": \"first part with the Needle\", \"last_user\": \"first part with the Needle\", \"last_assistant\": \"the opencode answer\", \"started\": 1759000000.0, \"updated\": 1759000005.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"oc-m\"], \"tin\": 5, \"tout\": 4, \"tcr\": 2, \"tcw\": 1, \"web\": 0, \"bytes\": null, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": false}], \"gone\": [], \"indexing\": false, \"names_gen\": \"4f53cda18c2baa0c\", \"names_unchanged\": false, \"degraded\": false, \"skipped\": 0, \"mesh_names\": []}"
+ },
+ "profiles off: detail after the listing": {
+  "name": "detail after the listing",
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session not found"
+ },
+ "profiles on: no credential": {
+  "name": "no credential",
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "profiles on: cross-origin resume": {
+  "name": "cross-origin resume",
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "profiles on: same-origin resume": {
+  "name": "same-origin resume",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles on: HEAD is not routed": {
+  "name": "HEAD is not routed",
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": ""
+ },
+ "profiles on: GET is the detail route": {
+  "name": "GET is the detail route",
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "profiles on: empty body": {
+  "name": "empty body",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "profiles on: not JSON": {
+  "name": "not JSON",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "profiles on: an array": {
+  "name": "an array",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "profiles on: null": {
+  "name": "null",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "profiles on: a string": {
+  "name": "a string",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "profiles on: trailing text": {
+  "name": "trailing text",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "profiles on: no agent": {
+  "name": "no agent",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles on: no id": {
+  "name": "no id",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles on: unknown agent": {
+  "name": "unknown agent",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles on: agent of the wrong type": {
+  "name": "agent of the wrong type",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles on: short id": {
+  "name": "short id",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles on: id with a dash first": {
+  "name": "id with a dash first",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles on: id with a slash": {
+  "name": "id with a slash",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles on: id with a newline": {
+  "name": "id with a newline",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles on: id too long": {
+  "name": "id too long",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles on: boolean id": {
+  "name": "boolean id",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles on: float id": {
+  "name": "float id",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles on: integer id": {
+  "name": "integer id",
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session not found"
+ },
+ "profiles on: big integer id": {
+  "name": "big integer id",
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session not found"
+ },
+ "profiles on: null id": {
+  "name": "null id",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request"
+ },
+ "profiles on: unindexed": {
+  "name": "unindexed",
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session not found"
+ },
+ "profiles on: duplicate key": {
+  "name": "duplicate key",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles on: account of the wrong type": {
+  "name": "account of the wrong type",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles on: account true": {
+  "name": "account true",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles on: account list": {
+  "name": "account list",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles on: empty account": {
+  "name": "empty account",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles on: account in capitals": {
+  "name": "account in capitals",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles on: account too long": {
+  "name": "account too long",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles on: account with a dot": {
+  "name": "account with a dot",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown account alias (accounts.json on the runner)"
+ },
+ "profiles on: claude, not indexed as claude": {
+  "name": "claude, not indexed as claude",
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Session not found"
+ },
+ "profiles on: claude, folder gone": {
+  "name": "claude, folder gone",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "The session folder no longer exists: /nonexistent/mesh-resume-folder"
+ },
+ "profiles on: codex, folder gone": {
+  "name": "codex, folder gone",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "The session folder no longer exists: /nonexistent/mesh-resume-folder"
+ },
+ "profiles on: pi, folder gone": {
+  "name": "pi, folder gone",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "The session folder no longer exists: /nonexistent/mesh-resume-folder"
+ },
+ "profiles on: antigravity, not resumable here": {
+  "name": "antigravity, not resumable here",
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Antigravity does not record this conversation's folder: resume it from its folder with the command on the card"
+ },
+ "profiles on: the launch is refused (claude)": {
+  "name": "the launch is refused (claude)",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles on: the launch is refused again": {
+  "name": "the launch is refused again",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles on: the launch is refused (claude, account null)": {
+  "name": "the launch is refused (claude, account null)",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles on: the launch is refused (codex)": {
+  "name": "the launch is refused (codex)",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles on: the launch is refused (copilot)": {
+  "name": "the launch is refused (copilot)",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles on: an unindexed conversation is not looked for in the profile": {
+  "name": "an unindexed conversation is not looked for in the profile",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles on: account for opencode": {
+  "name": "account for opencode",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "An account applies to Claude, Codex and Pi conversations only"
+ },
+ "profiles on: account for gemini": {
+  "name": "account for gemini",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "An account applies to Claude, Codex and Pi conversations only"
+ },
+ "profiles on: account for claude": {
+  "name": "account for claude",
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "The conversation is not in this account's folder; resume refused"
+ },
+ "profiles on: account for claude, unknown alias": {
+  "name": "account for claude, unknown alias",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Account alias refused: check accounts.json and its folders on the runner (details in the server log)"
+ },
+ "profiles on: account for codex": {
+  "name": "account for codex",
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "The conversation is not in this account's folder; resume refused"
+ },
+ "profiles on: account for pi": {
+  "name": "account for pi",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Account alias refused: check accounts.json and its folders on the runner (details in the server log)"
+ },
+ "profiles on: the default account is the alias \"default\"": {
+  "name": "the default account is the alias \"default\"",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Account alias refused: check accounts.json and its folders on the runner (details in the server log)"
+ },
+ "profiles on: claude, in the profile only": {
+  "name": "claude, in the profile only",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles on: claude, in the profile and the default": {
+  "name": "claude, in the profile and the default",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles on: claude, in the profile, its folder gone": {
+  "name": "claude, in the profile, its folder gone",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "The session folder no longer exists: /nonexistent/mesh-resume-folder"
+ },
+ "profiles on: claude, in the profile only, resumed as the default": {
+  "name": "claude, in the profile only, resumed as the default",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles on: claude, not in the profile": {
+  "name": "claude, not in the profile",
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "The conversation is not in this account's folder; resume refused"
+ },
+ "profiles on: codex, in the profile": {
+  "name": "codex, in the profile",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "launch refused by the test host"
+ },
+ "profiles on: codex, not in the profile": {
+  "name": "codex, not in the profile",
+  "status": 409,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "The conversation is not in this account's folder; resume refused"
+ },
+ "profiles on: pi, a profile with no pi": {
+  "name": "pi, a profile with no pi",
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Account alias refused: check accounts.json and its folders on the runner (details in the server log)"
+ },
+ "profiles on: detail claude 0a1b2c3d-1111-2222-3333-444455556666": {
+  "name": "detail claude 0a1b2c3d-1111-2222-3333-444455556666",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-444455556666\", \"cwd\": \"<home>/work\", \"branch\": \"feat\", \"version\": \"2.0\", \"title\": \"A title\", \"name\": \"My name\", \"recap\": \"\", \"first\": \"hello there, find the needle\", \"last_user\": \"after bad shape\", \"last_assistant\": \"plain\", \"started\": 1790848800.0, \"updated\": 1790848920.0, \"n_user\": 3, \"n_assistant\": 2, \"models\": [\"claude-x\"], \"tin\": 4, \"tout\": 9, \"tcr\": 2, \"tcw\": 0, \"web\": 3, \"bytes\": 1695, \"source\": \"\", \"resumable\": true, \"deletable\": true, \"summary\": \"Recap body\", \"path\": \"<home>/.claude/projects/-x/0a1b2c3d-1111-2222-3333-444455556666.jsonl\"}"
+ },
+ "profiles on: detail claude 0a1b2c3d-1111-2222-3333-44445555cccc": {
+  "name": "detail claude 0a1b2c3d-1111-2222-3333-44445555cccc",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-44445555cccc\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"a prompt\", \"last_user\": \"a prompt\", \"last_assistant\": \"an answer\", \"started\": 1790899680.0, \"updated\": 1790899740.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 1, \"tout\": 1, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 307, \"source\": \"\", \"resumable\": true, \"deletable\": true, \"summary\": \"\", \"path\": \"<home>/.claude/projects/-both/0a1b2c3d-1111-2222-3333-44445555cccc.jsonl\", \"accounts\": [{\"id\": \"work\", \"label\": \"Work\"}], \"in_default_account\": true}"
+ },
+ "profiles on: detail claude 0a1b2c3d-1111-2222-3333-44445555bbbb": {
+  "name": "detail claude 0a1b2c3d-1111-2222-3333-44445555bbbb",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-44445555bbbb\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"a prompt\", \"last_user\": \"a prompt\", \"last_assistant\": \"an answer\", \"started\": 1790899800.0, \"updated\": 1790899860.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 1, \"tout\": 1, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 307, \"source\": \"\", \"resumable\": true, \"deletable\": true, \"summary\": \"\", \"path\": \"<home>/profiles/work-config/projects/-w/0a1b2c3d-1111-2222-3333-44445555bbbb.jsonl\", \"accounts\": [{\"id\": \"work\", \"label\": \"Work\"}], \"in_default_account\": false}"
+ },
+ "profiles on: detail claude 0a1b2c3d-1111-2222-3333-44445555dddd": {
+  "name": "detail claude 0a1b2c3d-1111-2222-3333-44445555dddd",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-44445555dddd\", \"cwd\": \"/nonexistent/mesh-resume-folder\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"a prompt\", \"last_user\": \"a prompt\", \"last_assistant\": \"an answer\", \"started\": 1790900040.0, \"updated\": 1790900100.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 1, \"tout\": 1, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 296, \"source\": \"\", \"resumable\": true, \"deletable\": true, \"summary\": \"\", \"path\": \"<home>/profiles/work-config/projects/-w/0a1b2c3d-1111-2222-3333-44445555dddd.jsonl\", \"accounts\": [{\"id\": \"work\", \"label\": \"Work\"}], \"in_default_account\": false}"
+ },
+ "profiles on: detail codex 019a0000-aaaa-bbbb-cccc-ddddeeeeffff": {
+  "name": "detail codex 019a0000-aaaa-bbbb-cccc-ddddeeeeffff",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"codex\", \"id\": \"019a0000-aaaa-bbbb-cccc-ddddeeeeffff\", \"cwd\": \"<home>/work\", \"branch\": \"dev\", \"version\": \"0.1\", \"title\": \"A codex title from its thread\", \"name\": \"\", \"recap\": \"\", \"first\": \"codex prompt\", \"last_user\": \"codex prompt\", \"last_assistant\": \"answer with the needle\", \"started\": 1790848800.0, \"updated\": 1790848809.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"gpt-x\"], \"tin\": 6, \"tout\": 6, \"tcr\": 4, \"tcw\": 0, \"web\": 0, \"bytes\": 853, \"source\": \"cli\", \"resumable\": true, \"deletable\": true, \"summary\": \"\", \"path\": \"<home>/.codex/sessions/2026/10/01/rollout-2026-10-01T10-00-00-019a0000-aaaa-bbbb-cccc-ddddeeeeffff.jsonl\"}"
+ },
+ "profiles on: detail codex 019a0000-aaaa-bbbb-cccc-000000000099": {
+  "name": "detail codex 019a0000-aaaa-bbbb-cccc-000000000099",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"codex\", \"id\": \"019a0000-aaaa-bbbb-cccc-000000000099\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"0.1\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"codex prompt\", \"last_user\": \"codex prompt\", \"last_assistant\": \"\", \"started\": 1790900160.0, \"updated\": 1790900220.0, \"n_user\": 1, \"n_assistant\": 0, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 324, \"source\": \"cli\", \"resumable\": true, \"deletable\": true, \"summary\": \"\", \"path\": \"<home>/profiles/work-codex/sessions/2026/10/01/rollout-2026-10-01T10-00-03-019a0000-aaaa-bbbb-cccc-000000000099.jsonl\", \"accounts\": [{\"id\": \"work\", \"label\": \"Work\"}], \"in_default_account\": false}"
+ },
+ "profiles on: detail pi 5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22": {
+  "name": "detail pi 5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"pi\", \"id\": \"5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"3\", \"title\": \"\", \"name\": \"Pi session\", \"recap\": \"\", \"first\": \"pi prompt\", \"last_user\": \"pi prompt\", \"last_assistant\": \"pi answer\", \"started\": 1790845200.0, \"updated\": 1790845202.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"pi-m\"], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 504, \"source\": \"\", \"resumable\": true, \"deletable\": true, \"summary\": \"\", \"path\": \"<home>/pi/sessions/a/one.jsonl\"}"
+ },
+ "profiles on: detail agy agy-conv-0002-bbbb": {
+  "name": "detail agy agy-conv-0002-bbbb",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"agy\", \"id\": \"agy-conv-0002-bbbb\", \"cwd\": \"\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"bare agy prompt\", \"last_user\": \"bare agy prompt\", \"last_assistant\": \"\", \"started\": 1790899620.0, \"updated\": 1790899620.0, \"n_user\": 1, \"n_assistant\": 0, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 90, \"source\": \"\", \"resumable\": false, \"deletable\": false, \"summary\": \"\", \"path\": \"<home>/.gemini/antigravity-cli/brain/agy-conv-0002-bbbb/.system_generated/logs/transcript.jsonl\"}"
+ },
+ "profiles on: listing": {
+  "name": "listing",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "10387"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"gen\": G, \"full\": true, \"sessions\": [{\"agent\": \"codex\", \"id\": \"019a0000-aaaa-bbbb-cccc-000000000099\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"0.1\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"codex prompt\", \"last_user\": \"codex prompt\", \"last_assistant\": \"\", \"started\": 1790900160.0, \"updated\": 1790900220.0, \"n_user\": 1, \"n_assistant\": 0, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 324, \"source\": \"cli\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-44445555dddd\", \"cwd\": \"/nonexistent/mesh-resume-folder\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"a prompt\", \"last_user\": \"a prompt\", \"last_assistant\": \"an answer\", \"started\": 1790900040.0, \"updated\": 1790900100.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 1, \"tout\": 1, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 296, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-44445555cccc\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"a prompt\", \"last_user\": \"a prompt\", \"last_assistant\": \"an answer\", \"started\": 1790899920.0, \"updated\": 1790899980.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 1, \"tout\": 1, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 307, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-44445555bbbb\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"a prompt\", \"last_user\": \"a prompt\", \"last_assistant\": \"an answer\", \"started\": 1790899800.0, \"updated\": 1790899860.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 1, \"tout\": 1, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 307, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-44445555cccc\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"a prompt\", \"last_user\": \"a prompt\", \"last_assistant\": \"an answer\", \"started\": 1790899680.0, \"updated\": 1790899740.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 1, \"tout\": 1, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 307, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"agy\", \"id\": \"agy-conv-0002-bbbb\", \"cwd\": \"\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"bare agy prompt\", \"last_user\": \"bare agy prompt\", \"last_assistant\": \"\", \"started\": 1790899620.0, \"updated\": 1790899620.0, \"n_user\": 1, \"n_assistant\": 0, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 90, \"source\": \"\", \"has_summary\": false, \"resumable\": false, \"deletable\": false}, {\"agent\": \"pi\", \"id\": \"5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e99\", \"cwd\": \"/nonexistent/mesh-resume-folder\", \"branch\": \"\", \"version\": \"3\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"pi prompt\", \"last_user\": \"pi prompt\", \"last_assistant\": \"\", \"started\": 1790899500.0, \"updated\": 1790899560.0, \"n_user\": 1, \"n_assistant\": 0, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 285, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"codex\", \"id\": \"019a0000-aaaa-bbbb-cccc-000000000098\", \"cwd\": \"/nonexistent/mesh-resume-folder\", \"branch\": \"\", \"version\": \"0.1\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"codex prompt\", \"last_user\": \"codex prompt\", \"last_assistant\": \"\", \"started\": 1790899380.0, \"updated\": 1790899440.0, \"n_user\": 1, \"n_assistant\": 0, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 313, \"source\": \"cli\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-44445555aaaa\", \"cwd\": \"/nonexistent/mesh-resume-folder\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"a prompt\", \"last_user\": \"a prompt\", \"last_assistant\": \"an answer\", \"started\": 1790899260.0, \"updated\": 1790899320.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 1, \"tout\": 1, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 296, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-444455556666\", \"cwd\": \"<home>/work\", \"branch\": \"feat\", \"version\": \"2.0\", \"title\": \"A title\", \"name\": \"My name\", \"recap\": \"\", \"first\": \"hello there, find the needle\", \"last_user\": \"after bad shape\", \"last_assistant\": \"plain\", \"started\": 1790848800.0, \"updated\": 1790848920.0, \"n_user\": 3, \"n_assistant\": 2, \"models\": [\"claude-x\"], \"tin\": 4, \"tout\": 9, \"tcr\": 2, \"tcw\": 0, \"web\": 3, \"bytes\": 1695, \"source\": \"\", \"has_summary\": true, \"resumable\": true, \"deletable\": true}, {\"agent\": \"codex\", \"id\": \"019a0000-aaaa-bbbb-cccc-ddddeeeeffff\", \"cwd\": \"<home>/work\", \"branch\": \"dev\", \"version\": \"0.1\", \"title\": \"A codex title from its thread\", \"name\": \"\", \"recap\": \"\", \"first\": \"codex prompt\", \"last_user\": \"codex prompt\", \"last_assistant\": \"answer with the needle\", \"started\": 1790848800.0, \"updated\": 1790848809.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"gpt-x\"], \"tin\": 6, \"tout\": 6, \"tcr\": 4, \"tcw\": 0, \"web\": 0, \"bytes\": 853, \"source\": \"cli\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"pi\", \"id\": \"5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"3\", \"title\": \"\", \"name\": \"Pi session\", \"recap\": \"\", \"first\": \"pi prompt\", \"last_user\": \"pi prompt\", \"last_assistant\": \"pi answer\", \"started\": 1790845200.0, \"updated\": 1790845202.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"pi-m\"], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 504, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"gemini\", \"id\": \"c0ffee00-1111-4222-8333-444455556666\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"Gem summary\", \"name\": \"\", \"recap\": \"\", \"first\": \"gem prompt\", \"last_user\": \"gem prompt\", \"last_assistant\": \"gem answer\", \"started\": 1790841600.0, \"updated\": 1790843460.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"gem-m\"], \"tin\": 7, \"tout\": 3, \"tcr\": 3, \"tcw\": 0, \"web\": 0, \"bytes\": 465, \"source\": \"\", \"has_summary\": false, \"resumable\": false, \"deletable\": true}, {\"agent\": \"gemini\", \"id\": \"c0ffee00-1111-4222-8333-777788889999\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"mesh gemini\", \"last_user\": \"mesh gemini\", \"last_assistant\": \"\", \"started\": 1790842200.0, \"updated\": 1790842201.0, \"n_user\": 1, \"n_assistant\": 0, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 234, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"copilot\", \"id\": \"6e4b2d63-1d4f-4a8f-8c72-4b8e9d1a2f33\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"1.2\", \"title\": \"Cop workspace\", \"name\": \"\", \"recap\": \"\", \"first\": \"cop prompt\", \"last_user\": \"cop prompt\", \"last_assistant\": \"cop answer\", \"started\": 1790838000.0, \"updated\": 1790838003.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"cop-m\"], \"tin\": 0, \"tout\": 7, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 545, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": false}, {\"agent\": \"agy\", \"id\": \"agy-conv-0001-aaaa\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"agy prompt\", \"last_user\": \"agy prompt\", \"last_assistant\": \"agy answer\", \"started\": 1790834400.0, \"updated\": 1790834405.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 168, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": false}, {\"agent\": \"vibe\", \"id\": \"vibe-session-0001\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"Vibe title\", \"name\": \"\", \"recap\": \"\", \"first\": \"vibe prompt\", \"last_user\": \"vibe prompt\", \"last_assistant\": \"vibe answer\", \"started\": 1790830800.0, \"updated\": 1790832600.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"vibe-m\"], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 456, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": false}, {\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-444455558888\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"an old conversation to delete\", \"last_user\": \"an old conversation to delete\", \"last_assistant\": \"gone soon\", \"started\": 1788256800.0, \"updated\": 1788256801.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 275, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": true}, {\"agent\": \"opencode\", \"id\": \"ses_v2aaaaaaaa1\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"2.0\", \"title\": \"A v2 conversation\", \"name\": \"\", \"recap\": \"\", \"first\": \"v2 prompt\", \"last_user\": \"v2 prompt\", \"last_assistant\": \"v2 answer\", \"started\": 1759000000.0, \"updated\": 1759000009.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [], \"tin\": 0, \"tout\": 0, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": null, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": false}, {\"agent\": \"opencode\", \"id\": \"ses_v1root00001\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"1.2.3\", \"title\": \"Fix the build\", \"name\": \"\", \"recap\": \"\", \"first\": \"first part with the Needle\", \"last_user\": \"first part with the Needle\", \"last_assistant\": \"the opencode answer\", \"started\": 1759000000.0, \"updated\": 1759000005.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"oc-m\"], \"tin\": 5, \"tout\": 4, \"tcr\": 2, \"tcw\": 1, \"web\": 0, \"bytes\": null, \"source\": \"\", \"has_summary\": false, \"resumable\": true, \"deletable\": false}], \"gone\": [], \"indexing\": false, \"names_gen\": \"4f53cda18c2baa0c\", \"names_unchanged\": false, \"degraded\": false, \"skipped\": 0, \"mesh_names\": []}"
+ },
+ "profiles on: detail after the listing": {
+  "name": "detail after the listing",
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"agent\": \"claude\", \"id\": \"0a1b2c3d-1111-2222-3333-44445555bbbb\", \"cwd\": \"<home>/work\", \"branch\": \"\", \"version\": \"\", \"title\": \"\", \"name\": \"\", \"recap\": \"\", \"first\": \"a prompt\", \"last_user\": \"a prompt\", \"last_assistant\": \"an answer\", \"started\": 1790899800.0, \"updated\": 1790899860.0, \"n_user\": 1, \"n_assistant\": 1, \"models\": [\"claude-x\"], \"tin\": 1, \"tout\": 1, \"tcr\": 0, \"tcw\": 0, \"web\": 0, \"bytes\": 307, \"source\": \"\", \"resumable\": true, \"deletable\": true, \"summary\": \"\", \"path\": \"<home>/profiles/work-config/projects/-w/0a1b2c3d-1111-2222-3333-44445555bbbb.jsonl\", \"accounts\": [{\"id\": \"work\", \"label\": \"Work\"}], \"in_default_account\": false}"
+ }
+}

@@ -5,10 +5,9 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(* History_resume: what the differential test of
-   tests/web-front-history-resume-differential.test.ts cannot reach, because
-   server.py would start a real session there: the guards around a start
-   (a second click, a restore in flight, a conversation that is live), the
+(* History_resume: what tests/web-front-history-resume.test.ts cannot reach,
+   because the server would start a real session there: the guards around a
+   start (a second click, a restore in flight, a conversation that is live), the
    launch that fails, and the launch request an account resume makes. The
    launch is a recording stub of History_resume.LAUNCH. *)
 
