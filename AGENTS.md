@@ -5,9 +5,9 @@ These rules apply to any automated tool that changes this repository. They summa
 
 ## Code
 
-- **Do not add Python** files, modules or scripts. New code and tests are OCaml (under `ocaml/`,
-  built with dune) or TypeScript (`tests/**/*.test.ts`, run by Node's type stripping). A small fix
-  inside an existing Python file is acceptable.
+- **The project has no Python**: do not add Python files, modules or scripts. Code and tests are
+  OCaml (under `ocaml/`, built with dune) or TypeScript (`tests/**/*.test.ts`, run by Node's type
+  stripping).
 - Interface text goes through `static/i18n/`; add every new key to both `en.json` and `fr.json`.
 - Some `static/*.js` files are built from the `.ts` file of the same name: edit the `.ts` source.
 - Add or update tests with every behaviour change.

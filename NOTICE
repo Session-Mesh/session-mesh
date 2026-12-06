@@ -6,7 +6,8 @@ licenses: see static/vendor/THIRD_PARTY.md and LICENSES/.
 The logo files in docs/images/logo and the icons derived from them (static/favicon.svg,
 static/icons/) are part of session-mesh and covered by the same license.
 
-history.py adapts the Claude Code transcript parsing of claude-session-manager
+The History index (ocaml/history, ported from the former history.py) adapts the Claude Code
+transcript parsing of claude-session-manager
 (https://github.com/ritwik-g/claude-session-manager), distributed under this license:
 
 MIT License
