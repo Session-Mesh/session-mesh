@@ -253,13 +253,18 @@ async function until(client: Client, req: number, marker: string): Promise<Chunk
   return chunks;
 }
 
+const LIVE_MS = 30_000;
+
 /** Print `marker` in the session until a live data frame of `req` holds it (the stream may not be admitted yet when
  * it is first printed, or the line may land in its replay: it is printed again every half second); the data frames of
  * `req` up to it. */
 async function live(client: Client, req: number, session: Session, marker: string): Promise<Chunk[]> {
   const chunks: Chunk[] = [];
+  // bounded: a stream that never delivers it fails the test, which then reaches its cleanup
+  const deadline = Date.now() + LIVE_MS;
   say(session, marker);
   for (;;) {
+    assert.ok(Date.now() < deadline, `stream ${req}: no live frame with ${marker} within ${LIVE_MS} ms`);
     let frame: Frame;
     try { frame = await client.next(500); } catch { say(session, marker); continue; }
     if (frame?.event === 'output.data' && frame.req !== req) continue;
@@ -505,7 +510,9 @@ test('the stream examples replayed against the real PTY host', {timeout: 240_000
           const marker = `vector-line-${++line}`;
           say(alpha, marker);
           let got = '';
+          const deadline = Date.now() + LIVE_MS;
           while (!got.includes(marker)) {
+            assert.ok(Date.now() < deadline, `${id}: no live frame with ${marker} within ${LIVE_MS} ms`);
             let frame: Frame;
             // the stream may not be admitted yet: the line is printed again
             try { frame = await next(500); } catch { say(alpha, marker); continue; }

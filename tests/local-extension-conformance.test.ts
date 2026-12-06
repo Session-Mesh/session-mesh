@@ -30,21 +30,25 @@ const PROGRAM = `#!/bin/bash
 exec 3<>"$1"
 trap 'printf "resized\\n" >> "$3"' WINCH
 printf 'history-%s\\n' "$2"
+# typed input is read by a job of its own, so that the loop below waits on the FIFO alone; its timeout is a whole
+# second because the bash 3.2 of macOS refuses a fractional one, and only bounds how late a resize is logged
+exec 4<&0
+while IFS= read -r typed; do printf 'input:%s\\n' "$typed" >> "$3"; done <&4 &
+reader=$!
 : > "$1.ready"
 while :; do
-  if IFS= read -r -t 0.05 line <&3; then
+  if IFS= read -r -t 1 line <&3; then
     case "$line" in
       flood:*) left="\${line#flood:}"
         while [ "\$left" -gt 0 ]; do
           n=\$(( left < 16384 ? left : 16384 )); head -c "\$n" /dev/zero | tr '\\0' 'f'; left=\$(( left - n )); sleep 0.01
         done
         printf '\\nflood-done\\n' ;;
-      exit) exit 7 ;;
+      exit) kill "\$reader" 2>/dev/null; exit 7 ;;
       probe:*) printf '%s\\n' "$line" >> "$3" ;;
       *) printf '%s\\n' "$line" ;;
     esac
   fi
-  if IFS= read -r -t 0.05 typed; then printf 'input:%s\\n' "$typed" >> "$3"; fi
 done
 `;
 
@@ -243,8 +247,10 @@ class Lab implements Driver {
    * (the stream may not be admitted yet). */
   private async until(client: Connection, name: string, marker: string, repeat: boolean): Promise<void> {
     let got = '';
+    const deadline = Date.now() + 30_000;
     if (repeat) this.say(name, marker);
     while (!got.includes(marker)) {
+      assert.ok(Date.now() < deadline, `${name}: ${marker} not read within 30 s`);
       let frame: Frame | null;
       try { frame = await client.next(repeat ? 500 : 20_000); } catch (error) {
         if (!repeat) throw error;
