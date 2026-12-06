@@ -1,0 +1,1126 @@
+{
+ "push on": {
+  "key": {
+   "status": 200,
+   "headers": [
+    [
+     "content-length",
+     "117"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"available\": true, \"key\": \"<key>\"}"
+  },
+  "key: no credential": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "key: forged cookie": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "key: cookie": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "117"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"available\": true, \"key\": \"<key>\"}"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: no credential": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "act: no credential": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: not json": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "JSON object expected"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: a list": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "JSON object expected"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: empty body": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "JSON object expected"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: over 1 MiB": {
+   "response": {
+    "status": 413,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Maximum request body size 1048576 exceeded."
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: no subscription": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid subscription"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: not an object": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid subscription"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: http": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid subscription"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: other host": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid subscription"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: port": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid subscription"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: user": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid subscription"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: apple": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"sent\": null, \"detail\": false}"
+   },
+   "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000.25, \"detail\": true}, {\"endpoint\": \"https://updates.push.services.mozilla.com/wpush/v2/device-b\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000001, \"detail\": false}, {\"endpoint\": \"https://web.push.apple.com/x\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": <t>, \"detail\": false}]",
+   "mode": "600"
+  },
+  "subscribe: long": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid subscription"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: no keys": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "12"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid keys"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: short auth": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "12"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid keys"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: bad point": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "12"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid keys"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: padded keys": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "42"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"sent\": null, \"detail\": true}"
+   },
+   "file": "[{\"endpoint\": \"https://updates.push.services.mozilla.com/wpush/v2/device-b\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000001, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": <t>, \"detail\": true}]",
+   "mode": "600"
+  },
+  "subscribe: detail text": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "24"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "detail: boolean expected"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: detail 1": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "24"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "detail: boolean expected"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: again, keeps detail": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "42"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"sent\": null, \"detail\": true}"
+   },
+   "file": "[{\"endpoint\": \"https://updates.push.services.mozilla.com/wpush/v2/device-b\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000001, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": <t>, \"detail\": true}]",
+   "mode": "600"
+  },
+  "subscribe: again, detail false": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"sent\": null, \"detail\": false}"
+   },
+   "file": "[{\"endpoint\": \"https://updates.push.services.mozilla.com/wpush/v2/device-b\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000001, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": <t>, \"detail\": false}]",
+   "mode": "600"
+  },
+  "subscribe: new device": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"sent\": null, \"detail\": false}"
+   },
+   "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000.25, \"detail\": true}, {\"endpoint\": \"https://updates.push.services.mozilla.com/wpush/v2/device-b\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000001, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/new\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": <t>, \"detail\": false}]",
+   "mode": "600"
+  },
+  "subscribe: new, detail null": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"sent\": null, \"detail\": false}"
+   },
+   "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000.25, \"detail\": true}, {\"endpoint\": \"https://updates.push.services.mozilla.com/wpush/v2/device-b\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000001, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/n2\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": <t>, \"detail\": false}]",
+   "mode": "600"
+  },
+  "subscribe: test false": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "42"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"sent\": null, \"detail\": true}"
+   },
+   "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000.25, \"detail\": true}, {\"endpoint\": \"https://updates.push.services.mozilla.com/wpush/v2/device-b\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": <t>, \"detail\": true}]",
+   "mode": "600"
+  },
+  "subscribe: extra fields": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"sent\": null, \"detail\": false}"
+   },
+   "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000.25, \"detail\": true}, {\"endpoint\": \"https://updates.push.services.mozilla.com/wpush/v2/device-b\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": <t>, \"detail\": false}]",
+   "mode": "600"
+  },
+  "subscribe: no file": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"sent\": null, \"detail\": false}"
+   },
+   "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": <t>, \"detail\": false}]",
+   "mode": "600"
+  },
+  "subscribe: unreadable file": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"sent\": null, \"detail\": false}"
+   },
+   "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": <t>, \"detail\": false}]",
+   "mode": "600"
+  },
+  "subscribe: twenty": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"sent\": null, \"detail\": false}"
+   },
+   "file": "[{\"endpoint\": \"https://fcm.googleapis.com/d1\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d2\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d3\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d4\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d5\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d6\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d7\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d8\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d9\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d10\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d11\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d12\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d13\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d14\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d15\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d16\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d17\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d18\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/d19\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000, \"detail\": false}, {\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": <t>, \"detail\": false}]",
+   "mode": "600"
+  },
+  "detail: missing": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "24"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "detail: boolean expected"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "detail: text": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "24"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "detail: boolean expected"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "detail: on": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "28"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"detail\": true}"
+   },
+   "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000.25, \"detail\": true}, {\"endpoint\": \"https://updates.push.services.mozilla.com/wpush/v2/device-b\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000001, \"detail\": true}]",
+   "mode": "600"
+  },
+  "detail: off": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "29"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"detail\": false}"
+   },
+   "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000.25, \"detail\": false}, {\"endpoint\": \"https://updates.push.services.mozilla.com/wpush/v2/device-b\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000001, \"detail\": false}]",
+   "mode": "600"
+  },
+  "detail: unknown device": {
+   "response": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "21"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Device not subscribed"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "detail: no endpoint": {
+   "response": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "21"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Device not subscribed"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "detail: endpoint number": {
+   "response": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "21"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Device not subscribed"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "detail: invalid record": {
+   "response": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "21"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Device not subscribed"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "detail: not json": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "JSON object expected"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "unsubscribe": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "29"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"removed\": true}"
+   },
+   "file": "[{\"endpoint\": \"https://updates.push.services.mozilla.com/wpush/v2/device-b\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000001, \"detail\": false}]",
+   "mode": "600"
+  },
+  "unsubscribe: unknown": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "30"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"removed\": false}"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "unsubscribe: nothing": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "30"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"removed\": false}"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "unsubscribe: endpoint list": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "30"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"removed\": false}"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "unsubscribe: no file": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "30"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"removed\": false}"
+   },
+   "file": null,
+   "mode": null
+  },
+  "unsubscribe: not json": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "JSON object expected"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "act: off": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "content-length",
+      "100"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Answer buttons disabled: the owner enables them with MESH_ANSWER_BUTTONS=1 in the server environment"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "act: off, not json": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "content-length",
+      "100"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Answer buttons disabled: the owner enables them with MESH_ANSWER_BUTTONS=1 in the server environment"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "key: POST": {
+   "response": {
+    "status": 405,
+    "headers": [
+     [
+      "allow",
+      "GET,HEAD"
+     ],
+     [
+      "content-length",
+      "23"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "405: Method Not Allowed"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: GET": {
+   "response": {
+    "status": 405,
+    "headers": [
+     [
+      "allow",
+      "POST"
+     ],
+     [
+      "content-length",
+      "23"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "405: Method Not Allowed"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  }
+ },
+ "push off": {
+  "key: off": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"available\": false}"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: off": {
+   "response": {
+    "status": 503,
+    "headers": [
+     [
+      "content-length",
+      "54"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Push unavailable (Python cryptography package missing)"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "subscribe: off, not json": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "JSON object expected"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "detail: off still writes": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "29"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"detail\": false}"
+   },
+   "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000.25, \"detail\": false}, {\"endpoint\": \"https://updates.push.services.mozilla.com/wpush/v2/device-b\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000001, \"detail\": false}]",
+   "mode": "600"
+  },
+  "unsubscribe: off still writes": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "29"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"ok\": true, \"removed\": true}"
+   },
+   "file": "[{\"endpoint\": \"https://fcm.googleapis.com/fcm/send/device-a\", \"p256dh\": \"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\", \"auth\": \"CQkJCQkJCQkJCQkJCQkJCQ\", \"added\": 1700000000.25, \"detail\": true}]",
+   "mode": "600"
+  },
+  "act: unknown token": {
+   "response": {
+    "status": 410,
+    "headers": [
+     [
+      "content-length",
+      "32"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Action expired: open the session"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "act: no token": {
+   "response": {
+    "status": 410,
+    "headers": [
+     [
+      "content-length",
+      "32"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Action expired: open the session"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "act: token number": {
+   "response": {
+    "status": 410,
+    "headers": [
+     [
+      "content-length",
+      "32"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Action expired: open the session"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "act: not json": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "JSON object expected"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  },
+  "act: empty": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "JSON object expected"
+   },
+   "file": "[{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/device-a\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000000.25,\"detail\":true},{\"endpoint\":\"https://updates.push.services.mozilla.com/wpush/v2/device-b\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"added\":1700000001},{\"endpoint\":\"http://evil.example/x\",\"p256dh\":\"BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"auth\":\"CQkJCQkJCQkJCQkJCQkJCQ\"},\"not a record\"]",
+   "mode": "600"
+  }
+ }
+}

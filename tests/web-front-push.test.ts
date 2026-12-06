@@ -1,27 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The push routes answered on the front's push owner (ocaml/web/push_owner.ml, push_routes.ml) against
-// server.py. mesh-web keeps them forwarded while server.py's notifier writes push.json; the test server
-// web/test/front_push_web.exe binds them, with no server.py behind it (a forwarded request is a 502).
-//
-// Each server has its own configuration directory (the same master token). Before each request both get
-// the same push.json; the test then compares the response (status, headers but date/server/connection,
-// body) and the push.json each one wrote, with the dates of the records (`added`) replaced by <t>. The
-// VAPID key is random on each side: its answer is compared by shape, and server.py's own reader loads the
-// key file the front wrote. No request with `test: true` is sent: it would reach a real push service.
+// The push routes answered on mesh-web's push owner (ocaml/web/push_owner.ml, push_routes.ml). Before each
+// request the server gets a given push.json; the response (status, headers but date/server/connection, body),
+// the push.json it wrote (the dates of the records, `added`, replaced by <t>) and its mode must equal the ones
+// recorded in tests/fixtures/golden/web-front-push.json, which holds server.py's. The VAPID key is random: its
+// answer is recorded with the key replaced by <key>, and the key is checked against the key file. No request
+// with `test: true` is sent: it would reach a real push service. MESH_WRITE_VECTORS=1 rewrites the file from the
+// server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
 import assert from 'node:assert/strict';
-import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import test from 'node:test';
-import {removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {nativeProbe} from './native-probe.ts';
-import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
+import test, {type TestContext} from 'node:test';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
+import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
 
-const FRONT_PUSH_WEB = nativeProbe('MESH_FRONT_PUSH_WEB');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-push.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
 
@@ -67,81 +65,62 @@ const normalise = (response: Parsed): Normal => ({
 const canonFile = (text: string | null): string | null => text === null ? null :
   text.replace(/"added": (-?[\d.e+-]+)/g, (all, n: string) => (Math.abs(Number(n) - Date.now() / 1000) < 86_400 ? '"added": <t>' : all));
 
-async function startPushFront(env: NodeJS.ProcessEnv, port: number): Promise<{stop: () => Promise<void>}> {
-  let output = '';
-  const child: ChildProcess = spawn(FRONT_PUSH_WEB, [path.join(REPO, 'static')], {env, stdio: ['ignore', 'pipe', 'pipe']});
-  child.stdout!.on('data', chunk => { output += chunk; });
-  child.stderr!.on('data', chunk => { output += chunk; });
-  const stop = async (): Promise<void> => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    const closed = new Promise(resolve => child.on('close', resolve));
-    child.kill('SIGTERM');
-    await closed;
-  };
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (child.exitCode !== null) break;
-    if (output.includes('mesh-web on') && await accepts(port)) return {stop};
-    await sleep(25);
-  }
-  await stop();
-  throw new Error(`front_push_web did not listen:\n${output}`);
-}
-
-/** Both servers on fresh configuration directories with the same token; `env` added to both. */
-async function pair(env: NodeJS.ProcessEnv): Promise<{py: Scratch; fr: Scratch; token: string; stop: () => Promise<void>}> {
-  const py = await scratchHome('front-push-py-', env);
-  const fr = await scratchHome('front-push-ocaml-', env);
-  const started = await runServer(py);
+/** The server on a fresh configuration directory, `env` added. */
+async function serve(env: NodeJS.ProcessEnv): Promise<{where: Scratch; token: string; stop: () => Promise<void>}> {
+  const where = await scratchHome('front-push-', env);
+  const started = await runServer(where);
   assert.equal(started.result.listened, true, started.result.output);
-  const token = fs.readFileSync(path.join(py.confDir, 'token'), 'utf8').trim();
-  fs.mkdirSync(fr.confDir, {recursive: true, mode: 0o700});
-  fs.writeFileSync(path.join(fr.confDir, 'token'), `${token}\n`, {mode: 0o600});
-  for (const where of [py, fr]) {
-    const generation = path.join(where.confDir, 'cookie-generation');
-    if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
-  }
-  const front = await startPushFront(fr.env, fr.port);
-  return {py, fr, token, stop: async () => {
-    await front.stop();
+  const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
+  const generation = path.join(where.confDir, 'cookie-generation');
+  if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
+  return {where, token, stop: async () => {
     await stopServer(started.child);
-    removeScratch(py.scratch);
-    removeScratch(fr.scratch);
+    removeScratch(where.scratch);
   }};
 }
 
-/** Each vector on both sides, from the same push.json; [] when every answer and file agree. */
-async function compare(py: Scratch, fr: Scratch, token: string, vectors: Vector[], own: Map<Scratch, string> = new Map()): Promise<string[]> {
-  const failures: string[] = [];
+/** Each vector from its push.json: the answer, the file and its mode, under the vector's name. */
+async function observeAll(where: Scratch, token: string, vectors: Vector[], key?: string): Promise<Record<string, unknown>> {
+  const observed: Record<string, unknown> = {};
   for (const v of vectors) {
-    const observe = async (where: Scratch): Promise<unknown> => {
-      const file = path.join(where.confDir, 'push.json');
-      if (v.file === null) fs.rmSync(file, {force: true});
-      else fs.writeFileSync(file, v.file ?? STORED, {mode: 0o600});
-      const {data} = await exchange(where.port, requestOf(v, token), {quiet: 3000});
-      const response = normalise(parseResponse(data));
-      // each side's own key (checked above) stands for the key
-      if (own.has(where)) response.body = response.body.replace(own.get(where)!, '<this side\'s key>');
-      return {response,
-        file: canonFile(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null),
-        mode: fs.existsSync(file) ? (fs.statSync(file).mode & 0o777).toString(8) : null};
-    };
-    const expected = await observe(py);
-    const actual = await observe(fr);
-    try { assert.deepEqual(actual, expected); }
-    catch { failures.push(`${v.name}:\n  python ${JSON.stringify(expected)}\n  front  ${JSON.stringify(actual)}`); }
+    const file = path.join(where.confDir, 'push.json');
+    if (v.file === null) fs.rmSync(file, {force: true});
+    else fs.writeFileSync(file, v.file ?? STORED, {mode: 0o600});
+    const {data} = await exchange(where.port, requestOf(v, token), {quiet: 3000});
+    const response = normalise(parseResponse(data));
+    // the key (checked on its own) is random
+    if (key) response.body = response.body.replace(key, '<key>');
+    assert.ok(!Object.hasOwn(observed, v.name), `one vector per name: ${v.name}`);
+    observed[v.name] = {response,
+      file: canonFile(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null),
+      mode: fs.existsSync(file) ? (fs.statSync(file).mode & 0o777).toString(8) : null};
   }
-  return failures;
+  return observed;
 }
 
-test('the push owner answers the push routes as server.py does', {timeout: 300_000}, async () => {
-  const {py, fr, token, stop} = await pair({});
-  try {
-    const control = parseResponse((await exchange(fr.port, requestOf({name: 'c', method: 'GET', path: '/api/sessions'}, token))).data);
-    assert.equal(control.status, 502, 'the front has no backend: /api/sessions stays forwarded');
+/** Under MESH_WRITE_VECTORS=1, [observed] is recorded under [section]; otherwise it must equal the recording. */
+function checkRecorded(t: TestContext, section: string, observed: Record<string, unknown>): void {
+  const all = (fs.existsSync(GOLDEN) || !WRITE ? JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) : {}) as Record<string, Record<string, unknown>>;
+  if (WRITE) {
+    all[section] = observed;
+    fs.writeFileSync(GOLDEN, `${JSON.stringify(all, null, 1)}\n`);
+    return;
+  }
+  const recorded = all[section] ?? {};
+  assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
+  const failures = Object.keys(recorded).filter(name => !isDeepStrictEqual(observed[name], recorded[name]))
+    .map(name => `${name}:\n  recorded ${JSON.stringify(recorded[name])}\n  mesh-web ${JSON.stringify(observed[name])}`);
+  t.diagnostic(`${Object.keys(recorded).length} answers checked`);
+  assert.deepEqual(failures, [], failures.join('\n'));
+}
 
-    // The key: created once on each side, then the same answer; server.py reads the front's file.
-    const keys: string[] = [];
-    for (const where of [py, fr]) {
+test('the push owner answers the push routes as recorded', {timeout: 300_000}, async t => {
+  const {where, token, stop} = await serve({});
+  try {
+    const observed: Record<string, unknown> = {};
+    let key: string;
+    // The key: created once, then the same answer; the key file holds its private half.
+    {
       const first = parseResponse((await exchange(where.port, requestOf({name: 'k', method: 'GET', path: '/api/push/key'}, token))).data);
       const again = parseResponse((await exchange(where.port, requestOf({name: 'k', method: 'GET', path: '/api/push/key'}, token))).data);
       assert.equal(first.status, 200);
@@ -156,25 +135,18 @@ test('the push owner answers the push routes as server.py does', {timeout: 300_0
       const pem = path.join(where.confDir, 'vapid.pem');
       assert.equal((fs.statSync(pem).mode & 0o777).toString(8), '600');
       assert.match(fs.readFileSync(pem, 'utf8'), /^-----BEGIN PRIVATE KEY-----\n[A-Za-z0-9+/=\n]+-----END PRIVATE KEY-----\n$/);
-      keys.push(reply.key);
-      // the same shape of answer on both sides
+      const jwk = crypto.createPrivateKey(fs.readFileSync(pem)).export({format: 'jwk'});
+      assert.equal(jwk.crv, 'P-256');
+      assert.equal(b64u(Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')])),
+        reply.key, 'the announced key is the one of the key file');
+      key = reply.key;
       const shape = normalise(first);
       shape.body = shape.body.replace(reply.key, '<key>');
-      keys.push(JSON.stringify(shape));
+      observed['key'] = shape;
     }
-    assert.equal(keys[3], keys[1], 'the same answer, but the key');
-    const probe = spawnSync(PYTHON, ['-I', '-c', `
-import sys
-sys.path.insert(0, ${JSON.stringify(REPO)})
-import webpush, pathlib
-webpush.KEY_FILE = pathlib.Path(sys.argv[1])
-print(webpush.public_key())
-`, path.join(fr.confDir, 'vapid.pem')], {cwd: fr.scratch, encoding: 'utf8', env: {...fr.env, PYTHONDONTWRITEBYTECODE: '1'}});
-    assert.equal(probe.status, 0, probe.stderr);
-    assert.equal(probe.stdout.trim(), keys[2], "server.py's reader finds the front's key");
 
     const json = (value: unknown): string => JSON.stringify(value);
-    const failures = await compare(py, fr, token, [
+    Object.assign(observed, await observeAll(where, token, [
       // authentication, unchanged
       {name: 'key: no credential', auth: 'none', method: 'GET', path: '/api/push/key'},
       {name: 'key: forged cookie', auth: 'forged-cookie', method: 'GET', path: '/api/push/key'},
@@ -233,30 +205,28 @@ print(webpush.public_key())
       // GET where only POST is routed, and the reverse
       {name: 'key: POST', path: '/api/push/key', body: '{}'},
       {name: 'subscribe: GET', method: 'GET', path: '/api/push/subscribe'},
-    ], new Map([[py, keys[0]!], [fr, keys[2]!]]));
-    assert.deepEqual(failures, [], failures.join('\n'));
+    ], key));
 
-    // server.py writes push.json, the front reads and changes it, and the reverse.
-    fs.rmSync(path.join(py.confDir, 'push.json'), {force: true});
-    let r = parseResponse((await exchange(py.port, requestOf({name: 's', path: '/api/push/subscribe',
+    // The server reads back the push.json it wrote: subscribe, then change and remove the record.
+    fs.rmSync(path.join(where.confDir, 'push.json'), {force: true});
+    let r = parseResponse((await exchange(where.port, requestOf({name: 's', path: '/api/push/subscribe',
       body: json({subscription: sub(FCM), detail: true})}, token))).data);
     assert.equal(r.status, 200);
-    fs.copyFileSync(path.join(py.confDir, 'push.json'), path.join(fr.confDir, 'push.json'));
-    r = parseResponse((await exchange(fr.port, requestOf({name: 'd', path: '/api/push/detail', body: json({endpoint: FCM, detail: false})}, token))).data);
+    r = parseResponse((await exchange(where.port, requestOf({name: 'd', path: '/api/push/detail', body: json({endpoint: FCM, detail: false})}, token))).data);
     assert.equal(r.body.toString(), '{"ok": true, "detail": false}');
-    fs.copyFileSync(path.join(fr.confDir, 'push.json'), path.join(py.confDir, 'push.json'));
-    r = parseResponse((await exchange(py.port, requestOf({name: 'u', path: '/api/push/unsubscribe', body: json({endpoint: FCM})}, token))).data);
-    assert.equal(r.body.toString(), '{"ok": true, "removed": true}', "server.py reads the front's push.json");
+    r = parseResponse((await exchange(where.port, requestOf({name: 'u', path: '/api/push/unsubscribe', body: json({endpoint: FCM})}, token))).data);
+    assert.equal(r.body.toString(), '{"ok": true, "removed": true}', 'the record it wrote is read back');
+    checkRecorded(t, 'push on', observed);
   } finally {
     await stop();
   }
 });
 
-test('push off (MESH_PUSH=0) and the answer tokens, as server.py', {timeout: 300_000}, async () => {
-  const {py, fr, token, stop} = await pair({MESH_PUSH: '0', MESH_ANSWER_BUTTONS: '1'});
+test('push off (MESH_PUSH=0) and the answer tokens, as recorded', {timeout: 300_000}, async t => {
+  const {where, token, stop} = await serve({MESH_PUSH: '0', MESH_ANSWER_BUTTONS: '1'});
   try {
     const json = (value: unknown): string => JSON.stringify(value);
-    const failures = await compare(py, fr, token, [
+    const observed = await observeAll(where, token, [
       {name: 'key: off', method: 'GET', path: '/api/push/key'},
       {name: 'subscribe: off', path: '/api/push/subscribe', body: json({subscription: sub(FCM)})},
       {name: 'subscribe: off, not json', path: '/api/push/subscribe', body: '{'},
@@ -268,8 +238,8 @@ test('push off (MESH_PUSH=0) and the answer tokens, as server.py', {timeout: 300
       {name: 'act: not json', path: '/api/push/act', body: '['},
       {name: 'act: empty', path: '/api/push/act', body: ''},
     ]);
-    assert.deepEqual(failures, [], failures.join('\n'));
-    for (const where of [py, fr]) assert.equal(fs.existsSync(path.join(where.confDir, 'vapid.pem')), false, 'no key made while off');
+    assert.equal(fs.existsSync(path.join(where.confDir, 'vapid.pem')), false, 'no key made while off');
+    checkRecorded(t, 'push off', observed);
   } finally {
     await stop();
   }
