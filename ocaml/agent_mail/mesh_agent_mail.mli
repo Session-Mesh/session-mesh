@@ -150,10 +150,18 @@ val create : env -> t
 (** A live listing: the valid incarnations, keyed by name (the last one wins).
 *)
 module Live : sig
-  type t = Identity.t list
+  type t
 
-  val of_json_list : Yojson.Safe.t list -> t
+  val make : listed_at:float -> Identity.t list -> t
+  (** [listed_at]: a time taken before the listing was read. Pruning keeps an
+      absent incarnation created at or after it, which the listing could not
+      show. *)
+
+  val of_json_list : listed_at:float -> Yojson.Safe.t list -> t
   (** Entries that are not exactly [{id, created, agent}] are dropped. *)
+
+  val identities : t -> Identity.t list
+  val listed_at : t -> float
 end
 
 module Agent : sig

@@ -302,7 +302,7 @@ let run ?(extra_native : extra_native option)
             match !files with
             | None -> None
             | Some f ->
-                Option.map Mesh_agent_mail.Live.of_json_list
+                Option.map (List.filter_map Mesh_mail_ids.Identity.of_json)
                   (Listing_files.mail_offers f ~now:(Wall_clock.now ())))
       in
       let sessions = ref None in
