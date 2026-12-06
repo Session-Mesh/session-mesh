@@ -5825,9 +5825,9 @@ const pinReorder = Progress.createPinReorder({
   canStart: () => !listBusy && !localActionUnavailable() && tab === "live"
     && (!narrow() || document.body.classList.contains("drawer")),
   hold: held => { pinReorderBusy = held; },
-  render: () => { listPointerHeld = false; renderList(true); },
+  render: force => { listPointerHeld = false; renderList(force); },
   commit: savePinOrder,
-  announce: (phase, key, position, total) => {
+  onPhase: (phase, key, position, total) => {
     if (phase === "error") return; // savePinOrder already reports storage failure
     const pin = pinnedSessions().find(p => Progress.pinKey(p) === key);
     const live = pin && liveOf(pin.id, pin.agent);
