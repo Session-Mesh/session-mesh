@@ -102,6 +102,14 @@ Use `watch.inbox` to read approved notices and `watch.ack` to dismiss them.
 Retrying a registration returns the existing watch even if the forge is
 temporarily unavailable.
 
+The session’s **Info** disclosure links each active, currently authorized watch by
+repository and request number. Its tooltip shows the last observed PR or MR title.
+Older watches appear immediately and gain a title after a successful poll. Opening
+**Info** uses the local watch data. Notice approval controls notifications separately.
+Rotating a credential in the same private file preserves the configured grant.
+Changing the configured credential path withdraws the running grant. After restart,
+the link appears under the new grant and the next successful poll supplies its title.
+
 The pilot keeps at most 128 watch records and 20,000 event identities per
 watch. If a poll exceeds the event limit, its new events are not recorded and
 the web server logs the failure against the watch ID. Notices already queued
