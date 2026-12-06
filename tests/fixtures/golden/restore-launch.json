@@ -1038,6 +1038,29 @@
      "cwd": "<scratch>",
      "created": 1.5,
      "agent": {
+      "type": "codex",
+      "session_id": null,
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "default_context_revision": "<revision(codex|implicit|<scratch>/accounts/work/codex)>"
+    },
+    "not found"
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
       "type": "pi",
       "session_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
       "argv": []
@@ -2347,6 +2370,29 @@
      "default_context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     },
     null
+   ]
+  },
+  {
+   "ok": [
+    {
+     "name": "s1",
+     "cwd": "<scratch>",
+     "created": 1.5,
+     "agent": {
+      "type": "codex",
+      "session_id": null,
+      "argv": []
+     },
+     "cmd": null,
+     "lost_at": 2,
+     "org": {
+      "label": null,
+      "folder": null,
+      "rank": null
+     },
+     "default_context_revision": "<revision(codex|implicit|<scratch>/accounts/work/codex)>"
+    },
+    "not found"
    ]
   },
   {

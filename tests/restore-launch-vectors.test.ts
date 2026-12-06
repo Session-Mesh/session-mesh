@@ -43,7 +43,7 @@ after(() => fs.rmSync(W, {recursive: true, force: true}));
 // recorded as the folder, computed again on reading.
 const GOLDEN = new Golden('restore-launch', {'<scratch>': W, '<repo>': REPO}, [{
   name: 'revision',
-  candidates: text => [...pathsUnder(text, W), path.join(HOME, '.claude'), path.join(HOME, '.codex')].flatMap(root =>
+  candidates: text => [...pathsUnder(text, W), path.join(HOME, '.claude'), path.join(HOME, '.codex'), ACCOUNT_CODEX].flatMap(root =>
     [`claude|implicit|${root}`, `claude|explicit|${root}`, ...['codex', 'pi', 'copilot', 'gemini', 'opencode', 'vibe', 'agy'].map(kind => `${kind}|implicit|${root}`)]),
   compute: argument => {
     const [kind, mode, root] = argument.split('|');
