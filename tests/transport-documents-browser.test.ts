@@ -188,6 +188,14 @@ describe('document mode "unsupported"', {skip}, () => {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
   };
+  // Waits until a frame of the page committed a document whose URL contains `part`.
+  const frameShows = async (page: Page, part: string) => {
+    const deadline = Date.now() + 10_000;
+    while (!page.frames().some(frame => frame.url().includes(part))) {
+      assert.ok(Date.now() < deadline, `no frame ever showed ${part}`);
+      await page.waitForTimeout(50);
+    }
+  };
 
   for (const layout of LAYOUTS) {
     // The control of the request log: under "same-origin", the same adapter's document, whiteboard and demo do
@@ -197,8 +205,12 @@ describe('document mode "unsupported"', {skip}, () => {
       const {context, page} = await openPage(layout, 'same-origin');
       await page.evaluate(() => openWeb('/tmp/notes.md'));
       await reachedMatching(/^\/view\/v2\.f\.capability\/tmp\/notes\.md\?dt=/, from);
+      // The request reaching the fixture does not mean the frame committed it: changing the same frame's src
+      // before the sandboxed document committed (it loads in a process of its own) can drop the new navigation.
+      await frameShows(page, '/tmp/notes.md?dt=');
       await page.evaluate(() => openBoard('alpha'));
       await reachedMatching(/^\/static\/board\.html\?/, from);
+      await frameShows(page, '/static/board.html?');
       await page.evaluate(() => openDemoScene('alpha', true));
       await reachedMatching(/^\/demo-scene\/alpha\/3\?created=1234/, from);
       assert.equal(await page.locator('.transport-unsupported').count(), 0);
