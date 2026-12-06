@@ -90,6 +90,7 @@ type t = {
   pty_socket : string;
   conf_dir : string;
   trust_proxy : bool;
+  local_extension : string option;
 }
 
 type error =
@@ -134,4 +135,11 @@ let read ~getenv =
       pty_socket = Mesh_platform.socket_path runtime_dir;
       conf_dir;
       trust_proxy = getenv "MESH_TRUST_PROXY" = Some "1";
+      local_extension =
+        (if getenv "MESH_LOCAL_EXTENSION" = Some "1" then
+           Some
+             (Filename.concat runtime_dir.path
+                (Filename.concat "session-mesh"
+                   (Printf.sprintf "extension-%d.sock" (Port.to_int port))))
+         else None);
     }

@@ -1,0 +1,25 @@
+; vectors-v1.jsonl is the copy kept in ../../test (see its dune file).
+
+(test
+ (name test_lx_server)
+ (modules test_lx_server)
+ (libraries
+  mesh_local_extension_server
+  mesh_local_extension
+  lx_vectors
+  mesh_jsonl_rpc
+  mesh_jsonl
+  eio
+  eio.unix
+  eio.mock
+  eio_main
+  str
+  alcotest
+  yojson
+  unix)
+ (deps
+  (file %{project_root}/local_extension/test/vectors-v1.jsonl))
+ (action
+  (chdir
+   %{project_root}/local_extension/test
+   (run %{test}))))
