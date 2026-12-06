@@ -8,11 +8,23 @@
 // terminal socket of static/ behind that adapter.
 //
 // MeshUI.start({transport}) (static/app.js) takes an adapter, runs checkTransport on it once and keeps it
-// for the page's life; without one the local adapter is used. The UI calls open() before any effect,
-// shows that the transport is unavailable when open() rejects or onUnavailable fires, and calls
-// dispose() last when the page is disposed. It does not call openTerminal yet: terminal sockets still
-// open in localTerminalSocket, so under another adapter a terminal pane says it is not available and
-// opens nothing.
+// for the page's life; without one the local adapter is used. It reads `capabilities` once, at start,
+// into a frozen copy that every later decision reads: a value the adapter changes afterwards has no
+// effect. The UI calls open() before any effect, shows that the transport is unavailable when open()
+// rejects or onUnavailable fires, and calls dispose() last when the page is disposed, even when an
+// earlier step of the disposal throws (it calls onUnavailable's return value first, when that is a
+// function). It does not call openTerminal yet: terminal sockets still open in localTerminalSocket, so
+// under another adapter a terminal pane says it is not available and opens nothing.
+//
+// What the browser loads from the page's origin under any adapter: the application's own code, which
+// does not change while the page lives and carries no session content. That is the page, the scripts,
+// style sheets and icons static/index.html names, the interface catalogues (/static/i18n/*.json), and
+// the modules the page imports after start: /static/projects.js, /static/work-view.js and
+// /static/flow-view.js. Their URLs carry at most the client version (`?v=`) and, for an import, an
+// attempt number; never a session name, path or other session data. Everything else goes through
+// `request`, or is refused when the adapter does not carry it: data, documents, API calls, and any
+// page that carries session content, such as /static/board.html. tests/transport-requests-browser.test.ts
+// holds the list of these modules and fails on any other load from the page's origin.
 //
 // Limits of v1: documents in frames (web, board and demo panes, /view), new tabs and downloads are
 // loaded by the browser itself, not through `request`. They go to the page's origin under
