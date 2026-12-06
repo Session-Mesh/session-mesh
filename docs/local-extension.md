@@ -86,8 +86,10 @@ command line, process id or last message.
 
 A client without a credential sends `pair.request`. The server keeps at most 4 requests waiting,
 each for 120 s, and shows each in the page with an 8-character code, the label, and what it knows
-of the requesting process. The client shows the same code (`pair.pending`) so the operator can
-match them. On approval the final frame carries the credential: a client id and a 256-bit secret
+of the requesting process: its id and command name, and, when one of its ancestors is the process
+the PTY host started for a live session, that session (read from `/proc` on Linux; informative
+only, a same-user process can arrange its ancestry). The client shows the same code
+(`pair.pending`) so the operator can match them. On approval the final frame carries the credential: a client id and a 256-bit secret
 (43 characters of unpadded base64url), sent once; the server stores only a hash of the secret. A
 refusal ends the request with `pair_refused`, an expiry with `pair_expired`.
 
@@ -225,12 +227,21 @@ the page's own origin and carry a JSON body of at most 16 KiB.
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /api/local-clients` | none | `{enabled: false}`, or `{enabled: true, pending: [{code, label, process, expires_in}], clients: [{client_id, label, paired_at, grants: [{session, rights}]}]}` |
+| `GET /api/local-clients` | none | `{enabled: false}`, or `{enabled: true, pending: [{code, label, process, session, expires_in}], observed: [{session, clients}], clients: [{client_id, label, paired_at, grants: [{session, rights}]}]}`. A request's `session` is the live incarnation its program runs inside, or `null`. `observed` lists each incarnation an output stream reads now, by name then `created`, with the number of distinct clients reading it; a stream whose end is decided (a revocation already acknowledged included) is not counted |
 | `POST /api/local-clients/pairing` | `{code, approve}` | `{ok: true}` once the credential is written to the requester; 404 when no request waits with that code, or when its requester has gone (no client is kept); 503 while the sign-in cannot be read |
 | `POST /api/local-clients/grant` | `{client_id, session: {name, created}, rights}` | `{ok: true}`; `rights: []` removes the grant; 404 for an unknown client or an incarnation that is not live |
 | `POST /api/local-clients/unpair` | `{client_id}` | `{ok: true}`; the client's streams end with `revoked`, then its connections are closed |
 
 Without the extension, each `POST` answers 404. No answer ever holds a secret or its hash.
+
+The page reads `GET /api/local-clients` with the refresh of the session list, at most every 1.5 s
+(every 30 s while the answer is `enabled: false`, every 5 minutes when the route is refused or
+absent), and each second while its **Local clients** panel is open. The panel and its button are shown only while the
+answer says `enabled: true`. The panel lists the waiting requests (code, label, process, session)
+with **Approve** and **Refuse**, and the paired clients with their grants, a form to grant a live
+incarnation (its boxes keep `replay` ⇒ `output` ⇒ `list`; with `replay`, it says that the history
+the host retains is included) and **Revoke** (`unpair`). A session listed in `observed` shows an
+eye and the count, with an accessible label, in the session list and in its pane's header.
 
 ### Where clients are kept
 

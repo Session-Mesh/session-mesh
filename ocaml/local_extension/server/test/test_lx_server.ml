@@ -49,6 +49,8 @@ type world = {
   host_down : bool ref;  (** [observe] answers unavailable *)
   on_observe : (unit -> unit) ref;  (** run inside [observe], after the host answered *)
   observed : int ref;  (** [observe] calls *)
+  ancestors : (S.peer -> int list) ref;  (** what the server reads of the requester's ancestry *)
+  live_yields : bool ref;  (** the host's list takes a while: [live] yields first *)
 }
 
 (* An observation of the host double: the test pushes its events. *)
@@ -61,14 +63,17 @@ and observer = {
 let alpha = Lx_vectors.alpha
 let beta = Lx_vectors.beta
 let alpha_again = Lx_vectors.alpha_again
-let live_of sessions = Some (List.map (fun session -> { S.session; agent = Some "claude" }) sessions)
+let live_of sessions = Some (List.map (fun session -> { S.session; agent = Some "claude"; pid = None }) sessions)
 
 let config w =
   {
     S.socket_path = w.socket_path;
     store_path = w.store_path;
     binding = (fun () -> if !(w.binding_fails) then None else Some !(w.binding));
-    live = (fun () -> !(w.live));
+    live =
+      (fun () ->
+        if !(w.live_yields) then for _ = 1 to 20 do Eio.Fiber.yield () done;
+        !(w.live));
     observe =
       (fun ~sw:_ session ~replay ->
         incr w.observed;
@@ -96,6 +101,7 @@ let config w =
         let p = S.socket_peer fd in
         { p with S.uid = !(w.uid) p.S.uid });
     process = S.describe_process;
+    ancestors = (fun peer -> !(w.ancestors) peer);
     clock = (w.mock :> float Eio.Time.clock_ty Eio.Resource.t);
     now = (fun () -> 1764950000.);
     random =
@@ -132,6 +138,8 @@ let with_world f =
           host_down = ref false;
           on_observe = ref ignore;
           observed = ref 0;
+          ancestors = ref (fun _ -> []);
+          live_yields = ref false;
         }
       in
       f w)
@@ -914,6 +922,7 @@ let emit w session data = host_event w session (`Data data)
 let observing w session = List.length (List.filter (fun o -> o.of_session = session) !(w.observers))
 
 let session_json (s : P.session) = `Assoc [ ("name", `String s.name); ("created", `Float s.created) ]
+let observed_of t = Yojson.Safe.to_string (member "observed" (S.state_json t))
 
 let output_open c ~req ?(replay = "none") session =
   send c (request ~req "output.open" [ ("session", session_json session); ("replay", `String replay) ])
@@ -1101,10 +1110,12 @@ let revoked_mid_stream ~what ?(rights = [ P.List; P.Output ]) ?(expect_eof = fal
   emit w alpha "before\r\n";
   let first = frame c in
   Alcotest.(check bool) (what ^ ": streaming") true (member "event" first = `String "output.data");
+  Alcotest.(check bool) (what ^ ": observed while streaming") true (observed_of t <> "[]");
   (* the client stops reading: the kernel's buffers fill, the server queues *)
   let produced = 700 * 1024 in
   flood w alpha ~total:produced ~piece:(10 * 1024);
   revoke_it t w;
+  Alcotest.(check string) (what ^ ": not observed once acknowledged") "[]" (observed_of t);
   (* acknowledged: anything the host writes from now on is never sent *)
   emit w alpha "AFTER-REVOKE";
   settle ();
@@ -1257,6 +1268,7 @@ let retired_while_draining () =
   w.live := live_of [ beta ];
   send other (request ~req:2 "sessions.list" []);
   Alcotest.(check int) "alpha left the list" 1 (List.length (rows (frame other)));
+  Alcotest.(check string) "a retired incarnation is not observed" "[]" (observed_of t);
   host_event w alpha `Exit;
   let chunks, final = collect c ~req:2 in
   Alcotest.(check int) "every byte" (400 * 1024) (String.length (bytes_of chunks));
@@ -1540,6 +1552,151 @@ let writer_stall () =
 
 (* ------------------------------------------------------------- vectors *)
 
+(* ------------------------------------------------------- operator's view *)
+
+let observed_is what t expected =
+  let expected =
+    `List
+      (List.map
+         (fun (s, n) -> `Assoc [ ("session", session_json s); ("clients", `Int n) ])
+         expected)
+  in
+  Alcotest.(check string) what (Yojson.Safe.to_string expected)
+    (Yojson.Safe.to_string (member "observed" (S.state_json t)))
+
+(* [observed] counts distinct clients per incarnation while their streams
+   read it: two connections of one client are one client, another client
+   adds one, a cancelled or ended stream no longer counts. *)
+let observed_counts () =
+  with_world @@ fun w ->
+  let second = credential_of 1 in
+  let client (c : P.credential) label =
+    {
+      Lx_store.client_id = c.P.client_id;
+      label;
+      secret_hash = Lx_store.hash_secret c.P.secret;
+      paired_at = 1.;
+      grants =
+        [ { Lx_store.session = alpha; rights = full }; { Lx_store.session = beta; rights = full } ];
+    }
+  in
+  (match
+     Lx_store.save ~path:w.store_path
+       { Lx_store.binding = !(w.binding);
+         clients = [ client Lx_vectors.credential "one"; client second "two" ] }
+   with
+  | Ok () -> ()
+  | Error m -> Alcotest.fail m);
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  observed_is "nothing read yet" t [];
+  let a = paired ~sw w and b = paired ~sw w in
+  let other = connect ~sw w in
+  send other (hello ~credential:second ());
+  Alcotest.(check bool) "second client paired" true (is_ok (frame other));
+  output_open a ~req:2 alpha;
+  output_open b ~req:2 alpha;
+  settle ();
+  observed_is "one client on two connections" t [ (alpha, 1) ];
+  output_open other ~req:2 alpha;
+  output_open other ~req:3 beta;
+  settle ();
+  observed_is "two clients on alpha, one on beta" t [ (alpha, 2); (beta, 1) ];
+  send other (request ~req:4 "cancel" [ ("target", `Int 2) ]);
+  ignore (frame other);
+  ignore (frame other);
+  observed_is "a cancelled stream no longer counts" t [ (alpha, 1); (beta, 1) ];
+  host_event w beta `Exit;
+  ignore (frame other);
+  settle ();
+  observed_is "an ended stream no longer counts" t [ (alpha, 1) ];
+  a.close ();
+  b.close ();
+  settle ();
+  observed_is "a disconnect releases" t [];
+  S.stop t
+
+(* A pairing request names the live incarnation the requester runs inside:
+   the nearest ancestor that is the process of a live incarnation. *)
+let pending_inside_session () =
+  with_world @@ fun w ->
+  w.live :=
+    Some
+      [
+        { S.session = alpha; agent = Some "claude"; pid = Some 4242 };
+        { S.session = beta; agent = None; pid = Some 5151 };
+      ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let inside_of label =
+    let c = connect ~sw w in
+    send c (hello ());
+    ignore (frame c);
+    let code = pair c ~req:2 label in
+    settle ();
+    let p =
+      List.find
+        (fun p -> member "code" p = `String code)
+        Yojson.Safe.Util.(member "pending" (S.state_json t) |> to_list)
+    in
+    ignore (S.decide t ~code ~approve:false);
+    ignore (frame c);
+    c.close ();
+    member "session" p
+  in
+  w.ancestors := (fun _ -> [ 9001; 5151; 4242; 1 ]);
+  Alcotest.(check string) "the nearest ancestor's incarnation"
+    (Yojson.Safe.to_string (session_json beta)) (Yojson.Safe.to_string (inside_of "nested"));
+  w.ancestors := (fun _ -> [ 9001; 77 ]);
+  Alcotest.(check string) "outside every session" "null" (Yojson.Safe.to_string (inside_of "outside"));
+  w.ancestors := (fun _ -> [ 4242 ]);
+  w.live := None;
+  Alcotest.(check string) "the host does not answer" "null" (Yojson.Safe.to_string (inside_of "no host"));
+  S.stop t
+
+(* The chain read from /proc starts at the process itself, then its parent. *)
+let ancestors_of_this_process () =
+  if Sys.file_exists "/proc/self/stat" then begin
+    let chain = S.process_ancestors { S.uid = Unix.getuid (); pid = Unix.getpid () } in
+    (match chain with
+    | self :: parent :: _ ->
+        Alcotest.(check int) "itself first" (Unix.getpid ()) self;
+        Alcotest.(check int) "then its parent" (Unix.getppid ()) parent
+    | _ -> if Unix.getppid () > 1 then Alcotest.fail "no parent read");
+    Alcotest.(check bool) "never pid 1" false (List.mem 1 chain)
+  end;
+  Alcotest.(check (list int)) "an unknown process" [] (S.process_ancestors { S.uid = 0; pid = -1 })
+
+(* Naming the requester's session asks the host, which takes a while: the
+   bound of 4 waiting requests holds however many requests arrive meanwhile. *)
+let pairing_bound_while_the_host_answers () =
+  with_world @@ fun w ->
+  w.ancestors := (fun _ -> [ 4242 ]);
+  w.live_yields := true;
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let greeted () =
+    let c = connect ~sw w in
+    send c (hello ());
+    ignore (frame c);
+    c
+  in
+  let first = greeted () in
+  List.iter (fun req -> ignore (pair first ~req (Printf.sprintf "first %d" req))) [ 2; 3; 4 ];
+  let racers = List.init 3 (fun _ -> greeted ()) in
+  List.iteri
+    (fun i c -> send c (request ~req:2 "pair.request" [ ("label", `String (Printf.sprintf "racer %d" i)) ]))
+    racers;
+  let answers = List.map frame racers in
+  let waiting = List.filter (fun j -> member "event" j = `String "pair.pending") answers in
+  Alcotest.(check int) "one more request waits" 1 (List.length waiting);
+  List.iter
+    (fun j -> if member "event" j <> `String "pair.pending" then check_code "the others" "limit" j)
+    answers;
+  Alcotest.(check int) "never more than 4 waiting" 4
+    (List.length Yojson.Safe.Util.(member "pending" (S.state_json t) |> to_list));
+  S.stop t
+
 let setups =
   [
     ("hello-list", ([ alpha; beta ], [ (alpha, [ P.List; P.Output ]) ]));
@@ -1696,6 +1853,9 @@ let () =
       ( "pairing",
         [
           Alcotest.test_case "approve, refuse, expire, restart" `Quick pairing_approve_refuse_expire;
+          Alcotest.test_case "the session a requester runs inside" `Quick pending_inside_session;
+          Alcotest.test_case "ancestors of a process" `Quick ancestors_of_this_process;
+          Alcotest.test_case "the bound holds while the host answers" `Quick pairing_bound_while_the_host_answers;
           Alcotest.test_case "stop: shutting_down" `Quick shutting_down;
         ] );
       ( "listing",
@@ -1729,6 +1889,7 @@ let () =
           Alcotest.test_case "stop while an ended stream drains" `Quick stop_while_ended_drains;
           Alcotest.test_case "cancel while an ended stream drains" `Quick cancel_while_ended_drains;
           Alcotest.test_case "disconnect releases" `Quick disconnect_releases;
+          Alcotest.test_case "observed: distinct clients, live streams" `Quick observed_counts;
           Alcotest.test_case "stop: shutting_down" `Quick stop_ends_streams;
           Alcotest.test_case "stop: a slow reader gets every frame" `Quick stop_slow_reader;
           Alcotest.test_case "stop: a paused reader gets every frame" `Quick stop_paused_reader;

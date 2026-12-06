@@ -23,6 +23,7 @@ export * from "./backend-account-panel.ts";
 export { createBackendAccountApi } from "./backend-account-api.ts";
 export {createAccountSwitchPicker, switchSource, switchBlocker, switchTargets, sameSwitchSource} from './account-switch-picker.ts';
 export * from "./agent-mail-consent.ts";
+export * from "./local-clients-panel.ts";
 export * from "./narrow-drawer.ts";
 export { holdLineForTarget } from "./held-line.ts";
 export { postInBatches } from "./restore-batches.ts";
@@ -710,6 +711,8 @@ export interface HeaderSnapshot {
   readonly agentStatus: string | null;
   readonly unread: boolean;
   readonly boardModified: boolean;
+  /** How many local clients read this session now (docs/local-extension.md). */
+  readonly localReaders?: number;
 }
 
 export interface HeaderCallbacks {
@@ -742,6 +745,7 @@ export function createHeader(root: HTMLElement, callbacks: HeaderCallbacks): Hea
   const agent = required<HTMLElement>(".p-agent");
   const unread = required<HTMLElement>(".p-unread");
   const boardHint = required<HTMLElement>(".p-board-hint");
+  const localReaders = required<HTMLElement>(".p-local-readers");
   const board = required<HTMLButtonElement>('[data-act="board"]');
   const connection = required<HTMLElement>(".conn");
   name.addEventListener("dblclick", () => callbacks.rename());
@@ -761,6 +765,12 @@ export function createHeader(root: HTMLElement, callbacks: HeaderCallbacks): Hea
       agent.title = agent.textContent;
       unread.hidden = !(snapshot.terminal && snapshot.unread);
       boardHint.hidden = !(snapshot.terminal && snapshot.boardModified);
+      const readers = snapshot.terminal ? snapshot.localReaders ?? 0 : 0;
+      localReaders.hidden = readers === 0;
+      localReaders.textContent = readers > 0 ? `\u{1F441} ${readers}` : "";
+      const readersLabel = readers > 0 ? translate("paneActions.header.localReaders", { n: readers }) : "";
+      if (readersLabel) { localReaders.setAttribute("aria-label", readersLabel); localReaders.title = readersLabel; }
+      else { localReaders.removeAttribute("aria-label"); localReaders.removeAttribute("title"); }
       const modified = snapshot.terminal && snapshot.boardModified;
       board.classList.toggle("board-modified", modified);
       board.setAttribute("aria-label", modified ? translate("paneActions.header.openBoardModified") : translate("paneActions.header.openBoard"));

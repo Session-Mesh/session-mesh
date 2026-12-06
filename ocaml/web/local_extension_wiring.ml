@@ -30,7 +30,10 @@ let live_of_listing = function
                      | `String kind when List.mem kind Listing_rows.agent_types -> Some kind
                      | _ -> None
                    in
-                   Some { Lx_server.session; agent }
+                   let pid =
+                     match member "pid" row with `Int p when p > 1 -> Some p | _ -> None
+                   in
+                   Some { Lx_server.session; agent; pid }
              | _ -> None)
            rows)
   | _ -> None
@@ -121,7 +124,7 @@ let start ~sw ~net ~clock (config : Front_env.t) ~socket_path =
                   None);
           observe = observe pty ~clock;
           peer = Lx_server.socket_peer;
-          process = Lx_server.describe_process;
+          process = Lx_server.describe_process;          ancestors = Lx_server.process_ancestors;
           clock;
           now = Unix.gettimeofday;
           random = random_bytes;

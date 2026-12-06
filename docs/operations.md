@@ -631,8 +631,12 @@ removes the socket when it stops. A drop-in makes a later `--upgrade` refuse, as
 installer writes the agents' environment itself and has no setting for this yet: set the variable
 when you start `mesh-web` by hand.
 
-Pairings and grants are answered through the page's API for now (`/api/local-clients`, cookie
-only; [routes](local-extension.md#the-operators-routes)). Paired clients are kept in
+Pairings and grants are answered in the page: **Local clients** in the top bar (on a phone, under
+**Actions**), shown only while the extension is on. It lists the waiting requests with the code to
+compare with the program's, its process and, when it runs inside a session, that session; the
+paired clients, with what each may read of which session and a **Revoke** button. A session that a
+local client reads now shows an eye and the number of clients, in the list and in its pane's header
+([routes](local-extension.md#the-operators-routes)). Paired clients are kept in
 `~/.config/session-mesh/local-clients.json` (mode `0600`, hashes of their secrets only). A logout
 of every device, or a replacement of the token
 ([Logging out devices](#logging-out-devices-and-replacing-the-token)), forgets every paired client:

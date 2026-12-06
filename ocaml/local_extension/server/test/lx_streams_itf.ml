@@ -148,6 +148,7 @@ let config ~socket_path ~store_path ~binding ~live ~observers ~history ~mock =
         else Error `Denied);
     peer = S.socket_peer;
     process = (fun _ -> None);
+    ancestors = (fun _ -> []);
     clock = (mock :> float Eio.Time.clock_ty Eio.Resource.t);
     now = (fun () -> 1764950000.);
     random =
@@ -295,7 +296,7 @@ let create () =
   (match Lx_store.save ~path:store_path { Lx_store.binding = !binding; clients = [ client "a"; client "b" ] } with
   | Ok () -> ()
   | Error m -> failwith m);
-  let live = ref [ { S.session = incarnation 1; agent = Some "claude" } ] in
+  let live = ref [ { S.session = incarnation 1; agent = Some "claude"; pid = None } ] in
   let observers = ref [] and history = ref "" and mock = Eio_mock.Clock.make () in
   let socket_path = Filename.concat run "session-mesh/extension-7.sock" in
   let server =
@@ -455,7 +456,7 @@ let do_step w (step : Itf.Step.t) =
   | "relaunch" ->
       let next = int (field a "inc") in
       let old = w.live_inc in
-      w.live := [ { S.session = incarnation next; agent = Some "claude" } ];
+      w.live := [ { S.session = incarnation next; agent = Some "claude"; pid = None } ];
       if old > 0 then List.iter (fun o -> Eio.Stream.add o.events `Closed) (observers_of w (incarnation old));
       w.live_inc <- next
   | "list" -> ignore (request (client w (str (field a "client"))) "sessions.list" [])

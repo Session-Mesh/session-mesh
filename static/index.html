@@ -76,6 +76,7 @@
         <button id="btn-config" class="btn ghost" title="Paths, versions and settings in use, and the ones that can be changed" data-i18n-title="bar.configTitle" data-i18n="bar.config">Configuration</button>
         <button id="btn-accounts" type="button" class="btn ghost" hidden data-i18n="backendAccounts.title" data-i18n-title="backendAccounts.title"></button>
         <button id="btn-accounts-retry" type="button" class="btn ghost" hidden data-i18n="backendAccounts.retryDiscovery"></button>
+        <button id="btn-local-clients" type="button" class="btn ghost" hidden title="Programs on this computer that may read sessions" data-i18n-title="localClients.buttonTitle"><span data-i18n="localClients.title">Local clients</span><span class="local-clients-count" hidden></span></button>
         <button id="btn-management" class="btn ghost" title="Read-only local inventory of the sessions (Esc to go back)" data-i18n-title="bar.managementTitle" data-i18n="bar.management">Management</button>
       </div>
       <button id="btn-mobile-panels" class="btn ghost" aria-label="Open panes" aria-controls="mobile-panels-sheet" aria-expanded="false" title="Choose a pane; the session goes on" data-i18n-aria-label="mobile.panelsAria" data-i18n-title="mobile.panelsTitle" data-i18n="mobile.panels">Panes</button>
@@ -96,6 +97,7 @@
         <button class="btn" type="button" data-mobile-action="btn-config" data-i18n="config.title">Configuration</button>
         <button class="btn" type="button" hidden data-mobile-action="btn-accounts" data-i18n="backendAccounts.title"></button>
         <button class="btn" type="button" hidden data-mobile-action="btn-accounts-retry" data-i18n="backendAccounts.retryDiscovery"></button>
+        <button class="btn" type="button" hidden data-mobile-action="btn-local-clients"><span data-i18n="localClients.title">Local clients</span><span class="local-clients-count" hidden></span></button>
         <button class="btn" type="button" data-mobile-action="btn-management" data-i18n="management.title">Mesh management</button>
       </div>
     </dialog>
@@ -207,6 +209,7 @@
         <span class="conn" hidden></span>
         <span class="p-unread" hidden data-i18n="pane.unread">Unread here</span>
         <span class="p-board-hint" hidden data-i18n="pane.boardModified">Whiteboard changed</span>
+        <span class="p-local-readers" role="img" hidden></span>
       </div>
       <span class="p-cwd mute"></span>
       <div class="p-actions">
@@ -410,6 +413,16 @@
   <p id="mailbox-session" class="mute"></p>
   <p class="mute mailbox-notice" data-i18n="mailbox.notice">Messages between agents, shown as plain text: nothing in them is run, and links are not clickable. Reading here gives the agent no permission.</p>
   <div id="mailbox-body"></div>
+</dialog>
+
+<dialog id="dlg-local-clients" aria-labelledby="local-clients-title" aria-describedby="local-clients-notice">
+  <div class="mailbox-head">
+    <h2 id="local-clients-title" data-i18n="localClients.title">Local clients</h2>
+    <button type="button" class="btn ghost" data-close-dialog data-i18n="common.close">Close</button>
+  </div>
+  <p id="local-clients-notice" class="mute mailbox-notice" data-i18n="localClients.notice">Programs run by your user on this computer that asked to read sessions. A client sees only the sessions you grant it, and never types into them.</p>
+  <p id="local-clients-status" class="local-clients-status" role="status" aria-live="polite"></p>
+  <div id="local-clients-body"></div>
 </dialog>
 
 <dialog id="dlg-config" aria-labelledby="config-title">
