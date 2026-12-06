@@ -81,7 +81,11 @@ function mask(f: Fixture, answer: Normal): Normal {
     assert.ok(Math.abs(Number(digits) - Date.now() / 1000) < 3600, `${f.side.label}: a creation time near now`);
     return '"created_at": "<now>"';
   });
-  for (const created of f.created.values()) body = body.split(`"created": ${created}`).join('"created": "<created>"');
+  // The whole token as listed: one session's time can be a prefix of another's (1796558100.33 and
+  // 1796558100.33968), and the same value written another way (1.79655810033968e9) is a difference.
+  const created = new Set([...f.created.values()].map(String));
+  body = body.replace(/"created": (-?[0-9][0-9.eE+-]*)/g, (whole, digits: string) =>
+    created.has(digits) ? '"created": "<created>"' : whole);
   const headers = answer.headers.filter(([name]) => name !== 'content-length');
   return {...answer, headers, body};
 }
