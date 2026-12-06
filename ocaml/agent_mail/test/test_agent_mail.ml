@@ -278,21 +278,42 @@ let wait_json = function
   | Wait_trigger -> `List [ `String "trigger" ]
 
 (* every mailbox call of a pass goes through its runner (a thread in the
-   front), and the notice is sent outside it *)
+   front), and the notice is sent outside it. The mailbox file may change only
+   inside the runner: a claim or a mark that bypasses it changes the file
+   between two runner calls, which the next call, the notice or the end of the
+   pass sees. *)
 let mailbox_runs = ref 0
 let in_mailbox = ref false
+let mailbox_file = ref ""
+let mailbox_seen = ref None
+
+let read_mailbox () =
+  if Sys.file_exists !mailbox_file then
+    Some (In_channel.with_open_bin !mailbox_file In_channel.input_all)
+  else None
+
+let check_mailbox where =
+  if read_mailbox () <> !mailbox_seen then
+    failwith ("the mailbox changed outside the runner, seen " ^ where)
 
 let mailbox =
   {
     Wake.Dispatcher.run =
       (fun f ->
+        check_mailbox "at a mailbox call";
         incr mailbox_runs;
         in_mailbox := true;
-        Fun.protect ~finally:(fun () -> in_mailbox := false) f);
+        Fun.protect
+          ~finally:(fun () ->
+            in_mailbox := false;
+            mailbox_seen := read_mailbox ())
+          f);
   }
 
 let run_dispatch ops =
-  let ((mail, _, _, _) as m) = make_mail (tmpdir ()) in
+  let root = tmpdir () in
+  let ((mail, _, _, _) as m) = make_mail root in
+  mailbox_file := Filename.concat (Filename.concat root "conf") "agent-mail.json";
   List.map
     (fun op ->
       let op = sub op in
@@ -302,6 +323,7 @@ let run_dispatch ops =
           let requests = ref [] in
           let notify req =
             if !in_mailbox then failwith "notify ran inside a mailbox call";
+            check_mailbox "at a notice";
             requests := Wake.request_to_json req :: !requests;
             let r =
               match !replies with
@@ -323,7 +345,9 @@ let run_dispatch ops =
           in
           let outcome =
             let before = !mailbox_runs in
+            mailbox_seen := read_mailbox ();
             let outcome = Wake.Dispatcher.dispatch_once ~mailbox mail ~notify targets in
+            check_mailbox "at the end of the pass";
             if !requests <> [] && !mailbox_runs = before then
               failwith "a notice was claimed outside the mailbox runner";
             match outcome with
