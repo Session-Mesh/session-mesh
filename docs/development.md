@@ -733,11 +733,26 @@ a pull request merged by the queue. Also the committer identity of the commits t
 
 For maintainers. The merge queue waits for every required check, and on a busy day the jobs of a
 queued commit wait for GitHub-hosted capacity far longer than they run (up to 47 minutes queued for
-jobs of 4 to 17 minutes, on 3 December 2026). Two self-hosted runners, labelled `self-hosted` and
+jobs of 4 to 17 minutes, on 3 December 2026). Self-hosted runners, labelled `self-hosted` and
 `mesh-queue`, can add capacity for the queue. They never replace the hosted runners: when they are
 switched off, or when the event is not one they accept, every job runs on `ubuntu-24.04` exactly as
 before. Routed today: `scope`, `native`, `python` and the Python half of `browser_parts` (see
 "Which jobs" below).
+
+**Capacity pools.** `scope`, the short classification job, selects `mesh-queue-light` instead of
+`mesh-queue`, under the same event, ref and switch guard below. Builds and tests keep `mesh-queue`.
+Give general-purpose runners both labels; give lower-capacity runners only `mesh-queue-light`.
+This lets a slower runner help with classification without holding up a build or test suite.
+Only `scope` may use the light pool: the workflow checker refuses it on any other job.
+
+Before enabling this routing, add `mesh-queue-light` to the existing general-purpose runners so
+classification always has eligible capacity. Remove `mesh-queue` from a runner intended for short
+jobs only. Labels select eligible runners; they do not provide a preference order or an automatic
+last-resort fallback. An offline pool leaves its jobs queued until a matching runner is available.
+
+A cold native build also needs `gpg`: `setup-ocaml` verifies its opam download even when the opam
+state is restored from cache. The native job installs `gnupg` through the apt wrapper before that
+action. Qualifying only a native binary cache hit skips this provisioning path.
 
 **When a job runs there.** A routed job's `runs-on` is one expression (`queueRunsOn` and
 `QUEUE_RUNNERS_GUARD` in `tests/public-ci-workflow-checks.ts`):
@@ -759,13 +774,13 @@ runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 
 
 A matrix job may route part of its matrix with one term in front of the guard
 (`matrix.kind == 'python' && ...`). The checker refuses a `runs-on` that names a self-hosted runner
-or the `mesh-queue` label in any other way: another event, another variable, the input without the
+or a queue label in any other way: another event, another variable, the input without the
 dispatch event, a dispatch of `main`, a release branch or a tag, another label or fallback, a term
 that widens the guard. Its public profile accepts the expression, and that profile also checks other
 workflow files (`historical-migrations.yml`); a separate test refuses `mesh-queue`,
 `MESH_QUEUE_RUNNERS` and `queue_runners` in every workflow file but `public-ci.yml`.
 `tests/public-ci-workflow.test.ts` evaluates the expression for each event, ref and switch
-position, and pins the list of routed jobs (`QUEUE_ROUTED_JOBS`).
+position, and pins the list of routed jobs (`QUEUE_ROUTED_JOBS`) and the light pool's sole user.
 
 **Switching them on and off.** `gh variable set MESH_QUEUE_RUNNERS --body true` makes `main`'s
 workflow route the queue's jobs to them; `gh variable delete MESH_QUEUE_RUNNERS` stops that from the
@@ -823,8 +838,8 @@ merge-queue runs of the same day:
 | `ocaml` | red after 9 min 27 s (later run, image with the build libraries): `test_claude.exe`, case `hostile 3` ("created later"), and `ptyhost_harness_cleanup_test`, mode `adapter_term` ("unexpected fixture client exit status"); causes not diagnosed | 9 min 6 s to 10 min 13 s | no |
 | `frontend_parts` | not portable: the bash 3.2 check needs Docker, the bubblewrap step loads an AppArmor profile | 10 min 11 s to 17 min 16 s | no |
 
-The Node half is portable but stays on hosted runners: the two runners serve one job each, so every
-routed job adds to the wall-clock time of a queue entry. The routed jobs take about 35 runner-minutes
+These measurements used two runners, each serving one job at a time, so every routed job adds to
+the wall-clock time of a queue entry. The routed jobs take about 35 runner-minutes
 per entry, about 18 minutes on two runners, against queue waits of up to 47 minutes on hosted runners;
 the Node half would add about 39 runner-minutes. Its one failure, two timeouts that passed on a rerun,
 also points at the smaller machine under load. The test refuses `docker`, AppArmor and `systemctl` in
