@@ -640,7 +640,7 @@ the database through a `mirror` record and the database reads the index through 
   `server.py` scans at startup, writes the same cache and feeds its own database, and its listing reads its own index,
   which only its History routes refresh. The test server
   `web/test/front_history_web.exe` binds the four reads and the delete, and
-  `tests/web-front-history-differential.test.ts` compares them with `server.py` byte for byte;
+  `tests/web-front-history.test.ts` checks mesh-web's answers against `server.py`'s recorded ones byte for byte;
   `web/test/front_history_resume_web.exe` binds the resume on a launch that refuses, and
   `tests/web-front-history-resume.test.ts` checks mesh-web's refusals up to the launch against `server.py`'s
   recorded answers.

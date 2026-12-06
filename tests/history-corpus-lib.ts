@@ -4,7 +4,7 @@
 // A History corpus under one HOME, every agent the index reads: Claude, Codex (with a state database of
 // thread titles), Pi, Gemini (the user's and the one in Mesh's private home), Copilot, Antigravity, Vibe and
 // OpenCode (a SQLite store with a 1.x and a 2.x conversation). Every file has a fixed modification time, so two
-// builds under the same path give the same index. Used by tests/web-front-history-differential.test.ts.
+// builds under the same path give the same index. Used by tests/web-front-history.test.ts.
 import fs from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
