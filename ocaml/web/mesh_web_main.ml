@@ -13,4 +13,4 @@
    serves (Front_composition.mesh_web): server.py, behind it, opens none of
    it. *)
 
-let () = Front_composition.run Front_composition.mesh_web
+let () = Front_composition.run ~native_dictation:true Front_composition.mesh_web

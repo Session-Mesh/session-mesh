@@ -223,9 +223,9 @@ FRONT = os.environ.get("MESH_FRONT") == "1"
 FRONT_OWNS_STATE = os.environ.get("MESH_FRONT_OWNS_STATE") == "1"
 # The exit status of a start refused because another process owns the session-request store (as mesh-web's).
 STORE_OWNED_STATUS = 75
-# The routes such a front still forwards: the dictation worker is a child of this process. Behind it, make_app binds
-# these alone (_ForwardedOnly). The front answers the sign-in and the logouts: it is the one that raises the cookie
-# generation; this process checks the forwarded requests against the token and that file, read again when it changes.
+# The routes this backend still binds on its socket (_ForwardedOnly). The front starts the dictation worker,
+# answers sign-in and the logouts, and raises the cookie generation. Requests to these routes on the backend's
+# socket are checked against the token and generation file, read again when it changes. Dictation is disabled there.
 FRONT_FORWARDED_ROUTES = frozenset({
     ("GET", "/api/transcribe/config"), ("POST", "/api/transcribe"), ("GET", "/api/transcribe/request/{request_id}"),
     ("GET", "/api/transcribe/{job_id}"), ("POST", "/api/transcribe/{job_id}/cancel"),
@@ -436,7 +436,8 @@ def _dictation_error(code, status):
 
 async def start_dictation(app):
     app["dictation_disabled_reason"] = "not_configured"
-    if not os.environ.get("MESH_WHISPER_URL"):
+    # In socket-backend mode mesh-web supervises the dictation worker.
+    if FRONT or not os.environ.get("MESH_WHISPER_URL"):
         return
     reason = "worker_failed"
     try:

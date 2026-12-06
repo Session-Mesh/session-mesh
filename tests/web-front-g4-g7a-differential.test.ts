@@ -389,7 +389,7 @@ test('the G4 and G7a routes on the deployed pair, against server.py on its own d
     };
     restore(deployed);
     mesh = await startRealPair(deployed);
-    await assertBackendBehind(deployed.port, token);
+    await assertBackendBehind(deployed, token);
 
     const failures: string[] = [];
     for (const v of VECTORS) {
@@ -447,7 +447,7 @@ test('owner consent refuses a future mailbox with HTTP 503 and preserves its byt
     fs.writeFileSync(path.join(deployed.confDir, 'token'), token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(deployed.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
     mesh = await startRealPair(deployed);
-    await assertBackendBehind(deployed.port, token);
+    await assertBackendBehind(deployed, token);
 
     let expected: ReturnType<typeof normalise> | undefined;
     for (const [server, where] of [['Python', oracle], ['OCaml', deployed]] as const) {
