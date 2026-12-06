@@ -271,9 +271,14 @@ async function flow(lab: Lab, size: {width: number; height: number}, ending: 're
   assert.equal(await request.locator('.local-label-caption').textContent(), 'Name given by the program:');
   assert.equal(await request.locator('.local-code-check').textContent(), 'Approve only if the program shows the same code.');
   const hint = request.locator('.local-hint');
-  assert.equal(await hint.locator('.local-hint-tag').textContent(), 'Hint, not verified:');
-  assert.match(await hint.textContent() ?? '',
-    new RegExp(`^Hint, not verified: probably started from ${inside.session.name} \\(started [^)]*\\) · process \\d+`));
+  if (process.platform === 'linux') {
+    assert.equal(await hint.locator('.local-hint-tag').textContent(), 'Hint, not verified:');
+    assert.match(await hint.textContent() ?? '',
+      new RegExp(`^Hint, not verified: probably started from ${inside.session.name} \\(started [^)]*\\) · process \\d+`));
+  } else {
+    // the kernel names no process of the peer (getpeereid) and there is no /proc: no hint at all
+    assert.equal(await hint.count(), 0);
+  }
   assert.equal(await request.locator('.local-label-line .local-hint, .local-hint .local-label').count(), 0);
   assert.match(await request.locator('.local-expires').textContent() ?? '', /^Expires in \d+ seconds?$/);
   await fits(page, size.width);
@@ -393,14 +398,16 @@ describe('the Local clients panel', {skip}, () => {
         const expiring = await pairRequest(lab, 'left unanswered');
         const expiresAt = Date.now() + 120_000;
         const alpha = await printing(lab, 'alpha');
-
-        const desk = await flow(lab, DESKTOP, 'remove', alpha);
-        const phone = await flow(lab, PHONE, 'revoke', alpha);
-
-        // the unanswered request expires: its program is told, the panel drops it
-        const panel = await openPanel(phone.page, true);
+        // shown while it waits: checked now, before the flows below can outlast it
+        const {page: watching} = await openPage(lab, DESKTOP);
+        const panel = await openPanel(watching, false);
         const item = panel.locator(`.local-pending[data-code="${expiring.code}"]`);
         await item.waitFor();
+
+        const desk = await flow(lab, DESKTOP, 'remove', alpha);
+        await flow(lab, PHONE, 'revoke', alpha);
+
+        // the unanswered request expires: its program is told, the panel drops it
         const outcome = await expiring.client.next(Math.max(5_000, expiresAt - Date.now() + 15_000));
         assert.equal(outcome.error.code, 'pair_expired');
         await item.waitFor({state: 'detached', timeout: 15_000});
