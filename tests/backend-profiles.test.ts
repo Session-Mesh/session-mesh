@@ -30,10 +30,16 @@ function fixture(){
   }
   const file=path.join(conf,'backend-profiles.json'),db=path.join(conf,'backend-accounts.sqlite');
   function save(){fs.writeFileSync(file,JSON.stringify({version:1,profiles}),{mode:0o600});}
-  function run(args:string[],input?:string){
+  // The helper refuses unsupported arguments before it reads stdin: when it has already exited, writing the request
+  // fails with EPIPE although its exit status and its whole reply are there. Any other spawn error fails the test.
+  function spawnHelper(args:string[],input?:string){
     const result=spawnSync(binary,args,{encoding:'utf8',input,timeout:5000,
       env:{HOME:root,MESH_CONF_DIR:conf,PATH:'/usr/bin:/bin'}});
-    if(result.error)throw result.error;
+    if(result.error&&!((result.error as NodeJS.ErrnoException).code==='EPIPE'&&result.status!==null))throw result.error;
+    return result;
+  }
+  function run(args:string[],input?:string){
+    const result=spawnHelper(args,input);
     const reply=JSON.parse(result.stdout) as Reply;
     assert.equal(reply.version,1);assert.equal(result.status,reply.ok?0:1,result.stderr);
     return reply;
@@ -42,8 +48,7 @@ function fixture(){
     return run([],JSON.stringify({version:1,op,...extra}));
   }
   function http(op:string,raw:string){
-    const result=spawnSync(binary,['--http',op],{encoding:'utf8',input:raw,timeout:5000,env:{HOME:root,MESH_CONF_DIR:conf,PATH:'/usr/bin:/bin'}});
-    if(result.error)throw result.error;return {status:result.status,reply:JSON.parse(result.stdout)};
+    const result=spawnHelper(['--http',op],raw);return {status:result.status,reply:JSON.parse(result.stdout)};
   }
   return {root,conf,file,db,profiles,add,save,request,run,http,close:()=>fs.rmSync(root,{recursive:true,force:true})};
 }
