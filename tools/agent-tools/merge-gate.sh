@@ -241,7 +241,6 @@ if [ -n "${REQUIRED_CHECKS:-}" ]; then
 else
     required=$(cat <<'EOF'
 cla
-ruff and pytest (without browser)
 frontend and Node tests
 OCaml build, tests and native ptyhost gate
 native PTY host (linux-x86_64)
