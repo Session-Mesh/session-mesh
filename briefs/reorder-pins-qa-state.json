@@ -1,0 +1,23 @@
+{
+  "task": "reorder-pins",
+  "date": "2026-12-06T20:01:53.201Z",
+  "status": "NO-GO",
+  "round": 1,
+  "cycle": 1,
+  "qa_no_go_round": 1,
+  "rounds_audit": [
+    {
+      "round": 1,
+      "date": "2026-12-06T20:01:53.201Z",
+      "verdict": "NO-GO",
+      "causes": [
+        "gate-failure",
+        "environment-failure"
+      ],
+      "qualifying": true
+    }
+  ],
+  "cross_runtime": {},
+  "max_qa_rounds_at_emission": 5,
+  "escalation": null
+}
