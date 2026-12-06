@@ -23,8 +23,10 @@ import {attach, request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {HISTORY, HOST, http, Side, type Normal} from './web-front-sides-lib.ts';
 
 const PYTHON = process.env.MESH_PYTHON || 'python3';
-const SID = '11111111-2222-4333-8444-555555555555';      // the conversation c1 resumes (its transcript exists)
-const ACCOUNT_SID = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+// The conversation ids are this file's own: the listing includes the agents running anywhere on the machine, and one
+// that another test runs outside the mesh with the same id (web-front-adopt) makes an offer "already running".
+const SID = 'aaaa1111-2222-4333-8444-555555555555';      // the conversation c1 resumes (its transcript exists)
+const ACCOUNT_SID = 'aaaa6666-7777-4888-8999-aaaaaaaaaaaa';
 const OLD_SID = '77777777-8888-4999-8aaa-bbbbbbbbbbbb';   // an offer lost two days ago, its transcript kept
 const NONCE = '0123456789abcdef0123456789abcdef';
 const EXACT_SID = '88888888-9999-4aaa-8bbb-cccccccccccc';  // a Claude offer restored exactly
