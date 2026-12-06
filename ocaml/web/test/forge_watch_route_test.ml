@@ -699,6 +699,75 @@ let downstream_fixture forge ~phase ~withdraw =
   in
   (request, request ^ label, comments ^ page 2, called, read)
 
+let owner_info ~sw ~env ~master address =
+  let cookie =
+    Mesh_server_auth.Master_token.cookie_value master
+      (Option.get (Mesh_generation.parse "0"))
+  in
+  http ~sw ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env) address
+    (Printf.sprintf
+       "GET /api/session-info?session=agent&created=1 HTTP/1.1\r\n\
+        Host: localhost\r\nCookie: mesh_auth=%s\r\nConnection: close\r\n\r\n" cookie)
+
+let production_session_info binary () =
+  with_front @@ fun ~dir ~raw_master:_ ~master ~config:_ ~env ~sw ~listing:_
+    ~backend_identity:_ ->
+  let static = Filename.concat dir "static" in
+  Unix.mkdir static 0o700;
+  (* A self-contained installation with no subscribed agent hooks. *)
+  let source agent =
+    `Assoc [ ("agent", `String (Launch_agent.Agent.to_string agent));
+             ("events", `List []); ("subscriptions", `Assoc []);
+             ("timeout", `Assoc [("value", `Int 5)]); ("inject", `Assoc []) ]
+  in
+  let consumer = `Assoc [("name", `String "project_context");
+                         ("program", `String "work-read");
+                         ("switch", `String "MESH_PROJECT_HOOKS")] in
+  private_write (Filename.concat dir "agent-hooks.json")
+    (J.to_string (`Assoc [("consumers", `List [consumer]);
+                          ("sources", `List (List.map source Launch_agent.Agent.all))]));
+  let owner = identity 1 in
+  let binding = "https://git.example/group/sub/repo/-/merge_requests/3" in
+  let path = Filename.concat dir "grants.json" in
+  (* The absent credential makes every background poll stop before transport. *)
+  private_write path
+    (J.to_string (`List [`Assoc [
+       ("request", `String binding); ("recipient", Identity.to_json owner);
+       ("allow_notices", `Bool false);
+       ("token_file", `String (Filename.concat dir "absent-token")) ]]));
+  let store_path = Filename.concat dir "forge-watch/watch.sqlite3" in
+  let store = ok (Store.open_store store_path) in
+  Fun.protect ~finally:(fun () -> Store.close store) (fun () ->
+    ignore (ok (Store.register store ~recipient:owner ~binding ~baseline:[])));
+  let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
+  let address = Eio.Switch.run (fun sw ->
+    Eio.Net.listening_addr (Eio.Net.listen ~sw ~backlog:1 net
+      (`Tcp (Eio.Net.Ipaddr.V4.loopback, 0)))) in
+  let port = match address with `Tcp (_, p) -> p | `Unix _ -> assert false in
+  let manager = Eio.Stdenv.process_mgr env in
+  let output, child_output = Eio.Process.pipe ~sw manager in
+  let child = Eio.Process.spawn ~sw manager ~stdout:child_output
+    ~env:[| "HOME=" ^ dir; "PATH=/usr/bin:/bin"; "MESH_HOST=127.0.0.1";
+            Printf.sprintf "MESH_PORT=%d" port; "MESH_CONF_DIR=" ^ dir;
+            "MESH_RUNTIME_DIR=" ^ dir; "MESH_FORGE_WATCH_CONFIG=" ^ path |]
+    [binary; static] in
+  Eio.Flow.close child_output;
+  Fun.protect ~finally:(fun () ->
+    Eio.Process.signal child Sys.sigterm;
+    ignore (Eio.Process.await child)) (fun () ->
+    Eio.Time.with_timeout_exn clock 10. (fun () ->
+      ignore (Eio.Buf_read.line (Eio.Buf_read.of_flow ~max_size:8192 output)));
+    let status, body = owner_info ~sw ~env ~master address in
+    Alcotest.(check int) "installed web binary admits the owner request" 200 status;
+    let row = `Assoc [("label", `String "group/sub/repo #3"); ("url", `String binding)] in
+    Alcotest.(check bool) "production activates the configured provider for a legacy watch"
+      true (J.from_string body = `Assoc [("rows", `List [row])]);
+    private_write path "[]";
+    let status, body = owner_info ~sw ~env ~master address in
+    Alcotest.(check int) "generic route remains installed" 200 status;
+    Alcotest.(check bool) "revocation removes the row on the next read" true
+      (J.from_string body = `Assoc [("rows", `List [])]))
+
 let mcp_forge_watch binary forge () =
   with_front
   @@
@@ -781,11 +850,8 @@ let mcp_forge_watch binary forge () =
   in
   let owner = identity 1 in
   let check_browser address expected =
-    let cookie = Mesh_server_auth.Master_token.cookie_value master
-        (Option.get (Mesh_generation.parse "0")) in
     let before = !calls in
-    let status, body = http ~sw ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env)
-      address ("GET /api/session-info?session=agent&created=1 HTTP/1.1\r\nHost: localhost\r\nCookie: mesh_auth=" ^ cookie ^ "\r\nConnection: close\r\n\r\n") in
+    let status, body = owner_info ~sw ~env ~master address in
     Alcotest.(check int) "owner route status" 200 status;
     let json_row (label, url, tooltip) =
       `Assoc ([("label", `String label); ("url", `String url)]
@@ -885,16 +951,18 @@ let mcp_forge_watch binary forge () =
         backend owner [row None])
 
 let () =
-  let binary = Sys.argv.(1) in
+  let binary = Sys.argv.(1) and web = Sys.argv.(2) in
   let argv =
     Array.append
       [| Sys.argv.(0) |]
-      (Array.sub Sys.argv 2 (Array.length Sys.argv - 2))
+      (Array.sub Sys.argv 3 (Array.length Sys.argv - 3))
   in
   Alcotest.run ~argv "Forge watch route"
     [
       ( "actions",
         [
+          Alcotest.test_case "production session Info activation and withdrawal" `Quick
+            (production_session_info web);
           Alcotest.test_case "native HTTP admission, polling and consent" `Quick
             route_contract;
           Alcotest.test_case
