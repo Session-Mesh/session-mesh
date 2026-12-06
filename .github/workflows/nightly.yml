@@ -128,7 +128,6 @@ jobs:
             "leak check (public rules)"
             "OCaml build, tests and native ptyhost gate"
             "frontend and Node tests"
-            "ruff and pytest (without browser)"
             "browser tests (Chromium, shard 0 of 4)"
             "browser tests (Chromium, shard 1 of 4)"
             "browser tests (Chromium, shard 2 of 4)"

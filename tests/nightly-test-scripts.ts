@@ -91,7 +91,7 @@ export function useScriptHarness() {
   const GITHUB_ACTIONS_APP = 15368;
   const checkRun = (name: string, status = 'completed', conclusion: string | null = 'success', app = GITHUB_ACTIONS_APP) => ({name, status, conclusion, app: {id: app}});
   const REQUIRED = ['cla', 'leak check (public rules)', 'OCaml build, tests and native ptyhost gate', 'frontend and Node tests',
-    'ruff and pytest (without browser)', ...[0, 1, 2, 3].map((shard) => `browser tests (Chromium, shard ${shard} of 4)`)];
+    ...[0, 1, 2, 3].map((shard) => `browser tests (Chromium, shard ${shard} of 4)`)];
   const green = REQUIRED.map((name) => checkRun(name));
   const without = (name: string) => green.filter((entry) => entry.name !== name);
 

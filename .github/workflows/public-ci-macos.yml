@@ -32,7 +32,6 @@ env:
   # As in public-ci.yml: generic rules only, the private list never reaches CI (the leak-guard tests
   # of the macOS list run with this variable set and empty).
   MESH_LEAK_PRIVATE_RULES: ""
-  PYTHON_VERSION: "3.12"
   NODE_VERSION: "24"
 
 jobs:
@@ -57,8 +56,8 @@ jobs:
   # its process and fails the step; the later steps (`!cancelled()`) still run and the job ends
   # in failure, which `continue-on-error` keeps from failing the run. Budgets, far above the
   # normal durations (setup-ocaml 6 min cold, dependencies 7 min cold, whole job 15 min cold):
-  # setup-ocaml 15, opam dependencies 15, build 15, Python dependencies 10, opam repository 10,
-  # dune runtest 15, link checks 10, Node 10, pytest 10. They sum to more than the job timeout,
+  # setup-ocaml 15, opam dependencies 15, build 15, opam repository 10,
+  # dune runtest 15, link checks 10, Node 10. They sum to more than the job timeout,
   # but one hanging step is what matters: the typical durations of all the steps plus the largest
   # overrun of one step (budget minus typical duration) fit in the 45 minutes, so that step ends
   # on its own timeout first (tests/public-ci-macos-checks.ts, MACOS_STEP_BUDGETS). The job
@@ -90,11 +89,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: package-lock.json
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: requirements-dev.txt
       # Cheap checks first. The runner's bash 3.2 and BSD tools (stat, sed, find) run the repository's scripts.
       - name: SPDX license and copyright headers (BSD stat)
         run: /bin/bash scripts/check-copyright.sh
@@ -105,7 +99,7 @@ jobs:
           echo "MESH_BASH32=/bin/bash" >> "$GITHUB_ENV"
       # The tests that run here are the ones listed in tests/macos-ci-tests.txt (an allow-list, see
       # docs/development.md, "The macOS job"): other tests assume Linux (/proc) and would keep the
-      # job red. `.py` entries go to pytest, every other entry to the Node test runner. Read first: a
+      # job red. Every entry goes to the Node test runner. Read first: a
       # malformed list fails the job in seconds, before the opam work.
       - name: Read the macOS test list
         run: |
@@ -113,21 +107,17 @@ jobs:
           [ -s "$list" ] || { echo "empty or absent list: $list" >&2; exit 1; }
           # A read loop: bash 3.2 has no mapfile.
           : > "$RUNNER_TEMP/macos-node-tests.txt"
-          : > "$RUNNER_TEMP/macos-pytest-tests.txt"
           while IFS= read -r line || [ -n "$line" ]; do
             line="${line%%#*}"
             line="${line//[[:space:]]/}"
             [ -n "$line" ] || continue
             # tests/ prefix (so no leading dash), no "..", only safe characters, a test extension.
             case "$line" in *..*) echo "refused list entry: $line" >&2; exit 1 ;; esac
-            printf '%s\n' "$line" | grep -Eq '^tests/[A-Za-z0-9._/-]+\.(ts|py)$' || { echo "refused list entry: $line" >&2; exit 1; }
-            case "$line" in
-              *.py) printf '%s\n' "$line" >> "$RUNNER_TEMP/macos-pytest-tests.txt" ;;
-              *) printf '%s\n' "$line" >> "$RUNNER_TEMP/macos-node-tests.txt" ;;
-            esac
+            printf '%s\n' "$line" | grep -Eq '^tests/[A-Za-z0-9._/-]+\.ts$' || { echo "refused list entry: $line" >&2; exit 1; }
+            printf '%s\n' "$line" >> "$RUNNER_TEMP/macos-node-tests.txt"
           done < "$list"
-          [ -s "$RUNNER_TEMP/macos-node-tests.txt" ] && [ -s "$RUNNER_TEMP/macos-pytest-tests.txt" ] || { echo "no Node or no pytest entry in $list" >&2; exit 1; }
-          wc -l "$RUNNER_TEMP/macos-node-tests.txt" "$RUNNER_TEMP/macos-pytest-tests.txt"
+          [ -s "$RUNNER_TEMP/macos-node-tests.txt" ] || { echo "no Node entry in $list" >&2; exit 1; }
+          wc -l "$RUNNER_TEMP/macos-node-tests.txt"
       # The opam state of this job only (the Linux states hold other binaries). The key covers
       # the deployment target and the files that decide the SQLite build, as in release.yml.
       - name: Restore the opam state
@@ -146,13 +136,6 @@ jobs:
           ocaml-compiler: ${{ env.OCAML_COMPILER }}
           opam-pin: false
           cache: false
-      - name: Install the test Python dependencies
-        timeout-minutes: 10
-        run: |
-          python -m pip install -r requirements-dev.txt
-          python -c 'import aiohttp, cryptography'
-          echo "MESH_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
-          echo "PYTHON=$(command -v python)" >> "$GITHUB_ENV"
       # The same fixed opam repository commit as every other build.
       - name: Fix the opam repository commit
         timeout-minutes: 10
@@ -190,7 +173,7 @@ jobs:
           echo "MESH_LOGOUT_ALL_CMD=$bin/mesh-logout-all" >> "$GITHUB_ENV"
       # The native tests, as scripts/bootstrap.sh runs them (same environment, same dune runtest), but
       # as a step of their own: a red native test fails the job (a real regression stays visible) while
-      # the Node and pytest steps below still report. Known failure on macOS 15 arm64 (run
+      # the Node step below still reports. Known failure on macOS 15 arm64 (run
       # 44373102590): the alcotest case "actual pure validator cancellation keeps lane independent" of
       # ocaml/test/project_host_test.ml (socket 7) ends with "observation cancelled: not within 15 s".
       # Its cause (a macOS defect of the cancellation of a held validator, a slow runner or a Linux
@@ -204,7 +187,6 @@ jobs:
           # macOS TMPDIR is too long for socket paths (scripts/test-local.sh, prepare_scratch).
           export TMPDIR=/private/tmp
           mesh_prepare_test_tmpdir
-          export PYTHON="$MESH_PYTHON"
           export MESH_PROJECT_VALIDATOR_ENTRY="$PWD/tools/project-observation.mjs"
           export MESH_PTYHOST_CMD="$PWD/ocaml/_build/default/bin/mesh_ptyhost_main.exe"
           opam exec -- dune runtest --root ocaml
@@ -234,8 +216,8 @@ jobs:
           NATIVE_PROBES_LIST="$list" /bin/bash scripts/native-probes.sh env "$probes" > "$RUNNER_TEMP/native-probes.env"
           cat "$RUNNER_TEMP/native-probes.env"
           cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
-      # Node and pytest are independent: each runs when the build succeeded, whatever the other
-      # steps did. An empty or absent list is an error, never "run everything".
+      # The Node tests run when the build succeeded, whatever the other steps did. An empty or
+      # absent list is an error, never "run everything".
       - name: Node tests (macOS list)
         if: "!cancelled() && steps.build.outcome == 'success'"
         timeout-minutes: 10
@@ -249,15 +231,3 @@ jobs:
           files=()
           while IFS= read -r file; do files+=("$file"); done < "$list"
           node --experimental-strip-types --test --test-concurrency=4 -- "${files[@]}"
-      - name: pytest (macOS list, without browser)
-        if: "!cancelled() && steps.build.outcome == 'success'"
-        timeout-minutes: 10
-        run: |
-          list="$RUNNER_TEMP/macos-pytest-tests.txt"
-          [ -s "$list" ] || { echo "empty or absent list: $list" >&2; exit 1; }
-          source scripts/test-tmpdir.sh
-          export TMPDIR=/private/tmp
-          mesh_prepare_test_tmpdir
-          files=()
-          while IFS= read -r file; do files+=("$file"); done < "$list"
-          python -m pytest -q -m 'not browser' -- "${files[@]}"

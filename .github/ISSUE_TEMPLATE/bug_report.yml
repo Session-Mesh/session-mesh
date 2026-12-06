@@ -39,20 +39,6 @@ body:
     validations:
       required: true
   - type: input
-    id: python
-    attributes:
-      label: Python version
-      description: The interpreter the units run (`MESH_PYTHON`, otherwise `python3 --version`).
-    validations:
-      required: true
-  - type: input
-    id: aiohttp
-    attributes:
-      label: aiohttp version
-      description: The output of `python3 -c 'import aiohttp; print(aiohttp.__version__)'` with that interpreter.
-    validations:
-      required: true
-  - type: input
     id: systemd
     attributes:
       label: systemd version

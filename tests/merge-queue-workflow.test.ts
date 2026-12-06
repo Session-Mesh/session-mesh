@@ -20,11 +20,11 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const WORKFLOWS = path.join(ROOT, '.github', 'workflows');
 const read = (name: string): string => fs.readFileSync(path.join(WORKFLOWS, name), 'utf8');
 
-// The twelve names of the ruleset "main and release" (CONTRIBUTING.md, "Required checks"), and the
+// The eleven names of the ruleset "main and release" (CONTRIBUTING.md, "Required checks"), and the
 // workflow whose job reports each. The four browser shards are one job with a matrix.
 const REQUIRED: Record<string, string[]> = {
   'public-ci.yml': ['cla', 'leak check (public rules)', 'OCaml build, tests and native ptyhost gate', 'frontend and Node tests',
-    'ruff and pytest (without browser)', 'browser tests (Chromium, shard ${{ matrix.shard }} of 4)'],
+    'browser tests (Chromium, shard ${{ matrix.shard }} of 4)'],
   'branch-policy.yml': ['semver label', 'release branch guard'],
   'pr-description.yml': ['PR description (no personal details)'],
 };
@@ -113,18 +113,18 @@ describe('merge queue: every required check name is reported', () => {
         }
       }
     }
-    assert.equal(checked, 3, 'frontend and browser require guarded matrices; python needs native');
+    assert.equal(checked, 2, 'frontend and browser require guarded matrices');
   });
 
   test('the three jobs that wait for the native PTY host carry the guard on needs.native.result', () => {
     const body = read('public-ci.yml');
-    assert.equal((body.match(/^ {4}needs: \[scope, native\]$/gm) ?? []).length, 3);
-    assert.equal((body.match(/^ {10}NATIVE_RESULT: \$\{\{ needs\.native\.result \}\}$/gm) ?? []).length, 3);
-    assert.equal((body.match(/^ {10}if \[\[ "\$NATIVE_RESULT" != success \]\]; then$/gm) ?? []).length, 3);
+    assert.equal((body.match(/^ {4}needs: \[scope, native\]$/gm) ?? []).length, 2);
+    assert.equal((body.match(/^ {10}NATIVE_RESULT: \$\{\{ needs\.native\.result \}\}$/gm) ?? []).length, 2);
+    assert.equal((body.match(/^ {10}if \[\[ "\$NATIVE_RESULT" != success \]\]; then$/gm) ?? []).length, 2);
   });
 
   test('the guard is the first step of each of those jobs and has no condition of its own', () => {
-    for (const name of ['frontend and Node tests', 'ruff and pytest (without browser)', 'browser tests (Chromium, shard ${{ matrix.shard }} of 4)']) {
+    for (const name of ['frontend and Node tests', 'browser tests (Chromium, shard ${{ matrix.shard }} of 4)']) {
       const steps = jobOf('public-ci.yml', name).split('    steps:\n')[1];
       const guardName = name.startsWith('browser tests (Chromium')
         ? 'Require every browser test shard' : name === 'frontend and Node tests'
@@ -163,12 +163,12 @@ describe('merge queue: every required check name is reported', () => {
     return match[1].split(',').map((item) => Number(item.trim()));
   }
 
-  test('the whole ruleset is covered: the twelve documented names are the names the workflows report', () => {
+  test('the whole ruleset is covered: the eleven documented names are the names the workflows report', () => {
     const documented = expandShards(documentedRequiredNames(), declaredShards());
     const reported = expandShards(Object.values(REQUIRED).flat(), declaredShards());
-    assert.equal(documented.length, 12, documented.join('\n'));
+    assert.equal(documented.length, 11, documented.join('\n'));
     assert.deepEqual([...reported].sort(), [...documented].sort());
-    assert.equal(new Set(documented).size, 12);
+    assert.equal(new Set(documented).size, 11);
   });
 
   test('a job that reports no required name is a known one: a new job is a decision about the ruleset', () => {
@@ -176,7 +176,7 @@ describe('merge queue: every required check name is reported', () => {
     // Both helpers are non-required themselves; required jobs explicitly
     // guard their result, so neither failure can pass as a skipped check.
     const helpers = new Set(['Classify changed files', 'native PTY host (linux-x86_64)',
-      'browser ${{ matrix.kind }} tests (Chromium, shard ${{ matrix.shard }} of 4)',
+      'browser Node tests (Chromium, shard ${{ matrix.shard }} of 4)',
       'frontend and Node tests (shard ${{ matrix.shard }} of 2)']);
     for (const workflow of Object.keys(REQUIRED)) {
       for (const job of jobBlocks(parseLines(read(workflow)))) {

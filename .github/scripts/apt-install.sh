@@ -9,7 +9,8 @@
 # The packages after --if-available are installed only when the package index knows them (setup-ocaml
 # installs darcs, g++-multilib, gcc-multilib and mercurial on that condition; Ubuntu 24.04 has no darcs).
 # The second form installs the system packages Playwright needs for BROWSER, the list taken from
-# `python -m playwright install-deps --dry-run BROWSER` (what `playwright install --with-deps` runs).
+# `playwright-core install-deps --dry-run BROWSER` (what `playwright install --with-deps` runs), with the
+# playwright-core of package-lock.json (npm ci first).
 # Every workflow job installs its Ubuntu packages through this script, after
 # .github/scripts/fast-apt-mirror.sh; tests/ci-apt-mirror.test.ts refuses a bare apt-get install.
 #
@@ -35,7 +36,7 @@
 # Settings (the tests shorten them): CI_APT_ATTEMPTS (3), CI_APT_PAUSES ("30 60", seconds, one per
 # retry, the last one repeated), CI_APT_UPDATE_SECONDS (120), CI_APT_DOWNLOAD_SECONDS (600),
 # CI_APT_KILL_GRACE (30), CI_APT_MIRROR_SCRIPT (the fast-apt-mirror.sh next to this script),
-# CI_APT_PYTHON (python).
+# CI_APT_PLAYWRIGHT (node node_modules/playwright-core/cli.js, split on blanks).
 set -uo pipefail
 
 attempts="${CI_APT_ATTEMPTS:-3}"
@@ -43,7 +44,7 @@ read -r -a pauses <<<"${CI_APT_PAUSES:-30 60}"
 update_seconds="${CI_APT_UPDATE_SECONDS:-120}"
 download_seconds="${CI_APT_DOWNLOAD_SECONDS:-600}"
 mirror_script="${CI_APT_MIRROR_SCRIPT:-$(dirname "${BASH_SOURCE[0]}")/fast-apt-mirror.sh}"
-python="${CI_APT_PYTHON:-python}"
+read -r -a playwright <<<"${CI_APT_PLAYWRIGHT:-node node_modules/playwright-core/cli.js}"
 lock_option='DPkg::Lock::Timeout=120'
 kill_grace="${CI_APT_KILL_GRACE:-30}"
 # The hosts this script manages: the Ubuntu hosts (any *.ubuntu.com) and the mirror and fallback hosts
@@ -73,7 +74,7 @@ trap 'rm -f "$output"' EXIT
 #   sudo -- sh -c "apt-get update&& apt-get install -y --no-install-recommends PKG PKG ..."
 playwright_packages() {
   local printed rest
-  printed="$("$python" -m playwright install-deps --dry-run "$1")" || return 1
+  printed="$("${playwright[@]}" install-deps --dry-run "$1")" || return 1
   rest="${printed#*--no-install-recommends}"
   [ "$rest" != "$printed" ] || return 1
   rest="${rest//\"/ }"

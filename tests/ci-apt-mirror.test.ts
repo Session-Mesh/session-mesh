@@ -80,7 +80,7 @@ describe('every package installation of the workflows goes through apt-install.s
       assert.match(bad, BARE_APT, bad);
     }
     assert.doesNotMatch('bash .github/scripts/apt-install.sh --playwright-deps chromium', BARE_APT);
-    assert.doesNotMatch('python -m playwright install chromium', BARE_APT);
+    assert.doesNotMatch('node node_modules/playwright-core/cli.js install chromium', BARE_APT);
   });
 
   test('every Ubuntu setup-ocaml step is the reviewed pin, preceded by its packages installed with retries', () => {
@@ -107,11 +107,11 @@ describe('every package installation of the workflows goes through apt-install.s
 
   test('the browser job installs Chromium without --with-deps and its system packages with retries', () => {
     const text = fs.readFileSync(path.join(WORKFLOW_DIR, 'public-ci.yml'), 'utf8');
-    assert.ok(text.includes('python -m playwright install chromium\n'));
+    assert.ok(text.includes('node node_modules/playwright-core/cli.js install chromium\n'));
     assert.ok(text.includes('run: bash .github/scripts/apt-install.sh --playwright-deps chromium\n'));
-    assert.match(text, /path: ~\/\.cache\/ms-playwright\n\s+key: playwright-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\('requirements-browser\.txt'\) \}\}/);
-    assert.match(fs.readFileSync(path.join(ROOT, 'requirements-browser.txt'), 'utf8'), /^playwright==\d+\.\d+\.\d+$/m,
-      'the cache key covers the Playwright version only if requirements-browser.txt pins it');
+    assert.match(text, /path: ~\/\.cache\/ms-playwright\n\s+key: playwright-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/);
+    const pinned = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).devDependencies?.['playwright-core'];
+    assert.match(String(pinned), /^\d+\.\d+\.\d+$/, 'the cache key covers the Playwright version only if package.json pins playwright-core exactly');
   });
 
   test('no step hides an installation failure', () => {

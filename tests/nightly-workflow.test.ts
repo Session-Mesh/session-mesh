@@ -75,12 +75,11 @@ describe('the nightly workflow as committed', () => {
   });
 
   test('requires the checks of the ruleset that run on main', () => {
-    for (const name of ['cla', 'leak check (public rules)', 'OCaml build, tests and native ptyhost gate', 'frontend and Node tests',
-      'ruff and pytest (without browser)']) assert.ok(text.includes(`"${name}"`), name);
+    for (const name of ['cla', 'leak check (public rules)', 'OCaml build, tests and native ptyhost gate', 'frontend and Node tests']) assert.ok(text.includes(`"${name}"`), name);
     for (const shard of [0, 1, 2, 3]) assert.ok(text.includes(`"browser tests (Chromium, shard ${shard} of 4)"`), `shard ${shard}`);
     // These names are those of public-ci.yml.
     const ci = fs.readFileSync(path.join(WORKFLOWS, 'public-ci.yml'), 'utf8');
-    for (const name of ['frontend and Node tests', 'ruff and pytest (without browser)', 'OCaml build, tests and native ptyhost gate',
+    for (const name of ['frontend and Node tests', 'OCaml build, tests and native ptyhost gate',
       'leak check (public rules)']) assert.ok(ci.includes(`name: ${name}`), `public-ci.yml has no job named ${name}`);
     assert.ok(ci.includes('name: browser tests (Chromium, shard ${{ matrix.shard }} of 4)'));
     assert.match(ci, /^ {2}cla:\n {4}name: cla\n/m);

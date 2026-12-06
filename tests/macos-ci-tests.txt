@@ -1,8 +1,7 @@
 # The tests the informational macOS job of public-ci-macos.yml runs: an allow-list, not a deny-list.
 #
 # Format: one path per line, relative to the repository root; `#` starts a comment, blank lines
-# are ignored. A `.py` entry is run by `pytest -m 'not browser'`, any other entry by
-# `node --experimental-strip-types --test`. The job reads this file
+# are ignored. Each entry is run by `node --experimental-strip-types --test`. The job reads this file
 # (docs/development.md, "The macOS job"); tests/public-ci-workflow-macos.test.ts checks that it
 # does and that every path below exists.
 #
@@ -219,8 +218,6 @@ tests/wire-vectors.test.ts
 tests/workflow-yaml-plain-scalars.test.ts
 tests/wrapped-links.test.ts
 
-# pytest files
-
 # Not listed (failed or timed out on that host), by cause. Evidence: the first run of each file.
 #
 # Read the native test probes of tests/native-probes.txt (launch arguments, launch helpers, mesh-claude-wake,
@@ -235,30 +232,8 @@ tests/wrapped-links.test.ts
 # tests/release-assets.test.ts
 # tests/release-native-scripts.test.ts
 # tests/release-workflow-publish.test.ts
-# tests/test_install_backend.py
-# tests/test_preprod_launcher.py
 #
-# The Linux process table (/proc) or the helper tests/ptyhost_proc.py, which reads it.
-# tests/test_board_api.py
-# tests/test_discover_platform.py
-# tests/test_fixture_isolation.py
-# tests/test_input_validation.py
-# tests/test_organize.py
-# tests/test_portfolio.py
-# tests/test_ptyhost_client.py
-# tests/test_ptyhost_env.py
-# tests/test_ptyhost_errors.py
-# tests/test_ptyhost_nonblocking.py
-# tests/test_ptyhost.py
-# tests/test_ptyhost_t41.py
-# tests/test_ptyhost_t42.py
-# tests/test_ptyhost_t42_writer.py
-# tests/test_ptyhost_t43.py
-# tests/test_ptyhost_t44e.py
-# tests/test_push_actions.py
-# tests/test_restore_e2e.py
-# tests/test_server_pty.py
-# tests/test_session_e2e.py
+# The Linux process table (/proc).
 # tests/vibe-presets.test.ts
 #
 # Failed on the hosted macos-15 runner (run 44377336319, Node 24, Python 3.12) after passing on the
@@ -268,7 +243,7 @@ tests/wrapped-links.test.ts
 #   established.
 # tests/gemini-presets.test.ts
 
-# Timed out (150 s for a Node file, 240 s for a pytest file).
+# Timed out (150 s for a Node file).
 # tests/agent-mail-owner-mailbox.test.ts
 # tests/agent-mail-startup-hold.test.ts
 # tests/agy-presets.test.ts
@@ -305,18 +280,6 @@ tests/wrapped-links.test.ts
 # tests/restore-exact-uncertain.test.ts
 # tests/restore-exact-wave2.test.ts
 # tests/session-mesh-env.test.ts
-# tests/test_agent_states.py
-# tests/test_discover_codex.py
-# tests/test_discover_smoke.py
-# tests/test_event_api.py
-# tests/test_interop_cleanup.py
-# tests/test_localmesh.py
-# tests/test_logout_all.py
-# tests/test_management.py
-# tests/test_opens_broadcast.py
-# tests/test_respawn_organisation.py
-# tests/test_restore_api.py
-# tests/test_server_ptyhost_compat.py
 # tests/view-filename-sandbox.test.ts
 # tests/wake-idle-gate.test.ts
 tests/pi-native-switch-real.test.ts
