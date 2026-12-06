@@ -1009,7 +1009,7 @@ let test_codex_queue_account_home () =
    that existed then and is gone. *)
 let test_prune_keeps_newer_than_listing () =
   let root = tmpdir () in
-  let mail, _, _, _ = make_mail root in
+  let mail, file, _, _ = make_mail root in
   let session id created =
     ident
       (`Assoc
@@ -1020,10 +1020,13 @@ let test_prune_keeps_newer_than_listing () =
          ])
   in
   let gone = session "gone" 3.0 and newer = session "newer" 50.0 in
+  (* every fixture incarnation is live while the mail is sent: nothing is
+     pruned before the finite-cutoff call *)
+  let all_live = live_list [ alpha; gone; newer ] in
   let send target =
     match
       Mail.Agent.send mail ~source:alpha ~target ~kind:"message" ~text:"x"
-        ~live:(live_list [ alpha; target ]) ()
+        ~live:all_live ()
     with
     | Ok _ -> ()
     | Error e -> Alcotest.fail (Mail.error_message e)
@@ -1038,13 +1041,30 @@ let test_prune_keeps_newer_than_listing () =
    with
   | Ok _ -> ()
   | Error e -> Alcotest.fail (Mail.error_message e));
-  let count target =
-    match Mail.Agent.inbox mail ~target ~live:(live_list [ alpha; target ]) with
-    | Ok l -> List.length l
-    | Error e -> Alcotest.fail (Mail.error_message e)
+  (* the file as that call left it, without another pruning operation *)
+  let targets =
+    match Yojson.Safe.from_file file with
+    | `Assoc fields -> (
+        match List.assoc_opt "messages" fields with
+        | Some (`List l) ->
+            List.map
+              (fun m ->
+                match m with
+                | `Assoc f -> (
+                    match List.assoc_opt "target" f with
+                    | Some (`Assoc t) -> (
+                        match List.assoc_opt "id" t with
+                        | Some (`String id) -> id
+                        | _ -> Alcotest.fail "target without id")
+                    | _ -> Alcotest.fail "message without target")
+                | _ -> Alcotest.fail "message not an object")
+              l
+        | _ -> Alcotest.fail "no messages list")
+    | _ -> Alcotest.fail "mail file not an object"
   in
-  Alcotest.(check int) "the newer incarnation keeps its message" 1 (count newer);
-  Alcotest.(check int) "the gone incarnation's message is pruned" 0 (count gone)
+  Alcotest.(check (list string))
+    "the newer incarnation keeps its message, the gone one's is pruned"
+    [ "newer" ] targets
 
 let () =
   Alcotest.run "agent_mail"
