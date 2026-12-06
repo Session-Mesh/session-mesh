@@ -51,7 +51,7 @@ let usage =
    carry FILE claude|codex CONVERSATION FROM TO | accounts resolve FILE \
    claude|codex|opencode-v2|pi NAME | accounts launch-context FILE \
    claude|codex|opencode-v2|pi ID [EXPECTED_CONTEXT_REVISION] | \
-   session-settings inspect|apply"
+   session-settings inspect|apply | agy-plugin SOURCE_DIR DIRECTORY"
 
 let ex_config = 78
 
@@ -635,6 +635,35 @@ let accounts_opencode_checkpoint directory =
   | Ok fields -> print_json (`Assoc fields); 0
   | Error message -> accounts_failure ~extra:[ "code", `String "transfer_uncertain" ] message
 
+(* [agy-plugin SOURCE_DIR DIRECTORY]: the Session Mesh plugin of agy
+   (Launch_agy_plugin) written into DIRECTORY, a new or empty directory, for
+   scripts/agy-setup.sh. SOURCE_DIR holds agent-hooks.json (the repository or
+   the release's app directory); the bridge and the event helper are found
+   from this process's environment as the launch code finds them. Exit 0, or 1
+   with the reason on stderr. *)
+let agy_plugin source_dir directory =
+  let failed message =
+    print_error ("mesh-platform agy-plugin: " ^ message);
+    1
+  in
+  match
+    In_channel.with_open_bin
+      (Filename.concat source_dir "agent-hooks.json")
+      In_channel.input_all
+  with
+  | exception Sys_error message -> failed message
+  | text -> (
+      match Launch_json.decode text with
+      | Error e ->
+          failed ("agent-hooks.json: " ^ Launch_json.error_message e)
+      | Ok hooks -> (
+          match Launch_install.load ~env:Sys.getenv_opt ~source_dir ~hooks with
+          | Error e -> failed (Launch_install.error_message e)
+          | Ok install -> (
+              match Launch_agy_plugin.write install directory with
+              | Ok () -> 0
+              | Error e -> failed (Launch_agy_plugin.write_error_message e))))
+
 let run = function
   | [ "accounts"; "opencode-checkpoint"; directory ] -> accounts_opencode_checkpoint directory
   | [ "accounts"; "opencode-launch-capabilities" ] ->
@@ -698,6 +727,7 @@ let run = function
       accounts_resolve file (Option.get (R.backend_of_string backend)) name
   | "update-check" :: options -> update_check options
   | [ "update-image" ] -> update_image ()
+  | [ "agy-plugin"; source_dir; directory ] -> agy_plugin source_dir directory
   | [ "session-settings"; ("inspect" | "apply" as mode) ] -> session_settings mode
   | [ "require"; name ] -> with_feature name (require_feature name)
   | [ "capabilities" ] -> report capabilities_json (Ok (P.capabilities ()))

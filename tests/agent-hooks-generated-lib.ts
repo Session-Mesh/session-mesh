@@ -2,12 +2,14 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The hook configurations Mesh generates for each agent, produced by the real generators (resumeargs.py,
-// agentmcp.py) and the shipped Copilot plugin, with the installation directory replaced by @BIN@. Shared by
+// agentmcp.py, the native agy plugin of ocaml/launch through MESH_AGY_PLUGIN_PROBE) and the shipped Copilot plugin,
+// with the installation directory replaced by @BIN@. Shared by
 // the golden test (tests/agent-hooks-golden.test.ts) and the table test (tests/agent-hooks-model.test.ts).
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {nativeProbe} from './native-probe.ts';
 
 export const REPO = path.resolve(import.meta.dirname, '..');
 
@@ -66,7 +68,6 @@ print(json.dumps({
     "claude_inline": settings_of(resumeargs.claude_args([])),
     "claude_merge": settings_of(resumeargs.claude_args(["--settings", json.dumps(user)])),
     "gemini": norm(agentmcp.gemini_settings(gemini_user)["hooks"]),
-    "agy": agentmcp.agy_plugin_files(bridge="", event=os.path.join(bin_dir, "mesh-event"))["hooks.json"].replace(bin_dir, "@BIN@"),
     "vibe": vibe.replace(bin_dir, "@BIN@"),
     "copilot": copilot,
 }))
@@ -81,7 +82,12 @@ export function generated(bin: string, extra: Record<string, string> = {}): Gene
       env: {PATH: process.env.PATH, HOME: conf, TMPDIR: process.env.TMPDIR ?? '/tmp', REPO, CONF: conf,
         MESH_BIN_DIR: bin, MESH_CONF_DIR: conf, ...extra},
     });
-    return JSON.parse(output) as Generated;
+    const agy = execFileSync(nativeProbe('MESH_AGY_PLUGIN_PROBE'), [], {
+      encoding: 'utf8', input: JSON.stringify({source_dir: REPO, bridge: '', event: path.join(bin, 'mesh-event')}),
+      env: {PATH: process.env.PATH, HOME: conf, MESH_BIN_DIR: bin, MESH_CONF_DIR: conf, ...extra},
+    });
+    const hooks = (JSON.parse(agy) as {ok: Record<string, string>}).ok['hooks.json'];
+    return {...JSON.parse(output), agy: hooks.split(bin).join('@BIN@')} as Generated;
   } finally {
     fs.chmodSync(conf, 0o700);
     for (const entry of walk(conf)) fs.chmodSync(entry, 0o700);

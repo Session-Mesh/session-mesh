@@ -1,0 +1,99 @@
+{
+  "mesh-platform": {
+    "board": {
+      "bin": "bin",
+      "programs": [
+        "mesh-board-mcp"
+      ],
+      "files": {
+        "hooks.json": "{\n  \"session-mesh\": {\n    \"PreInvocation\": [\n      {\n        \"command\": \"<home>/bin/mesh-event agy PreInvocation\",\n        \"timeout\": 5\n      }\n    ],\n    \"Stop\": [\n      {\n        \"command\": \"<home>/bin/mesh-event agy Stop\",\n        \"timeout\": 5\n      }\n    ]\n  }\n}\n",
+        "mcp_config.json": "{\n  \"mcpServers\": {\n    \"mesh-board\": {\n      \"command\": \"<home>/bin/mesh-board-mcp\",\n      \"args\": []\n    }\n  }\n}\n",
+        "plugin.json": "{\n  \"name\": \"session-mesh\",\n  \"displayName\": \"Session Mesh\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Board tools and state reports for terminals started by Session Mesh.\"\n}\n"
+      }
+    },
+    "board-and-tracker": {
+      "bin": "bin",
+      "programs": [
+        "mesh-board-mcp",
+        "work-mcp"
+      ],
+      "files": {
+        "hooks.json": "{\n  \"session-mesh\": {\n    \"PreInvocation\": [\n      {\n        \"command\": \"<home>/bin/mesh-event agy PreInvocation\",\n        \"timeout\": 5\n      }\n    ],\n    \"Stop\": [\n      {\n        \"command\": \"<home>/bin/mesh-event agy Stop\",\n        \"timeout\": 5\n      }\n    ]\n  }\n}\n",
+        "mcp_config.json": "{\n  \"mcpServers\": {\n    \"mesh-board\": {\n      \"command\": \"<home>/bin/mesh-board-mcp\",\n      \"args\": []\n    },\n    \"mesh-work\": {\n      \"command\": \"<home>/bin/work-mcp\",\n      \"args\": [],\n      \"env\": {\n        \"WL_AGENT\": \"agy\"\n      }\n    }\n  }\n}\n",
+        "plugin.json": "{\n  \"name\": \"session-mesh\",\n  \"displayName\": \"Session Mesh\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Board tools and state reports for terminals started by Session Mesh.\"\n}\n"
+      }
+    },
+    "quoted-install": {
+      "bin": "my bin's",
+      "programs": [
+        "mesh-board-mcp"
+      ],
+      "files": {
+        "hooks.json": "{\n  \"session-mesh\": {\n    \"PreInvocation\": [\n      {\n        \"command\": \"'<home>/my bin'\\\"'\\\"'s/mesh-event' agy PreInvocation\",\n        \"timeout\": 5\n      }\n    ],\n    \"Stop\": [\n      {\n        \"command\": \"'<home>/my bin'\\\"'\\\"'s/mesh-event' agy Stop\",\n        \"timeout\": 5\n      }\n    ]\n  }\n}\n",
+        "mcp_config.json": "{\n  \"mcpServers\": {\n    \"mesh-board\": {\n      \"command\": \"<home>/my bin's/mesh-board-mcp\",\n      \"args\": []\n    }\n  }\n}\n",
+        "plugin.json": "{\n  \"name\": \"session-mesh\",\n  \"displayName\": \"Session Mesh\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Board tools and state reports for terminals started by Session Mesh.\"\n}\n"
+      }
+    }
+  },
+  "files": {
+    "installed, defaults": {
+      "programs": [
+        "mesh-board-mcp"
+      ],
+      "answer": {
+        "ok": {
+          "plugin.json": "{\n  \"name\": \"session-mesh\",\n  \"displayName\": \"Session Mesh\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Board tools and state reports for terminals started by Session Mesh.\"\n}\n",
+          "hooks.json": "{\n  \"session-mesh\": {\n    \"PreInvocation\": [\n      {\n        \"command\": \"<home>/bin/mesh-event agy PreInvocation\",\n        \"timeout\": 5\n      }\n    ],\n    \"Stop\": [\n      {\n        \"command\": \"<home>/bin/mesh-event agy Stop\",\n        \"timeout\": 5\n      }\n    ]\n  }\n}\n",
+          "mcp_config.json": "{\n  \"mcpServers\": {\n    \"mesh-board\": {\n      \"command\": \"<home>/bin/mesh-board-mcp\",\n      \"args\": []\n    }\n  }\n}\n"
+        }
+      }
+    },
+    "no bridge installed": {
+      "programs": [],
+      "answer": {
+        "ok": {
+          "plugin.json": "{\n  \"name\": \"session-mesh\",\n  \"displayName\": \"Session Mesh\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Board tools and state reports for terminals started by Session Mesh.\"\n}\n",
+          "hooks.json": "{\n  \"session-mesh\": {\n    \"PreInvocation\": [\n      {\n        \"command\": \"<home>/bin/mesh-event agy PreInvocation\",\n        \"timeout\": 5\n      }\n    ],\n    \"Stop\": [\n      {\n        \"command\": \"<home>/bin/mesh-event agy Stop\",\n        \"timeout\": 5\n      }\n    ]\n  }\n}\n"
+        }
+      }
+    },
+    "no bridge, explicit event": {
+      "programs": [
+        "mesh-board-mcp",
+        "work-mcp"
+      ],
+      "bridge": "",
+      "event": "<home>/bin/mesh-event",
+      "answer": {
+        "ok": {
+          "plugin.json": "{\n  \"name\": \"session-mesh\",\n  \"displayName\": \"Session Mesh\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Board tools and state reports for terminals started by Session Mesh.\"\n}\n",
+          "hooks.json": "{\n  \"session-mesh\": {\n    \"PreInvocation\": [\n      {\n        \"command\": \"<home>/bin/mesh-event agy PreInvocation\",\n        \"timeout\": 5\n      }\n    ],\n    \"Stop\": [\n      {\n        \"command\": \"<home>/bin/mesh-event agy Stop\",\n        \"timeout\": 5\n      }\n    ]\n  }\n}\n"
+        }
+      }
+    },
+    "explicit bridge and event to quote": {
+      "programs": [
+        "mesh-board-mcp"
+      ],
+      "bridge": "<home>/bin/mesh-board-mcp",
+      "event": "<home>/my bin's/mesh-event",
+      "answer": {
+        "ok": {
+          "plugin.json": "{\n  \"name\": \"session-mesh\",\n  \"displayName\": \"Session Mesh\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Board tools and state reports for terminals started by Session Mesh.\"\n}\n",
+          "hooks.json": "{\n  \"session-mesh\": {\n    \"PreInvocation\": [\n      {\n        \"command\": \"'<home>/my bin'\\\"'\\\"'s/mesh-event' agy PreInvocation\",\n        \"timeout\": 5\n      }\n    ],\n    \"Stop\": [\n      {\n        \"command\": \"'<home>/my bin'\\\"'\\\"'s/mesh-event' agy Stop\",\n        \"timeout\": 5\n      }\n    ]\n  }\n}\n",
+          "mcp_config.json": "{\n  \"mcpServers\": {\n    \"mesh-board\": {\n      \"command\": \"<home>/bin/mesh-board-mcp\",\n      \"args\": []\n    }\n  }\n}\n"
+        }
+      }
+    },
+    "explicit bridge not executable": {
+      "programs": [],
+      "bridge": "<home>/bin/mesh-board-mcp",
+      "answer": {
+        "ok": {
+          "plugin.json": "{\n  \"name\": \"session-mesh\",\n  \"displayName\": \"Session Mesh\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Board tools and state reports for terminals started by Session Mesh.\"\n}\n",
+          "hooks.json": "{\n  \"session-mesh\": {\n    \"PreInvocation\": [\n      {\n        \"command\": \"<home>/bin/mesh-event agy PreInvocation\",\n        \"timeout\": 5\n      }\n    ],\n    \"Stop\": [\n      {\n        \"command\": \"<home>/bin/mesh-event agy Stop\",\n        \"timeout\": 5\n      }\n    ]\n  }\n}\n"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+; The probe tests/agy-plugin-native.test.ts and the agy tests run for the
+; files of the agy plugin (Launch_agy_plugin.files) with a chosen bridge and
+; event helper, which `mesh-platform agy-plugin` does not offer.
+
+(executable
+ (name agy_plugin_probe)
+ (modules agy_plugin_probe)
+ (libraries mesh_launch unix))
