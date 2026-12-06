@@ -1,0 +1,3398 @@
+{
+ "configured": {
+  "config, not elevated": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2992"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": false, \"seconds_left\": 0, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, legacy Claude file only": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "3040"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": {\"state\": \"legacy-only\", \"default_layout\": \"legacy\"}, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": false, \"seconds_left\": 0, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, split Claude global files": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "3034"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": {\"state\": \"split\", \"default_layout\": \"legacy\"}, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": false, \"seconds_left\": 0, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, same Claude global file": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2992"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": false, \"seconds_left\": 0, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, Claude layout cleaned up": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2992"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": false, \"seconds_left\": 0, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, a query": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "16"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "400: Bad Request"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, an empty query": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2992"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": false, \"seconds_left\": 0, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, bearer": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, a session token": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, no credential": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, not elevated": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"elevation-required\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "options, not elevated": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"elevation-required\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, a wrong token": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "24"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"wrong-token\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, the token not a string": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "24"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"wrong-token\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, an extra field": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "14"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid fields"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, no field": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "14"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid fields"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, not an object": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "JSON object expected"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, not JSON": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "JSON object expected"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, text content type": {
+   "response": {
+    "status": 415,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Content-Type must be application/json"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, no content type": {
+   "response": {
+    "status": 415,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Content-Type must be application/json"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, JSON with a charset": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "21"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ],
+     [
+      "set-cookie",
+      "mesh_elev=<nonce>; HttpOnly; Max-Age=600; Path=/api/config; SameSite=Strict"
+     ]
+    ],
+    "body": "{\"seconds_left\": 600}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, a query": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "16"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "400: Bad Request"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, 4097 bytes": {
+   "response": {
+    "status": 413,
+    "headers": [
+     [
+      "content-length",
+      "40"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Maximum request body size 4096 exceeded."
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, bearer": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, cookie and Authorization": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, no credential": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, a session token": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate, foreign origin": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "content-length",
+      "14"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "403: Forbidden"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "21"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ],
+     [
+      "set-cookie",
+      "mesh_elev=<nonce>; HttpOnly; Max-Age=600; Path=/api/config; SameSite=Strict"
+     ]
+    ],
+    "body": "{\"seconds_left\": 600}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate again": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "21"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ],
+     [
+      "set-cookie",
+      "mesh_elev=<nonce>; HttpOnly; Max-Age=600; Path=/api/config; SameSite=Strict"
+     ]
+    ],
+    "body": "{\"seconds_left\": 600}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate behind an HTTPS proxy": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "21"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ],
+     [
+      "set-cookie",
+      "mesh_elev=<nonce>; HttpOnly; Max-Age=600; Path=/api/config; SameSite=Strict; Secure"
+     ]
+    ],
+    "body": "{\"seconds_left\": 600}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, elevated": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2993"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, behind an HTTPS proxy": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2994"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"https\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, a forwarded host repeated": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2994"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"https\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, the PTY host answers no list": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2971"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": false, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": []}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, the PTY host refuses": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2970"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": []}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, the PTY host answers no JSON": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2971"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": false, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": []}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, the PTY host answers another frame": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2971"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": false, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": []}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, the PTY host closes": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2970"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": []}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, no PTY host": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2967"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": false, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": false, \"reply_valid\": true, \"kind\": null, \"executable\": null, \"version\": null, \"capabilities\": []}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, the PTY host back": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2993"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, push subscriptions and a VAPID key": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2992"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": true, \"subscriptions\": 1}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, managed offers": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "3256"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true, \"profile_provision\": [\"codex\"]}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": true, \"subscriptions\": 1}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"managed_profile_offers\": [{\"id\": \"cloud\", \"label\": \"Cloud\", \"backend\": \"codex\", \"enabled\": true, \"context_revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"switch_qualified\": false, \"managed\": true}], \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, an offer not managed": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2992"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": true, \"subscriptions\": 1}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, the helper refuses": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2992"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": true, \"subscriptions\": 1}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, the helper answers nothing": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2992"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": true, \"subscriptions\": 1}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, the aliases refused": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2930"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": true, \"subscriptions\": 1}, \"accounts\": [], \"accounts_available\": false, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, the aliases back": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2992"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"claude\", \"codex\", \"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": true, \"subscriptions\": 1}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, not elevated by this cookie": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"elevation-required\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, wrong fields": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "14"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid fields"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, revision not a string": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "14"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid fields"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, a stale revision": {
+   "response": {
+    "status": 409,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "165"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"stale-revision\", \"message\": \"the settings changed since this page loaded\", \"revision\": \"<rev>\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, an unknown agent": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "54"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"unknown agent: nope\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, no agent": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "71"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"at least one agent must stay enabled\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, a root outside the home": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "90"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"/etc: workspace root is outside the Mesh home perimeter\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, a missing root": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "105"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"<home>/missing: workspace root is unavailable\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, a relative root": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "71"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"dev: workspace root must be absolute\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, the configuration folder": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "174"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"<home>/.config/session-mesh: this folder holds credentials or Mesh's own configuration and cannot be a work folder\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, a repeated root": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "65"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"workspace roots must be unique\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, roots not a list": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "82"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"between 1 and 16 workspace folders are required\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, 32769 bytes": {
+   "response": {
+    "status": 413,
+    "headers": [
+     [
+      "content-length",
+      "41"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Maximum request body size 32768 exceeded."
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\",\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "710"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\", \"<home>/work\"], \"enabled_agents\": [\"claude\", \"codex\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, the alias's folder as a root": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "701"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\", \"<home>/acct\"], \"enabled_agents\": [\"claude\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/acct\"\n  ],\n  \"enabled_agents\": [\n    \"claude\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "dirs, the alias's folder a root": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "165"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "[\"<home>/dev\", \"<home>/acct\", \"<home>/dev/p1\", \"<home>/acct/sub\"]"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/acct\"\n  ],\n  \"enabled_agents\": [\n    \"claude\"\n  ]\n}\n",
+    "options": null,
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "recent folders, the alias's login entry": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "64"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"recent_folders\": [\"<home>/acct/sub\"]}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/acct\"\n  ],\n  \"enabled_agents\": [\n    \"claude\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, the alias's login entry as a root": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "168"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"<home>/acct/auth.json: this folder holds credentials or Mesh's own configuration and cannot be a work folder\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/acct\"\n  ],\n  \"enabled_agents\": [\n    \"claude\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, through a link to it": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "162"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"<home>/to-login: this folder holds credentials or Mesh's own configuration and cannot be a work folder\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/acct\"\n  ],\n  \"enabled_agents\": [\n    \"claude\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, an alias declared since": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "171"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"<home>/late/.claude.json: this folder holds credentials or Mesh's own configuration and cannot be a work folder\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/acct\"\n  ],\n  \"enabled_agents\": [\n    \"claude\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "config, two aliases": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "3126"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": \"<home>/launch-settings.json\", \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": false}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": false}], \"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\", \"<home>/acct\"], \"enabled_agents\": [\"claude\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": [\"<home>/acct/sub\"]}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": true, \"subscriptions\": 1}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}, {\"id\": \"late\", \"label\": \"Late\", \"claude\": true, \"codex\": false}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/acct\"\n  ],\n  \"enabled_agents\": [\n    \"claude\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "launch, back to two roots": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "710"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\", \"<home>/work\"], \"enabled_agents\": [\"claude\", \"codex\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "dirs": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "248"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "[\"<home>/dev\", \"<home>/work\", \"<home>/dev/zz\", \"<home>/dev/aa\", \"<home>/dev/p1\", \"<home>/work/w1\"]"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "dirs, bearer": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "248"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "[\"<home>/dev\", \"<home>/work\", \"<home>/dev/zz\", \"<home>/dev/aa\", \"<home>/dev/p1\", \"<home>/work/w1\"]"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "dirs, a session token": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "recent folders": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "187"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"recent_folders\": [\"<home>/acct/sub\", \"<home>/dev/zz\", \"<home>/dev/p1\", \"<home>/dev\"]}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "recent folders, nine": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "14"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid fields"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "recent folders, not a list": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "14"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid fields"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "recent folders, another field": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "14"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid fields"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "recent folders, bearer": {
+   "response": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "17"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "401: Unauthorized"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "recent folders, a broken settings file": {
+   "response": {
+    "status": 503,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "32"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"settings-unreadable\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{broken",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "recent folders, after the repair": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "229"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"recent_folders\": [\"<home>/acct/sub\", \"<home>/dev/zz\", \"<home>/dev/p1\", \"<home>/dev\", \"<home>/dev/aa\"]}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "launch, again with the old revision": {
+   "response": {
+    "status": 409,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "165"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"stale-revision\", \"message\": \"the settings changed since this page loaded\", \"revision\": \"<rev>\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\",\n    \"<home>/work\"\n  ],\n  \"enabled_agents\": [\n    \"claude\",\n    \"codex\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "launch, a root through a link": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "657"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": null, \"agent_options_editable\": true}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, the operator name": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "317"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"runner_settings\": {\"values\": {\"operator_name\": \"Ada\", \"recent_folders\": [\"<home>/dev/zz\", \"<home>/dev/p1\", \"<home>/dev\", \"<home>/dev/aa\"]}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ],\n  \"operator_name\": \"Ada\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, NFC": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "323"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"runner_settings\": {\"values\": {\"operator_name\": \"Ren\\u00e9\", \"recent_folders\": [\"<home>/dev/zz\", \"<home>/dev/p1\", \"<home>/dev\", \"<home>/dev/aa\"]}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ],\n  \"operator_name\": \"René\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, too long": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "148"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"operator_name: at most 40 characters, no control, bidi or invisible character, at most 3 combining marks in a row\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ],\n  \"operator_name\": \"René\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, a bidi control": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "148"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"operator_name: at most 40 characters, no control, bidi or invisible character, at most 3 combining marks in a row\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ],\n  \"operator_name\": \"René\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, four combining marks": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "338"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"runner_settings\": {\"values\": {\"operator_name\": \"\\u00e0\\u0301\\u0302\\u0303\", \"recent_folders\": [\"<home>/dev/zz\", \"<home>/dev/p1\", \"<home>/dev\", \"<home>/dev/aa\"]}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ],\n  \"operator_name\": \"à́̂̃\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, an invisible mark": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "148"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"operator_name: at most 40 characters, no control, bidi or invisible character, at most 3 combining marks in a row\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ],\n  \"operator_name\": \"à́̂̃\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, a letter of Unicode 16": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "148"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"operator_name: at most 40 characters, no control, bidi or invisible character, at most 3 combining marks in a row\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ],\n  \"operator_name\": \"à́̂̃\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, not a string": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "148"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"operator_name: at most 40 characters, no control, bidi or invisible character, at most 3 combining marks in a row\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ],\n  \"operator_name\": \"à́̂̃\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, an unknown key": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "57"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"unknown runner setting\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ],\n  \"operator_name\": \"à́̂̃\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, empty": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "57"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"unknown runner setting\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ],\n  \"operator_name\": \"à́̂̃\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, not an object": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "57"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"unknown runner setting\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"recent_folders\": [\n    \"<home>/acct/sub\",\n    \"<home>/dev/zz\",\n    \"<home>/dev/p1\",\n    \"<home>/dev\",\n    \"<home>/dev/aa\"\n  ],\n  \"operator_name\": \"à́̂̃\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, recent folders filtered": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "232"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"runner_settings\": {\"values\": {\"operator_name\": \"Bo\", \"recent_folders\": [\"<home>/dev/p1\", \"<home>/dev\"]}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Bo\",\n  \"extra\": [\n    1,\n    2.5,\n    \"é\"\n  ],\n  \"recent_folders\": [\n    \"<home>/dev/p1\",\n    \"/etc\",\n    \"<home>/dev/missing\",\n    \"<home>/dev/p1\",\n    \"relative\",\n    \"<home>/link-to-dev\",\n    \"<home>/work\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, another version": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "84"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"settings.json: written by another version of Mesh\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\"v\": 2, \"operator_name\": \"kept\"}",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "runner settings, a broken file is replaced": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "153"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"runner_settings\": {\"values\": {\"operator_name\": \"Di\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": null,
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "764"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {\"claude\": \"--model opus\", \"codex\": \"-m gpt\"}, \"agent_options_revision\": \"<rev>\", \"agent_options_error\": null, \"agent_options_editable\": true}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, the old revision": {
+   "response": {
+    "status": 409,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "171"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"stale-revision\", \"message\": \"the launch options changed since this page loaded\", \"revision\": \"<rev>\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, no revision while a file exists": {
+   "response": {
+    "status": 409,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "171"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"stale-revision\", \"message\": \"the launch options changed since this page loaded\", \"revision\": \"<rev>\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, a refused option": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "163"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Launch refused: --dangerously-skip-permissions is not allowed in the launch options (it removes the agent's approvals or its sandbox, or it picks its conversation)"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, codex approvals off": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "141"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Launch refused: -a never is not allowed in the launch options (it removes the agent's approvals or its sandbox, or it picks its conversation)"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, an unknown preset": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "26"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Unknown agent preset: nope"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, not a string": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "24"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Options must be a string"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, an open quote": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "44"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Options cannot be read: No closing quotation"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, a trailing backslash": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "44"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Options cannot be read: No escaped character"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, a newline": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "27"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Options must be on one line"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, an empty argument": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "30"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Options hold an empty argument"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, 33 tokens": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Options are more than 32 tokens"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, a token of 513 characters": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "35"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "One option is longer than 512 bytes"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, 2049 characters": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "39"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Options are longer than 2048 characters"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ],\n    \"codex\": [\n      \"-m\",\n      \"gpt\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, blank removes": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "745"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {\"claude\": \"--model opus\"}, \"agent_options_revision\": \"<rev>\", \"agent_options_error\": null, \"agent_options_editable\": true}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {\n    \"claude\": [\n      \"--model\",\n      \"opus\"\n    ]\n  }\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, null removes": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "721"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"launch\": {\"configured\": true, \"workspace_roots\": [\"<home>/dev\"], \"enabled_agents\": [\"pi\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": true, \"revision\": \"<rev>\", \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"<rev>\", \"agent_options_error\": null, \"agent_options_editable\": true}}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, not a map": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "14"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid fields"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, wrong fields": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "14"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid fields"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "options, revision not a string": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "14"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid fields"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "revoke, a field": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "14"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "Invalid fields"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "revoke, not JSON": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "20"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ]
+    ],
+    "body": "JSON object expected"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "revoke": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "19"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ],
+     [
+      "set-cookie",
+      "mesh_elev=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/api/config"
+     ]
+    ],
+    "body": "{\"seconds_left\": 0}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "launch, after revoke": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"elevation-required\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "revoke, again": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "19"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ],
+     [
+      "set-cookie",
+      "mesh_elev=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/api/config"
+     ]
+    ],
+    "body": "{\"seconds_left\": 0}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "elevate, wrong token 1": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "24"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"wrong-token\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "elevate, wrong token 2": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "24"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"wrong-token\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "elevate, wrong token 3": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "24"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"wrong-token\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "elevate, wrong token 4": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "24"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"wrong-token\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "elevate, wrong token 5": {
+   "response": {
+    "status": 403,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "24"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"wrong-token\"}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "elevate, rate limited": {
+   "response": {
+    "status": 429,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "50"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ],
+     [
+      "retry-after",
+      "300"
+     ]
+    ],
+    "body": "{\"error\": \"too-many-attempts\", \"retry_after\": 300}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  },
+  "elevate, the right token while limited": {
+   "response": {
+    "status": 429,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "50"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ],
+     [
+      "retry-after",
+      "300"
+     ]
+    ],
+    "body": "{\"error\": \"too-many-attempts\", \"retry_after\": 300}"
+   },
+   "files": {
+    "settings": "{\n  \"v\": 1,\n  \"workspace_roots\": [\n    \"<home>/dev\"\n  ],\n  \"enabled_agents\": [\n    \"pi\"\n  ]\n}\n",
+    "options": "{\n  \"v\": 1,\n  \"options\": {}\n}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Di\"\n}\n",
+    "protected": "[\"<home>/acct\", \"<home>/late\"]"
+   }
+  }
+ },
+ "not configured": {
+  "config": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2962"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": null, \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": true}], \"launch\": {\"configured\": false, \"workspace_roots\": [], \"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": false, \"revision\": null, \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": \"agent-launch-options.json: 'claude' has an invalid token list\", \"agent_options_editable\": false}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": false, \"seconds_left\": 0, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": null,
+    "options": "{\"v\": 1, \"options\": {\"claude\": \"not a list\"}}\n",
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "elevate": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "21"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ],
+     [
+      "set-cookie",
+      "mesh_elev=<nonce>; HttpOnly; Max-Age=600; Path=/api/config; SameSite=Strict"
+     ]
+    ],
+    "body": "{\"seconds_left\": 600}"
+   },
+   "files": {
+    "settings": null,
+    "options": "{\"v\": 1, \"options\": {\"claude\": \"not a list\"}}\n",
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "config, elevated": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "2963"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"paths\": {\"config_dir\": \"<home>/.config/session-mesh\", \"runtime_dir\": \"<home>/run\", \"host_socket\": \"<home>/run/session-mesh/ptyhost.sock\", \"host_socket_present\": true, \"cache_dir\": \"<home>/.cache/session-mesh\", \"uploads_dir\": \"<home>/.cache/session-mesh/uploads\", \"install_dir\": \"<repo>\", \"bin_dir\": \"<scratch>/native-bin\", \"launch_settings\": null, \"mesh_open\": \"<scratch>/native-bin/mesh-open\", \"mesh_open_present\": false, \"mesh_open_on_path\": null, \"board_mcp\": \"<scratch>/native-bin/mesh-board-mcp\", \"board_mcp_present\": false}, \"version\": {\"client\": \"<client>\", \"install_name\": \"<repo name>\", \"release\": \"development\", \"revision\": null}, \"capabilities\": {\"account_settings\": true}, \"host\": {\"running\": true, \"reply_valid\": true, \"kind\": \"other\", \"executable\": \"node\", \"version\": null, \"capabilities\": [\"alpha\", \"beta\", \"zeta\"]}, \"agents\": [{\"agent\": \"agy\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"claude\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"codex\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"copilot\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"gemini\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"opencode\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"pi\", \"path\": null, \"version\": null, \"enabled\": true}, {\"agent\": \"vibe\", \"path\": null, \"version\": null, \"enabled\": true}], \"launch\": {\"configured\": false, \"workspace_roots\": [], \"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"known_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"editable\": false, \"revision\": null, \"limits\": {\"max_roots\": 16, \"max_path\": 1024}, \"defaults\": {\"enabled_agents\": [\"agy\", \"claude\", \"codex\", \"codex-yolo\", \"copilot\", \"gemini\", \"opencode\", \"pi\", \"vibe\"], \"workspace_roots\": [\"<home>\"]}, \"agent_options\": {}, \"agent_options_revision\": \"\", \"agent_options_error\": \"agent-launch-options.json: 'claude' has an invalid token list\", \"agent_options_editable\": false}, \"runner_settings\": {\"values\": {\"operator_name\": \"\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}, \"claude_config_layout\": null, \"network\": {\"port\": <port>, \"listen_host\": \"127.0.0.1\", \"loopback_only\": true, \"trust_proxy\": false, \"request_scheme\": \"http\", \"request_host\": \"mesh.test\", \"tailscale\": \"not-seen\"}, \"notifications\": {\"vapid_key_present\": false, \"subscriptions\": 0}, \"accounts\": [{\"id\": \"work\", \"label\": \"Work\", \"claude\": false, \"codex\": true}], \"accounts_available\": true, \"elevation\": {\"active\": true, \"seconds_left\": <left>, \"duration\": 600}}"
+   },
+   "files": {
+    "settings": null,
+    "options": "{\"v\": 1, \"options\": {\"claude\": \"not a list\"}}\n",
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "dirs": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "119"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "[\"<home>\", \"<home>/dev/zz\", \"<home>/dev/p1\"]"
+   },
+   "files": {
+    "settings": null,
+    "options": "{\"v\": 1, \"options\": {\"claude\": \"not a list\"}}\n",
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "launch, not configured": {
+   "response": {
+    "status": 409,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "126"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"not-configured\", \"message\": \"MESH_LAUNCH_SETTINGS is not set: there is no settings file to edit\", \"revision\": null}"
+   },
+   "files": {
+    "settings": null,
+    "options": "{\"v\": 1, \"options\": {\"claude\": \"not a list\"}}\n",
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "options, refused while the file cannot be read": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "96"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"agent-launch-options.json: 'claude' has an invalid token list\"}"
+   },
+   "files": {
+    "settings": null,
+    "options": "{\"v\": 1, \"options\": {\"claude\": \"not a list\"}}\n",
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "options, with the broken file's revision": {
+   "response": {
+    "status": 400,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "96"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"error\": \"invalid\", \"message\": \"agent-launch-options.json: 'claude' has an invalid token list\"}"
+   },
+   "files": {
+    "settings": null,
+    "options": "{\"v\": 1, \"options\": {\"claude\": \"not a list\"}}\n",
+    "runner": null,
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "runner settings": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "153"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"runner_settings\": {\"values\": {\"operator_name\": \"Ed\", \"recent_folders\": []}, \"max_length\": {\"operator_name\": 40}, \"max_entries\": {\"recent_folders\": 8}}}"
+   },
+   "files": {
+    "settings": null,
+    "options": "{\"v\": 1, \"options\": {\"claude\": \"not a list\"}}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Ed\"\n}\n",
+    "protected": "[\"<home>/acct\"]"
+   }
+  },
+  "recent folders": {
+   "response": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "no-store"
+     ],
+     [
+      "content-length",
+      "106"
+     ],
+     [
+      "content-type",
+      "application/json; charset=utf-8"
+     ]
+    ],
+    "body": "{\"recent_folders\": [\"<home>/other/o1\", \"<home>/dev/p1\"]}"
+   },
+   "files": {
+    "settings": null,
+    "options": "{\"v\": 1, \"options\": {\"claude\": \"not a list\"}}\n",
+    "runner": "{\n  \"v\": 1,\n  \"operator_name\": \"Ed\",\n  \"recent_folders\": [\n    \"<home>/other/o1\",\n    \"<home>/dev/p1\"\n  ]\n}\n",
+    "protected": "[\"<home>/acct\"]"
+   }
+  }
+ }
+}

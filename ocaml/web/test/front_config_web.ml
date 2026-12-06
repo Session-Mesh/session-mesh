@@ -6,6 +6,6 @@
 (******************************************************************************)
 
 (* mesh-web with the configuration writes answered on the configuration owner
-   (Config_routes), for tests/web-front-config-differential.test.ts. *)
+   (Config_routes), a test server for the configuration routes alone. *)
 
 let () = Front_main.run ~native_events:false ~native_config:true ()
