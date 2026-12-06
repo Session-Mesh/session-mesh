@@ -173,9 +173,10 @@ removing `output`, unpairing the client or a logout of every device ends its str
 acknowledgement, and the output still waiting in the server is dropped (a frame the server was
 already writing is completed, then the final frame follows it). This holds for a stream whose
 incarnation already ended and left the list while its output was still being sent: revoking that
-incarnation ends it with `revoked` too. Removing `replay` ends a stream
-that is still sending its history; one that has sent it goes on. Granting the same rights again
-does not revive an ended stream.
+incarnation ends it with `revoked` too. Removing `replay` ends, before the change is
+acknowledged, a stream that has not sent all of its history (the part the PTY host has not passed
+on yet included); it stays ended if its incarnation then leaves the list. One that has sent its
+history goes on. Granting `replay` or the same rights again does not revive an ended stream.
 
 `not_found` answers both "no such incarnation" and "not granted to list": a client cannot learn of
 a session it may not list. `forbidden` answers an `output.open` on an incarnation the client may

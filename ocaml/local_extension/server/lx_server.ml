@@ -132,6 +132,10 @@ and stream = {
   mutable retired : bool;
       (** its incarnation left the host's list and its grant was retired:
           the host ends the stream, [ended], not a revocation *)
+  mutable replay_unsent : int;
+      (** bytes of the replay not yet begun in a data frame, those the host
+          has not passed on yet included: while it is above 0, removing
+          [replay] ends the stream *)
   changed : Eio.Condition.t;
   final_written : unit Eio.Promise.t * unit Eio.Promise.u;
       (** the final frame is written, or will never be *)
@@ -815,6 +819,7 @@ let write_stream t s =
                        ignore (Queue.pop s.chunks);
                        s.pending <- s.pending - String.length data;
                        conn.queued <- conn.queued - String.length data;
+                       if replay then s.replay_unsent <- s.replay_unsent - String.length data;
                        let seq = s.seq in
                        s.seq <- seq + 1;
                        Some (P.encode_event s.req (P.Output_data { seq; replay; data }))
@@ -893,6 +898,7 @@ let open_stream t conn req client session replay =
                         seq = 0;
                         ending = None;
                         retired = false;
+                        replay_unsent = obs.replay_bytes;
                         changed = Eio.Condition.create ();
                         final_written = Eio.Promise.create ();
                       }
@@ -1343,13 +1349,23 @@ let set_grant t ~client_id session rights =
             | Ok () ->
                 t.grants <- grants;
                 enforce t;
-                (* a stream of a retired incarnation has no grant left to
-                   check: the owner's revocation of that incarnation ends it
-                   too, before the acknowledgement *)
-                if not (List.mem P.Output (Lx_grants.rights grants ~client:client_id session)) then
-                  List.iter
-                    (fun s -> if s.retired && String.equal s.client client_id && same s.session session then revoke s)
-                    (all_streams t);
+                (* Before the acknowledgement, on this client's streams of
+                   this incarnation: a stream of a retired incarnation has no
+                   grant left to check, so the owner's revocation ends it
+                   here; and without [replay], a stream that has not begun
+                   all of its history ends too, live or retired, so that
+                   granting [replay] again (or the incarnation leaving the
+                   list, which stops the per-chunk check) never lets the rest
+                   of the history out. A stream past its history goes on. *)
+                let kept = Lx_grants.rights grants ~client:client_id session in
+                List.iter
+                  (fun s ->
+                    if
+                      String.equal s.client client_id && same s.session session
+                      && ((s.retired && not (List.mem P.Output kept))
+                         || (s.replay_unsent > 0 && not (List.mem P.Replay kept)))
+                    then revoke s)
+                  (all_streams t);
                 Ok ()
             | Error message -> Error (`Failed message)))
 
