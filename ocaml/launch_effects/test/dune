@@ -32,3 +32,12 @@
  (flags
   (:standard -w +8+9+11+26+27+32..39 -warn-error +a))
  (libraries mesh_launch_effects unix))
+
+; _selected_pi_transcript: the Pi --session path a profile admits.
+
+(test
+ (name test_selected_pi_transcript)
+ (modules test_selected_pi_transcript)
+ (flags
+  (:standard -w +8+9+11+26+27+32..39 -warn-error +a))
+ (libraries mesh_launch_effects unix))

@@ -57,6 +57,13 @@ val pi_session_path : environ:environ -> home:string -> string -> string option 
     {!Mesh_jsonl_value.decode}: a first line over 1 MiB is not read (Python
     reads it). *)
 
+val selected_pi_transcript : environ:environ -> home:string -> string -> string -> bool
+(** [server._selected_pi_transcript(path, session_dir)]: whether the Pi
+    [--session] [path] may be passed to a launch confined to the profile's
+    [session_dir]: [path] is absolute, its real path lies under the real
+    [session_dir] (compared by component), and it is the one v3 transcript
+    {!pi_session_path} finds there for the id of its own header. *)
+
 (** {1 The resume command} *)
 
 val resume_argv :
