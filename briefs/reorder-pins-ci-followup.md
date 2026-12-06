@@ -71,3 +71,19 @@ round 1; the recovery tool counts both events, and this report does not reset th
 The #530 peer was informed of the explicit merge objective and asked to confirm the status of
 #573, which remains open. The planned integration order is still #573 before #588.
 CodeRabbit review was explicitly requested on the draft. No merge or deployment has occurred.
+
+The review subsequently requested four corrections: undefined theme feedback colors, stale
+displayed order before pickup, assistive click activation and filtered no-op precedence.
+New assertions reproduced the first three defects before fixing them; the filtered no-op
+contract is now explicit, and the fixture verifies that hidden records actually disappear.
+Independent spec verification also reproduced a storage error being overwritten when a
+deferred active-session reorder redraws the list. Error feedback now runs after that redraw.
+The ten final browser checks pass with no skips; independent re-review is in progress.
+
+Additional native diagnostics with Python 3.12 and umask 022 pass 17/30. Two viewer failures
+were caused by placing shared fixture documents under `/var/tmp`, outside the intentionally
+allowed `/tmp` root; moving only the scratch location back to `/tmp` makes both pass. The
+remaining 13 fail while preparing fake agents or discovering their conversations. A controlled
+login-shell probe confirms `/bin/sh -l` discards the fake PATH when only `.bash_profile` is
+provided; adding the same restoration to `.profile` selects the fixture correctly. #573 already
+contains that fixture correction. These diagnostics do not claim a green complete local run.
