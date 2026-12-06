@@ -7,8 +7,8 @@
 
 (* The lifecycle routes the front binds: exactly these, each native in the
    dispatch table beside G1 without a conflict. Nothing is read or sent: the
-   handlers are not run (tests/web-front-lifecycle-differential.test.ts runs
-   them against server.py). *)
+   handlers are not run (tests/web-front-lifecycle.test.ts runs
+   them against server.py's recorded answers). *)
 
 
 let routes () =

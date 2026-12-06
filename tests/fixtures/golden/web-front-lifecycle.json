@@ -1,0 +1,1091 @@
+{
+ "empty body": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "not json": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "array": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "string": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "bad utf-8": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected"
+ },
+ "NaN": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "“name” must be a string"
+ },
+ "duplicate key": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\"], \"sessions\": {\"s1\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": null}}}"
+ },
+ "over 1 MiB": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 1048576 exceeded."
+ },
+ "GET": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "id not a string": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "“id” must be a string"
+ },
+ "label not a string": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "“label” must be a string"
+ },
+ "folder not a string": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "“folder” must be a string"
+ },
+ "before not a string": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "“before” must be a string"
+ },
+ "name not a string": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "“name” must be a string"
+ },
+ "old not a string": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "“old” must be a string"
+ },
+ "new not a string": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "“new” must be a string"
+ },
+ "no op": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown operation: None"
+ },
+ "unknown op": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown operation: explode"
+ },
+ "op number": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown operation: 3"
+ },
+ "folder-add": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Projects\"], \"sessions\": {\"s1\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": null}}}"
+ },
+ "folder-add again": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Projects\"], \"sessions\": {\"s1\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": null}}}"
+ },
+ "folder-add empty": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Empty folder name"
+ },
+ "folder-add controls": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Projects\", \"Bidi name\"], \"sessions\": {\"s1\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": null}}}"
+ },
+ "folder-add long": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Projects\", \"Bidi name\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\"], \"sessions\": {\"s1\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": null}}}"
+ },
+ "folder-add non-ascii": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Projects\", \"Bidi name\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": null}}}"
+ },
+ "move to Projects": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Projects\", \"Bidi name\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": null, \"folder\": \"Projects\", \"rank\": 0}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": null}}}"
+ },
+ "move unknown session": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Mesh session not found"
+ },
+ "move to unknown folder": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown folder: Nowhere"
+ },
+ "move id null": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Mesh session not found"
+ },
+ "move with order": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Projects\", \"Bidi name\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": null, \"folder\": \"Projects\", \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": 0}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": 1}}}"
+ },
+ "move with order not strings": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Projects\", \"Bidi name\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": null, \"folder\": \"Projects\", \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": 0}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": 1}}}"
+ },
+ "rename": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Projects\", \"Bidi name\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": \"Chosen name\", \"folder\": \"Projects\", \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": 0}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": 1}}}"
+ },
+ "rename controls": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Projects\", \"Bidi name\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": \"Chosen name\", \"folder\": \"Projects\", \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": 0}, \"s2\": {\"label\": \"Tab here\", \"folder\": null, \"rank\": 1}}}"
+ },
+ "rename long": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Projects\", \"Bidi name\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": \"Chosen name\", \"folder\": \"Projects\", \"rank\": null}, \"s3\": {\"label\": \"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\", \"folder\": null, \"rank\": 0}, \"s2\": {\"label\": \"Tab here\", \"folder\": null, \"rank\": 1}}}"
+ },
+ "rename unknown": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Mesh session not found"
+ },
+ "rename clear": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Projects\", \"Bidi name\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": \"Chosen name\", \"folder\": \"Projects\", \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": 0}, \"s2\": {\"label\": \"Tab here\", \"folder\": null, \"rank\": 1}}}"
+ },
+ "folder-rename": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Work\", \"Bidi name\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": \"Chosen name\", \"folder\": \"Work\", \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": 0}, \"s2\": {\"label\": \"Tab here\", \"folder\": null, \"rank\": 1}}, \"folder_rename\": {\"old\": \"Projects\", \"new\": \"Work\"}}"
+ },
+ "file: the lost entries of the snapshot after the folder rename": [
+  {
+   "name": "old1",
+   "cwd": "<cwd>",
+   "created": 1700000000.25,
+   "agent": {
+    "type": "claude",
+    "session_id": "11111111-2222-4333-8444-555555555555",
+    "argv": [
+     "claude",
+     "--resume",
+     "11111111-2222-4333-8444-555555555555"
+    ]
+   },
+   "cmd": "claude",
+   "lost_at": "<lost_at>",
+   "org": {
+    "label": "Old work",
+    "folder": null,
+    "rank": null
+   },
+   "account": "work"
+  },
+  {
+   "name": "old2",
+   "cwd": "<cwd>",
+   "created": 1700000001,
+   "agent": {
+    "type": "codex",
+    "session_id": "21111111-2222-4333-8444-555555555555",
+    "argv": [
+     "codex"
+    ]
+   },
+   "cmd": "claude",
+   "lost_at": "<lost_at>",
+   "org": {
+    "label": "Old work",
+    "folder": null,
+    "rank": null
+   },
+   "account": "work",
+   "account_context_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "name": "old3",
+   "cwd": "<cwd>",
+   "created": 1700000002,
+   "agent": {
+    "type": "claude",
+    "session_id": "31111111-2222-4333-8444-555555555555",
+    "argv": [
+     "claude",
+     "--resume",
+     "31111111-2222-4333-8444-555555555555"
+    ]
+   },
+   "cmd": "claude",
+   "lost_at": "<lost_at>",
+   "org": {
+    "label": "Old work",
+    "folder": null,
+    "rank": null
+   }
+  },
+  {
+   "name": "old4",
+   "cwd": "<cwd>/gone",
+   "created": 1700000003,
+   "agent": {
+    "type": "claude",
+    "session_id": "41111111-2222-4333-8444-555555555555",
+    "argv": [
+     "claude",
+     "--resume",
+     "41111111-2222-4333-8444-555555555555"
+    ]
+   },
+   "cmd": "claude",
+   "lost_at": "<lost_at>",
+   "org": {
+    "label": "Old work",
+    "folder": null,
+    "rank": null
+   },
+   "account": "work"
+  },
+  {
+   "name": "old5",
+   "cwd": "<cwd>",
+   "created": 1700000004,
+   "agent": {
+    "type": "pi",
+    "session_id": "51111111-2222-4333-8444-555555555555",
+    "argv": [
+     "pi"
+    ]
+   },
+   "cmd": "claude",
+   "lost_at": "<lost_at>",
+   "org": {
+    "label": "Old work",
+    "folder": null,
+    "rank": null
+   },
+   "account": "work"
+  },
+  {
+   "name": "old6",
+   "cwd": "<cwd>",
+   "created": 1700000005,
+   "agent": {
+    "type": "claude",
+    "session_id": "61111111-2222-4333-8444-555555555555",
+    "argv": [
+     "claude",
+     "--resume",
+     "61111111-2222-4333-8444-555555555555"
+    ]
+   },
+   "cmd": "claude",
+   "lost_at": "<lost_at>",
+   "org": {
+    "label": "Old work",
+    "folder": null,
+    "rank": null
+   },
+   "account": "work",
+   "restoring": {
+    "nonce": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   }
+  },
+  {
+   "name": "old7",
+   "cwd": "<cwd>",
+   "created": 1700000006,
+   "agent": {
+    "type": "codex",
+    "session_id": "71111111-2222-4333-8444-555555555555",
+    "argv": [
+     "codex",
+     "resume",
+     "71111111-2222-4333-8444-555555555555"
+    ]
+   },
+   "cmd": "claude",
+   "lost_at": "<lost_at>",
+   "org": {
+    "label": "Old work",
+    "folder": null,
+    "rank": null
+   },
+   "account": "other-1"
+  },
+  {
+   "name": "old8",
+   "cwd": "<cwd>",
+   "created": 1700000007,
+   "agent": {
+    "type": "claude",
+    "session_id": null,
+    "argv": [
+     "claude"
+    ]
+   },
+   "cmd": "claude",
+   "lost_at": "<lost_at>",
+   "org": {
+    "label": "Old work",
+    "folder": null,
+    "rank": null
+   },
+   "account": "work"
+  },
+  {
+   "name": "old9",
+   "cwd": "<cwd>",
+   "created": 1700000008,
+   "agent": null,
+   "cmd": null,
+   "lost_at": "<lost_at>",
+   "org": {
+    "label": "Filed",
+    "folder": "Work",
+    "rank": 2
+   }
+  }
+ ],
+ "folder-rename unknown": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown folder or empty name"
+ },
+ "folder-rename to existing": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "The folder “Été 🚀” already exists"
+ },
+ "folder-rename same": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Work\", \"Bidi name\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": \"Chosen name\", \"folder\": \"Work\", \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": 0}, \"s2\": {\"label\": \"Tab here\", \"folder\": null, \"rank\": 1}}, \"folder_rename\": {\"old\": \"Work\", \"new\": \"Work\"}}"
+ },
+ "folder-rename empty": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown folder or empty name"
+ },
+ "folder-move": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Work\", \"Bidi name\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": \"Chosen name\", \"folder\": \"Work\", \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": 0}, \"s2\": {\"label\": \"Tab here\", \"folder\": null, \"rank\": 1}}}"
+ },
+ "folder-move unknown": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Unknown folder"
+ },
+ "folder-remove": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Work\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": \"Chosen name\", \"folder\": \"Work\", \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": 0}, \"s2\": {\"label\": \"Tab here\", \"folder\": null, \"rank\": 1}}}"
+ },
+ "folder-remove unknown": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Dup\", \"Work\", \"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\", \"\\u00c9t\\u00e9 \\ud83d\\ude80\"], \"sessions\": {\"s1\": {\"label\": \"Chosen name\", \"folder\": \"Work\", \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": 0}, \"s2\": {\"label\": \"Tab here\", \"folder\": null, \"rank\": 1}}}"
+ },
+ "file: mesh.json": {
+  "folders": [
+   "Dup",
+   "Work",
+   "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+   "Été 🚀"
+  ],
+  "sessions": {
+   "s1": {
+    "created": "s1",
+    "folder": "Work",
+    "label": "Chosen name"
+   },
+   "s3": {
+    "created": "s3",
+    "folder": null
+   },
+   "s2": {
+    "created": "s2",
+    "folder": null,
+    "label": "Tab here"
+   }
+  },
+  "order": [
+   "s3",
+   "s2"
+  ]
+ },
+ "after a corrupt file": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Fresh\"], \"sessions\": {\"s1\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": null}}}"
+ },
+ "after a file that is not UTF-8": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Again\"], \"sessions\": {\"s1\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": null}}}"
+ },
+ "read after the concurrent adds": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Again\", \"Folder #0\", \"Folder #1\", \"Folder #2\", \"Folder #3\", \"Folder #4\", \"Folder #5\", \"Folder #6\", \"Folder #7\", \"Fresh\"], \"sessions\": {\"s1\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s2\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": null}}}"
+ },
+ "move after the concurrent adds": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Again\", \"Folder #0\", \"Folder #1\", \"Folder #2\", \"Folder #3\", \"Folder #4\", \"Folder #5\", \"Folder #6\", \"Folder #7\", \"Fresh\"], \"sessions\": {\"s2\": {\"label\": null, \"folder\": \"Folder #3\", \"rank\": 0}, \"s1\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": null}}}"
+ },
+ "rebind offers": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"offers\": [{\"expected\": {\"name\": \"old1\", \"created\": 1700000000.25, \"agent_kind\": \"claude\", \"resume_id\": \"11111111-2222-4333-8444-555555555555\", \"cwd\": \"<cwd>\"}, \"previous_account\": \"work\"}, {\"expected\": {\"name\": \"old7\", \"created\": 1700000006, \"agent_kind\": \"codex\", \"resume_id\": \"71111111-2222-4333-8444-555555555555\", \"cwd\": \"<cwd>\"}, \"previous_account\": \"other-1\"}]}"
+ },
+ "rebind offers HEAD": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "411"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": ""
+ },
+ "rebind offers, bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "rebind offers, no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "rebind offers again": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"offers\": [{\"expected\": {\"name\": \"old1\", \"created\": 1700000000.25, \"agent_kind\": \"claude\", \"resume_id\": \"11111111-2222-4333-8444-555555555555\", \"cwd\": \"<cwd>\"}, \"previous_account\": \"work\"}, {\"expected\": {\"name\": \"old7\", \"created\": 1700000006, \"agent_kind\": \"codex\", \"resume_id\": \"71111111-2222-4333-8444-555555555555\", \"cwd\": \"<cwd>\"}, \"previous_account\": \"other-1\"}]}"
+ },
+ "after a server restart": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Again\", \"Folder #0\", \"Folder #1\", \"Folder #2\", \"Folder #3\", \"Folder #4\", \"Folder #5\", \"Folder #6\", \"Folder #7\", \"Fresh\"], \"sessions\": {\"s2\": {\"label\": null, \"folder\": \"Folder #3\", \"rank\": 0}, \"s1\": {\"label\": null, \"folder\": null, \"rank\": null}, \"s3\": {\"label\": null, \"folder\": null, \"rank\": null}}}"
+ },
+ "host not answering": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "host gone": {
+  "status": 503,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "ptyhost is not responding (systemctl --user start session-mesh-pty)"
+ },
+ "host restarted, sessions gone": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"folders\": [\"Again\", \"Folder #0\", \"Folder #1\", \"Folder #2\", \"Folder #3\", \"Folder #4\", \"Folder #5\", \"Folder #6\", \"Folder #7\", \"Fresh\", \"Late\"], \"sessions\": {}}"
+ },
+ "move a session that ended": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Mesh session not found"
+ },
+ "file: mesh.json after the host restart": {
+  "folders": [
+   "Again",
+   "Folder #0",
+   "Folder #1",
+   "Folder #2",
+   "Folder #3",
+   "Folder #4",
+   "Folder #5",
+   "Folder #6",
+   "Folder #7",
+   "Fresh",
+   "Late"
+  ],
+  "sessions": {},
+  "order": []
+ }
+}

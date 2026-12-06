@@ -7,8 +7,8 @@
 
 (* The real file effects of the lifecycle routes: what fsutil.atomic_write,
    organize._locked, Path.read_text and fsutil.conversation_optional do. The
-   routes themselves are compared with server.py in
-   tests/web-front-lifecycle-differential.test.ts. *)
+   routes themselves are checked against server.py's recorded answers in
+   tests/web-front-lifecycle.test.ts. *)
 
 external flock_try : Unix.file_descr -> bool = "mesh_worklog_flock_try"
 
