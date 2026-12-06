@@ -350,7 +350,7 @@
  (name forge_watch_route_test)
  (modules forge_watch_route_test)
  (build_if %{lib-available:cohttp-eio})
- (action (run %{test} %{exe:../../bin/mesh_board_mcp_main.exe}))
+ (action (run %{test} %{exe:../../bin/mesh_board_mcp_main.exe} %{exe:../mesh_web_main.exe}))
  (libraries
   mesh_web_front
   mesh_watch_dispatch
