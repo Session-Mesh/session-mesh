@@ -318,6 +318,106 @@ done
       Alcotest.(check bool) "stopped" false (T.alive p);
       Alcotest.(check int) "nothing after stop" (-5) (n (T.exchange p ~timeout:1. ~read:false (`Assoc [])))
 
+(* the transport of a helper script in a fresh directory *)
+let process_helper ?(getenv = fun _ -> None) ?(name = "helper") body f =
+  let dir = Filename.temp_dir "history-process-" "" in
+  Fun.protect ~finally:(fun () -> rm_rf dir) @@ fun () ->
+  let helper = Filename.concat dir name in
+  Out_channel.with_open_bin helper (fun oc -> Out_channel.output_string oc ("#!/bin/sh\n" ^ body));
+  Unix.chmod helper 0o700;
+  let module T = History_db_process.Make (struct
+    let command = if name = "helper" then helper else name
+    let config = { History_db_local.database = Filename.concat dir "history.sqlite"; getenv }
+  end) in
+  f dir (module T : Mesh_history_db_sync.TRANSPORT)
+
+let reply_field k = function
+  | Ok (`Assoc l) -> (match List.assoc_opt k l with Some (`Int n) -> n | Some (`String s) -> String.length s | _ -> -1)
+  | Ok _ | Error _ -> -2
+
+let open_descriptors () =
+  let dir = if Sys.file_exists "/proc/self/fd" then "/proc/self/fd" else "/dev/fd" in
+  Array.length (Sys.readdir dir)
+
+(* a helper that exits between exchanges: alive reaps it and closes both
+   pipes, which the sync layer never stops before it starts the next one *)
+let process_exit_closes_pipes () =
+  process_helper "exit 0\n" @@ fun _ (module T) ->
+  let before = open_descriptors () in
+  match T.start () with
+  | `No_helper | `Cannot_start _ -> Alcotest.fail "the helper starts"
+  | `Started p ->
+      let deadline = Unix.gettimeofday () +. 10. in
+      while T.alive p && Unix.gettimeofday () < deadline do Unix.sleepf 0.02 done;
+      Alcotest.(check bool) "gone" false (T.alive p);
+      Alcotest.(check int) "no descriptor left" before (open_descriptors ())
+
+(* a reply longer than a read, then a second line in the same write: the
+   second is kept for the next exchange *)
+let process_long_and_joined_lines () =
+  process_helper
+    {|read -r line
+printf '{"ok":true,"pad":"'
+i=0; while [ $i -lt 3000 ]; do printf '%0100d' 0; i=$((i + 1)); done
+printf '"}\n{"ok":true,"n":2}\n'
+read -r line
+read -r line
+printf '{"ok":true,"n":3}\n'
+read -r line
+|}
+  @@ fun _ (module T) ->
+  match T.start () with
+  | `No_helper | `Cannot_start _ -> Alcotest.fail "the helper starts"
+  | `Started p ->
+      Alcotest.(check int) "the long line, whole" 300_000
+        (reply_field "pad" (T.exchange p ~timeout:10. ~read:false (`Assoc [])));
+      Alcotest.(check int) "the line written with it" 2
+        (reply_field "n" (T.exchange p ~timeout:10. ~read:false (`Assoc [])));
+      Alcotest.(check int) "then the next one" 3
+        (reply_field "n" (T.exchange p ~timeout:10. ~read:false (`Assoc [])));
+      T.stop p
+
+(* MESH_HISTORY_CMD without a slash: the file of the working directory that
+   enabled checked, not a program of PATH *)
+let process_bare_name () =
+  let name = "mesh-history-bare-test-helper" in
+  let getenv = function "MESH_HISTORY_CMD" -> Some name | _ -> None in
+  process_helper ~getenv ~name {|while read -r line; do printf '{"ok":true,"n":7}\n'; done
+|}
+  @@ fun dir (module T) ->
+  let cwd = Sys.getcwd () in
+  Sys.chdir dir;
+  Fun.protect ~finally:(fun () -> Sys.chdir cwd) @@ fun () ->
+  match T.start () with
+  | `No_helper -> Alcotest.fail "the file of the working directory is executable"
+  | `Cannot_start m -> Alcotest.fail ("started from PATH: " ^ m)
+  | `Started p ->
+      Alcotest.(check int) "it answers" 7 (reply_field "n" (T.exchange p ~timeout:5. ~read:false (`Assoc [])));
+      T.stop p
+
+(* pipes numbered at or above FD_SETSIZE (1024), which Unix.select refuses;
+   skipped when the limit on open descriptors does not reach that far *)
+let process_high_descriptors () =
+  let fillers = ref [] in
+  Fun.protect ~finally:(fun () -> List.iter Unix.close !fillers) @@ fun () ->
+  let rec fill () =
+    match Unix.openfile "/dev/null" [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 with
+    | fd ->
+        fillers := fd :: !fillers;
+        if (Obj.magic fd : int) < 1100 then fill () else true
+    | exception Unix.Unix_error (Unix.EMFILE, _, _) -> false
+  in
+  if not (fill ()) then print_endline "skipped: the descriptor limit is below 1100"
+  else
+    process_helper {|while read -r line; do printf '{"ok":true,"n":5}\n'; done
+|}
+    @@ fun _ (module T) ->
+    match T.start () with
+    | `No_helper | `Cannot_start _ -> Alcotest.fail "the helper starts"
+    | `Started p ->
+        Alcotest.(check int) "it answers" 5 (reply_field "n" (T.exchange p ~timeout:5. ~read:false (`Assoc [])));
+        T.stop p
+
 let () =
   Alcotest.run "front_history"
     [
@@ -332,5 +432,9 @@ let () =
           Alcotest.test_case "literal search" `Quick literal_search;
           Alcotest.test_case "database switch" `Quick local_database_switch;
           Alcotest.test_case "MESH_HISTORY_CMD helper" `Quick process_transport;
+          Alcotest.test_case "helper gone: pipes closed" `Quick process_exit_closes_pipes;
+          Alcotest.test_case "long and joined reply lines" `Quick process_long_and_joined_lines;
+          Alcotest.test_case "helper named without a slash" `Quick process_bare_name;
+          Alcotest.test_case "descriptors above FD_SETSIZE" `Quick process_high_descriptors;
         ] );
     ]

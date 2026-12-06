@@ -6,6 +6,9 @@
 (library
  (name mesh_front_history)
  (wrapped false)
+ (foreign_stubs
+  (language c)
+  (names history_db_poll))
  (flags
   (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
  (libraries

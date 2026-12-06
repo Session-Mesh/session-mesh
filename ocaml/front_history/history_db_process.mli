@@ -16,7 +16,13 @@
     the deadline; one reply is one line on its stdout. A read not answered in
     time is abandoned and its late reply dropped before the next exchange
     ({!Mesh_history_db_sync.TRANSPORT.Read_timeout}); a write not answered in
-    time is a [Timeout], and the sync layer stops the helper. *)
+    time is a [Timeout], and the sync layer stops the helper.
+
+    Where [history_db.py] would let [subprocess] look a name without a slash
+    up in [PATH], the front starts the file of that name in its working
+    directory: the one whose execute permission was checked. The readiness
+    waits use [poll(2)], which accepts any descriptor number; a helper found
+    gone by [alive] has its pipes closed there. *)
 
 val command : getenv:(string -> string option) -> string option
 (** [MESH_HISTORY_CMD] when it is set and not empty. *)
