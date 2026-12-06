@@ -3,7 +3,7 @@
 
 // The terminal sockets mesh-web serves itself end with 1008 "logout" once a logout-all succeeds (answered by
 // mesh-web itself, Signin_routes, or raised on disk by another process), and with 1012 "restart" when it stops.
-// The scenarios of ws_term itself are in ws-terminal-differential.
+// The scenarios of ws_term itself are in ws-terminal.test.ts.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

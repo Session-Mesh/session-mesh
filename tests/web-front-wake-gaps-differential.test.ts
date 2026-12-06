@@ -163,7 +163,7 @@ async function scriptedHost(socketPath: string, listing: Item[]): Promise<Host> 
         const body = pending.subarray(5, 5 + pending.readUInt32BE(1));
         pending = pending.subarray(5 + body.length);
         if (attached.on) {
-          // the frame's JSON, decoded: the relays' spacing is the terminal tests' subject (ws-terminal-differential)
+          // the frame's JSON, decoded: the relays' spacing is the terminal tests' subject (ws-terminal.test.ts)
           let payload = body.toString('utf8');
           try { payload = JSON.stringify(JSON.parse(payload)); } catch { /* not JSON */ }
           host.frames.push(`${kind}${payload}`);

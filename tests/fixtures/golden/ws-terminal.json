@@ -1,0 +1,3402 @@
+{
+ "plain GET": {
+  "status": 400,
+  "body": "WebSocket expected",
+  "attach": []
+ },
+ "plain GET with bad created": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "created twice": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "created=abc": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "created=0": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "created=-1": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "created=inf": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "created=nan": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "created=1e999": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "created= 12.5 ": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 12.5
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "created=1_000.5": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1000.5
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "created=1__0": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "created=_1": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "created=1e5": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 100000
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "created=.5": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 0.5
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "created=5.": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 5
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "created=0x10": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "created=1_e5": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "unknown input_ack key": {
+  "status": 400,
+  "body": "Invalid acknowledged input negotiation",
+  "attach": []
+ },
+ "input_ack=3": {
+  "status": 400,
+  "body": "Invalid acknowledged input negotiation",
+  "attach": []
+ },
+ "ack key without input_ack": {
+  "status": 400,
+  "body": "Invalid acknowledged input negotiation",
+  "attach": []
+ },
+ "v1 repeated": {
+  "status": 400,
+  "body": "Invalid acknowledged input negotiation",
+  "attach": []
+ },
+ "v1 missing created": {
+  "status": 400,
+  "body": "Invalid acknowledged input binding",
+  "attach": []
+ },
+ "v1 extra key": {
+  "status": 400,
+  "body": "Invalid acknowledged input binding",
+  "attach": []
+ },
+ "v1 short id": {
+  "status": 400,
+  "body": "Invalid acknowledged input binding",
+  "attach": []
+ },
+ "v1 created 1e5": {
+  "status": 400,
+  "body": "Invalid acknowledged input binding",
+  "attach": []
+ },
+ "v1 created 0": {
+  "status": 400,
+  "body": "Invalid acknowledged input incarnation",
+  "attach": []
+ },
+ "v1 created huge": {
+  "status": 400,
+  "body": "Invalid acknowledged input incarnation",
+  "attach": []
+ },
+ "v2 bad mode": {
+  "status": 400,
+  "body": "Invalid acknowledged input v2 binding",
+  "attach": []
+ },
+ "v2 new with slot": {
+  "status": 400,
+  "body": "Invalid acknowledged input v2 binding",
+  "attach": []
+ },
+ "v2 resume missing nonce": {
+  "status": 400,
+  "body": "Invalid acknowledged input v2 binding",
+  "attach": []
+ },
+ "v2 resume slot=64": {
+  "status": 400,
+  "body": "Invalid acknowledged input v2 actor",
+  "attach": []
+ },
+ "v2 resume slot=01": {
+  "status": 400,
+  "body": "Invalid acknowledged input v2 actor",
+  "attach": []
+ },
+ "v2 resume slot=100": {
+  "status": 400,
+  "body": "Invalid acknowledged input v2 actor",
+  "attach": []
+ },
+ "v2 resume generation=0": {
+  "status": 400,
+  "body": "Invalid acknowledged input v2 actor",
+  "attach": []
+ },
+ "v2 resume generation=01": {
+  "status": 400,
+  "body": "Invalid acknowledged input v2 actor",
+  "attach": []
+ },
+ "v2 resume generation=9007199254740992": {
+  "status": 400,
+  "body": "Invalid acknowledged input v2 actor",
+  "attach": []
+ },
+ "v2 resume generation=12345678901234567": {
+  "status": 400,
+  "body": "Invalid acknowledged input v2 actor",
+  "attach": []
+ },
+ "v2 resume nonce=ABABABABABABABABABABABABABABABAB": {
+  "status": 400,
+  "body": "Invalid acknowledged input v2 actor",
+  "attach": []
+ },
+ "v2 resume nonce=ab": {
+  "status": 400,
+  "body": "Invalid acknowledged input v2 actor",
+  "attach": []
+ },
+ "conflicting incarnation": {
+  "status": 400,
+  "body": "Conflicting terminal incarnation",
+  "attach": []
+ },
+ "percent-encoded key": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_created": 1730000000.25,
+    "input_ack_id": "abcdefghijklmnop0123"
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": false,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query created=%2B1730000000.25": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1730000000.25
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   },
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query created=1730000000%2E25": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1730000000.25
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   },
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query %26created=1": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query created%3D1=2": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query created=1%3B2": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "query created=%25": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "query created=%FF": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "query created=1,2": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "query created;x=1": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query created": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "query +created=1": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query created=1+": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   },
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query input_ack%5Ffoo=1": {
+  "status": 400,
+  "body": "Invalid acknowledged input negotiation",
+  "attach": []
+ },
+ "query input_ack=%31&input_ack_id=abcdefghijklmnop0123&input_ack_created=1730000000.25": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_created": 1730000000.25,
+    "input_ack_id": "abcdefghijklmnop0123"
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": false,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query pty_size=%31": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "size": "claim"
+   }
+  ],
+  "messages": [
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query pty_size=1&pty_size=0": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "size": "claim"
+   }
+  ],
+  "messages": [
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query pty_size=0&pty_size=1": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query replay_geometry=1&replay_geometry=0": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "g",
+     "rows": 9,
+     "cols": 9
+    }
+   },
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query created=%2": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "query created=%zz1": {
+  "status": 400,
+  "body": "Invalid terminal incarnation",
+  "attach": []
+ },
+ "query a&&b=&=c": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "query rows=%35%30&cols=+90+": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 50,
+    "cols": 90
+   }
+  ],
+  "messages": [
+   {
+    "binary": "71"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "plus in a value": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1730000000.25
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "refused": {
+  "status": 404,
+  "body": "404: Not Found",
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ]
+ },
+ "outcome": {
+  "status": 404,
+  "body": "404: Not Found",
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ]
+ },
+ "malformed reply": {
+  "status": 404,
+  "body": "404: Not Found",
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ]
+ },
+ "geometry in the request": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 50,
+    "cols": 200
+   }
+  ],
+  "messages": [
+   {
+    "binary": "78"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "geometry clamped": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 2,
+    "cols": 1000
+   }
+  ],
+  "messages": [],
+  "host": [],
+  "close": 1000
+ },
+ "Upgrade with a trailing space": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [],
+  "host": [],
+  "close": 1000
+ },
+ "Upgrade with a trailing tab": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [],
+  "host": [],
+  "close": 1000
+ },
+ "Connection with a trailing space": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [],
+  "host": [],
+  "close": 1000
+ },
+ "Sec-WebSocket-Version with a trailing space": {
+  "status": 400,
+  "body": "WebSocket expected",
+  "attach": []
+ },
+ "Sec-WebSocket-Version with a trailing tab": {
+  "status": 400,
+  "body": "WebSocket expected",
+  "attach": []
+ },
+ "replay geometry": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "g",
+     "rows": 33,
+     "cols": 99
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "replay geometry partial": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "g",
+     "rows": 33,
+     "cols": null
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "replay geometry not an object": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [],
+  "host": [],
+  "close": 1000
+ },
+ "conditional attach, verified": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1730000000.25,
+    "size": "claim"
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "bound",
+     "name": "x",
+     "created": 1730000000.25
+    }
+   },
+   {
+    "binary": "68656c6c6f"
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 30,
+     "cols": 100,
+     "owner": "you"
+    }
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 30,
+     "cols": 65535,
+     "owner": "other"
+    }
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 30,
+     "cols": 100,
+     "owner": "you"
+    }
+   },
+   {
+    "binary": "627965"
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100,
+     "size": "claim"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1,
+     "cols": 99999,
+     "size": "claim"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": -4,
+     "size": "claim"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100,
+     "size": "take"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100,
+     "size": "keep"
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": true
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": false
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "dirty": true
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 5,
+     "cols": 6,
+     "size": "claim"
+    }
+   ],
+   [
+    "D",
+    "0000000161"
+   ],
+   [
+    "D",
+    "0000000161"
+   ],
+   [
+    "D",
+    "0000000062"
+   ],
+   [
+    "D",
+    "8000000063"
+   ],
+   [
+    "D",
+    "7fffffff64"
+   ],
+   [
+    "D",
+    "000001"
+   ],
+   [
+    "D",
+    ""
+   ],
+   [
+    "D",
+    "<131080 characters, sha256 c2d00f261bee90c287f0f8e9ecc69f3772357c1ec699fac5294d6724f2564a64>"
+   ],
+   [
+    "D",
+    "<131082 characters, sha256 50131a095543d869250f9f4583851287a74a88fb70f4ae2a87b8f88bef4d4ff0>"
+   ]
+  ],
+  "close": 1000
+ },
+ "conditional attach, not listed": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1730000000.25
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   },
+   {
+    "binary": "68656c6c6f"
+   },
+   {
+    "binary": "627965"
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100,
+     "size": "take"
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": true
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": false
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "dirty": true
+    }
+   ],
+   [
+    "D",
+    "0000000161"
+   ],
+   [
+    "D",
+    "0000000161"
+   ],
+   [
+    "D",
+    "0000000062"
+   ],
+   [
+    "D",
+    "8000000063"
+   ],
+   [
+    "D",
+    "7fffffff64"
+   ],
+   [
+    "D",
+    "000001"
+   ],
+   [
+    "D",
+    ""
+   ],
+   [
+    "D",
+    "<131080 characters, sha256 c2d00f261bee90c287f0f8e9ecc69f3772357c1ec699fac5294d6724f2564a64>"
+   ],
+   [
+    "D",
+    "<131082 characters, sha256 50131a095543d869250f9f4583851287a74a88fb70f4ae2a87b8f88bef4d4ff0>"
+   ]
+  ],
+  "close": 1000
+ },
+ "conditional attach without size": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1730000000.25
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   },
+   {
+    "binary": "68656c6c6f"
+   },
+   {
+    "binary": "627965"
+   }
+  ],
+  "host": [
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": true
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": false
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "dirty": true
+    }
+   ],
+   [
+    "D",
+    "0000000161"
+   ],
+   [
+    "D",
+    "0000000161"
+   ],
+   [
+    "D",
+    "0000000062"
+   ],
+   [
+    "D",
+    "8000000063"
+   ],
+   [
+    "D",
+    "7fffffff64"
+   ],
+   [
+    "D",
+    "000001"
+   ],
+   [
+    "D",
+    ""
+   ],
+   [
+    "D",
+    "<131080 characters, sha256 c2d00f261bee90c287f0f8e9ecc69f3772357c1ec699fac5294d6724f2564a64>"
+   ],
+   [
+    "D",
+    "<131082 characters, sha256 50131a095543d869250f9f4583851287a74a88fb70f4ae2a87b8f88bef4d4ff0>"
+   ]
+  ],
+  "close": 1000
+ },
+ "conditional attach, other created listed": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1730000000.25
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "conditional attach, two rows": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1730000000.25
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "conditional attach, host without the capability": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1730000000.25,
+    "size": "claim"
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "plain relay": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "size": "claim"
+   }
+  ],
+  "messages": [
+   {
+    "binary": "68656c6c6f"
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 30,
+     "cols": 100,
+     "owner": "you"
+    }
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 30,
+     "cols": 65535,
+     "owner": "other"
+    }
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 30,
+     "cols": 100,
+     "owner": "you"
+    }
+   },
+   {
+    "binary": "627965"
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100,
+     "size": "claim"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1,
+     "cols": 99999,
+     "size": "claim"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": -4,
+     "size": "claim"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100,
+     "size": "take"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100,
+     "size": "keep"
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": true
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": false
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "dirty": true
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 5,
+     "cols": 6,
+     "size": "claim"
+    }
+   ],
+   [
+    "D",
+    "0000000161"
+   ],
+   [
+    "D",
+    "0000000161"
+   ],
+   [
+    "D",
+    "0000000062"
+   ],
+   [
+    "D",
+    "8000000063"
+   ],
+   [
+    "D",
+    "7fffffff64"
+   ],
+   [
+    "D",
+    "000001"
+   ],
+   [
+    "D",
+    ""
+   ],
+   [
+    "D",
+    "<131080 characters, sha256 c2d00f261bee90c287f0f8e9ecc69f3772357c1ec699fac5294d6724f2564a64>"
+   ],
+   [
+    "D",
+    "<131082 characters, sha256 50131a095543d869250f9f4583851287a74a88fb70f4ae2a87b8f88bef4d4ff0>"
+   ]
+  ],
+  "close": 1000
+ },
+ "plain relay, no lease": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [
+   {
+    "binary": "68656c6c6f"
+   },
+   {
+    "binary": "627965"
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1,
+     "cols": 99999
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": -4
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 5,
+     "cols": 6
+    }
+   ],
+   [
+    "D",
+    "0000000161"
+   ],
+   [
+    "D",
+    "0000000161"
+   ],
+   [
+    "D",
+    "0000000062"
+   ],
+   [
+    "D",
+    "8000000063"
+   ],
+   [
+    "D",
+    "7fffffff64"
+   ],
+   [
+    "D",
+    "000001"
+   ],
+   [
+    "D",
+    ""
+   ],
+   [
+    "D",
+    "<131080 characters, sha256 c2d00f261bee90c287f0f8e9ecc69f3772357c1ec699fac5294d6724f2564a64>"
+   ],
+   [
+    "D",
+    "<131082 characters, sha256 50131a095543d869250f9f4583851287a74a88fb70f4ae2a87b8f88bef4d4ff0>"
+   ]
+  ],
+  "close": 1000
+ },
+ "plain relay, duplicated capabilities": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1,
+     "cols": 99999
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": -4
+    }
+   ]
+  ],
+  "close": 1000
+ },
+ "v1 acknowledged": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_created": 1730000000.25,
+    "input_ack_id": "abcdefghijklmnop0123"
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": true,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "binary": "68656c6c6f"
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 1,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": false,
+     "seq": 2,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123",
+     "reason": "busy"
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 7,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123",
+     "extra": {
+      "nested": [
+       1,
+       2
+      ]
+     }
+    }
+   },
+   {
+    "text": {
+     "t": "other",
+     "input_ack": true,
+     "seq": 8,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "binary": "627965"
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 1,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 1,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 2147483647,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 2,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1,
+     "cols": 99999
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": -4
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": true
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": false
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "dirty": true
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 5,
+     "cols": 6
+    }
+   ],
+   [
+    "I",
+    "0000000161"
+   ],
+   [
+    "I",
+    "0000000161"
+   ],
+   [
+    "I",
+    "7fffffff64"
+   ],
+   [
+    "I",
+    "<131080 characters, sha256 c2d00f261bee90c287f0f8e9ecc69f3772357c1ec699fac5294d6724f2564a64>"
+   ]
+  ],
+  "close": 1000
+ },
+ "v1 not confirmed": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_created": 1730000000.25,
+    "input_ack_id": "abcdefghijklmnop0123"
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": false,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "binary": "68656c6c6f"
+   },
+   {
+    "binary": "627965"
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1,
+     "cols": 99999
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": -4
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 5,
+     "cols": 6
+    }
+   ]
+  ],
+  "close": 1000
+ },
+ "v1 other id": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_created": 1730000000.25,
+    "input_ack_id": "abcdefghijklmnop0123"
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": false,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1,
+     "cols": 99999
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": -4
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 5,
+     "cols": 6
+    }
+   ]
+  ],
+  "close": 1000
+ },
+ "v1 extra field": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_created": 1730000000.25,
+    "input_ack_id": "abcdefghijklmnop0123"
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": false,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "v2 new": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_v2": {
+     "mode": "new",
+     "created": 1730000000.25
+    }
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": true,
+     "version": 2,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7,
+     "actor_nonce": "abababababababababababababababab"
+    }
+   },
+   {
+    "binary": "68656c6c6f"
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": true,
+     "seq": 1,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": false,
+     "seq": 2,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7,
+     "reason": "stale"
+    }
+   },
+   {
+    "binary": "627965"
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": true,
+     "seq": 1,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": true,
+     "seq": 1,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": true,
+     "seq": 2147483647,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": true,
+     "seq": 2,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1,
+     "cols": 99999
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": -4
+    }
+   ],
+   [
+    "H",
+    {
+     "slot": 3,
+     "generation": 7,
+     "dirty": true
+    }
+   ],
+   [
+    "H",
+    {
+     "slot": 3,
+     "generation": 7,
+     "dirty": false
+    }
+   ],
+   [
+    "H",
+    {
+     "slot": 3,
+     "generation": 7,
+     "dirty": false
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 5,
+     "cols": 6
+    }
+   ],
+   [
+    "I",
+    "0000000161"
+   ],
+   [
+    "I",
+    "0000000161"
+   ],
+   [
+    "I",
+    "7fffffff64"
+   ],
+   [
+    "I",
+    "<131080 characters, sha256 c2d00f261bee90c287f0f8e9ecc69f3772357c1ec699fac5294d6724f2564a64>"
+   ]
+  ],
+  "close": 1000
+ },
+ "v2 resume": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_v2": {
+     "mode": "resume",
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7,
+     "actor_nonce": "abababababababababababababababab"
+    }
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": true,
+     "version": 2,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7,
+     "actor_nonce": "abababababababababababababababab"
+    }
+   },
+   {
+    "binary": "68656c6c6f"
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": true,
+     "seq": 1,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": false,
+     "seq": 2,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7,
+     "reason": "stale"
+    }
+   },
+   {
+    "binary": "627965"
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 100
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1,
+     "cols": 99999
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": -4
+    }
+   ],
+   [
+    "H",
+    {
+     "slot": 3,
+     "generation": 7,
+     "dirty": true
+    }
+   ],
+   [
+    "H",
+    {
+     "slot": 3,
+     "generation": 7,
+     "dirty": false
+    }
+   ],
+   [
+    "H",
+    {
+     "slot": 3,
+     "generation": 7,
+     "dirty": false
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 5,
+     "cols": 6
+    }
+   ],
+   [
+    "I",
+    "0000000161"
+   ],
+   [
+    "I",
+    "0000000161"
+   ],
+   [
+    "I",
+    "7fffffff64"
+   ],
+   [
+    "I",
+    "<131080 characters, sha256 c2d00f261bee90c287f0f8e9ecc69f3772357c1ec699fac5294d6724f2564a64>"
+   ]
+  ],
+  "close": 1000
+ },
+ "v2 resume, other slot": {
+  "status": 404,
+  "body": "404: Not Found",
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_v2": {
+     "mode": "resume",
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7,
+     "actor_nonce": "abababababababababababababababab"
+    }
+   }
+  ]
+ },
+ "v2 not advertised": {
+  "status": 404,
+  "body": "404: Not Found",
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_v2": {
+     "mode": "new",
+     "created": 1730000000.25
+    }
+   }
+  ]
+ },
+ "v2 other created": {
+  "status": 404,
+  "body": "404: Not Found",
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_v2": {
+     "mode": "new",
+     "created": 1730000000.25
+    }
+   }
+  ]
+ },
+ "v2 generation too big": {
+  "status": 404,
+  "body": "404: Not Found",
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_v2": {
+     "mode": "new",
+     "created": 1730000000.25
+    }
+   }
+  ]
+ },
+ "v2 without nonce": {
+  "status": 404,
+  "body": "404: Not Found",
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_v2": {
+     "mode": "new",
+     "created": 1730000000.25
+    }
+   }
+  ]
+ },
+ "v2 with created limited": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1730000000.25,
+    "input_ack_v2": {
+     "mode": "new",
+     "created": 1730000000.25
+    }
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": true,
+     "version": 2,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7,
+     "actor_nonce": "abababababababababababababababab"
+    }
+   },
+   {
+    "text": {
+     "t": "limited"
+    }
+   },
+   {
+    "binary": "68656c6c6f"
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": true,
+     "seq": 1,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": false,
+     "seq": 2,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7,
+     "reason": "stale"
+    }
+   },
+   {
+    "binary": "627965"
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   },
+   {
+    "text": {
+     "t": "input_rejected",
+     "reason": "invalid_frame"
+    }
+   }
+  ],
+  "host": [
+   [
+    "H",
+    {
+     "slot": 3,
+     "generation": 7,
+     "dirty": true
+    }
+   ],
+   [
+    "H",
+    {
+     "slot": 3,
+     "generation": 7,
+     "dirty": false
+    }
+   ],
+   [
+    "H",
+    {
+     "slot": 3,
+     "generation": 7,
+     "dirty": false
+    }
+   ],
+   [
+    "I",
+    "0000000161"
+   ],
+   [
+    "I",
+    "0000000161"
+   ],
+   [
+    "I",
+    "7fffffff64"
+   ],
+   [
+    "I",
+    "<131080 characters, sha256 c2d00f261bee90c287f0f8e9ecc69f3772357c1ec699fac5294d6724f2564a64>"
+   ]
+  ],
+  "close": 1000
+ },
+ "host exits": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120
+   }
+  ],
+  "messages": [
+   {
+    "binary": "6c61737420776f726473"
+   }
+  ],
+  "host": [],
+  "close": 1000
+ },
+ "fuzz plain 1": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "size": "claim"
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "s",
+     "rows": 1000,
+     "cols": 30,
+     "owner": "you"
+    }
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 30,
+     "cols": 30,
+     "owner": "other"
+    }
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 1001,
+     "cols": 1000,
+     "owner": "none"
+    }
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 30,
+     "cols": 2,
+     "owner": "none"
+    }
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 65535,
+     "cols": 0,
+     "size": "keep"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1000000000,
+     "cols": 65536,
+     "size": "take"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 0,
+     "cols": 30,
+     "size": "claim"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 65536,
+     "cols": 30,
+     "size": "claim"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 0,
+     "cols": 1001,
+     "size": "claim"
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "a:b.c_d-e",
+     "dirty": false
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 0,
+     "size": "claim"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 30,
+     "size": "keep"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1001,
+     "cols": 2,
+     "size": "keep"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 0,
+     "cols": 1001,
+     "size": "claim"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1001,
+     "cols": 1001,
+     "size": "claim"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1000,
+     "cols": 1001,
+     "size": "claim"
+    }
+   ]
+  ],
+  "close": 1000
+ },
+ "fuzz plain 2": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "size": "claim"
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "s",
+     "rows": 65535,
+     "cols": 1000,
+     "owner": "you"
+    }
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 65535,
+     "cols": 1001,
+     "owner": "you"
+    }
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 30,
+     "cols": 1000,
+     "owner": "other"
+    }
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 1001,
+     "cols": 2,
+     "owner": "other"
+    }
+   },
+   {
+    "text": {
+     "t": "s",
+     "rows": 30,
+     "cols": 65535,
+     "owner": "none"
+    }
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 65535,
+     "cols": 0,
+     "size": "keep"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1000000000,
+     "cols": 1000,
+     "size": "claim"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": 1001,
+     "size": "take"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 65536,
+     "cols": 65535,
+     "size": "claim"
+    }
+   ]
+  ],
+  "close": 1000
+ },
+ "fuzz v1 1": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_created": 1730000000.25,
+    "input_ack_id": "abcdefghijklmnop0123"
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": true,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 2,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 1,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123",
+     "slot": 3,
+     "generation": 8,
+     "reason": null
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 2,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123",
+     "reason": 5,
+     "extra": {}
+    }
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 65535,
+     "cols": 65536
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "a:b.c_d-e",
+     "dirty": false
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1000000000,
+     "cols": 1
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1000,
+     "cols": 1001
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": true
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1001,
+     "cols": 1000000000
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1001,
+     "cols": 30
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1,
+     "cols": 65536
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 2,
+     "cols": 30
+    }
+   ]
+  ],
+  "close": 1000
+ },
+ "fuzz v1 2": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_created": 1730000000.25,
+    "input_ack_id": "abcdefghijklmnop0123"
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": true,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123"
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 2147483647,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123",
+     "slot": 64,
+     "generation": 7,
+     "reason": 5
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 2,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123",
+     "reason": null
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 2147483647,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123",
+     "slot": 3,
+     "generation": 0,
+     "reason": ""
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 2147483647,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123",
+     "slot": 4,
+     "generation": 7
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "input_ack": true,
+     "seq": 1,
+     "created": 1730000000.25,
+     "id": "abcdefghijklmnop0123",
+     "reason": 5
+    }
+   }
+  ],
+  "host": [
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": false
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": true
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 65535,
+     "cols": 2
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": -3
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 65536,
+     "cols": 0
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1001,
+     "cols": 30
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1000,
+     "cols": 1
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": -3,
+     "cols": 65536
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": true
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1000,
+     "cols": -3
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "a:b.c_d-e",
+     "dirty": false
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": false
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1001,
+     "cols": 1001
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "a:b.c_d-e",
+     "dirty": true
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 30,
+     "cols": -3
+    }
+   ]
+  ],
+  "close": 1000
+ },
+ "fuzz v2 1": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_v2": {
+     "mode": "resume",
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7,
+     "actor_nonce": "abababababababababababababababab"
+    }
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": true,
+     "version": 2,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7,
+     "actor_nonce": "abababababababababababababababab"
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": true,
+     "seq": 2,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": true,
+     "seq": 1,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7
+    }
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 65536,
+     "cols": 1000000000
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1000000000,
+     "cols": 2
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 2,
+     "cols": 1
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 65536,
+     "cols": 1001
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 2,
+     "cols": 2
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": -3,
+     "cols": 1
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1000000000,
+     "cols": -3
+    }
+   ]
+  ],
+  "close": 1000
+ },
+ "fuzz v2 2": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach",
+    "name": "x",
+    "rows": 40,
+    "cols": 120,
+    "input_ack_v2": {
+     "mode": "resume",
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7,
+     "actor_nonce": "abababababababababababababababab"
+    }
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "input_capability",
+     "supported": true,
+     "version": 2,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7,
+     "actor_nonce": "abababababababababababababababab"
+    }
+   },
+   {
+    "text": {
+     "t": "input_ack",
+     "version": 2,
+     "input_ack": true,
+     "seq": 2,
+     "created": 1730000000.25,
+     "slot": 3,
+     "generation": 7
+    }
+   }
+  ],
+  "host": [
+   [
+    "R",
+    {
+     "rows": 1000000000,
+     "cols": 1
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 0,
+     "cols": 1
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 65536,
+     "cols": -3
+    }
+   ]
+  ],
+  "close": 1000
+ },
+ "fuzz limited 1": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1730000000.25
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   }
+  ],
+  "host": [
+   [
+    "H",
+    {
+     "client_id": "a:b.c_d-e",
+     "dirty": false
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": true
+    }
+   ],
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": true
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 1000,
+     "cols": 1000000000,
+     "size": "take"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 0,
+     "cols": 0,
+     "size": "take"
+    }
+   ]
+  ],
+  "close": 1000
+ },
+ "fuzz limited 2": {
+  "status": 101,
+  "attach": [
+   {
+    "op": "attach_if",
+    "name": "x",
+    "created": 1730000000.25
+   }
+  ],
+  "messages": [
+   {
+    "text": {
+     "t": "limited"
+    }
+   }
+  ],
+  "host": [
+   [
+    "H",
+    {
+     "client_id": "client-0001",
+     "dirty": true
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": -3,
+     "cols": 0,
+     "size": "take"
+    }
+   ],
+   [
+    "R",
+    {
+     "rows": 65535,
+     "cols": -3,
+     "size": "take"
+    }
+   ]
+  ],
+  "close": 1000
+ }
+}
