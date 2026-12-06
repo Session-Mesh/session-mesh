@@ -4,17 +4,18 @@
 // The conversation ids the mesh knows at launch, and the ones the agent's hooks report, go into the identity
 // registry. A new Claude is started with `--session-id <uuid>` chosen by the mesh; a restore records the
 // conversation it resumes. Both are written before the `new` request reaches the PTY host. A hook of the
-// session's own Claude (bin/mesh-event) then reports the conversation it is in. Real server.py, real PTY host,
+// session's own Claude (the native mesh-event) then reports the conversation it is in. Real mesh-web, real PTY host,
 // a fake `claude`.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
-import {REPO} from './mesh-server-lib.ts';
+import {nativeProbe} from './native-probe.ts';
 import {type Lab, SID, withLab} from './restore-exact-lib.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
 
 const TIMEOUT = {timeout: 120000};
+const MESH_EVENT = nativeProbe('MESH_EVENT_CMD');
 const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const CLEARED = '0e6c0000-1111-4222-8333-555555555555';
 
@@ -47,9 +48,8 @@ async function newClaude(lab: Lab, name: string, cwd = lab.offers.alpha.cwd): Pr
 }
 
 function hookReporting(conversation: string): string {
-  const python = process.env.MESH_PYTHON || 'python3';
   const payload = JSON.stringify({hook_event_name: 'UserPromptSubmit', prompt_id: 'p1', session_id: conversation});
-  return `printf '%s' '${payload}' | '${python}' -I '${path.join(REPO, 'bin', 'mesh-event')}' claude`;
+  return `printf '%s' '${payload}' | '${MESH_EVENT}' claude`;
 }
 
 function argvAfter(lab: Lab, flag: string): string | undefined {
@@ -143,9 +143,8 @@ test('a live session known by its nonce only (launched, not yet bound by a listi
 });
 
 function hookStop(): string {
-  const python = process.env.MESH_PYTHON || 'python3';
   const payload = JSON.stringify({hook_event_name: 'Stop', prompt_id: 'p0', background_tasks: []});
-  return `printf '%s' '${payload}' | '${python}' -I '${path.join(REPO, 'bin', 'mesh-event')}' claude`;
+  return `printf '%s' '${payload}' | '${MESH_EVENT}' claude`;
 }
 
 test("a turn after a finished one withdraws the notice's Enter before its conversation is recorded", TIMEOUT, () => {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Shared by the exact-restore tests: a real server.py, a real PTY host and a fake `claude` that logs its argv.
+// Shared by the exact-restore tests: a real mesh-web, a real PTY host and a fake `claude` that logs its argv.
 // The snapshot offers two lost sessions (an agent and a plain shell); each test starts its own mesh.
 import assert from 'node:assert/strict';
 import {type ChildProcess, spawn} from 'node:child_process';

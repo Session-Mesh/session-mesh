@@ -3,10 +3,8 @@
 
 // Real native resolver behind the server's existing account projection. No live agents or credentials.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
 import {createHmac} from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {REPO, startMesh, scratchHome, runServer, stopServer, removeScratch, type Mesh, type Scratch} from './mesh-server-lib.ts';
@@ -86,144 +84,6 @@ for (const backend of ['pi', 'opencode-v2']) for (const access of ['describe', '
     } finally { await mesh.stop(); }
   });
 }
-
-test('concurrent account protection refreshes share one installed registry snapshot', () => {
-  const script = `
-import asyncio,json,sys
-sys.path.insert(0, ${JSON.stringify(REPO)})
-import server
-async def main():
-    entered, release = asyncio.Event(), asyncio.Event()
-    calls, installed = [], []
-    async def inline(function, *args, **kwargs):
-        return function(*args, **kwargs)
-    async def program(*args):
-        calls.append(args)
-        entered.set()
-        await release.wait()
-        return {'accounts': [], 'state': 'ok', 'protected_roots': []}
-    server.asyncio.to_thread = inline
-    server._accounts_signature = lambda: ('fixture-signature',)
-    server._accounts_program = program
-    server._protected_folders = lambda *args: []
-    server.view.deny_account_files = lambda roots: installed.append(roots)
-    first = asyncio.create_task(server.declared_accounts())
-    await entered.wait()
-    second = asyncio.create_task(server.declared_accounts())
-    await asyncio.sleep(0)
-    release.set()
-    await asyncio.gather(first, second)
-    assert len(calls) == 1, calls
-    assert len(installed) == 1, installed
-asyncio.run(main())
-`;
-  const where = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'accounts-refresh-serial-'));
-  try {
-    execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', script], {
-      cwd: REPO, env: {...process.env, HOME: where, MESH_CONF_DIR: path.join(where, 'config')},
-      timeout: 10000,
-    });
-  } finally { fs.rmSync(where, {recursive: true, force: true}); }
-});
-
-test('transient resolver refusal retries without changing signature; invalid inventory stays refused', () => {
-  const root = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'accounts-refresh-retry-'));
-  try {
-    const script = `
-import asyncio,sys
-sys.path.insert(0, ${JSON.stringify(REPO)})
-import server
-async def inline(function, *args, **kwargs): return function(*args, **kwargs)
-server.asyncio.to_thread = inline
-server._accounts_signature = lambda: ('registry',)
-calls, installed = [], []
-async def program(*args):
-    calls.append(args)
-    if len(calls) == 1: raise server.AccountsUnavailable('temporary timeout', code='helper-unavailable')
-    return {'accounts': [], 'protected_roots': []}
-server._accounts_program = program
-server._protected_folders = lambda *args: []
-server.view.deny_account_files = lambda roots: installed.append(roots)
-async def main():
-    assert await server.declared_accounts() == []
-    assert len(calls) == 2 and server._ACCOUNTS['file'] == 'ok', calls
-    assert installed == [[]], installed
-    server._ACCOUNTS['signature'] = 'old'
-    async def timeout(*args): raise server.AccountsUnavailable('timeout', code='helper-unavailable')
-    server._accounts_program = timeout
-    assert await server.declared_accounts() == []
-    assert server._ACCOUNTS['signature'] == 'old'
-    server._accounts_program = program
-    assert await server.declared_accounts() == []
-    assert server._ACCOUNTS['signature'] == ('registry',)
-    server._ACCOUNTS['signature'] = 'old'
-    invalid_calls = []
-    async def invalid(*args): raise server.AccountsUnavailable('invalid registry', code='registry-invalid')
-    async def invalid_counted(*args):
-        invalid_calls.append(args)
-        return await invalid(*args)
-    server._accounts_program = invalid_counted
-    assert await server.declared_accounts() == []
-    assert server._ACCOUNTS['file'] == 'refused'
-    assert server._ACCOUNTS['signature'] == ('registry',)
-    assert len(invalid_calls) == 1, invalid_calls
-asyncio.run(main())
-`;
-    execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', script], {
-      cwd: REPO, timeout: 10000, env: {...process.env, HOME: root,
-        XDG_RUNTIME_DIR: root, MESH_CONF_DIR: path.join(root, 'conf')},
-    });
-  } finally { fs.rmSync(root, {recursive: true, force: true}); }
-});
-
-test('cancelled protection worker cannot publish stale roots after newer refresh', () => {
-  const root = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'accounts-refresh-cancel-'));
-  try {
-    const script = `
-import asyncio,json,threading,sys
-from pathlib import Path
-sys.path.insert(0, ${JSON.stringify(REPO)})
-import server
-entered, release = threading.Event(), threading.Event()
-generation = ['old']
-server._accounts_signature = lambda: (generation[0],)
-async def program(*args):
-    return {'accounts': [], 'protected_roots': [str(Path(${JSON.stringify(root)}) / generation[0])]}
-server._accounts_program = program
-original = server._protected_folders
-def blocked(*args):
-    if generation[0] == 'old':
-        entered.set()
-        assert release.wait(5)
-    return original(*args)
-server._protected_folders = blocked
-installed = []
-server.view.deny_account_files = lambda roots: installed.append(roots)
-async def main():
-    first = asyncio.create_task(server.declared_accounts())
-    assert await asyncio.to_thread(entered.wait, 5)
-    first.cancel()
-    generation[0] = 'new'
-    second = asyncio.create_task(server.declared_accounts())
-    await asyncio.sleep(0.05)
-    assert not second.done(), 'a cancelled worker must finish before the next refresh publishes'
-    release.set()
-    try: await first
-    except asyncio.CancelledError: pass
-    await second
-    latest = json.loads(server.ACCOUNTS_PROTECTED_FILE.read_text())
-    assert str(Path(${JSON.stringify(root)}) / 'new') in latest
-    assert str(Path(${JSON.stringify(root)}) / 'old') in latest
-    assert installed and str(Path(${JSON.stringify(root)}) / 'new') in installed[-1]
-    assert server._ACCOUNTS['signature'] == ('new',)
-asyncio.run(main())
-`;
-    execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', script], {
-      cwd: REPO, timeout: 10000, env: {...process.env, HOME: root,
-        XDG_RUNTIME_DIR: root, MESH_CONF_DIR: path.join(root, 'conf')},
-    });
-  } finally { fs.rmSync(root, {recursive: true, force: true}); }
-});
 
 test('registry becomes the server source; backend labels survive and file edits invalidate its cache', {skip, timeout: 45000}, async () => {
   fs.accessSync(PLATFORM, fs.constants.X_OK);
@@ -428,23 +288,4 @@ test('current roots take precedence over a saturated history and remain remember
       assert.equal(response.status, expected);
     }
   } finally { await mesh.stop(); }
-});
-
-test('account cache observes a link-count change even when timestamps and all other stat fields are unchanged', () => {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'account-signature-'));
-  try {
-  const answer = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', `
-import json,sys
-from types import SimpleNamespace
-sys.path.insert(0, ${JSON.stringify(REPO)})
-import server
-def stat(links):
-    return SimpleNamespace(st_dev=1,st_ino=1,st_uid=1,st_gid=1,st_size=100,st_mtime_ns=1,st_ctime_ns=1,st_mode=33152,st_nlink=links)
-server.os.lstat=lambda _: stat(2)
-before=server._accounts_signature()
-server.os.lstat=lambda _: stat(1)
-print(json.dumps(before != server._accounts_signature()))
-`], {encoding: 'utf8', timeout: 10000, env: {...process.env, HOME: scratch, MESH_CONF_DIR: scratch}});
-  assert.equal(JSON.parse(answer), true);
-  } finally { fs.rmSync(scratch, {recursive: true, force: true}); }
 });

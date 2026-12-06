@@ -5,7 +5,7 @@
 // conversation is looked for in that alias's Claude folder only, and the agent is relaunched with the
 // alias's CLAUDE_CONFIG_DIR. A conversation found only under the default account is never resumed for an
 // alias session, and an alias removed from accounts.json refuses the restore instead of falling back to the
-// default account. Real server.py and PTY host, fake `claude` (tests/restore-exact-lib.ts).
+// default account. Real mesh-web and PTY host, fake `claude` (tests/restore-exact-lib.ts).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

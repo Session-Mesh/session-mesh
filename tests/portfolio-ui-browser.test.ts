@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // Owner UI: observed directories are informative, not controls.
-// Replaces tests/browser/test_portfolio_ui.py. Needs MESH_CHROMIUM and MESH_PTYHOST_CMD (skipped without the browser).
+// Needs MESH_CHROMIUM and MESH_PTYHOST_CMD (skipped without the browser).
 //
 // The Python test replaced the worktree observer inside the server process (portfolio._run_observer). The server here
 // is a separate process whose observer binary is not installed, so the listing the page receives from /api/sessions is

@@ -68,7 +68,7 @@ function deferred<T>() {
   return {promise, resolve};
 }
 // Keep every cleanup stage independent: a rejected/timed-out browser close must not leave
-// server.py alive. Its close receipt, not a timeout or a sent signal, permits scratch removal.
+// the server alive. Its close receipt, not a timeout or a sent signal, permits scratch removal.
 async function cleanupAccountsFixture(stages: {
   contexts(): Promise<unknown>; routes(): Promise<unknown>; helpers(): Promise<unknown>;
   halt(): Promise<unknown>; remove(): void; verify(): void;

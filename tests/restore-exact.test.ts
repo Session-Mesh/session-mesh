@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// POST /api/restore with an `expected` precondition ("exact restore"): a real server.py, a real
+// POST /api/restore with an `expected` precondition ("exact restore"): a real mesh-web, a real
 // PTY host and a fake `claude` that logs its argv (see restore-exact-lib.ts).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -4,7 +4,7 @@
 // A session the operator renamed keeps that name, its folder and its rank: across a restart of the web server,
 // across a restart of the PTY host followed by the restore of its offer, and across a restart of its agent
 // asked by the session itself, in the same terminal (a new incarnation: `created` moves on) or, for an agent the
-// PTY host cannot restart in place, in a replacement session. Real server.py and native PTY host, fake agents
+// PTY host cannot restart in place, in a replacement session. Real mesh-web and native PTY host, fake agents
 // (history-resume-name-lib.ts), throwaway HOME, configuration and runtime folders, a free port.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
