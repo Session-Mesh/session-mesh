@@ -1,26 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// POST /api/upload and POST /api/external-open answered by mesh-web itself (ocaml/web/files_routes.ml) against
-// server.py: each request goes to server.py and to mesh-web, the deployed pair's (the production composition, with
-// server.py behind it binding only the forwarded routes), and must get the same status, headers and body, byte for byte, with the same
-// files left in the uploads directory and the same argv given to the desktop opener. The two scratch directories
-// have names of the same length, written <scratch> in what is compared. Then the Unicode tables the routes use
-// (Python 3.12's \w, and the characters whose NFKC form urlsplit refuses in a network location) are compared with
-// Python 3.12 over every code point.
+// POST /api/upload and POST /api/external-open answered by mesh-web (ocaml/web/files_routes.ml): each request must
+// get the status, headers and body recorded in tests/fixtures/golden/web-front-files.json, server.py's answers byte
+// for byte, and leave the same files in the uploads directory and give the same argv to the desktop opener (the
+// scratch directory and the day's date as placeholders). Then the Unicode tables the routes use (Python 3.12's \w,
+// and the characters whose NFKC form urlsplit refuses in a network location) must equal Python 3.12's over every code
+// point, recorded in tests/fixtures/golden/web-front-files-unicode.json (tests/helpers/golden.ts). MESH_WRITE_VECTORS=1
+// rewrites both from the server the harness starts and from MESH_PYTHON, which must then be Python 3.12
+// (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
 import assert from 'node:assert/strict';
-import {type ChildProcess, spawnSync} from 'node:child_process';
+import {spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import {isDeepStrictEqual} from 'node:util';
+import {Golden, GOLDEN_DIR} from './helpers/golden.ts';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 import {exchange, parseResponse, sleep, startFront, type Front} from './web-front-lib.ts';
-import {assertBackendBehind, startRealPair} from './web-front-real-pair-lib.ts';
 
 const PROBE = nativeProbe('MESH_FRONT_FILES_PROBE');
 const PYTHON = process.env.MESH_PYTHON || 'python3';
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-files.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
 const NONCE = 'ab'.repeat(16);
@@ -310,11 +314,7 @@ async function prepare(prefix: string): Promise<Where> {
   fs.mkdirSync(scratch.env.MESH_CACHE_DIR!, {recursive: true, mode: 0o700});
   fs.mkdirSync(scratch.confDir, {recursive: true, mode: 0o700});
   // only the fake openers: the desktop's own opener must never run
-  // the restricted PATH must still find the interpreter the server is launched with (python3 when MESH_PYTHON is unset)
-  if (!process.env.MESH_PYTHON) {
-    const found = (process.env.PATH ?? '').split(path.delimiter).map(d => path.join(d, 'python3')).find(f => fs.existsSync(f));
-    if (found) fs.symlinkSync(found, path.join(bin, 'python3'));
-  }
+  // (a server.py being recorded is started by MESH_PYTHON, an absolute path)
   scratch.env.PATH = bin;
   installOpener(where, 'xdg-open');
   return where;
@@ -357,45 +357,38 @@ test('native upload stores all 5 MiB privately with umask 000 and repairs the up
   }
 });
 
-test('mesh-web answers POST /api/upload and /api/external-open as server.py does', {timeout: 600_000}, async () => {
-  // same-length prefixes: the scratch paths have the same length, so do the bodies naming them
-  const direct = await prepare('front-files-py-');
-  const front = await prepare('front-files-na-');
-  let python: ChildProcess | undefined;
-  let mesh: Front | undefined;
+test('mesh-web answers POST /api/upload and /api/external-open as recorded', {timeout: 600_000}, async () => {
+  const where = await prepare('front-files-');
+  let started: Awaited<ReturnType<typeof runServer>> | undefined;
   try {
-    const started = await runServer(direct.scratch);
-    python = started.child;
+    started = await runServer(where.scratch);
     assert.equal(started.result.listened, true, started.result.output);
-    const token = fs.readFileSync(path.join(direct.scratch.confDir, 'token'), 'utf8').trim();
-    fs.writeFileSync(path.join(front.scratch.confDir, 'token'), token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.scratch.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startRealPair(front.scratch);
-
-    await assertBackendBehind(front.scratch, token);
-
-    const failures: string[] = [];
+    const token = fs.readFileSync(path.join(where.scratch.confDir, 'token'), 'utf8').trim();
+    const observed: Record<string, unknown> = {};
     const statuses = new Map<number, number>();
-    const all = vectors();
     let opened = 0;
-    for (const v of all) {
-      const expected = await observe(direct, token, v);
-      const actual = await observe(front, token, v);
-      const status = (actual.response as {status?: number}).status ?? 0;
+    for (const v of vectors()) {
+      const day = today();
+      const seen = await observe(where, token, v);
+      const status = (seen.response as {status?: number}).status ?? 0;
       statuses.set(status, (statuses.get(status) ?? 0) + 1);
-      if (actual.opened !== null) opened += 1;
-      try { assert.deepEqual(actual, expected); }
-      catch { failures.push(`${v.name}:\n  python ${JSON.stringify(expected).slice(0, 1500)}\n  front  ${JSON.stringify(actual).slice(0, 1500)}`); }
+      if (seen.opened !== null) opened += 1;
+      observed[v.name] = JSON.parse(JSON.stringify(seen).replaceAll(day, '<today>'));
     }
-    assert.deepEqual(failures, [], failures.join('\n'));
-    for (const status of [200, 400, 401, 405, 413, 500, 503]) assert.ok(statuses.has(status), `a ${status} was compared`);
+    for (const status of [200, 400, 401, 405, 413, 500, 503]) assert.ok(statuses.has(status), `a ${status} was seen`);
     assert.ok(opened >= 10, `the opener ran for ${opened} vectors`);
-    console.log(`files: ${all.length} vectors (${opened} started the opener), 0 differ`);
+    if (WRITE) {
+      fs.writeFileSync(GOLDEN, `${JSON.stringify(observed, null, 1)}\n`);
+      return;
+    }
+    const recorded = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
+    const failures = Object.keys(recorded).filter(label => !isDeepStrictEqual(observed[label], recorded[label]))
+      .map(label => `${label}:\n  recorded ${JSON.stringify(recorded[label]).slice(0, 1500)}\n  mesh-web ${JSON.stringify(observed[label]).slice(0, 1500)}`);
+    assert.deepEqual(failures, [], failures.join('\n'));
   } finally {
-    await mesh?.stop();
-    if (python) await stopServer(python);
-    removeScratch(direct.scratch.scratch);
-    removeScratch(front.scratch.scratch);
+    if (started) await stopServer(started.child);
+    removeScratch(where.scratch.scratch);
   }
 });
 
@@ -463,11 +456,13 @@ test('native upload preserves the file and cleanup guarantees', {timeout: 60_000
 });
 
 test('the Unicode tables of the file routes are Python 3.12\'s', {timeout: 300_000}, () => {
-  const python = (code: string, input?: string): string => {
+  const golden = new Golden('web-front-files-unicode');
+  let call = 0;
+  const python = (code: string, input?: string): string => golden.value(`answer ${call++}`, () => {
     const run = spawnSync(PYTHON, ['-I', '-c', code], {encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024});
     assert.equal(run.status, 0, run.stderr);
     return run.stdout;
-  };
+  });
   const probe = (mode: string, input?: string): string => {
     const run = spawnSync(PROBE, [mode], {encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024});
     assert.equal(run.status, 0, run.stderr);
